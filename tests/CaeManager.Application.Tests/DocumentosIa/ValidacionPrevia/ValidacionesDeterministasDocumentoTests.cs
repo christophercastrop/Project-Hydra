@@ -105,4 +105,28 @@ public class ValidacionesDeterministasDocumentoTests
         resultados.Select(r => r.Regla).Should().Equal(ReglaValidacionPrevia.C0, ReglaValidacionPrevia.C1);
         resultados.Select(r => r.Resultado).Should().Equal(c0, c1);
     }
+
+    [Fact]
+    public void En_el_corpus_un_pdf_que_no_abre_salta_C0_aunque_venza_el_dia_de_la_presentacion()
+    {
+        ValidacionesDeterministasDocumento.Evaluar(
+                CorpusDocumentalOutbound.PdfQueNoAbre, CorpusDocumentalOutbound.VencimientoEnLaFechaDePresentacion)
+            .Should().Equal(
+                new ResultadoReglaPrevia(ReglaValidacionPrevia.C0, ResultadoReglaValidacionPrevia.Salta,
+                    DetalleValidacionPrevia.PdfNoAbre, CausaRechazoAcreditacion.FormatoNoAdmitido,
+                    VeredictoPropuestoValidacionPrevia.Incompleto),
+                new ResultadoReglaPrevia(ReglaValidacionPrevia.C1, ResultadoReglaValidacionPrevia.Superada));
+    }
+
+    [Fact]
+    public void En_el_corpus_una_aptitud_caducada_E10_salta_C1_aunque_el_pdf_se_pueda_abrir()
+    {
+        ValidacionesDeterministasDocumento.Evaluar(
+                CorpusDocumentalOutbound.PdfDeUnaPagina, CorpusDocumentalOutbound.E10AptitudCaducada)
+            .Should().Equal(
+                new ResultadoReglaPrevia(ReglaValidacionPrevia.C0, ResultadoReglaValidacionPrevia.Superada),
+                new ResultadoReglaPrevia(ReglaValidacionPrevia.C1, ResultadoReglaValidacionPrevia.Salta,
+                    DetalleValidacionPrevia.VencimientoAnteriorAHoy, CausaRechazoAcreditacion.CaducadoAlPresentar,
+                    VeredictoPropuestoValidacionPrevia.Invalidar));
+    }
 }

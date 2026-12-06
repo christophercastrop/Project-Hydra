@@ -4,6 +4,7 @@ using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Application.Documentos.Commands.ResolverRevisionIaDocumento;
 using CaeManager.Application.Documentos.Queries.ObtenerRevisionesIaPendientes;
 using CaeManager.Application.Documentos.Verificacion;
+using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -62,6 +63,7 @@ public class AlertasEnRevisionIaTests
     {
         private readonly TiposDocumentoQueryContextFalso _tipos = new();
         private readonly TipoDocumento _tipo = new("Formación", 12, true, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
+        private readonly Guid _trabajadorDelCorpusId = Guid.NewGuid();
 
         public DocumentoRepositorioFalso Documentos { get; } = new();
         public RevisionesFalsas Revisiones { get; } = new();
@@ -88,7 +90,7 @@ public class AlertasEnRevisionIaTests
         {
             var archivoUrl = archivo switch
             {
-                ArchivoSembrado.EnAlmacen => Almacen.GuardarAsync(new MemoryStream("%PDF-1.4\n%%EOF"u8.ToArray()), "lectura.pdf").Result,
+                ArchivoSembrado.EnAlmacen => GuardarArchivo(),
                 ArchivoSembrado.FueraDelAlmacen => "no-esta-en-el-almacen.pdf",
                 _ => null
             };
@@ -102,6 +104,32 @@ public class AlertasEnRevisionIaTests
             Revisiones.Agregar(revision);
             return (documento, revision);
         }
+
+        public (Documento Documento, RevisionIaDocumento Revision) SembrarLecturaDelCorpus(
+            string tipoSolicitado, MetadatosDocumentoExtraidosDto lectura)
+        {
+            var tipo = _tipos.ListaTiposDocumento.SingleOrDefault(t => t.Nombre == tipoSolicitado);
+            if (tipo is null)
+            {
+                tipo = new TipoDocumento(tipoSolicitado, 12, true, 1, AmbitoAplicacion.Trabajador, RequisitoDocumental.Si);
+                _tipos.ListaTiposDocumento.Add(tipo);
+            }
+
+            var documento = Documento.DeTrabajador(
+                _trabajadorDelCorpusId, tipo.Id, CorpusDocumentalOutbound.Emision, VigenciaDocumento.NoCaduca, GuardarArchivo());
+            var titular = new TitularEsperado(CorpusDocumentalOutbound.NombreTrabajador, null);
+            var motivos = VerificacionIaDocumentoService.ComputarMotivos(documento, tipo, lectura, titular);
+            var revision = RevisionIaDocumento.Crear(
+                documento.Id, lectura.ConfianzaGeneral, lectura.TipoDetectado, lectura.FechaEmisionDetectada,
+                lectura.FechaVencimientoDetectada, lectura.TieneFirma, VerificacionIaDocumentoService.ComponerMotivo(motivos));
+
+            Documentos.Agregar(documento);
+            Revisiones.Agregar(revision);
+            return (documento, revision);
+        }
+
+        private string GuardarArchivo() =>
+            Almacen.GuardarAsync(new MemoryStream("%PDF-1.4\n%%EOF"u8.ToArray()), "lectura.pdf").Result;
 
         public AplicarDeteccionIaDocumentoCommandHandler Individual(IAlcanceDatosService? alcance = null) => new(
             Revisiones, Documentos, Aprobaciones, new AuditoriaExtraccionIaRepositorioFalso(), _tipos,
@@ -296,6 +324,91 @@ public class AlertasEnRevisionIaTests
             motivos.Where(MotivosRevisionIa.ContieneAlerta).Should().Equal(new[] { esperada }, caso);
         RevisionPara(motivos).TieneTitularCotejado.Should().Be(caso[..2] is not ("C1" or "C7"), caso);
         entra.Should().Be(esperada is null);
+    }
+
+    [Fact]
+    public async Task En_un_lote_con_documentos_ajenos_solo_se_confirma_el_del_trabajador_cotejado()
+    {
+        var escenario = new Escenario();
+        var carpeta = CorpusDocumentalOutbound.E17CarpetaDeOtraPersona;
+        var a1Ajeno = await RevisarDocumentoDelCorpusAsync(
+            escenario, carpeta.A1, "A1", CorpusDocumentalOutbound.NombreDeOtraPersona);
+        var formacionAjena = await RevisarDocumentoDelCorpusAsync(
+            escenario, carpeta.Formacion, "Formación", CorpusDocumentalOutbound.NombreDeOtraPersona);
+        var formacionCotejada = await RevisarDocumentoDelCorpusAsync(
+            escenario, CorpusDocumentalOutbound.CertificadoFormacion(CorpusDocumentalOutbound.NombreTrabajadorTransliterado),
+            "Formación", CorpusDocumentalOutbound.NombreTrabajadorTransliterado);
+
+        var lote = await escenario.Bloque().Handle(
+            new AceptarDeteccionesIaEnBloqueCommand([a1Ajeno.Revision.Id, formacionAjena.Revision.Id, formacionCotejada.Revision.Id]),
+            CancellationToken.None);
+
+        lote.Valor.Aceptadas.Should().Be(1);
+        foreach (var (documento, revision) in new[] { a1Ajeno, formacionAjena })
+        {
+            revision.Motivo.Should().Be(MotivosRevisionIa.TitularNoCoincide);
+            revision.TieneTitularCotejado.Should().BeFalse();
+            lote.Valor.Resultados.Single(r => r.RevisionId == revision.Id).CodigoError
+                .Should().Be(CodigosRevisionIa.CodigoAlertaARevisarIndividualmente);
+            revision.Resuelta.Should().BeFalse();
+            documento.Vigencia.Should().Be(VigenciaDocumento.NoCaduca);
+        }
+
+        formacionCotejada.Revision.Motivo.Should().Be(MotivoCotejado);
+        formacionCotejada.Revision.Resuelta.Should().BeTrue();
+        var aprobacion = escenario.Aprobaciones.Aprobaciones.Should().ContainSingle().Which;
+        aprobacion.DocumentoId.Should().Be(formacionCotejada.Documento.Id);
+        aprobacion.Tipo.Should().Be(TipoAprobacionDocumento.Manual);
+        escenario.UnitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("Póliza de seguro", true, true, MotivosRevisionIa.TipoNoCoincide, CodigosRevisionIa.CodigoAlertaARevisarIndividualmente)]
+    [InlineData("Formación", false, true, "No se pudo verificar la fecha de emisión en el documento", "RevisionIa.SinFechaDetectada")]
+    [InlineData("Formación", true, false, MotivosRevisionIa.SinEvidenciaDeFirma, CodigosRevisionIa.CodigoAlertaARevisarIndividualmente)]
+    [InlineData("Formación", true, null, MotivosRevisionIa.SinEvidenciaDeFirma, CodigosRevisionIa.CodigoAlertaARevisarIndividualmente)]
+    public async Task El_nombre_cotejado_no_basta_si_falla_el_tipo_la_fecha_o_la_firma(
+        string tipoLeido, bool hayFecha, bool? firmaLeida, string motivoEsperado, string codigoEsperado)
+    {
+        var escenario = new Escenario();
+        var nombre = CorpusDocumentalOutbound.NombreTrabajadorTransliterado;
+        // El cotejo de tipo en esta ruta se ejerce sobre un Documento de Trabajador.
+        var entrada = tipoLeido == "Póliza de seguro"
+            ? CorpusDocumentalOutbound.E2SeguroComoPermiso with { TipoSolicitado = "Formación" }
+            : CorpusDocumentalOutbound.CertificadoFormacion(
+                nombre, hayFecha ? "10.02.2026" : "", firmaLeida is true ? "Prüfstelle Demo" : "");
+        var (documento, revision) = await RevisarDocumentoDelCorpusAsync(escenario, entrada, tipoLeido, nombre, hayFecha, firmaLeida);
+
+        var lote = await escenario.Bloque().Handle(new AceptarDeteccionesIaEnBloqueCommand([revision.Id]), CancellationToken.None);
+
+        revision.TieneTitularCotejado.Should().BeTrue();
+        revision.Motivo.Should().Be($"{motivoEsperado}; {MotivosRevisionIa.TitularCotejado}");
+        revision.FechaEmisionDetectada.Should().Be(hayFecha ? CorpusDocumentalOutbound.Emision : null);
+        revision.TieneFirmaDetectada.Should().Be(firmaLeida);
+        lote.Valor.Aceptadas.Should().Be(0);
+        lote.Valor.Resultados.Single().CodigoError.Should().Be(codigoEsperado);
+        revision.Resuelta.Should().BeFalse();
+        documento.Vigencia.Should().Be(VigenciaDocumento.NoCaduca);
+        escenario.Aprobaciones.Aprobaciones.Should().BeEmpty();
+        escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    private static async Task<(Documento Documento, RevisionIaDocumento Revision)> RevisarDocumentoDelCorpusAsync(
+        Escenario escenario, DocumentoSinteticoOutbound entrada, string tipoLeido, string nombreLeido,
+        bool hayFecha = true, bool? firmaLeida = true)
+    {
+        var campos = new Dictionary<string, string?>
+        {
+            ["nombreTrabajador"] = nombreLeido,
+            ["fechaEmision"] = hayFecha ? CorpusDocumentalOutbound.EmisionIso : null,
+            ["tieneFirma"] = firmaLeida?.ToString(),
+        };
+        var extraccion = new ExtraccionEstructuradaDto(
+            tipoLeido, campos, 99, null, Contraste: ContrasteTextoDocumento.Analizar(entrada.Texto));
+        var router = new RouterExtraccionMetadatosDocumentoIaService(new DocumentAIRouterServiceFalso(Result.Exito(extraccion)));
+        var lectura = await router.ExtraerAsync([1, 2, 3], entrada.TipoSolicitado);
+        lectura.EsExitoso.Should().BeTrue();
+        return escenario.SembrarLecturaDelCorpus(entrada.TipoSolicitado, lectura.Valor);
     }
 
     /// <summary>
