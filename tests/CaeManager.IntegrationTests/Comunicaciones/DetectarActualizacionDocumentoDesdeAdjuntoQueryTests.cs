@@ -182,17 +182,20 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
         if (!permitido) resultado.Error.Codigo.Should().Be("Adjunto.NoEncontrado");
     }
 
-    [Fact]
-    public async Task Sin_rol_efectivo_tampoco_se_analiza_el_adjunto_de_un_hilo_anclado()
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("Cliente", false)]
+    [InlineData("GestorCae", true)]
+    public async Task La_deteccion_en_un_hilo_con_ancla_visible_exige_un_rol_de_Comunicaciones(string? rol, bool permitido)
     {
         await using var contexto = CrearContexto();
 
-        var cliente = Empresa.CrearComoCliente("Cliente Sin Rol S.L.", "B10380194", false, null, null);
-        contexto.Empresas.Add(cliente);
+        var clienteEmpresarial = Empresa.CrearComoCliente("Empresa de prueba S.L.", "B10380194", false, null, null);
+        contexto.Empresas.Add(clienteEmpresarial);
         await contexto.SaveChangesAsync();
 
         var conversacion = new Conversacion("Documentación recibida");
-        conversacion.AsignarCliente(cliente.Id);
+        conversacion.AsignarCliente(clienteEmpresarial.Id);
         contexto.Conversaciones.Add(conversacion);
         await contexto.SaveChangesAsync();
 
@@ -205,14 +208,14 @@ public class DetectarActualizacionDocumentoDesdeAdjuntoQueryTests : IAsyncLifeti
 
         var opciones = Options.Create(new ExtraccionDocumentoAdjuntoOptions { Activa = false });
         var handler = new DetectarActualizacionDocumentoDesdeAdjuntoQueryHandler(
-            contexto, new AlcanceDatosServiceFalso(), new AlmacenamientoQueNuncaSeDebeLlamar(),
+            contexto, new AlcanceDatosServiceFalso(clienteIds: [clienteEmpresarial.Id]), new AlmacenamientoQueNuncaSeDebeLlamar(),
             new RouterQueNuncaSeDebeLlamar(), opciones, contexto, contexto, contexto,
-            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(), PresupuestoDePrueba());
+            new InstruccionTratamientoIaSiempreHabilitada(), new TenantActualFalso(_tenant), new CurrentUserServiceFalso(rol: rol), PresupuestoDePrueba());
 
         var resultado = await handler.Handle(new DetectarActualizacionDocumentoDesdeAdjuntoQuery(adjunto.Id), CancellationToken.None);
 
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("Adjunto.NoEncontrado");
+        resultado.EsExitoso.Should().Be(permitido);
+        if (!permitido) resultado.Error.Codigo.Should().Be("Adjunto.NoEncontrado");
     }
 
     /// <summary>

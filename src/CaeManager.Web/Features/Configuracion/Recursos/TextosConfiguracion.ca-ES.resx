@@ -240,6 +240,15 @@
   <data name="ProximoCicloContinuo" xml:space="preserve">
     <value>Continu</value>
   </data>
+  <data name="ResumenVencimientosEnvioFallido" xml:space="preserve">
+    <value>No s'ha pogut enviar el resum a tots els destinataris.</value>
+  </data>
+  <data name="ResumenVencimientosCicloFallido" xml:space="preserve">
+    <value>No s'ha pogut completar el cicle del resum de venciments.</value>
+  </data>
+  <data name="ResumenVencimientosSinDestinatarios" xml:space="preserve">
+    <value>Hi ha alertes de venciment, però no s'han trobat destinataris per al resum.</value>
+  </data>
   <data name="DetalleEvaluadosYAfectados" xml:space="preserve">
     <value>{0} avaluats, {1} afectats</value>
   </data>

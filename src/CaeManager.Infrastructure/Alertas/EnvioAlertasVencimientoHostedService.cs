@@ -11,7 +11,6 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Configuracion;
 using CaeManager.Infrastructure.Coordinacion;
-using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,15 +31,9 @@ namespace CaeManager.Infrastructure.Alertas;
 /// El liderazgo serializa los ciclos; el registro de una ejecución correcta
 /// evita repetir el resumen en el mismo día de negocio tras reiniciar.
 ///
-/// Destinatarios: Administrador y DireccionCae del tenant — roles con
-/// visión total ya establecida (<c>RolesDeAdministracionAmpliada</c>), no
-/// una cartera por Gestor CAE. Atribuir una alerta a "el" Gestor responsable
-/// exigiría resolver Trabajador → Empresa/Subcontrata → Cliente, y una
-/// Empresa/Subcontrata puede prestar servicio a varios Clientes a la vez
-/// (EmpresaCliente/SubcontrataCliente son N:M, ver Fase 31) — un Documento
-/// compartido no tiene un único "responsable de cartera" sin una decisión de
-/// producto que no se ha tomado todavía. Acotado a los roles globales por
-/// ahora; el resumen por Gestor CAE queda en Project-Hydra-Negocio/tecnico/ROADMAP.md como extensión futura.
+/// Destinatarios: cuentas activas de Administrador y Dirección CAE del Tenant propietario
+/// o de un Operador CAE externo que cumpla el mismo criterio que para Visitas urgentes.
+/// La elegibilidad y la dirección se comprueban de nuevo antes de cada envío.
 ///
 /// Cálculo de alertas reutilizado de <see cref="ObtenerAlertasQueryHandler.CalcularAsync"/>
 /// sin pasar por <see cref="IAlcanceDatosService"/> (que depende del usuario
@@ -109,10 +102,8 @@ public class EnvioAlertasVencimientoHostedService(
         {
             stoppingToken.ThrowIfCancellationRequested();
 
-            // Aislado igual que ProcesadorAnalisisDocumentoHostedService: sin
-            // este try/catch, un tenant sin destinatarios válidos o con un
-            // fallo persistente de IEmailService abortaba este foreach
-            // entero y dejaba sin resumen diario a los tenants siguientes.
+            // Un fallo imprevisto al procesar o registrar el resultado de un Tenant
+            // no impide enviar el resumen a los siguientes.
             try
             {
                 await ProcesarTenantAsync(tenantId, stoppingToken);
@@ -129,10 +120,10 @@ public class EnvioAlertasVencimientoHostedService(
     }
 
     // ASVS 4.0.3 V7.1.1: sin la excepción entera (su mensaje puede citar la dirección de un destinatario).
-    private void RegistrarFalloDeTenant(Guid tenantId, Exception ex) =>
+    private void RegistrarFalloDeTenant(Guid tenantId, Exception ex, Guid? correlacion = null) =>
         logger.LogError(
-            "Falló el envío del resumen de alertas de vencimiento del tenant {TenantId} ({TipoExcepcion}); se continúa con el resto de tenants en este ciclo.",
-            tenantId, ex.GetType().Name);
+            "Falló el envío del resumen de alertas de vencimiento del tenant {TenantId} ({TipoExcepcion}, correlación {Correlacion:N}).",
+            tenantId, ex.GetType().Name, correlacion);
 
     private async Task ProcesarTenantAsync(Guid tenantId, CancellationToken stoppingToken)
     {
@@ -150,26 +141,31 @@ public class EnvioAlertasVencimientoHostedService(
             && DiaDeNegocio.De(new DateTimeOffset(DateTime.SpecifyKind(ultimaEjecucion, DateTimeKind.Utc))) == DiaDeNegocio.Hoy())
             return;
 
+        (string? MensajeError, int AlertasEvaluadas) resultado;
         try
         {
-            // Éxito solo si TODOS los destinatarios recibieron el resumen —
-            // antes, un fallo de envío individual solo dejaba un warning en
-            // el log y el ciclo se registraba "exitosa" igual, ocultando el
-            // fallo en la pantalla de Automatizaciones.
-            var (mensajeError, alertasEvaluadas) = await EjecutarEnvioAsync(ambito, tenantId, stoppingToken);
-            await registroAutomatizaciones.RegistrarEjecucionAsync(
-                CatalogoAutomatizaciones.AlertasVencimientoDiarias, exitosa: mensajeError is null, stoppingToken,
-                mensajeError: mensajeError, elementosEvaluados: alertasEvaluadas);
+            resultado = await EjecutarEnvioAsync(ambito, tenantId, stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
+            var correlacion = Guid.NewGuid();
+            RegistrarFalloDeTenant(tenantId, ex, correlacion);
             await registroAutomatizaciones.RegistrarEjecucionAsync(
-                CatalogoAutomatizaciones.AlertasVencimientoDiarias, exitosa: false, stoppingToken, mensajeError: ex.Message);
-            throw;
+                CatalogoAutomatizaciones.AlertasVencimientoDiarias, exitosa: false, stoppingToken,
+                mensajeError: DetalleFalloResumenVencimientos.DeCiclo(correlacion));
+            return;
         }
+
+        await registroAutomatizaciones.RegistrarEjecucionAsync(
+            CatalogoAutomatizaciones.AlertasVencimientoDiarias, exitosa: resultado.MensajeError is null, stoppingToken,
+            mensajeError: resultado.MensajeError, elementosEvaluados: resultado.AlertasEvaluadas);
     }
 
-    /// <returns>El mensaje de error si al menos un destinatario no recibió el correo (null si todos lo recibieron), y cuántas alertas se evaluaron.</returns>
+    /// <returns>El detalle seguro del fallo, si lo hubo, y cuántas alertas se evaluaron.</returns>
     protected virtual async Task<(string? MensajeError, int AlertasEvaluadas)> EjecutarEnvioAsync(IServiceScope ambito, Guid tenantId, CancellationToken stoppingToken)
     {
         var dbContext = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
@@ -187,51 +183,47 @@ public class EnvioAlertasVencimientoHostedService(
         if (alertas.Count == 0) return (null, 0);
 
         var directorio = ambito.ServiceProvider.GetRequiredService<DirectorioUsuariosTenant>();
-        var administradores = await directorio.ObtenerVisiblesEnRolAsync(Roles.Administrador, stoppingToken);
-        var direccionCae = await directorio.ObtenerVisiblesEnRolAsync(Roles.DireccionCae, stoppingToken);
-
-        var destinatarios = administradores.Concat(direccionCae)
-            .Where(u => !string.IsNullOrWhiteSpace(u.Email))
-            .DistinctBy(u => u.Id)
-            .ToList();
-
-        if (destinatarios.Count == 0) return (null, alertas.Count);
-
         var emailService = ambito.ServiceProvider.GetRequiredService<IEmailService>();
         var (asunto, cuerpo) = ConstruirCorreo(alertas, opciones.Value.UrlBase);
 
-        // REC-126: un fallo de envío individual (Result fallido, sin lanzar
-        // excepción) marcaba la ejecución como no exitosa pero sin ningún
-        // mensaje que explicara por qué — el panel mostraba "Fallida" a
-        // secas. Se acumulan los errores de los destinatarios fallidos para
-        // que RegistrarEjecucionAsync tenga algo que mostrar.
-        var mensajeError = await EnviarResumenAsync(emailService, destinatarios, asunto, cuerpo, tenantId, stoppingToken);
+        var mensajeError = await EnviarResumenAsync(emailService, directorio, asunto, cuerpo, tenantId, stoppingToken);
         return (mensajeError, alertas.Count);
     }
 
-    /// <returns>El mensaje de error acumulado (null si todos recibieron el resumen). Va al estado de la automatización, no al registro.</returns>
-    internal async Task<string?> EnviarResumenAsync(
-        IEmailService emailService, IReadOnlyList<CuentaVisibleEnRol> destinatarios,
+    internal Task<string?> EnviarResumenAsync(
+        IEmailService emailService, DirectorioUsuariosTenant directorio,
+        string asunto, string cuerpo, Guid tenantId, CancellationToken stoppingToken) =>
+        EnviarCorreosAsync(emailService, directorio.ObtenerCorreosParaResumenVencimientosAsync(stoppingToken),
+            asunto, cuerpo, tenantId, stoppingToken);
+
+    /// <returns>El detalle seguro para Automatizaciones si falló algún envío o no hubo destinatarios.</returns>
+    internal async Task<string?> EnviarCorreosAsync(
+        IEmailService emailService, IAsyncEnumerable<string> destinatarios,
         string asunto, string cuerpo, Guid tenantId, CancellationToken stoppingToken)
     {
-        var errores = new List<string>();
-        foreach (var destinatario in destinatarios)
+        var correlacion = Guid.NewGuid();
+        var fallos = 0;
+        var huboDestinatarios = false;
+        await foreach (var correo in destinatarios.WithCancellation(stoppingToken))
         {
+            huboDestinatarios = true;
             var resultado = await emailService.EnviarAsync(
-                destinatario.Email!, asunto, cuerpo, TipoAvisoCorreo.Informativo,
+                correo, asunto, cuerpo, TipoAvisoCorreo.Informativo,
                 cancellationToken: stoppingToken);
             if (resultado.EsFallido)
             {
-                errores.Add($"{destinatario.Email}: {resultado.Error.Mensaje}");
-                // ASVS 4.0.3 V7.1.1: ni la dirección ni el mensaje del error (que un IEmailService puede
-                // componer con ella) van al registro; el código basta para clasificar el fallo.
+                fallos++;
+                // El código de IEmailService clasifica el fallo. El mensaje puede contener datos personales.
                 logger.LogWarning(
-                    "No se pudo enviar el resumen de alertas de vencimiento a un destinatario (tenant {TenantId}, código {Codigo}).",
-                    tenantId, resultado.Error.Codigo);
+                    "Falló un envío del resumen de alertas de vencimiento (tenant {TenantId}, código {Codigo}, correlación {Correlacion:N}).",
+                    tenantId, resultado.Error.Codigo, correlacion);
             }
         }
 
-        return errores.Count == 0 ? null : string.Join("; ", errores);
+        if (!huboDestinatarios)
+            return DetalleFalloResumenVencimientos.CodigoSinDestinatarios;
+
+        return fallos == 0 ? null : DetalleFalloResumenVencimientos.DeEnvios(correlacion, fallos);
     }
 
     // internal para poder probar la normalización de la URL base sin levantar el servicio (InternalsVisibleTo de Web.Tests).

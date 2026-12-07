@@ -239,6 +239,9 @@ public class AlcanceDeCredencialesDeAccesoTests
             string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
 
+        public Task<IReadOnlyList<Empresa>> ListarActivasPorRazonSocialAsync(string razonSocial, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Empresa>>([]);
+
         public Task<Empresa?> ObtenerDuplicadaPorRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
             Task.FromResult<Empresa?>(null);
 

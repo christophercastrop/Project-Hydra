@@ -53,14 +53,8 @@ public class CrearSubcontrataCommandHandler(
 {
     public async Task<Result<Guid>> Handle(CrearSubcontrataCommand request, CancellationToken cancellationToken)
     {
-        if (await repositorio.ExisteConRazonSocialAsync(request.RazonSocial, cancellationToken: cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Subcontrata.RazonSocialDuplicada", "Ya existe una subcontrata con esta razón social."));
-
-        if (await DuplicadosEmpresa.ComprobarRazonSocialAsync(repositorio, request.RazonSocial, null, "Subcontrata.RazonSocialDuplicada", cancellationToken) is { } duplicadaRazonSocial)
-            return Result.Fallo<Guid>(duplicadaRazonSocial);
-
-        if (await DuplicadosEmpresa.ComprobarAsync(repositorio, request.Cif, null, "Subcontrata.CifDuplicado", cancellationToken) is { } duplicadoCif)
-            return Result.Fallo<Guid>(duplicadoCif);
+        if (await DuplicadosEmpresa.ComprobarAltaAsync(repositorio, request.RazonSocial, request.Cif, "Subcontrata", cancellationToken) is { } conflicto)
+            return conflicto;
 
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md.
         var clienteIds = request.ClienteIds.Distinct().ToList();

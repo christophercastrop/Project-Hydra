@@ -14,8 +14,8 @@ namespace CaeManager.Application.Tests.Operaciones.IncorporacionCartera;
 /// Autorización y orquestación de la solicitud de incorporación a cartera
 /// (contrato de Mi trabajo Gen2 multi-Tenant § 13): solo un Gestor CAE pide,
 /// solo un Coordinador CAE del mismo Operador CAE resuelve y nunca la suya,
-/// el Gestor CAE solo revoca la suya, y todo rol se lee en la organización
-/// del usuario, no en el Tenant que tenga abierto.
+/// el Coordinador CAE solo revoca incorporaciones con Asignación de Cartera vigente,
+/// y el Gestor CAE solo revoca la suya. Los roles se leen en el Tenant de origen del usuario.
 /// </summary>
 public class IncorporacionCarteraCommandsTests
 {
@@ -642,9 +642,30 @@ public class IncorporacionCarteraCommandsTests
     }
 
     [Fact]
-    public async Task Un_Coordinador_CAE_revoca_la_incorporacion_de_un_Gestor_CAE_y_le_avisa()
+    public async Task El_Coordinador_CAE_no_encuentra_la_incorporacion_sin_Asignacion_de_Cartera_vigente()
     {
         var solicitud = Aceptada();
+        _catalogo.CarterasVigentes.Remove(solicitud.AsignacionCarteraId!.Value);
+        Aceptada(Guid.NewGuid());
+
+        var resultado = await Revocar(Como(_coordinador, "CoordinadorCae"))
+            .Handle(new RevocarIncorporacionCarteraCommand(solicitud.Id), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("SolicitudCartera.NoEncontrada");
+        _bloqueo.Exclusivos.Should().Equal([_gestor]);
+        solicitud.Estado.Should().Be(EstadoSolicitudIncorporacionCartera.Aceptada);
+        solicitud.RevocadaPorUsuarioId.Should().BeNull();
+        _catalogo.TenantsAlRetirar.Should().BeEmpty();
+        _catalogo.TenantsAlGuardar.Should().BeEmpty();
+        _notificaciones.Notificaciones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_Coordinador_CAE_revoca_la_incorporacion_vigente_de_un_Gestor_CAE_y_le_avisa()
+    {
+        var solicitud = Aceptada();
+        _catalogo.CarterasVigentes.Should().Contain(solicitud.AsignacionCarteraId!.Value);
         var eventos = new List<string>();
         _bloqueo.Eventos = eventos;
         _catalogo.Eventos = eventos;
@@ -663,19 +684,24 @@ public class IncorporacionCarteraCommandsTests
         _bloqueo.Exclusivos.Should().Equal([_gestor],
             "decidir si la fila heredada sobra exige serializar con otra revocación o con el job sobre la cartera de " +
             "la misma persona: el exclusivo es sobre el Gestor CAE solicitante, no sobre quien revoca (B-02a, ronda 5)");
-        eventos.Should().Equal(["exclusivo", "retirar"],
-            "el candado tiene que estar tomado antes de que RetirarAsync lea las demás carteras; tomado después no serializa nada");
+        eventos.Should().Equal(["exclusivo", "filtrar", "retirar"],
+            "el candado se toma antes de comprobar la vigencia y de retirar la Asignación de Cartera");
     }
 
-    [Fact]
-    public async Task El_Gestor_CAE_revoca_la_suya_sin_avisarse_a_si_mismo()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_Gestor_CAE_revoca_la_suya_sin_avisarse_a_si_mismo(bool carteraVigente)
     {
         var solicitud = Aceptada();
+        if (!carteraVigente)
+            _catalogo.CarterasVigentes.Remove(solicitud.AsignacionCarteraId!.Value);
 
         var resultado = await Revocar(Como(_gestor, "GestorCae"))
             .Handle(new RevocarIncorporacionCarteraCommand(solicitud.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        solicitud.Estado.Should().Be(EstadoSolicitudIncorporacionCartera.Revocada);
         solicitud.RevocadaPorUsuarioId.Should().Be(_gestor);
         _notificaciones.Notificaciones.Should().BeEmpty();
     }
