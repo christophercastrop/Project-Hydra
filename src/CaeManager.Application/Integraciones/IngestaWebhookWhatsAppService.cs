@@ -44,7 +44,11 @@ public class IngestaWebhookWhatsAppService(
 {
     private readonly List<string> _archivosGuardados = [];
 
-    /// <summary>Ver el comentario homónimo en <see cref="IngestaWebhookService"/> — mismo criterio de compensación de blobs huérfanos (auditoría módulo 6).</summary>
+    /// <summary>
+    /// Claves exclusivas de este intento, incluidas las que pudieron quedar referenciadas en el guardado
+    /// previo a la respuesta automática. La compensación comprueba las referencias confirmadas antes de borrar
+    /// y avisa cuando conserva archivos porque no puede decidir el borrado.
+    /// </summary>
     public IReadOnlyList<string> ArchivosGuardados => _archivosGuardados;
 
     public async Task<IReadOnlyList<MensajeWhatsAppRecibidoEvent>> ProcesarAsync(

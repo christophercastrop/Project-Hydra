@@ -192,7 +192,7 @@ public partial class Visita360PaginaTests : BunitContext
         TramoAntelacion? tramo = null) => new(
         id ?? VisitaId, centro, "Titular Demo S.A.", Guid.NewGuid(), "Contratista Demo S.L.", Hoy, Hoy,
         Notas: "Puerta de servicio.", NotificadoCliente: false,
-        Trabajadores: [new(Paula, "Paula Campos"), new(Diego, "Diego Ruiz")],
+        Trabajadores: [new(Paula, "Paula Campos"), new(Diego, "Diego Ruiz")], TotalTrabajadores: 2,
         HoraEstimadaAcceso: new TimeOnly(8, 0), FechaHoraSolicitudUtc: null, FechaHoraExpedienteCompletoUtc: null,
         AntelacionNominalHoras: tramo is null ? null : 15, AntelacionEfectivaHoras: tramo is null ? null : 15, Tramo: tramo, AtribucionUrgencia.SinUrgencia,
         CentroRequiereGestionCae: requiereGestion, CentroGestionadoPorCorreo: porCorreo,
@@ -253,6 +253,16 @@ public partial class Visita360PaginaTests : BunitContext
 
     private static AngleSharp.Dom.IElement FilaDeDocumento(IRenderedComponent<VisitaDetalle> cut, string tipo) =>
         cut.FindAll("[data-pieza=fila]").Single(f => f.QuerySelector(".fila-relacion-nombre")?.TextContent.Trim() == tipo);
+
+    [Fact]
+    public void La_ficha_cuenta_los_vinculos_aunque_no_haya_Trabajadores_visibles_en_el_detalle()
+    {
+        var detalle = Detalle(porCorreo: false) with { Trabajadores = [], TotalTrabajadores = 2 };
+        var (cut, _) = Montar(detalle);
+
+        var campo = cut.FindAll(".visita360-datos > div").Single(c => c.QuerySelector("dt")?.TextContent == "Trabajadores");
+        campo.QuerySelector("dd")!.TextContent.Trim().Should().Be("2");
+    }
 
     [Theory]
     [InlineData(EstadoDocumento.Vencido, "Gestionar")]

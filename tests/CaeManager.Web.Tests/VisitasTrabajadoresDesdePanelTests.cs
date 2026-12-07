@@ -44,21 +44,25 @@ public class VisitasTrabajadoresDesdePanelTests : BunitContext
         public Guid VisitaId { get; } = Guid.NewGuid();
         public Guid Version { get; private set; } = Guid.NewGuid();
         public bool Cancelada { get; set; }
+        public int VinculosOcultos { get; set; }
         public List<TrabajadorVisitaDto> Entran { get; } = [];
         public List<TrabajadorSelectorDto> Candidatos { get; } = [];
         public List<TrabajadorVisitaDto> Quitados { get; } = [];
         public List<object> Comandos { get; } = [];
         public int ConsultasCandidatos { get; private set; }
 
+        private int TotalTrabajadores => Entran.Count + VinculosOcultos;
+
         private VisitaListaDto Fila() => new(
             VisitaId, Guid.NewGuid(), "Centro Norte", Guid.NewGuid(), "Iberojet S.A.", Guid.NewGuid(), "Instalaciones Arbeko S.L.",
-            Hoy, Hoy.AddDays(2), TotalTrabajadores: Entran.Count, DocumentacionCompleta: false, NotificadoCliente: false,
+            Hoy, Hoy.AddDays(2), TotalTrabajadores, DocumentacionCompleta: false, NotificadoCliente: false,
             OrigenVisita.Correo, NivelUrgenciaVisita.Urgente, EstaCancelada: Cancelada, Version: Version,
             Trabajadores: Entran.Select(t => t.NombreCompleto).ToList());
 
         private DetalleVisitaDto Detalle() => new(
             VisitaId, "Centro Norte", "Iberojet S.A.", Guid.NewGuid(), "Instalaciones Arbeko S.L.", Hoy, Hoy.AddDays(2),
-            Notas: null, NotificadoCliente: false, Trabajadores: Entran.ToList(), HoraEstimadaAcceso: null, FechaHoraSolicitudUtc: null,
+            Notas: null, NotificadoCliente: false, Trabajadores: Entran.ToList(), TotalTrabajadores,
+            HoraEstimadaAcceso: null, FechaHoraSolicitudUtc: null,
             FechaHoraExpedienteCompletoUtc: null, AntelacionNominalHoras: null, AntelacionEfectivaHoras: null, Tramo: null,
             AtribucionUrgencia.SinUrgencia, EstaCancelada: Cancelada, Version: Version);
 
@@ -247,6 +251,38 @@ public class VisitasTrabajadoresDesdePanelTests : BunitContext
         var boton = BotonesQuitar(cut).Single();
         boton.HasAttribute("disabled").Should().BeTrue();
         boton.GetAttribute("title").Should().Be("No se puede quitar al último: para eso está «Cancelar visita»");
+    }
+
+    [Theory]
+    [InlineData(0, "Sin trabajadores asignados.")]
+    [InlineData(1, "Trabajadores que entran (1)")]
+    public async Task Sin_nombres_el_panel_distingue_cero_vinculos_de_vinculos_ocultos(int vinculosOcultos, string texto)
+    {
+        var mediator = ConTrabajadores();
+        mediator.VinculosOcultos = vinculosOcultos;
+        var cut = await AbrirPestanaTrabajadoresAsync(mediator);
+
+        cut.Find(".drawer-panel .texto-vacio-seccion").TextContent.Trim().Should().Be(texto);
+        cut.FindAll(".visitas-trabajadores-lista").Should().BeEmpty();
+        BotonesQuitar(cut).Should().BeEmpty();
+
+        await cut.FindAll(".drawer-panel [role=tab]").First(t => t.TextContent.Trim() == "Información").ClickAsync(new MouseEventArgs());
+        var campo = cut.FindAll(".visitas-detalle-campo").Single(c => c.QuerySelector("dt")?.TextContent == "Trabajadores");
+        campo.QuerySelector("dd")!.TextContent.Trim().Should().Be(vinculosOcultos.ToString());
+    }
+
+    [Fact]
+    public async Task Se_puede_quitar_al_unico_visible_si_queda_otro_vinculo_guardado()
+    {
+        var mediator = ConTrabajadores("Ana García Ruiz");
+        mediator.VinculosOcultos = 1;
+        var cut = await AbrirPestanaTrabajadoresAsync(mediator);
+
+        NombresQueEntran(cut).Should().Equal(["Ana García Ruiz"]);
+        cut.Find(".drawer-panel .texto-vacio-seccion").TextContent.Trim().Should().Be("Trabajadores que entran (2)");
+        var boton = BotonesQuitar(cut).Single();
+        boton.HasAttribute("disabled").Should().BeFalse();
+        boton.GetAttribute("title").Should().Be("Quitar de la visita");
     }
 
     [Fact]

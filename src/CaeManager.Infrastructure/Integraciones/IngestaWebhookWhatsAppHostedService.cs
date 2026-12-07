@@ -164,12 +164,11 @@ public class IngestaWebhookWhatsAppHostedService(
                 {
                     await ambito.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(stoppingToken);
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Compensación best-effort (auditoría módulo 6) — ver
-                    // CompensacionBlobsHuerfanosIngesta e IngestaWebhookHostedService.
-                    await CompensacionBlobsHuerfanosIngesta.EliminarSiOrfanosAsync(
-                        evento.Id, ingesta.ArchivosGuardados, ambito.ServiceProvider.GetRequiredService<IFileStorageService>(), logger);
+                    // El guardado previo a la respuesta automática pudo confirmar adjuntos.
+                    await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(
+                        evento, ingesta.ArchivosGuardados, ex, ambitoFactory, logger);
                     throw;
                 }
 
