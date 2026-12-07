@@ -152,7 +152,7 @@ public class ProcesadorAnalisisDocumentoHostedService(
         await SondeoConRetroceso.EjecutarAsync(
             eleccionLider, "procesador-analisis-documento", SondearTodosLosTenantsAsync,
             new RetrocesoSondeo(IntervaloSondeo, TopeSondeo), reloj,
-            ex => logger.LogError(ex, "Falló un ciclo de sondeo de la cola de análisis IA."),
+            ex => logger.LogError("Falló un ciclo de sondeo de la cola de análisis IA. {Diagnostico}", DiagnosticoExcepcion.Describir(ex)),
             stoppingToken);
     }
 
@@ -208,9 +208,9 @@ public class ProcesadorAnalisisDocumentoHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló el sondeo de la cola de análisis IA del tenant {TenantId}; se continúa con el resto de tenants en este tick.",
-                    tenantId);
+                logger.LogError(
+                    "Falló el sondeo de la cola de análisis IA del Tenant propietario {TenantId}. El ciclo continúa con los demás. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
 
                 // Pudo fallar con un trabajo ya reclamado: no se retrocede por él (ver SondeoConRetroceso).
                 huboTrabajo = true;
@@ -257,9 +257,9 @@ public class ProcesadorAnalisisDocumentoHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló la medición de profundidad de cola del tenant {TenantId}; se continúa con el resto de tenants.",
-                    tenantId);
+                logger.LogError(
+                    "Falló la medición de profundidad de cola del Tenant propietario {TenantId}. La medición continúa con los demás. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
 
@@ -392,9 +392,9 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 // documento ya subido. Lo que cambia es que ahora reintenta
                 // hasta TrabajoAnalisisDocumento.MaximoIntentos veces antes
                 // de darlo por perdido, en vez de una sola línea de log.
-                logger.LogError(ex,
-                    "Falló el análisis {Tipo} del trabajo {TrabajoId} (documento {DocumentoId}, tenant {TenantId}, intento {Intento}).",
-                    trabajo.Tipo, trabajo.Id, trabajo.DocumentoId, tenantId, trabajo.Intentos + 1);
+                logger.LogError(
+                    "Falló el análisis {Tipo} del trabajo {TrabajoId} (documento {DocumentoId}, Tenant propietario {TenantId}, intento {Intento}). {Diagnostico}",
+                    trabajo.Tipo, trabajo.Id, trabajo.DocumentoId, tenantId, trabajo.Intentos + 1, DiagnosticoExcepcion.Describir(ex));
 
                 seguimiento.RegistrarFallo(trabajo, ex);
             }

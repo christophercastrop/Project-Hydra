@@ -11,30 +11,35 @@ namespace CaeManager.Application.Tests.DocumentosIa;
 /// D3 (decisión del propietario del producto): un fallo transitorio no debe
 /// generar un evento de Sentry por intento — solo al agotar los reintentos,
 /// con el historial adjunto. Un fallo definitivo (FileNotFoundException) no
-/// tiene reintentos que agotar, así que captura de inmediato. Son dos
+/// tiene reintentos que agotar, así que alerta de inmediato. Son dos
 /// propiedades distintas, verificadas por separado.
 /// </summary>
 public class SeguimientoReintentosAnalisisIaTests
 {
+    private const string TextoPrivado = "Documento de Persona Sintética, NIF TEST0002B, ruta archivo-empresa";
+
     private static TrabajoAnalisisDocumento CrearTrabajo() =>
         new(Guid.NewGuid(), Guid.NewGuid(), TipoAnalisisDocumento.VerificacionIa);
 
     [Fact]
-    public void Un_fallo_transitorio_no_captura_mientras_queden_reintentos()
+    public void Un_fallo_transitorio_guarda_solo_el_tipo_y_no_alerta_mientras_queden_reintentos()
     {
         var alerta = new AlertaOperativaFalsa();
         using var seguimiento = new SeguimientoReintentosAnalisisIa(alerta);
         var trabajo = CrearTrabajo();
 
         seguimiento.AlEmpezarIntento(trabajo.Id);
-        seguimiento.RegistrarFallo(trabajo, new IOException("Timeout llamando al proveedor de IA."));
+        seguimiento.RegistrarFallo(trabajo, new IOException(TextoPrivado));
 
         trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Pendiente, "todavía no se alcanzó MaximoIntentos");
+        trabajo.UltimoError.Should().Be(nameof(IOException));
+        alerta.Alertas.Should().BeEmpty();
         alerta.ExcepcionesCapturadas.Should().BeEmpty("un fallo transitorio con reintentos restantes no debe generar un evento de Sentry");
+        alerta.ExcepcionesSinMensajeCapturadas.Should().BeEmpty();
     }
 
     [Fact]
-    public void Un_fallo_transitorio_captura_UNA_sola_vez_al_agotar_los_reintentos_con_el_historial_adjunto()
+    public void Al_agotar_los_reintentos_emite_una_alerta_con_el_historial_saneado()
     {
         var alerta = new AlertaOperativaFalsa();
         using var seguimiento = new SeguimientoReintentosAnalisisIa(alerta);
@@ -43,35 +48,52 @@ public class SeguimientoReintentosAnalisisIaTests
         for (var intento = 1; intento < TrabajoAnalisisDocumento.MaximoIntentos; intento++)
         {
             seguimiento.AlEmpezarIntento(trabajo.Id);
-            seguimiento.RegistrarFallo(trabajo, new IOException($"Fallo transitorio número {intento}."));
+            seguimiento.RegistrarFallo(trabajo, new IOException(TextoPrivado));
         }
 
-        alerta.ExcepcionesCapturadas.Should().BeEmpty("aún quedaba al menos un reintento");
+        alerta.ExcepcionesSinMensajeCapturadas.Should().BeEmpty("aún quedaba al menos un reintento");
 
         seguimiento.AlEmpezarIntento(trabajo.Id);
-        seguimiento.RegistrarFallo(trabajo, new IOException("Fallo transitorio definitivo."));
+        var excepcion = new IOException(TextoPrivado, new TimeoutException("Causa privada"));
+        seguimiento.RegistrarFallo(trabajo, excepcion);
 
         trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido);
-        alerta.ExcepcionesCapturadas.Should().ContainSingle("tres intentos fallidos del mismo trabajo deben generar UNA sola alerta, no tres");
-        alerta.ExcepcionesCapturadas[0].MigasDePan.Should().HaveCount(
-            TrabajoAnalisisDocumento.MaximoIntentos - 1,
-            "los intentos anteriores al que agota deben quedar adjuntos como historial, no perdidos");
+        trabajo.UltimoError.Should().Be(nameof(IOException));
+        alerta.ExcepcionesCapturadas.Should().BeEmpty();
+        alerta.Alertas.Should().BeEmpty();
+        var captura = alerta.ExcepcionesSinMensajeCapturadas.Should().ContainSingle().Which;
+        captura.Codigo.Should().Be("DocumentosIa.AnalisisFallido");
+        captura.Excepcion.Should().BeSameAs(excepcion);
+        var migas = captura.MigasDePan;
+        migas.Should().HaveCount(TrabajoAnalisisDocumento.MaximoIntentos);
+        for (var intento = 1; intento <= TrabajoAnalisisDocumento.MaximoIntentos; intento++)
+            migas[intento - 1].Should().Be($"Intento {intento}/{TrabajoAnalisisDocumento.MaximoIntentos} de VerificacionIa falló para el trabajo {trabajo.Id}: IOException");
     }
 
-    [Fact]
-    public void Un_fallo_definitivo_captura_de_inmediato_sin_gastar_reintentos()
+    [Theory]
+    [InlineData(true, nameof(FileNotFoundException))]
+    [InlineData(false, nameof(NotSupportedException))]
+    public void Un_fallo_definitivo_alerta_de_inmediato_sin_gastar_reintentos(bool faltaArchivo, string tipoExcepcion)
     {
         var alerta = new AlertaOperativaFalsa();
         using var seguimiento = new SeguimientoReintentosAnalisisIa(alerta);
         var trabajo = CrearTrabajo();
 
         seguimiento.AlEmpezarIntento(trabajo.Id);
-        seguimiento.RegistrarFallo(trabajo, new FileNotFoundException("No encontramos el archivo solicitado."));
+        seguimiento.RegistrarFallo(trabajo, faltaArchivo
+            ? new FileNotFoundException(TextoPrivado, "ruta-privada")
+            : new NotSupportedException(TextoPrivado));
 
         trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido, "no tiene sentido reintentar algo que no puede cambiar de resultado");
         trabajo.Intentos.Should().Be(1, "el salto a Fallido es inmediato, no por agotar MaximoIntentos");
-        alerta.ExcepcionesCapturadas.Should().ContainSingle("el primer intento ya es el último — no hay reintentos que esperar");
-        alerta.ExcepcionesCapturadas[0].MigasDePan.Should().BeEmpty("no hubo intentos previos que dejaran historial");
+        trabajo.UltimoError.Should().Be(tipoExcepcion);
+        alerta.ExcepcionesCapturadas.Should().BeEmpty();
+        alerta.Alertas.Should().BeEmpty();
+        var captura = alerta.ExcepcionesSinMensajeCapturadas.Should().ContainSingle().Which;
+        captura.Codigo.Should().Be("DocumentosIa.AnalisisFallido");
+        captura.Excepcion.GetType().Name.Should().Be(tipoExcepcion);
+        captura.MigasDePan.Should().ContainSingle().Which
+            .Should().EndWith($"{trabajo.Id}: {tipoExcepcion}").And.NotContainAny(TextoPrivado, "ruta-privada");
     }
 
     [Fact]
@@ -95,11 +117,10 @@ public class SeguimientoReintentosAnalisisIaTests
         seguimiento.AlEmpezarIntento(trabajoB.Id);
         seguimiento.RegistrarFallo(trabajoB, new IOException($"Fallo de B definitivo para el documento {trabajoB.DocumentoId}."));
 
-        alerta.ExcepcionesCapturadas.Should().ContainSingle("solo B llegó a agotar sus reintentos — A nunca generó evento");
-        var migasDeB = alerta.ExcepcionesCapturadas[0].MigasDePan;
-        migasDeB.Should().HaveCount(TrabajoAnalisisDocumento.MaximoIntentos - 1);
+        var migasDeB = alerta.ExcepcionesSinMensajeCapturadas.Should().ContainSingle("solo B llegó a agotar sus reintentos").Which.MigasDePan;
+        migasDeB.Should().HaveCount(TrabajoAnalisisDocumento.MaximoIntentos);
         migasDeB.Should().OnlyContain(
-            miga => miga.Contains(trabajoB.DocumentoId.ToString()),
+            miga => miga.Contains(trabajoB.Id.ToString()),
             "el historial adjunto al evento de B no debe contener migas de A");
     }
 
@@ -117,9 +138,9 @@ public class SeguimientoReintentosAnalisisIaTests
         seguimiento.AlEmpezarIntento(trabajo.Id);
         seguimiento.RegistrarFallo(trabajo, new FileNotFoundException("Segundo fallo, ahora definitivo."));
 
-        alerta.ExcepcionesCapturadas.Should().ContainSingle();
-        alerta.ExcepcionesCapturadas[0].MigasDePan.Should().ContainSingle(
-            miga => miga.Contains("Primer fallo"),
-            "la miga del primer intento debía seguir viva en el mismo ámbito cuando el segundo (definitivo) capturó");
+        var captura = alerta.ExcepcionesSinMensajeCapturadas.Should().ContainSingle().Which;
+        captura.MigasDePan.Should().ContainSingle(
+            miga => miga.EndsWith($"{trabajo.Id}: IOException"),
+            "la miga del primer intento debía seguir viva cuando el segundo emitió la alerta");
     }
 }

@@ -579,16 +579,20 @@
             @if (_pestanaDetalle == PestanaTrabajadores)
             {
                 @*
-                    Quién entra, con alta y baja sin abrir «Editar». Las dos escrituras son ICommand
-                    (AnadirTrabajadorAVisitaCommand / QuitarTrabajadorDeVisitaCommand) con la autorización y
-                    el alcance de EditarVisitaCommand; a Consulta y en una Visita cancelada la lista queda
-                    de solo lectura.
+                    Se nombran solo los Trabajadores visibles. El recuento incluye todos los vínculos
+                    guardados y determina si se puede quitar al último. A Consulta y en una Visita
+                    cancelada la lista queda de solo lectura.
                 *@
-                @if (_detalle.Trabajadores.Count == 0)
+                @if (_detalle.TotalTrabajadores == 0)
                 {
                     <p class="texto-vacio-seccion">@Textos["TrabajadoresPanelVacio"]</p>
                 }
-                else
+                else if (_detalle.Trabajadores.Count < _detalle.TotalTrabajadores)
+                {
+                    <p class="texto-vacio-seccion">@Textos["SubtituloTrabajadoresQueEntran", _detalle.TotalTrabajadores]</p>
+                }
+
+                @if (_detalle.Trabajadores.Count > 0)
                 {
                     <ul class="visitas-trabajadores-lista" aria-label="@Textos["TrabajadoresPanelLista"]">
                         @foreach (var trabajador in _detalle.Trabajadores)
@@ -600,8 +604,8 @@
                                     <SoloConEscritura>
                                         <button type="button" class="visitas-trabajador-quitar"
                                                 aria-label="@Textos["AriaQuitarTrabajador", trabajador.NombreCompleto]"
-                                                title="@(_detalle.Trabajadores.Count == 1 ? Textos["AyudaQuitarUltimoTrabajador"].Value : Textos["AyudaQuitarTrabajador"].Value)"
-                                                disabled="@(_detalle.Trabajadores.Count == 1 || _cambiandoTrabajadores)"
+                                                title="@(_detalle.TotalTrabajadores == 1 ? Textos["AyudaQuitarUltimoTrabajador"].Value : Textos["AyudaQuitarTrabajador"].Value)"
+                                                disabled="@(_detalle.TotalTrabajadores == 1 || _cambiandoTrabajadores)"
                                                 @onclick="() => AbrirQuitarTrabajador(trabajador)">
                                             <Icono Nombre="menos" Tamano="TamanoIcono.Pequeno" />
                                         </button>
@@ -652,7 +656,7 @@
                 }
                 <div class="visitas-detalle-campo">
                     <dt>@Textos["EtiquetaTrabajadores"]</dt>
-                    <dd>@_detalle.Trabajadores.Count</dd>
+                    <dd>@_detalle.TotalTrabajadores</dd>
                 </div>
                 <div class="visitas-detalle-campo">
                     <dt>@Textos["EtiquetaNotificadaTitular"]</dt>

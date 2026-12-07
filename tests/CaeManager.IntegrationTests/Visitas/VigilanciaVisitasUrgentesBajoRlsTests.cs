@@ -1,21 +1,25 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Configuracion;
+using CaeManager.Application.Configuracion.Queries.ObtenerEstadoAutomatizaciones;
 using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Notificaciones;
 using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.Infrastructure.Visitas;
 using CaeManager.IntegrationTests.Arranque;
 using CaeManager.IntegrationTests.EstadoMaterializado;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -68,6 +72,38 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
         var avisos = await AvisosAsync(tenant);
         avisos.Select(n => n.UsuarioDestinatarioId).Should().BeEquivalentTo(destinatarios, "uno solo por destinatario");
         avisos.Should().OnlyContain(n => n.Mensaje == mensaje);
+    }
+
+    [Fact]
+    public async Task Desactivar_una_cuenta_retira_su_aviso_aunque_conserve_el_rol_de_direccion()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        var (tenant, otrosDestinatarios) = await TenantConDestinatariosAsync(await TenantsConCentroAsync());
+        var cuentaId = Guid.NewGuid();
+        await fixture.Arnes.ComoBootstrapAsync(async db =>
+        {
+            var rol = await db.Roles.SingleAsync(r => r.Name == Roles.DireccionCae);
+            db.Users.Add(new ApplicationUser { Id = cuentaId, TenantId = tenant, NombreCompleto = "Dirección de prueba" });
+            db.UserRoles.Add(new IdentityUserRole<Guid> { UserId = cuentaId, RoleId = rol.Id });
+            return await db.SaveChangesAsync();
+        });
+
+        var manana = DiaDeNegocio.Hoy().AddDays(1);
+        await AnadirVisitasAsync(tenant, 1, manana, manana);
+        await CicloAsync();
+        (await AvisosAsync(tenant)).Should().ContainSingle(n => n.UsuarioDestinatarioId == cuentaId && !n.Leida);
+
+        await fixture.Arnes.ComoBootstrapAsync(async db =>
+        {
+            (await db.Users.SingleAsync(u => u.Id == cuentaId)).Desactivar();
+            return await db.SaveChangesAsync();
+        });
+        await CicloAsync();
+
+        var avisos = await AvisosAsync(tenant);
+        avisos.Should().ContainSingle(n => n.UsuarioDestinatarioId == cuentaId && n.Leida);
+        avisos.Where(n => !n.Leida).Select(n => n.UsuarioDestinatarioId).Should().BeEquivalentTo(otrosDestinatarios);
     }
 
     [Fact]
@@ -160,6 +196,46 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
         enOtroTenantSinFiltros.Should().Be(0);
     }
 
+    [Fact]
+    public async Task El_estado_del_fallo_es_legible_en_su_Tenant_propietario_y_ajeno_a_la_otra_sesion()
+    {
+        var nombrePropietario = CatalogoPilotoOutbound.NombreTenantOperador;
+        var tenantPropietario = await fixture.Arnes.TenantIdAsync(nombrePropietario);
+        var cuentas = CuentasPilotoOutbound.Locales;
+
+        Task<AutomatizacionDto> LeerEstadoAsync(string nombreTenant, string correo) =>
+            fixture.Arnes.ComoCuentaAsync(nombreTenant, correo, async sp =>
+                (await sp.GetRequiredService<ISender>().Send(new ObtenerEstadoAutomatizacionesQuery()))
+                    .Single(e => e.Id == CatalogoAutomatizaciones.VigilanciaVisitasUrgentes));
+
+        var ajenoAntes = await LeerEstadoAsync(CatalogoPilotoOutbound.NombreTenantC, cuentas.AdministradorT1);
+        var servicios = fixture.Arnes.Servicios;
+        using var vigilancia = new VigilanciaConFallo(
+            servicios.GetRequiredService<IServiceScopeFactory>(), servicios.GetRequiredService<IEleccionLiderService>(),
+            servicios.GetRequiredService<ILogger<VigilanciaVisitasUrgentesHostedService>>());
+
+        try
+        {
+            using (AmbitoActorAuditoria.EstablecerSistema())
+                await vigilancia.ProcesarTenantsAsync([tenantPropietario], CancellationToken.None);
+
+            var ajenoDespues = await LeerEstadoAsync(CatalogoPilotoOutbound.NombreTenantC, cuentas.AdministradorT1);
+            ajenoDespues.Should().BeEquivalentTo(ajenoAntes);
+
+            var propio = await LeerEstadoAsync(nombrePropietario, cuentas.AdministradorOperador);
+            propio.UltimoResultadoExitoso.Should().BeFalse();
+            propio.UltimoMensajeError.Should().Be("No se pudo completar la vigilancia de gestiones urgentes de visita.");
+        }
+        finally
+        {
+            using var actor = AmbitoActorAuditoria.EstablecerSistema();
+            using var normal = new VigilanciaVisitasUrgentesHostedService(
+                servicios.GetRequiredService<IServiceScopeFactory>(), servicios.GetRequiredService<IEleccionLiderService>(),
+                servicios.GetRequiredService<ILogger<VigilanciaVisitasUrgentesHostedService>>());
+            await normal.ProcesarTenantsAsync([tenantPropietario], CancellationToken.None);
+        }
+    }
+
     /// <summary>
     /// Si dos instancias llegaran a la vez, lo último que las separa es el índice único. Aquí solo se
     /// fija el índice, con dos inserciones directas; no se ejerce el servicio en concurrencia.
@@ -217,18 +293,49 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     }
 
     [Fact]
-    public async Task Una_sugerencia_de_visita_sin_Centro_resuelto_cuenta_en_el_Tenant_entero()
+    public async Task El_aviso_del_Administrador_cuenta_la_sugerencia_sin_Centro_del_buzon_compartido_y_excluye_la_personal()
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
-        var tenant = (await TenantsConCentroAsync())[0];
+        var tenant = await fixture.Arnes.TenantIdAsync(CatalogoPilotoOutbound.NombreTenantC);
+        var administradorId = (await fixture.Arnes.ComoCuentaAsync(
+            CatalogoPilotoOutbound.NombreTenantC, CuentasPilotoOutbound.Locales.AdministradorT1,
+            sp => sp.GetRequiredService<ICurrentUserService>().ObtenerUsuarioActualIdAsync()))!.Value;
+        var gestoraId = (await fixture.Arnes.ComoCuentaAsync(
+            CatalogoPilotoOutbound.NombreTenantOperador, CuentasPilotoOutbound.Locales.GestoraPrimera,
+            sp => sp.GetRequiredService<ICurrentUserService>().ObtenerUsuarioActualIdAsync()))!.Value;
 
         await CicloAsync();
-        var inicial = await EstadoAsync(tenant);
+        var inicial = (await EstadoAsync(tenant)).UltimosElementosEvaluados!.Value;
+        var mensajeInicial = (await AvisosAsync(tenant)).SingleOrDefault(n => n.UsuarioDestinatarioId == administradorId)?.Mensaje;
 
-        await fixture.Arnes.EnTenantAsync(tenant, async (db, _) =>
+        await AnadirSugerenciaUrgenteAsync(tenant, new ConexionIntegracion(
+            "personal-visitas@ejemplo.test", "Buzón personal de Visitas", gestorPropietarioId: gestoraId));
+        await CicloAsync();
+
+        var conPersonal = await EstadoAsync(tenant);
+        conPersonal.UltimoResultadoExitoso.Should().BeTrue();
+        conPersonal.UltimosElementosEvaluados.Should().Be(inicial);
+        var mensajeConPersonal = (await AvisosAsync(tenant)).SingleOrDefault(n => n.UsuarioDestinatarioId == administradorId)?.Mensaje;
+        mensajeConPersonal.Should().Be(mensajeInicial);
+
+        await AnadirSugerenciaUrgenteAsync(tenant, ConexionIntegracion.CrearBuzonCompartido(
+            "compartido-visitas@ejemplo.test", "Buzón compartido de Visitas", Guid.NewGuid().ToString(), administradorId));
+        await CicloAsync();
+
+        var conCompartida = await EstadoAsync(tenant);
+        conCompartida.UltimoResultadoExitoso.Should().BeTrue();
+        conCompartida.UltimosElementosEvaluados.Should().Be(inicial + 1);
+        (await AvisosAsync(tenant)).Should().ContainSingle(n => n.UsuarioDestinatarioId == administradorId)
+            .Which.Mensaje.Should().Be(MensajeEsperado(inicial + 1));
+    }
+
+    private Task<int> AnadirSugerenciaUrgenteAsync(Guid tenant, ConexionIntegracion conexion) =>
+        fixture.Arnes.EnTenantAsync(tenant, async (db, _) =>
         {
             var conversacion = new Conversacion("Solicitud urgente de entrada");
+            conversacion.AsociarConexion(conexion.Id, "solicitud-urgente");
+            db.ConexionesIntegracion.Add(conexion);
             db.Conversaciones.Add(conversacion);
             await db.SaveChangesAsync();
             var mensaje = conversacion.AgregarMensaje(
@@ -237,10 +344,6 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
             db.SugerenciasVisitaCorreo.Add(new SugerenciaVisitaCorreo(mensaje.Id, null, null, null, "Pide entrar hoy mismo", 90, 90, 0));
             return await db.SaveChangesAsync();
         });
-        await CicloAsync();
-
-        (await EstadoAsync(tenant)).UltimosElementosEvaluados.Should().Be(inicial.UltimosElementosEvaluados + 1);
-    }
 
     /// <summary>
     /// Con más de una página de urgentes, leer solo la primera contaría de menos. Las Visitas en curso
@@ -289,21 +392,13 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
         return conCentro;
     }
 
-    /// <summary>El primer Tenant con Administrador o Dirección CAE visibles: sin ellos, no se probaría el aviso.</summary>
+    /// <summary>El primer Tenant con destinatarios vigentes del aviso.</summary>
     private async Task<(Guid Tenant, IReadOnlyList<Guid> Destinatarios)> TenantConDestinatariosAsync(IEnumerable<Guid> tenants)
     {
         foreach (var tenant in tenants)
         {
-            var destinatarios = await fixture.Arnes.EnTenantAsync(tenant, async (_, sp) =>
-            {
-                var directorio = sp.GetRequiredService<DirectorioUsuariosTenant>();
-                var administradores = await directorio.ObtenerVisiblesEnRolAsync(Roles.Administrador);
-                var direccionCae = await directorio.ObtenerVisiblesEnRolAsync(Roles.DireccionCae);
-                var rolesEjercidos = await directorio.ObtenerRolesDeOperadoresDelegadosAsync();
-                return VigilanciaVisitasUrgentesHostedService
-                    .DestinatariosDelAviso(administradores, direccionCae, rolesEjercidos)
-                    .Select(u => u.Id).ToList();
-            });
+            var destinatarios = await fixture.Arnes.EnTenantAsync(tenant, (_, sp) =>
+                sp.GetRequiredService<DirectorioUsuariosTenant>().ObtenerDestinatariosAvisoVisitasUrgentesAsync(CancellationToken.None));
             if (destinatarios.Count > 0)
                 return (tenant, destinatarios);
         }
@@ -345,6 +440,14 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     {
         protected override Task<int> ContarGestionesUrgentesAsync(IServiceScope ambito, CancellationToken stoppingToken) =>
             Task.FromResult(0);
+    }
+
+    private sealed class VigilanciaConFallo(
+        IServiceScopeFactory ambitoFactory, IEleccionLiderService eleccionLider, ILogger<VigilanciaVisitasUrgentesHostedService> logger)
+        : VigilanciaVisitasUrgentesHostedService(ambitoFactory, eleccionLider, logger)
+    {
+        protected override Task<int> ContarGestionesUrgentesAsync(IServiceScope ambito, CancellationToken stoppingToken) =>
+            throw new IOException("No se pudo leer el archivo de persona@example.test.");
     }
 
     private sealed class RelojFijo(DateTimeOffset instante) : TimeProvider

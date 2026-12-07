@@ -1,8 +1,11 @@
+using System.Diagnostics;
+using System.Net;
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.Commands.FijarAcuseAutomaticoBuzon;
+using CaeManager.Application.Integraciones.Queries.ObtenerMensajesCarpeta;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
@@ -12,6 +15,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Auditing;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -20,6 +24,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
@@ -279,6 +284,75 @@ public class AcuseAutomaticoBuzonBajoRlsTests : IAsyncLifetime
             new ConexionIntegracionRepository(runtime),
             new AlcanceDatosService(runtime, actor, _tenantDeLaPeticion, new SesionPrivilegiadaAusente()),
             actor, runtime);
+    }
+
+    [Fact]
+    public async Task La_lectura_ajena_no_llama_a_Graph_y_la_propia_marca_la_plantilla_del_buzon_compartido()
+    {
+        const string direccion = "cartera+privada@example.test";
+        var buzon = ConexionIntegracion.CrearBuzonCompartido(direccion, "Buzón compartido", Guid.NewGuid().ToString("D"), _administrador);
+        buzon.FijarIdentidadBuzon("inbox-compartido");
+        buzon.MarcarIdentidadVerificada(DateTime.UtcNow);
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            _propietario.ConexionesIntegracion.Add(buzon);
+            await _propietario.SaveChangesAsync();
+        }
+
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = origen => origen.Name == Observabilidad.NombreOrigen,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+        };
+        ActivitySource.AddActivityListener(listener);
+        var transporte = new TransporteGraphParaLectura();
+        using var http = new HttpClient(transporte);
+        var graph = new Microsoft365GraphClient(http,
+            Options.Create(new Microsoft365GraphOptions { ClientId = "aplicacion-de-prueba", ClientSecret = "credencial-sintetica" }),
+            NullLogger<Microsoft365GraphClient>.Instance);
+        var consulta = new ObtenerMensajesCarpetaQuery(buzon.Id, "inbox-compartido");
+
+        ObtenerMensajesCarpetaQueryHandler HandlerDeLectura(CaeManagerDbContext db, ITenantActual tenant, ICurrentUserService actor) =>
+            new(new ConexionIntegracionRepository(db), new AccesoGraphService(new CredencialIntegracionRepository(db), graph),
+                graph, new AlcanceDatosService(db, actor, tenant, new SesionPrivilegiadaAusente()), db);
+
+        var usuarioAjenoId = Guid.NewGuid();
+        var actorAjeno = new CurrentUserServiceFalso(usuarioAjenoId, Roles.Administrador, tenantOrigenId: _tenantAjeno);
+        var tenantAjeno = new TenantActualDeLaPeticion(_tenantAjeno);
+        await using var contextoAjeno = CrearRuntime(tenantAjeno, actorAjeno, ActorAuditoria.Normal(usuarioAjenoId));
+        var denegada = await HandlerDeLectura(contextoAjeno, tenantAjeno, actorAjeno).Handle(consulta, CancellationToken.None);
+        denegada.Error.Codigo.Should().Be("ConexionIntegracion.NoEncontrada");
+        transporte.Peticiones.Should().Be(0);
+
+        var actorDelTenantPropietario = ActorAdministrador();
+        await using var contextoPropio = CrearRuntime(_tenantDeLaPeticion, actorDelTenantPropietario, ActorAuditoria.Normal(_administrador));
+        var permitida = await HandlerDeLectura(contextoPropio, _tenantDeLaPeticion, actorDelTenantPropietario)
+            .Handle(consulta, CancellationToken.None);
+        permitida.EsExitoso.Should().BeTrue();
+        transporte.RutaGraph.Should().StartWith($"/v1.0/users/{Uri.EscapeDataString(direccion)}/");
+        transporte.Plantilla.Should().Be("/v1.0/users/{buzon}");
+    }
+
+    private sealed class TransporteGraphParaLectura : HttpMessageHandler
+    {
+        public int Peticiones { get; private set; }
+        public string? RutaGraph { get; private set; }
+        public string? Plantilla { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Peticiones++;
+            var uri = request.RequestUri!;
+            if (uri.Host == "login.microsoftonline.com")
+                return Respuesta("""{"access_token":"cabecera.e30.firma","expires_in":3600}""");
+
+            RutaGraph = uri.AbsolutePath;
+            Plantilla = Activity.Current?.GetTagItem("url.template") as string;
+            return Respuesta("""{"value":[]}""");
+        }
+
+        private static Task<HttpResponseMessage> Respuesta(string cuerpo) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(cuerpo) });
     }
 
     private Task<bool> LeerAcuseActivoAsync(Guid conexionId) =>

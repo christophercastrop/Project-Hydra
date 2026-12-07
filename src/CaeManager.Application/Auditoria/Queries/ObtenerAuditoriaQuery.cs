@@ -14,9 +14,10 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Auditoria.Queries;
 
 /// <summary>
-/// Historial completo de auditoría, hoy solo visible embebido en el detalle
-/// de cada entidad (ver Project-Hydra-Negocio/tecnico/ROADMAP.md, Fase 4). No resuelve el nombre del
-/// usuario aquí — Application no conoce Identity/ApplicationUser (vive en
+/// Con Id, devuelve el historial de la ficha si es visible en el ámbito efectivo del usuario.
+/// Una ficha fuera de ese ámbito responde como una inexistente, con total cero.
+/// Sin Id, el listado y la exportación del registro del Tenant propietario exigen el rol efectivo Administrador.
+/// Application no conoce Identity/ApplicationUser (vive en
 /// Infrastructure); Web resuelve UsuarioId → email/nombre después, con
 /// UserManager, igual que ya hace con el resto de pantallas de Identity.
 ///
@@ -112,9 +113,14 @@ public class ObtenerAuditoriaQueryHandler(
     IVehiculosQueryContext vehiculosContext,
     IProyectosQueryContext proyectosContext,
     IGestionesQueryContext gestionesContext,
-    ITenantActual tenantActual)
+    ITenantActual tenantActual,
+    ICurrentUserService currentUserService,
+    IInvalidadorAlcance invalidadorAlcance,
+    IEnumerable<IVisibilidadFichaDeAuditoria> fichas)
     : IRequestHandler<ObtenerAuditoriaQuery, ResultadoPaginado<RegistroAuditoriaListaDto>>
 {
+    private const string RolAdministrador = "Administrador";
+
     // Solo estas 8 tienen Restaurar*Command (patrón "Deshacer", ver
     // Project-Hydra-Negocio/tecnico/docs/archive/design/UX_PATTERNS.md § Eliminar) — son las únicas para las que la Auditoría
     // puede ofrecer una restauración real (H1, Project-Hydra-Negocio/tecnico/docs/ux-audit/14-administracion.md).
@@ -131,6 +137,12 @@ public class ObtenerAuditoriaQueryHandler(
 
     public async Task<ResultadoPaginado<RegistroAuditoriaListaDto>> Handle(ObtenerAuditoriaQuery request, CancellationToken cancellationToken)
     {
+        var autorizada = request.EntidadId is { } entidadId
+            ? await EsFichaVisibleAsync(request.EntidadTipo, entidadId, cancellationToken)
+            : await currentUserService.ObtenerRolEfectivoAsync() == RolAdministrador;
+        if (!autorizada)
+            return new([], 0, request.Pagina, request.TamanoPagina);
+
         var consulta = dbContext.RegistrosAuditoria.AsQueryable();
 
         if (!string.IsNullOrWhiteSpace(request.EntidadTipo))
@@ -238,6 +250,16 @@ public class ObtenerAuditoriaQueryHandler(
             .ToList();
 
         return new ResultadoPaginado<RegistroAuditoriaListaDto>(elementos, total, request.Pagina, request.TamanoPagina);
+    }
+
+    private async Task<bool> EsFichaVisibleAsync(string? entidadTipo, Guid entidadId, CancellationToken cancellationToken)
+    {
+        var ficha = fichas.SingleOrDefault(f => f.EntidadTipo == entidadTipo);
+        if (ficha is null) return false;
+
+        // La ficha puede seguir abierta después de que otro circuito revoque la Asignación de Cartera.
+        invalidadorAlcance.Invalidar();
+        return await ficha.EsVisibleAsync(entidadId, cancellationToken);
     }
 
     /// <summary>

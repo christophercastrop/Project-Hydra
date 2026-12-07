@@ -316,6 +316,8 @@ public static class InfrastructureServiceCollectionExtensions
         // El contrato se entrega siempre detrás de la guarda de envío (C-04, ver EnvioCorreoOptions).
         services.AddHttpClient<Microsoft365GraphClient>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
+            // Los registradores de la factoría usan la URI de transporte, con el correo del buzón compartido.
+            .RemoveAllLoggers()
             .AplicarResilienciaHttp(TimeSpan.FromSeconds(30));
         services.AddTransient<CaeManager.Application.Integraciones.IMicrosoft365GraphClient>(sp =>
             ActivatorUtilities.CreateInstance<GuardaEnvioMicrosoft365GraphClient>(sp, sp.GetRequiredService<Microsoft365GraphClient>()));
@@ -619,6 +621,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Integraciones.IWebhookTenantResolver, WebhookTenantResolver>();
         services.AddScoped<CaeManager.Application.Integraciones.IWebhookWhatsAppTenantResolver, WebhookWhatsAppTenantResolver>();
         services.AddScoped<CaeManager.Application.Integraciones.IngestaWebhookWhatsAppService>();
+        services.AddScoped<CompensacionBlobsHuerfanosIngesta.ConsultarClavesConfirmadas>(
+            sp => sp.GetRequiredService<CaeManagerDbContext>().ObtenerClavesAdjuntosConfirmadosAsync);
         services.AddSingleton<CaeManager.Application.Integraciones.ISenalIngestaWhatsApp, SenalIngestaWhatsApp>();
         services.AddSingleton<CaeManager.Application.Comunicaciones.Eventos.INotificadorMensajesTiempoReal, NotificadorMensajesTiempoReal>();
         services.AddScoped<CaeManager.Domain.ApiKeys.IClaveApiRepository, ClaveApiRepository>();

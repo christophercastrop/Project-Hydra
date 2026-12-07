@@ -1,3 +1,4 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
@@ -20,20 +21,17 @@ public record ObtenerSubcontrataPorIdQuery(Guid Id) : IRequest<SubcontrataDetall
 /// </param>
 public record SubcontrataDetalleDto(
     Guid Id, string RazonSocial, string? Cif, DateTime CreadoEnUtc, IReadOnlyList<Guid> ClienteIds, IReadOnlyList<Guid> EmpresaIds,
-    Guid Version, NivelServicioSubcontrata NivelServicio, string? Notas, bool NotaInternaVisible);
+    Guid Version, NivelServicioSubcontrata NivelServicio, string? Notas, bool NotaInternaVisible)
+{
+    /// <summary>Nombres de las Empresas propias incluidas en <see cref="EmpresaIds"/>.</summary>
+    public IReadOnlyDictionary<Guid, string> NombresEmpresasPropias { get; init; } = new Dictionary<Guid, string>();
+}
 
 /// <summary>
-/// F4.2c: <c>ClienteIds</c>/<c>EmpresaIds</c> salen de la arista, con el
-/// MISMO criterio de clasificación que usa el diff de escritura de
-/// <c>EditarSubcontrataCommand</c> — la condición que faltaba cuando la
-/// primera migración de este lector (F4.2b) se revirtió: entonces la lectura
-/// filtraba soft delete y el diff de escritura leía el repositorio legacy
-/// sin filtrarlo, y una contraparte eliminada se borraba en silencio al
-/// guardar. Ahora ambos lados leen la clasificación de
-/// <c>ContrapartesVigentes</c>: una contraparte opaca no aparece aquí NI
-/// entra en "actuales" del diff, así que su relación sobrevive intacta.
-/// Igual que en <c>ObtenerEmpresaPorIdQuery</c>, los Ids NO se acotan por
-/// cartera a propósito.
+/// Ambos ejes salen de Relaciones Empresariales vigentes con contrapartes activas. <c>ClienteIds</c>
+/// contiene los Clientes empresariales visibles y <c>EmpresaIds</c> las Empresas propias dentro del ámbito
+/// de gestión o, para el Usuario de Cliente, del ámbito de lectura. El formulario envía por separado
+/// las contrapartes que mostró marcadas para delimitar las bajas por ausencia de <c>EditarSubcontrataCommand</c>.
 ///
 /// <para>
 /// <b>Nota interna: el corte es de aquí, no de la página.</b> La subcontrata la lee también el rol Cliente (usuario
@@ -45,8 +43,14 @@ public record SubcontrataDetalleDto(
 /// </summary>
 public class ObtenerSubcontrataPorIdQueryHandler(
     IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna)
-    : IRequestHandler<ObtenerSubcontrataPorIdQuery, SubcontrataDetalleDto?>
+    : IRequestHandler<ObtenerSubcontrataPorIdQuery, SubcontrataDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Subcontrata";
+
+    // El historial reutiliza los filtros de la ficha, sin otra lectura del discriminador.
+    async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
+        await Handle(new ObtenerSubcontrataPorIdQuery(entidadId), cancellationToken) is not null;
+
     public async Task<SubcontrataDetalleDto?> Handle(ObtenerSubcontrataPorIdQuery request, CancellationToken cancellationToken)
     {
         if (!await alcanceDatos.SubcontrataVisibleAsync(request.Id, cancellationToken)) return null;
@@ -61,19 +65,40 @@ public class ObtenerSubcontrataPorIdQueryHandler(
         var relacionesVigentes = empresasContext.RelacionesEmpresariales
             .Where(r => r.ProveedoraId == request.Id && r.VigenciaHasta == null);
 
+        var contrapartesClienteEmpresarial = empresasContext.Empresas.Where(e => e.EsCritico != null);
+        var clientesEmpresarialesVisibles = await alcanceDatos.ClientesEmpresarialesVisiblesAsync(cancellationToken);
+        if (clientesEmpresarialesVisibles is not null)
+            contrapartesClienteEmpresarial = contrapartesClienteEmpresarial.Where(e => clientesEmpresarialesVisibles.Contains(e.Id));
+
         var clienteIds = await relacionesVigentes
-            .Join(empresasContext.Empresas.Where(e => e.EsCritico != null), r => r.ClienteId, e => e.Id, (r, e) => e.Id)
+            .Join(contrapartesClienteEmpresarial, r => r.ClienteId, e => e.Id, (r, e) => e.Id)
             .ToListAsync(cancellationToken);
 
-        var empresaIds = await relacionesVigentes
-            .Join(empresasContext.Empresas.Where(e => e.EsPropia), r => r.ClienteId, e => e.Id, (r, e) => e.Id)
-            .ToListAsync(cancellationToken);
+        var contrapartesEmpresaPropia = empresasContext.Empresas.Where(e => e.EsPropia);
+        var empresasVisibles = await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken)
+            ? await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken)
+            : await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
+        if (empresasVisibles is not null)
+            contrapartesEmpresaPropia = contrapartesEmpresaPropia.Where(e => empresasVisibles.Contains(e.Id));
+
+        var nombresEmpresasPropias = await relacionesVigentes
+            .Join(contrapartesEmpresaPropia, r => r.ClienteId, e => e.Id, (r, e) => new { e.Id, e.RazonSocial })
+            .Distinct()
+            .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
 
         var veLaNota = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
 
+        // El texto persistido que el enum no reconoce se proyecta como Gestionada, el valor por defecto de ADR-005.
+        var nivelServicio = Enum.TryParse<NivelServicioSubcontrata>(subcontrata.NivelServicio, out var nivel)
+            ? nivel
+            : NivelServicioSubcontrata.Gestionada;
+
         return new SubcontrataDetalleDto(
-            subcontrata.Id, subcontrata.RazonSocial, subcontrata.Cif, subcontrata.CreadoEnUtc, clienteIds, empresaIds,
-            subcontrata.Version, Enum.Parse<NivelServicioSubcontrata>(subcontrata.NivelServicio),
-            Notas: veLaNota ? subcontrata.Notas : null, NotaInternaVisible: veLaNota);
+            subcontrata.Id, subcontrata.RazonSocial, subcontrata.Cif, subcontrata.CreadoEnUtc, clienteIds, nombresEmpresasPropias.Keys.ToList(),
+            subcontrata.Version, nivelServicio,
+            Notas: veLaNota ? subcontrata.Notas : null, NotaInternaVisible: veLaNota)
+        {
+            NombresEmpresasPropias = nombresEmpresasPropias
+        };
     }
 }

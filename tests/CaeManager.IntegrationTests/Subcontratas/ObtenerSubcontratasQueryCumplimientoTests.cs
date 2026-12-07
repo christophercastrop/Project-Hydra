@@ -153,21 +153,32 @@ public class ObtenerSubcontratasQueryCumplimientoTests : IAsyncLifetime
         fila.Recuentos.TotalVencidas.Should().Be(0);
     }
 
-    [Fact]
-    public async Task El_nivel_de_servicio_viaja_en_la_fila_de_la_lista()
+    [Theory]
+    [InlineData("Estandar", NivelServicioSubcontrata.Gestionada, 0)]
+    [InlineData(nameof(NivelServicioSubcontrata.Supervisada), NivelServicioSubcontrata.Supervisada, 1)]
+    public async Task El_nivel_de_servicio_se_proyecta_y_se_filtra_por_el_texto_persistido(
+        string nivelGuardado, NivelServicioSubcontrata nivelEsperado, int coincidenciasPorNivel)
     {
         using var reloj = RelojDePrueba.FijarEn(_instante);
         await using (var contexto = CrearContexto())
         {
             var subcontrata = await contexto.Empresas.SingleAsync(e => e.Id == _subcontrataId);
-            subcontrata.CambiarNivelServicioComoSubcontrata(NivelServicioSubcontrata.Supervisada.ToString());
+            subcontrata.CambiarNivelServicioComoSubcontrata(nivelGuardado);
             await contexto.SaveChangesAsync();
         }
 
         var resultado = await EjecutarAsync();
 
         var fila = resultado.Elementos.Should().ContainSingle().Subject;
-        fila.NivelServicio.Should().Be(NivelServicioSubcontrata.Supervisada);
+        fila.NivelServicio.Should().Be(nivelEsperado);
+
+        var filtrado = await EjecutarAsync(new ObtenerSubcontratasQuery(Busqueda: null, NivelServicio: nivelEsperado));
+        filtrado.TotalElementos.Should().Be(coincidenciasPorNivel);
+        filtrado.Elementos.Should().HaveCount(coincidenciasPorNivel);
+
+        await using var lectura = CrearContexto();
+        var nivelPersistido = await lectura.Empresas.Where(e => e.Id == _subcontrataId).Select(e => e.NivelServicio).SingleAsync();
+        nivelPersistido.Should().Be(nivelGuardado);
     }
 
     [Fact]

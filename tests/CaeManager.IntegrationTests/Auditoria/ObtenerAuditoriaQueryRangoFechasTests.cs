@@ -1,4 +1,5 @@
 using CaeManager.Application.Auditoria.Queries;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -42,7 +43,7 @@ public class ObtenerAuditoriaQueryRangoFechasTests : IAsyncLifetime
     {
         var resultado = await ConsultarAsync(desde: null, hasta: null);
 
-        resultado.TotalElementos.Should().Be(5, "sin rango la consulta no oculta registros a ningún lector");
+        resultado.TotalElementos.Should().Be(5, "el Administrador del Tenant ve todos los registros del tipo solicitado");
     }
 
     [Fact]
@@ -72,11 +73,25 @@ public class ObtenerAuditoriaQueryRangoFechasTests : IAsyncLifetime
         resultado.Elementos.Select(r => r.FechaUtc).Should().Equal(Corte.AddDays(10), Corte);
     }
 
-    private async Task<CaeManager.Application.Common.ResultadoPaginado<RegistroAuditoriaListaDto>> ConsultarAsync(DateTime? desde, DateTime? hasta)
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("Consulta")]
+    public async Task El_registro_general_no_proyecta_ni_cuenta_sin_rol_efectivo_Administrador(string rol)
+    {
+        var resultado = await ConsultarAsync(desde: null, hasta: null, rol: rol);
+
+        resultado.TotalElementos.Should().Be(0);
+        resultado.Elementos.Should().BeEmpty();
+    }
+
+    private async Task<CaeManager.Application.Common.ResultadoPaginado<RegistroAuditoriaListaDto>> ConsultarAsync(
+        DateTime? desde, DateTime? hasta, string rol = "Administrador")
     {
         await using var contexto = CrearContexto();
         var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
-        var handler = new ObtenerAuditoriaQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto, tenantActual);
+        var handler = new ObtenerAuditoriaQueryHandler(
+            contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto, tenantActual,
+            new CurrentUserServiceFalso(rol: rol), new InvalidadorAlcanceInerte(), []);
 
         return await handler.Handle(
             new ObtenerAuditoriaQuery(_tipo, UsuarioId: null, Pagina: 1, TamanoPagina: 30, DesdeUtc: desde, HastaUtc: hasta),

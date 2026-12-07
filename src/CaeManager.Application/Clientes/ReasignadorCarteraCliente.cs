@@ -9,10 +9,7 @@ namespace CaeManager.Application.Clientes;
 /// <summary>
 /// Pasa la <b>referencia</b> de un Cliente empresarial a otro Gestor CAE (o se la quita)
 /// <b>sin guardar</b>: deja en el contexto la proyección <c>Empresa</c> y los avisos, para que
-/// el Command que lo usa los confirme en su propio guardado. Lo comparten
-/// <c>ReasignarEjecutivoClienteCommand</c> (un Cliente empresarial) y
-/// <c>DesactivarGestorCaeConCarteraCommand</c> (todos los suyos y la baja, en una transacción),
-/// para que las dos vías apliquen las mismas reglas.
+/// <c>ReasignarEjecutivoClienteCommand</c> los confirme en su propio guardado.
 ///
 /// <para>
 /// <b>La referencia no es cartera</b> (D-7, 2026-10-02): <c>Empresa.EjecutivoUsuarioId</c> solo
@@ -23,8 +20,13 @@ namespace CaeManager.Application.Clientes;
 ///
 /// <para>
 /// <b>No autoriza el rol de quien reasigna</b>: eso lo decide cada Command. Sí
-/// comprueba que el Cliente empresarial esté en su alcance y que el destino pueda
-/// llevar la referencia (<see cref="ReglaDestinoCarteraCliente"/>).
+/// comprueba que el Cliente empresarial esté en su alcance y que el nuevo destino pueda llevar
+/// la referencia. El candado de cartera solo serializa la reasignación frente a la desactivación
+/// de la cuenta destino: un cambio de equipo o de rol en paralelo (EditarUsuarioCommand) no lo
+/// toma, y la referencia puede quedar en una cuenta que ya no cumple la regla (D-7: no es
+/// cartera, no da alcance). Para un Coordinador CAE, la autoridad
+/// sobre el destino se comprueba antes de devolver errores de actividad o de rol
+/// (<see cref="ReglaDestinoCarteraCliente"/>).
 /// </para>
 /// </summary>
 public class ReasignadorCarteraCliente(

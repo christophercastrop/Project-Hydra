@@ -24,6 +24,7 @@ internal sealed class CarteraEnMemoria(IAlcanceDatosService alcance, bool comoCo
     private readonly ConjuntoVisible _trabajadores = new(alcance.ObtenerTrabajadorIdsVisiblesAsync, comoConjunto);
     private readonly ConjuntoVisible _empresas = new(alcance.ObtenerEmpresaIdsVisiblesAsync, comoConjunto);
     private readonly ConjuntoVisible _empresasParaGestion = new(alcance.ObtenerEmpresaIdsParaGestionAsync, comoConjunto);
+    private readonly ConjuntoVisible _subcontratasParaGestion = new(alcance.ObtenerSubcontrataIdsParaGestionAsync, comoConjunto);
     // Por la extensión y no por IAlcanceDatosService: dentro de una petición de Comunicaciones acotada al Tenant solo
     // Inbound (D6=a) la cartera de Centros es vacía, como en CentroVisibleAsync. Fuera de ese marco es la misma lista.
     private readonly ConjuntoVisible _centros = new(alcance.CentrosVisiblesAsync, comoConjunto);
@@ -40,6 +41,10 @@ internal sealed class CarteraEnMemoria(IAlcanceDatosService alcance, bool comoCo
     /// <summary>Lo mismo que <see cref="AlcanceDatosServiceExtensions.EmpresaParaGestionVisibleAsync"/>.</summary>
     public Task<bool> EmpresaParaGestionVisibleAsync(Guid empresaId, CancellationToken cancellationToken = default) =>
         _empresasParaGestion.IncluyeAsync(empresaId, cancellationToken);
+
+    /// <summary>Lo mismo que <see cref="AlcanceDatosServiceExtensions.SubcontrataParaGestionVisibleAsync"/>.</summary>
+    public Task<bool> SubcontrataParaGestionVisibleAsync(Guid subcontrataId, CancellationToken cancellationToken = default) =>
+        _subcontratasParaGestion.IncluyeAsync(subcontrataId, cancellationToken);
 
     /// <summary>Lo mismo que <see cref="AlcanceDatosServiceExtensions.CentroVisibleAsync"/>.</summary>
     public Task<bool> CentroVisibleAsync(Guid centroId, CancellationToken cancellationToken = default) =>

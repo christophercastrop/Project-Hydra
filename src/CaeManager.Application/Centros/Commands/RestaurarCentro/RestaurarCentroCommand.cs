@@ -41,12 +41,13 @@ public class RestaurarCentroCommandHandler(
         if (centro is null || !centro.EstaEliminado)
             return Result.Fallo(Error.Crear("Centro.NoEncontrado", "No encontramos este centro eliminado."));
 
-        // Autoridad por el cliente, no solo tenant (auditoría Módulo 5,
-        // hallazgo crítico 8/9): CentroVisibleAsync no sirve aquí porque su
-        // consulta pasa por el filtro global de soft delete, que excluye
-        // justamente la fila que se está restaurando — el ClienteId
-        // persistido es la coordenada estable.
-        if (!await alcanceDatos.ClienteVisibleAsync(centro.ClienteId, cancellationToken))
+        // Como en la baja, el ámbito efectivo del Tenant entero cubre los Centros de Trabajo del Tenant propietario,
+        // también si su Empresa titular carece de la marca de Cliente empresarial. Para un ámbito acotado se comprueba
+        // la Empresa titular persistida, porque la lista de Centros excluye los dados de baja.
+        if (AmbitoComunicacionesSoloInbound.Activo
+            || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken)
+            || (!await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken)
+                && !await alcanceDatos.ClienteVisibleAsync(centro.ClienteId, cancellationToken)))
             return Result.Fallo(Error.Crear("Centro.NoEncontrado", "No encontramos este centro eliminado."));
 
         centro.Restaurar();

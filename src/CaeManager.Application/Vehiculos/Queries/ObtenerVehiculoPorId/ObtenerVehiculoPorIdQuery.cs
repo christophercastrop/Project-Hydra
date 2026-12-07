@@ -1,3 +1,4 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Empresas;
@@ -127,4 +128,14 @@ public class ObtenerVehiculoPorIdQueryHandler(
             Conductores = vehiculo.Conductores
         };
     }
+}
+
+internal sealed class VisibilidadHistorialVehiculo(IVehiculosQueryContext vehiculosContext, IAlcanceDatosService alcanceDatos)
+    : IVisibilidadFichaDeAuditoria
+{
+    public string EntidadTipo => "Vehiculo";
+
+    public async Task<bool> EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
+        await alcanceDatos.VehiculoVisibleAsync(entidadId, cancellationToken)
+        && await vehiculosContext.Vehiculos.AnyAsync(v => v.Id == entidadId, cancellationToken);
 }

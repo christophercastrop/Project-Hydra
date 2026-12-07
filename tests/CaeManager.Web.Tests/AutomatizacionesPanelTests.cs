@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Application.Configuracion;
 using CaeManager.Application.Configuracion.Queries.ObtenerEstadoAutomatizaciones;
@@ -29,9 +30,11 @@ public class AutomatizacionesPanelTests : BunitContext
         new(CatalogoAutomatizaciones.IngestaWhatsApp, "Ingesta de WhatsApp", "desc", Conmutable: true, Activo: true, null, null),
     ];
 
-    private void ConfigurarServiciosComunes(bool m365Configurado, bool whatsAppConfigurado)
+    private void ConfigurarServiciosComunes(
+        bool m365Configurado, bool whatsAppConfigurado, bool resumenConfigurado = false,
+        IReadOnlyList<AutomatizacionDto>? trabajos = null)
     {
-        Services.AddScoped<IMediator>(_ => new MediatorFalso { Respuesta = TrabajosDeEjemplo() });
+        Services.AddScoped<IMediator>(_ => new MediatorFalso { Respuesta = trabajos ?? TrabajosDeEjemplo() });
         Services.AddScoped<ToastService>();
         Services.AddSingleton<IOptions<Microsoft365GraphOptions>>(
             Options.Create(m365Configurado
@@ -41,7 +44,7 @@ public class AutomatizacionesPanelTests : BunitContext
             Options.Create(whatsAppConfigurado
                 ? new WhatsAppCloudApiOptions { AppSecret = "secret", VerifyToken = "token" }
                 : new WhatsAppCloudApiOptions()));
-        Services.AddSingleton<IOptions<AlertasPorCorreoOptions>>(Options.Create(new AlertasPorCorreoOptions()));
+        Services.AddSingleton<IOptions<AlertasPorCorreoOptions>>(Options.Create(new AlertasPorCorreoOptions { Activo = resumenConfigurado }));
         Services.AddSingleton<IOptions<VigilanciaNormativaBoeOptions>>(Options.Create(new VigilanciaNormativaBoeOptions()));
     }
 
@@ -98,9 +101,9 @@ public class AutomatizacionesPanelTests : BunitContext
         }
     }
 
-    /// <summary>REC-126: el mensaje de error de la última ejecución fallida debe llegar al panel, no solo el badge "Fallida".</summary>
+    /// <summary>REC-126: el fallo de ingesta de Microsoft 365 conserva su detalle en el panel.</summary>
     [Fact]
-    public void Muestra_el_mensaje_de_error_de_una_ejecucion_fallida()
+    public void Muestra_el_mensaje_de_error_de_una_ejecucion_fallida_de_M365()
     {
         Services.AddScoped<IMediator>(_ => new MediatorFalso
         {
@@ -123,6 +126,39 @@ public class AutomatizacionesPanelTests : BunitContext
         var fila = cut.Find(".fila-automatizaciones:not(.fila-cabecera)");
         fila.TextContent.Should().Contain("Fallida");
         fila.TextContent.Should().Contain("El token de Microsoft 365 caducó.");
+    }
+
+    [Theory]
+    [InlineData("es-ES", DetalleFalloResumenVencimientos.CodigoEnvio, "No se pudo enviar el resumen a todos los destinatarios.")]
+    [InlineData("es-ES", DetalleFalloResumenVencimientos.CodigoCiclo, "No se pudo completar el ciclo del resumen de vencimientos.")]
+    [InlineData("es-ES", DetalleFalloResumenVencimientos.CodigoSinDestinatarios, "Hay alertas de vencimiento, pero no se encontraron destinatarios para el resumen.")]
+    [InlineData("ca-ES", DetalleFalloResumenVencimientos.CodigoEnvio, "No s'ha pogut enviar el resum a tots els destinataris.")]
+    [InlineData("ca-ES", DetalleFalloResumenVencimientos.CodigoCiclo, "No s'ha pogut completar el cicle del resum de venciments.")]
+    [InlineData("ca-ES", DetalleFalloResumenVencimientos.CodigoSinDestinatarios, "Hi ha alertes de venciment, però no s'han trobat destinataris per al resum.")]
+    public void Muestra_un_texto_localizado_para_cada_fallo_del_resumen(string cultura, string codigo, string texto)
+    {
+        ConfigurarServiciosComunes(m365Configurado: false, whatsAppConfigurado: false, resumenConfigurado: true,
+            trabajos:
+            [
+                new(CatalogoAutomatizaciones.AlertasVencimientoDiarias, "Resumen de vencimientos", "desc",
+                    Conmutable: true, Activo: true, UltimaEjecucionUtc: DateTime.UtcNow, UltimoResultadoExitoso: false,
+                    UltimoMensajeError: codigo)
+            ]);
+
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var cut = Render<AutomatizacionesPanel>();
+
+            var resultado = cut.Find(".celda-resultado");
+            resultado.TextContent.Should().Contain("Fallida").And.NotContain(codigo);
+            resultado.QuerySelector(".detalle-resultado")!.TextContent.Should().Be(texto);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     /// <summary>Éxito con datos evaluados/afectados (REC-126) — sin mensaje de error que mostrar.</summary>

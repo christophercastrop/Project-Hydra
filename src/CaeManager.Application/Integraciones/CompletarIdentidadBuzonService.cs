@@ -175,7 +175,8 @@ public class CompletarIdentidadBuzonService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "No se pudo comprobar la identidad del buzón de la conexión {ConexionId}.", conexionId);
+            logger.LogError("No se pudo comprobar la identidad del buzón de la conexión {ConexionId}. {Diagnostico}",
+                conexionId, DiagnosticoExcepcion.Describir(ex));
 
             // Un guardado fallido deja sus cambios rastreados: sin esto, el guardado de la conexión siguiente
             // reintentaría la mutación ajena (o volvería a fallar por ella).
@@ -249,7 +250,7 @@ public class CompletarIdentidadBuzonService(
         {
             // Transitorio: no cambia el estado, la verificación anterior solo envejece.
             logger.LogWarning(
-                "No se pudo obtener el token de la conexión {ConexionId} para comprobar su buzón: {Error}", conexionId, token.Error.Mensaje);
+                "No se pudo obtener el token de la conexión {ConexionId} para comprobar su buzón ({CodigoError}).", conexionId, token.Error.Codigo);
             if (AplazarSiMicrosoftPideEsperar(conexion, token.Error))
                 await unitOfWork.SaveChangesAsync(cancellationToken);
             return false;
@@ -260,7 +261,7 @@ public class CompletarIdentidadBuzonService(
         if (identidad.EsFallido)
         {
             logger.LogWarning(
-                "No se pudo leer la identidad del buzón de la conexión {ConexionId}: {Error}", conexionId, identidad.Error.Mensaje);
+                "No se pudo leer la identidad del buzón de la conexión {ConexionId} ({CodigoError}).", conexionId, identidad.Error.Codigo);
             AplazarSiMicrosoftPideEsperar(conexion, identidad.Error);
 
             // Solo un 403/404 es definitivo. El resto (429, 5xx, 401, tiempo agotado, red) no dice nada del buzón.
@@ -379,8 +380,8 @@ public class CompletarIdentidadBuzonService(
             if (suscripcion.EsFallido)
             {
                 logger.LogWarning(
-                    "La conexión {ConexionId} está verificada pero su suscripción no se pudo asegurar ({Error}): sigue en ConError.",
-                    conexion.Id, suscripcion.Error.Mensaje);
+                    "La conexión {ConexionId} está verificada pero su suscripción no se pudo asegurar ({CodigoError}). Sigue en ConError.",
+                    conexion.Id, suscripcion.Error.Codigo);
                 AplazarSiMicrosoftPideEsperar(conexion, suscripcion.Error);
                 if (!CodigosErrorMicrosoft365.EsTransitorio(suscripcion.Error))
                     conexion.MarcarConError(suscripcion.Error.Mensaje, ahoraUtc);

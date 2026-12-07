@@ -50,6 +50,8 @@ public class DestinoCarteraClienteBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _gestorActual = Guid.NewGuid();
     private readonly Guid _gestorDelCoordinador = Guid.NewGuid();
     private readonly Guid _gestorDeOtroCoordinador = Guid.NewGuid();
+    private readonly Guid _gestorDesactivadoDeOtroCoordinador = Guid.NewGuid();
+    private readonly Guid _consultaDeOtroCoordinador = Guid.NewGuid();
     private readonly Guid _gestorDesactivado = Guid.NewGuid();
     private readonly Guid _consulta = Guid.NewGuid();
     private readonly Guid _gestorDelegado = Guid.NewGuid();
@@ -101,6 +103,8 @@ public class DestinoCarteraClienteBajoRuntimeTests : IAsyncLifetime
         Cuenta(_gestorActual, _propietario.Id, "GestorCae", _coordinador);
         Cuenta(_gestorDelCoordinador, _propietario.Id, "GestorCae", _coordinador);
         Cuenta(_gestorDeOtroCoordinador, _propietario.Id, "GestorCae", _otroCoordinador);
+        Cuenta(_gestorDesactivadoDeOtroCoordinador, _propietario.Id, "GestorCae", _otroCoordinador, desactivada: true);
+        Cuenta(_consultaDeOtroCoordinador, _propietario.Id, "Consulta", _otroCoordinador);
         Cuenta(_gestorDesactivado, _propietario.Id, "GestorCae", _coordinador, desactivada: true);
         Cuenta(_consulta, _propietario.Id, "Consulta");
         // Las cuentas del Operador CAE externo son GestorCae en SU organización: el rol
@@ -281,15 +285,25 @@ public class DestinoCarteraClienteBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Un_Coordinador_CAE_solo_pasa_la_cartera_a_un_Gestor_CAE_a_su_cargo()
+    public async Task Un_Coordinador_CAE_recibe_el_mismo_error_para_un_destino_de_otro_equipo_o_inexistente()
     {
-        var fuera = await ReasignarAsync(_coordinador, "CoordinadorCae", _gestorDeOtroCoordinador);
-        fuera.EsFallido.Should().BeTrue();
-        fuera.Error.Codigo.Should().Be("Cliente.DestinoFueraDeAlcance");
-        await AfirmarSinCambiosAsync();
+        var inexistente = await ReasignarAsync(_coordinador, "CoordinadorCae", Guid.NewGuid());
+        inexistente.EsFallido.Should().BeTrue();
+        inexistente.Error.Codigo.Should().Be("Cliente.DestinoNoAlcanzable");
+
+        foreach (var destino in new[] { _gestorDeOtroCoordinador, _gestorDesactivadoDeOtroCoordinador, _consultaDeOtroCoordinador })
+        {
+            var fuera = await ReasignarAsync(_coordinador, "CoordinadorCae", destino);
+            fuera.EsFallido.Should().BeTrue();
+            fuera.Error.Codigo.Should().Be(inexistente.Error.Codigo);
+            fuera.Error.Mensaje.Should().Be(inexistente.Error.Mensaje);
+            await AfirmarSinCambiosAsync();
+        }
 
         var dentro = await ReasignarAsync(_coordinador, "CoordinadorCae", _gestorDelCoordinador);
         dentro.EsExitoso.Should().BeTrue(dentro.EsFallido ? dentro.Error.Codigo : null);
+        await using var contexto = ContextoPropietario();
+        (await contexto.Empresas.AsNoTracking().SingleAsync(e => e.Id == _clienteId)).EjecutivoUsuarioId.Should().Be(_gestorDelCoordinador);
     }
 
     /// <summary>
@@ -303,7 +317,7 @@ public class DestinoCarteraClienteBajoRuntimeTests : IAsyncLifetime
     {
         var cedido = await ReasignarAsync(_coordinador, "CoordinadorCae", _gestorDelegado);
         cedido.EsFallido.Should().BeTrue();
-        cedido.Error.Codigo.Should().Be("Cliente.DestinoFueraDeAlcance");
+        cedido.Error.Codigo.Should().Be("Cliente.DestinoNoAlcanzable");
         await AfirmarSinCambiosAsync();
 
         // Preparación: el Gestor CAE delegado recibe, por un acto explícito, la cartera del Tenant entero.

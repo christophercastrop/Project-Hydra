@@ -31,9 +31,9 @@ public record VehiculoProyectoDto(Guid Id, string Nombre, string Modelo, string 
 }
 
 /// <summary>
-/// Vehículos de las Empresas que participan en el Proyecto: las empleadoras de sus técnicos activos,
-/// la misma derivación de <c>ObtenerEmpresasProyecto</c>, con el mismo gate de entrada (Cliente del
-/// Proyecto visible y Centro visible) y el mismo alcance de Empresas y Subcontratas visibles. Un
+/// Vehículos de las Empresas empleadoras de los técnicos activos y visibles del Proyecto.
+/// La derivación comparte con <c>ObtenerEmpresasProyecto</c> la visibilidad del Cliente empresarial,
+/// del Centro, de las Empresas y de las rutas por Relación de Subcontrata. Un
 /// Vehículo no se asigna a un Proyecto en el modelo —y tampoco a un Centro—, así que esta lectura es
 /// contextual, como la del Centro (<c>ObtenerVehiculosConActividadDeCentro</c>): no dice que el
 /// Vehículo esté en la obra, sino de quién es. Además se filtra por los Vehículos visibles del
@@ -57,9 +57,11 @@ public class ObtenerVehiculosProyectoQueryHandler(
 
         var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
         var subcontrataIdsVisibles = await alcanceDatos.ObtenerSubcontrataIdsVisiblesAsync(cancellationToken);
+        var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var participantes = await (
             from tecnico in proyectosContext.ProyectosTecnicos
             where tecnico.ProyectoId == proyecto.Id && tecnico.FechaBaja == null
+                && (trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(tecnico.TrabajadorId))
             join trabajador in trabajadoresContext.Trabajadores on tecnico.TrabajadorId equals trabajador.Id
             join empresa in empresasContext.Empresas on (trabajador.EmpresaId ?? trabajador.SubcontrataId) equals (Guid?)empresa.Id
             where trabajador.EmpresaId != null

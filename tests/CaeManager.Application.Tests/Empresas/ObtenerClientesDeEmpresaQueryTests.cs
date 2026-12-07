@@ -10,21 +10,36 @@ namespace CaeManager.Application.Tests.Empresas;
 
 public class ObtenerClientesDeEmpresaQueryTests
 {
-    [Fact]
-    public async Task Devuelve_los_clientes_de_una_empresa_dentro_de_la_cartera_de_gestion()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Devuelve_los_clientes_empresariales_visibles_de_una_empresa_gestionable(bool tieneAccesoTotal)
     {
-        var contratista = new Empresa("Contrata propia S.L.");
-        var cliente = Empresa.CrearComoCliente("Cliente real S.L.", "B00000000", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var empresa = new Empresa("Contrata propia S.L.");
+        var clienteEmpresarialVisible = Empresa.CrearComoCliente("Alfa S.L.", "B10000016", esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        var clienteEmpresarialFueraDeCartera = Empresa.CrearComoCliente("Beta S.L.", "B10000024", esCritico: false, notas: null, ejecutivoUsuarioId: null);
         var contexto = new EmpresasQueryContextFalso();
-        contexto.ListaEmpresas.Add(cliente);
-        contexto.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(contratista.Id, cliente.Id, DateTime.UtcNow));
+        contexto.ListaEmpresas.AddRange([clienteEmpresarialVisible, clienteEmpresarialFueraDeCartera]);
+        var ahora = DateTime.UtcNow;
+        contexto.ListaRelacionesEmpresariales.AddRange([
+            RelacionEmpresarial.Crear(empresa.Id, clienteEmpresarialVisible.Id, ahora),
+            RelacionEmpresarial.Crear(empresa.Id, clienteEmpresarialFueraDeCartera.Id, ahora)]);
 
         var handler = new ObtenerClientesDeEmpresaQueryHandler(
-            contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [contratista.Id]));
+            contexto,
+            new AlcanceDatosServiceFalso(
+                tieneAccesoTotal: tieneAccesoTotal,
+                clienteIdsVisibles: [clienteEmpresarialVisible.Id],
+                empresaIdsParaGestion: [empresa.Id]));
 
-        var resultado = await handler.Handle(new ObtenerClientesDeEmpresaQuery(contratista.Id), CancellationToken.None);
+        var resultado = await handler.Handle(new ObtenerClientesDeEmpresaQuery(empresa.Id), CancellationToken.None);
 
-        resultado.Should().ContainSingle().Which.Id.Should().Be(cliente.Id);
+        var visible = new ClienteDeEmpresaDto(
+            clienteEmpresarialVisible.Id, clienteEmpresarialVisible.RazonSocial, clienteEmpresarialVisible.Cif);
+        var fueraDeCartera = new ClienteDeEmpresaDto(
+            clienteEmpresarialFueraDeCartera.Id, clienteEmpresarialFueraDeCartera.RazonSocial, clienteEmpresarialFueraDeCartera.Cif);
+        ClienteDeEmpresaDto[] esperados = tieneAccesoTotal ? [visible, fueraDeCartera] : [visible];
+        resultado.Should().Equal(esperados);
     }
 
     /// <summary>
@@ -48,6 +63,7 @@ public class ObtenerClientesDeEmpresaQueryTests
             contexto,
             new AlcanceDatosServiceFalso(
                 tieneAccesoTotal: false,
+                clienteIdsVisibles: [otroCliente.Id],
                 empresaIdsVisibles: [contratista.Id],
                 empresaIdsParaGestion: []));
 

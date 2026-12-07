@@ -7,7 +7,6 @@ using CaeManager.Application.Asignaciones.Queries.ObtenerAsignacionesDocumentaci
 using CaeManager.Application.Centros;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
-using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Subcontratas.Commands.ActualizarVerificacionExterna;
 using CaeManager.Application.Subcontratas.Commands.CambiarNivelServicioSubcontrata;
 using CaeManager.Application.Subcontratas.Commands.RestaurarVerificacionExterna;
@@ -138,7 +137,6 @@ public class Subcontrata360PaginaTests : BunitContext
             ObtenerDocumentosQuery q => new ResultadoPaginado<DocumentoListaDto>(DocumentosGestion.Skip((q.Pagina - 1) * q.TamanoPagina).Take(q.TamanoPagina).ToList(), DocumentosGestion.Count, q.Pagina, q.TamanoPagina),
             ObtenerCumplimientoSubcontrataQuery => Cumplimiento,
             ObtenerClientesParaSelectorQuery => (IReadOnlyList<ClienteSelectorDto>)[],
-            ObtenerEmpresasParaSelectorQuery => (IReadOnlyList<EmpresaSelectorDto>)[],
             // Los catálogos del formulario de documento al abrirlo desde una subfila.
             ObtenerTrabajadoresParaSelectorQuery => (IReadOnlyList<TrabajadorSelectorDto>)[],
             ObtenerTiposDocumentoQuery q => (IReadOnlyList<TipoDocumentoListaDto>)TiposCatalogo.Where(t => q.AmbitoAplicacion is null || t.AmbitoAplicacion == q.AmbitoAplicacion).ToList(),
@@ -224,16 +222,22 @@ public class Subcontrata360PaginaTests : BunitContext
     }
 
     [Fact]
-    public void Con_CIF_y_Empresas_contratantes_la_cabecera_y_el_lateral_los_pintan()
+    public void El_Usuario_de_Cliente_ve_los_nombres_de_las_Empresas_propias_contratantes_en_la_ficha()
     {
-        // Control del instrumento: sin él, el test de arriba pasaría aunque la página no pintara nunca estos datos.
-        Montar(ajustar: m => m.Detalle = Detalle() with { EmpresaIds = [Guid.NewGuid()] });
+        var contratante = Guid.NewGuid();
+        Montar(rol: Roles.Cliente, ajustar: m => m.Detalle = Detalle() with
+        {
+            EmpresaIds = [contratante],
+            NombresEmpresasPropias = new Dictionary<Guid, string> { [contratante] = "Montajes Ebro S.L." }
+        });
 
-        var cut = Renderizar();
+        var cut = Renderizar("?pestana=ficha");
 
         var cabecera = cut.Find(".cabecera-identidad-datos").TextContent;
-        cabecera.Should().Contain("CIF").And.Contain("B70005204").And.Contain("Contratada por");
+        cabecera.Should().Contain("CIF").And.Contain("B70005204").And.Contain("Contratada por").And.Contain("Montajes Ebro S.L.");
         cut.Find(".cuerpo-con-lateral-lateral").TextContent.Should().Contain("Identificación fiscal").And.Contain("Contratada por");
+        cut.FindAll(".dato-rejilla").Should().Contain(d => d.TextContent.Contains("Contratada por") &&
+            d.TextContent.Contains("Montajes Ebro S.L."));
     }
 
     [Fact]

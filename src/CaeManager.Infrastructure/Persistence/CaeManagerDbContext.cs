@@ -529,6 +529,15 @@ public class CaeManagerDbContext(
     IQueryable<MacroRespuesta> IComunicacionesQueryContext.MacrosRespuesta => MacrosRespuesta;
     public DbSet<AdjuntoMensaje> AdjuntosMensaje => Set<AdjuntoMensaje>();
     IQueryable<AdjuntoMensaje> IComunicacionesQueryContext.AdjuntosMensaje => AdjuntosMensaje;
+
+    internal Task<List<string>> ObtenerClavesAdjuntosConfirmadosAsync(
+        Guid tenantPropietarioId, IReadOnlyList<string> claves, CancellationToken cancellationToken) =>
+        AdjuntosMensaje.AsNoTracking()
+            .Where(a => a.TenantId == tenantPropietarioId && claves.Contains(a.ArchivoUrl))
+            .Select(a => a.ArchivoUrl)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
     public DbSet<SugerenciaVisitaCorreo> SugerenciasVisitaCorreo => Set<SugerenciaVisitaCorreo>();
     IQueryable<SugerenciaVisitaCorreo> IComunicacionesQueryContext.SugerenciasVisitaCorreo => SugerenciasVisitaCorreo;
     public DbSet<SugerenciaGestionCorreo> SugerenciasGestionCorreo => Set<SugerenciaGestionCorreo>();

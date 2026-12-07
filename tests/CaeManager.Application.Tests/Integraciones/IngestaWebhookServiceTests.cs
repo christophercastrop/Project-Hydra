@@ -545,22 +545,31 @@ public class IngestaWebhookServiceTests
     /// queda para reintento por el otro.
     /// </summary>
     [Fact]
-    public async Task Un_mensaje_que_no_se_puede_leer_no_impide_ingerir_los_demas_del_lote()
+    public async Task Cada_lectura_fallida_registra_su_id_y_codigo_sin_impedir_ingerir_el_resto_del_lote()
     {
         var (conexion, conexiones) = ConexionCompartida();
         var conversaciones = new ConversacionRepositorioFalso();
-        var graph = new Microsoft365GraphClientFalso { MensajeIdsADevolver = ["roto", "sano"] };
-        graph.ErroresLecturaPorId["roto"] = Error.Crear("Integraciones.Microsoft365.ErrorApi", "403");
+        var registro = new RegistroQueCapturaTodo<IngestaWebhookService>();
+        var graph = new Microsoft365GraphClientFalso { MensajeIdsADevolver = ["roto", "sano", "sin-red"] };
+        graph.ErroresLecturaPorId["roto"] = Error.Crear("Integraciones.Microsoft365.ErrorApi", "403 para persona@example.test");
+        graph.ErroresLecturaPorId["sin-red"] = Error.Crear(CodigosErrorMicrosoft365.ErrorRed, "Sin respuesta para otra@example.test");
         graph.MensajesPorId["sano"] = new MensajeGraphDto(
             "sano", "hilo-sano", "Documentación", "contratista@ejemplo.test", "<p>ok</p>", DateTime.UtcNow,
             [new ParticipanteGraphDto("contratista@ejemplo.test", RolParticipante.De)], []);
         var evento = new EventoWebhook(conexion.Id, "{\"value\":[{}]}");
 
-        await CrearServicio(conexiones, conversaciones, graph).ProcesarAsync(evento, CancellationToken.None);
+        await CrearServicio(conexiones, conversaciones, graph, logger: registro).ProcesarAsync(evento, CancellationToken.None);
 
+        registro.DebeEstarLimpioDeDatosPersonales("403 para", "Sin respuesta para", "persona@example.test", "otra@example.test");
+        var avisos = registro.Entradas.Where(e => e.Nivel == LogLevel.Warning && e.Contenido.Contains("MensajeId=")).ToList();
+        avisos.Should().HaveCount(2);
+        avisos.Should().ContainSingle(e => e.Contenido.Contains("MensajeId=roto ")
+            && e.Contenido.Contains("CodigoError=Integraciones.Microsoft365.ErrorApi"));
+        avisos.Should().ContainSingle(e => e.Contenido.Contains("MensajeId=sin-red ")
+            && e.Contenido.Contains($"CodigoError={CodigosErrorMicrosoft365.ErrorRed}"));
         conversaciones.Conversaciones.Should().ContainSingle().Which.Mensajes.Should().ContainSingle(m => m.MensajeExternoId == "sano");
         evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
-        evento.ErrorProcesado.Should().Contain("403");
+        evento.ErrorProcesado.Should().Be("No se pudo procesar el evento de webhook de Microsoft 365.");
     }
 
     [Fact]
@@ -1146,14 +1155,19 @@ public class IngestaWebhookServiceTests
         var graphClient = new Microsoft365GraphClientFalso { MensajeIdsADevolver = ["graph-msg-1"], FallaRefresco = true };
         var credencialRepositorio = new CredencialIntegracionRepositorioFalso();
         credencialRepositorio.Agregar(new CredencialIntegracion(conexion.Id, "refresh-token"));
-        var servicio = CrearServicio(conexionRepositorio, conversacionRepositorio, graphClient, credencialRepositorio);
+        var registro = new RegistroQueCapturaTodo<IngestaWebhookService>();
+        var servicio = CrearServicio(conexionRepositorio, conversacionRepositorio, graphClient, credencialRepositorio, logger: registro);
         var evento = new EventoWebhook(conexion.Id, "{\"value\":[{}]}");
 
         await servicio.ProcesarAsync(evento, CancellationToken.None);
 
+        registro.DebeEstarLimpioDeDatosPersonales("fallo simulado");
+        var aviso = registro.Entradas.Should().ContainSingle(e =>
+            e.Nivel == LogLevel.Warning && e.Contenido.Contains("MensajeId=graph-msg-1")).Which;
+        aviso.Contenido.Should().Contain("CodigoError=Integraciones.Microsoft365.ErrorAutenticacion");
         evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
         evento.Intentos.Should().Be(1);
-        evento.ErrorProcesado.Should().NotBeNullOrEmpty();
+        evento.ErrorProcesado.Should().Be("No se pudo procesar el evento de webhook de Microsoft 365.");
     }
 
     [Fact]
