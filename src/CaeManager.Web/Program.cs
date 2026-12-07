@@ -873,7 +873,7 @@ if (args.Contains(CaeManager.Infrastructure.FileStorage.ReparacionAdjuntosTempor
     }
     catch (Exception ex)
     {
-        app.Logger.LogError(ex, "Reparación de adjuntos temporales fallida");
+        app.Logger.LogError("Reparación de adjuntos temporales fallida. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         Environment.ExitCode = 1;
     }
     finally
@@ -1852,8 +1852,14 @@ static async Task MigrarBaseDeDatosAsync(IConfiguration configuration, IServiceP
     }
     catch (CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseAbortadaException ex)
     {
-        loggerMigraciones.LogCritical(ex, "{Mensaje}", ex.Message);
-        alerta.Emitir(ex.Message, NivelAlertaOperativa.Critica);
+        const string mensaje = "Transición de línea base abortada: el historial de migraciones no coincide con los estados admitidos.";
+        var esperadas = CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseCompactada.IdsHistoriaPrevia.Count;
+        var diagnostico = DiagnosticoExcepcion.Describir(ex);
+        loggerMigraciones.LogCritical(mensaje + " Se esperaban {Esperadas} migraciones previas, faltan {Faltan} y sobran {Sobran}. {Diagnostico}",
+            esperadas, ex.Faltan.Count, ex.Sobran.Count, diagnostico);
+        alerta.Emitir(
+            $"{mensaje} Se esperaban {esperadas} migraciones previas, faltan {ex.Faltan.Count} y sobran {ex.Sobran.Count}. {diagnostico}",
+            NivelAlertaOperativa.Critica);
 
         // El proceso termina con esta excepción sin pasar por la liberación del
         // host: se vacía aquí el logger de Serilog (UseSerilog, sin

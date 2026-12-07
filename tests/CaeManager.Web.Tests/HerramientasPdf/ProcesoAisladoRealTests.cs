@@ -2,7 +2,9 @@ using System.Diagnostics;
 using System.Text;
 using CaeManager.Application.HerramientasPdf;
 using CaeManager.Infrastructure.HerramientasPdf;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -184,7 +186,9 @@ public sealed class ProcesoAisladoRealTests
     public async Task Si_no_se_puede_matar_al_hijo_el_plazo_no_da_un_desenlace_sino_la_excepcion_con_su_PID()
     {
         // El sistema no deja matarlo: Kill lanza siempre. El hijo real sigue vivo hasta que el test lo mata al final.
-        var lanzador = LanzadorQueNoPuedeMatar(_ => throw new System.ComponentModel.Win32Exception("sin permiso"));
+        var registro = new RegistroQueCapturaTodo<LanzadorProcesoAislado>();
+        var lanzador = LanzadorQueNoPuedeMatar(
+            _ => throw new System.ComponentModel.Win32Exception("persona@ejemplo.test"), registro);
         try
         {
             var ejecutar = () => lanzador.EjecutarAsync(ProcesoQueEspera(), (_, _) => Task.CompletedTask,
@@ -193,6 +197,8 @@ public sealed class ProcesoAisladoRealTests
             (await ejecutar.Should().ThrowAsync<ProcesoAisladoSinTerminarException>("un tiempo agotado soltaría el turno"))
                 .Which.IdProceso.Should().Be(_arrancados.Single());
             YaNoExiste(_arrancados[0]).Should().BeFalse("el hijo sigue vivo: por eso no se puede soltar su turno");
+            registro.DebeRegistrarDiagnostico("No se pudo confirmar que terminara un proceso aislado",
+                nameof(System.ComponentModel.Win32Exception), $"Id={_arrancados[0]}");
         }
         finally
         {
@@ -273,8 +279,9 @@ public sealed class ProcesoAisladoRealTests
         seguimiento.IdProceso.Should().BeNull();
     }
 
-    private LanzadorProcesoAislado LanzadorQueNoPuedeMatar(Action<Process> matar) =>
-        new(NullLogger<LanzadorProcesoAislado>.Instance)
+    private LanzadorProcesoAislado LanzadorQueNoPuedeMatar(
+        Action<Process> matar, ILogger<LanzadorProcesoAislado>? registro = null) =>
+        new(registro ?? NullLogger<LanzadorProcesoAislado>.Instance)
         {
             AlArrancar = id => _arrancados.Add(id),
             Matar = matar,

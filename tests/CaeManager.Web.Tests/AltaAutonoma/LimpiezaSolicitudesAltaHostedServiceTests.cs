@@ -1,8 +1,10 @@
 using CaeManager.Application.AltaAutonoma;
 using CaeManager.Infrastructure.AltaAutonoma;
 using CaeManager.Infrastructure.Coordinacion;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -52,12 +54,16 @@ public class LimpiezaSolicitudesAltaHostedServiceTests
     {
         var liderazgo = new LiderFalso { Falla = true };
         var limpieza = new LimpiezaFalsa();
-        using var servicio = Crear(new LimpiezaSolicitudesAltaOptions(), liderazgo, limpieza);
+        var registro = new RegistroQueCapturaTodo<LimpiezaSolicitudesAltaHostedService>();
+        using var servicio = Crear(new LimpiezaSolicitudesAltaOptions(), liderazgo, limpieza, registro);
 
         await servicio.StartAsync(CancellationToken.None);
         await liderazgo.Llamado.Task.WaitAsync(Espera);
         servicio.ExecuteTask!.IsFaulted.Should().BeFalse("el servicio sigue vivo esperando a la próxima pasada");
         await servicio.StopAsync(CancellationToken.None);
+
+        registro.DebeRegistrarDiagnostico("Falló la limpieza de Solicitudes de alta.", nameof(InvalidOperationException));
+        liderazgo.Claves.Should().Equal("limpieza-solicitudes-alta");
     }
 
     [Theory]
@@ -73,7 +79,8 @@ public class LimpiezaSolicitudesAltaHostedServiceTests
     }
 
     private static LimpiezaSolicitudesAltaHostedService Crear(
-        LimpiezaSolicitudesAltaOptions opciones, LiderFalso liderazgo, LimpiezaFalsa limpieza)
+        LimpiezaSolicitudesAltaOptions opciones, LiderFalso liderazgo, LimpiezaFalsa limpieza,
+        ILogger<LimpiezaSolicitudesAltaHostedService>? registro = null)
     {
         var servicios = new ServiceCollection();
         servicios.AddSingleton<ILimpiezaSolicitudesAlta>(limpieza);
@@ -84,7 +91,7 @@ public class LimpiezaSolicitudesAltaHostedServiceTests
 
         return new LimpiezaSolicitudesAltaHostedService(
             proveedor.GetRequiredService<IServiceScopeFactory>(), liderazgo, Options.Create(opciones),
-            NullLogger<LimpiezaSolicitudesAltaHostedService>.Instance);
+            registro ?? NullLogger<LimpiezaSolicitudesAltaHostedService>.Instance);
     }
 
     private sealed class LiderFalso : IEleccionLiderService
@@ -99,7 +106,7 @@ public class LimpiezaSolicitudesAltaHostedServiceTests
             Claves.Add(clave);
             Llamado.TrySetResult();
             if (Falla)
-                throw new InvalidOperationException("Falla la elección de líder.");
+                throw new InvalidOperationException("persona@ejemplo.test");
 
             await trabajo(cancellationToken);
             return true;

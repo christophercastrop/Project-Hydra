@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Eventos;
 using Microsoft.Extensions.Logging;
 
@@ -48,7 +49,7 @@ public class NotificadorMensajesTiempoReal(ILogger<NotificadorMensajesTiempoReal
             }
             catch (Exception ex)
             {
-                logger.LogDebug(ex, "Un suscriptor de tiempo real falló al recibir el aviso (circuito probablemente muerto).");
+                logger.LogDebug("Un suscriptor de tiempo real falló al recibir el aviso (circuito probablemente muerto). {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

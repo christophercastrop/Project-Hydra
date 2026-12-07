@@ -169,16 +169,12 @@ public sealed class PreferenciasCuentaPropia(
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.InsufficientPrivilege } denegada)
         {
             // cae_app_soporte no tiene UPDATE sobre la tabla: denegado a propósito, no se reintenta ni se relanza.
-            // Se registra con la excepción adjunta (como RegistroAccesoDocumentoSensibleRepository ante el mismo 42501)
-            // porque el 42501 también lo da una violación de WITH CHECK de una política RLS, y sin esta traza esa
-            // denegación no dejaría diagnóstico: los llamadores solo ven el valor del enum. En Warning y no en Error
-            // porque, en una Sesión Privilegiada, escribir actividad o tema es lo esperado y daría una alerta por cada
-            // interacción; la excepción adjunta conserva el detalle para quien investigue. No se registra una tabla
-            // aparte: PostgreSQL no rellena TableName en un 42501 (ni en el permiso de tabla ni en el WITH CHECK de
-            // RLS), y el mismo lote lleva la auditoría, así que el texto del error dice cuál fue la denegada.
-            logger.LogWarning(ex,
-                "Escritura de preferencias de la cuenta {UsuarioId} denegada por la base: SQLSTATE {SqlState}, {Detalle}.",
-                usuarioId, denegada.SqlState, denegada.MessageText);
+            // Se registra en Warning el usuario, el SQLSTATE y el diagnóstico depurado. El 42501 también puede venir
+            // de una política RLS con WITH CHECK. En una Sesión Privilegiada, intentar escribir actividad o tema
+            // es habitual y un Error dispararía una alerta por cada interacción.
+            logger.LogWarning(
+                "Escritura de preferencias de la cuenta {UsuarioId} denegada por la base: SQLSTATE {SqlState}. {Diagnostico}",
+                usuarioId, denegada.SqlState, DiagnosticoExcepcion.Describir(ex));
             ConcurrenciaContexto.DescartarEdicionPerdida(contexto, [entrada]);
             return ResultadoEscrituraCuenta.NoPermitida;
         }

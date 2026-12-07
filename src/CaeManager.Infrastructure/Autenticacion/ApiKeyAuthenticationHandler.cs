@@ -158,7 +158,7 @@ public class ApiKeyAuthenticationHandler(
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo registrar el último uso de la clave {ClaveApiId}.", clave.Id);
+            Logger.LogWarning("No se pudo registrar el último uso de la clave {ClaveApiId}. {Diagnostico}", clave.Id, DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

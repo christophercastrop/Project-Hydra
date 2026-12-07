@@ -11,6 +11,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -165,15 +166,19 @@ public class VistaRecordadaTests
     {
         var repositorio = new FiltroGuardadoRepositorioFalso();
         var descarte = new DescarteCambiosPendientesFalso();
-        var unitOfWork = new UnitOfWorkConFallos(fallos: int.MaxValue, () => new DbUpdateException("la base no responde"));
+        var unitOfWork = new UnitOfWorkConFallos(fallos: int.MaxValue, () => new DbUpdateException("persona@ejemplo.test"));
+        var registro = new RegistroQueCapturaTodo<GuardarVistaRecordadaCommandHandler>();
 
-        var resultado = await Guardar(repositorio, Guid.NewGuid(), "{}", unitOfWork: unitOfWork, descarte: descarte);
+        var resultado = await Guardar(repositorio, Guid.NewGuid(), "{}", unitOfWork: unitOfWork, descarte: descarte,
+            registro: registro);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("VistaRecordada.NoGuardada");
         resultado.Error.Mensaje.Should().NotBeNullOrWhiteSpace();
         unitOfWork.Intentos.Should().Be(2, "un reintento, no un bucle");
         descarte.VecesDescartado.Should().Be(2);
+        registro.DebeRegistrarDiagnostico("No se pudo recordar la vista", nameof(DbUpdateException),
+            $"Pantalla={Pantalla}", "Intentos=2");
     }
 
     [Fact]
@@ -387,11 +392,12 @@ public class VistaRecordadaTests
 
     private static Task<Result> Guardar(
         FiltroGuardadoRepositorioFalso repositorio, Guid? usuarioId, string valoresJson, string pantalla = Pantalla,
-        TenantActualFijo? tenant = null, IUnitOfWork? unitOfWork = null, DescarteCambiosPendientesFalso? descarte = null) =>
+        TenantActualFijo? tenant = null, IUnitOfWork? unitOfWork = null, DescarteCambiosPendientesFalso? descarte = null,
+        ILogger<GuardarVistaRecordadaCommandHandler>? registro = null) =>
         new GuardarVistaRecordadaCommandHandler(
                 new CurrentUserServiceFalso(usuarioId), tenant ?? new TenantActualFijo(Tenant), repositorio,
                 unitOfWork ?? new UnitOfWorkFalso(), descarte ?? new DescarteCambiosPendientesFalso(),
-                NullLogger<GuardarVistaRecordadaCommandHandler>.Instance)
+                registro ?? NullLogger<GuardarVistaRecordadaCommandHandler>.Instance)
             .Handle(new GuardarVistaRecordadaCommand(pantalla, valoresJson), CancellationToken.None);
 
     private static Task<Result> Olvidar(

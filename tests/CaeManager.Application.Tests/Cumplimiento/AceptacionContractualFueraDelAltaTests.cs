@@ -8,7 +8,6 @@ using CaeManager.Domain.Cumplimiento;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Domain.Tenants;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Cumplimiento;
@@ -57,6 +56,7 @@ public class AceptacionContractualFueraDelAltaTests
         public List<DocumentoContractualPublicado> Catalogo { get; } = [CondicionesV1, EncargoV1, OpcionalV1];
         public RepositorioFalso Repositorio { get; } = new();
         public EnvioFalso Envio { get; } = new();
+        public RegistroQueCapturaTodo<AceptarDocumentosContractualesCommandHandler> Registro { get; } = new();
         public DescarteFalso Descarte { get; }
         public UnidadFalsa Unidad { get; }
         public List<string> Bitacora { get; } = [];
@@ -85,7 +85,7 @@ public class AceptacionContractualFueraDelAltaTests
         public AceptarDocumentosContractualesCommandHandler Aceptar() => new(
             Usuario(), TenantActual(), new SesionFalsa(Sesion), Actor(), Directorio(), Tenants,
             new CatalogoFalso(Catalogo), Repositorio, Unidad, Envio, Descarte, new RelojFijo(Ahora),
-            NullLogger<AceptarDocumentosContractualesCommandHandler>.Instance);
+            Registro);
 
         public async Task<IReadOnlyList<DocumentoContractualPendienteDto>> PendientesAsync() =>
             await Consulta().Handle(new ObtenerAceptacionesContractualesPendientesQuery(), CancellationToken.None);
@@ -225,6 +225,8 @@ public class AceptacionContractualFueraDelAltaTests
 
         resultado.EsExitoso.Should().BeTrue("la aceptación ya está guardada; el acuse se puede reenviar");
         e.Repositorio.Aceptaciones.Should().HaveCount(2);
+        e.Registro.DebeRegistrarDiagnostico("Aceptación contractual registrada; el acuse no se pudo preparar",
+            nameof(InvalidOperationException), $"TenantId={e.Tenant.Id}");
     }
 
     [Fact]
@@ -506,7 +508,7 @@ public class AceptacionContractualFueraDelAltaTests
                 throw new InvalidOperationException("Fallo simulado al guardar el acuse.");
             }
             if (Lanza)
-                throw new InvalidOperationException("Fallo simulado al preparar el acuse.");
+                throw new InvalidOperationException("persona@ejemplo.test");
             Destinatarios.Add(usuarioDestinatarioId);
             return Task.FromResult(Result.Exito());
         }

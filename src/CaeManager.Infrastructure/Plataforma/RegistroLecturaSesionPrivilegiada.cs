@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Soporte;
@@ -71,9 +72,9 @@ public class RegistroLecturaSesionPrivilegiada(
         {
             // Contexto RLS firmado inválido, o conexión sin el rol de soporte (sin EXECUTE): por
             // ejemplo, una conexión ya elevada a cae_app_aprovisionamiento.
-            logger.LogError(ex,
-                "No se pudo registrar la lectura {Operacion} en la Sesión Privilegiada {SesionId}. Los datos no se sirven.",
-                operacion, sesionPrivilegiadaId);
+            logger.LogError(
+                "No se pudo registrar la lectura {Operacion} en la Sesión Privilegiada {SesionId}. Los datos no se sirven. {Diagnostico}",
+                operacion, sesionPrivilegiadaId, DiagnosticoExcepcion.Describir(ex));
             return false;
         }
 

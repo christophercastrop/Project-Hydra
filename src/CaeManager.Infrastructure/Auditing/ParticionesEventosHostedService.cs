@@ -78,7 +78,7 @@ public class ParticionesEventosHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló la creación de las particiones mensuales futuras de la auditoría.");
+            logger.LogError("Falló la creación de las particiones mensuales futuras de la auditoría. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 

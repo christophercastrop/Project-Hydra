@@ -1440,9 +1440,10 @@ public partial class UsuariosGen2Tests : BunitContext
         Sembrar(
             (Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador),
             (ander, RolesIdentidad.Consulta));
-        _identidad.FalloAlActualizar = new InvalidOperationException("la base se cayó");
+        _identidad.FalloAlActualizar = new InvalidOperationException("persona@ejemplo.test");
+        var registro = new RegistroQueCapturaTodo<PaginaUsuarios>();
 
-        var cut = Renderizar();
+        var cut = Renderizar(registro: registro);
         await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Editar");
         await EscribirAsync(cut, "Nombre completo", "Ander Beitia Zabala");
         await GuardarAsync(cut);
@@ -1450,6 +1451,8 @@ public partial class UsuariosGen2Tests : BunitContext
         var alerta = cut.Find(".alerta-formulario").TextContent;
         alerta.Should().Contain("No pudimos guardar los cambios");
         alerta.Should().NotContain("obligatorio", "un fallo de escritura no es un campo mal rellenado");
+        registro.DebeRegistrarDiagnostico("Fallo al guardar el usuario", nameof(InvalidOperationException),
+            $"UsuarioId={AnderId}");
         cut.FindAll(".drawer-panel").Should().NotBeEmpty("el formulario no se cierra sobre un fallo");
 
         // Y el reintento guarda lo que se había tecleado: no hubo que
@@ -2868,9 +2871,10 @@ public partial class UsuariosGen2Tests : BunitContext
         Sembrar(
             (Cuenta(MartaId, "marta.r@talveg.es", "Marta Rodríguez"), RolesIdentidad.Administrador),
             (ander, RolesIdentidad.GestorCae));
-        _identidad.FalloAlActualizar = new InvalidOperationException("la base se cayó");
+        _identidad.FalloAlActualizar = new InvalidOperationException("persona@ejemplo.test");
+        var registro = new RegistroQueCapturaTodo<PaginaUsuarios>();
 
-        var cut = Renderizar(actorId: MartaId);
+        var cut = Renderizar(actorId: MartaId, registro: registro);
         await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Desactivar");
         await ConfirmarDesactivacionAsync(cut);
 
@@ -2878,6 +2882,8 @@ public partial class UsuariosGen2Tests : BunitContext
             .Which.Mensaje.Should().Be("No pudimos desactivar esta cuenta. Vuelve a intentarlo.");
         Fila(cut, "a.beitia@talveg.es").TextContent.Should().Contain("Activo",
             "la fila no cambia hasta que el servidor confirma");
+        registro.DebeRegistrarDiagnostico("Fallo al cambiar la activación del usuario", nameof(InvalidOperationException),
+            $"UsuarioId={AnderId}");
     }
 
     /// <summary>
@@ -3430,10 +3436,11 @@ public partial class UsuariosGen2Tests : BunitContext
     public async Task Si_falla_la_lectura_de_la_cartera_al_abrir_no_se_abre_el_dialogo_y_se_avisa()
     {
         SembrarGestoresParaLaBaja();
-        var cut = Renderizar(actorId: MartaId);
+        var registro = new RegistroQueCapturaTodo<PaginaUsuarios>();
+        var cut = Renderizar(actorId: MartaId, registro: registro);
         var despacharReal = _mediador.Despachar!;
         _mediador.Despachar = (peticion, ct) => peticion is ObtenerCarteraDeGestorCaeQuery
-            ? throw new InvalidOperationException("Fallo simulado de la lectura.")
+            ? throw new InvalidOperationException("persona@ejemplo.test")
             : despacharReal(peticion, ct);
 
         await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Desactivar");
@@ -3441,6 +3448,7 @@ public partial class UsuariosGen2Tests : BunitContext
         cut.FindAll("[role=dialog]").Should().BeEmpty("sin saber su cartera no se ofrece una baja a ciegas");
         var aviso = _toasts.Mensajes.Should().ContainSingle().Subject;
         aviso.Mensaje.Should().Be("No pudimos preparar la baja de esta cuenta. Vuelve a intentarlo.");
+        registro.DebeRegistrarDiagnostico("Fallo al leer la cartera de", nameof(InvalidOperationException), $"UsuarioId={AnderId}");
         aviso.Tono.Should().Be(TonoToast.Error);
         _mediador.Enviadas.OfType<CambiarActivacionUsuarioCommand>().Should().BeEmpty();
     }
@@ -3488,12 +3496,13 @@ public partial class UsuariosGen2Tests : BunitContext
     public async Task Si_la_relectura_tras_el_rechazo_falla_Desactivar_queda_deshabilitado_con_su_motivo_y_sin_el_destino_rechazado()
     {
         SembrarGestoresParaLaBaja();
-        var cut = Renderizar(actorId: MartaId);
+        var registro = new RegistroQueCapturaTodo<PaginaUsuarios>();
+        var cut = Renderizar(actorId: MartaId, registro: registro);
         await PulsarEnMenuAsync(cut, "a.beitia@talveg.es", "Desactivar");
         await ElegirDestinoAsync(cut, IkerId.ToString());
         var despacharReal = _mediador.Despachar!;
         _mediador.Despachar = (peticion, ct) => peticion is ObtenerCarteraDeGestorCaeQuery
-            ? throw new InvalidOperationException("Fallo simulado de la relectura.")
+            ? throw new InvalidOperationException("persona@ejemplo.test")
             : despacharReal(peticion, ct);
 
         _identidad.Cuentas[IkerId].LockoutEnd = DateTimeOffset.MaxValue;
@@ -3506,6 +3515,7 @@ public partial class UsuariosGen2Tests : BunitContext
         OpcionesDeDestino(cut).Select(o => o.Valor).Should().Equal("", "nadie");
         _identidad.Cuentas[AnderId].LockoutEnd.Should().BeNull();
         _toasts.Mensajes.Should().BeEmpty();
+        registro.DebeRegistrarDiagnostico("Fallo al releer la cartera de", nameof(InvalidOperationException), $"UsuarioId={AnderId}");
     }
 
     /// <summary>

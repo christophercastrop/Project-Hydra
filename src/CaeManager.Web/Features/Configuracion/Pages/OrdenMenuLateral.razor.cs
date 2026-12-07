@@ -129,7 +129,7 @@ public partial class OrdenMenuLateral : CaeManager.Web.Components.PaginaInteract
         catch (Exception excepcion)
         {
             // Sin esto la excepción tumba el circuito entero; la página enseña un estado de error.
-            Logger.LogError(excepcion, "Error al cargar el orden del menú lateral");
+            Logger.LogError("Error al cargar el orden del menú lateral. {Diagnostico}", DiagnosticoExcepcion.Describir(excepcion));
             _errorCarga = true;
         }
 
@@ -488,7 +488,7 @@ public partial class OrdenMenuLateral : CaeManager.Web.Components.PaginaInteract
         }
         catch (Exception excepcion)
         {
-            Logger.LogError(excepcion, "Error al guardar el orden del menú lateral");
+            Logger.LogError("Error al guardar el orden del menú lateral. {Diagnostico}", DiagnosticoExcepcion.Describir(excepcion));
             _aviso = Aviso.Error;
         }
         finally

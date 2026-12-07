@@ -8,13 +8,13 @@ using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Documentos;
 using CaeManager.Web.Features.HerramientasPdf.Pages;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -53,7 +53,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         public List<IReadOnlyList<byte[]>> Composiciones { get; } = [];
         public Result<PdfDeFotos>? Respuesta { get; set; }
 
-        public bool LanzarSinPresupuesto { get; set; }
+        public Exception? ExcepcionAlComponer { get; set; }
 
         /// <summary>Si se pone, la reserva que acompaña al PDF devuelto (para comprobar que la pantalla la devuelve).</summary>
         public IDisposable? ReservaDelPdf { get; set; }
@@ -68,8 +68,8 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         {
             Composiciones.Add(fotos);
             Pausa?.Wait(TimeSpan.FromSeconds(20), cancellationToken);
-            if (LanzarSinPresupuesto)
-                throw new PresupuestoMemoriaAgotadoException();
+            if (ExcepcionAlComponer is { } fallo)
+                throw fallo;
             if (Respuesta is { } r)
                 return r;
 
@@ -133,7 +133,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         Services.AddSingleton<IProcesadorFotosPdf>(_procesador);
         Services.AddSingleton<IDisponibilidadHerramientasPdf>(new Disponibilidad(disponible));
         Services.AddSingleton<GeneradorPdfDesdeFotos>();
-        Services.AddSingleton<ILogger<FotoAPdf>>(_ => NullLogger<FotoAPdf>.Instance);
+        Services.AddSingleton<ILogger<FotoAPdf>>(_registro);
         Services.AddScoped<AuthenticationStateProvider>(_ => new AutenticacionFalsa("GestorCae"));
         Services.AddAuthorizationCore();
         Services.AddLocalization();
@@ -403,12 +403,19 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         _procesador.FlujoEntregado!.CanRead.Should().BeFalse("el PDF no se queda en memoria tras la descarga");
     }
 
-    [Fact]
-    public async Task Si_el_procesador_no_encuentra_hueco_en_el_presupuesto_se_avisa_sin_descargar_nada()
+    private readonly RegistroQueCapturaTodo<FotoAPdf> _registro = new();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_procesador_no_encuentra_hueco_se_avisa_y_se_registra_sin_descargar_nada(bool falloDeEscritura)
     {
         var modulo = JSInterop.SetupModule("./js/foto-a-pdf.js");
         modulo.SetupVoid("descargar", _ => true).SetVoidResult();
-        _procesador.LanzarSinPresupuesto = true;
+        var fallo = falloDeEscritura
+            ? (Exception)new IOException("persona@ejemplo.test")
+            : new PresupuestoMemoriaAgotadoException();
+        _procesador.ExcepcionAlComponer = fallo;
         var cut = Renderizar();
         await SubirAsync(cut, ("a.jpg", Jpeg(10, 10)));
         cut.WaitForAssertion(() => Nombres(cut).Should().HaveCount(1));
@@ -419,6 +426,7 @@ public sealed class FotoAPdfPantallaTests : BunitContext
         modulo.Invocations["descargar"].Should().BeEmpty();
         _presupuesto.Reservado.Should().Be(BytesDeLaCadenaDeUnaMiniatura(3), "la reserva de las fotos leídas también se devuelve; solo queda la miniatura de la foto de la lista");
         Nombres(cut).Should().Equal("a.jpg");
+        _registro.DebeRegistrarDiagnostico("Foto a PDF sin espacio para generar", fallo.GetType().Name);
     }
 
     [Fact]

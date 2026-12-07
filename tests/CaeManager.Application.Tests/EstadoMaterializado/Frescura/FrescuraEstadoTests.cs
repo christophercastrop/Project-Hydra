@@ -364,15 +364,17 @@ public class FrescuraEstadoTests
     [Fact]
     public void Un_suscriptor_que_falla_no_impide_que_los_demas_reciban_el_aviso()
     {
-        var notificador = new NotificadorEstadoTenant();
+        var registro = new RegistroQueCapturaTodo<NotificadorEstadoTenant>();
+        var notificador = new NotificadorEstadoTenant(registro);
         var recibidos = 0;
-        using var roto = notificador.Suscribir(TenantA, _ => throw new InvalidOperationException("circuito cerrado"));
+        using var roto = notificador.Suscribir(TenantA, _ => throw new InvalidOperationException("persona@ejemplo.test"));
         using var sano = notificador.Suscribir(TenantA, _ => recibidos++);
         using var otro = notificador.Suscribir(TenantB, _ => recibidos += 100);
 
         notificador.Publicar(new AvisoCambioEstado(TenantA, 2, []));
 
         recibidos.Should().Be(1, "solo el sano del Tenant A");
+        registro.DebeRegistrarDiagnostico("Un suscriptor del estado materializado falló", nameof(InvalidOperationException));
     }
 
     [Fact]
