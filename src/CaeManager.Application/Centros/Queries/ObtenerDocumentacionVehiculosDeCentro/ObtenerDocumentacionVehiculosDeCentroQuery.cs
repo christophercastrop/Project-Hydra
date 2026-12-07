@@ -21,11 +21,10 @@ namespace CaeManager.Application.Centros.Queries.ObtenerDocumentacionVehiculosDe
 /// cada uno con sus Documentos y el estado de cada uno en las plataformas de ESTE Centro.
 ///
 /// <para>
-/// Qué Vehículos: exactamente los de <see cref="ObtenerVehiculosConActividadDeCentroQuery"/> (los de las Empresas
-/// empleadoras con algún Trabajador con Asignación activa en el Centro), con el mismo alcance que los Trabajadores
-/// del Centro: <see cref="IAlcanceDatosService.CentroVisibleAsync"/> más los filtros de Tenant propietario, baja lógica
-/// y RLS de los query contexts. Esta consulta no añade Vehículos: los pide a aquella y solo quita los que no están en
-/// <see cref="IAlcanceDatosService.ObtenerVehiculoIdsVisiblesAsync"/>, porque enseña sus Documentos.
+/// Los Vehículos proceden de <see cref="ObtenerVehiculosConActividadDeCentroQuery"/>, que comprueba la visibilidad
+/// del Centro de Trabajo y aplica el criterio de <see cref="AlcanceDatosServiceExtensions.VehiculoVisibleAsync"/>.
+/// Esta consulta conserva el filtro redundante por identificadores de Vehículos visibles como defensa antes de
+/// consultar sus Documentos.
 /// </para>
 ///
 /// <para>
@@ -54,14 +53,12 @@ public class ObtenerDocumentacionVehiculosDeCentroQueryHandler(
 {
     public async Task<IReadOnlyList<VehiculoDocumentacionCentroDto>> Handle(ObtenerDocumentacionVehiculosDeCentroQuery request, CancellationToken ct)
     {
-        // El alcance (Centro visible, filtros de Tenant y baja lógica) lo aplica la consulta de Vehículos con actividad.
+        // La consulta de actividad ya comprueba la visibilidad del Centro de Trabajo y de cada Vehículo.
         var conActividad = await mediator.Send(new ObtenerVehiculosConActividadDeCentroQuery(request.CentroId), ct);
         if (conActividad.Count == 0) return [];
 
-        // Esta vista enseña los Documentos del Vehículo y deja cambiar su estado en la plataforma: se acota además a
-        // los Vehículos visibles (Empresa o Subcontrata visible), el mismo alcance que /documentos y que el comando
-        // que cambia el estado. Sin él, una Subcontrata fuera de cartera con un Trabajador asignado aquí enseñaría
-        // Documentos que el usuario no ve en ningún otro sitio. null = sin restricción.
+        // Se repite el filtro por identificadores de Vehículos visibles como defensa antes de consultar sus Documentos.
+        // null indica que el ámbito efectivo del usuario no restringe el conjunto de Vehículos.
         var visibles = await alcance.ObtenerVehiculoIdsVisiblesAsync(ct);
         var vehiculos = visibles is null ? conActividad : conActividad.Where(v => visibles.Contains(v.Id)).ToList();
         if (vehiculos.Count == 0) return [];

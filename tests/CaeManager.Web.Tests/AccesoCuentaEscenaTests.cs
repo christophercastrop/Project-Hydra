@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Security.Claims;
 using System.Text;
+using System.Text.RegularExpressions;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Seguridad.Incidentes;
@@ -21,6 +22,8 @@ using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -291,19 +294,18 @@ public class AccesoCuentaEscenaTests : BunitContext
     /// Eso es responsabilidad de un E2E.
     /// </summary>
     [Fact]
-    public void Restablecer_pinta_la_escena_y_el_marcado_de_requisitos_y_coincidencia()
+    public async Task Restablecer_con_token_valido_pinta_el_correo_y_los_requisitos()
     {
-        var id = Guid.NewGuid();
-        _almacen.Usuario = new ApplicationUser { Id = id, Email = "marta.ruiz@consultora.es" };
-        var codigo = WebEncoders.Base64UrlEncode("token"u8.ToArray());
-        Services.GetRequiredService<NavigationManager>()
-            .NavigateTo($"/cuenta/restablecer-contrasena?userId={id}&code={codigo}");
+        var usuario = new ApplicationUser { Id = Guid.NewGuid(), Email = "marta.ruiz@consultora.es" };
+        _almacen.Usuario = usuario;
+        await PrepararEnlaceDeRestablecerAsync(usuario, new AutenticacionCapturada(null));
 
         var cut = Render<RestablecerContrasena>();
 
         cut.Find("h1 img").GetAttribute("alt").Should().Be("TALVEG");
         cut.Find("h2.acceso-titulo").TextContent.Should().Be("Nueva contraseña");
-        cut.Find(".acceso-explica").TextContent.Should().Be("Para la cuenta marta.ruiz@consultora.es.");
+        cut.Find(".acceso-explica").TextContent.Should().Be($"Para la cuenta {usuario.Email}.");
+        cut.FindComponent<EditForm>().Instance.FormName.Should().Be("restablecer-contrasena");
         cut.Find("#password-nueva").GetAttribute("aria-describedby").Should().Be("password-nueva-requisitos");
         cut.FindAll("ul#password-nueva-requisitos li").Should().HaveCount(4);
         var coincidencia = cut.Find("[data-coincidencia-de=password-confirmar]");
@@ -311,6 +313,86 @@ public class AccesoCuentaEscenaTests : BunitContext
         coincidencia.GetAttribute("aria-live").Should().Be("polite");
         cut.FindAll("button[type=submit]").Should().ContainSingle().Which.TextContent.Trim().Should().Be("Guardar y entrar");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Restablecer_sin_sesion_con_token_de_otra_cuenta_no_distingue_si_existe_la_cuenta_del_enlace(bool esPost)
+    {
+        var usuario = new ApplicationUser { Id = Guid.NewGuid(), TenantId = Guid.NewGuid(), Email = "marta@example.test" };
+        _almacen.Usuario = usuario;
+        _almacen.HashContrasena = "hash-anterior";
+        var usuarios = new UsuariosContador(_almacen, PoliticaDeLaApp());
+        Services.AddSingleton<UserManager<ApplicationUser>>(usuarios);
+        var avisos = new AvisosCapturados();
+        using var registro = new LoggerFactory([avisos]);
+        Services.AddSingleton<ILoggerFactory>(registro);
+        var otraCuenta = new ApplicationUser { Id = Guid.NewGuid(), TenantId = Guid.NewGuid() };
+        var token = await usuarios.GeneratePasswordResetTokenAsync(otraCuenta);
+        var codigo = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var contexto = new DefaultHttpContext();
+        contexto.Request.Method = esPost ? HttpMethods.Post : HttpMethods.Get;
+
+        navegacion.NavigateTo($"/cuenta/restablecer-contrasena?userId={usuario.Id}&code={codigo}");
+        var paginaConCuenta = Render<RestablecerContrasena>(p => p.AddCascadingValue<HttpContext>(contexto));
+        var respuestaConCuenta = HtmlDeRestablecimiento(paginaConCuenta);
+
+        paginaConCuenta.Find("h2.acceso-titulo").TextContent.Should().Be("Enlace no válido");
+        paginaConCuenta.FindAll("form").Should().HaveCount(esPost ? 1 : 0);
+        paginaConCuenta.FindAll("form:not([hidden]), input[type=password]").Should().BeEmpty();
+        respuestaConCuenta.Should().NotContain(usuario.Email!).And.NotContain(usuario.Id.ToString());
+        usuarios.LlamadasVerificarToken.Should().Be(1);
+
+        var idInexistente = Guid.NewGuid();
+        navegacion.NavigateTo($"/cuenta/restablecer-contrasena?userId={idInexistente}&code={codigo}");
+        var paginaSinCuenta = Render<RestablecerContrasena>(p => p.AddCascadingValue<HttpContext>(contexto));
+        HtmlDeRestablecimiento(paginaSinCuenta).Should().Be(respuestaConCuenta);
+        usuarios.LlamadasVerificarToken.Should().Be(2, "Identity también verifica el token cuando falta la cuenta");
+
+        if (esPost)
+        {
+            foreach (var pagina in new[] { paginaConCuenta, paginaSinCuenta })
+            {
+                ComprobarReceptorDelPostDeRestablecimiento(pagina);
+                await pagina.Find("form[hidden][method=post]").SubmitAsync();
+                HtmlDeRestablecimiento(pagina).Should().Be(respuestaConCuenta);
+            }
+        }
+
+        static string Aviso(Guid id) => $"Restablecimiento de contraseña rechazado (token inválido o caducado, prevalidación): {id}";
+        avisos.Mensajes.Should().Equal(esPost ? new[] { Aviso(usuario.Id), Aviso(idInexistente) } : Array.Empty<string>(),
+            "las dos ramas registran el mismo aviso con el Id de la URL");
+        usuarios.LlamadasReset.Should().Be(0);
+        _almacen.HashContrasena.Should().Be("hash-anterior");
+        _sesiones.DemasCerradas.Should().BeEmpty();
+        _sesiones.CerradasTodas.Should().BeEmpty();
+    }
+
+    // bUnit numera los eventos por instancia. El HTML de SSR no lleva ese identificador.
+    private static string HtmlDeRestablecimiento(IRenderedComponent<RestablecerContrasena> pagina) =>
+        Regex.Replace(pagina.Markup, " blazor:onsubmit=\"[0-9]+\"", string.Empty);
+
+    // El DOM de bUnit no expone @formname. SSR busca el NamedEvent y su atributo onsubmit en el mismo formulario.
+#pragma warning disable BL0006
+    private void ComprobarReceptorDelPostDeRestablecimiento(IRenderedComponent<RestablecerContrasena> pagina)
+    {
+        var marcos = ClavesDeRender.MarcosActuales(this, pagina.ComponentId);
+        var formulario = Array.FindIndex(marcos.Array, 0, marcos.Count,
+            marco => marco.FrameType == RenderTreeFrameType.Element && marco.ElementName == "form");
+        formulario.Should().BeGreaterThanOrEqualTo(0);
+        var contenido = marcos.Array.AsSpan(formulario + 1, marcos.Array[formulario].ElementSubtreeLength - 1).ToArray();
+        var evento = contenido.Should().ContainSingle(marco => marco.FrameType == RenderTreeFrameType.NamedEvent).Subject;
+        evento.NamedEventType.Should().Be("onsubmit");
+        evento.NamedEventAssignedName.Should().Be("restablecer-contrasena");
+        var receptor = contenido.Should().ContainSingle(marco =>
+            marco.FrameType == RenderTreeFrameType.Attribute && marco.AttributeName == "onsubmit").Subject;
+        receptor.AttributeEventHandlerId.Should().NotBe(0);
+        var manejador = receptor.AttributeValue.Should().BeAssignableTo<Delegate>().Which;
+        manejador.Method.Name.Should().Be("GuardarAsync");
+        manejador.Target.Should().BeSameAs(pagina.Instance);
+    }
+#pragma warning restore BL0006
 
     [Fact]
     public void Cambiar_contrasena_anuncia_los_requisitos_de_la_nueva()
@@ -1400,18 +1482,22 @@ public class AccesoCuentaEscenaTests : BunitContext
 
     /// <summary>Un enlace rechazado no cambia la credencial: no revoca las sesiones de nadie.</summary>
     [Fact]
-    public async Task Restablecer_con_token_invalido_no_revoca_ninguna_sesion()
+    public async Task Restablecer_si_el_enlace_se_invalida_tras_abrir_el_formulario_no_revoca_sesiones()
     {
         var usuario = new ApplicationUser { Id = Guid.NewGuid(), Email = "marta@example.test" };
         _almacen.Usuario = usuario;
-        var codigo = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes("token-inventado"));
-        Services.GetRequiredService<NavigationManager>().NavigateTo($"/cuenta/restablecer-contrasena?userId={usuario.Id}&code={codigo}");
+        var cerrojo = new CerrojoQueAnotaSiEstaDentro();
+        Services.AddSingleton<IEleccionLiderService>(cerrojo);
+        await PrepararEnlaceDeRestablecerAsync(usuario, new AutenticacionCapturada(null));
 
         var cut = Render<RestablecerContrasena>();
+        (await _usuarios.UpdateSecurityStampAsync(usuario)).Succeeded.Should().BeTrue();
         await cut.Find("#password-nueva").ChangeAsync(new ChangeEventArgs { Value = "Abcdefghijk1" });
         await cut.Find("#password-confirmar").ChangeAsync(new ChangeEventArgs { Value = "Abcdefghijk1" });
         await cut.Find("form").SubmitAsync();
 
+        cut.Find("h2.acceso-titulo").TextContent.Should().Be("Enlace no válido");
+        cerrojo.Entradas.Should().Be(0);
         _sesiones.CerradasTodas.Should().BeEmpty();
         _sesiones.DemasCerradas.Should().BeEmpty("la revocación previa exige el token ya prevalidado");
     }
@@ -2160,8 +2246,15 @@ public class AccesoCuentaEscenaTests : BunitContext
 
         public int LlamadasReset { get; private set; }
         public int LlamadasCambio { get; private set; }
+        public int LlamadasVerificarToken { get; private set; }
 
         public override Task<bool> GetTwoFactorEnabledAsync(ApplicationUser user) => Task.FromResult(true);
+
+        public override Task<bool> VerifyUserTokenAsync(ApplicationUser user, string tokenProvider, string purpose, string token)
+        {
+            LlamadasVerificarToken++;
+            return base.VerifyUserTokenAsync(user, tokenProvider, purpose, token);
+        }
 
         public override Task<IdentityResult> ResetPasswordAsync(ApplicationUser user, string token, string newPassword)
         {

@@ -41,7 +41,7 @@ public class PrepararDivisionAdjuntoQueryHandler(
 
         var contenido = await DivisionDeAdjuntos.LeerPdfAsync(almacen, origen!.ArchivoUrl, origen.NombreArchivo, cancellationToken);
         if (contenido is null)
-            return Result.Fallo<PreparacionDivisionPdf>(DivisionDeAdjuntos.ArchivoNoValido());
+            return Result.Fallo<PreparacionDivisionPdf>(RepartoAdjuntos.ArchivoNoValido());
 
         return await mediator.Send(new PrepararDivisionPdfQuery(contenido, request.EmpresaGestionadaId), cancellationToken);
     }

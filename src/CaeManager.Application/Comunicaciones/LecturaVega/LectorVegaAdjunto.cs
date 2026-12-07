@@ -27,8 +27,9 @@ public sealed record LecturaVegaDto(
 /// <summary>
 /// La lectura de un adjunto por Vega que comparten la detección a demanda (F-05,
 /// <c>DetectarActualizacionDocumentoDesdeAdjuntoQuery</c>) y la lectura en segundo plano de los adjuntos de entrada
-/// (<see cref="LecturaVegaAdjuntosEntrantesService"/>). Extraída de F-05 sin cambiar su comportamiento: mismas dos
-/// puertas en el mismo orden, mismo umbral y misma identificación del dueño.
+/// (<see cref="LecturaVegaAdjuntosEntrantesService"/>). Antes de llamar al router, una comprobación local previa (no es el C0 de
+/// <c>ValidacionesDeterministasDocumento</c>, que además abre el PDF y rechaza formatos no admitidos) verifica que el
+/// adjunto tenga contenido, respete el límite de tamaño y su cabecera coincida si se conoce la firma de la extensión.
 ///
 /// <para>
 /// No comprueba el acceso de nadie al adjunto: eso es del llamador (F-05 lo hace con <c>AccesoATriage</c>; el segundo
@@ -48,7 +49,8 @@ public sealed class LectorVegaAdjunto(
 
     /// <summary>
     /// Lee el adjunto. Valor null si alguna de las dos puertas está cerrada: entonces no se abrió el archivo ni se llamó
-    /// al router. Fallo si el router falló. <paramref name="usarCache"/> pasa al router: F-05 a demanda usa la caché
+    /// al router. Devuelve un fallo si el adjunto no supera la comprobación local previa o si el router devuelve un fallo.
+    /// <paramref name="usarCache"/> pasa al router: F-05 a demanda usa la caché
     /// documental; la lectura en segundo plano no la lee ni la escribe (DN-K, decisión de la subcoordinadora de
     /// Comunicaciones del 2026-11-22).
     /// </summary>
@@ -65,9 +67,23 @@ public sealed class LectorVegaAdjunto(
 
         // La reserva del análisis se toma antes de copiar y dura hasta que acaba la extracción (OWASP API4:2023,
         // ASVS 4.0.3 V12.1.1); sin hueco falla cerrado con PresupuestoMemoriaAgotadoException, sin copiarlo.
-        Result<CaeManager.Application.DocumentosIa.Common.ExtraccionEstructuradaDto> resultado;
-        using (var lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(almacenamiento, presupuestoMemoria, archivoUrl, cancellationToken))
+        LecturaAlmacenadaParaAnalisis lectura;
+        try
         {
+            lectura = await LecturaAlmacenadaParaAnalisis.LeerAsync(
+                almacenamiento, presupuestoMemoria, archivoUrl, LimitesArchivoSubido.TamanoMaximoBytes, cancellationToken);
+        }
+        catch (ArchivoAlmacenadoDemasiadoGrandeException)
+        {
+            return Result.Fallo<LecturaVegaDto?>(RepartoAdjuntos.ArchivoNoValido());
+        }
+
+        Result<CaeManager.Application.DocumentosIa.Common.ExtraccionEstructuradaDto> resultado;
+        using (lectura)
+        {
+            if (lectura.Contenido.Length == 0 || !ValidadorFirmaArchivo.TieneFirmaValidaSiConocida(lectura.Contenido, nombreArchivo))
+                return Result.Fallo<LecturaVegaDto?>(RepartoAdjuntos.ArchivoNoValido());
+
             resultado = await router.ProcesarAsync(
                 lectura.Contenido, nombreArchivo, tipoEsperado, cancellationToken: cancellationToken, usarCache: usarCache);
         }

@@ -224,7 +224,7 @@ public partial class LlamadaAlAlcanceDeCarteraEnLecturaTests
             .And.Contain(nameof(IAlcanceDatosService.ObtenerTrabajadorIdsVisiblesAsync));
         nombres.Should().NotContain(
             new[] { nameof(IAlcanceDatosService.TieneAccesoTotalAsync), nameof(IAlcanceDatosService.AlcanzaElTenantEnteroAsync) },
-            "decir que el rol lo ve todo no decide sobre ninguna fila: una Query que solo pregunta eso no comprueba la cartera");
+            "preguntar por el acceso total o por las ramas operativas del Tenant entero no recorre la cartera: una Query que solo pregunta eso no comprueba la cartera de sus filas");
     }
 
     /// <summary>Interfaces de handler de petición que la medida recorre.</summary>

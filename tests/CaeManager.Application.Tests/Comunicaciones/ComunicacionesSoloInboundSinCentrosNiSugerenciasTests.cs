@@ -323,7 +323,8 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
     private sealed class MotorQueNoSeUsa : CaeManager.Application.Comunicaciones.Matching.IMotorCoincidenciaConversacionesService
     {
         public Task<CaeManager.Application.Comunicaciones.Matching.CandidatoCoincidenciaDto?> ProponerVinculacionAsync(
-            Guid conversacionOrigenId, Guid clienteId, DateTime fechaUltimoMensajeOrigenUtc, CancellationToken cancellationToken = default) =>
+            Guid conversacionOrigenId, Guid clienteId, DateTime fechaUltimoMensajeOrigenUtc,
+            IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
 

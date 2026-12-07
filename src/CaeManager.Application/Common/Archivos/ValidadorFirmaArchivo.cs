@@ -30,12 +30,19 @@ public static class ValidadorFirmaArchivo
     private static readonly byte[] FirmaZip = [0x50, 0x4B, 0x03, 0x04];
 
     public static bool TieneFirmaValida(byte[] contenido, string nombreArchivo) =>
+        ComprobarFirma(contenido, nombreArchivo) == true;
+
+    /// <summary>Solo rechaza si se conoce la firma de la extensión declarada y la cabecera no coincide.</summary>
+    internal static bool TieneFirmaValidaSiConocida(byte[] contenido, string nombreArchivo) =>
+        ComprobarFirma(contenido, nombreArchivo) != false;
+
+    private static bool? ComprobarFirma(byte[] contenido, string nombreArchivo) =>
         Path.GetExtension(nombreArchivo).ToLowerInvariant() switch
         {
             ".pdf" => EmpiezaCon(contenido, FirmaPdf),
             ".jpg" or ".jpeg" or ".png" => EmpiezaCon(contenido, FirmaJpeg) || EmpiezaCon(contenido, FirmaPng),
             ".docx" or ".zip" => EmpiezaCon(contenido, FirmaZip),
-            _ => false
+            _ => null
         };
 
     /// <summary>Documento que entra por una subida: tamaño dentro del tope por archivo y <see cref="TieneFormatoDeDocumento"/>.</summary>

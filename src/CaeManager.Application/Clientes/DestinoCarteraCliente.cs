@@ -78,12 +78,13 @@ public record AccesoDelDestino(Guid OperadorTenantId, string Rol, bool EsSoporte
 /// de un Gestor CAE fuera de la supervisión de quien reasigna.
 ///
 /// <list type="number">
-/// <item>alcanzable desde el Tenant activo (propia o delegada vigente);</item>
-/// <item>activa;</item>
-/// <item>con rol efectivo Gestor CAE, también cuando llega por un Operador CAE
-/// externo delegado;</item>
-/// <item>si quien reasigna es Coordinador CAE, un Gestor CAE que le reporta —la
-/// misma jerarquía que acota su lectura (decisión D-001)—.</item>
+/// <item>El destino debe ser alcanzable desde el Tenant activo como cuenta propia
+/// o con una Asignación de Operador Delegado vigente.</item>
+/// <item>Si quien reasigna es Coordinador CAE, la cuenta debe reportarle (decisión D-001).
+/// Fuera de su equipo se devuelve el mismo error que para un destino inexistente.</item>
+/// <item>La cuenta debe estar activa.</item>
+/// <item>El rol efectivo debe ser Gestor CAE, también para una cuenta de un Operador CAE
+/// externo delegado.</item>
 /// </list>
 /// Quitar el Gestor CAE (destino <c>null</c>) no pasa por aquí.
 /// </summary>
@@ -102,22 +103,20 @@ public static class ReglaDestinoCarteraCliente
     public static readonly Error NoEsGestorCae = Error.Crear(
         "Cliente.DestinoNoEsGestorCae", "El Gestor CAE de referencia de un Cliente solo puede ser un Gestor CAE.");
 
-    public static readonly Error FueraDeAlcance = Error.Crear(
-        "Cliente.DestinoFueraDeAlcance", "Ese Gestor CAE no está a tu cargo: solo puedes dejar como referencia a los tuyos.");
-
     public static async Task<Result> ValidarAsync(
         Guid destinoUsuarioId, IDirectorioDestinosCartera directorio, ICurrentUserService currentUserService,
         CancellationToken cancellationToken)
     {
         var destino = await directorio.ObtenerAsync(destinoUsuarioId, cancellationToken);
         if (destino is null) return Result.Fallo(NoAlcanzable);
-        if (!destino.Activa) return Result.Fallo(Inactivo);
-        if (destino.RolEfectivo != RolGestorCae) return Result.Fallo(NoEsGestorCae);
 
         if (await currentUserService.ObtenerRolEfectivoAsync() == RolCoordinadorCae
             && (destino.CoordinadorUsuarioId is null
                 || destino.CoordinadorUsuarioId != await currentUserService.ObtenerUsuarioActualIdAsync()))
-            return Result.Fallo(FueraDeAlcance);
+            return Result.Fallo(NoAlcanzable);
+
+        if (!destino.Activa) return Result.Fallo(Inactivo);
+        if (destino.RolEfectivo != RolGestorCae) return Result.Fallo(NoEsGestorCae);
 
         return Result.Exito();
     }
