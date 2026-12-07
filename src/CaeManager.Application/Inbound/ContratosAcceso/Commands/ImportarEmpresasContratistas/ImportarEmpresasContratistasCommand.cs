@@ -112,7 +112,7 @@ public class ImportarEmpresasContratistasCommandHandler(
     public async Task<Result<InformeImportacionEmpresasContratistas>> Handle(
         ImportarEmpresasContratistasCommand request, CancellationToken cancellationToken)
     {
-        // La misma capacidad que cada alta: sin ella no se lee ninguna fila ni se envía ningún alta.
+        // El endpoint la exige antes de leer el XLSX. El comando la vuelve a exigir antes de procesar las filas.
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo<InformeImportacionEmpresasContratistas>(AutorizacionInboundErrores.SinCapacidad);
 

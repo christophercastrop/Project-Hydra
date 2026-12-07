@@ -1749,8 +1749,9 @@ app.MapEntregaArchivoExtensionEndpoints();
 app.MapArchivoValidacionInboundEndpoints();
 // La descarga de la bitácora de ingresos (AF-08) tampoco es del Núcleo: la decide ObtenerBitacoraIngresosQuery (LeerInbound y cartera).
 app.MapBitacoraIngresosEndpoints();
-// La importación masiva de Empresas contratistas (IN-34) tampoco: la decide ImportarEmpresasContratistasCommand (GestionarInbound,
-// autoridad de carga masiva y alcance de Empresas contratistas por fila).
+// La importación masiva de Empresas contratistas (IN-34) comprueba papel, operación, GestionarInbound y autoridad de carga
+// masiva antes de analizar el XLSX. El pipeline y el comando repiten esas comprobaciones. El alta mínima comprueba el
+// alcance de Empresas contratistas por fila.
 app.MapImportacionEmpresasContratistasEndpoints();
 nucleoYFacturacion.MapVistaVocabularioPreviewEndpoints();
 nucleoYFacturacion.MapVistaDemoEndpoints();

@@ -15,12 +15,11 @@ namespace CaeManager.Application.Common;
 /// cookie</b> — mismo principio que <c>AutorizacionEscrituraBehavior</c> y
 /// <c>AmbitoEscrituraPrivilegiada</c>. Pero, a diferencia de aquel behavior, la
 /// implementación consulta <see cref="Plataforma.ISesionPrivilegiadaActual.ObtenerAsync"/>
-/// (memoizado), no <c>RevalidarAsync</c>: este servicio siempre se invoca desde
-/// DENTRO de un handler ya autorizado y ya elevado en ESTE MISMO comando, así
-/// que la revalidación fresca del punto de mutación ya ocurrió más afuera en
-/// el pipeline. Ver el comentario de la implementación para el porqué exacto
-/// (hallazgo de revisión: bajo el rol de escritura acotada, una tercera
-/// consulta a las tablas de plataforma habría fallado por permisos).
+/// (memoizado), no <c>RevalidarAsync</c>. Para autorizar una escritura por
+/// Aprovisionamiento, se invoca desde un handler ya autorizado y elevado en
+/// ese mismo comando. El pipeline ya revalidó la sesión antes de elevar la
+/// escritura. Bajo el rol de escritura acotada, una tercera consulta a las
+/// tablas de plataforma habría fallado por permisos.
 /// </summary>
 public interface IAutorizacionEscrituraEfectiva
 {

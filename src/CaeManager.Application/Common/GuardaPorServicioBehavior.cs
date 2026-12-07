@@ -51,33 +51,16 @@ public sealed class GuardaPorServicioBehavior<TRequest, TResponse>(
                 : await next(cancellationToken);
 
         var papel = await currentUserService.ObtenerPapelActivoAsync();
+        var esInbound = request is IComandoInbound;
+        var esAutoservicio = request is IComandoDeAutoservicio;
 
-        // La operación del token dejó de autorizar después de resolver el rol (caducó, se cerró o perdió la línea
-        // Inbound): ningún comando del Tenant pasa, de ningún servicio (Codex, ronda 3 de la PR #2293). Solo lo de
-        // autoservicio, que escribe datos del propio usuario y no del Tenant.
-        if (papel == PapelActivo.OperacionQueYaNoAutoriza && request is not IComandoDeAutoservicio)
-            return AutorizacionEscrituraBehavior<TRequest, TResponse>.CrearRespuestaFallo<TResponse>(Error.Crear(
-                "Autorizacion.OperacionQueYaNoAutoriza",
-                "La operación con la que trabajas en esta organización ya no está vigente. Vuelve a elegirla en el selector."));
+        if (CriterioDePapel.ObtenerRechazoDeComando(papel, esInbound, esAutoservicio) is { } rechazo)
+            return AutorizacionEscrituraBehavior<TRequest, TResponse>.CrearRespuestaFallo<TResponse>(rechazo);
 
-        if (request is IComandoInbound)
-        {
-            if (papel is PapelActivo.TenantDeOrigen or PapelActivo.Inbound)
-                return await next(cancellationToken);
+        if (esInbound)
+            return await next(cancellationToken);
 
-            return AutorizacionEscrituraBehavior<TRequest, TResponse>.CrearRespuestaFallo<TResponse>(Error.Crear(
-                "Autorizacion.ComandoInboundFueraDePapel",
-                papel == PapelActivo.Outbound
-                    ? "Esta acción es de Valida y estás trabajando en Acredita. Cambia a Valida en el selector."
-                    : "Esta acción es de Valida y el contexto actual no es de Valida."));
-        }
-
-        if (papel == PapelActivo.Inbound && request is not IComandoDeAutoservicio)
-            return AutorizacionEscrituraBehavior<TRequest, TResponse>.CrearRespuestaFallo<TResponse>(Error.Crear(
-                "Autorizacion.ComandoFueraDelPapelInbound",
-                "Estás trabajando en Valida y esta acción no es de Valida. Cambia de papel en el selector."));
-
-        if (EsDeOutbound && request is not IComandoDeAutoservicio
+        if (EsDeOutbound && !esAutoservicio
             && await criterioDeOutbound.CierraPorSoloInboundAsync(papel, cancellationToken))
             return AutorizacionEscrituraBehavior<TRequest, TResponse>.CrearRespuestaFallo<TResponse>(Error.Crear(
                 "Autorizacion.ComandoDeOutboundSinLineaOutbound",
