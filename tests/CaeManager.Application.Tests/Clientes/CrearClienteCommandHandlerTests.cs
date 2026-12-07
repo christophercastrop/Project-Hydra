@@ -41,6 +41,7 @@ public class CrearClienteCommandHandlerTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Cliente.RazonSocialDuplicada");
+        resultado.Error.Mensaje.Should().Be("Ya existe una empresa con esta razón social.");
         unitOfWork.VecesGuardado.Should().Be(0);
     }
 
@@ -57,6 +58,7 @@ public class CrearClienteCommandHandlerTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("Cliente.CifDuplicado");
+        resultado.Error.Mensaje.Should().Be("Ya existe una empresa con este CIF.");
         unitOfWork.VecesGuardado.Should().Be(0);
     }
 
