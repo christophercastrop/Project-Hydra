@@ -682,6 +682,21 @@ public class SelectorClienteActivoTests : BunitContext
 
         NombresDeLaLista(cut).Should().Equal("Empresa Norte", "Empresa Sur");
         cut.FindAll(".selector-tenant-contador").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_el_contador_de_pendientes_lanza_el_registro_no_lleva_el_mensaje_de_la_excepcion()
+    {
+        // ContadorPendientesSelectorTenant ya absorbe los fallos del cálculo; este caso fuerza el catch del propio selector.
+        _lista = [Propio(), Gestionado(Norte, "Empresa Norte"), Gestionado(Sur, "Empresa Sur")];
+        Services.AddSingleton<IContadorPendientesSelectorTenant>(new ContadorContado(
+            () => throw new InvalidOperationException($"Empresa fuera de la Asignación de Cartera: {ComprobacionDeRegistroM9.CorreoDePrueba}")));
+
+        var cut = Renderizar(seleccionado: Norte);
+        await Abrir(cut);
+
+        NombresDeLaLista(cut).Should().Equal("Empresa Norte", "Empresa Sur");
+        cut.FindAll(".selector-tenant-contador").Should().BeEmpty();
         cut.WaitForAssertion(() => _registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException),
             "SelectorClienteActivo descartó el contador de pendientes."));
     }

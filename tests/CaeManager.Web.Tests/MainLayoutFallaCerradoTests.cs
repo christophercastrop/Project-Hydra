@@ -86,8 +86,13 @@ public class MainLayoutFallaCerradoTests : BunitContext
         _autenticacion.AutenticarComo(IdUsuario, "gestora@refrielectric.test");
         Services.AddSingleton<AuthenticationStateProvider>(_autenticacion);
 
+        // Registro propio de MainLayout (M9): se registra aquí porque bUnit no admite servicios nuevos tras resolver el primero.
+        Services.AddSingleton<ILogger<MainLayout>>(_registroM9);
+
         SetRendererInfo(new RendererInfo("Server", isInteractive: true));
     }
+
+    private readonly CaeManager.Web.Tests.Email.RegistroQueCapturaTodo<MainLayout> _registroM9 = new();
 
     /// <summary>
     /// El caso que el catch anterior daba por imposible: la excepción salta con
@@ -279,7 +284,7 @@ public class MainLayoutFallaCerradoTests : BunitContext
     [Fact]
     public void Con_la_llamada_previa_al_guard_fallando_y_el_circuito_vivo_tambien_se_retira_el_contenido()
     {
-        var registro = Services.CapturarRegistroM9<MainLayout>();
+        var registro = _registroM9;
         _autenticacion.Falla(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
 
         Render<MainLayout>();
