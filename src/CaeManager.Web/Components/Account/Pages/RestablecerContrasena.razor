@@ -12,6 +12,11 @@
         <CabeceraAcceso Titulo="Enlace no válido"
                         Explicacion="Este enlace para restablecer la contraseña no es válido o ya caducó. Pide uno nuevo." />
         <a class="acceso-entrar" href="/cuenta/olvide-contrasena">Pedir un enlace nuevo</a>
+        @if (EsPost)
+        {
+            @* SSR necesita el receptor del POST para mostrar el aviso si el enlace ya caducó al enviar. *@
+            <form method="post" @formname="@NombreFormulario" @onsubmit="GuardarAsync" hidden></form>
+        }
     }
     else if (_completado)
     {
@@ -21,9 +26,9 @@
         <p class="acceso-explica">Ya puedes iniciar sesión con tu nueva contraseña.</p>
         <a class="acceso-entrar" href="/cuenta/iniciar-sesion">Iniciar sesión</a>
     }
-    else
+    else if (_usuario is not null || _mensajeError is not null)
     {
-        <CabeceraAcceso Titulo="Nueva contraseña" Explicacion="@ExplicacionCuenta" />
+        <CabeceraAcceso Titulo="Nueva contraseña" />
 
         @if (_mensajeError is not null)
         {
@@ -32,7 +37,7 @@
 
         @if (Entrada is not null)
         {
-            <EditForm Model="Entrada" method="post" OnValidSubmit="GuardarAsync" FormName="restablecer-contrasena" novalidate>
+            <EditForm Model="Entrada" method="post" OnValidSubmit="GuardarAsync" FormName="@NombreFormulario" novalidate>
                 <DataAnnotationsValidator />
 
                 <div class="acceso-campo">
