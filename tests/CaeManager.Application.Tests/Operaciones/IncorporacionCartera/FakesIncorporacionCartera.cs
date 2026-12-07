@@ -131,7 +131,7 @@ public class CatalogoIncorporacionCarteraFalso : ICatalogoIncorporacionCartera
     public Dictionary<Guid, AsignacionOperacion> Operaciones { get; } = [];
     public HashSet<Guid> CarterasVigentes { get; } = [];
 
-    /// <summary>Si se fija, cada retirada anota «retirar»: compartida con el candado falso, fija el orden.</summary>
+    /// <summary>Comparte con el candado falso el orden de «filtrar» y «retirar».</summary>
     public List<string>? Eventos { get; set; }
 
     public MotivoAnulacionSolicitudCartera? AnularAlIncorporar { get; set; }
@@ -466,8 +466,11 @@ public class CatalogoIncorporacionCarteraFalso : ICatalogoIncorporacionCartera
     public void DescartarPendientes() => VecesDescartado++;
 
     public Task<IReadOnlySet<Guid>> FiltrarCarterasVigentesAsync(
-        IReadOnlyCollection<Guid> asignacionCarteraIds, CancellationToken cancellationToken = default) =>
-        Task.FromResult<IReadOnlySet<Guid>>(asignacionCarteraIds.Where(CarterasVigentes.Contains).ToHashSet());
+        IReadOnlyCollection<Guid> asignacionCarteraIds, CancellationToken cancellationToken = default)
+    {
+        Eventos?.Add("filtrar");
+        return Task.FromResult<IReadOnlySet<Guid>>(asignacionCarteraIds.Where(CarterasVigentes.Contains).ToHashSet());
+    }
 }
 
 /// <summary>
