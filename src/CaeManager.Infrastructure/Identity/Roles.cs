@@ -76,9 +76,8 @@ public static class Roles
     /// solo lectura — alcance y autoridad son ejes distintos.
     ///
     /// <para>
-    /// <c>AlcanceDatosService</c> aplica este criterio a quien consulta. El directorio lo usa para
-    /// mostrar el alcance en /usuarios y para elegir las cuentas propias que pueden recibir
-    /// el resumen de vencimientos del Tenant propietario.
+    /// <c>AlcanceDatosService</c> aplica este criterio a quien consulta. La página /usuarios
+    /// lo usa para mostrar el ámbito efectivo.
     /// </para>
     ///
     /// <para>

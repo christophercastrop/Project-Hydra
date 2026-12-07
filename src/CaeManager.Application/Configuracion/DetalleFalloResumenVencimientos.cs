@@ -7,6 +7,7 @@ public static class DetalleFalloResumenVencimientos
 {
     public const string CodigoEnvio = "AlertasVencimiento.EnvioFallido";
     public const string CodigoCiclo = "AlertasVencimiento.CicloFallido";
+    public const string CodigoSinDestinatarios = "AlertasVencimiento.SinDestinatarios";
 
     public static string DeEnvios(Guid correlacion, int fallos) => Formatear(CodigoEnvio, correlacion, fallos);
 
@@ -15,16 +16,19 @@ public static class DetalleFalloResumenVencimientos
     private static string Formatear(string codigo, Guid correlacion, int fallos) =>
         FormattableString.Invariant($"{codigo} | {correlacion:N} | {fallos}");
 
-    internal static string? Filtrar(string? detalle)
+    internal static string? ObtenerCodigoSeguro(string? detalle)
     {
+        if (detalle == CodigoSinDestinatarios)
+            return CodigoSinDestinatarios;
+
         // Los estados de versiones anteriores pueden contener direcciones o texto de excepciones.
         if (detalle?.Split(" | ") is not [var codigo, var token, var recuento]
             || codigo is not (CodigoEnvio or CodigoCiclo)
-            || !Guid.TryParseExact(token, "N", out var correlacion)
+            || !Guid.TryParseExact(token, "N", out _)
             || !int.TryParse(recuento, NumberStyles.None, CultureInfo.InvariantCulture, out var fallos)
             || fallos <= 0)
             return null;
 
-        return Formatear(codigo, correlacion, fallos);
+        return codigo;
     }
 }

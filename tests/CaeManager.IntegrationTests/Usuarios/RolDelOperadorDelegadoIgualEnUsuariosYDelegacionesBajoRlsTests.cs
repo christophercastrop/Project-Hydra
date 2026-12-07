@@ -169,7 +169,7 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
     }
 
     [Fact]
-    public async Task El_aviso_de_visitas_admite_a_la_administradora_externa_solo_con_operacion_Outbound_completa_y_vigente()
+    public async Task El_aviso_de_visitas_y_el_resumen_admiten_a_la_administradora_externa_con_operacion_Outbound_completa_y_vigente()
     {
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
         await using var scope = _arnes.Servicios.CreateAsyncScope();
@@ -177,19 +177,27 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
         var directorio = new DirectorioUsuariosTenant(
             null!, contexto, new TenantActualPorAmbito(), new PuertaAccesoDatos(), contexto, _sesion);
 
+        async Task<List<string>> LeerCorreosAsync()
+        {
+            var correos = new List<string>();
+            await foreach (var correo in directorio.ObtenerCorreosParaResumenVencimientosAsync(CancellationToken.None))
+                correos.Add(correo);
+            return correos;
+        }
+
         using (AmbitoTenantExplicito.Establecer(_empresaX))
         {
             (await directorio.ObtenerDestinatariosAvisoVisitasUrgentesAsync(CancellationToken.None))
                 .Should().Equal(_administradoraDeA);
 
-            await using var correos = directorio.ObtenerCorreosParaResumenVencimientosAsync(CancellationToken.None).GetAsyncEnumerator();
-            (await correos.MoveNextAsync()).Should().BeFalse();
+            (await LeerCorreosAsync()).Should().Equal("administradora.a@caemanager.local");
         }
 
         foreach (var empresa in new[] { _empresaY, _empresaZ, _empresaV, _empresaW })
         {
             using var tenant = AmbitoTenantExplicito.Establecer(empresa);
             (await directorio.ObtenerDestinatariosAvisoVisitasUrgentesAsync(CancellationToken.None)).Should().BeEmpty();
+            (await LeerCorreosAsync()).Should().BeEmpty();
         }
 
         await using (var propietario = CrearContextoPropietario())
@@ -199,7 +207,10 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
         }
 
         using (AmbitoTenantExplicito.Establecer(_empresaX))
+        {
             (await directorio.ObtenerDestinatariosAvisoVisitasUrgentesAsync(CancellationToken.None)).Should().BeEmpty();
+            (await LeerCorreosAsync()).Should().BeEmpty();
+        }
     }
 
     [Fact]

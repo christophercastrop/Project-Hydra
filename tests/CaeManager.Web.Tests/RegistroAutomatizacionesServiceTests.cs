@@ -131,8 +131,10 @@ public class RegistroAutomatizacionesServiceTests
         (primero.Envios + segundo.Envios + siguiente.Envios).Should().Be(enviosEsperados);
     }
 
-    [Fact]
-    public async Task Un_envio_fallido_del_mismo_dia_permite_reintentar()
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(DetalleFalloResumenVencimientos.CodigoSinDestinatarios, false)]
+    public async Task Un_envio_fallido_del_mismo_dia_permite_reintentar_y_registra_el_resultado(string? mensajeError, bool exitosa)
     {
         var repositorio = new EstadoAutomatizacionRepositorioFalso();
         var estado = new EstadoAutomatizacion(CatalogoAutomatizaciones.AlertasVencimientoDiarias);
@@ -142,12 +144,13 @@ public class RegistroAutomatizacionesServiceTests
             .AddSingleton<IEstadoAutomatizacionRepository>(repositorio)
             .AddSingleton<IRegistroAutomatizacionesService>(new RegistroAutomatizacionesService(repositorio, new UnitOfWorkFalso()))
             .BuildServiceProvider();
-        var servicio = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>());
+        var servicio = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>(), mensajeError: mensajeError);
 
         await ProcesarAsync(servicio, Guid.NewGuid());
 
         servicio.Envios.Should().Be(1);
-        estado.UltimoResultadoExitoso.Should().BeTrue();
+        estado.UltimoResultadoExitoso.Should().Be(exitosa);
+        estado.UltimoMensajeError.Should().Be(mensajeError);
     }
 
     [Fact]
@@ -194,7 +197,8 @@ public class RegistroAutomatizacionesServiceTests
     }
 
     // Doble de la frontera de envío: jamás resuelve IEmailService ni abre conexiones.
-    private sealed class EnvioFalso(IServiceScopeFactory ambitos, Exception? fallo = null) : EnvioAlertasVencimientoHostedService(
+    private sealed class EnvioFalso(IServiceScopeFactory ambitos, Exception? fallo = null, string? mensajeError = null)
+        : EnvioAlertasVencimientoHostedService(
         ambitos, new LiderFalso(), Options.Create(new AlertasPorCorreoOptions()),
         NullLogger<EnvioAlertasVencimientoHostedService>.Instance)
     {
@@ -205,7 +209,7 @@ public class RegistroAutomatizacionesServiceTests
         {
             Envios++;
             return fallo is null
-                ? Task.FromResult<(string?, int)>((null, 1))
+                ? Task.FromResult<(string?, int)>((mensajeError, 1))
                 : Task.FromException<(string?, int)>(fallo);
         }
     }

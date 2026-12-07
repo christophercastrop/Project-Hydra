@@ -41,7 +41,7 @@ public class ObtenerEstadoAutomatizacionesQueryHandler(IConfiguracionQueryContex
                     ? ultima + cadencia
                     : (DateTime?)null;
                 var detalleError = trabajo.Id == CatalogoAutomatizaciones.AlertasVencimientoDiarias
-                    ? DetalleFalloResumenVencimientos.Filtrar(estado?.UltimoMensajeError)
+                    ? DetalleFalloResumenVencimientos.ObtenerCodigoSeguro(estado?.UltimoMensajeError)
                     : estado?.UltimoMensajeError;
 
                 return new AutomatizacionDto(

@@ -31,8 +31,9 @@ namespace CaeManager.Infrastructure.Alertas;
 /// El liderazgo serializa los ciclos; el registro de una ejecución correcta
 /// evita repetir el resumen en el mismo día de negocio tras reiniciar.
 ///
-/// Destinatarios: cuentas activas del Tenant propietario cuyo rol propio abre el Tenant
-/// entero. La cuenta, el rol y la dirección se releen antes de cada envío.
+/// Destinatarios: cuentas activas de Administrador y Dirección CAE del Tenant propietario
+/// o de un Operador CAE externo que cumpla el mismo criterio que para Visitas urgentes.
+/// La elegibilidad y la dirección se comprueban de nuevo antes de cada envío.
 ///
 /// Cálculo de alertas reutilizado de <see cref="ObtenerAlertasQueryHandler.CalcularAsync"/>
 /// sin pasar por <see cref="IAlcanceDatosService"/> (que depende del usuario
@@ -101,10 +102,8 @@ public class EnvioAlertasVencimientoHostedService(
         {
             stoppingToken.ThrowIfCancellationRequested();
 
-            // Aislado igual que ProcesadorAnalisisDocumentoHostedService: sin
-            // este try/catch, un tenant sin destinatarios válidos o con un
-            // fallo persistente de IEmailService abortaba este foreach
-            // entero y dejaba sin resumen diario a los tenants siguientes.
+            // Un fallo imprevisto al procesar o registrar el resultado de un Tenant
+            // no impide enviar el resumen a los siguientes.
             try
             {
                 await ProcesarTenantAsync(tenantId, stoppingToken);
@@ -166,7 +165,7 @@ public class EnvioAlertasVencimientoHostedService(
             mensajeError: resultado.MensajeError, elementosEvaluados: resultado.AlertasEvaluadas);
     }
 
-    /// <returns>El detalle seguro de los envíos fallidos, si los hubo, y cuántas alertas se evaluaron.</returns>
+    /// <returns>El detalle seguro del fallo, si lo hubo, y cuántas alertas se evaluaron.</returns>
     protected virtual async Task<(string? MensajeError, int AlertasEvaluadas)> EjecutarEnvioAsync(IServiceScope ambito, Guid tenantId, CancellationToken stoppingToken)
     {
         var dbContext = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
@@ -197,26 +196,32 @@ public class EnvioAlertasVencimientoHostedService(
         EnviarCorreosAsync(emailService, directorio.ObtenerCorreosParaResumenVencimientosAsync(stoppingToken),
             asunto, cuerpo, tenantId, stoppingToken);
 
-    /// <returns>El código, la correlación y el recuento para el estado de Automatizaciones si hubo fallos.</returns>
+    /// <returns>El detalle seguro para Automatizaciones si falló algún envío o no hubo destinatarios.</returns>
     internal async Task<string?> EnviarCorreosAsync(
         IEmailService emailService, IAsyncEnumerable<string> destinatarios,
         string asunto, string cuerpo, Guid tenantId, CancellationToken stoppingToken)
     {
         var correlacion = Guid.NewGuid();
         var fallos = 0;
+        var huboDestinatarios = false;
         await foreach (var correo in destinatarios.WithCancellation(stoppingToken))
         {
+            huboDestinatarios = true;
             var resultado = await emailService.EnviarAsync(
                 correo, asunto, cuerpo, TipoAvisoCorreo.Informativo,
                 cancellationToken: stoppingToken);
             if (resultado.EsFallido)
             {
                 fallos++;
+                // El código de IEmailService clasifica el fallo. El mensaje puede contener datos personales.
                 logger.LogWarning(
                     "Falló un envío del resumen de alertas de vencimiento (tenant {TenantId}, código {Codigo}, correlación {Correlacion:N}).",
-                    tenantId, DetalleFalloResumenVencimientos.CodigoEnvio, correlacion);
+                    tenantId, resultado.Error.Codigo, correlacion);
             }
         }
+
+        if (!huboDestinatarios)
+            return DetalleFalloResumenVencimientos.CodigoSinDestinatarios;
 
         return fallos == 0 ? null : DetalleFalloResumenVencimientos.DeEnvios(correlacion, fallos);
     }

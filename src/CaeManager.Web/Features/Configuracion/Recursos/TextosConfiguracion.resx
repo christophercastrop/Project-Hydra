@@ -240,6 +240,15 @@
   <data name="ProximoCicloContinuo" xml:space="preserve">
     <value>Continuo</value>
   </data>
+  <data name="ResumenVencimientosEnvioFallido" xml:space="preserve">
+    <value>No se pudo enviar el resumen a todos los destinatarios.</value>
+  </data>
+  <data name="ResumenVencimientosCicloFallido" xml:space="preserve">
+    <value>No se pudo completar el ciclo del resumen de vencimientos.</value>
+  </data>
+  <data name="ResumenVencimientosSinDestinatarios" xml:space="preserve">
+    <value>Hay alertas de vencimiento, pero no se encontraron destinatarios para el resumen.</value>
+  </data>
   <data name="DetalleEvaluadosYAfectados" xml:space="preserve">
     <value>{0} evaluados, {1} afectados</value>
   </data>

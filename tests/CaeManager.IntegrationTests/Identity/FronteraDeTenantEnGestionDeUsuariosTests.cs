@@ -194,7 +194,7 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_resumen_solo_llega_a_cuentas_activas_propias_con_acceso_total()
+    public async Task El_resumen_llega_a_administracion_y_direccion_cae_activas_y_excluye_consulta()
     {
         using (var siembra = _servicios.CreateScope())
         {
@@ -202,6 +202,7 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
             var db = siembra.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
             await CrearAsync(cuentas, "consulta-propia@x.test", _tenantPropio, Roles.Consulta);
             await CrearAsync(cuentas, "gestora-propia@x.test", _tenantPropio, Roles.GestorCae);
+            await CrearAsync(cuentas, "direccion-propia@x.test", _tenantPropio, Roles.DireccionCae);
             var baja = await CrearAsync(cuentas, "direccion-desactivada@x.test", _tenantPropio, Roles.DireccionCae);
             var desactivada = (await cuentas.FindByIdAsync(baja.ToString()))!;
             desactivada.Desactivar();
@@ -220,7 +221,7 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
         var correo = new EmailServiceEspia();
         await EnviarResumenAsync(correo);
 
-        correo.Destinatarios.Should().BeEquivalentTo(new[] { "admin-propio@x.test", "consulta-propia@x.test" });
+        correo.Destinatarios.Should().BeEquivalentTo(new[] { "admin-propio@x.test", "direccion-propia@x.test" });
     }
 
     [Fact]
