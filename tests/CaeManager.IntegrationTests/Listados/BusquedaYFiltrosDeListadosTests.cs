@@ -205,9 +205,12 @@ public class BusquedaYFiltrosDeListadosTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Empresas_solo_cuenta_detecciones_pendientes_dentro_del_ambito_de_gestion(bool conRecuentosPorEstado)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Empresas_solo_cuenta_detecciones_pendientes_dentro_del_ambito_de_gestion(
+        bool conRecuentosPorEstado, bool conClientePrincipal)
     {
         await using (var contexto = CrearContexto())
         {
@@ -219,7 +222,8 @@ public class BusquedaYFiltrosDeListadosTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        var consulta = new ObtenerEmpresasQuery(null, ConRecuentosPorEstado: conRecuentosPorEstado);
+        var consulta = new ObtenerEmpresasQuery(
+            null, ConRecuentosPorEstado: conRecuentosPorEstado, ConClientePrincipal: conClientePrincipal);
         var portal = new AlcanceDatosServiceFalso(empresaIds: [_empresaNorteId], empresaIdsParaGestion: [], ladoDeGestion: false);
         var carteraDeGestion = new AlcanceDatosServiceFalso(empresaIds: [_empresaNorteId]);
 

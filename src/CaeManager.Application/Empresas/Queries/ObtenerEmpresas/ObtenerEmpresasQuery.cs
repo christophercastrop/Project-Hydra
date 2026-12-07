@@ -146,8 +146,13 @@ public class ObtenerEmpresasQueryHandler(
         // una consulta vacía: no cuesta nada ni se traduce a SQL.
         var ordenaPorCliente = string.Equals(
             request.OrdenarPor, nameof(EmpresaListaDto.ClientePrincipal), StringComparison.Ordinal);
-        var clientesAlcanzados = request.ClienteEmpresarialId is not null || request.ConClientePrincipal || ordenaPorCliente
-            ? await ClientesAlcanzadosAsync(request.ClienteEmpresarialId, cancellationToken)
+        // La cartera comercial y las detecciones comparten el ámbito de gestión de Empresas. Se conserva
+        // la tarea para distinguir el ámbito aún sin consultar de un resultado nulo (sin restricción).
+        var ambitoGestionEmpresas = request.ClienteEmpresarialId is not null || request.ConClientePrincipal || ordenaPorCliente
+            ? alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken)
+            : null;
+        var clientesAlcanzados = ambitoGestionEmpresas is not null
+            ? await ClientesAlcanzadosAsync(request.ClienteEmpresarialId, await ambitoGestionEmpresas, cancellationToken)
             : ClientesVigentesDeEmpresas.Todas(dbContext).Where(c => false);
         if (request.ClienteEmpresarialId is not null)
             consulta = consulta.Where(e => clientesAlcanzados.Any(c => c.EmpresaId == e.Id));
@@ -338,7 +343,8 @@ public class ObtenerEmpresasQueryHandler(
 
             var idsPaginaConEstado = paginaConEstado.Select(e => e.Id).ToList();
             var cumplimientoConEstado = await CalcularCumplimientoPorEmpresaAsync(idsPaginaConEstado, cancellationToken);
-            var deteccionesConEstado = await ContarDeteccionesPendientesPorEmpresaAsync(idsPaginaConEstado, cancellationToken);
+            var deteccionesConEstado = await ContarDeteccionesPendientesPorEmpresaAsync(
+                idsPaginaConEstado, ambitoGestionEmpresas, cancellationToken);
 
             var leidoDeLaPagina = materializado
                 ? await lector.LeerAsync(AmbitoEstadoEntidad.Empresa, idsPaginaConEstado, cancellationToken)
@@ -405,7 +411,7 @@ public class ObtenerEmpresasQueryHandler(
         // Solo para las de la página: los badges de la tabla, no un filtro.
         var idsPagina = elementos.Select(e => e.Id).ToList();
         var cumplimiento = await CalcularCumplimientoPorEmpresaAsync(idsPagina, cancellationToken);
-        var detecciones = await ContarDeteccionesPendientesPorEmpresaAsync(idsPagina, cancellationToken);
+        var detecciones = await ContarDeteccionesPendientesPorEmpresaAsync(idsPagina, ambitoGestionEmpresas, cancellationToken);
 
         // Estado de la página: de la tabla si el lector puede servirla; si no, calculado en lectura.
         var leido = permitirEstadoMaterializado
@@ -467,13 +473,12 @@ public class ObtenerEmpresasQueryHandler(
     /// Cliente: ninguna ve una relación que esta consulta no deje pasar.
     /// </summary>
     private async Task<IQueryable<ClienteVigenteDeEmpresa>> ClientesAlcanzadosAsync(
-        Guid? clienteEmpresarialId, CancellationToken cancellationToken)
+        Guid? clienteEmpresarialId, IReadOnlyList<Guid>? empresasGestionables, CancellationToken cancellationToken)
     {
         var clientes = ClientesVigentesDeEmpresas.Todas(dbContext);
 
-        var empresasGestionadas = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
-        if (empresasGestionadas is not null)
-            clientes = clientes.Where(c => empresasGestionadas.Contains(c.EmpresaId));
+        if (empresasGestionables is not null)
+            clientes = clientes.Where(c => empresasGestionables.Contains(c.EmpresaId));
 
         var clientesVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
         if (clientesVisibles is not null)
@@ -581,13 +586,14 @@ public class ObtenerEmpresasQueryHandler(
     /// <summary>
     /// Cuenta en lote las detecciones pendientes y devuelve una entrada, incluso con cero, para cada
     /// Empresa de la página dentro del ámbito de gestión. Una Empresa fuera de ese ámbito queda sin entrada.
+    /// Si la cartera comercial ya consultó el ámbito de gestión, reutiliza ese resultado.
     /// </summary>
     private async Task<Dictionary<Guid, int?>> ContarDeteccionesPendientesPorEmpresaAsync(
-        IReadOnlyList<Guid> empresaIds, CancellationToken cancellationToken)
+        IReadOnlyList<Guid> empresaIds, Task<IReadOnlyList<Guid>?>? ambitoGestionEmpresas, CancellationToken cancellationToken)
     {
         if (empresaIds.Count == 0) return [];
 
-        var empresasGestionables = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
+        var empresasGestionables = await (ambitoGestionEmpresas ?? alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken));
         if (empresasGestionables is not null)
             empresaIds = empresaIds.Intersect(empresasGestionables).ToList();
 
