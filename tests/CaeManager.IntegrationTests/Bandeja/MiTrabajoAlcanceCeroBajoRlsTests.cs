@@ -161,6 +161,7 @@ public class MiTrabajoAlcanceCeroBajoRlsTests : IAsyncLifetime
         servicios.AddSingleton<CaeManager.Application.Configuracion.IConfiguracionQueryContext>(_runtime);
         servicios.AddSingleton<CaeManager.Application.Visitas.IVisitasQueryContext>(_runtime);
         servicios.AddSingleton<CaeManager.Application.Comunicaciones.IComunicacionesQueryContext>(_runtime);
+        servicios.AddSingleton<CaeManager.Application.Integraciones.IIntegracionesQueryContext>(_runtime);
         servicios.AddSingleton<CaeManager.Application.Integraciones.IProveedoresPlataformaCaeQueryContext>(_runtime);
         servicios.AddSingleton<ICurrentUserService>(usuarioReal);
         // Una sola instancia para todo el fan-out, como el ámbito scoped real:

@@ -108,6 +108,28 @@ public class RespuestaSugeridaLogicaTests
         interlocutor.Should().Be(new InterlocutorNotaFija.Interlocutor(TipoPropietarioAgenda.Empresa, EmpresaId, "laura@obra.es"));
     }
 
+    [Theory]
+    [InlineData(TipoParticipanteOrigen.Centro, TipoPropietarioAgenda.Centro, true)]
+    [InlineData(TipoParticipanteOrigen.Centro, TipoPropietarioAgenda.Centro, false)]
+    [InlineData(TipoParticipanteOrigen.Empresa, TipoPropietarioAgenda.Empresa, true)]
+    [InlineData(TipoParticipanteOrigen.Empresa, TipoPropietarioAgenda.Empresa, false)]
+    [InlineData(TipoParticipanteOrigen.Subcontrata, TipoPropietarioAgenda.Subcontrata, true)]
+    [InlineData(TipoParticipanteOrigen.Subcontrata, TipoPropietarioAgenda.Subcontrata, false)]
+    public void Una_referencia_restringida_no_redirige_la_nota_fija_a_la_agenda_del_cliente_empresarial(
+        TipoParticipanteOrigen tipoOrigen, TipoPropietarioAgenda tipoAgenda, bool referenciaVisible)
+    {
+        var entidadId = Guid.NewGuid();
+        var participante = new ParticipanteDetalleDto(Guid.NewGuid(), "laura@obra.es", RolParticipante.De,
+            tipoOrigen, referenciaVisible ? entidadId : null);
+
+        var interlocutor = InterlocutorNotaFija.De(Detalle("laura@obra.es", ClienteId, [participante]));
+
+        if (referenciaVisible)
+            interlocutor.Should().Be(new InterlocutorNotaFija.Interlocutor(tipoAgenda, entidadId, "laura@obra.es"));
+        else
+            interlocutor.Should().BeNull();
+    }
+
     [Fact]
     public void Sin_cliente_ni_entidad_no_hay_a_quien_preguntar() =>
         InterlocutorNotaFija.De(Detalle("laura@obra.es", null)).Should().BeNull();

@@ -58,9 +58,9 @@
                     {
                         <a class="timeline-evento-enlace" href="/visitas">Ver visita</a>
                     }
-                    else if (evento.Tipo == TipoEventoConversacion.DocumentoActualizado)
+                    else if (evento.Tipo == TipoEventoConversacion.DocumentoActualizado && evento.ReferenciaId is { } documentoId)
                     {
-                        <a class="timeline-evento-enlace" href="/documentos?documentoId=@evento.ReferenciaId">Ver documento</a>
+                        <a class="timeline-evento-enlace" href="/documentos?documentoId=@documentoId">Ver documento</a>
                     }
                     else if (evento.Tipo == TipoEventoConversacion.ReclamacionEnviada)
                     {
