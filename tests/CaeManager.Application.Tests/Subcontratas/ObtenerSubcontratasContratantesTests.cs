@@ -9,6 +9,7 @@ using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.RelacionesEmpresariales;
+using CaeManager.Domain.Subcontratas;
 using FluentAssertions;
 
 namespace CaeManager.Application.Tests.Subcontratas;
@@ -43,6 +44,36 @@ public class ObtenerSubcontratasContratantesTests
         var fila = resultado.Elementos.Should().ContainSingle().Subject;
         fila.Id.Should().Be(subcontrata.Id);
         fila.Contratantes.Select(e => e.Id).Should().Equal(visible ? [empresa.Id] : Array.Empty<Guid>());
+    }
+
+    [Theory]
+    [InlineData("Estandar", false)]
+    [InlineData("Estandar", true)]
+    [InlineData("99", false)]
+    [InlineData("1", false)]
+    [InlineData("supervisada", true)]
+    [InlineData("Gestionada, Supervisada", false)]
+    public async Task Un_nivel_desconocido_no_impide_listar_solo_las_subcontratas_visibles(
+        string nivelDesconocido, bool conRecuentosPorEstado)
+    {
+        var db = new EmpresasQueryContextFalso();
+        var desconocida = Empresa.CrearComoSubcontrata("Subcontrata con nivel desconocido", null, nivelDesconocido);
+        var supervisada = Empresa.CrearComoSubcontrata("Subcontrata supervisada", null, nameof(NivelServicioSubcontrata.Supervisada));
+        var fueraDeAmbito = Empresa.CrearComoSubcontrata("Subcontrata fuera del ámbito", null, nivelDesconocido);
+        db.ListaEmpresas.AddRange([desconocida, supervisada, fueraDeAmbito]);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, subcontrataIdsVisibles: [desconocida.Id, supervisada.Id]);
+        var handler = new ObtenerSubcontratasQueryHandler(
+            db, alcance, new SinDocumentos(), new TrabajadoresQueryContextFalso(), new CalculoDocumentalFalso(),
+            new RequisitosObligatoriosSinIncumplidos());
+
+        var resultado = await handler.Handle(new(null, ConRecuentosPorEstado: conRecuentosPorEstado), default);
+
+        resultado.TotalElementos.Should().Be(2);
+        resultado.Elementos.Select(s => (s.Id, s.NivelServicio)).Should().BeEquivalentTo(new[]
+        {
+            (desconocida.Id, NivelServicioSubcontrata.Gestionada),
+            (supervisada.Id, NivelServicioSubcontrata.Supervisada)
+        });
     }
 
     private sealed class SinDocumentos : ICalculoEstadoSubcontrataService
