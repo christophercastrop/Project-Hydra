@@ -19,8 +19,8 @@ namespace CaeManager.Application.Tests.Proyectos;
 /// Auditoría Módulo 5, hallazgo crítico 4/9 (extendido a Asignar/DesasignarTecnico,
 /// hallazgo 6/9): las escrituras sobre Proyecto solo dependían del filtro de
 /// tenant del repositorio, no de la cartera del actor — un IDOR de escritura
-/// dentro del mismo tenant. Cada test aquí reproduce exactamente el mismo
-/// escenario: un proyecto real, pero fuera de la cartera visible del actor.
+/// dentro del mismo Tenant. Las pruebas ejercitan la visibilidad del Proyecto
+/// y, para el alta y la baja de técnicos, el ámbito efectivo de Trabajadores.
 /// </summary>
 public class ProyectoAutorizacionEscrituraTests
 {
@@ -220,6 +220,36 @@ public class ProyectoAutorizacionEscrituraTests
 
         resultado.EsExitoso.Should().BeTrue();
         proyecto.Nombre.Should().Be("Nombre cambiado");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Desasignar_un_tecnico_de_un_proyecto_visible_exige_que_el_Trabajador_sea_visible(bool trabajadorVisible)
+    {
+        var proyecto = CrearProyecto(Guid.NewGuid());
+        var proyectos = new ProyectoRepositorioFalso();
+        proyectos.Agregar(proyecto);
+        var proyectoTecnico = new ProyectoTecnico(proyecto.Id, Guid.NewGuid(), new DateOnly(2026, 1, 10));
+        var tecnicos = new ProyectoTecnicoRepositorioFalso();
+        tecnicos.Agregar(proyectoTecnico);
+        var guardado = new UnitOfWorkFalso();
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [proyecto.ClienteId],
+            trabajadorIdsVisibles: trabajadorVisible ? [proyectoTecnico.TrabajadorId] : []);
+        var handler = new DesasignarTecnicoProyectoCommandHandler(tecnicos, proyectos, alcance, guardado);
+        var fechaBaja = new DateOnly(2026, 2, 1);
+
+        var resultado = await handler.Handle(
+            new DesasignarTecnicoProyectoCommand(proyectoTecnico.Id, fechaBaja, proyectoTecnico.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(trabajadorVisible);
+        if (!trabajadorVisible)
+        {
+            resultado.Error.Codigo.Should().Be("Proyecto.TecnicoNoEncontrado");
+            resultado.Error.Mensaje.Should().Be("No encontramos esta asignación de técnico.");
+        }
+        proyectoTecnico.FechaBaja.Should().Be(trabajadorVisible ? fechaBaja : (DateOnly?)null);
+        guardado.VecesGuardado.Should().Be(trabajadorVisible ? 1 : 0);
     }
 
     // ---------- Hueco arquitectónico: concurrencia optimista ----------

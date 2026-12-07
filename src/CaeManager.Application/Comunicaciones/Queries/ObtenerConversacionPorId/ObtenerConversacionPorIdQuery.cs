@@ -73,9 +73,9 @@ public record EventoDetalleDto(Guid Id, TipoEventoConversacion Tipo, Guid Refere
 
 /// <summary>
 /// Propuesta del Conversation Matching Engine (§ 13.2) — solo se calcula
-/// para conversaciones WhatsApp abiertas/pendientes con Cliente resuelto (ver
-/// ObtenerConversacionPorIdQueryHandler). No se persiste nada: se recalcula
-/// en cada lectura, y confirmarla es VincularConversacionCommand.
+/// para conversaciones WhatsApp vivas con Cliente empresarial resuelto y solo
+/// propone destinos visibles según la regla del detalle. Se recalcula en cada
+/// lectura y se confirma con VincularConversacionCommand.
 /// </summary>
 public record SugerenciaVinculacionDetalleDto(Guid ConversacionDestinoId, string AsuntoDestino, DesgloseCoincidenciaDto Desglose);
 
@@ -439,10 +439,8 @@ public class ObtenerConversacionPorIdQueryHandler(
     }
 
     /// <summary>
-    /// Solo tiene sentido proponer vincular un hilo WhatsApp vivo con
-    /// Cliente ya resuelto (§ 13.2 exige "mismo Cliente" como primer
-    /// criterio) — un hilo de correo, uno cerrado/resuelto, o uno todavía en
-    /// triaje no calculan nada.
+    /// Propone vincular un hilo WhatsApp vivo con otro hilo visible del mismo
+    /// Cliente empresarial (§ 13.2). Sin Cliente empresarial resuelto no hay propuesta.
     /// </summary>
     private async Task<SugerenciaVinculacionDetalleDto?> ObtenerSugerenciaVinculacionAsync(
         Guid conversacionId, Guid? clienteId, CanalConversacion canal, EstadoConversacion estado,
@@ -451,7 +449,8 @@ public class ObtenerConversacionPorIdQueryHandler(
         if (canal != CanalConversacion.WhatsApp || clienteId is null) return null;
         if (!TransicionesEstadoConversacion.EsVivo(estado)) return null;
 
-        var candidato = await motorCoincidencia.ProponerVinculacionAsync(conversacionId, clienteId.Value, fechaUltimoMensajeUtc, cancellationToken);
+        var candidato = await motorCoincidencia.ProponerVinculacionAsync(
+            conversacionId, clienteId.Value, fechaUltimoMensajeUtc, alcanceDatos, cancellationToken);
         return candidato is null ? null : new SugerenciaVinculacionDetalleDto(candidato.ConversacionId, candidato.Asunto, candidato.Desglose);
     }
 

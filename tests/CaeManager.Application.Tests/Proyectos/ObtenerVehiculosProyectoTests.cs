@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Proyectos;
+using CaeManager.Application.Proyectos.Queries.ObtenerEmpresasProyecto;
 using CaeManager.Application.Proyectos.Queries.ObtenerVehiculosProyecto;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
@@ -18,8 +19,8 @@ using FluentAssertions;
 namespace CaeManager.Application.Tests.Proyectos;
 
 /// <summary>
-/// Vehículos de las Empresas que participan en el Proyecto: derivados de los técnicos activos, con el
-/// mismo gate que Empresas del Proyecto y sin relación Vehículo-Proyecto en el modelo.
+/// Vehículos de las Empresas que participan en el Proyecto, derivados de los técnicos activos y visibles
+/// con el mismo criterio que las Empresas del Proyecto.
 /// </summary>
 public class ObtenerVehiculosProyectoTests
 {
@@ -69,11 +70,16 @@ public class ObtenerVehiculosProyectoTests
             alcance ?? new AlcanceDatosServiceFalso(), Calculo)
             .Handle(new(_proyecto.Id), CancellationToken.None);
 
+    private Task<IReadOnlyList<EmpresaProyectoDto>> EmpresasAsync(IAlcanceDatosService alcance) =>
+        new ObtenerEmpresasProyectoQueryHandler(_proyectos, _trabajadores, _empresas, _centros, alcance, Calculo)
+            .Handle(new(_proyecto.Id), CancellationToken.None);
+
     private AlcanceDatosServiceFalso Alcance(
-        IReadOnlyList<Guid>? empresas = null, IReadOnlyList<Guid>? subcontratas = null, IReadOnlyList<Guid>? vehiculos = null) =>
+        IReadOnlyList<Guid>? empresas = null, IReadOnlyList<Guid>? subcontratas = null,
+        IReadOnlyList<Guid>? vehiculos = null, IReadOnlyList<Guid>? trabajadores = null) =>
         new(tieneAccesoTotal: false, clienteIdsVisibles: [_proyecto.ClienteId], centroIdsVisibles: [_centro.Id],
             empresaIdsVisibles: empresas ?? [_empleadora.Id], subcontrataIdsVisibles: subcontratas ?? [_empleadora.Id],
-            vehiculoIdsVisibles: vehiculos ?? [_furgoneta.Id]);
+            vehiculoIdsVisibles: vehiculos ?? [_furgoneta.Id], trabajadorIdsVisibles: trabajadores);
 
     [Fact]
     public async Task Devuelve_los_vehiculos_de_la_Empresa_empleadora_de_un_tecnico_activo_con_su_dueno()
@@ -83,6 +89,40 @@ public class ObtenerVehiculosProyectoTests
         fila.EmpleadorId.Should().Be(_empleadora.Id);
         fila.EmpleadorNombre.Should().Be("Empresa empleadora del Proyecto");
         fila.NumeroPlaca.Should().Be("1234ABC");
+    }
+
+    [Fact]
+    public async Task Si_el_unico_tecnico_queda_fuera_del_ambito_no_aparecen_su_Empresa_ni_sus_Vehiculos()
+    {
+        var conTecnico = Alcance(trabajadores: [_trabajadores.ListaTrabajadores.Single().Id]);
+        (await EmpresasAsync(conTecnico)).Should().ContainSingle().Which.Id.Should().Be(_empleadora.Id);
+        (await VehiculosAsync(conTecnico)).Should().ContainSingle().Which.Id.Should().Be(_furgoneta.Id);
+
+        var sinTecnico = Alcance(trabajadores: []);
+        (await EmpresasAsync(sinTecnico)).Should().BeEmpty();
+        (await VehiculosAsync(sinTecnico)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Las_marcas_de_la_Empresa_y_sus_Vehiculos_solo_proceden_de_la_ruta_con_tecnico_visible(bool directaVisible)
+    {
+        var directo = _trabajadores.ListaTrabajadores.Single();
+        var externo = Trabajador.DeSubcontrata(_empleadora.Id, "Leo", "Mas", "11111111H");
+        _trabajadores.ListaTrabajadores.Add(externo);
+        _proyectos.Tecnicos.Add(new ProyectoTecnico(_proyecto.Id, externo.Id, _proyecto.FechaInicio));
+        var furgonetaSubcontrata = Vehiculo.DeSubcontrata(_empleadora.Id, "Furgoneta 2", "Ford Transit", "5678DEF");
+        _vehiculos.Lista.Add(furgonetaSubcontrata);
+        var alcance = Alcance(vehiculos: [_furgoneta.Id, furgonetaSubcontrata.Id],
+            trabajadores: [directaVisible ? directo.Id : externo.Id]);
+
+        var empresa = (await EmpresasAsync(alcance)).Should().ContainSingle().Which;
+        empresa.TecnicosActivos.Should().Be(1);
+        empresa.DesdeEmpresaDirecta.Should().Be(directaVisible);
+        empresa.DesdeRelacionSubcontrata.Should().Be(!directaVisible);
+        (await VehiculosAsync(alcance)).Should().ContainSingle().Which.Id.Should()
+            .Be(directaVisible ? _furgoneta.Id : furgonetaSubcontrata.Id);
     }
 
     [Fact]
