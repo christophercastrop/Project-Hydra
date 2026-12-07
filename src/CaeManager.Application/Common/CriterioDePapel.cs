@@ -1,16 +1,20 @@
+using CaeManager.Domain.Common;
+
 namespace CaeManager.Application.Common;
 
 /// <summary>
-/// El criterio de papel puro que comparten las puertas de lo que no es Inbound (DN-21 del mapa de flujos de Inbound;
-/// B-02b y su hueco declarado; O-1 (b)): <see cref="GuardaPorServicioBehavior{TRequest,TResponse}"/> para un comando que
-/// no es <see cref="IComandoInbound"/> ni de autoservicio (la guarda lo aplica en línea, sin llamar a este método),
-/// <c>AlcanceDatosService</c> para el alcance de datos de Outbound y <c>PaginaDeOutboundPorPapelAuthorizationHandler</c>
-/// para las páginas y endpoints de Outbound. El Núcleo y Facturación (<c>NucleoCerradoConPapelInboundAuthorizationHandler</c>,
+/// Criterios de papel para los comandos y las puertas de acceso por servicio (DN-21 del mapa de flujos de Inbound, B-02b
+/// y O-1 (b)). Para un comando que no es <see cref="IComandoInbound"/> ni de autoservicio, <see cref="ObtenerRechazoDeComando"/>
+/// aplica el mismo criterio que <see cref="AdmiteLoQueNoEsInbound"/>; para un <see cref="IComandoInbound"/> hace lo contrario:
+/// rechaza el papel Outbound y <see cref="PapelActivo.SinPapel"/> y admite el Tenant de origen y el papel Inbound.
+/// <see cref="AdmiteLoQueNoEsInbound"/> lo usan <c>AlcanceDatosService</c> para el alcance de
+/// datos de Outbound y <c>PaginaDeOutboundPorPapelAuthorizationHandler</c> para las páginas y endpoints de Outbound.
+/// El Núcleo y Facturación (<c>NucleoCerradoConPapelInboundAuthorizationHandler</c>,
 /// O-1 (b)) no lo usan: se cierran solo con papel Inbound, y una operación que ya no autoriza la retira la revalidación del
 /// cliente activo en la misma petición.
 ///
 /// <para>
-/// Se niega con papel <see cref="PapelActivo.Inbound"/> y con una operación que ya no autoriza
+/// <see cref="AdmiteLoQueNoEsInbound"/> se niega con papel <see cref="PapelActivo.Inbound"/> y con una operación que ya no autoriza
 /// (<see cref="PapelActivo.OperacionQueYaNoAutoriza"/>). Se admite el Tenant de origen, el papel
 /// <see cref="PapelActivo.Outbound"/> y <see cref="PapelActivo.SinPapel"/>, que es la Sesión Privilegiada del Actor de
 /// Plataforma TALVEG y la vía heredada (DelegacionTenant, que solo es de Outbound): para ellos deciden el rol y la
@@ -28,6 +32,33 @@ namespace CaeManager.Application.Common;
 /// </summary>
 public static class CriterioDePapel
 {
+    /// <summary>
+    /// Rechazo por papel activo o vigencia de la Asignación de Operación. Lo consultan la guarda del pipeline y el endpoint
+    /// de importación de Empresas contratistas de Inbound antes de analizar el XLSX.
+    /// </summary>
+    public static Error? ObtenerRechazoDeComando(PapelActivo papel, bool esInbound, bool esAutoservicio)
+    {
+        // La operación puede haber dejado de autorizar después de resolver el rol. El autoservicio escribe datos propios.
+        if (papel == PapelActivo.OperacionQueYaNoAutoriza && !esAutoservicio)
+            return Error.Crear(
+                "Autorizacion.OperacionQueYaNoAutoriza",
+                "La operación con la que trabajas en esta organización ya no está vigente. Vuelve a elegirla en el selector.");
+
+        if (esInbound && papel is not (PapelActivo.TenantDeOrigen or PapelActivo.Inbound))
+            return Error.Crear(
+                "Autorizacion.ComandoInboundFueraDePapel",
+                papel == PapelActivo.Outbound
+                    ? "Esta acción es de Valida y estás trabajando en Acredita. Cambia a Valida en el selector."
+                    : "Esta acción es de Valida y el contexto actual no es de Valida.");
+
+        if (!esInbound && papel == PapelActivo.Inbound && !esAutoservicio)
+            return Error.Crear(
+                "Autorizacion.ComandoFueraDelPapelInbound",
+                "Estás trabajando en Valida y esta acción no es de Valida. Cambia de papel en el selector.");
+
+        return null;
+    }
+
     /// <summary>
     /// ¿Abre este papel lo que no es de Inbound (páginas y alcance de Outbound, y los comandos que no son de Inbound, también
     /// los del Núcleo)? Las páginas y endpoints del Núcleo no lo usan (ver el resumen de la clase). Para Outbound, además, el

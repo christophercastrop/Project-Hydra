@@ -29,10 +29,8 @@ public class AutorizacionEscrituraEfectiva(
         if (await currentUserService.ObtenerRolEfectivoAsync() == RolAdministrador)
             return true;
 
-        // ObtenerAsync, no RevalidarAsync — al revés que en AutorizacionEscrituraBehavior,
-        // y a propósito (hallazgo de Codex, revisión previa a este PR): para escribir, este método
-        // se invoca siempre desde DENTRO de un handler marcado IComandoDeAprovisionamiento, es decir,
-        // DESPUÉS de que en el mismo comando ya revalidaron la sesión, en fresco, tanto
+        // Para una escritura por Aprovisionamiento, el handler marcado IComandoDeAprovisionamiento
+        // usa ObtenerAsync después de que en el mismo comando ya revalidaron la sesión tanto
         // AutorizacionEscrituraBehavior como ElevacionEscrituraAprovisionamientoBehavior — el
         // segundo justo antes de elevar el rol de la conexión a cae_app_aprovisionamiento.
         // Ese rol NO tiene GRANT sobre las tablas del plano 3 de privilegio de
@@ -60,6 +58,11 @@ public class AutorizacionEscrituraEfectiva(
         // ILecturaRegistradaEnSesionPrivilegiada, y
         // RegistroLecturaSesionPrivilegiadaBehavior deja la fila en RegistrosActividadSoporte
         // antes de que corra el handler, o no lo deja correr.
+        //
+        // El endpoint Web de importación de Empresas contratistas de Inbound consulta esta autoridad
+        // fuera del pipeline, después de comprobar el papel, la Asignación de Operación y GestionarInbound.
+        // La consulta permite reservar un hueco de análisis para el XLSX. El pipeline autoriza la escritura
+        // y el comando vuelve a comprobar la autoridad de carga masiva antes de procesar las filas.
         var sesion = await sesionPrivilegiadaActual.ObtenerAsync(cancellationToken);
 
         return sesion is { Capacidad: CapacidadPrivilegio.Aprovisionamiento } s

@@ -33,7 +33,8 @@ namespace CaeManager.Web.Tests.Inbound.ContratosAcceso;
 /// <summary>
 /// Importación masiva de Empresas contratistas desde un .xlsx (IN-34, parte 2): qué filas saca el lector y con qué número, cuándo
 /// rechaza el fichero entero, y los controles de la frontera del endpoint (roles de escritura, antifalsificación, límite de
-/// frecuencia, tope del cuerpo, huecos por Tenant propietario) con las respuestas de cada desenlace del comando.
+/// frecuencia, tope del cuerpo, capacidad y autoridad antes del análisis, huecos por Tenant propietario) con las respuestas
+/// de cada desenlace del comando.
 /// </summary>
 public class ImportacionEmpresasContratistasTests
 {
@@ -169,6 +170,10 @@ public class ImportacionEmpresasContratistasTests
         builder.Services.AddSingleton<IMediator>(new MediadorFalso(_ => throw new InvalidOperationException()));
         builder.Services.AddSingleton<ILectorEmpresasContratistasXlsx>(new ClosedXmlLectorEmpresasContratistas());
         builder.Services.AddSingleton<ITenantActual>(new TenantFijo(Guid.NewGuid()));
+        var usuarioActual = new UsuarioConPapel(Roles.CoordinadorCae, PapelActivo.Inbound);
+        builder.Services.AddSingleton<ICurrentUserService>(usuarioActual);
+        builder.Services.AddSingleton<IAutorizacionInbound>(new AutorizacionInbound(usuarioActual));
+        builder.Services.AddSingleton<IAutorizacionEscrituraEfectiva>(new AutoridadDeCargaMasiva(AutoridadCargaMasiva.Acotada));
         builder.Services.AddSingleton(Limitador());
         builder.Services.AddSingleton<IStringLocalizer<TextosImportacionEmpresasContratistas>>(new TextosQueDevuelvenLaClave());
         await using var app = builder.Build();
@@ -227,16 +232,25 @@ public class ImportacionEmpresasContratistasTests
 
     private static Task<IResult> ImportarAsync(
         IFormFile archivo, MediadorFalso mediador, LimitadorAnalisisImportacion? limitador = null,
-        ILectorEmpresasContratistasXlsx? lector = null, ITenantActual? tenant = null) =>
-        ImportacionEmpresasContratistasEndpoints.ImportarAsync(
+        ILectorEmpresasContratistasXlsx? lector = null, ITenantActual? tenant = null,
+        UsuarioConPapel? usuarioActual = null, AutoridadCargaMasiva autoridad = AutoridadCargaMasiva.Acotada,
+        IAutorizacionInbound? autorizacionInbound = null)
+    {
+        usuarioActual ??= new UsuarioConPapel(Roles.CoordinadorCae, PapelActivo.Inbound);
+        return ImportacionEmpresasContratistasEndpoints.ImportarAsync(
             archivo, lector ?? new ClosedXmlLectorEmpresasContratistas(), mediador, tenant ?? new TenantFijo(Guid.NewGuid()),
+            usuarioActual, autorizacionInbound ?? new AutorizacionInbound(usuarioActual), new AutoridadDeCargaMasiva(autoridad),
             limitador ?? Limitador(), new TextosQueDevuelvenLaClave(), CancellationToken.None);
+    }
 
     [Fact]
-    public async Task Devuelve_el_informe_del_comando_con_las_filas_leidas()
+    public async Task Con_capacidad_y_autoridad_lee_el_archivo_y_devuelve_el_informe_del_comando()
     {
         var informe = new InformeImportacionEmpresasContratistas(
             [new FilaImportadaEmpresaContratista(2, CifLibre, ResultadoFilaEmpresaContratista.Creada, Guid.NewGuid(), null)]);
+        var lector = new LectorQueRegistraLaLlamada();
+        var usuarioActual = new UsuarioConPapel(Roles.CoordinadorCae, PapelActivo.Inbound);
+        var autorizacion = new AutorizacionInboundQueRegistraLaCapacidad(new AutorizacionInbound(usuarioActual));
         ImportarEmpresasContratistasCommand? enviado = null;
         var mediador = new MediadorFalso(peticion =>
         {
@@ -245,15 +259,65 @@ public class ImportacionEmpresasContratistasTests
         });
         using var archivo = LibroValido();
 
-        var respuesta = await ImportarAsync(Fichero(archivo), mediador);
+        var respuesta = await ImportarAsync(Fichero(archivo), mediador, lector: lector, usuarioActual: usuarioActual,
+            autorizacionInbound: autorizacion);
 
+        autorizacion.CapacidadesConsultadas.Should().Equal(CapacidadInbound.GestionarInbound);
+        lector.Llamadas.Should().Be(1);
         respuesta.Should().BeOfType<Ok<InformeImportacionEmpresasContratistas>>().Which.Value.Should().BeSameAs(informe);
         enviado!.Filas.Should().Equal(new FilaEmpresaContratistaAImportar(2, CifLibre, "Montajes Moncayo S.L."));
     }
 
     [Theory]
+    [InlineData(Roles.CoordinadorCae, PapelActivo.Outbound, AutoridadCargaMasiva.Acotada, false)]
+    [InlineData(Roles.CoordinadorCae, PapelActivo.Outbound, AutoridadCargaMasiva.Acotada, true)]
+    [InlineData(Roles.CoordinadorCae, PapelActivo.OperacionQueYaNoAutoriza, AutoridadCargaMasiva.Acotada, false)]
+    [InlineData(Roles.CoordinadorCae, PapelActivo.OperacionQueYaNoAutoriza, AutoridadCargaMasiva.Acotada, true)]
+    // El doble de autoridad admite la carga del rol Consulta para que solo GestionarInbound pueda impedir la lectura.
+    [InlineData(Roles.Consulta, PapelActivo.Inbound, AutoridadCargaMasiva.Acotada, false)]
+    [InlineData(Roles.Consulta, PapelActivo.Inbound, AutoridadCargaMasiva.Acotada, true)]
+    [InlineData(Roles.GestorCae, PapelActivo.Inbound, AutoridadCargaMasiva.Ninguna, false)]
+    [InlineData(Roles.GestorCae, PapelActivo.Inbound, AutoridadCargaMasiva.Ninguna, true)]
+    public async Task Sin_papel_valido_capacidad_o_autoridad_devuelve_la_denegacion_sin_leer_el_archivo(
+        string rol, PapelActivo papel, AutoridadCargaMasiva autoridad, bool cupoOcupado)
+    {
+        var mensaje = papel switch
+        {
+            PapelActivo.Outbound => "Esta acción es de Valida y estás trabajando en Acredita. Cambia a Valida en el selector.",
+            PapelActivo.OperacionQueYaNoAutoriza =>
+                "La operación con la que trabajas en esta organización ya no está vigente. Vuelve a elegirla en el selector.",
+            _ when rol == Roles.Consulta => AutorizacionInboundErrores.SinCapacidad.Mensaje,
+            _ => ImportarEmpresasContratistasCommandHandler.SinAutoridadCargaMasiva.Mensaje,
+        };
+        var enviado = false;
+        var mediador = new MediadorFalso(_ =>
+        {
+            enviado = true;
+            return Result.Exito(new InformeImportacionEmpresasContratistas([]));
+        });
+        var lector = new LectorQueRegistraLaLlamada();
+        var usuarioActual = new UsuarioConPapel(rol, papel);
+        var tenant = Guid.NewGuid();
+        using var limitador = Limitador();
+        using var ocupado = cupoOcupado ? await limitador.IntentarEntrarAsync(tenant) : null;
+        (ocupado is not null).Should().Be(cupoOcupado);
+        using var archivo = LibroValido();
+
+        var respuesta = await ImportarAsync(Fichero(archivo), mediador, limitador, lector, new TenantFijo(tenant),
+            usuarioActual, autoridad);
+
+        lector.Llamadas.Should().Be(0);
+        enviado.Should().BeFalse();
+        var problema = respuesta.Should().BeOfType<ProblemHttpResult>().Subject;
+        problema.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        problema.ProblemDetails.Detail.Should().Be(mensaje);
+    }
+
+    [Theory]
     [InlineData("AutorizacionInbound.SinCapacidad", StatusCodes.Status403Forbidden)]
     [InlineData("ImportacionEmpresasContratistas.SinAutoridadCargaMasiva", StatusCodes.Status403Forbidden)]
+    [InlineData("Autorizacion.ComandoInboundFueraDePapel", StatusCodes.Status403Forbidden)]
+    [InlineData("Autorizacion.OperacionQueYaNoAutoriza", StatusCodes.Status403Forbidden)]
     [InlineData("Autorizacion.SoloLectura", StatusCodes.Status403Forbidden)]
     [InlineData("Contexto.SeleccionObsoleta", StatusCodes.Status400BadRequest)]
     public async Task Una_denegacion_del_comando_responde_403_y_cualquier_otro_fallo_400(string codigo, int estado)
@@ -369,9 +433,7 @@ public class ImportacionEmpresasContratistasTests
         using var ocupado = await limitador.IntentarEntrarAsync(tenant);
         using var archivo = LibroValido();
 
-        var respuesta = await ImportacionEmpresasContratistasEndpoints.ImportarAsync(
-            Fichero(archivo), new ClosedXmlLectorEmpresasContratistas(), mediador, new TenantFijo(tenant), limitador, new TextosQueDevuelvenLaClave(),
-            CancellationToken.None);
+        var respuesta = await ImportarAsync(Fichero(archivo), mediador, limitador, tenant: new TenantFijo(tenant));
 
         respuesta.Should().BeOfType<ProblemHttpResult>().Which.StatusCode.Should().Be(StatusCodes.Status429TooManyRequests);
     }
@@ -387,6 +449,48 @@ public class ImportacionEmpresasContratistasTests
     {
         public IReadOnlyList<FilaEmpresaContratistaAImportar> Leer(Stream archivo) =>
             throw new InvalidOperationException("detalle interno que no debe salir");
+    }
+
+    private sealed class LectorQueRegistraLaLlamada : ILectorEmpresasContratistasXlsx
+    {
+        private readonly ClosedXmlLectorEmpresasContratistas _lector = new();
+        public int Llamadas { get; private set; }
+
+        public IReadOnlyList<FilaEmpresaContratistaAImportar> Leer(Stream archivo)
+        {
+            Llamadas++;
+            return _lector.Leer(archivo);
+        }
+    }
+
+    private sealed class UsuarioConPapel(string rol, PapelActivo papel) : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>(rol);
+        public Task<string?> ObtenerRolOrigenAsync() => Task.FromResult<string?>(rol);
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult<Guid?>(Guid.NewGuid());
+        public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
+    }
+
+    private sealed class AutorizacionInboundQueRegistraLaCapacidad(IAutorizacionInbound autorizacion) : IAutorizacionInbound
+    {
+        public List<CapacidadInbound> CapacidadesConsultadas { get; } = [];
+
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken)
+        {
+            CapacidadesConsultadas.Add(capacidad);
+            return autorizacion.TieneAsync(capacidad, cancellationToken);
+        }
+    }
+
+    private sealed class AutoridadDeCargaMasiva(AutoridadCargaMasiva autoridad) : IAutorizacionEscrituraEfectiva
+    {
+        public Task<bool> EsActoDeAdministradorAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(autoridad == AutoridadCargaMasiva.Total);
+
+        public Task<AutoridadCargaMasiva> ObtenerAutoridadCargaMasivaAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(autoridad);
     }
 
     private sealed class TenantFijo(Guid? tenantId) : ITenantActual

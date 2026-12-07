@@ -18,14 +18,16 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso;
 
 /// <summary>
-/// Importación masiva de Empresas contratistas de Inbound desde un .xlsx (IN-34, parte 2): sube el fichero por formulario, lo lee
-/// con <see cref="ILectorEmpresasContratistasXlsx"/> y envía <see cref="ImportarEmpresasContratistasCommand"/>, que decide cada
-/// fila con el alta mínima (capacidad <c>GestionarInbound</c>, alcance de Empresas contratistas, Tenant propietario actual).
-/// Devuelve el informe por fila en JSON. Fuera del grupo del Núcleo, como la bitácora: es de Inbound y lo decide el comando.
+/// Importación masiva de Empresas contratistas de Inbound desde un .xlsx (IN-34, parte 2). Antes de reservar un hueco de
+/// análisis y leer el fichero con <see cref="ILectorEmpresasContratistasXlsx"/>, aplica la guarda de papel y operación del
+/// comando, y exige <c>GestionarInbound</c> y la autoridad de carga masiva. El pipeline de <see cref="ImportarEmpresasContratistasCommand"/>
+/// vuelve a aplicar la guarda. El comando vuelve a exigir la capacidad y la autoridad y decide cada fila con el alta
+/// mínima (capacidad, alcance de Empresas contratistas y Tenant propietario actual). Devuelve el informe por fila en JSON.
+/// La ruta pertenece a Inbound y está fuera del grupo del Núcleo.
 /// <para>
 /// Controles de la frontera, porque cada fila es un alta con sus consultas y su guardado dentro de la misma petición:
-/// roles de carga masiva (<see cref="Roles.ConCargaMasivaCsv"/>: el Gestor CAE da de alta de una en una, y el comando lo vuelve a
-/// comprobar), token antifalsificación (lo exige ASP.NET al enlazar un <see cref="IFormFile"/>), tope del cuerpo y del fichero
+/// roles de carga masiva (<see cref="Roles.ConCargaMasivaCsv"/>: el Gestor CAE da de alta de una en una),
+/// token antifalsificación (lo exige ASP.NET al enlazar un <see cref="IFormFile"/>), tope del cuerpo y del fichero
 /// (<see cref="TamanoMaximoArchivo"/>), límite de frecuencia por usuario (<see cref="PoliticaLimite"/>) y, solo mientras se lee el
 /// libro, el mismo reparto de huecos por Tenant propietario que el análisis de la pantalla de importación
 /// (<see cref="LimitadorAnalisisImportacion"/>). El hueco se suelta antes de enviar las altas: retenerlo durante todo el lote
@@ -71,6 +73,8 @@ public static class ImportacionEmpresasContratistasEndpoints
 
     public static async Task<IResult> ImportarAsync(
         IFormFile archivo, ILectorEmpresasContratistasXlsx lector, IMediator mediator, ITenantActual tenantActual,
+        ICurrentUserService usuarioActual, IAutorizacionInbound autorizacionInbound,
+        IAutorizacionEscrituraEfectiva autorizacionEscrituraEfectiva,
         LimitadorAnalisisImportacion limitador, IStringLocalizer<TextosImportacionEmpresasContratistas> textos,
         CancellationToken cancellationToken)
     {
@@ -81,6 +85,16 @@ public static class ImportacionEmpresasContratistasEndpoints
         // Sin Tenant propietario resuelto no hay a quién importar: no es «ocupado».
         if (tenantActual.TenantId is not { } tenantId || tenantId == Guid.Empty)
             return Results.Problem(textos["ErrorSinOrganizacion"].Value, statusCode: StatusCodes.Status403Forbidden);
+
+        var papel = await usuarioActual.ObtenerPapelActivoAsync();
+        if (CriterioDePapel.ObtenerRechazoDeComando(papel, esInbound: true, esAutoservicio: false) is { } rechazo)
+            return ResponderFallo(rechazo);
+
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return ResponderFallo(AutorizacionInboundErrores.SinCapacidad);
+
+        if (await autorizacionEscrituraEfectiva.ObtenerAutoridadCargaMasivaAsync(cancellationToken) == AutoridadCargaMasiva.Ninguna)
+            return ResponderFallo(ImportarEmpresasContratistasCommandHandler.SinAutoridadCargaMasiva);
 
         IReadOnlyList<FilaEmpresaContratistaAImportar> filas;
         using (var permiso = await limitador.IntentarEntrarAsync(tenantId, cancellationToken))
@@ -126,12 +140,14 @@ public static class ImportacionEmpresasContratistasEndpoints
         }
 
         if (resultado.EsFallido)
-            return Results.Problem(
-                resultado.Error.Mensaje,
-                statusCode: EsDenegacion(resultado.Error.Codigo) ? StatusCodes.Status403Forbidden : StatusCodes.Status400BadRequest);
+            return ResponderFallo(resultado.Error);
 
         return Results.Ok(resultado.Valor);
     }
+
+    private static IResult ResponderFallo(Error error) =>
+        Results.Problem(error.Mensaje,
+            statusCode: EsDenegacion(error.Codigo) ? StatusCodes.Status403Forbidden : StatusCodes.Status400BadRequest);
 
     /// <summary>Capacidad, autoridad de carga masiva o cualquier denegación del pipeline (<c>Autorizacion.…</c>): 403, no 400.</summary>
     private static bool EsDenegacion(string codigo) =>
