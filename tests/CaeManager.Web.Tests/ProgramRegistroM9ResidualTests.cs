@@ -34,6 +34,15 @@ public sealed class ProgramRegistroM9ResidualTests
                 esperadas, ex\.Faltan\.Count, ex\.Sobran\.Count,\s*string\.Join\(", ", ex\.Faltan\), string\.Join\(", ", ex\.Sobran\), DiagnosticoExcepcion\.Describir\(ex\)
                 """)
             .And.Contain("alerta.Emitir(RegistroTransicionLineaBase.ComponerAlerta(ex), NivelAlertaOperativa.Critica);");
+
+        // Guarda negativa: ningún otro uso de la excepción en el bloque (ex.Message, $"{ex}", una segunda alerta...).
+        System.Text.RegularExpressions.Regex.Matches(bloque, @"alerta\.Emitir\(").Should().HaveCount(1);
+        var restoSinUsosPermitidos = bloque[captura.Length..]
+            .Replace("ex.Faltan", string.Empty, StringComparison.Ordinal)
+            .Replace("ex.Sobran", string.Empty, StringComparison.Ordinal)
+            .Replace("DiagnosticoExcepcion.Describir(ex)", string.Empty, StringComparison.Ordinal)
+            .Replace("ComponerAlerta(ex)", string.Empty, StringComparison.Ordinal);
+        restoSinUsosPermitidos.Should().NotMatchRegex(@"\bex\b");
     }
 
     [Fact]
