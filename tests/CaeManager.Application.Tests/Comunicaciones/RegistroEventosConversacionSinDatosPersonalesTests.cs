@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Eventos;
+using CaeManager.Application.Tests.Clientes;
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -39,6 +40,22 @@ public class RegistroEventosConversacionSinDatosPersonalesTests
         registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
         registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
             .Contain($"No se pudo registrar el evento de Visita creada en la conversación {conversacionId}.")
+            .And.Contain($"ConversacionId={conversacionId}").And.Contain("Diagnostico=InvalidOperationException");
+    }
+
+    [Fact]
+    public async Task Un_fallo_al_registrar_Reclamacion_enviada_conserva_solo_el_diagnostico_y_la_conversacion()
+    {
+        var conversacionId = Guid.NewGuid();
+        var registro = new RegistroQueCapturaTodo<RegistrarEventoReclamacionEnviadaHandler>();
+        var handler = new RegistrarEventoReclamacionEnviadaHandler(
+            new EventoConversacionRepositorioFalso(), new UnidadDeTrabajoQueFalla(), registro, new DescarteCambiosPendientesFalso());
+
+        await handler.Handle(new(conversacionId, Guid.NewGuid()), CancellationToken.None);
+
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"No se pudo registrar el evento de reclamación enviada en la conversación {conversacionId}.")
             .And.Contain($"ConversacionId={conversacionId}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
