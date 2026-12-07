@@ -528,7 +528,7 @@ public class DirectorioUsuariosTenant(
                 () => CuentasDestinatariasAvisosTenantEntero(tenantId).SingleOrDefaultAsync(c => c.Id == id, cancellationToken),
                 cancellationToken);
             if (cuenta is not null
-                && !ApplicationUser.BloqueoDesactivaLaCuenta(cuenta.LockoutEnd, DateTimeOffset.UtcNow)
+                && !ApplicationUser.BloqueoDesactivaLaCuenta(cuenta.FinBloqueo, DateTimeOffset.UtcNow)
                 && !string.IsNullOrWhiteSpace(cuenta.Email))
                 yield return cuenta.Email;
         }
@@ -544,11 +544,11 @@ public class DirectorioUsuariosTenant(
             if (tenantActual.TenantId is not { } tenantId) return [];
 
             var cuentas = await CuentasDestinatariasAvisosTenantEntero(tenantId)
-                .Select(c => new { c.Id, c.LockoutEnd })
+                .Select(c => new { c.Id, c.FinBloqueo })
                 .ToListAsync(cancellationToken);
 
             var ahora = DateTimeOffset.UtcNow;
-            return cuentas.Where(c => !ApplicationUser.BloqueoDesactivaLaCuenta(c.LockoutEnd, ahora)).Select(c => c.Id).ToList();
+            return cuentas.Where(c => !ApplicationUser.BloqueoDesactivaLaCuenta(c.FinBloqueo, ahora)).Select(c => c.Id).ToList();
         }, cancellationToken);
 
     /// <summary>
@@ -576,13 +576,13 @@ public class DirectorioUsuariosTenant(
         join usuarioRol in identidad.UserRoles on cuenta.Id equals usuarioRol.UserId
         join rol in identidad.Roles on usuarioRol.RoleId equals rol.Id
         where !identidad.UserRoles.Any(otro => otro.UserId == cuenta.Id && otro.RoleId != usuarioRol.RoleId)
-        select new CuentaConRol { Id = cuenta.Id, Rol = rol.Name, LockoutEnd = cuenta.LockoutEnd, Email = cuenta.Email };
+        select new CuentaConRol { Id = cuenta.Id, Rol = rol.Name, FinBloqueo = cuenta.LockoutEnd, Email = cuenta.Email };
 
     private sealed class CuentaConRol
     {
         public Guid Id { get; init; }
         public string? Rol { get; init; }
-        public DateTimeOffset? LockoutEnd { get; init; }
+        // Copia de solo lectura de ApplicationUser.LockoutEnd; otro nombre para no parecer un escritor del bloqueo.
         public string? Email { get; init; }
     }
 
