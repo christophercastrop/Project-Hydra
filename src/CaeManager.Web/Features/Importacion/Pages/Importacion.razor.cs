@@ -366,10 +366,10 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
     /// <summary>
     /// Alcance real de «Reemplazar» según EjecutarImportacionCombinadaCommandHandler:
     /// un dato del archivo distinto sustituye al que había (ResolverTexto, y
-    /// en el Cliente empresarial razón social y Crítico tal como vengan); las
-    /// asociaciones Empresa↔Cliente empresarial que su celda no nombre se
-    /// cierran, también con la celda vacía; y un texto o fecha en blanco no
-    /// borra lo que había. El mockup decía solo lo último.
+    /// en el Cliente empresarial razón social y Crítico tal como vengan). Una fila de Empresas que
+    /// se omite por un Cliente empresarial ausente deja intactas sus Relaciones Empresariales.
+    /// Si la fila se procesa, las Relaciones Empresariales visibles que la celda no nombre se
+    /// cierran, también con la celda vacía. Un texto o fecha en blanco no borra lo que había.
     /// </summary>
     private string TextoAvisoReemplazar
     {
