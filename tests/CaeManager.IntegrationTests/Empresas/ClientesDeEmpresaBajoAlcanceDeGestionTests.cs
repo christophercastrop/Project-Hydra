@@ -87,6 +87,17 @@ public class ClientesDeEmpresaBajoAlcanceDeGestionTests : IAsyncLifetime
             "la Subcontrata presta servicio a una Empresa propia, no a un Cliente");
     }
 
+    [Fact]
+    public async Task Devuelve_solo_los_Clientes_empresariales_visibles_de_una_Empresa_gestionable()
+    {
+        await using var contexto = CrearContexto();
+        var orion = await contexto.Empresas.SingleAsync(e => e.RazonSocial == "Orion Cliente S.L.");
+        var alcance = new AlcanceDatosServiceFalso(clienteIds: [orion.Id], empresaIdsParaGestion: [_norteId]);
+
+        (await ClientesDeEmpresaAsync(alcance, _norteId)).Select(c => c.RazonSocial)
+            .Should().Equal("Orion Cliente S.L.");
+    }
+
     /// <summary>Un usuario de portal (rol Cliente): alcance de gestión vacío, aunque vea las Empresas. No ve nada.</summary>
     [Fact]
     public async Task Un_usuario_de_portal_no_ve_la_cartera_comercial_de_ninguna_Empresa()

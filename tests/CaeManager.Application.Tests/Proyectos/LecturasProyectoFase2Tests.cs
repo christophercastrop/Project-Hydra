@@ -130,6 +130,20 @@ public class LecturasProyectoFase2Tests
     }
 
     [Fact]
+    public async Task El_recuento_de_la_Empresa_solo_incluye_a_los_Trabajadores_visibles()
+    {
+        var tecnicoFueraDelAmbito = Trabajador.DeEmpresa(_empleadora.Id, "Leo", "Mas", "11111111H");
+        _trabajadores.ListaTrabajadores.Add(tecnicoFueraDelAmbito);
+        _proyectos.Tecnicos.Add(new ProyectoTecnico(_proyecto.Id, tecnicoFueraDelAmbito.Id, new(2026, 10, 1)));
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_proyecto.ClienteId], centroIdsVisibles: [_centro.Id],
+            empresaIdsVisibles: [_empleadora.Id], trabajadorIdsVisibles: [_proyectos.Tecnicos[0].TrabajadorId]);
+
+        var empresa = (await EmpresasAsync(alcance)).Should().ContainSingle().Which;
+        empresa.TecnicosActivos.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Cada_Empresa_lleva_el_estado_y_la_cifra_de_sus_propios_documentos()
     {
         Calculo.PorPropietario[_empleadora.Id] = (EstadoDocumento.Vencido, new DesgloseDocumentalDto([], 8, 6));

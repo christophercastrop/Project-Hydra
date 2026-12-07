@@ -374,13 +374,12 @@ public class RestablecerYCambiarContrasenaTests : IAsyncLifetime
     /// intentado adquirir el cerrojo ni una sola vez.
     ///
     /// <para>
-    /// <b>Sensibilidad</b> (verificada a mano: verde → mutación → rojo por el
-    /// motivo esperado → revertir): quitar el bloque de prevalidación de
-    /// <c>RestablecerContrasena.razor.cs</c> (dejando que <c>GuardarAsync</c>
-    /// pase directo al cerrojo) hace que <c>cerrojo.Invocaciones</c> pase de 0
-    /// a 1 — <c>ResetPasswordAsync</c> seguiría rechazando el token dentro del
-    /// cerrojo y el desenlace visible (<c>_enlaceInvalido == true</c>) no
-    /// cambia, así que solo el conteo de invocaciones detecta la regresión.
+    /// <b>Sensibilidad</b>: con un token inventado, la validación de
+    /// <c>OnInitializedAsync</c> ya deja la página sin cuenta y <c>GuardarAsync</c>
+    /// sale antes del cerrojo. Este test solo se pone en rojo si se quitan a la vez
+    /// esa validación y la prevalidación de <c>GuardarAsync</c>. La prevalidación
+    /// de <c>GuardarAsync</c> por separado la fija el test bUnit
+    /// <c>Restablecer_si_el_enlace_se_invalida_tras_abrir_el_formulario_no_revoca_sesiones</c>.
     /// </para>
     /// </summary>
     [Fact]

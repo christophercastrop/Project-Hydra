@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Domain.Comunicaciones;
 
 namespace CaeManager.Application.Comunicaciones.Matching;
@@ -14,7 +15,7 @@ public record CandidatoCoincidenciaDto(Guid ConversacionId, string Asunto, Desgl
 
 /// <summary>
 /// Conversation Matching Engine (Project-Hydra-Negocio/tecnico/docs/COMUNICACIONES.md § 13.2). Nunca
-/// decide: solo propone. El gestor confirma siempre, vía
+/// decide: solo propone. El Gestor CAE confirma siempre, vía
 /// VincularConversacionCommand — mientras no confirme, el mensaje sigue
 /// viviendo en su propia conversación (el enrutamiento de § 4 es el
 /// fallback, sin cambios).
@@ -23,18 +24,17 @@ public interface IMotorCoincidenciaConversacionesService
 {
     /// <summary>
     /// Mejor candidata para vincular la conversación <paramref name="conversacionOrigenId"/>
-    /// (del Cliente <paramref name="clienteId"/>, con último mensaje en
+    /// (del Cliente empresarial <paramref name="clienteId"/>, con último mensaje en
     /// <paramref name="fechaUltimoMensajeOrigenUtc"/>), o null si no hay
-    /// ninguna otra conversación abierta de ese Cliente, o si la mejor no
-    /// alcanza <see cref="MotorCoincidenciaConversacionesService.UmbralPropuesta"/>.
-    /// Recibe escalares en vez de la entidad <see cref="Conversacion"/>
-    /// completa a propósito: el único llamador hoy (ObtenerConversacionPorIdQueryHandler)
-    /// es un handler de solo lectura que ya tiene estos datos proyectados —
-    /// forzarlo a cargar el agregado completo (Mensajes+Participantes) solo
-    /// para leer tres campos habría sido una ida y vuelta de más.
+    /// otra conversación viva de ese Cliente empresarial que alcance
+    /// <see cref="MotorCoincidenciaConversacionesService.UmbralPropuesta"/> y sea visible
+    /// según la misma regla del detalle, aplicada con <paramref name="alcanceDatos"/>.
+    /// Los datos del hilo de origen llegan como escalares que el detalle ya tiene
+    /// proyectados, sin cargar los Mensajes ni los Participantes del agregado.
     /// </summary>
     Task<CandidatoCoincidenciaDto?> ProponerVinculacionAsync(
-        Guid conversacionOrigenId, Guid clienteId, DateTime fechaUltimoMensajeOrigenUtc, CancellationToken cancellationToken = default);
+        Guid conversacionOrigenId, Guid clienteId, DateTime fechaUltimoMensajeOrigenUtc,
+        IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -88,17 +88,22 @@ public class MotorCoincidenciaConversacionesService(IConversacionRepository repo
     public const int UmbralPropuesta = PuntosMismoCliente + PuntosVentanaTemporal;
 
     public async Task<CandidatoCoincidenciaDto?> ProponerVinculacionAsync(
-        Guid conversacionOrigenId, Guid clienteId, DateTime fechaUltimoMensajeOrigenUtc, CancellationToken cancellationToken = default)
+        Guid conversacionOrigenId, Guid clienteId, DateTime fechaUltimoMensajeOrigenUtc,
+        IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken = default)
     {
         var candidatas = await repositorio.ObtenerAbiertasPorClienteAsync(clienteId, conversacionOrigenId, cancellationToken);
-        if (candidatas.Count == 0) return null;
+        var candidatasConPuntuacionSuficiente = candidatas
+            .Select(c => (Conversacion: c, Desglose: CalcularDesglose(fechaUltimoMensajeOrigenUtc, c.FechaUltimoMensajeUtc)))
+            .Where(c => c.Desglose.Total >= UmbralPropuesta)
+            .OrderByDescending(c => c.Desglose.Total);
 
-        var mejor = candidatas
-            .Select(c => new CandidatoCoincidenciaDto(c.Id, c.Asunto, CalcularDesglose(fechaUltimoMensajeOrigenUtc, c.FechaUltimoMensajeUtc)))
-            .OrderByDescending(c => c.Desglose.Total)
-            .First();
+        foreach (var (conversacion, desglose) in candidatasConPuntuacionSuficiente)
+        {
+            if (await alcanceDatos.ConversacionVisibleAsync(conversacion, cancellationToken))
+                return new CandidatoCoincidenciaDto(conversacion.Id, conversacion.Asunto, desglose);
+        }
 
-        return mejor.Desglose.Total >= UmbralPropuesta ? mejor : null;
+        return null;
     }
 
     private static DesgloseCoincidenciaDto CalcularDesglose(DateTime fechaUltimoMensajeOrigenUtc, DateTime fechaUltimoMensajeCandidataUtc)

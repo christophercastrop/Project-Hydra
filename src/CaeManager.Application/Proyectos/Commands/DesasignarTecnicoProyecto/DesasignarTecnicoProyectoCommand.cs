@@ -30,7 +30,8 @@ public class DesasignarTecnicoProyectoCommandHandler(
             return Result.Fallo(Error.Crear("Proyecto.TecnicoNoEncontrado", "No encontramos esta asignación de técnico."));
 
         var proyecto = await proyectoRepositorio.ObtenerPorIdAsync(proyectoTecnico.ProyectoId, cancellationToken);
-        if (proyecto is null || !await ProyectoAutorizacion.VisibleAsync(proyecto.ClienteId, alcanceDatos, cancellationToken))
+        if (proyecto is null || !await ProyectoAutorizacion.VisibleAsync(proyecto.ClienteId, alcanceDatos, cancellationToken)
+            || !await alcanceDatos.TrabajadorVisibleAsync(proyectoTecnico.TrabajadorId, cancellationToken))
             return Result.Fallo(Error.Crear("Proyecto.TecnicoNoEncontrado", "No encontramos esta asignación de técnico."));
 
         if (!proyecto.EstaAbierto)
