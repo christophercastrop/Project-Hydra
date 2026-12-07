@@ -72,7 +72,7 @@ public class WebhookStripeResultadosHttpTests
             {
                 Content = new StringContent("{}", Encoding.UTF8, "application/json"),
             };
-            peticion.Headers.Add("Stripe-Signature", "t=1,v1=fixture");
+            peticion.Headers.Add("Stripe-Signature", $"t=1,v1={new string('a', 64)}");
             using var respuesta = await http.SendAsync(peticion);
             return respuesta.StatusCode;
         }

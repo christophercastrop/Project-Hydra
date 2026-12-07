@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using CaeManager.Application.Comercial.Common;
 using CaeManager.Infrastructure.Autenticacion;
@@ -12,9 +14,10 @@ namespace CaeManager.Web.Api.Comercial;
 /// <c>Stripe-Signature</c> (HMAC contra el payload crudo, ver
 /// <c>StripePaymentProvider.VerificarYLeerWebhook</c>), verificada ANTES de
 /// confiar en nada del contenido — mismo orden innegociable que los demás
-/// webhooks de este proyecto (Project-Hydra-Negocio/tecnico/docs/MULTITENANCY.md § 8). El cuerpo se lee
-/// con <see cref="LimiteCuerpoWebhook"/> (mismo mecanismo que M365 y
-/// WhatsApp) para no vaciar un stream sin cota antes de esa verificación.
+/// webhooks de este proyecto (Project-Hydra-Negocio/tecnico/docs/MULTITENANCY.md § 8).
+/// Se comprueba el formato de la cabecera antes de leer el cuerpo con
+/// <see cref="LimiteCuerpoWebhook"/>. El SDK verifica después la firma y la
+/// vigencia de la marca temporal.
 ///
 /// A diferencia de los webhooks de Microsoft 365/WhatsApp, aquí SÍ se
 /// procesa de forma síncrona dentro del propio request en vez de encolar
@@ -59,6 +62,13 @@ public static class WebhookStripeEndpoints
             ILogger<Program> logger,
             CancellationToken cancellationToken) =>
         {
+            var firma = request.Headers["Stripe-Signature"].FirstOrDefault();
+            if (!TieneFormatoDeFirma(firma))
+            {
+                logger.LogWarning("Webhook de Stripe rechazado: firma inválida o ausente.");
+                return Results.Unauthorized();
+            }
+
             var cuerpo = await LimiteCuerpoWebhook.LeerAsync(request, cancellationToken);
             if (cuerpo is null)
             {
@@ -68,7 +78,6 @@ public static class WebhookStripeEndpoints
             }
 
             var payload = Encoding.UTF8.GetString(cuerpo);
-            var firma = request.Headers["Stripe-Signature"].FirstOrDefault();
 
             var evento = paymentProvider.VerificarYLeerWebhook(payload, firma);
             if (evento.EsFallido)
@@ -135,5 +144,38 @@ public static class WebhookStripeEndpoints
         });
 
         return endpoints;
+    }
+
+    private static bool TieneFormatoDeFirma(string? cabecera)
+    {
+        var campos = cabecera.AsSpan();
+        var tieneMarcaTemporal = false;
+        var tieneFirmaV1 = false;
+        foreach (var rango in campos.Split(','))
+        {
+            var campo = campos[rango].Trim();
+            var separador = campo.IndexOf('=');
+            if (separador <= 0)
+                return false;
+
+            var nombre = campo[..separador];
+            var valor = campo[(separador + 1)..];
+            // El SDK usa la primera marca temporal y admite varias firmas v1
+            // durante la rotación de claves.
+            if (nombre.SequenceEqual("t") && !tieneMarcaTemporal)
+            {
+                if (!int.TryParse(valor, NumberStyles.Integer, CultureInfo.InvariantCulture, out _))
+                    return false;
+
+                tieneMarcaTemporal = true;
+            }
+            else if (nombre.SequenceEqual("v1") && valor.Length == SHA256.HashSizeInBytes * 2 &&
+                !valor.ContainsAnyExcept("0123456789abcdefABCDEF"))
+            {
+                tieneFirmaV1 = true;
+            }
+        }
+
+        return tieneMarcaTemporal && tieneFirmaV1;
     }
 }

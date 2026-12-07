@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -28,6 +29,8 @@ public class WebhooksAutenticacionHttpTests
 {
     private const string Secreto = "secreto_solo_fixture_http_72941";
     private const string SecretoAjeno = "secreto_ajeno_fixture_http_86352";
+    private const string HexValido = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private const string HexInvalido = "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg";
 
     [Theory]
     [InlineData("POST", "token+con/igual=")]
@@ -108,11 +111,49 @@ public class WebhooksAutenticacionHttpTests
         resultado.Llamadas.Should().NotContain("ParticionarPorPhoneNumberId");
         resultado.Llamadas.Should().NotContain("ResolverPorPhoneNumberIdAsync");
         resultado.Llamadas.Should().NotContain("AmbitoTenantAntesDeVerificar");
+        resultado.Llamadas.Contains("LeerCuerpo").Should().Be(proveedor == "microsoft365" || credencial != "ausente");
         if (proveedor == "microsoft365")
             resultado.Llamadas.Count(x => x == "VerificarAsync").Should().Be(credencial == "ausente" ? 0 : 1);
         resultado.Logs.Should().NotContain(Secreto).And.NotContain(SecretoAjeno);
         // La excepción del SDK de Stripe no se registra: ni su mensaje ni su traza.
         resultado.Logs.Should().NotContain("Stripe.StripeException").And.NotContain("   at ");
+    }
+
+    [Theory]
+    [InlineData("whatsapp", "md5=0123")]
+    [InlineData("whatsapp", "sha256=0123")]
+    [InlineData("whatsapp", "sha256=" + HexInvalido)]
+    [InlineData("whatsapp", "sha512=" + HexValido)]
+    [InlineData("stripe", "t=1,v0=0123")]
+    [InlineData("stripe", "t=1,v1=0123")]
+    [InlineData("stripe", "t=1,v1=" + HexInvalido)]
+    [InlineData("stripe", "t=invalido,v1=" + HexValido)]
+    [InlineData("stripe", "v1=" + HexValido)]
+    [InlineData("stripe", "t=1,v1=" + HexValido + ",sin-valor")]
+    [InlineData("stripe", "t=1,v0=" + HexValido)]
+    public async Task Firma_malformada_rechaza_antes_de_leer_o_consultar(string proveedor, string firma)
+    {
+        var resultado = await EnviarAsync(proveedor, "ausente", firmaForzada: firma);
+
+        resultado.Estado.Should().Be(HttpStatusCode.Unauthorized);
+        resultado.Llamadas.Should().BeEmpty();
+        resultado.Logs.Should().NotContain(firma);
+    }
+
+    [Theory]
+    [InlineData("""{"value":[{"subscriptionId":"subscription_fixture"}]}""", false)]
+    [InlineData("""{"value": [""", false)]
+    [InlineData($$"""{"value":[{"subscriptionId":"subscription_fixture","resource":"~","clientState":"{{Secreto}}"}]}""", true)]
+    public async Task Graph_sin_clientState_o_con_json_invalido_no_consulta_ni_persiste(string payload, bool utf8Invalido)
+    {
+        var cuerpo = Encoding.UTF8.GetBytes(payload);
+        if (utf8Invalido)
+            cuerpo[Array.IndexOf(cuerpo, (byte)'~')] = 0xff;
+
+        var resultado = await EnviarAsync("microsoft365", "ausente", cuerpoForzado: cuerpo);
+
+        resultado.Estado.Should().Be(HttpStatusCode.Unauthorized);
+        resultado.Llamadas.Should().Equal("LeerCuerpo");
     }
 
     [Theory]
@@ -125,6 +166,7 @@ public class WebhooksAutenticacionHttpTests
         var resultado = await EnviarAsync(proveedor, "valida");
 
         resultado.Estado.Should().Be(esperado);
+        resultado.Llamadas.Should().Contain("LeerCuerpo");
         resultado.Llamadas.Should().NotContain("AmbitoTenantAntesDeVerificar");
         if (proveedor != "stripe")
         {
@@ -133,11 +175,14 @@ public class WebhooksAutenticacionHttpTests
         }
         if (proveedor == "whatsapp")
             resultado.Llamadas.Count(x => x == "Despertar").Should().Be(1);
+        if (proveedor == "microsoft365")
+            resultado.Llamadas.Count(x => x == "VerificarAsync").Should().Be(1);
         resultado.Logs.Should().NotContain(Secreto);
     }
 
     private static async Task<(HttpStatusCode Estado, string[] Llamadas, string Logs, string? TipoContenido, string Cuerpo, string? Nosniff)> EnviarAsync(
-        string proveedor, string credencial, string? consulta = null, HttpMethod? metodo = null)
+        string proveedor, string credencial, string? consulta = null, HttpMethod? metodo = null,
+        string? firmaForzada = null, byte[]? cuerpoForzado = null)
     {
         var llamadas = new ConcurrentQueue<string>();
         var logs = new CapturaLogs();
@@ -169,14 +214,8 @@ public class WebhooksAutenticacionHttpTests
                 return Task.FromResult(new VerificacionWebhookDto(
                     (string)argumentos![1]! == Secreto, tenantId));
             }));
-        builder.Services.AddSingleton<IMicrosoft365GraphClient>(Crear<IMicrosoft365GraphClient>(llamadas,
-            (metodo, argumentos) =>
-            {
-                using var json = JsonDocument.Parse((string)argumentos![0]!);
-                var notificacion = json.RootElement.GetProperty("value")[0];
-                var propiedad = metodo == "ExtraerClientStateDeNotificacion" ? "clientState" : "subscriptionId";
-                return notificacion.TryGetProperty(propiedad, out var valor) ? valor.GetString() : null;
-            }));
+        builder.Services.AddSingleton(Options.Create(new Microsoft365GraphOptions()));
+        builder.Services.AddHttpClient<IMicrosoft365GraphClient, Microsoft365GraphClient>();
         builder.Services.AddSingleton<ITenantsQueryContext>(Crear<ITenantsQueryContext>(llamadas,
             (metodo, _) => throw new InvalidOperationException($"Consulta prematura: {metodo}")));
         builder.Services.AddSingleton<IPaymentProvider>(servicios => new StripePaymentProvider(
@@ -190,6 +229,18 @@ public class WebhooksAutenticacionHttpTests
             (metodo, _) => throw new InvalidOperationException($"Descarte prematuro: {metodo}")));
         builder.Services.AddSingleton<IProcesadorWebhookSuscripcion, ProcesadorWebhookSuscripcion>();
         await using var app = builder.Build();
+        app.Use(async (contexto, siguiente) =>
+        {
+            contexto.Request.EnableBuffering();
+            var cuerpo = contexto.Request.Body;
+            contexto.Response.OnStarting(() =>
+            {
+                if (cuerpo.Position > 0)
+                    llamadas.Enqueue("LeerCuerpo");
+                return Task.CompletedTask;
+            });
+            await siguiente(contexto);
+        });
         app.MapWebhookWhatsAppEndpoints();
         app.MapWebhookMicrosoft365Endpoints();
         app.MapWebhookStripeEndpoints();
@@ -221,17 +272,26 @@ public class WebhooksAutenticacionHttpTests
             }
             metodo ??= HttpMethod.Post;
             using var peticion = new HttpRequestMessage(metodo, ruta);
-            if (metodo == HttpMethod.Post)
+            if (cuerpoForzado is not null)
+            {
+                peticion.Content = new ByteArrayContent(cuerpoForzado);
+                peticion.Content.Headers.Add("Content-Type", "application/json");
+            }
+            else if (metodo == HttpMethod.Post)
                 peticion.Content = new StringContent(payload, Encoding.UTF8, "application/json");
-            if (proveedor != "microsoft365" && credencial != "ausente")
+            var cabeceraFirma = proveedor == "stripe" ? "Stripe-Signature" : "X-Hub-Signature-256";
+            if (firmaForzada is not null)
+                peticion.Headers.Add(cabeceraFirma, firmaForzada);
+            else if (proveedor != "microsoft365" && credencial != "ausente")
             {
                 var secretoFirma = credencial == "valida" ? Secreto : SecretoAjeno;
                 var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 var contenidoFirmado = proveedor == "stripe" ? $"{timestamp}.{payload}" : payload;
                 var firma = Convert.ToHexString(HMACSHA256.HashData(
                     Encoding.UTF8.GetBytes(secretoFirma), Encoding.UTF8.GetBytes(contenidoFirmado))).ToLowerInvariant();
-                peticion.Headers.Add(proveedor == "stripe" ? "Stripe-Signature" : "X-Hub-Signature-256",
-                    proveedor == "stripe" ? $"t={timestamp},v1={firma}" : $"sha256={firma}");
+                peticion.Headers.Add(cabeceraFirma, proveedor == "stripe"
+                    ? $"t={timestamp},v1={new string('0', 64)},v0=fixture,v1={firma}"
+                    : $"sha256={firma}");
             }
             using var respuesta = await http.SendAsync(peticion);
             return (respuesta.StatusCode, llamadas.ToArray(), string.Join('\n', logs.Mensajes),

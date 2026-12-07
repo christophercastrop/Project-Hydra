@@ -2,14 +2,14 @@ namespace CaeManager.Web.Api.Integraciones;
 
 /// <summary>
 /// Lectura acotada del cuerpo crudo de un webhook anónimo (WhatsApp,
-/// Microsoft 365). <c>Content-Length</c> es una cabecera que el remitente
+/// Microsoft 365 y Stripe). <c>Content-Length</c> es una cabecera que el remitente
 /// declara — no una garantía; un remitente hostil puede omitirla o mentir y
 /// seguir mandando bytes indefinidamente, así que el límite real se aplica
 /// mientras se lee el stream, no solo comprobando la cabecera antes de leer.
 /// </summary>
 internal static class LimiteCuerpoWebhook
 {
-    /// <summary>Con margen de sobra sobre cualquier notificación real de Meta o Graph, que solo llevan metadatos y, como mucho, un cuerpo de texto corto.</summary>
+    /// <summary>Cota de lectura compartida por los tres webhooks.</summary>
     public const int MaximoBytes = 1 * 1024 * 1024;
 
     /// <summary>Devuelve null si el cuerpo supera <see cref="MaximoBytes"/> — el llamador debe responder 413 sin seguir leyendo.</summary>
