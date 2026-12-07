@@ -258,8 +258,8 @@ public class WhatsAppCloudApiClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError("Fallo de red al enviar WhatsApp por la línea {PhoneNumberId} ({TipoExcepcion}).",
-                phoneNumberId, ex.GetType().Name);
+            logger.LogError("Fallo de red al enviar WhatsApp por la línea {PhoneNumberId}. {Diagnostico}",
+                phoneNumberId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta."));
         }
     }

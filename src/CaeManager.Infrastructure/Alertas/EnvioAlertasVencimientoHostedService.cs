@@ -84,10 +84,9 @@ public class EnvioAlertasVencimientoHostedService(
         }
         catch (Exception ex)
         {
-            // ASVS 4.0.3 V7.1.1: sin la excepción entera. El mensaje de una excepción de envío
-            // (o de acceso a datos) puede citar la dirección de un destinatario; se registra solo el tipo.
-            logger.LogError("Falló un ciclo de envío del resumen de alertas de vencimiento por correo ({TipoExcepcion}).",
-                ex.GetType().Name);
+            // ASVS 4.0.3 V7.1.1: se registran tipos, pila y SQLSTATE sin los mensajes de la excepción.
+            logger.LogError("Falló un ciclo de envío del resumen de alertas de vencimiento por correo. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -128,11 +127,11 @@ public class EnvioAlertasVencimientoHostedService(
         }
     }
 
-    // ASVS 4.0.3 V7.1.1: sin la excepción entera (su mensaje puede citar la dirección de un destinatario).
+    // ASVS 4.0.3 V7.1.1: el diagnóstico excluye los mensajes que pueden citar la dirección de un destinatario.
     private void RegistrarFalloDeTenant(Guid tenantId, Exception ex) =>
         logger.LogError(
-            "Falló el envío del resumen de alertas de vencimiento del tenant {TenantId} ({TipoExcepcion}); se continúa con el resto de tenants en este ciclo.",
-            tenantId, ex.GetType().Name);
+            "Falló el envío del resumen de alertas de vencimiento del tenant {TenantId}. Se continúa con el resto de tenants en este ciclo. {Diagnostico}",
+            tenantId, DiagnosticoExcepcion.Describir(ex));
 
     private async Task ProcesarTenantAsync(Guid tenantId, CancellationToken stoppingToken)
     {
@@ -220,11 +219,11 @@ public class EnvioAlertasVencimientoHostedService(
             if (resultado.EsFallido)
             {
                 mensajeError = "No se pudo enviar el resumen de vencimientos a todos los destinatarios.";
-                // ASVS 4.0.3 V7.1.1: ni la dirección ni el mensaje del error (que un IEmailService puede
-                // componer con ella) van al registro; el código basta para clasificar el fallo.
+                // ASVS 4.0.3 V7.1.1: se correlaciona el fallo con el Id de la cuenta destinataria
+                // y se clasifica por código, sin registrar la dirección ni el mensaje del error.
                 logger.LogWarning(
-                    "No se pudo enviar el resumen de alertas de vencimiento a un destinatario (tenant {TenantId}, código {Codigo}).",
-                    tenantId, resultado.Error.Codigo);
+                    "No se pudo enviar el resumen de alertas de vencimiento a la cuenta {CuentaId} (tenant {TenantId}, código {Codigo}).",
+                    destinatario.Id, tenantId, resultado.Error.Codigo);
             }
         }
 

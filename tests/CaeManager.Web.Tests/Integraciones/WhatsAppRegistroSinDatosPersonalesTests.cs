@@ -37,7 +37,10 @@ public class WhatsAppRegistroSinDatosPersonalesTests
         registro.DebeEstarLimpioDeDatosPersonales(Destinatario, TextoPrivado, MensajeDeUsuario, "Cuerpo=");
         var entrada = registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido;
         entrada.Should().Contain(Linea).And.Contain(diagnostico);
-        if (!falloDeRed)
+        if (falloDeRed)
+            entrada.Should().Contain($"Diagnostico={nameof(HttpRequestException)}")
+                .And.Contain(nameof(IOException)).And.Contain(nameof(WhatsAppCloudApiClient.EnviarTextoAsync));
+        else
             entrada.Should().Contain("131047").And.Contain("2494010").And.Contain("OAuthException").And.Contain("Aq4gYpTr3xS4");
     }
 

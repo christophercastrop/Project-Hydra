@@ -175,14 +175,19 @@ public class IngestaWebhookService(
         // Un mensaje que no se puede leer no bloquea a los siguientes del mismo evento: se ingieren todos los
         // que se pueda y, si alguno falló, el evento falla al final y se reintenta. Los ya ingeridos se
         // descartan entonces por duplicado (ExisteMensajeExternoAsync).
-        var noLeidos = new List<string>();
+        var hayFallosDeLectura = false;
         var buzonNoEncontrado = false;
         var mensajeIncompleto = false;
         foreach (var mensajeId in mensajeIds)
         {
             var accessTokenResultado = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, cancellationToken);
             if (accessTokenResultado.EsFallido)
-                throw new InvalidOperationException(accessTokenResultado.Error.Mensaje);
+            {
+                logger.LogWarning(
+                    "No se pudo obtener el token de Graph para leer el mensaje {MensajeId} de la conexión {ConexionId} ({CodigoError}).",
+                    mensajeId, conexion.Id, accessTokenResultado.Error.Codigo);
+                throw new InvalidOperationException("No se pudo obtener el token de Graph.");
+            }
 
             // Puerta justo antes de cada lectura: la conexión se cargó al empezar el evento, y otro proceso puede
             // haberla pasado a ConError o desconectado entre medias. Se relee de la base; si ya no está operativa, el
@@ -201,8 +206,8 @@ public class IngestaWebhookService(
                 buzonNoEncontrado = true;
             else if (lectura == ResultadoMensajeIncompleto)
                 mensajeIncompleto = true;
-            else if (lectura is { } fallo)
-                noLeidos.Add(fallo);
+            else if (lectura is not null)
+                hayFallosDeLectura = true;
         }
 
         // Un 404 que puede ser del buzón y no del mensaje no da el evento por resuelto ni gasta intentos: espera a que la
@@ -226,8 +231,8 @@ public class IngestaWebhookService(
             return MotivoEsperaMensajeIncompleto;
         }
 
-        if (noLeidos.Count > 0)
-            throw new InvalidOperationException(string.Join(" | ", noLeidos));
+        if (hayFallosDeLectura)
+            throw new InvalidOperationException("No se pudieron leer todos los mensajes del evento de webhook.");
 
         return null;
     }
@@ -239,8 +244,8 @@ public class IngestaWebhookService(
     private const string ResultadoMensajeIncompleto = CodigosErrorMicrosoft365.MensajeIncompleto;
 
     /// <returns>
-    /// El motivo, si el mensaje no se pudo leer por un fallo que no es un 404 del mensaje;
-    /// <see cref="ResultadoBuzonNoEncontrado"/> si el 404 puede ser del buzón; null en otro caso.
+    /// El código de error si la lectura queda pendiente por espera o reintento.
+    /// Devuelve <see langword="null"/> si el mensaje quedó resuelto, incluido un 404 que identifica al mensaje como ausente.
     /// </returns>
     private async Task<string?> IngerirMensajeAsync(
         ConexionIntegracion conexion, string accessToken, string mensajeId, CancellationToken cancellationToken)
@@ -256,22 +261,20 @@ public class IngestaWebhookService(
         {
             // Solo un mensaje que Graph ya no tiene (404 con ErrorItemNotFound: borrado entre la notificación y la
             // ingesta) se descarta sin reintento. Un 404 del buzón, o uno que no dice qué falta, no lo resuelve: espera.
-            // Un 403, un 429, un 5xx o un timeout no dicen nada del mensaje: se devuelve el motivo y el evento falla al
-            // final, para reintentarse.
-            if (mensajeResultado.Error.Codigo == CodigosErrorMicrosoft365.BuzonNoEncontrado)
+            // Un 403, un 429, un 5xx o un timeout dejan pendiente la lectura: se registran el Id del mensaje y el código.
+            // El código indica al llamador que debe reintentar el evento tras procesar el resto del lote.
+            var codigoError = mensajeResultado.Error.Codigo;
+            if (codigoError == CodigosErrorMicrosoft365.BuzonNoEncontrado)
                 return ResultadoBuzonNoEncontrado;
 
             // Un 200 sin un campo obligatorio no se ingiere con datos inventados ni gasta intento: espera.
-            if (mensajeResultado.Error.Codigo == CodigosErrorMicrosoft365.MensajeIncompleto)
+            if (codigoError == CodigosErrorMicrosoft365.MensajeIncompleto)
                 return ResultadoMensajeIncompleto;
-
-            if (mensajeResultado.Error.Codigo != CodigosErrorMicrosoft365.MensajeNoEncontrado)
-                return $"No se pudo leer el mensaje {mensajeId} de Graph: {mensajeResultado.Error.Mensaje}";
 
             logger.LogWarning(
                 "No se pudo obtener el mensaje {MensajeId} de Graph para la conexión {ConexionId} ({CodigoError}).",
-                mensajeId, conexion.Id, mensajeResultado.Error.Codigo);
-            return null;
+                mensajeId, conexion.Id, codigoError);
+            return codigoError == CodigosErrorMicrosoft365.MensajeNoEncontrado ? null : codigoError;
         }
 
         var mensaje = mensajeResultado.Valor;

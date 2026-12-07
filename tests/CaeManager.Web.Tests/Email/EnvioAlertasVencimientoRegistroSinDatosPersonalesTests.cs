@@ -8,6 +8,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.Web.Tests.Email;
@@ -25,29 +26,31 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
     private static readonly Guid TenantId = Guid.NewGuid();
 
     [Fact]
-    public async Task Un_envio_fallido_excluye_la_direccion_y_el_mensaje_del_registro_y_del_estado()
+    public async Task Un_envio_fallido_registra_el_id_destinatario_y_excluye_las_direcciones_y_el_mensaje()
     {
+        const string direccionFueraDelEnvio = "persona.no.destinataria@example.com";
+        var destinatario = new CuentaVisibleEnRol(Guid.NewGuid(), "Marta Gómez", DireccionPersonal, null);
         var registro = new RegistroCapturador();
-        var correo = new CorreoQueFalla(Error.Crear("Email.ErrorRed", $"Rechazado para {DireccionPersonal}: buzón inexistente"));
+        var correo = new CorreoQueFalla(Error.Crear("Email.ErrorRed",
+            $"Rechazado para {DireccionPersonal}: buzón inexistente. Contacto alternativo {direccionFueraDelEnvio}"));
         var servicio = CrearServicio(registro);
 
         var mensajeError = await servicio.EnviarResumenAsync(
-            correo, [new CuentaVisibleEnRol(Guid.NewGuid(), "Marta Gómez", DireccionPersonal, null)],
-            "Asunto", "<p>Cuerpo</p>", TenantId, CancellationToken.None);
+            correo, [destinatario], "Asunto", "<p>Cuerpo</p>", TenantId, CancellationToken.None);
 
         var aviso = registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Subject;
-        aviso.Contenido.Should().NotContain(DireccionPersonal).And.NotContain("buzón inexistente");
-        aviso.Contenido.Should().Contain("Email.ErrorRed", "el código basta para clasificar el fallo")
-            .And.Contain(TenantId.ToString());
+        aviso.Contenido.Should().NotContainAny(DireccionPersonal, direccionFueraDelEnvio, "buzón inexistente");
+        aviso.Contenido.Should().Contain("Codigo=Email.ErrorRed")
+            .And.Contain($"TenantId={TenantId}").And.Contain($"CuentaId={destinatario.Id}");
         mensajeError.Should().Be("No se pudo enviar el resumen de vencimientos a todos los destinatarios.");
     }
 
     [Fact]
-    public async Task Una_excepcion_de_un_tenant_se_registra_solo_con_su_tipo()
+    public async Task Una_excepcion_de_un_tenant_registra_el_diagnostico_sin_datos_personales()
     {
         var registro = new RegistroCapturador();
         var excepcion = new IOException($"Conexión cerrada al enviar a {DireccionPersonal}",
-            new TimeoutException($"Sin respuesta de {DireccionPersonal}"));
+            new PostgresException($"Sin respuesta de {DireccionPersonal}", "ERROR", "ERROR", "23505"));
         using var ambitos = new ServiceCollection()
             .AddSingleton<IRegistroAutomatizacionesService>(new RegistroQueLanza(excepcion))
             .BuildServiceProvider();
@@ -60,15 +63,18 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
 
         var entrada = registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Subject;
         entrada.Excepcion.Should().BeNull("la excepción entera lleva su mensaje y el de su causa");
-        entrada.Contenido.Should().NotContain(DireccionPersonal)
-            .And.Contain(nameof(IOException)).And.Contain(TenantId.ToString());
+        entrada.Contenido.Should().NotContainAny(DireccionPersonal, "Conexión cerrada", "Sin respuesta de")
+            .And.Contain($"Diagnostico={nameof(IOException)}").And.Contain(nameof(PostgresException))
+            .And.Contain("SqlState: 23505").And.Contain(nameof(RegistroQueLanza.EstaActivoAsync)).And.Contain($"TenantId={TenantId}");
     }
 
     [Fact]
-    public async Task Una_excepcion_del_ciclo_se_registra_solo_con_su_tipo()
+    public async Task Una_excepcion_del_ciclo_registra_el_diagnostico_sin_datos_personales()
     {
         var registro = new RegistroCapturador();
-        var servicio = CrearServicio(registro, new LiderQueLanza(new IOException($"Conexión cerrada al enviar a {DireccionPersonal}")));
+        var excepcion = new IOException($"Conexión cerrada al enviar a {DireccionPersonal}",
+            new TimeoutException($"Sin respuesta de {DireccionPersonal}"));
+        var servicio = CrearServicio(registro, new LiderQueLanza(excepcion));
 
         await servicio.StartAsync(CancellationToken.None);
         await EsperarAsync(() => registro.Entradas.Any(e => e.Nivel == LogLevel.Error));
@@ -76,7 +82,9 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
 
         var entrada = registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Subject;
         entrada.Excepcion.Should().BeNull();
-        entrada.Contenido.Should().NotContain(DireccionPersonal).And.Contain(nameof(IOException));
+        entrada.Contenido.Should().NotContainAny(DireccionPersonal, "Conexión cerrada", "Sin respuesta de")
+            .And.Contain($"Diagnostico={nameof(IOException)}").And.Contain(nameof(TimeoutException))
+            .And.Contain(nameof(LiderQueLanza.IntentarEjecutarComoLiderAsync));
     }
 
     private static async Task EsperarAsync(Func<bool> condicion)
@@ -119,7 +127,7 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
     private sealed class RegistroQueLanza(Exception excepcion) : IRegistroAutomatizacionesService
     {
         public Task<bool> EstaActivoAsync(string trabajoId, CancellationToken cancellationToken) =>
-            Task.FromException<bool>(excepcion);
+            throw excepcion;
 
         public Task RegistrarEjecucionAsync(
             string trabajoId, bool exitosa, CancellationToken cancellationToken,
@@ -131,7 +139,7 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
     {
         public Task<bool> IntentarEjecutarComoLiderAsync(
             string clave, Func<CancellationToken, Task> trabajo, CancellationToken cancellationToken) =>
-            Task.FromException<bool>(excepcion);
+            throw excepcion;
     }
 
     private sealed class RegistroCapturador : ILogger<EnvioAlertasVencimientoHostedService>
