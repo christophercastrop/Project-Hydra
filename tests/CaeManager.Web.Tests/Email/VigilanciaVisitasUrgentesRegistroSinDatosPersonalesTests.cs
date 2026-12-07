@@ -11,8 +11,7 @@ namespace CaeManager.Web.Tests.Email;
 /// <summary>
 /// ASVS 4.0.3 V7.1.1: el registro de la vigilancia de gestiones urgentes de visita no lleva datos
 /// personales. Una excepción de acceso a datos o de composición del aviso puede citar en su mensaje (o en el
-/// de su causa) el correo de una cuenta; al registro de la aplicación solo va el tipo. El mensaje completo
-/// sigue yendo al estado de la automatización (base de datos, visible al propio Tenant), que no cambia.
+/// de su causa) el correo de una cuenta. El diagnóstico se registra y el estado guarda un texto fijo.
 /// Cada prueba ejercita uno de los tres puntos de registro reales del servicio.
 /// </summary>
 public class VigilanciaVisitasUrgentesRegistroSinDatosPersonalesTests
@@ -37,8 +36,8 @@ public class VigilanciaVisitasUrgentesRegistroSinDatosPersonalesTests
         registro.DebeEstarLimpioDeDatosPersonales(DireccionPersonal, "Conexión cerrada", "Sin respuesta");
         registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido
             .Should().Contain(nameof(IOException)).And.Contain(TenantId.ToString());
-        automatizaciones.MensajesDeError.Should().ContainSingle().Which.Should().Contain(DireccionPersonal,
-            "el estado de la automatización, no el registro de la aplicación, conserva el mensaje completo");
+        automatizaciones.MensajesDeError.Should().ContainSingle().Which.Should()
+            .Be("No se pudo completar la vigilancia de gestiones urgentes de visita.");
     }
 
     [Fact]

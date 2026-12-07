@@ -668,10 +668,13 @@ public partial class GestionCuentasCommandsTests
             .Where(c => c.Cartera.AsignacionOperacionId == asignacionOperacionId && c.Cartera.EsPrincipal)
             .Select(c => (Guid?)c.Cartera.UsuarioId).SingleOrDefault();
 
-    [Fact]
-    public async Task Desactivar_a_un_Gestor_CAE_con_destino_pasa_cada_cartera_y_la_marca_al_destino_sin_aviso()
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("DireccionCae")]
+    public async Task Desactivar_a_un_Gestor_CAE_con_destino_de_otro_equipo_pasa_cada_cartera_y_la_marca_sin_aviso(string rolActor)
     {
-        var e = DesactivacionDeGestorConCartera();
+        var e = DesactivacionDeGestorConCartera(rolActor: rolActor);
+        e.Destinos.Cuentas[Destino] = e.Destinos.Cuentas[Destino] with { CoordinadorUsuarioId = Guid.NewGuid() };
 
         var resultado = await e.Handler.Handle(new(Cuenta, false, Destino), default);
 
@@ -907,10 +910,17 @@ public partial class GestionCuentasCommandsTests
         e.Aviso.Avisos.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Sin_autoridad_sobre_cuentas_un_Coordinador_CAE_no_desactiva_ni_reasigna()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sin_autoridad_sobre_cuentas_un_Coordinador_CAE_no_desactiva_ni_reasigna(bool destinoDeSuEquipo)
     {
         var e = DesactivacionDeGestorConCartera(rolActor: "CoordinadorCae");
+        e.Destinos.Cuentas[Cuenta] = e.Destinos.Cuentas[Cuenta] with { CoordinadorUsuarioId = Actor };
+        e.Destinos.Cuentas[Destino] = e.Destinos.Cuentas[Destino] with
+        {
+            CoordinadorUsuarioId = destinoDeSuEquipo ? Actor : Coordinador
+        };
 
         (await e.Handler.Handle(new(Cuenta, false, Destino), default)).Error.Should().Be(AutoridadSobreCuentas.SinAutoridad);
 

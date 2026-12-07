@@ -83,7 +83,7 @@ public record VisitaListaDto(
     // Versión de la Visita tal como la ve la lista: «Reactivar» la devuelve en el Command.
     Guid Version = default,
     // Quién entra, «Nombre Apellidos» por apellidos: lo que abre el recuento de la columna
-    // «Trabajadores». Sin DNI, igual que el detalle de la Visita.
+    // «Trabajadores». Solo nombres de Trabajadores visibles y sin DNI.
     IReadOnlyList<string>? Trabajadores = null,
     // Estado GUARDADO en la Visita (Visita.DocumentacionGestionadaEnUtc): cuándo se envió el
     // paquete de acreditación o se marcó a mano. Null = por gestionar.
@@ -124,11 +124,13 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
       IRequestHandler<ObtenerVisitasUrgentesQuery, IReadOnlyList<VisitaListaDto>>
 {
     public async Task<ResultadoPaginado<VisitaListaDto>> Handle(ObtenerVisitasQuery request, CancellationToken cancellationToken) =>
-        await CalcularAsync(request, await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken), cancellationToken);
+        await CalcularAsync(request, await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken),
+            despuesDeId: null, filtrarNombresPorTrabajador: true, cancellationToken);
 
     public async Task<IReadOnlyList<VisitaListaDto>> Handle(ObtenerVisitasUrgentesQuery request, CancellationToken cancellationToken) =>
         await LeerTodasAsync(
-            GestionesUrgentesDeVisita.ConsultaCandidatas(), await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken), cancellationToken);
+            GestionesUrgentesDeVisita.ConsultaCandidatas(), await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken),
+            filtrarNombresPorTrabajador: true, cancellationToken);
 
     /// <summary>
     /// El listado con el alcance de Centros ya resuelto. <see cref="Handle"/> lo resuelve para el
@@ -140,7 +142,7 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
     /// </summary>
     public Task<ResultadoPaginado<VisitaListaDto>> CalcularAsync(
         ObtenerVisitasQuery request, IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken) =>
-        CalcularAsync(request, centroIdsVisibles, despuesDeId: null, cancellationToken);
+        CalcularAsync(request, centroIdsVisibles, despuesDeId: null, filtrarNombresPorTrabajador: false, cancellationToken);
 
     /// <summary>
     /// Todas las filas de <paramref name="request"/>, para quien decide sobre el conjunto entero y no
@@ -150,8 +152,13 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
     /// ninguna se pierde ni se repite. Se termina con una página incompleta, no comparando con el total:
     /// ese total ya es de otra lectura y puede haber bajado.
     /// </summary>
-    public async Task<IReadOnlyList<VisitaListaDto>> LeerTodasAsync(
-        ObtenerVisitasQuery request, IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<VisitaListaDto>> LeerTodasAsync(
+        ObtenerVisitasQuery request, IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken) =>
+        LeerTodasAsync(request, centroIdsVisibles, filtrarNombresPorTrabajador: false, cancellationToken);
+
+    private async Task<IReadOnlyList<VisitaListaDto>> LeerTodasAsync(
+        ObtenerVisitasQuery request, IReadOnlyList<Guid>? centroIdsVisibles, bool filtrarNombresPorTrabajador,
+        CancellationToken cancellationToken)
     {
         var primeraPagina = request with { Pagina = 1 };
         var visitas = new List<VisitaListaDto>();
@@ -159,7 +166,7 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
         IReadOnlyList<VisitaListaDto> pagina;
         do
         {
-            pagina = (await CalcularAsync(primeraPagina, centroIdsVisibles, ultimoId, cancellationToken)).Elementos;
+            pagina = (await CalcularAsync(primeraPagina, centroIdsVisibles, ultimoId, filtrarNombresPorTrabajador, cancellationToken)).Elementos;
             visitas.AddRange(pagina);
             if (pagina.Count > 0)
                 ultimoId = pagina[^1].Id;
@@ -181,7 +188,8 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
     /// En ese recorrido no se cuenta el total (<see cref="TotalNoCalculado"/>).
     /// </param>
     private async Task<ResultadoPaginado<VisitaListaDto>> CalcularAsync(
-        ObtenerVisitasQuery request, IReadOnlyList<Guid>? centroIdsVisibles, Guid? despuesDeId, CancellationToken cancellationToken)
+        ObtenerVisitasQuery request, IReadOnlyList<Guid>? centroIdsVisibles, Guid? despuesDeId,
+        bool filtrarNombresPorTrabajador, CancellationToken cancellationToken)
     {
         var hoy = DiaDeNegocio.Hoy();
         var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
@@ -382,8 +390,17 @@ public class ObtenerVisitasQueryHandler(ICentrosQueryContext centrosContext, ICo
         var trabajadorIdsImplicados = trabajadoresPorVisita.Select(t => t.TrabajadorId).Distinct().ToList();
         var empresaIdsImplicadas = pagina.Select(p => p.EmpresaId).Distinct().ToList();
 
-        var nombresTrabajadores = await trabajadoresContext.Trabajadores
-            .Where(t => trabajadorIdsImplicados.Contains(t.Id))
+        // D-7: el recuento y la preparación documental abarcan a todos los que entran.
+        // La ventana de nombres y el CSV solo identifican a los Trabajadores visibles.
+        var trabajadoresVisibles = filtrarNombresPorTrabajador
+            ? await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken)
+            : null;
+        var trabajadoresParaMostrar = trabajadoresContext.Trabajadores
+            .Where(t => trabajadorIdsImplicados.Contains(t.Id));
+        if (trabajadoresVisibles is not null)
+            trabajadoresParaMostrar = trabajadoresParaMostrar.Where(t => trabajadoresVisibles.Contains(t.Id));
+
+        var nombresTrabajadores = await trabajadoresParaMostrar
             .OrderBy(t => t.Apellidos).ThenBy(t => t.Nombre)
             .Select(t => new { t.Id, NombreCompleto = t.Nombre + " " + t.Apellidos })
             .ToListAsync(cancellationToken);

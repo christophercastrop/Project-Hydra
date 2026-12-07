@@ -96,8 +96,9 @@ public class GuardDeCierreDeAristaTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var resultado = await EditarSubcontrata(contexto).Handle(
-                // Se desmarca la contratista: EmpresaIds llega vacío.
-                new EditarSubcontrataCommand(_subcontrataId, "Subcontrata del Guard S.L.", "B10380210", [], []),
+                // Se desmarca la Empresa propia contratante que el formulario mostraba marcada.
+                new EditarSubcontrataCommand(_subcontrataId, "Subcontrata del Guard S.L.", "B10380210", [], [],
+                    EmpresasPropiasMostradas: [_contratistaId]),
                 CancellationToken.None);
 
             resultado.EsFallido.Should().BeTrue("un clic no puede dejar huérfana la operación viva");
@@ -121,7 +122,8 @@ public class GuardDeCierreDeAristaTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var resultado = await EditarSubcontrata(contexto).Handle(
-                new EditarSubcontrataCommand(_subcontrataId, "Subcontrata del Guard S.L.", "B10380210", [], []),
+                new EditarSubcontrataCommand(_subcontrataId, "Subcontrata del Guard S.L.", "B10380210", [], [],
+                    EmpresasPropiasMostradas: [_contratistaId]),
                 CancellationToken.None);
 
             resultado.EsExitoso.Should().BeTrue();
@@ -140,7 +142,8 @@ public class GuardDeCierreDeAristaTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var resultado = await EditarSubcontrata(contexto).Handle(
-                new EditarSubcontrataCommand(_subcontrataId, "Subcontrata del Guard S.L.", "B10380210", [], []),
+                new EditarSubcontrataCommand(_subcontrataId, "Subcontrata del Guard S.L.", "B10380210", [], [],
+                    EmpresasPropiasMostradas: [_contratistaId]),
                 CancellationToken.None);
 
             resultado.EsExitoso.Should().BeTrue();

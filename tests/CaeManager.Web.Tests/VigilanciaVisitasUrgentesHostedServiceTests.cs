@@ -1,9 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Notificaciones;
-using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Configuracion;
 using CaeManager.Infrastructure.Coordinacion;
-using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Visitas;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,36 +19,6 @@ public class VigilanciaVisitasUrgentesHostedServiceTests
 {
     private static readonly Guid TenantQueFalla = Guid.NewGuid();
     private static readonly Guid TenantSiguiente = Guid.NewGuid();
-
-    /// <summary>
-    /// El aviso cuenta el Tenant entero. Quien llega por su rol de origen en otra organización y aquí
-    /// ejerce otro no lo recibe; quien de verdad lo ejerce, propio o delegado, sí.
-    /// </summary>
-    [Fact]
-    public void Un_delegado_solo_recibe_el_aviso_si_ejerce_aqui_el_rol()
-    {
-        var propio = Cuenta();
-        var administradorDelegado = Cuenta();
-        var direccionDelegada = Cuenta();
-        var delegadoSinOperacionEntera = Cuenta();
-        var soporte = Cuenta();
-        var direccion = Cuenta();
-
-        var destinatarios = VigilanciaVisitasUrgentesHostedService.DestinatariosDelAviso(
-            [propio, administradorDelegado, delegadoSinOperacionEntera, soporte],
-            [direccion, direccionDelegada, propio],
-            new Dictionary<Guid, string>
-            {
-                [administradorDelegado.Id] = Roles.Administrador,
-                [direccionDelegada.Id] = Roles.DireccionCae,
-                [delegadoSinOperacionEntera.Id] = "GestorCae",
-                [soporte.Id] = "Consulta",
-            });
-
-        destinatarios.Should().BeEquivalentTo([propio, administradorDelegado, direccion, direccionDelegada]);
-    }
-
-    private static CuentaVisibleEnRol Cuenta() => new(Guid.NewGuid(), "Cuenta", null, null);
 
     [Fact]
     public void Sin_aviso_previo_se_crea_uno_solo_por_destinatario_con_el_numero_y_el_enlace()
@@ -162,7 +130,7 @@ public class VigilanciaVisitasUrgentesHostedServiceTests
 
         servicio.Consultados.Should().Equal(TenantQueFalla, TenantSiguiente);
         registros.Ejecuciones.Should().ContainSingle(e => e.TenantId == TenantQueFalla)
-            .Which.Should().Match<Ejecucion>(e => !e.Exitosa && e.MensajeError == "Sin parámetros del sistema.");
+            .Which.Should().Match<Ejecucion>(e => !e.Exitosa && e.MensajeError == "No se pudo completar la vigilancia de gestiones urgentes de visita.");
         registros.Ejecuciones.Should().ContainSingle(e => e.TenantId == TenantSiguiente)
             .Which.Should().Match<Ejecucion>(e => e.Exitosa && e.Evaluados == 0);
     }

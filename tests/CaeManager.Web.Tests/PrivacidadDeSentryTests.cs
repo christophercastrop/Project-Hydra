@@ -1,7 +1,11 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
 using CaeManager.Application.Integraciones.ConectoresPlataformaCae;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.AlertasOperativas;
 using CaeManager.Infrastructure.Integraciones.ConectoresPlataformaCae.Dokify;
 using CaeManager.Web.Services;
 using FluentAssertions;
@@ -11,8 +15,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using Sentry;
 using Sentry.AspNetCore;
+using Sentry.Extensibility;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -26,6 +32,119 @@ namespace CaeManager.Web.Tests;
 [Collection(ColeccionInstrumentacionGlobal.Nombre)]
 public class PrivacidadDeSentryTests
 {
+    [Fact]
+    public async Task La_captura_operativa_envia_tipos_pilas_y_estado_sql_y_sanea_solo_su_evento()
+    {
+        const string codigo = "DocumentosIa.AnalisisFallido";
+        const string codigoAgregado = "Prueba.FalloAgregado";
+        const string mensajePrivado = "Documento de Persona Sintética persona@example.test";
+        const string causaPrivada = "Teléfono +34900000001";
+        const string rutaPrivada = "/archivos/nomina-persona.pdf";
+        const string claveContextoDeCausa = "datos-del-documento-en-la-causa";
+        const string datoDeSegundaCausa = "<dato>";
+        const string mensajeControl = "Mensaje de una captura ordinaria";
+        const string contextoControl = "Contexto de una captura ordinaria";
+        var transporte = new TransporteQueAnota();
+        var registroSdk = new DiagnosticoSdkQueAnota();
+        using (IniciarSdk(opciones =>
+               {
+                   opciones.Debug = true;
+                   opciones.DiagnosticLogger = registroSdk;
+                   PrivacidadDeSentry.Configurar(opciones);
+               }, transporte))
+        {
+            try
+            {
+                LanzarFalloDeArchivo(mensajePrivado, causaPrivada, rutaPrivada);
+            }
+            catch (FileNotFoundException excepcion)
+            {
+                excepcion.Data["sentry:tag:dato-privado"] = causaPrivada;
+                excepcion.Data["sentry:context:" + rutaPrivada] = mensajePrivado;
+                excepcion.InnerException!.Data["SENTRY:CONTEXT:" + claveContextoDeCausa] = causaPrivada;
+                new SentryAlertaOperativa().CapturarExcepcionSinMensaje(excepcion, codigo);
+            }
+
+            new SentryAlertaOperativa().CapturarExcepcionSinMensaje(CrearFalloAgregado("Fallo operativo agrupado"), codigoAgregado);
+
+            var excepcionOrdinaria = CrearFalloAgregado(mensajeControl);
+            excepcionOrdinaria.Data["sentry:context:" + rutaPrivada] = contextoControl;
+            SentrySdk.CaptureException(excepcionOrdinaria);
+            await SentrySdk.FlushAsync(TimeSpan.FromSeconds(10));
+        }
+
+        registroSdk.Mensajes.Should().Contain(m => m.Contains(mensajeControl));
+        registroSdk.Mensajes.Should().NotContain(m =>
+            m.Contains(mensajePrivado) || m.Contains(causaPrivada) || m.Contains(rutaPrivada));
+        transporte.Sobres.Should().HaveCount(3);
+        var eventos = new List<string>();
+        foreach (var sobre in transporte.Sobres)
+        {
+            using var flujo = new MemoryStream();
+            await sobre.SerializeAsync(flujo, null);
+            eventos.Add(Encoding.UTF8.GetString(flujo.ToArray()));
+        }
+
+        var ordinario = eventos.Should().ContainSingle(e => e.Contains(mensajeControl)).Which;
+        ordinario.Should().NotContainAny(codigo, codigoAgregado);
+        using var documentoOrdinario = JsonDocument.Parse(ordinario.Split('\n').Single(l => l.Contains("\"exception\":")));
+        var eventoOrdinario = documentoOrdinario.RootElement;
+        eventoOrdinario.GetProperty("contexts").GetProperty(rutaPrivada).GetString().Should().Be(contextoControl);
+        eventoOrdinario.GetProperty("contexts").GetProperty("x").GetString().Should().Be(datoDeSegundaCausa);
+        eventoOrdinario.GetProperty("tags").GetProperty("y").GetString().Should().Be(datoDeSegundaCausa);
+
+        var agregado = eventos.Should().ContainSingle(e => e.Contains(codigoAgregado)).Which;
+        using var documentoAgregado = JsonDocument.Parse(agregado.Split('\n').Single(l => l.Contains("\"exception\":")));
+        var eventoAgregado = documentoAgregado.RootElement;
+        eventoAgregado.GetProperty("contexts").TryGetProperty("x", out _).Should().BeFalse();
+        (eventoAgregado.TryGetProperty("tags", out var etiquetas) && etiquetas.TryGetProperty("y", out _)).Should().BeFalse();
+        agregado.Should().NotContain(datoDeSegundaCausa).And.NotContain(JsonEncodedText.Encode(datoDeSegundaCausa).ToString());
+
+        var operativo = eventos.Should().ContainSingle(e => e.Contains(codigo)).Which;
+        operativo.Should().NotContainAny("persona@example.test", "+34900000001", rutaPrivada, claveContextoDeCausa, "dato-privado");
+        using var documento = JsonDocument.Parse(operativo.Split('\n').Single(l => l.Contains("\"exception\":")));
+        var evento = documento.RootElement;
+        evento.GetProperty("contexts").EnumerateObject().Select(p => p.Name).Should()
+            .Contain(["app", "device", "os", "runtime", "trace", "Current Culture", "Memory Info", "ThreadPool Info", "Dynamic Code"]);
+        evento.GetProperty("tags").GetProperty("sql_state").GetString().Should().Be("23505");
+        var excepciones = evento.GetProperty("exception").GetProperty("values").EnumerateArray().ToArray();
+        excepciones.Select(e => e.GetProperty("type").GetString())
+            .Should().Equal(typeof(PostgresException).FullName, typeof(FileNotFoundException).FullName);
+        foreach (var excepcion in excepciones)
+        {
+            if (excepcion.TryGetProperty("value", out var valor))
+                (valor.ValueKind == JsonValueKind.Null || valor.GetString() == string.Empty).Should().BeTrue();
+            var marcos = excepcion.GetProperty("stacktrace").GetProperty("frames").EnumerateArray().ToArray();
+            marcos.Should().NotBeEmpty();
+            marcos.SelectMany(m => m.EnumerateObject()).Select(p => p.Name).Should().NotContain("filename").And.NotContain("abs_path");
+        }
+        operativo.Should().Contain(nameof(LanzarFalloDeArchivo)).And.Contain(nameof(LanzarFalloPostgres));
+
+        AggregateException CrearFalloAgregado(string mensaje)
+        {
+            var segundaCausa = new InvalidOperationException();
+            segundaCausa.Data["sentry:context:x"] = datoDeSegundaCausa;
+            segundaCausa.Data["sentry:tag:y"] = datoDeSegundaCausa;
+            return new AggregateException(mensaje, new ArgumentException(), segundaCausa);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LanzarFalloDeArchivo(string mensaje, string causa, string ruta)
+    {
+        try
+        {
+            LanzarFalloPostgres(causa);
+        }
+        catch (PostgresException excepcion)
+        {
+            throw new FileNotFoundException(mensaje, ruta, excepcion);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void LanzarFalloPostgres(string causa) => throw new PostgresException(causa, "ERROR", "ERROR", "23505");
+
     private const string Guid = "0f8fad5b-d9cb-469f-a165-70867728950e";
     private const string Correo = "ana.prueba@ejemplo.test";
 
@@ -900,6 +1019,16 @@ public class PrivacidadDeSentryTests
             Sobres.Enqueue(envelope);
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class DiagnosticoSdkQueAnota : IDiagnosticLogger
+    {
+        public ConcurrentQueue<string> Mensajes { get; } = new();
+
+        public bool IsEnabled(SentryLevel nivel) => true;
+
+        public void Log(SentryLevel nivel, string mensaje, Exception? excepcion = null, params object?[] argumentos) =>
+            Mensajes.Enqueue(mensaje + " " + string.Join(" ", argumentos) + " " + excepcion);
     }
 
     private sealed class Responde500 : HttpMessageHandler

@@ -68,14 +68,8 @@ public class CrearEmpresaCommandHandler(
 {
     public async Task<Result<Guid>> Handle(CrearEmpresaCommand request, CancellationToken cancellationToken)
     {
-        if (await repositorio.ExisteConRazonSocialAsync(request.RazonSocial, cancellationToken: cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Empresa.RazonSocialDuplicada", "Ya existe una empresa con esta razón social."));
-
-        if (await DuplicadosEmpresa.ComprobarRazonSocialAsync(repositorio, request.RazonSocial, null, "Empresa.RazonSocialDuplicada", cancellationToken) is { } duplicadaRazonSocial)
-            return Result.Fallo<Guid>(duplicadaRazonSocial);
-
-        if (await DuplicadosEmpresa.ComprobarAsync(repositorio, request.Cif, null, "Empresa.CifDuplicado", cancellationToken) is { } duplicadoCif)
-            return Result.Fallo<Guid>(duplicadoCif);
+        if (await DuplicadosEmpresa.ComprobarAltaAsync(repositorio, request.RazonSocial, request.Cif, "Empresa", cancellationToken) is { } conflicto)
+            return conflicto;
 
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md.
         // EmpresaCliente.ClienteId ya apunta a Empresas (F3): el "cliente" que se

@@ -25,12 +25,11 @@ public class RestaurarTrabajadorCommandHandler(
         if (trabajador is null || !trabajador.EstaEliminado)
             return Result.Fallo(Error.Crear("Trabajador.NoEncontrado", "No encontramos este trabajador eliminado."));
 
-        // Autoridad por el empleador, no solo tenant (auditoría Módulo 5,
-        // hallazgo crítico 8/9): TrabajadorVisibleAsync no sirve aquí porque
-        // su consulta pasa por el filtro global de soft delete, que excluye
-        // justamente la fila que se está restaurando — el empleador
-        // persistido (EmpresaId/SubcontrataId) es la coordenada estable.
-        if (!await TrabajadorAutorizacion.EmpleadorVisibleAsync(
+        // El borrado alcanza a todos los Trabajadores si el ámbito efectivo cubre el Tenant entero.
+        // Con ámbito acotado se comprueba la Empresa empleadora persistida (auditoría Módulo 5,
+        // hallazgo crítico 8/9), porque TrabajadorVisibleAsync excluye al Trabajador eliminado.
+        if (!await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken)
+            && !await TrabajadorAutorizacion.EmpleadorVisibleAsync(
                 trabajador.EmpresaId, trabajador.SubcontrataId, alcanceDatos, cancellationToken))
             return Result.Fallo(Error.Crear("Trabajador.NoEncontrado", "No encontramos este trabajador eliminado."));
 

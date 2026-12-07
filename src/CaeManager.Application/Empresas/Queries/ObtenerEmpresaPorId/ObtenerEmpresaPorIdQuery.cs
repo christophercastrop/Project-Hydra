@@ -1,3 +1,4 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
@@ -52,8 +53,14 @@ public record EmpresaDetalleDto(
 /// acotarlo reabriría el cierre silencioso por la puerta del alcance.
 /// </summary>
 public class ObtenerEmpresaPorIdQueryHandler(IEmpresasQueryContext dbContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna)
-    : IRequestHandler<ObtenerEmpresaPorIdQuery, EmpresaDetalleDto?>
+    : IRequestHandler<ObtenerEmpresaPorIdQuery, EmpresaDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Empresa";
+
+    async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
+        await alcanceDatos.EmpresaVisibleAsync(entidadId, cancellationToken)
+        && await dbContext.Empresas.AnyAsync(e => e.Id == entidadId, cancellationToken);
+
     public async Task<EmpresaDetalleDto?> Handle(ObtenerEmpresaPorIdQuery request, CancellationToken cancellationToken)
     {
         // Alcance de LECTURA es correcto aquí (REC-149, se queda): esta

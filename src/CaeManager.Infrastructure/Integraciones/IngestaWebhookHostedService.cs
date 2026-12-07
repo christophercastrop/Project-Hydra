@@ -51,7 +51,7 @@ public class IngestaWebhookHostedService(
         await SondeoConRetroceso.EjecutarAsync(
             eleccionLider, "ingesta-webhook-microsoft365", SondearTodosLosTenantsAsync,
             new RetrocesoSondeo(IntervaloSondeo, TopeSondeo), reloj,
-            ex => logger.LogError(ex, "Falló un ciclo de sondeo de la cola de ingesta de webhooks."),
+            ex => logger.LogError("Falló un ciclo de sondeo de la cola de ingesta de webhooks. {Diagnostico}", DiagnosticoExcepcion.Describir(ex)),
             stoppingToken);
     }
 
@@ -89,9 +89,9 @@ public class IngestaWebhookHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló el sondeo de la cola de ingesta de webhooks del tenant {TenantId}; se continúa con el resto de tenants en este tick.",
-                    tenantId);
+                logger.LogError(
+                    "Falló el sondeo de la cola de ingesta de webhooks del Tenant propietario {TenantId}. El ciclo continúa con los demás. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
 
                 // Pudo fallar con un evento ya reclamado: no se retrocede por él (ver SondeoConRetroceso).
                 huboTrabajo = true;
@@ -179,9 +179,10 @@ public class IngestaWebhookHostedService(
         {
             throw;
         }
-        catch (Exception ex)
+        catch
         {
-            await RegistrarEjecucionAsync(tenantId, exitosa: false, stoppingToken, mensajeError: ex.Message);
+            await RegistrarEjecucionAsync(tenantId, exitosa: false, stoppingToken,
+                mensajeError: "No se pudo completar la ingesta de webhooks de Microsoft 365.");
             throw;
         }
 

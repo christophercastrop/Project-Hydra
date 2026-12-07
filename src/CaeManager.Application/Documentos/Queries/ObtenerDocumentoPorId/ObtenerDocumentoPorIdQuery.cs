@@ -1,3 +1,4 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Empresas;
@@ -53,8 +54,13 @@ public record DocumentoDetalleDto(
     DateTime? SustituidoEn = null);
 
 public class ObtenerDocumentoPorIdQueryHandler(IDocumentosQueryContext documentosContext, IEmpresasQueryContext empresasContext, IProyectosQueryContext proyectosContext, ITiposDocumentoQueryContext tiposDocumentoContext, ITrabajadoresQueryContext trabajadoresContext, IVehiculosQueryContext vehiculosContext, IAlcanceDatosService alcanceDatos)
-    : IRequestHandler<ObtenerDocumentoPorIdQuery, DocumentoDetalleDto?>
+    : IRequestHandler<ObtenerDocumentoPorIdQuery, DocumentoDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Documento";
+
+    Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
+        alcanceDatos.DocumentoLegibleAsync(entidadId, documentosContext, proyectosContext, cancellationToken);
+
     public async Task<DocumentoDetalleDto?> Handle(ObtenerDocumentoPorIdQuery request, CancellationToken cancellationToken)
     {
         var documento = await documentosContext.Documentos

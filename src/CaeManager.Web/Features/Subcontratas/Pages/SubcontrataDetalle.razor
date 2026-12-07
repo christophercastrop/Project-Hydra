@@ -395,7 +395,7 @@
                             <DatoRejilla Etiqueta="@Textos["RotuloAlta"]" Valor="@_detalle.CreadoEnUtc.EnHoraPeninsular().ToString("dd/MM/yyyy")" />
                             @if (_detalle.EmpresaIds.Count > 0)
                             {
-                                <DatoRejilla Etiqueta="@Textos["ContratadaPor"]" Valor="@TextoRelaciones(_detalle.EmpresaIds, _nombresEmpresas)" Ancho="true" />
+                                <DatoRejilla Etiqueta="@Textos["ContratadaPor"]" Valor="@TextoRelaciones(_detalle.EmpresaIds, _detalle.NombresEmpresasPropias)" Ancho="true" />
                             }
                         </RejillaDatos>
                     </ChildContent>
@@ -562,7 +562,7 @@
                 @if (detalle.EmpresaIds.Count > 0)
                 {
                     <span aria-hidden="true">·</span>
-                    <span>@Textos["ContratadaPor"] <strong>@TextoRelaciones(detalle.EmpresaIds, _nombresEmpresas)</strong></span>
+                    <span>@Textos["ContratadaPor"] <strong>@TextoRelaciones(detalle.EmpresaIds, detalle.NombresEmpresasPropias)</strong></span>
                 }
                 @if (_trabajadores is { } trabajadoresMeta)
                 {
@@ -586,9 +586,9 @@
                 <ChildContent>
                     <RejillaDatos>
                         <DatoRejilla Etiqueta="@Textos["RotuloNivelServicio"]" Valor="@EstadoSupervisionUi.TextoNivel(Textos, detalle.NivelServicio)" />
-                        <DatoRejilla Etiqueta="@Textos["ContratadaPor"]" Valor="@TextoRelaciones(detalle.EmpresaIds, _nombresEmpresas)" />
-                        <DatoRejilla Etiqueta="@Textos["RotuloClientesDeLosCentros"]" Valor="@TextoRelaciones(detalle.ClienteIds, _nombresClientes)" />
-                        <DatoRejilla Etiqueta="@Textos["EtiquetaEmpresasPrestaServicio"]" Valor="@TextoRelaciones(detalle.EmpresaIds, _nombresEmpresas)" />
+                        <DatoRejilla Etiqueta="@Textos["ContratadaPor"]" Valor="@TextoRelaciones(detalle.EmpresaIds, detalle.NombresEmpresasPropias)" />
+                        <DatoRejilla Etiqueta="@Textos["RotuloClientesDeLosCentros"]" Valor="@TextoRelaciones(detalle.ClienteIds)" />
+                        <DatoRejilla Etiqueta="@Textos["EtiquetaEmpresasPrestaServicio"]" Valor="@TextoRelaciones(detalle.EmpresaIds, detalle.NombresEmpresasPropias)" />
                     </RejillaDatos>
                     <p class="subcontrata360-nota">@DescripcionNivel(detalle.NivelServicio)</p>
                 </ChildContent>

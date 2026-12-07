@@ -68,8 +68,9 @@ public record ObtenerClientesQuery(
 /// <param name="Centros">Centros propios de este Cliente (mockup "Lista Clientes TALVEG") — mismo alcance que ObtenerCentrosDeClienteQuery, aquí en recuento por lote.</param>
 /// <param name="EstadoDocumentalPeor">
 /// El peor estado entre todas las alertas atribuidas a este Cliente empresarial: las de vigencia
-/// (Vencido/Urgente/Próximo) de los Trabajadores cuyo Cliente principal es este (ver AlertaDto.ClienteId,
-/// IResolverClientePrincipalService) y las de documento faltante (Faltante) de los Trabajadores asignados a
+/// (Vencido/Urgente/Próximo) de los Trabajadores cuya Asignación activa más reciente en un Centro visible
+/// corresponde a este Cliente empresarial (ver AlertaDto.ClienteId, IResolverClientePrincipalService)
+/// y las de documento faltante (Faltante) de los Trabajadores asignados a
 /// sus Centros — null si no tiene ninguna alerta abierta
 /// ("Al corriente", mismo criterio que "nada pendiente" en Inicio/Mi trabajo: la
 /// ausencia se lee como estado, no como "sin datos").
@@ -152,8 +153,9 @@ public sealed record RecuentoAlertasClienteDto(int Vencidos, int Pendientes, int
 /// Lleva lo justo para nombrarla en la ventana del listado y para corregirla sin salir de él: con
 /// <see cref="DocumentoId"/> se renueva ese documento; sin él, se da de alta el que falta con
 /// <see cref="TrabajadorId"/> y <see cref="TipoDocumentoId"/>. La atribución es la de la alerta: una de
-/// vigencia va al Cliente empresarial «principal» del Trabajador (<c>IResolverClientePrincipalService</c>);
-/// una de documento faltante, al del Centro donde falta.
+/// vigencia va a la Empresa titular del Centro de Trabajo (<c>Centro.ClienteId</c>) visible de la Asignación activa más reciente
+/// del Trabajador (<c>IResolverClientePrincipalService</c>). Una de documento faltante va a la Empresa
+/// titular del Centro de Trabajo donde falta.
 /// </para>
 /// </summary>
 /// <param name="Clave">Identidad de la alerta entre las de su fila (<c>AlertaDto.IdDeFila</c>): sirve de <c>@key</c>.</param>

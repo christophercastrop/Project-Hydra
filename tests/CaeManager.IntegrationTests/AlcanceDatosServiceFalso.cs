@@ -22,7 +22,8 @@ public class AlcanceDatosServiceFalso(
     IReadOnlyList<Guid>? centroIdsParaGestion = null,
     bool ladoDeGestion = true,
     bool? triajeVisible = null,
-    IReadOnlyList<Guid>? buzonesPersonalesPropios = null) : IAlcanceDatosService
+    IReadOnlyList<Guid>? buzonesPersonalesPropios = null,
+    IReadOnlyList<Guid>? subcontrataIdsEliminadasParaGestion = null) : IAlcanceDatosService
 {
     /// <summary>Por defecto vacío, como la implementación por defecto de la interfaz (falla cerrado).</summary>
     public Task<IReadOnlyList<Guid>> BuzonesPersonalesPropiosAsync(CancellationToken cancellationToken = default) =>
@@ -75,8 +76,11 @@ public class AlcanceDatosServiceFalso(
     public Task<IReadOnlyList<Guid>?> ObtenerSubcontrataIdsParaGestionAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(subcontrataIdsParaGestion ?? subcontrataIds);
 
+    /// <summary>La lista de bajas simula las relaciones vigentes que la lista de Empresas activas omite.</summary>
     public async Task<bool> SubcontrataEliminadaParaGestionVisibleAsync(Guid subcontrataId, CancellationToken cancellationToken = default) =>
-        await ObtenerSubcontrataIdsParaGestionAsync(cancellationToken) is not { } ids || ids.Contains(subcontrataId);
+        subcontrataIdsEliminadasParaGestion is { } bajas
+            ? ladoDeGestion && bajas.Contains(subcontrataId)
+            : await ObtenerSubcontrataIdsParaGestionAsync(cancellationToken) is not { } ids || ids.Contains(subcontrataId);
 
     public async Task<bool> VehiculoEliminadoVisibleAsync(Guid? empresaId, Guid? empresaSubcontratistaId, CancellationToken cancellationToken = default)
     {

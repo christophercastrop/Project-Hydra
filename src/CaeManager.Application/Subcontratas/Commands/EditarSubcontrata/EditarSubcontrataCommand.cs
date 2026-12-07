@@ -12,10 +12,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Subcontratas.Commands.EditarSubcontrata;
 
+/// <summary>
+/// Una Relación Empresarial vigente solo se cierra por ausencia si su contraparte estaba marcada en el
+/// formulario y sigue en el ámbito efectivo en el momento de guardar. Omitir los IDs mostrados de un
+/// eje desactiva las bajas por ausencia en ese eje.
+/// </summary>
 [AreaDelEncargo("Subcontratas")]
 public record EditarSubcontrataCommand(
     Guid Id, string RazonSocial, string? Cif, IReadOnlyList<Guid> ClienteIds, IReadOnlyList<Guid> EmpresaIds,
-    Guid Version = default) : ICommand;
+    Guid Version = default,
+    IReadOnlyList<Guid>? ClientesEmpresarialesMostrados = null,
+    IReadOnlyList<Guid>? EmpresasPropiasMostradas = null) : ICommand;
 
 public class EditarSubcontrataCommandValidator : AbstractValidator<EditarSubcontrataCommand>
 {
@@ -57,14 +64,9 @@ public class EditarSubcontrataCommandHandler(
         if (ConcurrenciaOptimista.Verificar(subcontrata, request.Version, "esta subcontrata") is { } conflicto)
             return Result.Fallo(conflicto);
 
-        if (await repositorio.ExisteConRazonSocialAsync(request.RazonSocial, request.Id, cancellationToken))
-            return Result.Fallo(Error.Crear("Subcontrata.RazonSocialDuplicada", "Ya existe una subcontrata con esta razón social."));
-
-        if (await DuplicadosEmpresa.ComprobarRazonSocialAsync(repositorio, request.RazonSocial, request.Id, "Subcontrata.RazonSocialDuplicada", cancellationToken) is { } duplicadaRazonSocial)
-            return Result.Fallo(duplicadaRazonSocial);
-
-        if (await DuplicadosEmpresa.ComprobarAsync(repositorio, request.Cif, request.Id, "Subcontrata.CifDuplicado", cancellationToken) is { } duplicadoCif)
-            return Result.Fallo(duplicadoCif);
+        if (await DuplicadosEmpresa.ComprobarEdicionAsync(repositorio, alcanceDatos, request.RazonSocial,
+                request.Cif, request.Id, "Subcontrata", cancellationToken) is { } duplicado)
+            return Result.Fallo(duplicado);
 
         // DECISION_LOG 2026-12-05: el mismo CIF que edita EditarEmpresaCommand, con la misma guarda, antes de tocar la
         // Empresa: un rechazo no deja el CIF nuevo en memoria. Si el CIF cambia, la comprobación y la escritura van en una
@@ -90,17 +92,10 @@ public class EditarSubcontrataCommandHandler(
         // (ver ContrapartesVigentes): EmpresaPropiaIds para el diff de
         // EmpresaIds, ClienteIds para el de ClienteIds. Una contraparte OPACA
         // (soft-deleted o no clasificable) no entra en ningún eje y por tanto
-        // jamás se cierra por ausencia en el request — el invariante que
-        // impide el borrado silencioso encontrado por la revisión adversarial
-        // de F4.2b: las bajas se calculan sobre lo que el usuario pudo
-        // desmarcar, no sobre lo que existe.
+        // jamás se cierra por ausencia. Los IDs mostrados delimitan cuáles de
+        // las contrapartes vigentes pudo desmarcar el usuario.
         var contrapartes = await relacionEmpresarialRepositorio.ObtenerContrapartesVigentesAsync(subcontrata.Id, cancellationToken);
 
-        // EmpresaIds se resuelve ANTES que ClienteIds a propósito: el
-        // candidato a enmarcadaEn de una relación Subcontrata→Cliente nueva
-        // necesita el conjunto FINAL de Empresas vinculadas tras esta
-        // edición — incluidas las que ya estaban antes, no solo las que se
-        // añaden ahora — no el orden en que el código las escribe.
         var empresaIdsDeseados = request.EmpresaIds.Distinct().ToHashSet();
         var empresaIdsActuales = contrapartes.EmpresaPropiaIds.ToHashSet();
 
@@ -131,7 +126,7 @@ public class EditarSubcontrataCommandHandler(
             return Result.Fallo(Error.Crear("Subcontrata.ClienteNoEncontrado", "Alguno de los Clientes seleccionados no existe."));
 
         // PD-1: se BLOQUEA, no se arrastra. Los dos guards van ANTES de
-        // cualquier mutación: si el segundo bloqueara después de que el
+        // cualquier mutación de aristas: si el segundo bloqueara después de que el
         // primero ya hubiera cerrado aristas, el rechazo dependería de que
         // nadie llame a SaveChanges por el camino — una garantía que no está
         // escrita en ningún sitio y que el próximo que edite este handler no
@@ -141,12 +136,14 @@ public class EditarSubcontrataCommandHandler(
         // contrapartes: una contraparte opaca no origina baja y por tanto
         // tampoco bloqueo (invariante de F4.2c).
         //
-        // Asignación de Cartera (§ 6 de contratos, bajas por ausencia): lo que queda fuera de la cartera
-        // no aparece en los selectores, así que su ausencia no es un desmarcado y nunca cierra la arista.
+        // El pipeline invalida el ámbito efectivo al comenzar el Command. Se cruza ese ámbito con
+        // lo que el formulario mostró: una ampliación de cartera entre lectura y guardado no es una baja.
         var clientesVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
         var empresasGestionables = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
         var bajasDeCliente = clienteIdsActuales
-            .Where(id => !clienteIdsDeseados.Contains(id) && (clientesVisibles is null || clientesVisibles.Contains(id)))
+            .Intersect(request.ClientesEmpresarialesMostrados ?? [])
+            .Except(clienteIdsDeseados)
+            .Where(id => clientesVisibles is null || clientesVisibles.Contains(id))
             .ToList();
 
         // La segunda es la arista de PD-4 (subcontrata → contratista): la que
@@ -154,7 +151,9 @@ public class EditarSubcontrataCommandHandler(
         // para ese par no existe ni puede existir una fila de Centro—. Era un
         // clic: abrir la ficha, desmarcar la contratista, guardar.
         var bajasDeEmpresa = empresaIdsActuales
-            .Where(id => !empresaIdsDeseados.Contains(id) && (empresasGestionables is null || empresasGestionables.Contains(id)))
+            .Intersect(request.EmpresasPropiasMostradas ?? [])
+            .Except(empresaIdsDeseados)
+            .Where(id => empresasGestionables is null || empresasGestionables.Contains(id))
             .ToList();
 
         foreach (var contraparteId in bajasDeCliente.Concat(bajasDeEmpresa))
@@ -172,16 +171,20 @@ public class EditarSubcontrataCommandHandler(
         foreach (var clienteId in bajasDeCliente)
             await relacionEmpresarialRepositorio.CerrarVigenteAsync(subcontrata.Id, clienteId, ahora, cancellationToken);
 
+        foreach (var empresaId in bajasDeEmpresa)
+            await relacionEmpresarialRepositorio.CerrarVigenteAsync(subcontrata.Id, empresaId, ahora, cancellationToken);
+
+        // El candidato a enmarcadaEn de una nueva Relación Empresarial con un Cliente empresarial
+        // se busca en el conjunto final de Empresas propias vinculadas, incluidas las que ya estaban
+        // vinculadas y se conservan aunque el formulario no las mostrara.
+        var empresaIdsFinales = empresaIdsDeseados.Union(empresaIdsActuales.Except(bajasDeEmpresa)).ToHashSet();
         foreach (var clienteId in clienteIdsNuevos)
         {
             var enmarcadaEnId = await relacionEmpresarialRepositorio.ObtenerCandidatoUnicoParaEnmarcarAsync(
-                empresaIdsDeseados, clienteId, cancellationToken);
+                empresaIdsFinales, clienteId, cancellationToken);
             await relacionEmpresarialRepositorio.AgregarSiNoVigenteAsync(
                 subcontrata.Id, clienteId, ahora, enmarcadaEnId, cancellationToken);
         }
-
-        foreach (var empresaId in bajasDeEmpresa)
-            await relacionEmpresarialRepositorio.CerrarVigenteAsync(subcontrata.Id, empresaId, ahora, cancellationToken);
 
         foreach (var empresaId in empresaIdsNuevos)
             await relacionEmpresarialRepositorio.AgregarSiNoVigenteAsync(

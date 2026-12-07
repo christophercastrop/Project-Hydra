@@ -448,6 +448,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Comunicaciones.ObtenerRepartoAdjuntosQueryHandler", "IProyectosQueryContext"),
         ("Comunicaciones.ObtenerSugerenciasVisitaCorreoPendientesQueryHandler", "ICentrosQueryContext"),
         ("Comunicaciones.ObtenerSugerenciasVisitaCorreoPendientesQueryHandler", "IClientesQueryContext"),
+        // Las sugerencias de Visita leen las conexiones de Integraciones para exigir que el buzón de origen exista y sea visible.
+        ("Comunicaciones.ObtenerSugerenciasVisitaCorreoPendientesQueryHandler", "IIntegracionesQueryContext"),
         // Selector de la vista unificada (D-6 b, R-4, 2026-11-20): las mismas tres que la lista unificada, porque cuenta
         // por la misma entrada y la misma lectura por Tenant (EntradaVistaUnificada).
         ("Comunicaciones.ObtenerTenantsBeneficiariosVistaUnificadaQueryHandler", "IIntegracionesQueryContext"),
@@ -1036,6 +1038,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Proyectos.ObtenerProyectoPorIdQueryHandler", "ICentrosQueryContext"),
         ("Proyectos.ObtenerProyectoPorIdQueryHandler", "IClientesQueryContext"),
         ("Proyectos.ObtenerProyectoPorIdQueryHandler", "IDocumentosQueryContext"),
+        ("Proyectos.ObtenerProyectoPorIdQueryHandler", "ITrabajadoresQueryContext"),
         ("Proyectos.ObtenerProyectosParaSelectorQueryHandler", "ICentrosQueryContext"),
         ("Proyectos.ObtenerProyectosParaSelectorQueryHandler", "IClientesQueryContext"),
         ("Proyectos.ObtenerProyectosQueryHandler", "ICentrosQueryContext"),

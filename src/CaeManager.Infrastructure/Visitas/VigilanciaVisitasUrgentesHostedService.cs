@@ -10,7 +10,6 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Configuracion;
 using CaeManager.Infrastructure.Coordinacion;
-using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,17 +29,12 @@ namespace CaeManager.Infrastructure.Visitas;
 ///
 /// Alcance: el Tenant entero, ya acotado por <see cref="AmbitoTenantExplicito"/>. Visitas y
 /// sugerencias se calculan con <c>CalcularAsync</c> y <c>centroIdsVisibles: null</c>, sin pasar por
-/// la Query de la cola ni por <see cref="IAlcanceDatosService"/>: ese servicio depende del usuario
-/// de la sesión, inexistente en un job de fondo, y sin usuario el alcance es vacío, así que el aviso
-/// nunca saldría y el trabajo se registraría «exitoso, 0 evaluados».
+/// el filtro de Centros de una sesión. El filtro por lotes de Comunicaciones se aplica en modo sin usuario,
+/// que excluye las conversaciones de buzones personales y de conexiones eliminadas.
 ///
-/// Destinatarios: quienes ejercen Administrador o DireccionCae en el Tenant, porque se vigila el
-/// Tenant entero (ver <see cref="DestinatariosDelAviso"/>). Mismos roles (y misma
-/// limitación documentada) que el resumen de alertas por correo, que aún mira el rol de
-/// origen del Operador Delegado — atribuir
-/// una gestión urgente a "el" Gestor CAE responsable exigiría resolver
-/// Trabajador/Centro → Empresa/Subcontrata → Cliente, y esa relación puede
-/// ser N:M (ver el comentario de EnvioAlertasVencimientoHostedService).
+/// Destinatarios: cuentas activas que ejercen Administrador o Dirección CAE sobre el Tenant
+/// propietario entero. Para una cuenta externa visible se comprueba la Asignación de Operación
+/// Outbound vigente que le da esa autoridad.
 ///
 /// Un único aviso agregado por Tenant y destinatario, con el número de gestiones urgentes y enlace a
 /// Mi trabajo: <see cref="EventoAvisoGestionesUrgentes"/> es fijo, y el índice único de
@@ -86,10 +80,8 @@ public class VigilanciaVisitasUrgentesHostedService(
         }
         catch (Exception ex)
         {
-            // ASVS 4.0.3 V7.1.1: sin la excepción entera (su mensaje y el de su causa pueden citar datos
-            // personales); se registra solo el tipo.
-            logger.LogError("Falló un ciclo de vigilancia de gestiones urgentes de visita ({TipoExcepcion}).",
-                ex.GetType().Name);
+            logger.LogError("Falló un ciclo de vigilancia de gestiones urgentes de visita. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -127,10 +119,9 @@ public class VigilanciaVisitasUrgentesHostedService(
             }
             catch (Exception ex)
             {
-                // ASVS 4.0.3 V7.1.1: solo el tipo de la excepción, sin mensaje ni traza.
                 logger.LogError(
-                    "Falló la vigilancia de gestiones urgentes de visita del tenant {TenantId} ({TipoExcepcion}); se continúa con el resto de tenants en este ciclo.",
-                    tenantId, ex.GetType().Name);
+                    "Falló la vigilancia de gestiones urgentes de visita del Tenant propietario {TenantId}. El ciclo continúa con los demás. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }
@@ -159,11 +150,10 @@ public class VigilanciaVisitasUrgentesHostedService(
         catch (Exception ex)
         {
             // No se relanza: el fallo queda registrado y este Tenant ya ha terminado su ciclo.
-            // ASVS 4.0.3 V7.1.1: al registro de la aplicación solo el tipo de la excepción. El mensaje
-            // completo sí se conserva en el estado de la automatización (BD, visible al propio Tenant).
-            logger.LogError("Falló la vigilancia de gestiones urgentes de visita del tenant {TenantId} ({TipoExcepcion}).",
-                tenantId, ex.GetType().Name);
-            await RegistrarFalloAsync(ex.Message, stoppingToken);
+            // ASVS 4.0.3 V7.1.1: el diagnóstico va al registro. El estado guarda un texto fijo de producto.
+            logger.LogError("Falló la vigilancia de gestiones urgentes de visita del Tenant propietario {TenantId}. {Diagnostico}",
+                tenantId, DiagnosticoExcepcion.Describir(ex));
+            await RegistrarFalloAsync(stoppingToken);
         }
     }
 
@@ -171,18 +161,19 @@ public class VigilanciaVisitasUrgentesHostedService(
     /// En un ámbito nuevo, no en el que ha fallado: su DbContext conserva las notificaciones que no
     /// se pudieron guardar, y registrar con él reintentaría ese guardado y perdería el fallo real.
     /// </summary>
-    private async Task RegistrarFalloAsync(string mensajeError, CancellationToken stoppingToken)
+    private async Task RegistrarFalloAsync(CancellationToken stoppingToken)
     {
         using var ambito = ambitoFactory.CreateScope();
         await ambito.ServiceProvider.GetRequiredService<IRegistroAutomatizacionesService>().RegistrarEjecucionAsync(
-            CatalogoAutomatizaciones.VigilanciaVisitasUrgentes, exitosa: false, stoppingToken, mensajeError: mensajeError);
+            CatalogoAutomatizaciones.VigilanciaVisitasUrgentes, exitosa: false, stoppingToken,
+            mensajeError: "No se pudo completar la vigilancia de gestiones urgentes de visita.");
     }
 
     /// <summary>
-    /// Cuántas gestiones urgentes hay en el Tenant entero. Lee todas las candidatas, como /bandeja y Mi
-    /// trabajo (<see cref="ObtenerVisitasUrgentesQuery"/>): el aviso enlaza allí y no puede contar una que
-    /// la cola no enseñe. Un cero aquí retira el aviso (ver <see cref="SincronizarAvisos"/>), de ahí que
-    /// <c>LeerTodasAsync</c> no pueda saltarse una fila aunque otras cambien durante la lectura.
+    /// Cuántas gestiones urgentes hay en el Tenant entero. El aviso enlaza a Mi trabajo y no cuenta
+    /// sugerencias de conversaciones que la cola del destinatario no enseña.
+    /// Un cero aquí retira el aviso (ver <see cref="SincronizarAvisos"/>), de ahí que <c>LeerTodasAsync</c>
+    /// deba leer todas las candidatas aunque otras cambien durante la lectura.
     /// </summary>
     protected virtual async Task<int> ContarGestionesUrgentesAsync(IServiceScope ambito, CancellationToken stoppingToken)
     {
@@ -190,11 +181,12 @@ public class VigilanciaVisitasUrgentesHostedService(
         var alcanceDatos = ambito.ServiceProvider.GetRequiredService<IAlcanceDatosService>();
 
         // Instanciados directos, sin pasar por MediatR: igual que en
-        // EnvioAlertasVencimientoHostedService, CalcularAsync es el punto de
-        // entrada explícito para esto, y el alcance solo lo usaría Handle.
+        // EnvioAlertasVencimientoHostedService. CalcularAsync aplica la visibilidad de fondo.
         var visitasHandler = new ObtenerVisitasQueryHandler(
             dbContext, dbContext, dbContext, dbContext, dbContext, dbContext, alcanceDatos, dbContext);
-        var sugerenciasHandler = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(dbContext, dbContext, dbContext, alcanceDatos);
+        var sugerenciasHandler = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
+            dbContext, dbContext, dbContext, dbContext, alcanceDatos,
+            ambito.ServiceProvider.GetRequiredService<ICurrentUserService>(), ambito.ServiceProvider.GetRequiredService<ITenantActual>());
 
         var visitas = await visitasHandler.LeerTodasAsync(
             GestionesUrgentesDeVisita.ConsultaCandidatas(), centroIdsVisibles: null, stoppingToken);
@@ -206,22 +198,6 @@ public class VigilanciaVisitasUrgentesHostedService(
         return visitas.Count(GestionesUrgentesDeVisita.EsUrgente)
             + sugerencias.Count(s => GestionesUrgentesDeVisita.EsUrgente(s, hoy, parametros.HorasAvisoVisita, parametros.HorasCriticasVisita));
     }
-
-    /// <summary>
-    /// <c>ObtenerVisiblesEnRolAsync</c> mira el rol de origen, y el de un Operador Delegado es el de
-    /// otra organización: un Administrador del Operador CAE externo sin Asignación de Operación del
-    /// Tenant entero, o el personal de Soporte TALVEG en su ventana, no ejercen ese rol aquí y no deben recibir el
-    /// recuento del Tenant entero. El rol ejercido solo estrecha a quién se avisa: no concede acceso.
-    /// </summary>
-    internal static IReadOnlyList<CuentaVisibleEnRol> DestinatariosDelAviso(
-        IEnumerable<CuentaVisibleEnRol> administradores,
-        IEnumerable<CuentaVisibleEnRol> direccionCae,
-        IReadOnlyDictionary<Guid, string> rolesEjercidosPorDelegados) =>
-        administradores.Concat(direccionCae)
-            .DistinctBy(u => u.Id)
-            .Where(u => !rolesEjercidosPorDelegados.TryGetValue(u.Id, out var rolEjercido)
-                        || rolEjercido is Roles.Administrador or Roles.DireccionCae)
-            .ToList();
 
     /// <summary>
     /// Deja el aviso de cada destinatario en el número de gestiones: el sin leer se actualiza sin
@@ -271,12 +247,7 @@ public class VigilanciaVisitasUrgentesHostedService(
         if (gestiones > 0)
         {
             var directorio = ambito.ServiceProvider.GetRequiredService<DirectorioUsuariosTenant>();
-            var administradores = await directorio.ObtenerVisiblesEnRolAsync(Roles.Administrador, stoppingToken);
-            var direccionCae = await directorio.ObtenerVisiblesEnRolAsync(Roles.DireccionCae, stoppingToken);
-            var rolesEjercidosPorDelegados = await directorio.ObtenerRolesDeOperadoresDelegadosAsync(stoppingToken);
-
-            destinatarios = DestinatariosDelAviso(administradores, direccionCae, rolesEjercidosPorDelegados)
-                .Select(d => d.Id).ToList();
+            destinatarios = await directorio.ObtenerDestinatariosAvisoVisitasUrgentesAsync(stoppingToken);
         }
 
         foreach (var aviso in SincronizarAvisos(gestiones, destinatarios, existentes))

@@ -1,5 +1,6 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Queries.ObtenerDocumentacionBloqueantePendiente;
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciasVisitaCorreoPendientes;
 using CaeManager.Application.Documentos;
@@ -67,21 +68,27 @@ public class SentenciasDeLaBandejaGestorTests
         _centros.ListaCentros.AddRange([_enCartera, _fueraDeCartera, _conClienteOculto]);
     }
 
-    [Fact]
-    public async Task Sugerencias_del_Gestor_CAE_con_cartera_en_dos_idas_con_nombre_y_Cliente()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(8)]
+    public async Task Sugerencias_del_Gestor_CAE_con_cartera_en_tres_idas_con_nombre_y_Cliente(int conversacionesAdicionales)
     {
         var s = new EscenarioSugerencias(this);
+        var adicionales = Enumerable.Range(0, conversacionesAdicionales)
+            .Select(_ => s.Sembrar(_enCartera.Id)).ToList();
 
         var resultado = await s.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_clienteVisible.Id],
             centroIdsVisibles: [_enCartera.Id, _conClienteOculto.Id])).Handle(new(), CancellationToken.None);
 
-        resultado.Should().BeEquivalentTo(new[]
+        var esperadas = new[]
         {
             s.Esperada(s.EnCartera, _enCartera, _clienteVisible),
             s.Esperada(s.ConClienteOculto, _conClienteOculto, cliente: null),
-        });
-        // Las sugerencias y, en una sola ida, el nombre y el Cliente de sus Centros.
-        _idas.Idas.Should().Be(2);
+        }.Concat(adicionales.Select(sugerencia => s.Esperada(sugerencia, _enCartera, _clienteVisible)));
+        resultado.Should().BeEquivalentTo(esperadas);
+        // Una ida para las conexiones, una para las sugerencias y una para enriquecer sus Centros.
+        _idas.Idas.Should().Be(3);
     }
 
     [Fact]
@@ -99,18 +106,20 @@ public class SentenciasDeLaBandejaGestorTests
             s.Esperada(s.DeOtroTenant, centro: null, cliente: null),
             s.Esperada(s.SinCentro, centro: null, cliente: null),
         });
-        _idas.Idas.Should().Be(2);
+        _idas.Idas.Should().Be(3);
     }
 
     private sealed class EscenarioSugerencias
     {
         private readonly SentenciasDeLaBandejaGestorTests _t;
         private readonly SugerenciasContadas _comunicaciones;
+        private readonly ConexionesContadas _integraciones;
 
         public EscenarioSugerencias(SentenciasDeLaBandejaGestorTests t)
         {
             _t = t;
             _comunicaciones = new SugerenciasContadas(t._idas);
+            _integraciones = new ConexionesContadas(t._idas);
             EnCartera = Sembrar(t._enCartera.Id);
             FueraDeCartera = Sembrar(t._fueraDeCartera.Id);
             ConClienteOculto = Sembrar(t._conClienteOculto.Id);
@@ -124,11 +133,14 @@ public class SentenciasDeLaBandejaGestorTests
         public SugerenciaVisitaCorreo DeOtroTenant { get; }
         public SugerenciaVisitaCorreo SinCentro { get; }
 
-        private SugerenciaVisitaCorreo Sembrar(Guid? centroId)
+        public SugerenciaVisitaCorreo Sembrar(Guid? centroId)
         {
-            var conversacion = new Conversacion("Pide visita el lunes");
+            var conexion = new ConexionIntegracion($"obra-{_integraciones.ConexionesLista.Count}@ejemplo.test", "Buzón compartido");
+            var conversacion = new Conversacion("Pide visita el lunes", clienteId: _t._clienteVisible.Id);
+            conversacion.AsociarConexion(conexion.Id, "pide-visita");
             var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@contraparte.es", "<p>El lunes.</p>");
             var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, centroId, DiaDeNegocio.Hoy().AddDays(1), null, "Pide visita", 90, 90, 90);
+            _integraciones.ConexionesLista.Add(conexion);
             _comunicaciones.ListaConversaciones.Add(conversacion);
             _comunicaciones.ListaMensajes.Add(mensaje);
             _comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);
@@ -136,12 +148,15 @@ public class SentenciasDeLaBandejaGestorTests
         }
 
         public ObtenerSugerenciasVisitaCorreoPendientesQueryHandler Handler(AlcanceDatosServiceFalso alcance) =>
-            new(_comunicaciones, _t._centros, _t._empresas, alcance);
+            new(_comunicaciones, _t._centros, _t._empresas, _integraciones, alcance,
+                new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new TenantActualDeSugerencias(Guid.NewGuid()));
 
         public SugerenciaVisitaCorreoPendienteDto Esperada(SugerenciaVisitaCorreo s, Centro? centro, Empresa? cliente) => new(
             s.Id, s.CentroId, centro?.Nombre, s.FechaInicioSugerida, s.Resumen, CanalConversacion.Correo, s.CreadaEnUtc,
             ClienteId: cliente?.Id, ClienteNombre: cliente?.RazonSocial);
     }
+
+    private sealed record TenantActualDeSugerencias(Guid? TenantId) : ITenantActual;
 
     /// <summary>El bloqueo en el Centro de otro Tenant no sale: el conjunto de Centros no lo devuelve.</summary>
     [Fact]
@@ -378,6 +393,12 @@ public class SentenciasDeLaBandejaGestorTests
     {
         IQueryable<SugerenciaVisitaCorreo> IComunicacionesQueryContext.SugerenciasVisitaCorreo =>
             new QueryableContado<SugerenciaVisitaCorreo>(ListaSugerenciasVisitaCorreo.AsQueryable(), idas);
+    }
+
+    private sealed class ConexionesContadas(ContadorDeIdas idas) : IntegracionesQueryContextFalso, IIntegracionesQueryContext
+    {
+        IQueryable<ConexionIntegracion> IIntegracionesQueryContext.ConexionesIntegracion =>
+            new QueryableContado<ConexionIntegracion>(ConexionesLista.AsQueryable(), idas);
     }
 
     private sealed class DocumentosContados(ContadorDeIdas idas) : DocumentosQueryContextFalso, IDocumentosQueryContext

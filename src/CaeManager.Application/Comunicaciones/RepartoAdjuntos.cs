@@ -18,6 +18,8 @@ internal sealed record AdjuntoParaReparto(
 
 internal static class RepartoAdjuntos
 {
+    public static Error ArchivoNoValido() => Error.Crear("Adjunto.ArchivoNoValido", ValidadorFirmaArchivo.MensajeDocumentoNoValido);
+
     public static Task<AdjuntoParaReparto?> ObtenerAsync(
         IComunicacionesQueryContext contexto, Guid adjuntoId, CancellationToken cancellationToken) =>
         (from a in contexto.AdjuntosMensaje
@@ -43,17 +45,15 @@ internal static class RepartoAdjuntos
 }
 
 /// <summary>
-/// Lo que comparten leer un adjunto para dividirlo y dividirlo. Dividir abre el contenido, así que manda
-/// <see cref="AccesoATriage"/>, el criterio de la descarga, y no solo la visibilidad del hilo: en un hilo sin ancla la
-/// cartera no acota y deciden los roles de gestión CAE.
+/// Lo que comparten la preparación y la ejecución de la división. Ambas abren el contenido del adjunto y aplican
+/// el criterio de la descarga (<see cref="AccesoATriage"/>): conversación visible y rol efectivo admitido
+/// por la bandeja de Comunicaciones.
 ///
 /// El hilo se ancla a la contraparte, no a la Empresa gestionada, así que esta no se deduce de él: se recibe y aquí se
 /// exige en la cartera. Que sea una Empresa propia del Tenant lo comprueba <see cref="ObtenerCatalogoDivisionPdfQuery"/>.
 /// </summary>
 internal static class DivisionDeAdjuntos
 {
-    public const string CodigoArchivoNoValido = "Adjunto.ArchivoNoValido";
-
     /// <summary>
     /// Por qué no se puede dividir, o <c>null</c> si se puede. Lo ajeno y lo inexistente responden igual, y antes de
     /// nada más: el Guid de un adjunto fuera de alcance no debe decir de qué tipo es ni en qué estado está.
@@ -80,8 +80,6 @@ internal static class DivisionDeAdjuntos
 
         return null;
     }
-
-    public static Error ArchivoNoValido() => Error.Crear(CodigoArchivoNoValido, ValidadorFirmaArchivo.MensajeDocumentoNoValido);
 
     /// <summary>El contenido del adjunto, o <c>null</c> si falta, no se puede leer, supera el tope de Dividir o no es un PDF.</summary>
     public static async Task<byte[]?> LeerPdfAsync(

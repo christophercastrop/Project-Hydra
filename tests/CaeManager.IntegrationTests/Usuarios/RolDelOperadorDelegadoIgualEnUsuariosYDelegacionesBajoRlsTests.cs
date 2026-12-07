@@ -60,12 +60,7 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
         _arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, currentUserServicePersonalizado: _sesion);
 
         // La siembra va como propietario de las tablas: las asignaciones las crea el alta, no quien mira.
-        var tenantActual = new TenantActualPorAmbito();
-        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_arnes.CadenaPropietario, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
-            .Options;
-        await using var propietario = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantActual);
+        await using var propietario = CrearContextoPropietario();
 
         var a = new Tenant("Operador A");
         var p = new Tenant("Plataforma P");
@@ -162,6 +157,61 @@ public class RolDelOperadorDelegadoIgualEnUsuariosYDelegacionesBajoRlsTests : IA
     }
 
     public async Task DisposeAsync() => await _arnes.DisposeAsync();
+
+    private CaeManagerDbContext CrearContextoPropietario()
+    {
+        var tenantActual = new TenantActualPorAmbito();
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_arnes.CadenaPropietario, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new TenantSelladoInterceptor(tenantActual))
+            .Options;
+        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenantActual);
+    }
+
+    [Fact]
+    public async Task El_aviso_de_visitas_y_el_resumen_admiten_a_la_administradora_externa_con_operacion_Outbound_completa_y_vigente()
+    {
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var scope = _arnes.Servicios.CreateAsyncScope();
+        var contexto = scope.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var directorio = new DirectorioUsuariosTenant(
+            null!, contexto, new TenantActualPorAmbito(), new PuertaAccesoDatos(), contexto, _sesion);
+
+        async Task<List<string>> LeerCorreosAsync()
+        {
+            var correos = new List<string>();
+            await foreach (var correo in directorio.ObtenerCorreosParaResumenVencimientosAsync(CancellationToken.None))
+                correos.Add(correo);
+            return correos;
+        }
+
+        using (AmbitoTenantExplicito.Establecer(_empresaX))
+        {
+            (await directorio.ObtenerDestinatariosAvisoVisitasUrgentesAsync(CancellationToken.None))
+                .Should().Equal(_administradoraDeA);
+
+            (await LeerCorreosAsync()).Should().Equal("administradora.a@caemanager.local");
+        }
+
+        foreach (var empresa in new[] { _empresaY, _empresaZ, _empresaV, _empresaW })
+        {
+            using var tenant = AmbitoTenantExplicito.Establecer(empresa);
+            (await directorio.ObtenerDestinatariosAvisoVisitasUrgentesAsync(CancellationToken.None)).Should().BeEmpty();
+            (await LeerCorreosAsync()).Should().BeEmpty();
+        }
+
+        await using (var propietario = CrearContextoPropietario())
+        {
+            (await propietario.Tenants.SingleAsync(t => t.Id == _operadorA)).Suspender();
+            await propietario.SaveChangesAsync();
+        }
+
+        using (AmbitoTenantExplicito.Establecer(_empresaX))
+        {
+            (await directorio.ObtenerDestinatariosAvisoVisitasUrgentesAsync(CancellationToken.None)).Should().BeEmpty();
+            (await LeerCorreosAsync()).Should().BeEmpty();
+        }
+    }
 
     [Fact]
     public async Task Con_operacion_del_Tenant_entero_las_dos_pantallas_dicen_el_perfil_de_origen_y_Soporte_su_rol_guardado()

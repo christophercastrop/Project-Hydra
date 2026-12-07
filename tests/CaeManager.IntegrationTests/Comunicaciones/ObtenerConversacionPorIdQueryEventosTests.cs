@@ -1,5 +1,6 @@
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
@@ -22,7 +23,6 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
-    private readonly AlcanceDatosServiceFalso _alcanceDatos = new();
 
     public async Task InitializeAsync()
     {
@@ -32,10 +32,12 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
-    [Fact]
-    public async Task Devuelve_el_evento_de_visita_creada_con_su_descripcion()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_visita_del_historial_solo_identifica_el_centro_y_sus_fechas_si_es_visible(bool centroVisible)
     {
-        Guid conversacionId, visitaId;
+        Guid conversacionId, visitaId, clienteId, centroId;
         await using (var contexto = CrearContexto())
         {
             var cliente = Empresa.CrearComoCliente("Cliente Timeline S.L.", "B10380194", false, null, null);
@@ -43,10 +45,12 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
             contexto.Empresas.Add(cliente);
             contexto.Empresas.Add(empresa);
             await contexto.SaveChangesAsync();
+            clienteId = cliente.Id;
 
             var centro = new Centro(cliente.Id, empresa.Id, "Centro Timeline");
             contexto.Centros.Add(centro);
             await contexto.SaveChangesAsync();
+            centroId = centro.Id;
 
             var conversacion = new Conversacion("Coordinación de visita");
             conversacion.AsignarCliente(cliente.Id);
@@ -64,9 +68,7 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
         }
 
         await using var lectura = CrearContexto();
-        var handler = new ObtenerConversacionPorIdQueryHandler(
-            lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura, _alcanceDatos, new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var handler = Handler(lectura, new AlcanceDatosServiceFalso(clienteIds: [clienteId], centroIds: centroVisible ? [centroId] : []));
 
         var detalle = await handler.Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
 
@@ -75,14 +77,19 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
         detalle.Eventos.Should().ContainSingle();
         var evento = detalle.Eventos[0];
         evento.Tipo.Should().Be(TipoEventoConversacion.VisitaCreada);
-        evento.ReferenciaId.Should().Be(visitaId);
-        evento.Descripcion.Should().Contain("Centro Timeline").And.Contain("17/08/2026");
+        evento.ReferenciaId.Should().Be(centroVisible ? visitaId : null);
+        if (centroVisible)
+            evento.Descripcion.Should().Contain("Centro Timeline").And.Contain("17/08/2026");
+        else
+            evento.Descripcion.Should().Be("Se ha creado una visita a partir de esta conversación.");
     }
 
-    [Fact]
-    public async Task Devuelve_el_evento_de_documento_actualizado_con_su_descripcion()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_documento_actualizado_solo_entrega_su_id_tipo_titular_y_vencimiento_si_es_legible(bool documentoLegible)
     {
-        Guid conversacionId, documentoId;
+        Guid conversacionId, documentoId, clienteId, trabajadorId;
         await using (var contexto = CrearContexto())
         {
             var cliente = Empresa.CrearComoCliente("Cliente Timeline Documento S.L.", "B10380194", false, null, null);
@@ -90,12 +97,14 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
             contexto.Empresas.Add(cliente);
             contexto.Empresas.Add(empresa);
             await contexto.SaveChangesAsync();
+            clienteId = cliente.Id;
 
             var trabajador = Trabajador.DeEmpresa(empresa.Id, "Elena", "Soto", "11223344B");
             var tipoDocumento = new TipoDocumento("Certificado de formación", 12, true, 1, AmbitoAplicacion.Trabajador);
             contexto.Trabajadores.Add(trabajador);
             contexto.TiposDocumento.Add(tipoDocumento);
             await contexto.SaveChangesAsync();
+            trabajadorId = trabajador.Id;
 
             var conversacion = new Conversacion("Documentación recibida");
             conversacion.AsignarCliente(cliente.Id);
@@ -113,9 +122,8 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
         }
 
         await using var lectura = CrearContexto();
-        var handler = new ObtenerConversacionPorIdQueryHandler(
-            lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura, _alcanceDatos, new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var handler = Handler(lectura,
+            new AlcanceDatosServiceFalso(clienteIds: [clienteId], trabajadorIds: documentoLegible ? [trabajadorId] : []));
 
         var detalle = await handler.Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
 
@@ -123,14 +131,27 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
         detalle!.Eventos.Should().ContainSingle();
         var evento = detalle.Eventos[0];
         evento.Tipo.Should().Be(TipoEventoConversacion.DocumentoActualizado);
-        evento.ReferenciaId.Should().Be(documentoId);
-        evento.Descripcion.Should().Contain("Certificado de formación").And.Contain("Elena Soto");
+        evento.ReferenciaId.Should().Be(documentoLegible ? documentoId : null);
+        if (documentoLegible)
+        {
+            evento.Descripcion.Should().Contain("Certificado de formación").And.Contain("Elena Soto");
+            var citado = detalle.DocumentosCitados.Should().ContainSingle().Which;
+            citado.Should().Be(new DocumentoCitadoDetalleDto(documentoId, "Certificado de formación", "Elena Soto",
+                new DateOnly(2027, 8, 1), NivelConfianzaDocumentoCitado.Confirmado));
+        }
+        else
+        {
+            evento.Descripcion.Should().Be("Se ha actualizado un documento a partir de esta conversación.");
+            detalle.DocumentosCitados.Should().BeEmpty();
+        }
     }
 
-    [Fact]
-    public async Task Devuelve_el_evento_de_reclamacion_enviada_con_el_numero_de_documentos()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_reclamacion_cita_los_documentos_legibles_y_solo_describe_el_total_si_el_lote_es_visible(bool loteVisible)
     {
-        Guid conversacionId, reclamacionId;
+        Guid conversacionId, reclamacionId, clienteId, primerTrabajadorId, segundoTrabajadorId, primerDocumentoId, segundoDocumentoId;
         await using (var contexto = CrearContexto())
         {
             var cliente = Empresa.CrearComoCliente("Cliente Timeline Reclamación S.L.", "B10380186", false, null, null);
@@ -138,16 +159,22 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
             contexto.Empresas.Add(cliente);
             contexto.Empresas.Add(empresa);
             await contexto.SaveChangesAsync();
+            clienteId = cliente.Id;
 
-            var trabajador = Trabajador.DeEmpresa(empresa.Id, "Marco", "Rivas", "11223344B");
+            var primerTrabajador = Trabajador.DeEmpresa(empresa.Id, "Marco", "Rivas", "11223344B");
+            var segundoTrabajador = Trabajador.DeEmpresa(empresa.Id, "Inés", "Soto", "21223344W");
             var tipoDocumento = new TipoDocumento("Reconocimiento médico", 12, true, 1, AmbitoAplicacion.Trabajador);
-            contexto.Trabajadores.Add(trabajador);
+            contexto.Trabajadores.AddRange(primerTrabajador, segundoTrabajador);
             contexto.TiposDocumento.Add(tipoDocumento);
             await contexto.SaveChangesAsync();
+            primerTrabajadorId = primerTrabajador.Id;
+            segundoTrabajadorId = segundoTrabajador.Id;
 
-            var primero = Documento.DeTrabajador(trabajador.Id, tipoDocumento.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.VenceEl(new DateOnly(2026, 9, 1)));
-            var segundo = Documento.DeTrabajador(trabajador.Id, tipoDocumento.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.VenceEl(new DateOnly(2026, 10, 1)));
+            var primero = Documento.DeTrabajador(primerTrabajador.Id, tipoDocumento.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.VenceEl(new DateOnly(2026, 9, 1)));
+            var segundo = Documento.DeTrabajador(segundoTrabajador.Id, tipoDocumento.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.VenceEl(new DateOnly(2026, 10, 1)));
             contexto.Documentos.AddRange(primero, segundo);
+            primerDocumentoId = primero.Id;
+            segundoDocumentoId = segundo.Id;
 
             var conversacion = new Conversacion("Documentación pendiente", cliente.Id);
             contexto.Conversaciones.Add(conversacion);
@@ -166,9 +193,8 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
         }
 
         await using var lectura = CrearContexto();
-        var handler = new ObtenerConversacionPorIdQueryHandler(
-            lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura, _alcanceDatos, new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var handler = Handler(lectura, new AlcanceDatosServiceFalso(clienteIds: [clienteId],
+            trabajadorIds: loteVisible ? [primerTrabajadorId, segundoTrabajadorId] : [primerTrabajadorId]));
 
         var detalle = await handler.Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
 
@@ -176,26 +202,35 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
         var evento = detalle!.Eventos.Should().ContainSingle().Which;
         evento.Tipo.Should().Be(TipoEventoConversacion.ReclamacionEnviada);
         evento.ReferenciaId.Should().Be(reclamacionId);
-        evento.Descripcion.Should().Be("Se reclamaron 2 documentos pendientes por esta conversación.");
+        evento.Descripcion.Should().Be(loteVisible
+            ? "Se reclamaron 2 documentos pendientes por esta conversación."
+            : "Se envió una reclamación documental por esta conversación.");
+        Guid?[] documentosEsperados = loteVisible ? [primerDocumentoId, segundoDocumentoId] : [primerDocumentoId];
+        detalle.DocumentosCitados.Select(c => c.DocumentoId).Should().BeEquivalentTo(documentosEsperados);
     }
 
-    /// <summary>«Pedir» un documento que falta (2026-10-04): la línea no tiene Documento y cuenta igual en la descripción del evento y no rompe la lectura del hilo.</summary>
-    [Fact]
-    public async Task El_evento_de_reclamacion_cuenta_tambien_los_documentos_que_faltaban()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_linea_de_un_documento_faltante_solo_se_cuenta_si_su_trabajador_es_visible(bool trabajadorVisible)
     {
-        Guid conversacionId, reclamacionId;
+        Guid conversacionId, reclamacionId, clienteId, titularDocumentoId, trabajadorDelFaltanteId;
         await using (var contexto = CrearContexto())
         {
             var cliente = Empresa.CrearComoCliente("Cliente Timeline Falta S.L.", "B10380186", false, null, null);
             var empresa = new Empresa("Empresa Timeline Falta S.L.", "B10380194");
             contexto.Empresas.AddRange(cliente, empresa);
             await contexto.SaveChangesAsync();
+            clienteId = cliente.Id;
 
             var trabajador = Trabajador.DeEmpresa(empresa.Id, "Marco", "Rivas", "11223344B");
+            var trabajadorDelFaltante = Trabajador.DeEmpresa(empresa.Id, "Inés", "Soto", "21223344W");
             var tipoDocumento = new TipoDocumento("Reconocimiento médico", 12, true, 1, AmbitoAplicacion.Trabajador, requerido: RequisitoDocumental.Si);
-            contexto.Trabajadores.Add(trabajador);
+            contexto.Trabajadores.AddRange(trabajador, trabajadorDelFaltante);
             contexto.TiposDocumento.Add(tipoDocumento);
             await contexto.SaveChangesAsync();
+            titularDocumentoId = trabajador.Id;
+            trabajadorDelFaltanteId = trabajadorDelFaltante.Id;
 
             var vence = Documento.DeTrabajador(trabajador.Id, tipoDocumento.Id, new DateOnly(2026, 1, 1), VigenciaDocumento.VenceEl(new DateOnly(2026, 9, 1)));
             contexto.Documentos.Add(vence);
@@ -207,7 +242,7 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
 
             var reclamacion = ReclamacionDocumental.ParaCliente(
                 cliente.Id, Guid.NewGuid(), "portal@cliente.local", DateTime.UtcNow, [vence.Id], conversacionId,
-                documentosQueFaltan: [new DocumentoQueFaltaPedido(tipoDocumento.Id, trabajador.Id)]);
+                documentosQueFaltan: [new DocumentoQueFaltaPedido(tipoDocumento.Id, trabajadorDelFaltante.Id)]);
             contexto.ReclamacionesDocumentales.Add(reclamacion);
             await contexto.SaveChangesAsync();
             reclamacionId = reclamacion.Id;
@@ -218,15 +253,18 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
         }
 
         await using var lectura = CrearContexto();
-        var handler = new ObtenerConversacionPorIdQueryHandler(
-            lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura, _alcanceDatos, new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var handler = Handler(lectura, new AlcanceDatosServiceFalso(clienteIds: [clienteId], trabajadorIds: trabajadorVisible
+            ? [titularDocumentoId, trabajadorDelFaltanteId]
+            : [titularDocumentoId]));
 
         var detalle = await handler.Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
 
         detalle.Should().NotBeNull();
         detalle!.Eventos.Should().ContainSingle().Which.Descripcion
-            .Should().Be("Se reclamaron 2 documentos pendientes por esta conversación.");
+            .Should().Be(trabajadorVisible
+                ? "Se reclamaron 2 documentos pendientes por esta conversación."
+                : "Se envió una reclamación documental por esta conversación.");
+        detalle.DocumentosCitados.Should().ContainSingle();
     }
 
     [Fact]
@@ -250,18 +288,22 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
         }
 
         await using var lectura = CrearContexto();
-        ObtenerConversacionPorIdQueryHandler Handler(string? rolPolitica) => new(
-            lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura, new AlcanceDatosServiceFalso(clienteIds: [clienteId]),
-            new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con(rolPolitica));
+        var alcance = new AlcanceDatosServiceFalso(clienteIds: [clienteId]);
 
-        var interna = await Handler("GestorCae").Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
-        var portal = await Handler("Cliente").Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
+        var interna = await Handler(lectura, alcance).Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
+        var portal = await Handler(lectura, alcance, "Cliente").Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
 
         interna!.Eventos.Should().HaveCount(4);
         portal.Should().NotBeNull();
         portal!.Eventos.Should().BeEmpty();
     }
+
+    private static ObtenerConversacionPorIdQueryHandler Handler(
+        CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance, string rol = "GestorCae") =>
+        new(contexto, contexto, contexto, contexto, contexto,
+            ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(contexto, contexto, alcance),
+            contexto, contexto, alcance, new GanssSanitizadorHtmlService(),
+            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con(rol));
 
     private CaeManagerDbContext CrearContexto()
     {

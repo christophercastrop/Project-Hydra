@@ -51,7 +51,8 @@ public class ReparacionMarcaHuecoService(
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                logger.LogError(ex, "No se pudo reparar la marca de hueco de {ConexionId}; se sigue con las demás.", conexionId);
+                logger.LogError("No se pudo reparar la marca de hueco de {ConexionId}. {Diagnostico}",
+                    conexionId, DiagnosticoExcepcion.Describir(ex));
                 descarteCambios.DescartarCambiosPendientes();
             }
         }
@@ -78,7 +79,8 @@ public class ReparacionMarcaHuecoService(
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "No se pudo registrar la marca de hueco por registrar de {ConexionId} (intento {Intento}).", conexionId, intento);
+                logger.LogWarning("No se pudo registrar la marca de hueco de {ConexionId} (intento {Intento}). {Diagnostico}",
+                    conexionId, intento, DiagnosticoExcepcion.Describir(ex));
                 descarteCambios.DescartarCambiosPendientes();
             }
         }

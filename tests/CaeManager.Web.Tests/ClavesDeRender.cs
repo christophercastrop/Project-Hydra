@@ -50,7 +50,7 @@ internal static class ClavesDeRender
         ?? throw new InvalidOperationException("Renderer.GetCurrentRenderTreeFrames ya no existe: el detector de claves de render hay que reescribirlo.");
 
     /// <summary>El método es protegido en <c>Renderer</c>: se llama por reflexión; si deja de existir, el instrumento falla ruidosamente.</summary>
-    private static ArrayRange<RenderTreeFrame> MarcosActuales(BunitContext contexto, int componentId) =>
+    public static ArrayRange<RenderTreeFrame> MarcosActuales(BunitContext contexto, int componentId) =>
         (ArrayRange<RenderTreeFrame>)LeerMarcos.Invoke(contexto.Renderer, [componentId])!;
 
     private static void Componente(BunitContext contexto, int componentId, string ruta, List<string> duplicadas, HashSet<int> visitados)

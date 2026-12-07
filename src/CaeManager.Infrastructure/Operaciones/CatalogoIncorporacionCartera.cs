@@ -299,9 +299,12 @@ public class CatalogoIncorporacionCartera(
     /// Las Asignaciones de Cartera vivas de Gestor CAE y de Coordinador CAE de este Operador
     /// CAE: vigentes hoy, del Tenant entero, sobre una operación externa no raíz suya de
     /// <see cref="Servicio"/>, <b>esté como esté esa operación</b>. Es la mirada de gestión y de
-    /// retirada: encender la marca, retirar la cartera de un Gestor CAE (una cartera cuya operación
-    /// caducó o está suspendida se puede retirar aunque ya no autorice), listar y retirar los apoyos
-    /// (la marca de quien retira lo que concedió, no: esa autoriza).
+    /// retirada de Asignaciones de Cartera: encender la marca, retirar la Asignación de Cartera de
+    /// un Gestor CAE aunque su Asignación de Operación haya caducado o esté suspendida, listar y
+    /// retirar los apoyos, salvo la marca de quien retira lo que concedió, que autoriza y sale de
+    /// <see cref="CarterasQueAutorizanDelOperador"/>.
+    /// Para revocar una incorporación mediante <c>RevocarIncorporacionCarteraCommand</c>, el
+    /// Coordinador CAE necesita que la Asignación de Cartera vinculada siga vigente.
     /// Nada que <b>autorice</b> sale de aquí: eso es <see cref="CarterasQueAutorizanDelOperador"/>.
     /// Una cartera bajo una operación de otro servicio no es de este Operador CAE externo en Outbound.
     /// </summary>

@@ -44,7 +44,11 @@ public class IngestaWebhookWhatsAppService(
 {
     private readonly List<string> _archivosGuardados = [];
 
-    /// <summary>Ver el comentario homónimo en <see cref="IngestaWebhookService"/> — mismo criterio de compensación de blobs huérfanos (auditoría módulo 6).</summary>
+    /// <summary>
+    /// Claves exclusivas de este intento, incluidas las que pudieron quedar referenciadas en el guardado
+    /// previo a la respuesta automática. La compensación comprueba las referencias confirmadas antes de borrar
+    /// y avisa cuando conserva archivos porque no puede decidir el borrado.
+    /// </summary>
     public IReadOnlyList<string> ArchivosGuardados => _archivosGuardados;
 
     public async Task<IReadOnlyList<MensajeWhatsAppRecibidoEvent>> ProcesarAsync(
@@ -64,9 +68,9 @@ public class IngestaWebhookWhatsAppService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Fallo procesando el evento de webhook de WhatsApp {EventoId} (intento {Intento}).",
-                evento.Id, evento.Intentos + 1);
-            evento.RegistrarFallo(ex.Message);
+            logger.LogWarning("Fallo procesando el evento de webhook de WhatsApp {EventoId} (intento {Intento}). {Diagnostico}",
+                evento.Id, evento.Intentos + 1, DiagnosticoExcepcion.Describir(ex));
+            evento.RegistrarFallo("No se pudo procesar el evento de webhook de WhatsApp.");
             return [];
         }
     }
@@ -208,8 +212,8 @@ public class IngestaWebhookWhatsAppService(
         var descarga = await whatsAppClient.DescargarMediaAsync(linea.TokenAcceso, mensaje.MediaId!, cancellationToken);
         if (descarga.EsFallido)
         {
-            logger.LogWarning("No se pudo descargar el media {MediaId} del mensaje {Wamid}: {Error}",
-                mensaje.MediaId, mensaje.Wamid, descarga.Error.Mensaje);
+            logger.LogWarning("No se pudo descargar el adjunto {MediaId} del mensaje {Wamid} ({CodigoError}).",
+                mensaje.MediaId, mensaje.Wamid, descarga.Error.Codigo);
             return;
         }
 
@@ -242,8 +246,8 @@ public class IngestaWebhookWhatsAppService(
             linea.TokenAcceso, linea.PhoneNumberId, conversacion.TelefonoContacto!, autoMensaje, cancellationToken);
         if (envio.EsFallido)
         {
-            logger.LogWarning("No se pudo enviar el auto-mensaje de triage por la línea {LineaId}: {Error}",
-                linea.Id, envio.Error.Mensaje);
+            logger.LogWarning("No se pudo enviar el auto-mensaje de triage por la línea {LineaId} ({CodigoError}).",
+                linea.Id, envio.Error.Codigo);
             return;
         }
 
@@ -262,9 +266,9 @@ public class IngestaWebhookWhatsAppService(
             // auto-triage ya salió de verdad por WhatsApp — perder solo el
             // registro local es preferible a que el evento se reintente y
             // lo reenvíe duplicado.
-            logger.LogError(ex,
-                "El auto-mensaje de triage se envió por WhatsApp pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual.",
-                conversacion.Id);
+            logger.LogError(
+                "El auto-mensaje de triage se envió por WhatsApp pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
+                conversacion.Id, DiagnosticoExcepcion.Describir(ex));
         }
     }
 

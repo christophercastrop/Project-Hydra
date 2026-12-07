@@ -6,15 +6,16 @@ namespace CaeManager.Web.Services;
 
 /// <summary>
 /// Lo que OpenTelemetry y Sentry no exportan de una petición saliente marcada con
-/// <see cref="PeticionConIdentificadoresEnLaRuta"/>: la de un cliente HTTP de plataforma CAE cuya ruta lleva un CIF, un
-/// NIF o una matrícula (OWASP ASVS 4.0.3 V7.1.1). El log del <c>HttpClient</c> ya está apagado en ese cliente; esto cubre
+/// <see cref="PeticionConIdentificadoresEnLaRuta"/>: la de una plataforma CAE cuya ruta lleva un CIF, un NIF o una
+/// matrícula, o la de Graph con el correo de un buzón compartido (OWASP ASVS 4.0.3 V7.1.1). El log de <c>HttpClient</c>
+/// está apagado en esos clientes. Graph emite una traza propia con una plantilla fija. El filtro cubre
 /// las otras dos salidas que ven toda petición de la factoría:
 ///
 /// <list type="bullet">
-/// <item>la instrumentación HTTP de OpenTelemetry, cuyo span lleva <c>url.full</c> y va a Seq: no se traza;</item>
+/// <item>OpenTelemetry excluye el span HTTP automático que contiene <c>url.full</c>;</item>
 /// <item>el manejador de Sentry, que deja una miga de pan con la URL y, ante un 5xx, manda un evento con ella a un
-/// tercero: la miga se queda con el esquema y el host, y el evento no se envía (el fallo ya queda en el uso de la
-/// conexión y en el log del cliente, con el código HTTP).</item>
+/// tercero: la miga se queda con el esquema y el host y se descarta el evento. La integración aporta el código HTTP
+/// como señal del fallo.</item>
 /// </list>
 ///
 /// Fuera de una petición marcada, estos filtros dejan pasar la miga y el evento con la ruta; quien la quita en toda
