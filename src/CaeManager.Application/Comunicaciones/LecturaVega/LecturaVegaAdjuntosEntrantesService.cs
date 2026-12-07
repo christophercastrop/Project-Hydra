@@ -32,7 +32,8 @@ namespace CaeManager.Application.Comunicaciones.LecturaVega;
 ///
 /// <para>
 /// Solo lee los adjuntos ingeridos en <see cref="VentanaDeLectura"/> (por <see cref="AdjuntoMensaje.FechaIngestaUtc"/>)
-/// y aún pendientes de reparto, que no son una imagen en línea (<see cref="AdjuntoMensaje.IsInline"/>), y nunca usa la caché documental: cada lectura va al proveedor.
+/// y aún pendientes de reparto, que no son una imagen en línea (<see cref="AdjuntoMensaje.IsInline"/>). Los adjuntos que
+/// superan la comprobación local previa se envían al proveedor sin usar la caché documental.
 /// </para>
 ///
 /// <para>
@@ -80,14 +81,14 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
         if (tenantActual.TenantId is not { } tenantId || !await instruccionTratamientoIa.EstaHabilitadaAsync(tenantId, cancellationToken))
             return 0;
 
-        // Lecturas del día UTC en curso del Tenant ambiente (filtro global y RLS), leídas o fallidas: las dos consumen IA.
+        // Lecturas guardadas del día UTC en curso del Tenant ambiente (filtro global y RLS), leídas o fallidas.
         // Sin cota superior a propósito: una fila con la hora adelantada de otra réplica cuenta, no se escapa del tope.
         var ahora = reloj.GetUtcNow().UtcDateTime;
         var inicioDelDia = ahora.Date;
         var dia = DateOnly.FromDateTime(inicioDelDia);
         var hechasHoy = await comunicacionesContext.LecturasVegaAdjunto
             .CountAsync(l => l.LeidaEnUtc >= inicioDelDia, cancellationToken);
-        // Segunda cota: las llamadas a Vega de hoy en esta réplica, guardaran fila o no (un guardado que falla siempre
+        // Segunda cota: los intentos de lectura de hoy en esta réplica, guardaran fila o no (un guardado que falla siempre
         // no deja fila y el adjunto se volvería a leer cada minuto).
         var cupo = Math.Max(tope - Math.Max(hechasHoy, avisosTope.LlamadasDe(tenantId, dia)), 0);
 

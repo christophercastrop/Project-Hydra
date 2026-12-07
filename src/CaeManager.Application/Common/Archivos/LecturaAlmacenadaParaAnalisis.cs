@@ -47,12 +47,20 @@ public sealed class LecturaAlmacenadaParaAnalisis : IDisposable
     /// Sin hueco, al abrir o al reservar el análisis, o el flujo entrega más bytes que los reservados: es saturación
     /// transitoria o contenido fuera de lo declarado, y falla cerrado, sin dejar nada reservado.
     /// </exception>
-    public static async Task<LecturaAlmacenadaParaAnalisis> LeerAsync(
+    public static Task<LecturaAlmacenadaParaAnalisis> LeerAsync(
         IFileStorageService almacenamiento, IPresupuestoMemoriaDocumentos presupuesto, string archivoUrl,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        LeerAsync(almacenamiento, presupuesto, archivoUrl, maximoBytes: null, cancellationToken);
+
+    /// <summary>Abre esperando la reserva del almacenamiento y, si hay tope, lo comprueba antes y durante la copia.</summary>
+    /// <exception cref="ArchivoAlmacenadoDemasiadoGrandeException">El contenido supera el tope de copia.</exception>
+    internal static async Task<LecturaAlmacenadaParaAnalisis> LeerAsync(
+        IFileStorageService almacenamiento, IPresupuestoMemoriaDocumentos presupuesto, string archivoUrl,
+        long? maximoBytes, CancellationToken cancellationToken)
     {
         await using var flujo = await almacenamiento.AbrirAsync(archivoUrl, cancellationToken);
-        return await CopiarReservandoAsync(flujo, presupuesto, LimitesArchivoSubido.TamanoMaximoBytes, FactorMemoriaAnalisis, tope: null, cancellationToken);
+        return await CopiarReservandoAsync(
+            flujo, presupuesto, maximoBytes ?? LimitesArchivoSubido.TamanoMaximoBytes, FactorMemoriaAnalisis, maximoBytes, cancellationToken);
     }
 
     /// <summary>
