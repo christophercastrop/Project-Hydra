@@ -33,7 +33,7 @@ public class ResponsabilidadInboundGestorCaeCommandsTests
         public BloqueoCarteraUsuarioFalso Bloqueo { get; } = new();
         public DirectorioRolesEnOrigen Directorio { get; } = new();
         public string? RolDeSesion { get; init; } = "Administrador";
-        public DestinoCartera Destino { get; init; } = new(Activa: true, RolEfectivo: "GestorCae", CoordinadorUsuarioId: null, EsOperadorDelegado: false);
+        public DestinoCartera? Destino { get; init; } = new(Activa: true, RolEfectivo: "GestorCae", CoordinadorUsuarioId: null, EsOperadorDelegado: false);
 
         public Escenario ActorConRol(string rol)
         {
@@ -114,15 +114,21 @@ public class ResponsabilidadInboundGestorCaeCommandsTests
         e.Inbound.Carteras.Should().ContainSingle(c => c.Cierre == null);
     }
 
-    [Fact]
-    public async Task Un_Coordinador_CAE_no_toca_a_un_Gestor_CAE_fuera_de_su_equipo()
+    [Theory]
+    [InlineData("GestorCae", true)]
+    [InlineData("GestorCae", false)]
+    [InlineData("Consulta", true)]
+    public async Task Para_un_Coordinador_CAE_una_cuenta_de_otro_equipo_equivale_a_una_inexistente(string rol, bool activa)
     {
-        var e = new Escenario { RolDeSesion = "CoordinadorCae", Destino = new(true, "GestorCae", Guid.NewGuid(), false) }
+        var e = new Escenario { RolDeSesion = "CoordinadorCae", Destino = new(activa, rol, Guid.NewGuid(), false) }
             .ActorConRol("CoordinadorCae");
         e.Inbound.ConCartera(Operador, TenantTce, Gestor);
 
-        (await e.Asignar(TenantTce)).Error.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorFueraDeTuEquipo);
-        (await e.Retirar(TenantTce)).Error.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorFueraDeTuEquipo);
+        var sinDestino = new Escenario { RolDeSesion = "CoordinadorCae", Destino = null }.ActorConRol("CoordinadorCae");
+        var inexistente = await sinDestino.Asignar(TenantTce);
+        inexistente.Error.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorNoAlcanzable);
+        (await e.Asignar(TenantTce)).Error.Should().Be(inexistente.Error);
+        (await e.Retirar(TenantTce)).Error.Should().Be(inexistente.Error);
         NadaEscrito(e);
     }
 

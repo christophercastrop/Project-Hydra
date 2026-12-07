@@ -19,7 +19,8 @@ namespace CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
 ///
 /// <para>
 /// <b>Autoridad</b>: <see cref="AutoridadSobreCarteraDeGestorCae"/> (Administrador, Dirección CAE
-/// y Coordinador CAE sobre su equipo; ninguno concede roles de Propiedad).
+/// y Coordinador CAE sobre su equipo; ninguno concede roles de Propiedad). Para un Coordinador
+/// CAE, una cuenta fuera de su equipo se trata como inexistente antes de validar su rol o actividad.
 /// <b>Qué se asigna</b>: solo Tenants entre los asignables del Operador CAE
 /// (<see cref="ICatalogoIncorporacionCartera.ObtenerAsignablesAsync"/>: Asignación de Operación
 /// externa, no raíz, universal y vigente, con su delegación viva). <b>Qué se retira</b>: solo
@@ -91,7 +92,8 @@ public class AsignarCarteraGestorCaeCommandHandler(
     public async Task<Result> Handle(AsignarCarteraGestorCaeCommand request, CancellationToken cancellationToken)
     {
         var contexto = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
-            request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, cancellationToken);
+            request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, cancellationToken,
+            ocultarDestinoFueraDelEquipo: true);
         if (contexto.EsFallido)
             return Result.Fallo(contexto.Error);
         var ctx = contexto.Valor;
@@ -147,7 +149,8 @@ public class AsignarCarteraGestorCaeCommandHandler(
                 // transacción, y otro circuito pudo mover al Gestor CAE a otro equipo, cambiarle el
                 // rol, desactivarlo o quitarle el rol al actor (Codex, #996, pasada 1).
                 var vigente = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
-                    request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, ct);
+                    request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, ct,
+                    ocultarDestinoFueraDelEquipo: true);
                 if (vigente.EsFallido)
                     return Result.Fallo(vigente.Error);
                 if (vigente.Valor.OperadorTenantId != ctx.OperadorTenantId || vigente.Valor.ActorUsuarioId != ctx.ActorUsuarioId)

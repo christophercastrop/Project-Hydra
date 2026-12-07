@@ -23,6 +23,8 @@ namespace CaeManager.Application.Usuarios.Commands.DesignarGestorCaePrincipal;
 /// si es él quien lleva hoy la marca, o si el destino le reporta y el principal actual —si lo
 /// hay— también (un Coordinador CAE no le quita la marca al equipo de otro). Un Gestor CAE no
 /// puede. La Operación nunca concede roles de Propiedad: aquí no se emite ni se cambia ningún rol.
+/// El ámbito del equipo se comprueba antes de validar la cartera o la actividad del destino.
+/// Una persona fuera de ese ámbito devuelve el mismo error que un destino inexistente.
 /// </para>
 ///
 /// <para>
@@ -71,10 +73,6 @@ public class DesignarGestorCaePrincipalCommandHandler(
 
     public static readonly Error SinAutoridad = Error.Crear(
         "Principal.SinAutoridad", "Tu rol no permite designar al Gestor CAE principal de esta empresa.");
-
-    public static readonly Error FueraDeTuEquipo = Error.Crear(
-        "Principal.FueraDeTuEquipo",
-        "Solo puedes designar principal dentro de tu equipo, o cuando el principal eres tú.");
 
     public static readonly Error DestinoSinCartera = Error.Crear(
         "Principal.DestinoSinCartera",
@@ -178,31 +176,31 @@ public class DesignarGestorCaePrincipalCommandHandler(
             var carteras = (await catalogo.ObtenerCarterasVivasAsync(origen.Value, null, cancellationToken))
                 .Where(c => c.AsignacionOperacionId == request.AsignacionOperacionId)
                 .ToList();
-            var destino = carteras.FirstOrDefault(c => c.UsuarioId == request.UsuarioId);
-            if (destino is null)
-                return Result.Fallo<Decision>(DestinoSinCartera);
+            var principalActual = carteras.FirstOrDefault(c => c.EsPrincipal)?.UsuarioId;
 
             var cuentaDestino = await directorioDestinos.ObtenerAsync(request.UsuarioId, cancellationToken);
             if (cuentaDestino is null || cuentaDestino.EsOperadorDelegado)
                 return Result.Fallo<Decision>(DestinoSinCartera);
-            if (!cuentaDestino.Activa)
-                return Result.Fallo<Decision>(DestinoDesactivado);
-
-            var principalActual = carteras.FirstOrDefault(c => c.EsPrincipal)?.UsuarioId;
 
             if (rolActor == CoordinadorCae && principalActual != actorId)
             {
                 if (!EsDeSuEquipo(request.UsuarioId, cuentaDestino, actorId.Value))
-                    return Result.Fallo<Decision>(FueraDeTuEquipo);
+                    return Result.Fallo<Decision>(DestinoSinCartera);
 
                 if (principalActual is { } actual && actual != request.UsuarioId)
                 {
                     var cuentaActual = await directorioDestinos.ObtenerAsync(actual, cancellationToken);
                     if (cuentaActual is null
                         || !EsDeSuEquipo(actual, cuentaActual, actorId.Value))
-                        return Result.Fallo<Decision>(FueraDeTuEquipo);
+                        return Result.Fallo<Decision>(DestinoSinCartera);
                 }
             }
+
+            var destino = carteras.FirstOrDefault(c => c.UsuarioId == request.UsuarioId);
+            if (destino is null)
+                return Result.Fallo<Decision>(DestinoSinCartera);
+            if (!cuentaDestino.Activa)
+                return Result.Fallo<Decision>(DestinoDesactivado);
 
             return Result.Exito(new Decision(
                 origen.Value, destino.PropietarioTenantId, principalActual, principalActual == request.UsuarioId));

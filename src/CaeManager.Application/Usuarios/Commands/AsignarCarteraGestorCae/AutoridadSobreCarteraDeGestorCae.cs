@@ -146,12 +146,17 @@ public static class AutoridadSobreCarteraDeGestorCae
             : null;
     }
 
+    /// <summary>
+    /// Resuelve la autoridad sobre la cuenta. Al ocultar destinos fuera del equipo,
+    /// la comprobación de equipo precede a la de rol y devuelve el error de una cuenta inexistente.
+    /// </summary>
     public static async Task<Result<ContextoCarteraDeGestorCae>> ResolverAsync(
         Guid gestorUsuarioId,
         ICurrentUserService currentUserService,
         IDirectorioUsuariosService directorioUsuarios,
         IDirectorioDestinosCartera directorioDestinos,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool ocultarDestinoFueraDelEquipo = false)
     {
         var actorId = await currentUserService.ObtenerUsuarioActualIdAsync();
         var origen = await currentUserService.ObtenerTenantOrigenIdAsync();
@@ -168,10 +173,13 @@ public static class AutoridadSobreCarteraDeGestorCae
             var gestor = await directorioDestinos.ObtenerAsync(gestorUsuarioId, cancellationToken);
             if (gestor is null || gestor.EsOperadorDelegado)
                 return Result.Fallo<ContextoCarteraDeGestorCae>(GestorNoAlcanzable);
+
+            var fueraDelEquipo = rolActor == CoordinadorCae && gestor.CoordinadorUsuarioId != actorId;
+            if (ocultarDestinoFueraDelEquipo && fueraDelEquipo)
+                return Result.Fallo<ContextoCarteraDeGestorCae>(GestorNoAlcanzable);
             if (gestor.RolEfectivo != GestorCae)
                 return Result.Fallo<ContextoCarteraDeGestorCae>(CuentaNoEsGestorCae);
-
-            if (rolActor == CoordinadorCae && gestor.CoordinadorUsuarioId != actorId)
+            if (fueraDelEquipo)
                 return Result.Fallo<ContextoCarteraDeGestorCae>(GestorFueraDeTuEquipo);
 
             return Result.Exito(new ContextoCarteraDeGestorCae(origen.Value, actorId.Value, gestorUsuarioId, gestor.Activa));

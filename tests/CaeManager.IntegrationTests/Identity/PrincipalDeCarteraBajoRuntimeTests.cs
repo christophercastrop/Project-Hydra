@@ -206,7 +206,7 @@ public class PrincipalDeCarteraBajoRuntimeTests : IAsyncLifetime
 
         // Un Coordinador CAE que no lleva la marca no se la quita al equipo de otro.
         (await Designar(_otroCoordinador, Roles.CoordinadorCae, _operador.Id, _operacion, _gestorC))
-            .Error.Should().Be(DesignarGestorCaePrincipalCommandHandler.FueraDeTuEquipo);
+            .Error.Should().Be(DesignarGestorCaePrincipalCommandHandler.DestinoSinCartera);
 
         // El Administrador de otro Operador CAE: RLS no le deja leer esas carteras.
         (await Designar(_administradorAjeno, Roles.Administrador, _otroOperador.Id, _operacion, _gestorB))
