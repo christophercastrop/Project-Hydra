@@ -3,6 +3,7 @@ using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.ContextoRls;
@@ -25,7 +26,7 @@ public class PersistenciaRegistroSinDatosPersonalesTests
     private const string Correo = "persona@ejemplo.test";
 
     [Fact]
-    public async Task El_chequeo_de_clave_Rls_registra_el_diagnostico_de_lectura_y_devuelve_Degraded()
+    public async Task El_chequeo_de_clave_Rls_registra_el_diagnostico_y_devuelve_Degraded_sin_excepcion()
     {
         var registro = new RegistroQueCapturaTodo<ClaveContextoRlsHealthCheck>();
         var chequeo = new ClaveContextoRlsHealthCheck(() => throw new IOException(Correo),
@@ -34,13 +35,15 @@ public class PersistenciaRegistroSinDatosPersonalesTests
         var resultado = await chequeo.CheckHealthAsync(new HealthCheckContext());
 
         resultado.Status.Should().Be(HealthStatus.Degraded);
+        resultado.Description.Should().Be("No se pudo leer la clave del contexto RLS.");
+        resultado.Exception.Should().BeNull();
         Comprobar(registro, LogLevel.Error,
             "No se pudo leer la clave del contexto RLS: las conexiones no llevan contexto firmado.",
             "CodigoError=ContextoRls.LecturaClaveFallida", nameof(IOException));
     }
 
     [Fact]
-    public async Task El_firmante_registra_el_diagnostico_sin_identificar_la_base_y_no_firma()
+    public async Task El_firmante_registra_la_base_y_el_diagnostico_sin_firmar()
     {
         const string nombreBase = "base-interna-prueba";
         var registro = new RegistroQueCapturaTodo<FirmanteContextoRls>();
@@ -51,8 +54,10 @@ public class PersistenciaRegistroSinDatosPersonalesTests
         var pendiente = await firmante.FirmarAsync(conexion, new ContextoSesionRls(null, null, null, "prueba"), default);
 
         pendiente.Token.Should().BeEmpty();
-        Comprobar(registro, LogLevel.Error, "Contexto RLS sin firmar: no se pudo leer ni registrar la clave.",
-            "CodigoError=ContextoRls.PreparacionClaveFallida", nameof(IOException), nombreBase);
+        var baseDeDatos = $"localhost:5432/{nombreBase}";
+        Comprobar(registro, LogLevel.Error, $"Contexto RLS sin firmar en {baseDeDatos}: no se pudo leer ni registrar la clave.",
+            "CodigoError=ContextoRls.PreparacionClaveFallida", nameof(IOException))
+            .Should().Contain($"BaseDeDatos={baseDeDatos}");
     }
 
     [Fact]
@@ -71,13 +76,12 @@ public class PersistenciaRegistroSinDatosPersonalesTests
     }
 
     [Fact]
-    public async Task El_fallo_de_auditoria_de_dato_sensible_registra_el_Id_y_descarta_la_fila_pendiente()
+    public async Task El_fallo_de_auditoria_de_dato_sensible_registra_el_tipo_y_el_Id_y_descarta_la_fila_pendiente()
     {
-        const string tipoLibre = "tipo de entidad de prueba";
         var registro = new RegistroQueCapturaTodo<RegistroAccesoDatoSensibleRepository>();
         var fallo = new IOException(Correo);
         await using var db = CrearContexto(new GuardadoQueFalla(fallo), Guid.NewGuid());
-        var fila = new RegistroAuditoria(tipoLibre, Guid.NewGuid(), "AccesoDatoSensible",
+        var fila = new RegistroAuditoria(nameof(CredencialAccesoEmpresa), Guid.NewGuid(), RegistroAuditoria.AccionAccesoDatoSensible,
             null, null, null, TipoActorAuditoria.Sistema);
         var repositorio = new RegistroAccesoDatoSensibleRepository(db, registro);
 
@@ -85,8 +89,9 @@ public class PersistenciaRegistroSinDatosPersonalesTests
 
         excepcion.Which.Should().BeSameAs(fallo);
         db.Entry(fila).State.Should().Be(EntityState.Detached);
-        Comprobar(registro, LogLevel.Warning, $"No se pudo registrar el acceso a dato sensible {fila.EntidadId}; el dato no se entrega.",
-            $"EntidadId={fila.EntidadId}", nameof(IOException), tipoLibre);
+        Comprobar(registro, LogLevel.Warning,
+            $"No se pudo registrar el acceso a dato sensible {fila.EntidadTipo} {fila.EntidadId}; el dato no se entrega.",
+            $"EntidadId={fila.EntidadId}", nameof(IOException)).Should().Contain($"EntidadTipo={fila.EntidadTipo}");
     }
 
     [Theory]
@@ -156,9 +161,9 @@ public class PersistenciaRegistroSinDatosPersonalesTests
             new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = tenantId });
 
     private static string Comprobar<T>(RegistroQueCapturaTodo<T> registro, LogLevel nivel,
-        string texto, string correlacion, string tipo, params string[] otrosTextosProhibidos)
+        string texto, string correlacion, string tipo)
     {
-        registro.DebeEstarLimpioDeDatosPersonales([Correo, .. otrosTextosProhibidos]);
+        registro.DebeEstarLimpioDeDatosPersonales(Correo);
         var contenido = registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == nivel).Which.Contenido;
         contenido.Should().Contain(texto).And.Contain(correlacion).And.Contain($"Diagnostico={tipo}");
         return contenido;

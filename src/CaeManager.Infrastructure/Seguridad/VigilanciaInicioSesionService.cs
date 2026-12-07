@@ -134,8 +134,8 @@ public sealed class VigilanciaInicioSesionService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(
-                "No se pudo evaluar el bloqueo por país del Tenant propietario {TenantId}; se permite la entrada. {Diagnostico}",
-                tenantId, DiagnosticoExcepcion.Describir(ex));
+                "No se pudo evaluar el bloqueo por país de la cuenta {UsuarioId}; se permite la entrada. {Diagnostico}",
+                usuarioId, DiagnosticoExcepcion.Describir(ex));
             return true;
         }
     }

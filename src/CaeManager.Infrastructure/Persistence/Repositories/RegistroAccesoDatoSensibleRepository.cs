@@ -53,8 +53,8 @@ public class RegistroAccesoDatoSensibleRepository(
             // para el próximo SaveChanges de otro handler.
             dbContext.Entry(registro).State = EntityState.Detached;
             logger.LogWarning(
-                "No se pudo registrar el acceso a dato sensible {EntidadId}; el dato no se entrega. {Diagnostico}",
-                registro.EntidadId, DiagnosticoExcepcion.Describir(ex));
+                "No se pudo registrar el acceso a dato sensible {EntidadTipo} {EntidadId}; el dato no se entrega. {Diagnostico}",
+                registro.EntidadTipo, registro.EntidadId, DiagnosticoExcepcion.Describir(ex));
             throw;
         }
     }

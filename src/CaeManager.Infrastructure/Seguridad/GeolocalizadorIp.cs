@@ -110,8 +110,8 @@ public sealed class GeolocalizadorIpDbIp(
         catch (Exception ex)
         {
             logger.LogError(
-                "No se pudo abrir la base de geolocalización; el país queda como desconocido. {CodigoError} {Diagnostico}",
-                "GeolocalizacionIp.AperturaFallida", DiagnosticoExcepcion.Describir(ex));
+                "No se pudo abrir la base de geolocalización {Ruta}; el país queda como desconocido. {CodigoError} {Diagnostico}",
+                ruta, "GeolocalizacionIp.AperturaFallida", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
