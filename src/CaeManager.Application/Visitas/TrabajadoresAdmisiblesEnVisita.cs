@@ -30,8 +30,9 @@ namespace CaeManager.Application.Visitas;
 /// <c>ObtenerDocumentoPorIdQuery</c> aplica al abrir cada Documento).</item>
 /// </list>
 /// Lo usan <c>CrearVisita</c>, <c>EditarVisita</c> para las altas, <c>AnadirTrabajadorAVisita</c>,
-/// los candidatos del panel y, como defensa en profundidad, el paquete documental. Al pedir un alta,
-/// un Id inexistente, de otra Empresa o fuera del alcance de datos recibe la misma respuesta.
+/// los candidatos del panel y la vista previa del alta. El paquete documental de la Visita reutiliza
+/// solo la comprobación de Empresa (<see cref="DeLaEmpresa"/>), según la decisión del 2026-12-07.
+/// Al pedir un alta, un Id inexistente, de otra Empresa o fuera del alcance de datos recibe la misma respuesta.
 /// <c>EditarVisita</c> devuelve ese mismo error si algún Id de la selección enviada está fuera
 /// del alcance de datos, con independencia de que ya esté vinculado.
 /// </para>

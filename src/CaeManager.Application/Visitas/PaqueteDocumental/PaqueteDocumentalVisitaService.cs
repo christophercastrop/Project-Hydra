@@ -24,7 +24,6 @@ public class PaqueteDocumentalVisitaService(
     ITrabajadoresQueryContext trabajadoresContext,
     IConversacionRepository conversacionRepositorio,
     IFileStorageService almacenamiento,
-    IAlcanceDatosService alcanceDatos,
     IRegistroAccesoDocumentoSensibleService registroAcceso,
     ILogger<PaqueteDocumentalVisitaService> logger) : IPaqueteDocumentalVisitaService
 {
@@ -57,6 +56,7 @@ public class PaqueteDocumentalVisitaService(
         mensaje.AgregarAdjunto(paquete.NombreArchivo, "application/zip", paquete.Contenido.LongLength, archivoUrlZip);
     }
 
+    /// <inheritdoc/>
     public async Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default)
     {
         var visita = await visitasContext.Visitas
@@ -87,16 +87,18 @@ public class PaqueteDocumentalVisitaService(
             .Select(vt => vt.TrabajadorId)
             .ToListAsync(cancellationToken);
 
-        // Defensa en profundidad (S-B-1): los comandos de la Visita ya solo admiten Trabajadores de la
-        // Empresa gestionada activa y visibles para quien opera, pero una Visita anterior a esa regla
-        // —o creada por otro usuario con más alcance— puede llevar a alguien que quien genera el
-        // paquete no ve. Su documentación no entra: el mismo criterio con el que se abre cada
-        // Documento suelto (ObtenerDocumentoPorIdQuery, TrabajadorVisibleAsync).
-        var trabajadorIds = await TrabajadoresAdmisiblesEnVisita.FiltrarAsync(
-            trabajadorIdsDeLaVisita, centro.EmpresaId, trabajadoresContext, empresasContext, alcanceDatos, cancellationToken);
+        // Decisión del 2026-12-07: el vínculo con la Visita define quién asiste, con independencia
+        // de la Asignación de Cartera. Se conserva la comprobación de Empresa para cada vinculado.
+        List<Guid> trabajadorIds = trabajadorIdsDeLaVisita.Count == 0
+            ? []
+            : await trabajadoresContext.Trabajadores
+                .Where(t => trabajadorIdsDeLaVisita.Contains(t.Id))
+                .DeLaEmpresa(centro.EmpresaId, empresasContext)
+                .Select(t => t.Id)
+                .ToListAsync(cancellationToken);
         if (trabajadorIds.Count < trabajadorIdsDeLaVisita.Count)
             logger.LogWarning(
-                "Visita {VisitaId}: {Cantidad} trabajador(es) quedan fuera del paquete documental por no ser de la empresa de la visita o no estar en el alcance de quien lo genera.",
+                "Visita {VisitaId}: {Cantidad} trabajador(es) quedan fuera del paquete documental por no cumplir la comprobación de Empresa de la Visita.",
                 visitaId, trabajadorIdsDeLaVisita.Count - trabajadorIds.Count);
 
         var candidatos = await documentosContext.Documentos.Operativos()
