@@ -76,6 +76,43 @@ public partial class DetectorEstadoMaterializadoTests
     }
 
     [Fact]
+    public async Task Si_falla_una_pasada_de_la_cola_registra_el_diagnostico_y_anota_el_reintento()
+    {
+        const string direccionUsuarioFueraDelTenant = "persona-externa@ejemplo.test";
+        const string datoDeLaCausa = "otra.persona@ejemplo.test";
+        var tenant = await TenantConMasAsignacionesAsync();
+        var registro = new RegistroDelProcesadorCola();
+        var fallo = new IOException($"Falló el recálculo de {direccionUsuarioFueraDelTenant}.", new TimeoutException(datoDeLaCausa));
+        await VaciarColaAsync(tenant);
+
+        try
+        {
+            var pasadas = await fixture.Arnes.EnTenantAsync(tenant, async (db, _) =>
+            {
+                await ColaEstadoMaterializado.EncolarTenantEnteroAsync(db, tenant, "prueba de fallo de la cola");
+                var procesador = new ProcesadorColaEstadoMaterializado(db, new RellenoQueFalla(fallo),
+                    Options.Create(new OpcionesEstadoMaterializado { RellenoAutomatico = true }), registro);
+                return await procesador.ProcesarTenantAsync(CancellationToken.None);
+            });
+
+            var entrada = Assert.Single(registro.Errores);
+            entrada.Excepcion.Should().BeNull();
+            entrada.Texto.Should().NotContain(direccionUsuarioFueraDelTenant).And.NotContain(datoDeLaCausa)
+                .And.Contain($"Estado materializado: falló una pasada de la cola del Tenant propietario {tenant}")
+                .And.Contain($"Tenant={tenant}").And.Contain("Entradas=1")
+                .And.Contain("Diagnostico=IOException").And.Contain(nameof(TimeoutException));
+            pasadas.Should().Be(0);
+            var pendiente = await fixture.Arnes.EnTenantAsync(tenant, (db, _) => db.Set<RecalculoPendiente>().SingleAsync());
+            pendiente.Intentos.Should().Be(1);
+            pendiente.IntentoEnUtc.Should().NotBeNull();
+        }
+        finally
+        {
+            await VaciarColaAsync(tenant);
+        }
+    }
+
+    [Fact]
     public async Task Un_Tenant_sin_version_se_rellena_en_la_cola_y_pierde_las_filas_huerfanas()
     {
         var tenant = await TenantConMasAsignacionesAsync();
@@ -255,4 +292,38 @@ public partial class DetectorEstadoMaterializadoTests
 
     private Task VaciarColaAsync(Guid tenant) =>
         fixture.Arnes.EnTenantAsync(tenant, (db, _) => db.Database.ExecuteSqlRawAsync("""DELETE FROM "RecalculosPendientes" """));
+
+    private sealed class RellenoQueFalla(Exception fallo) : IRecalculoEstadoMaterializado
+    {
+        public Task<ResultadoRecalculoEstado> RellenarTenantAsync(CancellationToken cancellationToken) => throw fallo;
+        public Task<CalculoEstadoMaterializado> CalcularAsync(RaicesDeRecalculo raices, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<ResultadoRecalculoEstado> RecalcularAsync(RaicesDeRecalculo raices, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<ClausuraDeRecalculo> CalcularClausuraAsync(RaicesDeRecalculo raices, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<ResultadoRecalculoEstado> RecalcularClausuraAsync(ClausuraDeRecalculo clausura, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+        public Task<EntidadesDelTenant> CalcularTenantPorLotesAsync(Func<CalculoEstadoMaterializado, Task> porLote, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class RegistroDelProcesadorCola : ILogger<ProcesadorColaEstadoMaterializado>
+    {
+        public List<(string Texto, Exception? Excepcion)> Errores { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+            {
+                var campos = (IEnumerable<KeyValuePair<string, object?>>)state!;
+                var texto = formatter(state, exception) + " " + string.Join(" ", campos.Select(c => $"{c.Key}={c.Value}"));
+                Errores.Add((texto, exception));
+            }
+        }
+    }
 }

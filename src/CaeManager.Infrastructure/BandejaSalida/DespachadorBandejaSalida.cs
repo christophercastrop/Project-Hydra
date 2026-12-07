@@ -32,7 +32,7 @@ namespace CaeManager.Infrastructure.BandejaSalida;
 /// ganó: su transacción (efecto incluido) se deshace y se trata como ya procesado.</item>
 /// <item>Cierre: todos bien (o ninguno que lo atienda) → Despachado; si alguno falló → fallo con espera, y en el reintento
 /// los que ya marcaron no se repiten. <see cref="EventoBandejaSalida.UltimoError"/> lleva solo la clasificación (suscriptor
-/// y tipo de la excepción); el detalle va al log.</item>
+/// y tipo de la excepción); el registro añade el diagnóstico sin el mensaje de la excepción.</item>
 /// </list>
 /// </para>
 ///
@@ -97,9 +97,9 @@ public sealed class DespachadorBandejaSalida(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló el despacho del evento {EventoId} del Tenant propietario {TenantId}; se sigue con el resto del lote.",
-                    eventoId, tenantId);
+                logger.LogError(
+                    "Falló el despacho del evento {EventoId} del Tenant propietario {TenantId}; se sigue con el resto del lote. {Diagnostico}",
+                    eventoId, tenantId, DiagnosticoExcepcion.Describir(ex));
                 await AnotarFalloDelDespachoAsync(tenantId, eventoId, ex, cancellationToken);
             }
         }
@@ -188,9 +188,9 @@ public sealed class DespachadorBandejaSalida(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "El suscriptor {Suscriptor} falló con el evento {EventoId} ({Tipo}) del Tenant propietario {TenantId}.",
-                    suscriptor, leido.Id, leido.Tipo, tenantId);
+                logger.LogError(
+                    "El suscriptor {Suscriptor} falló con el evento {EventoId} ({Tipo}) del Tenant propietario {TenantId}. {Diagnostico}",
+                    suscriptor, leido.Id, leido.Tipo, tenantId, DiagnosticoExcepcion.Describir(ex));
                 primerFallo ??= (suscriptor, ex);
             }
         }
@@ -204,7 +204,7 @@ public sealed class DespachadorBandejaSalida(
             if (evento is null || evento.Estado != EstadoEventoBandejaSalida.Pendiente)
                 return;
 
-            // Solo la clasificación (quién y con qué tipo de excepción): el mensaje puede llevar datos y ya está en el log.
+            // Se guarda el suscriptor y el tipo de excepción. El registro añade un diagnóstico sin datos del evento.
             if (primerFallo is { } fallo)
                 evento.RegistrarFallo($"Suscriptor {fallo.Suscriptor}: {fallo.Excepcion.GetType().Name}", Ahora());
             else
@@ -249,9 +249,9 @@ public sealed class DespachadorBandejaSalida(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex,
-                "No se pudo anotar el fallo del evento {EventoId} del Tenant propietario {TenantId}; se reclamará al vencer el plazo.",
-                eventoId, tenantId);
+            logger.LogError(
+                "No se pudo anotar el fallo del evento {EventoId} del Tenant propietario {TenantId}; se reclamará al vencer el plazo. {Diagnostico}",
+                eventoId, tenantId, DiagnosticoExcepcion.Describir(ex));
         }
     }
 

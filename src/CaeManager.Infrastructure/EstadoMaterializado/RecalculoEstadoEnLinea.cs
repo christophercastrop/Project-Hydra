@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.EstadoMaterializado;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
@@ -83,7 +84,9 @@ public sealed class RecalculoEstadoEnLinea(
         {
             // La transacción de la acción ya estaba abortada (25P02) o la conexión rota: sin punto de guardado no se
             // recalcula, y el COMMIT de la envoltura se comporta como sin el detector.
-            logger.LogError(ex, "Estado materializado: no se pudo abrir el punto de guardado del recálculo. {Disparadores}", Disparadores(cambios));
+            logger.LogError(
+                "Estado materializado: no se pudo abrir el punto de guardado del recálculo (Tenants propietarios afectados {TenantIds}). {Disparadores} {Diagnostico}",
+                string.Join(", ", cambios.PorTenant.Keys), Disparadores(cambios), DiagnosticoExcepcion.Describir(ex));
             return;
         }
 
@@ -101,8 +104,9 @@ public sealed class RecalculoEstadoEnLinea(
             // Si ni el punto de guardado se puede deshacer, la conexión ya no sirve: el COMMIT fallaría igual y la estrategia
             // de reintentos repite la acción entera (diseño § 4.5). Ese es el único caso en que esto lanza.
             await transaccion.RollbackToSavepointAsync(PuntoDeRecalculo, CancellationToken.None);
-            logger.LogError(ex, "Estado materializado: falló el recálculo en línea; la acción se confirma y el Tenant va a la cola. {Disparadores}",
-                Disparadores(cambios));
+            logger.LogError(
+                "Estado materializado: falló el recálculo en línea; la acción se confirma y se encola el recálculo (Tenants propietarios afectados {TenantIds}). {Disparadores} {Diagnostico}",
+                string.Join(", ", cambios.PorTenant.Keys), Disparadores(cambios), DiagnosticoExcepcion.Describir(ex));
             await EncolarTrasFalloEnTransaccionAsync(transaccion, cambios, ex);
         }
     }
@@ -127,8 +131,9 @@ public sealed class RecalculoEstadoEnLinea(
         if (fallo is null)
             return;
 
-        logger.LogError(fallo, "Estado materializado: falló el recálculo tras el guardado; el Tenant va a la cola. {Disparadores}",
-            Disparadores(cambios));
+        logger.LogError(
+            "Estado materializado: falló el recálculo tras el guardado; se encola el recálculo (Tenants propietarios afectados {TenantIds}). {Disparadores} {Diagnostico}",
+            string.Join(", ", cambios.PorTenant.Keys), Disparadores(cambios), DiagnosticoExcepcion.Describir(fallo));
         Exception? falloCola;
         try
         {
@@ -141,7 +146,9 @@ public sealed class RecalculoEstadoEnLinea(
 
         // Si tampoco se encola, lo repone el cotejo (diseño § 7.2); el guardado del usuario ya está confirmado.
         if (falloCola is not null)
-            logger.LogError(falloCola, "Estado materializado: tampoco se pudo encolar el recálculo. {Disparadores}", Disparadores(cambios));
+            logger.LogError(
+                "Estado materializado: tampoco se pudo encolar el recálculo (Tenants propietarios afectados {TenantIds}). {Disparadores} {Diagnostico}",
+                string.Join(", ", cambios.PorTenant.Keys), Disparadores(cambios), DiagnosticoExcepcion.Describir(falloCola));
     }
 
     /// <summary>
@@ -187,7 +194,9 @@ public sealed class RecalculoEstadoEnLinea(
         catch (Exception exCola)
         {
             await transaccion.RollbackToSavepointAsync(PuntoDeCola, CancellationToken.None);
-            logger.LogError(exCola, "Estado materializado: tampoco se pudo encolar el recálculo. {Disparadores}", Disparadores(cambios));
+            logger.LogError(
+                "Estado materializado: tampoco se pudo encolar el recálculo (Tenants propietarios afectados {TenantIds}). {Disparadores} {Diagnostico}",
+                string.Join(", ", cambios.PorTenant.Keys), Disparadores(cambios), DiagnosticoExcepcion.Describir(exCola));
         }
     }
 
@@ -344,6 +353,7 @@ public sealed class RecalculoEstadoEnLinea(
     private Task EncolarRaicesAsync(Guid tenantId, RaicesDeRecalculo raices, string motivo) =>
         ColaEstadoMaterializado.EncolarRaicesAsync(dbContext, tenantId, raices, motivo);
 
+    // InventarioDisparadoresEstado recoge estos códigos de ClrType.Name.
     private static string Disparadores(CambiosEstadoDetectados cambios) =>
         string.Join("; ", cambios.PorTenant.Select(t => $"{t.Key}: {string.Join(", ", t.Value.Disparadores)}"));
 }

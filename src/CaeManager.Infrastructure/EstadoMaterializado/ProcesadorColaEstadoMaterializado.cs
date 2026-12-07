@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.EstadoMaterializado;
 using CaeManager.Domain.EstadoMaterializado;
 using CaeManager.Infrastructure.Persistence;
@@ -30,7 +31,8 @@ namespace CaeManager.Infrastructure.EstadoMaterializado;
 /// </list>
 /// Si una pasada falla, se deshace y sus entradas reclamadas anotan el intento: esperan 2, 4, 8… minutos (como mucho una
 /// hora) antes de volver a reclamarse, y el Tenant no sigue en este ciclo. Un relleno de un Tenant sin versión que falla
-/// sin entradas reclamadas deja una de Tenant entero ya intentada, para esperar igual.
+/// sin entradas reclamadas deja una de Tenant entero ya intentada, para esperar igual. Los errores de la pasada registran
+/// el ID del Tenant propietario y el diagnóstico saneado de la excepción.
 /// </summary>
 public sealed class ProcesadorColaEstadoMaterializado(
     CaeManagerDbContext dbContext, IRecalculoEstadoMaterializado recalculo, IOptions<OpcionesEstadoMaterializado> opciones,
@@ -130,8 +132,9 @@ public sealed class ProcesadorColaEstadoMaterializado(
 
         if (fallo is not null)
         {
-            logger.LogError(fallo, "Estado materializado: falló una pasada de la cola del Tenant {Tenant}; sus {Entradas} entradas esperan al reintento.",
-                tenant, reclamadas.Count);
+            logger.LogError(
+                "Estado materializado: falló una pasada de la cola del Tenant propietario {Tenant}; sus {Entradas} entradas esperan al reintento. {Diagnostico}",
+                tenant, reclamadas.Count, DiagnosticoExcepcion.Describir(fallo));
             var ids = reclamadas.Select(e => e.Id).ToList();
             // Un relleno sin entrada de Tenant entero reclamada (el Tenant no tenía versión) deja una ya intentada: sin ella,
             // el sondeo siguiente lo repetiría sin espera.
@@ -147,7 +150,9 @@ public sealed class ProcesadorColaEstadoMaterializado(
                     return true;
                 });
                 if (falloAnotar is not null)
-                    logger.LogError(falloAnotar, "Estado materializado: no se pudo anotar el intento fallido en la cola del Tenant {Tenant}.", tenant);
+                    logger.LogError(
+                        "Estado materializado: no se pudo anotar el intento fallido en la cola del Tenant propietario {Tenant}. {Diagnostico}",
+                        tenant, DiagnosticoExcepcion.Describir(falloAnotar));
             }
 
             return Resultado.Fallo;
@@ -163,7 +168,9 @@ public sealed class ProcesadorColaEstadoMaterializado(
             });
             if (falloEscalar is not null)
             {
-                logger.LogError(falloEscalar, "Estado materializado: no se pudo encolar el Tenant entero {Tenant}.", tenant);
+                logger.LogError(
+                    "Estado materializado: no se pudo encolar el recálculo completo del Tenant propietario {Tenant}. {Diagnostico}",
+                    tenant, DiagnosticoExcepcion.Describir(falloEscalar));
                 return Resultado.Fallo;
             }
 

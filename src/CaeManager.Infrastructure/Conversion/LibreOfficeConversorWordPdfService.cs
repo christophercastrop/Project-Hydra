@@ -245,9 +245,10 @@ public class LibreOfficeConversorWordPdfService : IConversorWordPdfService
             // Nunca se deja escapar: llegamos aquí ya cancelando o agotando el
             // tiempo, y sustituir ese motivo por un fallo al matar perdería la
             // causa real.
-            _logger.LogWarning(ex,
+            _logger.LogWarning(
                 "No se pudo terminar el proceso de LibreOffice tras cancelar o agotar el tiempo de conversión. " +
-                "Puede haber quedado un proceso huérfano con el documento abierto.");
+                "Puede haber quedado un proceso huérfano con el documento abierto. {CodigoError} {Diagnostico}",
+                "ConversionWord.TerminarProcesoFallido", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -263,9 +264,9 @@ public class LibreOfficeConversorWordPdfService : IConversorWordPdfService
             // excepción aquí sustituiría a la que venía subiendo y ocultaría
             // el motivo real del fallo. Queda constancia porque el directorio
             // contiene una copia del documento del trabajador.
-            _logger.LogWarning(ex,
-                "No se pudo borrar el directorio temporal de conversión {Directorio}. Contiene una copia del documento subido.",
-                directorioTrabajo);
+            _logger.LogWarning(
+                "No se pudo borrar el directorio temporal de conversión. Contiene una copia del documento subido. {CodigoError} {Diagnostico}",
+                "ConversionWord.BorradoTemporalFallido", DiagnosticoExcepcion.Describir(ex));
         }
     }
 }
