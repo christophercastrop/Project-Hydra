@@ -88,13 +88,15 @@ public partial class RestablecerContrasena : ComponentBase
         // permite verificar el token. Solo un token válido para una cuenta encontrada permite mostrar su correo.
         using var identificacion = AmbitoIdentificacionSinTenant.Abrir();
         var usuario = await UserManager.FindByIdAsync(usuarioId.ToString());
-        // La cuenta ficticia solo se usa en memoria para ejecutar la misma verificación de Identity.
+        // La cuenta ficticia solo se usa en memoria para ejecutar la misma verificación de Identity. Iguala el
+        // trabajo de la verificación, no el de la búsqueda: FindByIdAsync hace un viaje más a la base cuando la
+        // cuenta existe. Aceptado: solo revelaría que un Guid de 122 bits es una cuenta, sin correo ni Tenant.
         var tokenValido = await TokenDeRestablecimientoValidoAsync(
             usuario ?? new ApplicationUser { Id = usuarioId, SecurityStamp = string.Empty }, token);
         if (usuario is null || !tokenValido)
         {
             if (EsPost)
-                RegistrarTokenNoValido();
+                RegistrarTokenNoValido(usuarioId);
 
             _enlaceInvalido = true;
             return;
@@ -109,9 +111,10 @@ public partial class RestablecerContrasena : ComponentBase
             usuario, UserManager.Options.Tokens.PasswordResetTokenProvider,
             UserManager<ApplicationUser>.ResetPasswordTokenPurpose, token);
 
-    private void RegistrarTokenNoValido() =>
+    // El Id es el de la URL en las dos ramas (cuenta existente o no): el registro es idéntico y atribuible.
+    private void RegistrarTokenNoValido(Guid usuarioId) =>
         LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog).LogWarning(
-            "Restablecimiento de contraseña rechazado (token inválido o caducado, prevalidación).");
+            "Restablecimiento de contraseña rechazado (token inválido o caducado, prevalidación): {UsuarioId}", usuarioId);
 
     // Coherencia con el rol de solo lectura que TenantRlsConnectionInterceptor adopta con esta misma coordenada:
     // la guarda da un mensaje y un aviso en vez del fallo de Postgres (ASVS 4.0.3 V4.1.5). Solo actúa con la sesión
@@ -163,7 +166,7 @@ public partial class RestablecerContrasena : ComponentBase
         // antes de revocar sesiones, y ResetPasswordAsync vuelve a comprobarlo al cambiar la contraseña.
         if (!await TokenDeRestablecimientoValidoAsync(_usuario, _token))
         {
-            RegistrarTokenNoValido();
+            RegistrarTokenNoValido(_usuario.Id);
             _enlaceInvalido = true;
             return;
         }
