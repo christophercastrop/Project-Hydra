@@ -108,7 +108,9 @@ public partial class Macros : CaeManager.Web.Components.PaginaIntegrableConfigur
         {
             if (solicitud != _solicitudMacros) return;
 
-            Logger.LogError(ex, "Error al cargar las macros de respuesta.");
+            Logger.LogError(
+                "Error al cargar las macros de respuesta. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             _errorCarga = true;
         }
         finally
@@ -346,7 +348,9 @@ public partial class Macros : CaeManager.Web.Components.PaginaIntegrableConfigur
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al guardar la macro {MacroId} (null si es alta).", _editandoId);
+            Logger.LogError(
+                "Error al guardar la macro {MacroId} (null si es alta). {Diagnostico}",
+                _editandoId, DiagnosticoExcepcion.Describir(ex));
             _mensajeErrorFormulario = "No pudimos guardar los cambios. Intenta nuevamente en unos segundos.";
         }
         finally
@@ -401,7 +405,9 @@ public partial class Macros : CaeManager.Web.Components.PaginaIntegrableConfigur
         {
             if (solicitud != _solicitudVersion) return;
 
-            Logger.LogError(ex, "Error al recargar la versión actual de la macro {MacroId}.", id);
+            Logger.LogError(
+                "Error al recargar la versión actual de la macro {MacroId}. {Diagnostico}",
+                id, DiagnosticoExcepcion.Describir(ex));
             _mensajeErrorFormulario = "No pudimos cargar la versión actual. Intenta nuevamente en unos segundos.";
         }
         finally
@@ -463,7 +469,9 @@ public partial class Macros : CaeManager.Web.Components.PaginaIntegrableConfigur
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al eliminar la macro {MacroId}.", _idAEliminar);
+            Logger.LogError(
+                "Error al eliminar la macro {MacroId}. {Diagnostico}",
+                _idAEliminar, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar("No pudimos eliminar la macro. Intenta nuevamente en unos segundos.", TonoToast.Error);
         }
         finally

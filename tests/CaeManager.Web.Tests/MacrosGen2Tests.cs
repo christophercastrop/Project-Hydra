@@ -10,6 +10,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Comunicaciones.Pages;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using FluentValidation;
 using FluentValidation.Results;
@@ -157,14 +158,15 @@ public class MacrosGen2Tests : BunitContext
 
     // ---------------------------------------------------------------- arnés
 
-    private (IRenderedComponent<Macros> Cut, MediadorControlado Mediador) Renderizar(Escenario escenario)
+    private (IRenderedComponent<Macros> Cut, MediadorControlado Mediador) Renderizar(
+        Escenario escenario, ILogger<Macros>? registro = null)
     {
         var mediador = new MediadorControlado(escenario.Responder);
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
         Services.AddScoped<ICurrentUserService, UsuarioActualFalso>();
-        Services.AddSingleton<ILogger<Macros>>(_ => NullLogger<Macros>.Instance);
+        Services.AddSingleton<ILogger<Macros>>(registro ?? NullLogger<Macros>.Instance);
 
         // El módulo está congelado por defecto: sin esto la página navega a
         // /not-found y el test observaría una pantalla que no es.
@@ -492,6 +494,33 @@ public class MacrosGen2Tests : BunitContext
         mediador.Enviados.OfType<EliminarMacroCommand>().Should().ContainSingle()
             .Which.Should().Be(new EliminarMacroCommand(borrada.Id, UsuarioActual));
         TitulosFilas(cut).Should().Equal(["Acuse de recibo"]);
+    }
+
+    [Fact]
+    public async Task Si_el_borrado_falla_registra_el_id_de_la_macro_sin_datos_personales()
+    {
+        const string correoPersonal = "persona@ejemplo.test";
+        var registro = new RegistroQueCapturaTodo<Macros>();
+        var macro = Macro("Documento ilegible");
+        var escenario = new Escenario
+        {
+            Interceptar = peticion => peticion is EliminarMacroCommand
+                ? Task.FromException<object?>(new InvalidOperationException($"Fallo de borrado para {correoPersonal}")) : null
+        };
+        escenario.Macros.Add(macro);
+        var (cut, mediador) = Renderizar(escenario, registro);
+        await EliminarFila(cut, macro.Titulo);
+
+        await cut.Find("button.boton-destructivo").ClickAsync(new MouseEventArgs());
+
+        mediador.Enviados.OfType<EliminarMacroCommand>().Should().ContainSingle()
+            .Which.Should().Be(new EliminarMacroCommand(macro.Id, UsuarioActual));
+        TitulosFilas(cut).Should().Equal([macro.Titulo]);
+        registro.DebeEstarLimpioDeDatosPersonales(correoPersonal, macro.Titulo);
+        var entrada = registro.Entradas.Should().ContainSingle().Which;
+        entrada.Nivel.Should().Be(LogLevel.Error);
+        entrada.Contenido.Should().StartWith($"Error al eliminar la macro {macro.Id}.")
+            .And.Contain($"MacroId={macro.Id}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
     // ---------------------------------------------------------------- cambios sin guardar (P1-E2b)

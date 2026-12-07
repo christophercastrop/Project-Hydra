@@ -11,6 +11,7 @@ using CaeManager.Application.Integraciones.Queries.ObtenerMensajesCarpeta;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Comunicaciones.Pages;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -24,6 +25,7 @@ namespace CaeManager.Web.Tests;
 
 public class BuzonGen2Tests : BunitContext
 {
+    private const string CorreoPersonal = "persona@ejemplo.test";
     private static readonly Guid ConexionAId = Guid.Parse("a1a1a1a1-0000-0000-0000-000000000001");
 
     public BuzonGen2Tests()
@@ -89,24 +91,15 @@ public class BuzonGen2Tests : BunitContext
         });
     }
 
-    private sealed class RegistroPrueba : ILogger<Buzon>
-    {
-        public List<(LogLevel Nivel, Exception? Excepcion)> Entradas { get; } = [];
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entradas.Add((logLevel, exception));
-    }
-
     private (IRenderedComponent<Buzon> Cut, MediadorControlado Mediador) Renderizar(
-        Escenario escenario, TipoViaAcceso via = TipoViaAcceso.Normal, RegistroPrueba? registro = null)
+        Escenario escenario, TipoViaAcceso via = TipoViaAcceso.Normal, RegistroQueCapturaTodo<Buzon>? registro = null)
     {
         var mediador = new MediadorControlado(escenario.Responder);
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
         Services.AddSingleton<IActorAuditoria>(new ActorDeVegaDePrueba(via));
-        Services.AddSingleton<ILogger<Buzon>>(registro ?? new RegistroPrueba());
+        Services.AddSingleton<ILogger<Buzon>>(registro ?? new RegistroQueCapturaTodo<Buzon>());
         return (Render<Buzon>(), mediador);
     }
 
@@ -137,7 +130,7 @@ public class BuzonGen2Tests : BunitContext
     {
         var escenario = new Escenario();
         escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
-        var registro = new RegistroPrueba();
+        var registro = new RegistroQueCapturaTodo<Buzon>();
         var (cut, mediador) = Renderizar(escenario, TipoViaAcceso.SesionPrivilegiada, registro);
 
         await ElegirConexion(cut, ConexionAId);
@@ -154,8 +147,8 @@ public class BuzonGen2Tests : BunitContext
     public async Task Error_de_lectura_registra_aviso_para_42501_y_error_para_otros(bool permisoInsuficiente, bool envuelto)
     {
         Exception error = permisoInsuficiente
-            ? new PostgresException("Permiso denegado", "ERROR", "ERROR", PostgresErrorCodes.InsufficientPrivilege)
-            : new InvalidOperationException("Fallo inesperado");
+            ? new PostgresException($"Permiso denegado para {CorreoPersonal}", "ERROR", "ERROR", PostgresErrorCodes.InsufficientPrivilege)
+            : new InvalidOperationException($"Fallo inesperado para {CorreoPersonal}");
         if (envuelto) error = new InvalidOperationException("Error de acceso a datos", error);
         var escenario = new Escenario
         {
@@ -163,14 +156,50 @@ public class BuzonGen2Tests : BunitContext
                 ? Task.FromException<object?>(error) : null
         };
         escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
-        var registro = new RegistroPrueba();
+        var registro = new RegistroQueCapturaTodo<Buzon>();
         var (cut, mediador) = Renderizar(escenario, registro: registro);
 
         await ElegirConexion(cut, ConexionAId);
 
         mediador.Enviados.OfType<ObtenerEstructuraBuzonQuery>().Should().ContainSingle();
-        registro.Entradas.Should().ContainSingle().Which.Should().Be((permisoInsuficiente ? LogLevel.Warning : LogLevel.Error, error));
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        var entrada = registro.Entradas.Should().ContainSingle().Which;
+        var texto = permisoInsuficiente
+            ? "Permisos insuficientes al cargar la estructura de carpetas de la conexión"
+            : "Error al cargar la estructura de carpetas de la conexión";
+        entrada.Nivel.Should().Be(permisoInsuficiente ? LogLevel.Warning : LogLevel.Error);
+        entrada.Contenido.Should().StartWith($"{texto} {ConexionAId}.").And.Contain($"ConexionId={ConexionAId}");
+        if (permisoInsuficiente)
+            entrada.Contenido.Should().Contain("PostgresException (SqlState: 42501)");
+        else
+            entrada.Contenido.Should().Contain("Diagnostico=InvalidOperationException");
         cut.Markup.Should().Contain("No pudimos leer las carpetas de este buzón.");
+    }
+
+    [Fact]
+    public async Task Si_falla_el_historial_registra_la_conexion_sin_el_id_externo_de_la_carpeta()
+    {
+        const string carpetaExterna = "IdExternoDeGraph";
+        var escenario = new Escenario
+        {
+            Interceptar = (peticion, _) => peticion is ObtenerMensajesCarpetaQuery
+                ? Task.FromException<object?>(new InvalidOperationException($"Fallo para {CorreoPersonal}")) : null
+        };
+        escenario.Conexiones.Add(Conexion(ConexionAId, "CAE Norte"));
+        escenario.Carpetas[ConexionAId] = [new(carpetaExterna, "Historial", null, 0, 1)];
+        var registro = new RegistroQueCapturaTodo<Buzon>();
+        var (cut, mediador) = Renderizar(escenario, registro: registro);
+        await ElegirConexion(cut, ConexionAId);
+
+        await ElegirCarpeta(cut, "Historial");
+
+        mediador.Enviados.OfType<ObtenerMensajesCarpetaQuery>().Should().ContainSingle().Which.CarpetaExternoId.Should().Be(carpetaExterna);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal, carpetaExterna);
+        var entrada = registro.Entradas.Should().ContainSingle().Which;
+        entrada.Nivel.Should().Be(LogLevel.Error);
+        entrada.Contenido.Should().StartWith($"Error al cargar los mensajes de una carpeta de la conexión {ConexionAId}.")
+            .And.Contain($"ConexionId={ConexionAId}").And.Contain("Diagnostico=InvalidOperationException");
+        cut.Markup.Should().Contain("No pudimos leer el historial de esta carpeta.");
     }
 
     [Fact]
@@ -514,15 +543,16 @@ public class BuzonGen2Tests : BunitContext
     }
 
     /// <summary>
-    /// Gestor CAE fuera de cartera (o cualquier rol que el comando rechaza): ve el aviso del buzón que ya podía elegir, con
-    /// el texto que no nombra Confirmar, y sin botón.
+    /// La consulta devuelve false para un Gestor CAE fuera de la Asignación de Cartera. Ve el aviso del buzón que ya
+    /// podía elegir, con el texto que no nombra Confirmar y sin botón.
     /// </summary>
     [Fact]
-    public async Task Sin_permiso_se_ve_el_aviso_sin_Confirmar_y_con_el_texto_que_no_lo_nombra()
+    public async Task Fuera_de_la_Asignacion_de_Cartera_el_aviso_no_ofrece_Confirmar()
     {
         var escenario = new Escenario { PuedeConfirmar = false };
         escenario.Conexiones.Add(ConAviso(ConexionAId, "CAE Norte"));
-        var (cut, mediador) = Renderizar(escenario);
+        var registro = new RegistroQueCapturaTodo<Buzon>();
+        var (cut, mediador) = Renderizar(escenario, registro: registro);
 
         await ElegirConexion(cut, ConexionAId);
 
@@ -531,7 +561,9 @@ public class BuzonGen2Tests : BunitContext
         aviso.TextContent.Should().Contain("12/11/2026 08:40").And.Contain("desaparece cuando se ha recuperado todo");
         aviso.TextContent.Should().NotContain("Confirmar");
         BotonesConfirmar(cut).Should().BeEmpty();
-        mediador.Enviados.OfType<PuedeReconocerAvisoHuecoQuery>().Should().ContainSingle("control: la respuesta fue no, no falta la pregunta");
+        mediador.Enviados.OfType<PuedeReconocerAvisoHuecoQuery>().Should().ContainSingle();
+        mediador.Enviados.OfType<ReconocerAvisoHuecoCommand>().Should().BeEmpty();
+        registro.Entradas.Should().BeEmpty();
     }
 
     [Fact]
@@ -637,11 +669,12 @@ public class BuzonGen2Tests : BunitContext
         {
             PuedeConfirmar = true,
             Interceptar = (peticion, _) => peticion is PuedeReconocerAvisoHuecoQuery
-                ? Task.FromException<object?>(new InvalidOperationException("la base no responde")) : null,
+                ? Task.FromException<object?>(new PostgresException($"Permiso denegado para {CorreoPersonal}",
+                    "ERROR", "ERROR", PostgresErrorCodes.InsufficientPrivilege)) : null,
         };
         escenario.Conexiones.Add(ConAviso(ConexionAId, "CAE Norte"));
         escenario.Carpetas[ConexionAId] = [new("entrada", "Bandeja de entrada", null, 0, 1)];
-        var registro = new RegistroPrueba();
+        var registro = new RegistroQueCapturaTodo<Buzon>();
         var (cut, mediador) = Renderizar(escenario, registro: registro);
 
         await ElegirConexion(cut, ConexionAId);
@@ -651,7 +684,11 @@ public class BuzonGen2Tests : BunitContext
         Aviso(cut)!.TextContent.Should().NotContain("Confirmar");
         BotonesConfirmar(cut).Should().BeEmpty();
         CarpetasVisibles(cut).Should().Equal(["Bandeja de entrada"]);
-        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        var entrada = registro.Entradas.Should().ContainSingle().Which;
+        entrada.Nivel.Should().Be(LogLevel.Error);
+        entrada.Contenido.Should().StartWith("Error al comprobar si se puede confirmar el aviso del hueco en Buzón.")
+            .And.Contain("Diagnostico=PostgresException (SqlState: 42501)");
     }
 
     /// <summary>
@@ -758,7 +795,7 @@ public class BuzonGen2Tests : BunitContext
             Interceptar = (peticion, _) => peticion is ReconocerAvisoHuecoCommand ? RegistrarYRetener(registrado, envio) : null,
         };
         escenario.Conexiones.Add(ConAviso(ConexionAId, "CAE Norte"));
-        var registro = new RegistroPrueba();
+        var registro = new RegistroQueCapturaTodo<Buzon>();
         var (cut, mediador) = Renderizar(escenario, registro: registro);
         await ElegirConexion(cut, ConexionAId);
         await BotonesConfirmar(cut).Single().ClickAsync(new MouseEventArgs());

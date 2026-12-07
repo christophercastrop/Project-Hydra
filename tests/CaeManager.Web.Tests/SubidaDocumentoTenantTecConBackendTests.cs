@@ -7,10 +7,12 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -24,6 +26,7 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
 {
+    private const string CorreoPersonal = "persona@ejemplo.test";
     private static readonly Guid ContratoId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
 
     public SubidaDocumentoTenantTecConBackendTests()
@@ -64,7 +67,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
                 case ObtenerRequerimientosTecQuery:
                     Consultas++;
                     if (Consultas == ConsultaQueFalla)
-                        throw new InvalidOperationException("La lectura de prueba falla.");
+                        throw new InvalidOperationException($"La lectura de prueba falla para {CorreoPersonal}.");
                     return (TResponse)(object)filas.ToList();
                 case SubirDocumentoRequerimientoTecCommand subida:
                     Subidas.Add(subida);
@@ -120,7 +123,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
         {
             Eliminados.Add(identificador);
-            return FallaAlEliminar ? throw new IOException("El almacenamiento de prueba no borra.") : Task.CompletedTask;
+            return FallaAlEliminar ? throw new IOException($"El almacenamiento de prueba no borra para {CorreoPersonal}.") : Task.CompletedTask;
         }
     }
 
@@ -142,8 +145,10 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         return memoria.ToArray();
     }
 
-    private static SubidaDocumentoTenantTecConBackend Adaptador(MediadorDePrueba mediador, AlmacenEnMemoria almacen) =>
-        new(mediador, almacen, new ConversorQueNadieDebeTocar(), Presupuesto(), NullLogger<SubidaDocumentoTenantTecConBackend>.Instance);
+    private static SubidaDocumentoTenantTecConBackend Adaptador(
+        MediadorDePrueba mediador, AlmacenEnMemoria almacen, ILogger<SubidaDocumentoTenantTecConBackend>? registro = null) =>
+        new(mediador, almacen, new ConversorQueNadieDebeTocar(), Presupuesto(),
+            registro ?? NullLogger<SubidaDocumentoTenantTecConBackend>.Instance);
 
     private static SolicitudSubidaTec Solicitud(Guid requerimientoId, byte[] contenido, string nombre = "formacion.pdf", DateOnly? emision = null) =>
         new(requerimientoId, nombre, "application/pdf", contenido.Length, new MemoryStream(contenido), emision, null, "Curso de 2026");
@@ -203,14 +208,21 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     public async Task Si_el_comando_lanza_conserva_el_archivo_por_si_un_Documento_lo_adopto_y_deja_salir_la_excepcion()
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
-        var mediador = new MediadorDePrueba([fila]) { ExcepcionAlSubir = new InvalidOperationException("Fallo de prueba.") };
+        var excepcion = new InvalidOperationException($"Fallo de prueba para {CorreoPersonal}.");
+        var mediador = new MediadorDePrueba([fila]) { ExcepcionAlSubir = excepcion };
         var almacen = new AlmacenEnMemoria();
+        var registro = new RegistroQueCapturaTodo<SubidaDocumentoTenantTecConBackend>();
 
-        var subir = () => Adaptador(mediador, almacen).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+        var subir = () => Adaptador(mediador, almacen, registro).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
 
-        await subir.Should().ThrowAsync<InvalidOperationException>().WithMessage("Fallo de prueba.");
+        (await subir.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(excepcion);
         almacen.Guardados.Should().ContainSingle();
         almacen.Eliminados.Should().BeEmpty();
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal, almacen.Guardados.Keys.Single());
+        var entrada = registro.Entradas.Should().ContainSingle().Which;
+        entrada.Nivel.Should().Be(LogLevel.Warning);
+        entrada.Contenido.Should().StartWith($"La subida al requerimiento {fila.Id} ha fallado; se conserva el archivo por si un Documento lo adoptó.")
+            .And.Contain($"RequerimientoId={fila.Id}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
     [Fact]
@@ -235,14 +247,24 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     public async Task Si_el_borrado_del_huerfano_falla_la_respuesta_sigue_dando_el_motivo_del_servidor()
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
-        var mediador = new MediadorDePrueba([fila], Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado));
+        var error = SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado;
+        var mediador = new MediadorDePrueba([fila], Result.Fallo<Guid>(error));
         var almacen = new AlmacenEnMemoria { FallaAlEliminar = true };
+        var registro = new RegistroQueCapturaTodo<SubidaDocumentoTenantTecConBackend>();
 
-        var respuesta = await Adaptador(mediador, almacen).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+        var respuesta = await Adaptador(mediador, almacen, registro).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
 
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
-        respuesta.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Mensaje);
+        respuesta.Mensaje.Should().Be(error.Mensaje);
         almacen.Eliminados.Should().ContainSingle();
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal, almacen.Eliminados.Single(), error.Mensaje);
+        var borrado = registro.Entradas.Should().ContainSingle(e => e.Contenido.StartsWith("No se ha podido borrar el archivo huérfano")).Which;
+        borrado.Nivel.Should().Be(LogLevel.Warning);
+        borrado.Contenido.Should().StartWith($"No se ha podido borrar el archivo huérfano de la subida al requerimiento {fila.Id}.")
+            .And.Contain($"RequerimientoId={fila.Id}").And.Contain("Diagnostico=IOException");
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning &&
+            e.Contenido.StartsWith($"La subida al requerimiento {fila.Id} no se ha guardado: {error.Codigo}.") &&
+            e.Contenido.Contains($"Codigo={error.Codigo}"));
     }
 
     [Fact]
@@ -252,8 +274,9 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         var otra = Fila("Alta en la Seguridad Social", "Marta Ruiz");
         var mediador = new MediadorDePrueba([fila, otra]) { ConsultaQueFalla = 2 };
         var almacen = new AlmacenEnMemoria();
+        var registro = new RegistroQueCapturaTodo<SubidaDocumentoTenantTecConBackend>();
 
-        var respuesta = await Adaptador(mediador, almacen).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
+        var respuesta = await Adaptador(mediador, almacen, registro).SubirAsync(Solicitud(fila.Id, PdfDeUnaPagina()));
 
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido);
         respuesta.SiguientePendienteId.Should().BeNull();
@@ -261,6 +284,11 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         respuesta.Mensaje.Should().BeNull();
         mediador.Subidas.Should().ContainSingle();
         almacen.Eliminados.Should().BeEmpty();
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        var entrada = registro.Entradas.Should().ContainSingle().Which;
+        entrada.Nivel.Should().Be(LogLevel.Warning);
+        entrada.Contenido.Should().StartWith($"El documento del requerimiento {fila.Id} se ha guardado, pero no se ha podido leer el siguiente pendiente.")
+            .And.Contain($"RequerimientoId={fila.Id}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
     [Fact]

@@ -133,7 +133,9 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
-            Logger.LogError(ex, "Error al comprobar si se puede confirmar el aviso del hueco en Buzón.");
+            Logger.LogError(
+                "Error al comprobar si se puede confirmar el aviso del hueco en Buzón. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             return null;
         }
     }
@@ -182,7 +184,9 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al confirmar el aviso del hueco de la conexión {ConexionId}.", conexion.Id);
+            Logger.LogError(
+                "Error al confirmar el aviso del hueco de la conexión {ConexionId}. {Diagnostico}",
+                conexion.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(TextosAviso["ErrorConfirmarAvisoHueco"], TonoToast.Error);
         }
         finally
@@ -205,7 +209,9 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al recargar las conexiones de Buzón.");
+            Logger.LogError(
+                "Error al recargar las conexiones de Buzón. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(TextosAviso["AvisoRecargaFallida"], TonoToast.Error);
         }
     }
@@ -252,9 +258,13 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         {
             if (!EsCargaCarpetasVigente(generacion, token)) return;
             if (EsPermisoInsuficiente(ex))
-                Logger.LogWarning(ex, "Permisos insuficientes al cargar la estructura de carpetas de la conexión {ConexionId}.", conexionId);
+                Logger.LogWarning(
+                    "Permisos insuficientes al cargar la estructura de carpetas de la conexión {ConexionId}. {Diagnostico}",
+                    conexionId, DiagnosticoExcepcion.Describir(ex));
             else
-                Logger.LogError(ex, "Error al cargar la estructura de carpetas de la conexión {ConexionId}.", conexionId);
+                Logger.LogError(
+                    "Error al cargar la estructura de carpetas de la conexión {ConexionId}. {Diagnostico}",
+                    conexionId, DiagnosticoExcepcion.Describir(ex));
             _errorCarpetas = "No pudimos leer las carpetas de este buzón.";
         }
         finally
@@ -311,7 +321,9 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         catch (Exception ex)
         {
             if (!EsCargaMensajesVigente(generacion, token)) return;
-            Logger.LogError(ex, "Error al cargar mensajes de la carpeta {CarpetaId}.", _carpetaSeleccionadaId);
+            Logger.LogError(
+                "Error al cargar los mensajes de una carpeta de la conexión {ConexionId}. {Diagnostico}",
+                conexionId, DiagnosticoExcepcion.Describir(ex));
             _errorMensajes = "No pudimos leer el historial de esta carpeta.";
         }
         finally
@@ -392,7 +404,9 @@ public partial class Buzon : CaeManager.Web.Components.PaginaInteractiva, IDispo
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al enviar un mensaje nuevo desde la conexión {ConexionId}.", _conexionSeleccionadaId);
+            Logger.LogError(
+                "Error al enviar un mensaje nuevo desde la conexión {ConexionId}. {Diagnostico}",
+                _conexionSeleccionadaId, DiagnosticoExcepcion.Describir(ex));
             _redactarError = "No pudimos enviar el mensaje. Intenta nuevamente.";
         }
         finally
