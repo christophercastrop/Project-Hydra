@@ -74,7 +74,7 @@ public class VerificacionDataProtectionS3HostedServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Metadatos_denegados_tras_escribir_intentan_borrar_y_propagan_el_error_original(bool fallaBorrado)
+    public async Task Metadatos_denegados_tras_escribir_intentan_borrar_y_no_tumban_el_arranque(bool fallaBorrado)
     {
         var falloMetadatos = new AmazonS3Exception("La identidad IAM no puede consultar los metadatos.")
         {
@@ -95,7 +95,7 @@ public class VerificacionDataProtectionS3HostedServiceTests
         }, s3.Operaciones);
         Assert.Contains(ObjetoAjeno, s3.Objetos);
         Assert.Equal(fallaBorrado, s3.Objetos.Contains((Bucket, clave)));
-        Assert.Same(falloMetadatos, error);
+        Assert.Null(error);
     }
 
     private static VerificacionDataProtectionS3HostedService CrearSonda(S3Falso s3) => new(

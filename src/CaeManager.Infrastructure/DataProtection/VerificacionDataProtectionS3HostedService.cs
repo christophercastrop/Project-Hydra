@@ -12,9 +12,11 @@ namespace CaeManager.Infrastructure.DataProtection;
 /// Comprueba al arrancar que el bucket de <c>DataProtection:S3</c> configurado
 /// existe, es accesible y permite escribir, consultar los metadatos y borrar
 /// un objeto testigo con clave propia de cada ejecución, incluso cuando varias
-/// réplicas comparten prefijo. Un fallo de escritura o de consulta aborta el
-/// arranque. El borrado se intenta incluso si la prueba falla o se cancela, y
-/// su propio fallo se registra por separado.
+/// réplicas comparten prefijo. Un fallo de escritura o de consulta se registra y
+/// NO tumba el arranque, igual que VerificacionKmsHostedService: una incidencia
+/// pasajera de AWS no debe convertirse en una caída del producto. El borrado se
+/// intenta incluso si la prueba falla o se cancela, y su propio fallo se registra
+/// por separado.
 /// </summary>
 public class VerificacionDataProtectionS3HostedService(
     IOptions<DataProtectionS3Options> opciones,
@@ -44,6 +46,7 @@ public class VerificacionDataProtectionS3HostedService(
         using var cliente = _crearClienteS3(config);
         var clave = $"{config.Prefijo}{NombreTestigo}-{Guid.NewGuid():N}";
         var testigoBorrado = false;
+        var verificado = false;
 
         try
         {
@@ -55,6 +58,7 @@ public class VerificacionDataProtectionS3HostedService(
             }, cancellationToken);
 
             await cliente.GetObjectMetadataAsync(config.BucketName, clave, cancellationToken);
+            verificado = true;
         }
         catch (Exception ex)
         {
@@ -62,7 +66,6 @@ public class VerificacionDataProtectionS3HostedService(
                 "Llavero de Data Protection: falló la escritura o la consulta de metadatos de prueba " +
                 "en el bucket {Bucket}. Revisa AccessKeyId/SecretAccessKey/BucketName/Region y los permisos IAM.",
                 config.BucketName);
-            throw;
         }
         finally
         {
@@ -79,7 +82,7 @@ public class VerificacionDataProtectionS3HostedService(
             }
         }
 
-        if (testigoBorrado)
+        if (verificado && testigoBorrado)
         {
             logger.LogInformation(
                 "Llavero de Data Protection: S3 operativo (bucket {Bucket}, región {Region}, prefijo {Prefijo}). " +
