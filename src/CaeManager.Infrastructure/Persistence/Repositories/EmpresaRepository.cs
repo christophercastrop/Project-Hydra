@@ -14,9 +14,13 @@ public class EmpresaRepository(CaeManagerDbContext dbContext) : IEmpresaReposito
         await dbContext.ListarActualesAsync(dbContext.Empresas, e => !e.EstaEliminado, cancellationToken);
 
     public Task<bool> ExisteConRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
-        dbContext.Empresas.AnyAsync(
-            e => e.RazonSocial.ToUpper() == razonSocial.ToUpper() && (excluirId == null || e.Id != excluirId),
-            cancellationToken);
+        ActivasPorRazonSocial(razonSocial).AnyAsync(e => excluirId == null || e.Id != excluirId, cancellationToken);
+
+    public async Task<IReadOnlyList<Empresa>> ListarActivasPorRazonSocialAsync(string razonSocial, CancellationToken cancellationToken = default) =>
+        await ActivasPorRazonSocial(razonSocial).AsNoTracking().ToListAsync(cancellationToken);
+
+    private IQueryable<Empresa> ActivasPorRazonSocial(string razonSocial) =>
+        dbContext.Empresas.Where(e => e.RazonSocial.ToUpper() == razonSocial.Trim().ToUpper());
 
     public Task<Empresa?> ObtenerDuplicadaPorRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default)
     {
