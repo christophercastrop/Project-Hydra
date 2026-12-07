@@ -12,11 +12,12 @@ using Microsoft.Extensions.Logging;
 namespace CaeManager.Application.Operaciones.IncorporacionCartera.Commands;
 
 /// <summary>
-/// Retira la cartera que un Gestor CAE obtuvo por una solicitud aceptada. La
-/// puede revocar un Coordinador CAE del mismo Operador CAE, o el propio
-/// Gestor CAE sobre la suya; nadie más. Ser el solicitante no basta: hace falta
-/// seguir siendo Gestor CAE o Coordinador CAE activo en el Operador CAE (una
-/// cuenta degradada o desactivada no revoca ni la suya).
+/// Revoca una solicitud aceptada. El Coordinador CAE del mismo Operador CAE
+/// solo puede revocarla si la Asignación de Cartera vinculada sigue vigente,
+/// con el mismo criterio que la bandeja. Si ha perdido vigencia, devuelve <c>NoEncontrada</c>.
+/// El Gestor CAE puede revocar su propia solicitud aceptada con independencia
+/// de la vigencia de la Asignación de Cartera. En ambos casos se exige una cuenta
+/// activa con su rol en el Operador CAE.
 ///
 /// <para>
 /// En el circuito de quien revoca, el alcance se invalida al terminar
@@ -83,6 +84,10 @@ public class RevocarIncorporacionCarteraCommandHandler(
                 // del compartido que ResolverRelevoAsync toma sobre el Coordinador CAE, como en
                 // AsignarCarteraGestorCaeCommand.
                 await bloqueoCartera.BloquearExclusivoAsync(solicitud.SolicitanteUsuarioId, ct);
+
+                if (ctx.EsCoordinadorCae
+                    && (await IncorporacionesRevocables.FiltrarAsync(catalogo, [solicitud], ct)).Count == 0)
+                    return Result.Fallo(ErroresSolicitudCartera.NoEncontrada);
 
                 var sinPrincipal = (await catalogo.ObtenerOperacionesDondeEsPrincipalAsync(
                         ctx.OperadorTenantId, solicitud.SolicitanteUsuarioId, ct))
