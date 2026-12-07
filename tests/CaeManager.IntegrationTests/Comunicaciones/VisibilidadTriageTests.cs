@@ -166,8 +166,11 @@ public class VisibilidadTriageTests : IAsyncLifetime
         async Task<ConversacionDetalleDto?> DetalleComoGestorCae(Guid usuarioId)
         {
             await using var lectura = CrearContexto();
+            var alcance = AlcanceReal(lectura, usuarioId);
             var handler = new ObtenerConversacionPorIdQueryHandler(
-                lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura, AlcanceReal(lectura, usuarioId),
+                lectura, lectura, lectura, lectura, lectura,
+                ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(lectura, lectura, alcance),
+                lectura, lectura, alcance,
                 new GanssSanitizadorHtmlService(),
                 new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
             return await handler.Handle(new ObtenerConversacionPorIdQuery(origen.Id), CancellationToken.None);
