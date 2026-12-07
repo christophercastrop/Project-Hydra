@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Asignaciones.Queries.ObtenerAsignaciones;
+using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Exportacion;
 using CaeManager.Web.Features.Asignaciones.Recursos;
 using CaeManager.Application.Plataforma;
@@ -12,10 +13,8 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Asignaciones;
 
 /// <summary>
-/// Export plano de todas las asignaciones activas — Centro 360 (Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md
-/// § 0.1) sustituye a /asignaciones por el acordeón de /centros, pero se
-/// conserva este dato en tabla para auditoría/"dónde está Juan hoy", que no
-/// siempre se responde mejor por-centro. Mismo patrón que ClientesEndpoints.cs.
+/// Exportación de las asignaciones activas visibles desde el listado de Centros.
+/// Si el menú exige elegir un Tenant beneficiario, la descarga redirige al listado.
 /// </summary>
 public static class AsignacionesEndpoints
 {
@@ -27,13 +26,19 @@ public static class AsignacionesEndpoints
     }
 
     public static async Task<IResult> ExportarAsync(
-        IMediator mediator, [FromServices] ISesionPrivilegiadaActual sesionPrivilegiada,
+        IMediator mediator, ITenantActual tenantActual, [FromServices] ISesionPrivilegiadaActual sesionPrivilegiada,
         [Microsoft.AspNetCore.Mvc.FromServices] IRegistroExportacionService registroExportacion,
         [FromServices] IStringLocalizer<TextosAsignaciones> textos, CancellationToken cancellationToken)
     {
         // Soporte TALVEG no escribe en RegistrosAuditoria: lo que no deja rastro no se entrega.
         if (await sesionPrivilegiada.ObtenerAsync(cancellationToken) is not null)
             return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        var contexto = await ContextoEmpresaActiva.ResolverAsync(mediator, tenantActual, cancellationToken);
+        // El resolver absorbe la cancelación de la pantalla; la descarga debe detenerse aquí.
+        cancellationToken.ThrowIfCancellationRequested();
+        if (contexto.SinSeleccion)
+            return Results.Redirect("/centros");
 
         // Pagina en lotes en vez de TamanoPagina: int.MaxValue (P2.7):
         // no materializa toda la tabla de asignaciones del tenant de golpe.

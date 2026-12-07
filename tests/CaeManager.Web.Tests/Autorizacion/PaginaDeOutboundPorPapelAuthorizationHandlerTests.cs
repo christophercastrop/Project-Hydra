@@ -1,11 +1,15 @@
 using System.Security.Claims;
 using CaeManager.Application.Common;
+using CaeManager.Application.Importacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.Clientes;
 using CaeManager.Web.Services.Autorizacion;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -63,6 +67,40 @@ public class PaginaDeOutboundPorPapelAuthorizationHandlerTests
         (await AutorizarAsync(Con(Roles.GestorCae), marcado, new UsuarioConPapel(PapelActivo.Inbound))).Succeeded.Should().BeFalse();
         (await AutorizarAsync(Con(Roles.GestorCae), marcado, new UsuarioConPapel(PapelActivo.Outbound))).Succeeded.Should().BeTrue();
         (await AutorizarAsync(Con(Roles.GestorCae), PeticionA(), new UsuarioConPapel(PapelActivo.Inbound))).Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("/clientes/plantilla.xlsx", PapelActivo.Inbound, false)]
+    [InlineData("/clientes/plantilla.xlsx", PapelActivo.Outbound, true)]
+    [InlineData("/clientes/plantilla.xlsx", PapelActivo.TenantDeOrigen, false)]
+    [InlineData("/clientes/plantilla-combinada.xlsx", PapelActivo.Inbound, false)]
+    [InlineData("/clientes/plantilla-combinada.xlsx", PapelActivo.Outbound, true)]
+    [InlineData("/clientes/plantilla-combinada.xlsx", PapelActivo.TenantDeOrigen, false)]
+    public async Task Las_plantillas_aplican_la_misma_condicion_de_papel_que_las_pantallas(
+        string ruta, PapelActivo papel, bool permite)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        // El enlace de parámetros necesita reconocer estos servicios al materializar los endpoints.
+        builder.Services.AddSingleton<MediatR.IMediator>(_ => null!);
+        builder.Services.AddSingleton<ITenantActual>(_ => null!);
+        builder.Services.AddSingleton<IRegistroExportacionService>(_ => null!);
+        builder.Services.AddSingleton<IPlantillaClientesService>(_ => null!);
+        builder.Services.AddSingleton<IPlantillaCombinadaService>(_ => null!);
+        await using var app = builder.Build();
+        app.MapClientesEndpoints();
+
+        var endpoint = ((IEndpointRouteBuilder)app).DataSources
+            .SelectMany(fuente => fuente.Endpoints)
+            .OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == ruta);
+        var politica = endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>().Should().ContainSingle().Subject;
+        var http = new DefaultHttpContext();
+        http.SetEndpoint(endpoint);
+
+        var resultado = await AutorizarAsync(Con(Roles.CoordinadorCae), http, new UsuarioConPapel(papel), politica,
+            soloInbound: new SoloInboundFijo(true));
+
+        resultado.Succeeded.Should().Be(permite);
     }
 
     /// <summary>
