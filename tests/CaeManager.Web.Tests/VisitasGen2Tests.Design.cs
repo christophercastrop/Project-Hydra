@@ -161,9 +161,31 @@ public partial class VisitasGen2Tests
     }
 
     [Fact]
+    public async Task La_fila_desplegada_sin_trabajadores_visibles_conserva_el_total_de_la_visita()
+    {
+        var mediator = new MediatorVisitas
+        {
+            Visitas = { Visita("Centro Norte") with { TotalTrabajadores = 2, TrabajadoresListos = 1 } },
+            Documentacion = new(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), []),
+        };
+        var cut = Renderizar(mediator);
+
+        await Fila(cut, "Centro Norte").QuerySelector(".visitas-expandir")!.ClickAsync(new MouseEventArgs());
+
+        var desplegada = cut.Find(".visitas-fila-desplegada");
+        desplegada.TextContent.Should().Contain("1 de 2 trabajadores listos")
+            .And.NotContain("No hay trabajadores en esta visita.");
+        desplegada.QuerySelectorAll(".visitas-hijo").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task El_error_de_preparacion_se_puede_reintentar_sin_ninguna_escritura()
     {
-        var mediator = new MediatorVisitas { Visitas = { Visita("Centro Norte") }, FallarDocumentacion = true };
+        var mediator = new MediatorVisitas
+        {
+            Visitas = { Visita("Centro Norte") with { TotalTrabajadores = 0 } },
+            FallarDocumentacion = true,
+        };
         var cut = Renderizar(mediator);
         await Fila(cut, "Centro Norte").QuerySelector(".visitas-expandir")!.ClickAsync(new MouseEventArgs());
         cut.Find(".visitas-fila-desplegada [role=alert]").TextContent.Should().Contain("No pudimos cargar la preparación");
