@@ -2,12 +2,14 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.ConfirmarClasificacionRuidoMensaje;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Gestiones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Application.Tests.Proyectos;
 using CaeManager.Application.Tests.Reclamaciones;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Application.Visitas;
@@ -289,11 +291,15 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
             return centro;
         }
 
-        public ObtenerConversacionPorIdQueryHandler Detalle() => new(
-            _centros, Comunicaciones, new TrabajadoresQueryContextFalso(), new TiposDocumentoQueryContextFalso(),
-            new VisitasVacias(), new DocumentosQueryContextFalso(), new EmpresasQueryContextFalso(),
-            new ReclamacionesQueryContextFalso(), Alcance(), new SanitizadorIdentidad(), new MotorQueNoSeUsa(),
-            PoliticaNotaInternaPruebas.Con("GestorCae"));
+        public ObtenerConversacionPorIdQueryHandler Detalle()
+        {
+            var alcance = Alcance();
+            return new(_centros, Comunicaciones, new TrabajadoresQueryContextFalso(), new TiposDocumentoQueryContextFalso(),
+                new VisitasVacias(), ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
+                    new DocumentosQueryContextFalso(), new ProyectosQueryContextFalso(), alcance),
+                new EmpresasQueryContextFalso(), new ReclamacionesQueryContextFalso(), alcance, new SanitizadorIdentidad(),
+                new MotorQueNoSeUsa(), PoliticaNotaInternaPruebas.Con("GestorCae"));
+        }
 
         public ObtenerConversacionesQueryHandler Bandeja() => new(
             new EmpresasQueryContextFalso(), Comunicaciones, new IntegracionesQueryContextFalso(), _centros,

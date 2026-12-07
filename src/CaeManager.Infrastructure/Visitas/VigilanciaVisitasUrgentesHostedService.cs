@@ -29,9 +29,8 @@ namespace CaeManager.Infrastructure.Visitas;
 ///
 /// Alcance: el Tenant entero, ya acotado por <see cref="AmbitoTenantExplicito"/>. Visitas y
 /// sugerencias se calculan con <c>CalcularAsync</c> y <c>centroIdsVisibles: null</c>, sin pasar por
-/// la Query de la cola ni por <see cref="IAlcanceDatosService"/>: ese servicio depende del usuario
-/// de la sesión, inexistente en un job de fondo, y sin usuario el alcance es vacío, así que el aviso
-/// nunca saldría y el trabajo se registraría «exitoso, 0 evaluados».
+/// el filtro de Centros de una sesión. El filtro por lotes de Comunicaciones se aplica en modo sin usuario,
+/// que excluye las conversaciones de buzones personales y de conexiones eliminadas.
 ///
 /// Destinatarios: cuentas activas que ejercen Administrador o Dirección CAE sobre el Tenant
 /// propietario entero. Para una cuenta externa visible se comprueba la Asignación de Operación
@@ -171,10 +170,10 @@ public class VigilanciaVisitasUrgentesHostedService(
     }
 
     /// <summary>
-    /// Cuántas gestiones urgentes hay en el Tenant entero. Lee todas las candidatas, como /bandeja y Mi
-    /// trabajo (<see cref="ObtenerVisitasUrgentesQuery"/>): el aviso enlaza allí y no puede contar una que
-    /// la cola no enseñe. Un cero aquí retira el aviso (ver <see cref="SincronizarAvisos"/>), de ahí que
-    /// <c>LeerTodasAsync</c> no pueda saltarse una fila aunque otras cambien durante la lectura.
+    /// Cuántas gestiones urgentes hay en el Tenant entero. El aviso enlaza a Mi trabajo y no cuenta
+    /// sugerencias de conversaciones que la cola del destinatario no enseña.
+    /// Un cero aquí retira el aviso (ver <see cref="SincronizarAvisos"/>), de ahí que <c>LeerTodasAsync</c>
+    /// deba leer todas las candidatas aunque otras cambien durante la lectura.
     /// </summary>
     protected virtual async Task<int> ContarGestionesUrgentesAsync(IServiceScope ambito, CancellationToken stoppingToken)
     {
@@ -182,11 +181,12 @@ public class VigilanciaVisitasUrgentesHostedService(
         var alcanceDatos = ambito.ServiceProvider.GetRequiredService<IAlcanceDatosService>();
 
         // Instanciados directos, sin pasar por MediatR: igual que en
-        // EnvioAlertasVencimientoHostedService, CalcularAsync es el punto de
-        // entrada explícito para esto, y el alcance solo lo usaría Handle.
+        // EnvioAlertasVencimientoHostedService. CalcularAsync aplica la visibilidad de fondo.
         var visitasHandler = new ObtenerVisitasQueryHandler(
             dbContext, dbContext, dbContext, dbContext, dbContext, dbContext, alcanceDatos, dbContext);
-        var sugerenciasHandler = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(dbContext, dbContext, dbContext, alcanceDatos);
+        var sugerenciasHandler = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
+            dbContext, dbContext, dbContext, dbContext, alcanceDatos,
+            ambito.ServiceProvider.GetRequiredService<ICurrentUserService>(), ambito.ServiceProvider.GetRequiredService<ITenantActual>());
 
         var visitas = await visitasHandler.LeerTodasAsync(
             GestionesUrgentesDeVisita.ConsultaCandidatas(), centroIdsVisibles: null, stoppingToken);

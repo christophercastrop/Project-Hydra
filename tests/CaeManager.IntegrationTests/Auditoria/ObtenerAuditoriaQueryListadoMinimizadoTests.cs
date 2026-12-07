@@ -1,4 +1,5 @@
 using CaeManager.Application.Auditoria.Queries;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -239,7 +240,9 @@ public class ObtenerAuditoriaQueryListadoMinimizadoTests : IAsyncLifetime
     {
         await using var contexto = CrearContexto(_tenant);
         var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
-        var handler = new ObtenerAuditoriaQueryHandler(contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto, tenantActual);
+        var handler = new ObtenerAuditoriaQueryHandler(
+            contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto, tenantActual,
+            new CurrentUserServiceFalso(rol: "Administrador"), new InvalidadorAlcanceInerte(), []);
 
         var resultado = await handler.Handle(
             new ObtenerAuditoriaQuery(EntidadTipo: null, UsuarioId: null, Pagina: 1, TamanoPagina: 30),

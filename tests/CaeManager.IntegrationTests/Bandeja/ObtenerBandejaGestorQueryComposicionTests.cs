@@ -9,6 +9,7 @@ using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -25,20 +26,15 @@ using Xunit;
 namespace CaeManager.IntegrationTests.Bandeja;
 
 /// <summary>
-/// La composición de <c>ObtenerBandejaGestorQuery</c> vía <see cref="IMediator"/>
-/// (fan-out a ObtenerAlertasQuery + ObtenerRevisionesIaPendientesQuery +
-/// ObtenerRequisitosDocumentalesPendientesQuery) ya está probada en su lógica
-/// de fusión pura por <c>ObtenerBandejaGestorQueryHandlerTests</c>
-/// (Application.Tests, sin PostgreSQL). Este test cubre lo que aquel no
-/// puede: que el cableado real de DI (mismo <c>AddApplication()</c> que usa
-/// la app) resuelve y compone las tres Queries correctamente contra datos
-/// reales — mismo motivo que <c>DashboardEjecutivoMultiTenantTests</c>
-/// prueba su propio fan-out con un contenedor real en vez de solo mocks.
+/// Comprueba que <c>ObtenerBandejaGestorQuery</c> compone sus fuentes vía <see cref="IMediator"/>
+/// con <c>AddApplication()</c> y PostgreSQL. Las sugerencias de Visita conservan la visibilidad
+/// de la conversación de origen además del filtro de cartera de Centros.
 /// </summary>
 public class ObtenerBandejaGestorQueryComposicionTests : IAsyncLifetime
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
+    private readonly Guid _usuarioId = Guid.NewGuid();
     private CaeManagerDbContext _dbContext = null!;
     private ServiceProvider _servicios = null!;
     private Centro _centro = null!;
@@ -81,11 +77,13 @@ public class ObtenerBandejaGestorQueryComposicionTests : IAsyncLifetime
         servicios.AddSingleton<CaeManager.Application.Configuracion.IConfiguracionQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Visitas.IVisitasQueryContext>(_dbContext);
         servicios.AddSingleton<CaeManager.Application.Comunicaciones.IComunicacionesQueryContext>(_dbContext);
+        // Las sugerencias de Visita comprueban la conexión del buzón de origen.
+        servicios.AddSingleton<CaeManager.Application.Integraciones.IIntegracionesQueryContext>(_dbContext);
         // ObtenerBandejaGestorQuery hace fan-out también a
         // ObtenerAcreditacionesPorProveedorQuery ("Subir a [Plataforma]").
         servicios.AddSingleton<CaeManager.Application.Integraciones.IProveedoresPlataformaCaeQueryContext>(_dbContext);
         servicios.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso());
-        servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(Guid.NewGuid(), tenantOrigenId: _tenant));
+        servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(_usuarioId, tenantOrigenId: _tenant));
         _servicios = servicios.BuildServiceProvider();
 
         var cliente = Empresa.CrearComoCliente("Bandeja Composición S.L.", "B12345674", false, null, null);
@@ -160,6 +158,33 @@ public class ObtenerBandejaGestorQueryComposicionTests : IAsyncLifetime
         resultado.Should().HaveCount(5);
         resultado.Count(i => i.Tipo == TipoItemBandeja.Faltante).Should().Be(2);
         resultado.Should().ContainSingle(i => i.Tipo == TipoItemBandeja.RequisitoPendiente);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Solo_el_Gestor_CAE_propietario_del_buzon_personal_ve_su_sugerencia_de_Visita(bool buzonPropio)
+    {
+        var buzon = new ConexionIntegracion("personal@ejemplo.test", "Buzón personal",
+            gestorPropietarioId: buzonPropio ? _usuarioId : Guid.NewGuid());
+        var conversacion = new Conversacion("Solicitud de entrada", clienteId: _centro.ClienteId);
+        conversacion.AsociarConexion(buzon.Id, "solicitud-del-buzon-personal");
+        _dbContext.ConexionesIntegracion.Add(buzon);
+        _dbContext.Conversaciones.Add(conversacion);
+        await _dbContext.SaveChangesAsync();
+
+        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo,
+            "cliente@ejemplo.com", "Necesitamos entrar hoy mismo");
+        await _dbContext.SaveChangesAsync();
+        var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, _centro.Id, null, null, "Pide entrar hoy mismo", 90, 90, 0);
+        _dbContext.SugerenciasVisitaCorreo.Add(sugerencia);
+        await _dbContext.SaveChangesAsync();
+
+        var resultado = await _servicios.GetRequiredService<IMediator>().Send(new ObtenerBandejaGestorQuery());
+
+        var sugerenciasUrgentes = resultado.Where(i => i.Tipo == TipoItemBandeja.SugerenciaVisitaUrgente);
+        sugerenciasUrgentes.Should().Contain(i => i.SugerenciaVisitaId != sugerencia.Id);
+        sugerenciasUrgentes.Count(i => i.SugerenciaVisitaId == sugerencia.Id).Should().Be(buzonPropio ? 1 : 0);
     }
 
     /// <summary>

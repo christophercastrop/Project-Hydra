@@ -419,7 +419,8 @@ public class ReglasDeNegocioSinCopiasTests
 
         // --- Búsqueda por Id de un documento que ya se nombró (el historial referencia a documentos que pudieron
         //     sustituirse: el dato referenciado se resuelve aunque sea historial). ---
-        ["src/CaeManager.Application/Comunicaciones/Queries/ObtenerConversacionPorId/ObtenerConversacionPorIdQuery.cs"] = 2,
+        // Documentos resuelve en una sola proyección por Id las citas y el historial de Comunicaciones, tras autorizar el lote.
+        ["src/CaeManager.Application/Documentos/LectorDocumentosLegibles.cs"] = 1,
         ["src/CaeManager.Application/Comunicaciones/Deteccion/ClasificacionRuidoMensajeService.cs"] = 1,
         ["src/CaeManager.Application/Visitas/Antelacion/EvaluadorExpedienteVisitaService.cs"] = 1,
         // Una reclamación enviada nombra Documentos que pudieron renovarse después: se resuelve su Trabajador por Id

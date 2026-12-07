@@ -1,3 +1,4 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
@@ -30,36 +31,21 @@ public record VisitaDetalleDto(
 public class ObtenerVisitaPorIdQueryHandler(
     ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos,
     IPoliticaNotaInterna politicaNotaInterna)
-    : IRequestHandler<ObtenerVisitaPorIdQuery, VisitaDetalleDto?>
+    : IRequestHandler<ObtenerVisitaPorIdQuery, VisitaDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Visita";
+
+    async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken)
+    {
+        var fichas = await ConsultarFichaVisibleAsync(entidadId, cancellationToken);
+        return await fichas.AnyAsync(cancellationToken);
+    }
+
     public async Task<VisitaDetalleDto?> Handle(ObtenerVisitaPorIdQuery request, CancellationToken cancellationToken)
     {
-        var visita = await (
-            from v in visitasContext.Visitas
-            join centro in centrosContext.Centros on v.CentroId equals centro.Id
-            // F3b — ClienteId ahora repunta contra Empresas (join independiente
-            // del de EmpresaId de abajo: son dos roles distintos sobre la misma tabla).
-            join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id
-            join empresa in empresasContext.Empresas on centro.EmpresaId equals empresa.Id
-            where v.Id == request.Id
-            select new
-            {
-                v.Id,
-                v.CentroId,
-                CentroNombre = centro.Nombre,
-                ClienteRazonSocial = cliente.RazonSocial,
-                EmpresaRazonSocial = empresa.RazonSocial,
-                v.FechaInicio,
-                v.FechaFin,
-                v.NotificadoCliente,
-                v.Notas,
-                v.HoraEstimadaAcceso,
-                v.Version
-            })
-            .FirstOrDefaultAsync(cancellationToken);
-
+        var fichas = await ConsultarFichaVisibleAsync(request.Id, cancellationToken);
+        var visita = await fichas.FirstOrDefaultAsync(cancellationToken);
         if (visita is null) return null;
-        if (!await alcanceDatos.CentroVisibleAsync(visita.CentroId, cancellationToken)) return null;
 
         var trabajadoresVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var vinculosVisibles = visitasContext.VisitasTrabajadores
@@ -74,8 +60,39 @@ public class ObtenerVisitaPorIdQueryHandler(
         var conNotaInterna = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
 
         return new VisitaDetalleDto(
-            visita.Id, visita.CentroId, visita.CentroNombre, visita.ClienteRazonSocial, visita.EmpresaRazonSocial,
+            visita.Id, visita.CentroId, visita.CentroNombre, visita.ClienteEmpresarialRazonSocial, visita.EmpresaPropiaRazonSocial,
             visita.FechaInicio, visita.FechaFin, trabajadorIds, visita.NotificadoCliente, conNotaInterna ? visita.Notas : null,
             visita.HoraEstimadaAcceso, visita.Version, conNotaInterna);
     }
+
+    private async Task<IQueryable<FilaFicha>> ConsultarFichaVisibleAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var centrosVisibles = await alcanceDatos.CentrosVisiblesAsync(cancellationToken);
+        var visitas = visitasContext.Visitas.Where(v => v.Id == id);
+        if (centrosVisibles is not null)
+            visitas = visitas.Where(v => centrosVisibles.Contains(v.CentroId));
+
+        // Los filtros de EF se aplican a la Visita, al Centro y a las dos Empresas del Centro.
+        return from visita in visitas
+               join centro in centrosContext.Centros on visita.CentroId equals centro.Id
+               join clienteEmpresarial in empresasContext.Empresas on centro.ClienteId equals clienteEmpresarial.Id
+               join empresaPropia in empresasContext.Empresas on centro.EmpresaId equals empresaPropia.Id
+               select new FilaFicha(
+                   visita.Id, visita.CentroId, centro.Nombre, clienteEmpresarial.RazonSocial, empresaPropia.RazonSocial,
+                   visita.FechaInicio, visita.FechaFin, visita.NotificadoCliente, visita.Notas,
+                   visita.HoraEstimadaAcceso, visita.Version);
+    }
+
+    private sealed record FilaFicha(
+        Guid Id,
+        Guid CentroId,
+        string CentroNombre,
+        string ClienteEmpresarialRazonSocial,
+        string EmpresaPropiaRazonSocial,
+        DateOnly FechaInicio,
+        DateOnly FechaFin,
+        bool NotificadoCliente,
+        string? Notas,
+        TimeOnly? HoraEstimadaAcceso,
+        Guid Version);
 }

@@ -31,6 +31,16 @@ public static class ApplicationServiceCollectionExtensions
         var ensamblado = Assembly.GetExecutingAssembly();
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(ensamblado));
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Centros.Queries.ObtenerCentroPorId.ObtenerCentroPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Clientes.Queries.ObtenerClientePorId.ObtenerClientePorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Documentos.Queries.ObtenerDocumentoPorId.ObtenerDocumentoPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Empresas.Queries.ObtenerEmpresaPorId.ObtenerEmpresaPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Proyectos.Queries.ObtenerProyectoPorId.ObtenerProyectoPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Subcontratas.Queries.ObtenerSubcontrataPorId.ObtenerSubcontrataPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Trabajadores.Queries.ObtenerTrabajadorPorId.ObtenerTrabajadorPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Vehiculos.Queries.ObtenerVehiculoPorId.VisibilidadHistorialVehiculo>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Visitas.Queries.ObtenerVisitaPorId.ObtenerVisitaPorIdQueryHandler>();
+
         services.AddValidatorsFromAssembly(ensamblado);
         services.AddOptions<CaeManager.Application.AsistenteIa.AsistenteConsultaOptions>();
         services.TryAddSingleton(TimeProvider.System);
@@ -281,6 +291,9 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<
             Documentos.SituacionEnCentro.ISituacionDocumentosEnCentrosService,
             Documentos.SituacionEnCentro.SituacionDocumentosEnCentrosService>();
+        services.AddScoped<ILectorDocumentosLegibles>(sp => CrearLectorDocumentosLegibles(
+            sp.GetRequiredService<IDocumentosQueryContext>(), sp.GetRequiredService<Proyectos.IProyectosQueryContext>(),
+            sp.GetRequiredService<IAlcanceDatosService>()));
         // La vista previa de una reclamación llama a PrepararAsync de los handlers de envío (una sola
         // implementación de «qué se envía y a quién»): hace falta resolverlos como clases concretas.
         services.AddScoped<Reclamaciones.Commands.EnviarReclamacion.EnviarReclamacionCommandHandler>();
@@ -354,6 +367,12 @@ public static class ApplicationServiceCollectionExtensions
 
         return services;
     }
+
+    // La composición conecta la puerta común de lectura, que resuelve el Cliente empresarial de los Documentos de Proyecto.
+    internal static ILectorDocumentosLegibles CrearLectorDocumentosLegibles(
+        IDocumentosQueryContext documentosContext, Proyectos.IProyectosQueryContext proyectosContext, IAlcanceDatosService alcanceDatos) =>
+        new LectorDocumentosLegibles(documentosContext, (ids, ct) =>
+            alcanceDatos.DocumentosLegiblesAsync(ids, documentosContext, proyectosContext, ct));
 
     private static void AgregarMemoPorContexto<TMemo>(IServiceCollection services)
         where TMemo : class, IMemoPorContexto

@@ -1,5 +1,6 @@
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Trabajadores;
@@ -86,8 +87,14 @@ public record TrabajadorDetalleDto(
 /// </summary>
 public class ObtenerTrabajadorPorIdQueryHandler(IEmpresasQueryContext empresasContext, ITrabajadoresQueryContext trabajadoresContext,
     IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna)
-    : IRequestHandler<ObtenerTrabajadorPorIdQuery, TrabajadorDetalleDto?>
+    : IRequestHandler<ObtenerTrabajadorPorIdQuery, TrabajadorDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Trabajador";
+
+    async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
+        await alcanceDatos.TrabajadorVisibleAsync(entidadId, cancellationToken)
+        && await trabajadoresContext.Trabajadores.AnyAsync(t => t.Id == entidadId, cancellationToken);
+
     public async Task<TrabajadorDetalleDto?> Handle(ObtenerTrabajadorPorIdQuery request, CancellationToken cancellationToken)
     {
         if (!await alcanceDatos.TrabajadorVisibleAsync(request.Id, cancellationToken)) return null;

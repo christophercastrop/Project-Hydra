@@ -10,9 +10,8 @@ namespace CaeManager.Application.Comunicaciones;
 /// (<see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/>, y con ella
 /// <see cref="AlcanceDeMensajesDeConversacion.MensajeVisibleAsync"/>), traducida a SQL (D-6 b, R-3a). La usa la bandeja de
 /// Comunicaciones (<c>ObtenerConversacionesQuery</c>), para que el listado no muestre lo que la acción rechaza ni al revés.
-/// Las sugerencias de visita de Mi trabajo y de la Bandeja del Gestor CAE todavía no la usan: listan por Centro, y su
-/// alineación con la acción va en un incremento propio, con su presupuesto de SQL. Son las dos mitades de
-/// <c>ConversacionVisibleAsync</c>:
+/// El handler de sugerencias de Visita aplica este filtro por lotes directamente, junto al filtro de Centros de la sesión.
+/// El prellenado comprueba la conversación de origen con <c>ConversacionVisibleAsync</c>. La regla de conversación tiene dos partes:
 /// <list type="number">
 /// <item>La regla por anclas de <see cref="VisibilidadConversacion"/> (<see cref="VisibilidadConversacion.Predicado{T}"/>),
 /// la misma expresión que el detalle evalúa en memoria: cartera del Cliente empresarial, alcance de gestión de la Empresa
@@ -25,26 +24,54 @@ namespace CaeManager.Application.Comunicaciones;
 /// conversaciones. La lista de excluidas solo puede estrechar.</item>
 /// </list>
 /// Queda una diferencia, anterior a R-3a: una conversación cuya <c>ConexionIntegracionId</c> no existe (la columna no
-/// tiene clave foránea) sigue en la lista, y el detalle la cierra.
+/// tiene clave foránea) sigue en la Bandeja de entrada. El detalle y las sugerencias de Visita exigen que exista la conexión.
 /// </summary>
 public static class ConversacionesVisibles
 {
-    public static async Task<IQueryable<Conversacion>> FiltrarAsync(
+    public static Task<IQueryable<Conversacion>> FiltrarAsync(
         IQueryable<Conversacion> conversaciones,
         IAlcanceDatosService alcanceDatos,
         ICurrentUserService currentUserService,
         IIntegracionesQueryContext integracionesContext,
         ITenantActual tenantActual,
+        CancellationToken cancellationToken) => FiltrarAsync(
+            conversaciones, alcanceDatos, currentUserService, integracionesContext, tenantActual,
+            exigirConexionExistente: false, cancellationToken);
+
+    /// <summary>
+    /// Las sugerencias de Visita exigen una conexión visible cuando el hilo tiene una conexión asociada.
+    /// Sin sesión, el cálculo de fondo conserva los buzones compartidos del Tenant y excluye los personales.
+    /// </summary>
+    internal static async Task<IQueryable<Conversacion>> FiltrarAsync(
+        IQueryable<Conversacion> conversaciones,
+        IAlcanceDatosService? alcanceDatos,
+        ICurrentUserService currentUserService,
+        IIntegracionesQueryContext integracionesContext,
+        ITenantActual tenantActual,
+        bool exigirConexionExistente,
         CancellationToken cancellationToken)
     {
-        var visibilidad = await VisibilidadConversacion.ResolverAsync(alcanceDatos, cancellationToken);
-        var visibles = conversaciones.Where(visibilidad.Predicado<Conversacion>(
-            c => c.ClienteId, c => c.EmpresaId, c => c.ConexionIntegracionId));
+        if (alcanceDatos is not null)
+        {
+            var visibilidad = await VisibilidadConversacion.ResolverAsync(alcanceDatos, cancellationToken);
+            conversaciones = conversaciones.Where(visibilidad.Predicado<Conversacion>(
+                c => c.ClienteId, c => c.EmpresaId, c => c.ConexionIntegracionId));
+        }
+
+        if (exigirConexionExistente)
+        {
+            var usuarioActualId = alcanceDatos is null ? null : await currentUserService.ObtenerUsuarioActualIdAsync();
+            var permitidas = await integracionesContext.ConexionesIntegracion
+                .Where(c => c.GestorPropietarioId == null || c.GestorPropietarioId == usuarioActualId)
+                .Select(c => c.Id)
+                .ToListAsync(cancellationToken);
+            return conversaciones.Where(c => c.ConexionIntegracionId == null || permitidas.Contains(c.ConexionIntegracionId!.Value));
+        }
 
         var excluidas = await ConexionesExcluidasAsync(currentUserService, integracionesContext, tenantActual, cancellationToken);
         return excluidas.Count == 0
-            ? visibles
-            : visibles.Where(c => c.ConexionIntegracionId == null || !excluidas.Contains(c.ConexionIntegracionId!.Value));
+            ? conversaciones
+            : conversaciones.Where(c => c.ConexionIntegracionId == null || !excluidas.Contains(c.ConexionIntegracionId!.Value));
     }
 
     /// <summary>

@@ -129,6 +129,7 @@ public class MiTrabajoAcreditacionVencidaBajoRlsTests : IAsyncLifetime
         servicios.AddSingleton<CaeManager.Application.Configuracion.IConfiguracionQueryContext>(_runtime);
         servicios.AddSingleton<CaeManager.Application.Visitas.IVisitasQueryContext>(_runtime);
         servicios.AddSingleton<CaeManager.Application.Comunicaciones.IComunicacionesQueryContext>(_runtime);
+        servicios.AddSingleton<CaeManager.Application.Integraciones.IIntegracionesQueryContext>(_runtime);
         servicios.AddSingleton<CaeManager.Application.Integraciones.IProveedoresPlataformaCaeQueryContext>(_runtime);
         servicios.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso());
         servicios.AddSingleton<ICurrentUserService>(usuario);
