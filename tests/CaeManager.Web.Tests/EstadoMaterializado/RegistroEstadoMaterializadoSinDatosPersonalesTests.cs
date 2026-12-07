@@ -1,5 +1,7 @@
 using System.Data.Common;
 using CaeManager.Application.EstadoMaterializado.Frescura;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.EstadoMaterializado;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -69,11 +71,11 @@ public class RegistroEstadoMaterializadoSinDatosPersonalesTests
     }
 
     [Fact]
-    public async Task Si_fallan_el_recalculo_tras_el_guardado_y_su_encolado_se_registran_los_ids_y_el_diagnostico()
+    public async Task Si_fallan_el_recalculo_tras_el_guardado_y_su_encolado_se_registran_los_ids_los_disparadores_y_el_diagnostico()
     {
         var tenantId = Guid.NewGuid();
         var cambios = new CambiosEstadoDetectados();
-        cambios.De(tenantId).Disparadores.Add(DireccionPersonal);
+        cambios.De(tenantId).Disparadores.UnionWith([nameof(Documento), nameof(Trabajador)]);
         var registro = new RegistroQueCapturaTodo<RecalculoEstadoEnLinea>();
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql("Host=localhost;Database=sin-servidor;Username=x;Password=x")
@@ -91,6 +93,7 @@ public class RegistroEstadoMaterializadoSinDatosPersonalesTests
         errores[0].Contenido.Should().Contain("Estado materializado: falló el recálculo tras el guardado; se encola el recálculo");
         errores[1].Contenido.Should().Contain("Estado materializado: tampoco se pudo encolar el recálculo");
         errores.Should().OnlyContain(e => e.Contenido.Contains($"TenantIds={tenantId}")
+            && e.Contenido.Contains($"Disparadores={tenantId}: {nameof(Documento)}, {nameof(Trabajador)}")
             && e.Contenido.Contains("Diagnostico=IOException"));
     }
 

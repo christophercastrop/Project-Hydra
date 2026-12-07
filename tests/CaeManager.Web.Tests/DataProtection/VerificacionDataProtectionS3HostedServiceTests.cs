@@ -15,6 +15,7 @@ public class VerificacionDataProtectionS3HostedServiceTests
 {
     private const string Bucket = "bucket-pruebas";
     private const string Prefijo = "claves-dp/";
+    private const string Region = "eu-west-1";
     private static readonly (string Bucket, string Clave) ObjetoAjeno = (Bucket, Prefijo + "key-1.xml");
 
     [Theory]
@@ -113,9 +114,23 @@ public class VerificacionDataProtectionS3HostedServiceTests
                 .And.Contain("Diagnostico=AmazonS3Exception");
     }
 
+    [Fact]
+    public async Task Una_verificacion_correcta_registra_el_exito_sin_bucket_ni_prefijo()
+    {
+        var registro = new RegistroQueCapturaTodo<VerificacionDataProtectionS3HostedService>();
+
+        await CrearSonda(new S3Falso(), registro).StartAsync(CancellationToken.None);
+
+        registro.DebeEstarLimpioDeDatosPersonales(Bucket, Prefijo, "Bucket=", "Prefijo=");
+        var entrada = Assert.Single(registro.Entradas);
+        Assert.Equal(LogLevel.Information, entrada.Nivel);
+        entrada.Contenido.Should().Contain($"Llavero de Data Protection: S3 operativo (región {Region}). " +
+            "Todas las réplicas comparten el mismo juego de claves.").And.Contain($"Region={Region}");
+    }
+
     private static VerificacionDataProtectionS3HostedService CrearSonda(
         S3Falso s3, ILogger<VerificacionDataProtectionS3HostedService>? registro = null) => new(
-        Options.Create(new DataProtectionS3Options { BucketName = Bucket, Prefijo = Prefijo }),
+        Options.Create(new DataProtectionS3Options { BucketName = Bucket, Prefijo = Prefijo, Region = Region }),
         registro ?? NullLogger<VerificacionDataProtectionS3HostedService>.Instance,
         _ => s3.CrearCliente());
 

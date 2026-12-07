@@ -16,7 +16,7 @@ namespace CaeManager.Infrastructure.DataProtection;
 /// NO tumba el arranque, igual que VerificacionKmsHostedService: una incidencia
 /// pasajera de AWS no debe convertirse en una caída del producto. El borrado se
 /// intenta incluso si la prueba falla o se cancela, y su propio fallo se registra
-/// por separado.
+/// por separado. La confirmación de éxito registra la región de S3.
 /// </summary>
 public class VerificacionDataProtectionS3HostedService(
     IOptions<DataProtectionS3Options> opciones,
@@ -85,9 +85,9 @@ public class VerificacionDataProtectionS3HostedService(
         if (verificado && testigoBorrado)
         {
             logger.LogInformation(
-                "Llavero de Data Protection: S3 operativo (bucket {Bucket}, región {Region}, prefijo {Prefijo}). " +
+                "Llavero de Data Protection: S3 operativo (región {Region}). " +
                 "Todas las réplicas comparten el mismo juego de claves.",
-                config.BucketName, config.Region, config.Prefijo);
+                config.Region);
         }
     }
 
