@@ -359,7 +359,7 @@ public class RegistrosDeM9ResidualTests
             if (clase == "global::CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseAbortadaException"
                 && propiedad.Name is "Faltan" or "Sobran"
                 && propiedad.Type is INamedTypeSymbol
-                    { Name: "IReadOnlyList", TypeArguments: [{ SpecialType: SpecialType.System_String }] } lista
+                { Name: "IReadOnlyList", TypeArguments: [{ SpecialType: SpecialType.System_String }] } lista
                 && lista.ContainingNamespace.ToDisplayString() == "System.Collections.Generic")
                 return EsUsoPermitidoDeIdsDeMigracion(miembro, modelo);
         }
