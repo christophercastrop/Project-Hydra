@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Commands.CrearOperadorCaeExterno;
 using CaeManager.Application.Tenants.Commands.CrearTenantPropietarioDeOperadorCaeExterno;
 using CaeManager.Application.Tenants.Queries.ObtenerOperadoresCaeExternos;
@@ -93,7 +94,7 @@ public partial class OperadoresCaeExternosPanel : ComponentBase, IDisposable
         catch (Exception ex)
         {
             if (_desechado) return;
-            Logger.LogError(ex, "Error al cargar los Operadores CAE externos.");
+            Logger.LogError("Error al cargar los Operadores CAE externos. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = true;
         }
         finally

@@ -95,15 +95,17 @@ public partial class CuadroDireccionTests
     [Fact]
     public void Si_falla_el_cuadro_se_ve_el_error_y_se_retira_la_barra()
     {
+        var registro = Services.CapturarRegistroM9<CuadroDireccionPagina>();
         var cuadro = new TaskCompletionSource<CuadroDireccionDto>(TaskCreationOptions.RunContinuationsAsynchronously);
         var cut = PintarSinEsperar(new MediatorFalso(() => throw new InvalidOperationException("No se pide por la vía síncrona.")) { CuadroPendiente = cuadro });
         BarraDebeVerse(cut);
 
-        cuadro.SetException(new InvalidOperationException("La base no respondió."));
+        cuadro.SetException(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
 
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No pudimos cargar el cuadro"), EsperaLarga);
         cut.WaitForAssertion(() => cut.FindAll(".progreso-simulado").Should().BeEmpty("fallar no deja la barra avanzando para siempre"), EsperaLarga);
         cut.FindAll("[data-carga=cuadro]").Should().BeEmpty();
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar el Cuadro de dirección.");
     }
 
     [Fact]

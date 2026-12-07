@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Configuracion.Commands.ActualizarPresupuestoIa;
@@ -68,6 +69,22 @@ public class EncargoAdministracionComponentesTests : BunitContext
     }
 
     // ------------------------------------------------------------------ panel
+
+    [Fact]
+    public async Task Si_falla_la_retirada_registra_el_id_del_encargo_y_el_diagnostico()
+    {
+        var registro = Services.CapturarRegistroM9<EncargoAdministracionPanel>();
+        var encargo = Encargo();
+        _mediator.Encargos = [encargo];
+        _mediator.AlRetirar = _ => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
+        var cut = Render<EncargoAdministracionPanel>();
+
+        await cut.Find("[data-testid=encargo-retirar]").ClickAsync(new());
+        await cut.InvokeAsync(() => cut.FindComponent<DialogoConfirmacion>().Instance.OnConfirmar.InvokeAsync());
+
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al retirar el Encargo de administración",
+            $"EncargoId={encargo.Id}");
+    }
 
     [Fact]
     public void El_panel_pinta_el_encargo_sin_retirar_con_su_Operador_CAE_y_su_clausula()

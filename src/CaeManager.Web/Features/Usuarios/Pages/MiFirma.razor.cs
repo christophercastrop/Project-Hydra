@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.GuardarFirmaGuardadaUsuario;
 using CaeManager.Application.Documentos.Queries.ObtenerFirmaGuardadaUsuario;
 using CaeManager.Domain.Common;
@@ -104,7 +105,7 @@ public partial class MiFirma : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex) when (ex is JSException or OperationCanceledException)
         {
-            Logger.LogWarning(ex, "No se pudo enganchar el lienzo de Mi firma; se reintentará en el siguiente render.");
+            Logger.LogWarning("No se pudo enganchar el lienzo de Mi firma; se reintentará en el siguiente render. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             if (modulo is not null)
                 await LiberarModuloAsync(modulo);
         }
@@ -172,7 +173,7 @@ public partial class MiFirma : CaeManager.Web.Components.PaginaInteractiva, IAsy
             }
             catch (Exception ex) when (ex is JSException or FormatException)
             {
-                Logger.LogWarning(ex, "No se pudo exportar el trazo del lienzo de Mi firma.");
+                Logger.LogWarning("No se pudo exportar el trazo del lienzo de Mi firma. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
                 trazoPng = null;
             }
 
@@ -207,7 +208,7 @@ public partial class MiFirma : CaeManager.Web.Components.PaginaInteractiva, IAsy
             }
             catch (Exception ex)
             {
-                Logger.LogWarning(ex, "No se pudo leer el archivo subido en Mi firma.");
+                Logger.LogWarning("No se pudo leer el archivo subido en Mi firma. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
                 Toasts.Mostrar("No se pudo leer el archivo. Prueba con otra imagen.", TonoToast.Error);
                 return;
             }
@@ -235,7 +236,7 @@ public partial class MiFirma : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Fallo al guardar la firma del usuario en Mi firma.");
+            Logger.LogError("Fallo al guardar la firma del usuario en Mi firma. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             Toasts.Mostrar("No pudimos guardar tu firma. Intenta nuevamente en unos segundos.", TonoToast.Error);
             return;
         }
@@ -273,7 +274,7 @@ public partial class MiFirma : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 // La firma ya está guardada; un lienzo que no se vacía no la
                 // pone en duda. Se deja el estado del trazo tal cual, que es
                 // lo que sigue viendo el usuario.
-                Logger.LogWarning(ex, "No se pudo limpiar el lienzo de Mi firma tras guardar.");
+                Logger.LogWarning("No se pudo limpiar el lienzo de Mi firma tras guardar. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
                 return;
             }
         }
@@ -293,7 +294,7 @@ public partial class MiFirma : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Fallo al recargar la firma del usuario en Mi firma.");
+            Logger.LogError("Fallo al recargar la firma del usuario en Mi firma. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _firmaMostradaDesactualizada = true;
             return false;
         }

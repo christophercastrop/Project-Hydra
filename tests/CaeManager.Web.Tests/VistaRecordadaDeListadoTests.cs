@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Configuracion.Commands.GuardarVistaRecordada;
 using CaeManager.Application.Configuracion.Commands.OlvidarVistaRecordada;
@@ -38,8 +39,12 @@ public class VistaRecordadaDeListadoTests : BunitContext
         Services.AddScoped<IMediator>(_ => _mediador);
         Services.AddScoped<ToastService>();
         Services.AddSingleton<TimeProvider>(_reloj);
+        // Registro propio (M9): antes de resolver el primer servicio, que bUnit ya no admite registros después.
+        Services.AddSingleton<ILogger<VistaRecordadaDeListado>>(_registroM9);
         Navegacion.LocationChanged += (_, _) => _navegaciones++;
     }
+
+    private readonly CaeManager.Web.Tests.Email.RegistroQueCapturaTodo<VistaRecordadaDeListado> _registroM9 = new();
 
     private NavigationManager Navegacion => Services.GetRequiredService<NavigationManager>();
 
@@ -383,13 +388,15 @@ public class VistaRecordadaDeListadoTests : BunitContext
     [Fact]
     public async Task Si_leer_la_vista_recordada_falla_la_pagina_sigue_sin_ella()
     {
-        _mediador.Lectura = () => throw new InvalidOperationException("sin base");
+        var registro = _registroM9;
+        _mediador.Lectura = () => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
 
         var cut = Montar("/vehiculos");
         await VencerElReboteAsync(cut);
 
         _aplicadas.Should().BeEmpty();
         Toasts.Mensajes.Should().BeEmpty("que no se pueda recordar la vista no se le cuenta al usuario");
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException), "No se pudo leer la vista recordada de la pantalla Vehiculos", "Pantalla=Vehiculos");
     }
 
     [Fact]

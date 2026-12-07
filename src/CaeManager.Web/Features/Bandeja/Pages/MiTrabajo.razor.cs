@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using System.Globalization;
 using CaeManager.Application.Bandeja.Queries.ObtenerMiTrabajoAgregado;
 using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
@@ -317,7 +318,7 @@ public partial class MiTrabajo : CaeManager.Web.Components.PaginaInteractiva, ID
         catch (Exception ex)
         {
             // Un botón secundario no tumba la cola: se esconde y queda registrado.
-            Logger.LogWarning(ex, "Mi trabajo no pudo consultar los candidatos de incorporación a cartera.");
+            Logger.LogWarning("Mi trabajo no pudo consultar los candidatos de incorporación a cartera. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _puedeAnadirACartera = false;
         }
     }
@@ -362,7 +363,7 @@ public partial class MiTrabajo : CaeManager.Web.Components.PaginaInteractiva, ID
         catch (Exception ex)
         {
             _errorCarga = true;
-            Logger.LogError(ex, "Mi trabajo no pudo cargar la vista agregada.");
+            Logger.LogError("Mi trabajo no pudo cargar la vista agregada. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {

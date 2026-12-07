@@ -95,7 +95,7 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al cargar las solicitudes de purga.");
+            Logger.LogError("Error al cargar las solicitudes de purga. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = true;
         }
         finally
@@ -158,7 +158,7 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al calcular el diagnóstico de retención.");
+            Logger.LogError("Error al calcular el diagnóstico de retención. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar("No pudimos calcular el diagnóstico. Inténtalo de nuevo.", TonoToast.Error);
         }
         finally
@@ -343,7 +343,7 @@ public partial class Retencion : CaeManager.Web.Components.PaginaIntegrableConfi
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al ejecutar la purga {SolicitudId}: resultado sin confirmar.", solicitud.Id);
+            Logger.LogError("Error al ejecutar la purga {SolicitudId}: resultado sin confirmar. {Diagnostico}", solicitud.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(
                 "No pudimos confirmar el resultado de la purga: puede haberse aplicado en parte. " +
                 "Revisa el estado de la propuesta antes de volver a intentarlo.",

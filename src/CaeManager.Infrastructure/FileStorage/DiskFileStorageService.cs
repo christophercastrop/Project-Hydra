@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using Microsoft.AspNetCore.DataProtection;
@@ -571,14 +570,7 @@ public class DiskFileStorageService : IFileStorageService
         }
     }
 
-    // SHA-256 de UTF-8("CaeManager.Archivos.Huella.v1:" + nombre en disco),
-    // primeros 12 hexadecimales en minúsculas. El Tenant delimita la búsqueda.
-    internal static string HuellaArchivo(string identificador)
-    {
-        var nombreEnDisco = Path.GetFileName(identificador.Split('/', 2)[1]);
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes("CaeManager.Archivos.Huella.v1:" + nombreEnDisco));
-        return Convert.ToHexStringLower(hash.AsSpan(0, 6));
-    }
+    internal static string HuellaArchivo(string identificador) => HuellaArchivoAlmacenado.Calcular(identificador, out _);
 
     private static bool EmpiezaConMarcaV2(byte[] contenido) =>
         contenido.Length >= MarcaFormatoV2.Length

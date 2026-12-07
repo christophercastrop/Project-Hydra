@@ -192,7 +192,7 @@ public partial class MainLayout
             // real del guard, no una cancelación, y se redirigen igual.
             if (ex is OperationCanceledException && HttpContextAccessor.HttpContext is { RequestAborted.IsCancellationRequested: true })
             {
-                Logger.LogInformation(ex, "El guard de seguridad de MainLayout se canceló porque la petición se abortó (cliente desconectado); no hay nadie a quien redirigir");
+                Logger.LogInformation("El guard de seguridad de MainLayout se canceló porque la petición se abortó (navegador desconectado); no hay nadie a quien redirigir {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
                 return;
             }
 
@@ -215,8 +215,8 @@ public partial class MainLayout
                 // porque lo que ocultaba este fallo era justamente que la
                 // excepción desaparecía en silencio.
                 var referencia = Guid.NewGuid();
-                Logger.LogError(ex, "El guard de seguridad de MainLayout no se pudo evaluar con el circuito vivo; se retira el contenido y se redirige a {Ruta} (referencia {Referencia}): {TipoExcepcion} — {Mensaje}",
-                    RutaErrorDelSistema, referencia, ex.GetType().Name, ex.Message);
+                Logger.LogError("El guard de seguridad de MainLayout no se pudo evaluar con el circuito vivo; se retira el contenido y se redirige a {Ruta} (referencia {Referencia}) {Diagnostico}",
+                    RutaErrorDelSistema, referencia, DiagnosticoExcepcion.Describir(ex));
                 Navigation.NavigateTo(ConDiagnostico(referencia), forceLoad: true);
                 return;
             }
@@ -247,8 +247,7 @@ public partial class MainLayout
             // tipo de más no abre nada, porque el camino de circuito vivo
             // redirige igual. Es que, con ese criterio, el predicado por tipo y
             // por mensaje ya no distingue nada que importe.
-            Logger.LogWarning(ex, "MainLayout descartó una excepción con el circuito ya cerrado: {TipoExcepcion} — {Mensaje}",
-                ex.GetType().Name, ex.Message);
+            Logger.LogWarning("MainLayout descartó una excepción con el circuito ya cerrado. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

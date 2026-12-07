@@ -287,7 +287,7 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
         catch (Exception ex)
         {
             if (!EsVigente(version)) return;
-            Logger.LogError(ex, "Error al cargar el Cuadro de dirección.");
+            Logger.LogError("Error al cargar el Cuadro de dirección. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = true;
             return;
         }
@@ -323,7 +323,7 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogError(ex, "Error al cargar la serie del Cuadro de dirección.");
+            Logger.LogError("Error al cargar la serie del Cuadro de dirección. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             if (EsVigente(version)) _errorSerie = true;
         }
         finally
@@ -350,7 +350,7 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogError(ex, "Error al contar los Trabajadores extranjeros del mes.");
+            Logger.LogError("Error al contar los Trabajadores extranjeros del mes. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             if (EsVigente(version)) _errorExtranjeros = true;
         }
         finally
@@ -370,7 +370,7 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogError(ex, "Error al cargar las conversaciones del Cuadro de dirección.");
+            Logger.LogError("Error al cargar las conversaciones del Cuadro de dirección. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {
@@ -390,7 +390,7 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogError(ex, "Error al cargar las gestiones por día del Cuadro de dirección.");
+            Logger.LogError("Error al cargar las gestiones por día del Cuadro de dirección. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             if (EsVigente(version)) _errorGestiones = true;
         }
         finally
@@ -419,7 +419,7 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Logger.LogError(ex, "Error al cargar los 24 meses de la Demanda.");
+                Logger.LogError("Error al cargar los 24 meses de la Demanda. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
                 if (EsVigente(version)) _errorAnual = true;
             }
             finally
@@ -438,7 +438,7 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Logger.LogError(ex, "Error al cargar la Comparativa anual.");
+                Logger.LogError("Error al cargar la Comparativa anual. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
                 if (EsVigente(version)) _errorAnualFacturacion = true;
             }
             finally
@@ -1452,7 +1452,7 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
         catch (Exception ex)
         {
             // Fallo cerrado: sin rastro no hay fichero. Una excepción sin capturar tumbaría el circuito.
-            Logger.LogError(ex, "No se pudo dejar rastro de la exportación de la tabla {Tabla} del Cuadro de dirección.", tabla);
+            Logger.LogError("No se pudo dejar rastro de la exportación de la tabla {Tabla} del Cuadro de dirección. {Diagnostico}", tabla, DiagnosticoExcepcion.Describir(ex));
             _avisoExportar = "ExportarSinRastro";
             return;
         }
@@ -1463,7 +1463,7 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
         }
         catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException or JSDisconnectedException)
         {
-            Logger.LogWarning(ex, "No se pudo descargar la tabla {Tabla} del Cuadro de dirección.", tabla);
+            Logger.LogWarning("No se pudo descargar la tabla {Tabla} del Cuadro de dirección. {Diagnostico}", tabla, DiagnosticoExcepcion.Describir(ex));
             _avisoExportar = "ExportarNoDisponible";
         }
     }
@@ -1566,7 +1566,7 @@ public partial class CuadroDireccion : CaeManager.Web.Components.PaginaInteracti
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al reabrir un mes del Cuadro de dirección.");
+            Logger.LogError("Error al reabrir un mes del Cuadro de dirección. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _errorReapertura = Textos["ReabrirError"].Value;
             return;
         }

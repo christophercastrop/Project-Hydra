@@ -1,3 +1,4 @@
+using CaeManager.Web.Tests.Email;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
@@ -78,28 +79,7 @@ public class RetencionTests : BunitContext
             where TNotification : INotification => Task.CompletedTask;
     }
 
-    /// <summary>Captura nivel, mensaje y excepción: un registro sin la excepción no sirve para diagnosticar.</summary>
-    private sealed class LoggerCapturador<T> : ILogger<T>
-    {
-        public List<(LogLevel Nivel, string Mensaje, Exception? Excepcion)> Eventos { get; } = [];
-
-        public IDisposable BeginScope<TState>(TState state) where TState : notnull => AmbitoVacio.Instancia;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) =>
-            Eventos.Add((logLevel, formatter(state, exception), exception));
-
-        private sealed class AmbitoVacio : IDisposable
-        {
-            public static readonly AmbitoVacio Instancia = new();
-            public void Dispose() { }
-        }
-    }
-
-    private readonly LoggerCapturador<RetencionPage> _logger = new();
+    private readonly RegistroQueCapturaTodo<RetencionPage> _logger = new();
 
     private static SolicitudPurgaDto PendienteDeRevision() =>
         new(SolicitudId, TipoDatoPurgable.Documentos, EstadoSolicitudPurga.PendienteDeRevision, 42, new DateOnly(2020, 3, 31),
@@ -353,8 +333,8 @@ public class RetencionTests : BunitContext
     /// <summary>
     /// Una excepción no dice qué pasó: <c>EjecucionPurgaService</c> borra
     /// archivos antes de guardar, así que puede haber efectos parciales. El
-    /// aviso no puede ser concluyente («no se ha dado por hecha» lo era), la
-    /// excepción tiene que quedar en el log y la lista se recarga para enseñar
+    /// aviso no puede ser concluyente («no se ha dado por hecha» lo era), el
+    /// diagnóstico depurado queda en el registro y la lista se recarga para enseñar
     /// el estado real. El diálogo se cierra: dejar «Destruir definitivamente»
     /// delante invitaría a repetir sin mirar.
     /// </summary>
@@ -363,7 +343,7 @@ public class RetencionTests : BunitContext
     {
         var (cut, mediator) = Renderizar(
             politicaActiva: true, solicitudes: [ListaParaEjecutar()],
-            alEjecutar: _ => throw new InvalidOperationException("Base de datos caída (simulada)."));
+            alEjecutar: _ => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
 
         await BotonConTexto(cut, "Ejecutar ahora").ClickAsync(new MouseEventArgs());
         await BotonDelDialogo(cut, "Destruir definitivamente").ClickAsync(new MouseEventArgs());
@@ -374,9 +354,9 @@ public class RetencionTests : BunitContext
             .And.Contain("Revisa el estado de la propuesta antes de volver a intentarlo")
             .And.NotContain("No se ha dado por hecha", "tras una excepción no se sabe si hubo efectos parciales");
 
-        _logger.Eventos.Should().ContainSingle(e => e.Nivel == LogLevel.Error)
-            .Which.Excepcion.Should().BeOfType<InvalidOperationException>()
-            .Which.Message.Should().Be("Base de datos caída (simulada).");
+        _logger.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Error);
+        _logger.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), $"Error al ejecutar la purga {SolicitudId}: resultado sin confirmar.",
+            $"SolicitudId={SolicitudId}");
 
         mediator.Enviados.OfType<ObtenerSolicitudesPurgaQuery>().Should().HaveCount(2,
             "tras el fallo la lista se vuelve a pedir para que el estado mostrado sea el real");

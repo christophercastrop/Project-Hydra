@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Comercial.Commands.ActualizarEstadoComercialTenant;
 using CaeManager.Application.Comercial.Commands.RegistrarSuscripcionTenant;
 using CaeManager.Application.Comercial.Queries.ObtenerEstadoComercialTenants;
@@ -175,7 +176,7 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
         {
             if (_desechado || version != _versionCarga) return;
 
-            Logger.LogError(ex, "Error al cargar el estado comercial de los tenants.");
+            Logger.LogError("Error al cargar el estado comercial de los tenants. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _errorCarga = true;
             _listaPintada = false;
             _cargando = false;
@@ -344,7 +345,7 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
         {
             if (_desechado) return;
 
-            Logger.LogError(ex, "Error al vincular la suscripción de Stripe del tenant {TenantId}.", tenant.TenantId);
+            Logger.LogError("Error al vincular la suscripción de Stripe del tenant {TenantId}. {Diagnostico}", tenant.TenantId, DiagnosticoExcepcion.Describir(ex));
             _errorVincular = "No pudimos completar la vinculación. Vuelve a cargar la lista para ver en qué estado quedó.";
             _confirmandoVincular = false;
             return;
@@ -397,7 +398,7 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
         {
             if (_desechado) return;
 
-            Logger.LogError(ex, "Error al actualizar desde Stripe el estado comercial del tenant {TenantId}.", tenant.TenantId);
+            Logger.LogError("Error al actualizar desde Stripe el estado comercial del tenant {TenantId}. {Diagnostico}", tenant.TenantId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar("No pudimos actualizar el estado comercial. Vuelve a cargar la lista para ver en qué estado quedó.", TonoToast.Error);
             return;
         }
@@ -453,7 +454,7 @@ public partial class EstadoComercial : CaeManager.Web.Components.PaginaIntegrabl
         {
             if (_desechado) return;
 
-            Logger.LogError(ex, "Error al cambiar la suspensión del tenant {TenantId}.", tenant.TenantId);
+            Logger.LogError("Error al cambiar la suspensión del tenant {TenantId}. {Diagnostico}", tenant.TenantId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["EstadoComercialErrorCambiarAcceso"], TonoToast.Error);
             return;
         }

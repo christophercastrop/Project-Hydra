@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,6 +27,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Delegaciones;
 using CaeManager.Web.Features.Delegaciones.Pages;
 using FluentAssertions;
 using MediatR;
@@ -82,6 +84,7 @@ public partial class DelegacionesGen2Tests : BunitContext
 
         /// <summary>Respuesta de <see cref="ObtenerActividadSoporteQuery"/>; por defecto, ninguna actividad.</summary>
         public Func<ObtenerActividadSoporteQuery, IReadOnlyList<ActividadSoporteDto>> Actividad { get; set; } = _ => [];
+        public Exception? FalloAlCargarOperadores { get; set; }
         public Func<BuscarOperadorCaeExternoAutorizableQuery, OperadorCaeExternoAutorizableDto?> Buscar { get; set; } = _ => null;
         public Result<Guid> ResultadoAutorizacion { get; set; } = Result.Exito(Guid.NewGuid());
 
@@ -120,6 +123,7 @@ public partial class DelegacionesGen2Tests : BunitContext
                 DesactivarDelegacionTenantCommand => Result.Exito(),
                 RevocarAsignacionOperadorDelegadoCommand => Result.Exito(),
                 CrearClienteDeleganteCommand => ResultadoCreacion,
+                ObtenerOperadoresCaeExternosQuery when FalloAlCargarOperadores is { } fallo => throw fallo,
                 ObtenerOperadoresCaeExternosQuery => Operadores,
                 CrearOperadorCaeExternoCommand => ResultadoAltaOperador,
                 CrearTenantPropietarioDeOperadorCaeExternoCommand => Result.Exito(Guid.NewGuid()),
@@ -239,6 +243,43 @@ public partial class DelegacionesGen2Tests : BunitContext
             for (var i = 0; i < cut.FindAll(".delegaciones-abrir").Count; i++)
                 cut.FindAll(".delegaciones-abrir")[i].Click();
         return (cut, mediador, toasts);
+    }
+
+    [Fact]
+    public async Task Si_falla_la_actividad_de_la_Sesion_Privilegiada_registra_su_id_y_el_diagnostico()
+    {
+        var registro = Services.CapturarRegistroM9<Delegaciones>();
+        var sesion = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        _configurarMediador = m =>
+        {
+            m.AccesosSoporteTalveg =
+            [
+                new AccesoSoporteTalvegDto(sesion, CapacidadPrivilegio.SoporteLectura, "Prueba", "TCK-42",
+                    ahora.AddMinutes(-5), ahora.AddHours(1), null, EstadoAccesoSoporteTalveg.Abierto),
+            ];
+            m.Actividad = _ => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
+        };
+        var (cut, _, _) = Renderizar(esAdministradorPlataforma: false);
+
+        await cut.Find(".accesos-soporte-talveg").QuerySelectorAll("button")
+            .Single(b => b.TextContent.Trim() == "Ver actividad registrada").ClickAsync(new MouseEventArgs());
+
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar la actividad de la Sesión Privilegiada",
+            $"SesionId={sesion}");
+    }
+
+    [Fact]
+    public void Si_falla_la_lista_de_Operadores_CAE_externos_el_panel_registra_el_diagnostico()
+    {
+        var registro = Services.CapturarRegistroM9<OperadoresCaeExternosPanel>();
+        _configurarMediador = m => m.FalloAlCargarOperadores =
+            new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
+
+        var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
+
+        cut.FindComponents<OperadoresCaeExternosPanel>().Should().ContainSingle();
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar los Operadores CAE externos.");
     }
 
     [Fact]

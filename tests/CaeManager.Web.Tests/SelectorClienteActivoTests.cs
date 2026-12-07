@@ -22,7 +22,8 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging.Abstractions;
+using CaeManager.Web.Tests.Email;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using Xunit;
 
@@ -141,9 +142,10 @@ public class SelectorClienteActivoTests : BunitContext
         servicios.AddSingleton<IContadorPendientesSelectorTenant>(new ContadorPendientesSelectorTenant(TimeProvider.System));
         servicios.AddScoped<ILectorRecientesSelectorTenant>(_ => new RecientesFalsos(() => _recientes));
         servicios.AddScoped<AntiforgeryStateProvider, AntiforgeryFalso>();
-        servicios.AddSingleton<Microsoft.Extensions.Logging.ILogger<ExcepcionDeCircuitoDesconectado>>(
-            NullLogger<ExcepcionDeCircuitoDesconectado>.Instance);
+        servicios.AddSingleton<ILogger<ExcepcionDeCircuitoDesconectado>>(_registro);
     }
+
+    private readonly RegistroQueCapturaTodo<ExcepcionDeCircuitoDesconectado> _registro = new();
 
     private static ClienteAutorizadoDto Propio(bool gestionado = false) =>
         new(Origen, "Operador de prueba", EsOrigen: true, EsGestionadoPorOperacion: gestionado);
@@ -671,7 +673,7 @@ public class SelectorClienteActivoTests : BunitContext
     public async Task Si_el_calculo_de_pendientes_falla_el_selector_se_abre_completo_y_sin_contador()
     {
         _lista = [Propio(), Gestionado(Norte, "Empresa Norte"), Gestionado(Sur, "Empresa Sur")];
-        _miTrabajo = () => throw new InvalidOperationException("fallo simulado");
+        _miTrabajo = () => throw new InvalidOperationException($"Empresa fuera de la Asignación de Cartera: {ComprobacionDeRegistroM9.CorreoDePrueba}");
 
         var cut = Renderizar(seleccionado: Norte);
         _cuantasVecesSeCalculoMiTrabajo.Should().Be(0, "antes de abrir la lista no se calcula nada");
@@ -680,6 +682,23 @@ public class SelectorClienteActivoTests : BunitContext
 
         NombresDeLaLista(cut).Should().Equal("Empresa Norte", "Empresa Sur");
         cut.FindAll(".selector-tenant-contador").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_el_contador_de_pendientes_lanza_el_registro_no_lleva_el_mensaje_de_la_excepcion()
+    {
+        // ContadorPendientesSelectorTenant ya absorbe los fallos del cálculo; este caso fuerza el catch del propio selector.
+        _lista = [Propio(), Gestionado(Norte, "Empresa Norte"), Gestionado(Sur, "Empresa Sur")];
+        Services.AddSingleton<IContadorPendientesSelectorTenant>(new ContadorContado(
+            () => throw new InvalidOperationException($"Empresa fuera de la Asignación de Cartera: {ComprobacionDeRegistroM9.CorreoDePrueba}")));
+
+        var cut = Renderizar(seleccionado: Norte);
+        await Abrir(cut);
+
+        NombresDeLaLista(cut).Should().Equal("Empresa Norte", "Empresa Sur");
+        cut.FindAll(".selector-tenant-contador").Should().BeEmpty();
+        cut.WaitForAssertion(() => _registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException),
+            "SelectorClienteActivo descartó el contador de pendientes."));
     }
 
     [Fact]

@@ -465,7 +465,7 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "Importación no pudo leer el historial de importaciones.");
+            Logger.LogWarning("Importación no pudo leer el historial de importaciones. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             if (version == _versionHistorial)
                 _historial = [];
         }
@@ -682,7 +682,8 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
         catch (LimiteHojaImportacionException ex)
         {
             if (version != _versionAnalisis) return;
-            Logger.LogWarning("Archivo de importación rechazado: límite de {Limite} por hoja.", ex.Filas ? "filas" : "celdas");
+            Logger.LogWarning("Archivo de importación rechazado: límite de {Limite} por hoja. {Diagnostico}",
+                ex.Filas ? "filas" : "celdas", DiagnosticoExcepcion.Describir(ex));
             _mensajeError = Textos[ex.Filas ? "ErrorLimiteFilas" : "ErrorLimiteCeldas"];
         }
         catch (ArchivoRechazadoException)
@@ -695,8 +696,8 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
         {
             if (version != _versionAnalisis) return;
             // S-D-7: el nombre del archivo puede contener datos personales; al log van solo extensión y tamaño.
-            Logger.LogError(ex, "Error al analizar un archivo {ExtensionArchivo} de {TamanoBytes} bytes con la plantilla {PlantillaId}.",
-                ExtensionParaLog(archivo.Name), archivo.Size, plantilla.Id);
+            Logger.LogError("Error al analizar un archivo {ExtensionArchivo} de {TamanoBytes} bytes con la plantilla {PlantillaId}. {Diagnostico}",
+                ExtensionParaLog(archivo.Name), archivo.Size, plantilla.Id, DiagnosticoExcepcion.Describir(ex));
             _mensajeError = Textos["ErrorLecturaArchivo"];
         }
         finally
@@ -991,8 +992,8 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
         catch (Exception ex)
         {
             // S-D-7: sin el nombre del archivo en el log (puede contener datos personales).
-            Logger.LogError(ex, "Excepción no controlada al importar un archivo {ExtensionArchivo} con la plantilla {PlantillaId}.",
-                ExtensionParaLog(nombreArchivo), plantilla.Id);
+            Logger.LogError("Excepción no controlada al importar un archivo {ExtensionArchivo} con la plantilla {PlantillaId}. {Diagnostico}",
+                ExtensionParaLog(nombreArchivo), plantilla.Id, DiagnosticoExcepcion.Describir(ex));
             // Se persiste en HistorialImportacion.MensajeError: es dato, no se localiza.
             await RegistrarFalloAsync(plantilla, nombreArchivo, "Excepción no controlada durante la importación.");
             if (!_desechada)

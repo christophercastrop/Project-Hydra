@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
 using CaeManager.Domain.Common;
@@ -26,6 +27,7 @@ public class VacioSegunAlcanceTests : BunitContext
         public Func<Task<bool>> AlcanceCero { get; init; } = () => Task.FromResult(false);
         public IReadOnlyList<CandidatoIncorporacionCarteraDto> Candidatos { get; init; } = [];
         public int ConsultasAlcance { get; private set; }
+        public Exception? FalloCandidatos { get; init; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
@@ -35,7 +37,9 @@ public class VacioSegunAlcanceTests : BunitContext
                     ConsultasAlcance++;
                     return Convertir<TResponse>(AlcanceCero());
                 case ObtenerCandidatosIncorporacionCarteraQuery:
-                    return Task.FromResult((TResponse)(object)Result.Exito(Candidatos));
+                    return FalloCandidatos is { } fallo
+                        ? Task.FromException<TResponse>(fallo)
+                        : Task.FromResult((TResponse)(object)Result.Exito(Candidatos));
                 default:
                     throw new NotSupportedException($"Consulta no prevista en este test: {request.GetType().Name}.");
             }
@@ -76,6 +80,26 @@ public class VacioSegunAlcanceTests : BunitContext
         b.AddContent(2, "Todo al día");
         b.CloseElement();
     };
+
+    [Fact]
+    public void Un_Gestor_CAE_sin_Asignacion_de_Cartera_conserva_el_aviso_si_falla_la_consulta_de_candidatos()
+    {
+        var registro = Services.CapturarRegistroM9<AvisoSinAsignacionCartera>();
+        Registrar(new MediatorAlcance
+        {
+            AlcanceCero = () => Task.FromResult(true),
+            FalloCandidatos = new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba),
+        });
+
+        var cut = Render<VacioSegunAlcance>(p => p
+            .AddChildContent(VacioPositivo)
+            .AddCascadingValue(Estado(CaeManager.Infrastructure.Identity.Roles.GestorCae)));
+
+        cut.Find("[data-estado=sin-asignacion-cartera]").TextContent.Should().Contain("No tienes empresas asignadas");
+        cut.Markup.Should().NotContain("Todo al día").And.NotContain(ComprobacionDeRegistroM9.CorreoDePrueba);
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException),
+            "El aviso de alcance cero no pudo consultar los candidatos de incorporación a cartera.");
+    }
 
     [Fact]
     public void Con_alcance_cero_pinta_el_aviso_y_no_el_vacio_positivo()
@@ -151,11 +175,13 @@ public class VacioSegunAlcanceTests : BunitContext
     [Fact]
     public void Si_la_consulta_falla_cae_al_vacio_de_la_pantalla()
     {
-        Registrar(new MediatorAlcance { AlcanceCero = () => Task.FromException<bool>(new InvalidOperationException("caída")) });
+        var registro = Services.CapturarRegistroM9<VacioSegunAlcance>();
+        Registrar(new MediatorAlcance { AlcanceCero = () => Task.FromException<bool>(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba)) });
 
         var cut = Render<VacioSegunAlcance>(p => p.AddChildContent(VacioPositivo));
 
         cut.Find(".vacio-positivo").TextContent.Should().Be("Todo al día");
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException), "No se pudo comprobar el alcance cero; se muestra el estado vacío de la pantalla.");
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
@@ -19,12 +20,14 @@ namespace CaeManager.Web.Tests;
 
 public class ImportarDocumentosGen2Tests : BunitContext
 {
-    private sealed class MediadorHistorialVacio : IMediator
+    private sealed class MediadorHistorialVacio(Exception? fallo = null) : IMediator
     {
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerHistorialImportacionesQuery)
-                return Task.FromResult((TResponse)(object)(IReadOnlyList<HistorialImportacionDto>)[]);
+                return fallo is null
+                    ? Task.FromResult((TResponse)(object)(IReadOnlyList<HistorialImportacionDto>)[])
+                    : Task.FromException<TResponse>(fallo);
 
             throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}.");
         }
@@ -52,13 +55,13 @@ public class ImportarDocumentosGen2Tests : BunitContext
         new CaeManager.Application.Common.PresupuestoMemoriaDocumentos(
             Microsoft.Extensions.Options.Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
 
-    private IRenderedComponent<PaginaImportacion> RenderizarAsistenteDocumentos(bool entradaDocumental = true)
+    private IRenderedComponent<PaginaImportacion> RenderizarAsistenteDocumentos(bool entradaDocumental = true, Exception? falloHistorial = null)
     {
         Services.AddOptions<CaeManager.Infrastructure.Importacion.OpcionesLimitesImportacion>();
         Services.AddSingleton<CaeManager.Infrastructure.Importacion.LimitadorAnalisisImportacion>();
         Services.AddSingleton<CaeManager.Application.Importacion.IPlantillaCaeCompletaConfigurada>(_ => new PlantillaCaeConfiguradaSiempre());
         Services.AddSingleton<ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
-        Services.AddScoped<IMediator, MediadorHistorialVacio>();
+        Services.AddScoped<IMediator>(_ => new MediadorHistorialVacio(falloHistorial));
         Services.AddScoped<ToastService>();
         Services.AddScoped<PuertaAccesoDatos>();
         Services.AddSingleton(PresupuestoMemoria());
@@ -69,6 +72,15 @@ public class ImportarDocumentosGen2Tests : BunitContext
             entradaDocumental ? "importacion?plantilla=documentos&flujo=documentos" : "importacion?plantilla=documentos");
 
         return Render<PaginaImportacion>();
+    }
+
+    [Fact]
+    public void Si_falla_el_historial_registra_el_diagnostico()
+    {
+        var registro = Services.CapturarRegistroM9<PaginaImportacion>();
+        RenderizarAsistenteDocumentos(falloHistorial: new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
+
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException), "Importación no pudo leer el historial de importaciones.");
     }
 
     [Fact]
@@ -117,7 +129,7 @@ public class ImportarDocumentosGen2Tests : BunitContext
         Services.AddSingleton<CaeManager.Infrastructure.Importacion.LimitadorAnalisisImportacion>();
         Services.AddSingleton<CaeManager.Application.Importacion.IPlantillaCaeCompletaConfigurada>(_ => new PlantillaCaeConfiguradaSiempre());
         Services.AddSingleton<ITenantActual>(new TenantEfectivoDePrueba(Guid.NewGuid()));
-        Services.AddScoped<IMediator, MediadorHistorialVacio>();
+        Services.AddScoped<IMediator>(_ => new MediadorHistorialVacio());
         Services.AddScoped<ToastService>();
         Services.AddScoped<PuertaAccesoDatos>();
         Services.AddSingleton(PresupuestoMemoria());

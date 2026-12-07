@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using System.Globalization;
 using CaeManager.Application.Dashboard;
@@ -193,7 +194,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
         catch (Exception ex)
         {
             if (!EsVigente(version)) return;
-            Logger.LogError(ex, "Error al cargar el Dashboard Ejecutivo.");
+            Logger.LogError("Error al cargar el Dashboard Ejecutivo. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = true;
             return;
         }
@@ -333,7 +334,7 @@ public partial class DashboardEjecutivo : CaeManager.Web.Components.PaginaIntera
         {
             // La cancelación al salir de la página no es un error que contar.
             if (_desechado) return;
-            Logger.LogError(ex, "Error al guardar la selección de KPIs del Dashboard Ejecutivo.");
+            Logger.LogError("Error al guardar la selección de KPIs del Dashboard Ejecutivo. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ToastGuardadoError"], TonoToast.Error);
         }
         finally

@@ -16,9 +16,9 @@ public partial class ImportarClientesGen2Tests
     [InlineData("celdas", "máximo de celdas", LogLevel.Warning)]
     [InlineData("inspector", "No pudimos leer este archivo", LogLevel.Warning)]
     [InlineData("otra", "No pudimos leer este archivo", LogLevel.Error)]
-    public async Task Rechazo_del_inspector_se_registra_como_warning_sin_pila_y_lo_demas_como_error(string caso, string textoEsperado, LogLevel nivel)
+    public async Task El_rechazo_se_registra_con_el_nivel_y_el_limite_correspondientes_sin_adjuntar_excepciones(string caso, string textoEsperado, LogLevel nivel)
     {
-        var registro = new RegistroImportacion();
+        var registro = Services.CapturarRegistroM9<PaginaImportacion>();
         var escenario = new Escenario
         {
             Interceptar = peticion => peticion is AnalizarPlantillaClientesQuery
@@ -31,15 +31,16 @@ public partial class ImportarClientesGen2Tests
                 })
                 : null
         };
-        Services.AddSingleton<ILogger<PaginaImportacion>>(registro);
         var (cut, _) = Renderizar(escenario);
         await Pulsar(cut, "Continuar con Plantilla de Clientes");
         await Subir(cut, "privado.xlsx", "datos");
-        registro.Eventos.Should().ContainSingle();
-        registro.Eventos[0].nivel.Should().Be(nivel);
-        registro.Eventos[0].mensaje.Should().NotContain("privado");
-        if (nivel == LogLevel.Warning) registro.Eventos[0].excepcion.Should().BeNull();
-        else registro.Eventos[0].excepcion.Should().NotBeNull();
+        registro.Entradas.Should().ContainSingle().Which.Nivel.Should().Be(nivel);
+        registro.DebeEstarLimpioDeDatosPersonales("privado", "fallo real del analisis");
+        if (caso is "filas" or "celdas")
+            registro.ComprobarDiagnostico(nivel, typeof(LimiteHojaImportacionException),
+                "Archivo de importación rechazado:", $"Limite={caso}");
+        else if (caso == "otra")
+            registro.ComprobarDiagnostico(nivel, typeof(InvalidDataException), "Error al analizar un archivo");
         cut.Find(".alerta-formulario").TextContent.Should().Contain(textoEsperado);
     }
 
@@ -106,14 +107,5 @@ public partial class ImportarClientesGen2Tests
 
         using var libre = await cut.Services.GetRequiredService<LimitadorAnalisisImportacion>().IntentarEntrarAsync(TenantImportacion);
         libre.Should().NotBeNull("el permiso del análisis fallido debe haberse devuelto");
-    }
-
-    private sealed class RegistroImportacion : ILogger<PaginaImportacion>
-    {
-        public List<(LogLevel nivel, Exception? excepcion, string mensaje)> Eventos { get; } = [];
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Eventos.Add((logLevel, exception, formatter(state, exception)));
     }
 }

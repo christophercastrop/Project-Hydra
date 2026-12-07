@@ -292,7 +292,7 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
                 return;
             }
 
-            Logger.LogError(ex, "Error al cargar las delegaciones del tenant de origen.");
+            Logger.LogError("Error al cargar las delegaciones del tenant de origen. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = true;
         }
         finally
@@ -713,7 +713,7 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
         {
             if (EsEntidadVigente(generacion, delegacion.Id))
             {
-                Logger.LogError(ex, "Error al cargar la actividad de soporte de la delegación {DelegacionId}.", delegacion.Id);
+                Logger.LogError("Error al cargar la actividad de soporte de la delegación {DelegacionId}. {Diagnostico}", delegacion.Id, DiagnosticoExcepcion.Describir(ex));
                 ToastService.Mostrar("No pudimos cargar la actividad registrada.", TonoToast.Error);
             }
         }
@@ -755,7 +755,7 @@ public partial class Delegaciones : CaeManager.Web.Components.PaginaIntegrableCo
         {
             if (EsEntidadVigente(generacion, acceso.SesionId))
             {
-                Logger.LogError(ex, "Error al cargar la actividad de la Sesión Privilegiada {SesionId}.", acceso.SesionId);
+                Logger.LogError("Error al cargar la actividad de la Sesión Privilegiada {SesionId}. {Diagnostico}", acceso.SesionId, DiagnosticoExcepcion.Describir(ex));
                 ToastService.Mostrar("No pudimos cargar la actividad registrada.", TonoToast.Error);
             }
         }

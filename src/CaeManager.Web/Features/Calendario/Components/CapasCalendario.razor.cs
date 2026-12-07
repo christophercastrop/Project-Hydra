@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Calendario.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -41,7 +42,7 @@ public partial class CapasCalendario
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogWarning(ex, "No se pudieron cargar las capas del calendario de {Anio}-{Mes:00}.", Anio, Mes);
+            Logger.LogWarning("No se pudieron cargar las capas del calendario de {Anio}-{Mes:00}. {Diagnostico}", Anio, Mes, DiagnosticoExcepcion.Describir(ex));
             capas = CapasCalendarioDto.Vacio;
         }
 

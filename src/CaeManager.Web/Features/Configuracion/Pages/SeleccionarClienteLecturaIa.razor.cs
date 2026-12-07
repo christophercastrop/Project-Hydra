@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -98,7 +99,7 @@ public partial class SeleccionarClienteLecturaIa : CaeManager.Web.Components.Pag
         {
             if (version != _versionCarga) return;
 
-            Logger.LogError(ex, "Error al cargar los Clientes para la lectura IA.");
+            Logger.LogError("Error al cargar los Clientes para la lectura IA. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = true;
         }
 

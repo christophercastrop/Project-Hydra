@@ -333,7 +333,8 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         }
         catch (LimiteHojaImportacionException ex)
         {
-            Logger.LogWarning("Archivo de importación rechazado: límite de {Limite} por hoja.", ex.Filas ? "filas" : "celdas");
+            Logger.LogWarning("Archivo de importación rechazado: límite de {Limite} por hoja. {Diagnostico}",
+                ex.Filas ? "filas" : "celdas", DiagnosticoExcepcion.Describir(ex));
             Volver(version, Textos[ex.Filas ? "ErrorLimiteFilas" : "ErrorLimiteCeldas"].Value, delArchivo: true);
         }
         catch (ArchivoRechazadoException)
@@ -344,7 +345,7 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         catch (Exception ex)
         {
             // S-D-7: el nombre del archivo puede contener datos personales; al log van solo la extensión y el tamaño.
-            Logger.LogError(ex, "Error al analizar un archivo .xlsx de {TamanoBytes} bytes con la plantilla maestra.", _tamanoArchivo);
+            Logger.LogError("Error al analizar un archivo .xlsx de {TamanoBytes} bytes con la plantilla maestra. {Diagnostico}", _tamanoArchivo, DiagnosticoExcepcion.Describir(ex));
             Volver(version, Textos["ErrorLecturaArchivo"].Value, delArchivo: true);
         }
         finally
@@ -516,7 +517,7 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al calcular la vista previa de la plantilla maestra.");
+            Logger.LogError("Error al calcular la vista previa de la plantilla maestra. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             if (version == _versionPrevia && !_desechada) _errorPrevia = Textos["EstErrorPrevia"].Value;
         }
         finally
@@ -706,7 +707,7 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         catch (Exception ex)
         {
             // S-D-7: sin el nombre del archivo en el log (puede contener datos personales).
-            Logger.LogError(ex, "Excepción no controlada al importar un archivo .xlsx con la plantilla maestra.");
+            Logger.LogError("Excepción no controlada al importar un archivo .xlsx con la plantilla maestra. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             await RegistrarFalloAsync(nombreArchivo, "Excepción no controlada durante la importación.");
             if (!_desechada) Fallar(Textos["ErrorImportacion"].Value);
         }
@@ -732,7 +733,7 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogWarning(ex, "No se pudo registrar el fallo de la importación de la plantilla maestra en el historial.");
+            Logger.LogWarning("No se pudo registrar el fallo de la importación de la plantilla maestra en el historial. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 

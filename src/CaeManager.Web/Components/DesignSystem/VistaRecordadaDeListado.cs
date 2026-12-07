@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Configuracion;
 using CaeManager.Application.Configuracion.Commands.GuardarVistaRecordada;
 using CaeManager.Application.Configuracion.Commands.OlvidarVistaRecordada;
@@ -265,7 +266,7 @@ public sealed class VistaRecordadaDeListado : ComponentBase, IDisposable
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo leer la vista recordada de la pantalla {Pantalla}", Pantalla);
+            Logger.LogWarning("No se pudo leer la vista recordada de la pantalla {Pantalla} {Diagnostico}", Pantalla, DiagnosticoExcepcion.Describir(ex));
             return;
         }
 
@@ -299,7 +300,7 @@ public sealed class VistaRecordadaDeListado : ComponentBase, IDisposable
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo restaurar la vista recordada de la pantalla {Pantalla}", Pantalla);
+            Logger.LogWarning("No se pudo restaurar la vista recordada de la pantalla {Pantalla} {Diagnostico}", Pantalla, DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -525,7 +526,7 @@ public sealed class VistaRecordadaDeListado : ComponentBase, IDisposable
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo recordar la vista de la pantalla {Pantalla}", Pantalla);
+            Logger.LogWarning("No se pudo recordar la vista de la pantalla {Pantalla} {Diagnostico}", Pantalla, DiagnosticoExcepcion.Describir(ex));
         }
     }
 

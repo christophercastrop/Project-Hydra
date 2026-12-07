@@ -410,7 +410,7 @@ public partial class Proyectos : CaeManager.Web.Components.PaginaInteractiva, ID
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "No se pudieron cargar los proyectos (Cliente empresarial del filtro: {ClienteId}).", clienteId);
+            Logger.LogError("No se pudieron cargar los proyectos (Cliente empresarial del filtro: {ClienteId}). {Diagnostico}", clienteId, DiagnosticoExcepcion.Describir(ex));
             if (version != _versionCarga) return;
             _proyectos = [];
             _totalElementos = 0;
@@ -751,7 +751,7 @@ public partial class Proyectos : CaeManager.Web.Components.PaginaInteractiva, ID
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "No se pudieron cargar los centros del Cliente empresarial {ClienteId} para el alta de proyecto.", clienteId);
+            Logger.LogError("No se pudieron cargar los centros del Cliente empresarial {ClienteId} para el alta de proyecto. {Diagnostico}", clienteId, DiagnosticoExcepcion.Describir(ex));
             if (version != _versionCentrosAlta) return;
             _mensajeErrorFormulario = Textos["ErrorCargarCentros"];
         }

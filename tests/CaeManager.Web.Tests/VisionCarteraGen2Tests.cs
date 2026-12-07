@@ -1,3 +1,4 @@
+using CaeManager.Web.Tests.Email;
 using System.Globalization;
 using AngleSharp.Dom;
 using Bunit;
@@ -170,23 +171,9 @@ public class VisionCarteraGen2Tests : BunitContext
         public override AntiforgeryRequestToken? GetAntiforgeryToken() => new("token-de-prueba", "__RequestVerificationToken");
     }
 
-    private sealed class LoggerQueGuarda : ILogger<VisionCarteraPagina>
-    {
-        public List<string> Errores { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (logLevel >= LogLevel.Error) Errores.Add(formatter(state, exception));
-        }
-    }
-
     // ---------------------------------------------------------------- arnés
 
-    private sealed record Montaje(IRenderedComponent<VisionCarteraPagina> Cut, MediadorConFanOut Mediador, LoggerQueGuarda Logger);
+    private sealed record Montaje(IRenderedComponent<VisionCarteraPagina> Cut, MediadorConFanOut Mediador, RegistroQueCapturaTodo<VisionCarteraPagina> Logger);
 
     /// <summary>
     /// Sin <see cref="ICurrentUserService"/> registrado a propósito: la
@@ -199,7 +186,7 @@ public class VisionCarteraGen2Tests : BunitContext
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("es-ES");
 
         var mediador = new MediadorConFanOut(escenario);
-        var logger = new LoggerQueGuarda();
+        var logger = new RegistroQueCapturaTodo<VisionCarteraPagina>();
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<AntiforgeryStateProvider, AntiforgeryFalso>();
         Services.AddSingleton<ILogger<VisionCarteraPagina>>(logger);
@@ -698,14 +685,15 @@ public class VisionCarteraGen2Tests : BunitContext
         var escenario = new Escenario();
         var fallos = 1;
         escenario.Retener = p => p is ObtenerKpisGlobalesQuery && fallos-- > 0
-            ? Task.FromException<object?>(new InvalidOperationException("caída de prueba"))
+            ? Task.FromException<object?>(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba))
             : null;
 
         var (cut, mediador, logger) = Renderizar(escenario);
 
         Texto(cut.Find(".estado-vacio h3")).Should().Be("No pudimos cargar la visión de cartera");
         cut.FindAll(".tarjeta-metrica").Should().BeEmpty();
-        logger.Errores.Should().ContainSingle();
+        logger.Entradas.Should().ContainSingle(entrada => entrada.Nivel >= LogLevel.Error);
+        logger.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar los KPIs globales de la visión de cartera.");
 
         await cut.FindAll("button").Single(b => Texto(b) == "Reintentar").ClickAsync(new MouseEventArgs());
 
@@ -756,7 +744,7 @@ public class VisionCarteraGen2Tests : BunitContext
         await CierreDePagina.CerrarPaginaAsync(cut, this);
         await cut.InvokeAsync(() => respuesta.SetException(new OperationCanceledException("cancelada al salir")));
 
-        logger.Errores.Should().BeEmpty("la carga ya no es de nadie: su fallo no es un error que registrar");
+        logger.Entradas.Should().NotContain(entrada => entrada.Nivel >= LogLevel.Error, "la carga ya no es de nadie: su fallo no es un error que registrar");
     }
 
     /// <summary>

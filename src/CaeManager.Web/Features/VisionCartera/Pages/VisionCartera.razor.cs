@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Web.Components.DesignSystem;
@@ -100,7 +101,7 @@ public partial class VisionCartera : CaeManager.Web.Components.PaginaInteractiva
         catch (Exception ex)
         {
             if (!EsVigente(version)) return;
-            Logger.LogError(ex, "Error al cargar los KPIs globales de la visión de cartera.");
+            Logger.LogError("Error al cargar los KPIs globales de la visión de cartera. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = true;
             return;
         }

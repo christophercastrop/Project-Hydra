@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using AngleSharp.Dom;
 using CaeManager.Infrastructure.Identity;
 using Bunit;
@@ -205,7 +206,7 @@ public partial class ProyectosGen2Tests : BunitContext
                     new ClienteSelectorDto(ClienteBId, "Frigoríficos Arcos S.A."),
                 },
                 ObtenerCentrosParaSelectorQuery q => (IReadOnlyList<CentroSelectorDto>)(q.ClienteId == ClienteBId ? CentrosClienteB : CentrosClienteA).ToList(),
-                ObtenerProyectosQuery when FallarAlCargarProyectos => throw new InvalidOperationException("fallo simulado de la consulta"),
+                ObtenerProyectosQuery when FallarAlCargarProyectos => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba),
                 ObtenerProyectosQuery q => Listar(q),
                 ObtenerProyectoPorIdQuery q => Proyectos.Concat(ProyectosClienteB).Where(p => p.Id == q.Id).Select(DetalleDe).FirstOrDefault(),
                 ObtenerTecnicosProyectoQuery q => TecnicosPorProyecto.GetValueOrDefault(q.ProyectoId) ?? TecnicosPorDefecto(),
@@ -771,6 +772,7 @@ public partial class ProyectosGen2Tests : BunitContext
     [Fact]
     public async Task Un_fallo_al_cargar_los_proyectos_se_ofrece_reintentar()
     {
+        var registro = Services.CapturarRegistroM9<Proyectos>();
         _mediator.Proyectos = [ProyectoAbierto];
         _mediator.FallarAlCargarProyectos = true;
 
@@ -778,6 +780,7 @@ public partial class ProyectosGen2Tests : BunitContext
 
         cut.Find(".estado-vacio h3").TextContent.Should().Be("No pudimos cargar los proyectos");
         cut.Markup.Should().NotContain("Sin proyectos", "un error de carga no es una lista vacía");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "No se pudieron cargar los proyectos", $"ClienteId={ClienteId}");
 
         _mediator.FallarAlCargarProyectos = false;
         await BotonConTexto(cut, ".estado-vacio button", "Reintentar").ClickAsync(new MouseEventArgs());

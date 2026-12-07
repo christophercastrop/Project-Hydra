@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Plataforma;
@@ -28,6 +29,19 @@ public sealed class SelectorTemaSesionPrivilegiadaTests : BunitContext
     }
 
     private readonly PreferenciasDeLectura _preferencias = new();
+
+    [Fact]
+    public void Si_se_cierra_el_circuito_al_leer_el_tema_registra_el_diagnostico()
+    {
+        var registro = Services.CapturarRegistroM9<ExcepcionDeCircuitoDesconectado>();
+        Services.AddSingleton<ICoordenadaSesionPrivilegiada>(new CoordenadaSesionPrivilegiadaDePrueba(false));
+        _preferencias.Fallo = new ObjectDisposedException("Cuenta", ComprobacionDeRegistroM9.CorreoDePrueba);
+
+        var cut = Render<SelectorTema>();
+
+        cut.WaitForAssertion(() => cut.Find("button.selector-tema").GetAttribute("role").Should().Be("switch"));
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(ObjectDisposedException), "SelectorTema descartó una excepción de desconexión de circuito.");
+    }
 
     [Fact]
     public void Sin_Sesion_Privilegiada_el_interruptor_de_tema_se_pinta()
@@ -63,10 +77,12 @@ public sealed class SelectorTemaSesionPrivilegiadaTests : BunitContext
     private sealed class PreferenciasDeLectura : IPreferenciasCuentaPropia
     {
         public int Lecturas { get; private set; }
+        public Exception? Fallo { get; set; }
 
         public Task<PreferenciasDeCuenta?> ObtenerAsync(Guid usuarioId, CancellationToken ct = default)
         {
             Lecturas++;
+            if (Fallo is { } fallo) return Task.FromException<PreferenciasDeCuenta?>(fallo);
             return Task.FromResult<PreferenciasDeCuenta?>(new PreferenciasDeCuenta(TemaPreferido.Sistema, IdiomaPreferido.Espanol, null));
         }
 

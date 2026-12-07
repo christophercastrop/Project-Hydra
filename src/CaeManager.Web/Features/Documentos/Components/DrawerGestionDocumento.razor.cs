@@ -1,6 +1,7 @@
 ﻿using CaeManager.Domain.Common;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
+using HuellaArchivoAlmacenado = CaeManager.Application.Common.Archivos.HuellaArchivoAlmacenado;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
@@ -566,8 +567,8 @@ public partial class DrawerGestionDocumento : ComponentBase
 
     /// <summary>
     /// Borra el archivo subido que ningún comando llegó a adoptar. Es
-    /// best-effort: si el borrado falla queda constancia del huérfano, pero
-    /// no se interrumpe lo que el usuario estaba haciendo por ello.
+    /// best-effort: si el borrado falla se registra la huella del archivo huérfano
+    /// y el ID del Tenant propietario si figura en la clave.
     ///
     /// Compensa el fallo y el abandono, no la caída del proceso entre la
     /// escritura del blob y el commit: para eso hace falta staging durable
@@ -586,10 +587,12 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex,
-                "Quedó un archivo huérfano en almacenamiento al descartar una subida: {ArchivoUrl}. " +
-                "No tiene Documento propietario, así que la retención no lo alcanza.",
-                huerfano);
+            var huella = HuellaArchivoAlmacenado.Calcular(huerfano, out var tenantPropietarioId);
+            Logger.LogError(
+                "Quedó un archivo huérfano en almacenamiento al descartar una subida. " +
+                "Tenant propietario {TenantId}, huella {HuellaArchivo}. " +
+                "No tiene Documento propietario, así que la retención no lo alcanza. {Diagnostico}",
+                tenantPropietarioId, huella, DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -803,7 +806,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Fallo al procesar el archivo subido en Documentos");
+            Logger.LogError("Fallo al procesar el archivo subido en Documentos {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar("No pudimos procesar el archivo. Intenta nuevamente.", TonoToast.Error);
         }
         finally
@@ -875,7 +878,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo completar la detección automática de campos al subir un Documento.");
+            Logger.LogWarning("No se pudo completar la detección automática de campos al subir un Documento. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {
@@ -954,7 +957,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "El documento se guardó, pero no se pudo abrir el siguiente de la serie.");
+            Logger.LogError("El documento se guardó, pero no se pudo abrir el siguiente de la serie. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _pasosPendientes = [];
             _drawerVisible = false;
             ToastService.Mostrar(TextosDrawerGestionDocumento.Texto("SiguienteNoDisponible"), TonoToast.Error);

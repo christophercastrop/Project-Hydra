@@ -86,8 +86,13 @@ public class MainLayoutFallaCerradoTests : BunitContext
         _autenticacion.AutenticarComo(IdUsuario, "gestora@refrielectric.test");
         Services.AddSingleton<AuthenticationStateProvider>(_autenticacion);
 
+        // Registro propio de MainLayout (M9): se registra aquí porque bUnit no admite servicios nuevos tras resolver el primero.
+        Services.AddSingleton<ILogger<MainLayout>>(_registroM9);
+
         SetRendererInfo(new RendererInfo("Server", isInteractive: true));
     }
+
+    private readonly CaeManager.Web.Tests.Email.RegistroQueCapturaTodo<MainLayout> _registroM9 = new();
 
     /// <summary>
     /// El caso que el catch anterior daba por imposible: la excepción salta con
@@ -279,12 +284,16 @@ public class MainLayoutFallaCerradoTests : BunitContext
     [Fact]
     public void Con_la_llamada_previa_al_guard_fallando_y_el_circuito_vivo_tambien_se_retira_el_contenido()
     {
-        _autenticacion.Falla(new InvalidOperationException("el estado de autenticación no se pudo resolver"));
+        var registro = _registroM9;
+        _autenticacion.Falla(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
 
         Render<MainLayout>();
 
-        var (ruta, _) = SepararRutaYConsulta(_navegacion.Destinos.Should().ContainSingle().Subject);
+        var (ruta, consulta) = SepararRutaYConsulta(_navegacion.Destinos.Should().ContainSingle().Subject);
         ruta.Should().Be("/Error");
+        Guid.Parse(consulta["ref"]!).Should().NotBeEmpty();
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "El guard de seguridad de MainLayout no se pudo evaluar con el circuito vivo",
+            $"Referencia={consulta["ref"]}");
     }
 
     private static (string Ruta, Dictionary<string, string?> Consulta) SepararRutaYConsulta(string destinoAbsoluto)

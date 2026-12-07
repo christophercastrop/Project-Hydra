@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.ApiKeys.Commands.RevocarClaveApiDeMiOrganizacion;
 using CaeManager.Application.ApiKeys.Queries.ObtenerClavesApi;
@@ -21,12 +22,14 @@ public class ClavesApiOrganizacionTests : BunitContext
         public ListaSegura<object> Enviadas { get; } = [];
         public IReadOnlyList<ClaveApiDto>? Claves { get; set; } = [];
         public string? FallaRevocarCon { get; set; }
+        public Exception? FalloAlRevocar { get; set; }
         public Task<T> Send<T>(IRequest<T> request, CancellationToken cancellationToken = default)
         {
             Enviadas.Add(request);
             object? respuesta = request switch
             {
                 ObtenerClavesApiDeMiOrganizacionQuery => Claves,
+                RevocarClaveApiDeMiOrganizacionCommand when FalloAlRevocar is { } fallo => throw fallo,
                 RevocarClaveApiDeMiOrganizacionCommand when FallaRevocarCon is { } motivo => Result.Fallo(Error.Crear("ClaveApi.Rechazada", motivo)),
                 RevocarClaveApiDeMiOrganizacionCommand => Result.Exito(),
                 _ => throw new NotSupportedException(),
@@ -51,6 +54,21 @@ public class ClavesApiOrganizacionTests : BunitContext
         Services.AddScoped<ToastService>();
         Services.AddLocalization();
         return (Render<ClavesApiOrganizacion>(), mediator);
+    }
+
+    [Fact]
+    public async Task Si_falla_la_revocacion_registra_el_id_de_clave_y_el_diagnostico()
+    {
+        var registro = Services.CapturarRegistroM9<ClavesApiOrganizacion>();
+        var clave = Clave("ERP activa");
+        var (cut, mediador) = Renderizar(clave);
+        mediador.FalloAlRevocar = new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
+
+        await cut.FindAll("tbody button").Single().ClickAsync(new MouseEventArgs());
+        await cut.FindComponent<DialogoConfirmacion>().FindAll("button")
+            .Single(b => b.TextContent.Trim() == "Revocar").ClickAsync(new MouseEventArgs());
+
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al revocar la clave API", $"ClaveApiId={clave.Id}");
     }
 
     [Fact]

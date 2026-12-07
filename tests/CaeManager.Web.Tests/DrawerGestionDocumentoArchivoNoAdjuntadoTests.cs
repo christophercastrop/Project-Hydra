@@ -89,6 +89,7 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
     {
         public Queue<string?> Respuestas { get; } = new();
         public List<string> Borrados { get; } = [];
+        public Exception? FalloAlBorrar { get; set; }
         public byte[]? ContenidoGuardado { get; private set; }
 
         /// <summary>Lo que hace el almacén antes de cargar el contenido: el real reserva aquí su propia memoria.</summary>
@@ -110,7 +111,7 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
         public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
         {
             Borrados.Add(identificador);
-            return Task.CompletedTask;
+            return FalloAlBorrar is { } fallo ? Task.FromException(fallo) : Task.CompletedTask;
         }
     }
 
@@ -180,6 +181,27 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
         cut.Find(".drawer-pie .boton-primario").ClickAsync(new MouseEventArgs());
 
     private IReadOnlyList<ToastMensaje> Toasts => Services.GetRequiredService<ToastService>().Mensajes;
+
+    [Fact]
+    public async Task Si_falla_el_borrado_de_una_subida_descartada_registra_la_huella_y_el_Tenant_propietario()
+    {
+        var tenantPropietarioId = Guid.NewGuid();
+        var archivoUrl = $"{tenantPropietarioId:N}/ruta-privada.pdf";
+        var registro = Services.CapturarRegistroM9<DrawerGestionDocumento>();
+        var cut = await AbrirAltaListaParaGuardarAsync();
+        _almacen.Respuestas.Enqueue(archivoUrl);
+        _almacen.FalloAlBorrar = new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
+        Subir(cut, CrearPdf());
+        cut.WaitForAssertion(() => cut.FindAll(".zona-soltar-archivo-con-archivo").Should().ContainSingle());
+
+        await cut.Find(".zona-soltar-archivo-quitar").ClickAsync(new MouseEventArgs());
+
+        _almacen.Borrados.Should().Equal(archivoUrl);
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException),
+            "Quedó un archivo huérfano en almacenamiento al descartar una subida.",
+            $"TenantId={tenantPropietarioId}", "HuellaArchivo=b5371bc2f24c");
+        registro.DebeEstarLimpioDeDatosPersonales(archivoUrl, "ruta-privada.pdf");
+    }
 
     [Fact]
     public async Task Reserva_liberada_si_falla_el_procesamiento()
