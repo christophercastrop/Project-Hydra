@@ -16,8 +16,9 @@ namespace CaeManager.Application.Tests.Documentos;
 /// de una acreditación, donde también queda el de un rechazo anotado a mano, no llega a Consulta ni al rol Cliente por
 /// <see cref="ObtenerAcreditacionesPorProveedorQuery"/>. Cada caso envía la petición exacta de una vía: la Bandeja del Gestor
 /// (<c>ObtenerBandejaGestorQuery</c>), la pestaña Plataformas de Empresa 360 (<c>FilasPlataformasEmpresa.Consulta</c>), la
-/// extensión (<c>GET /extension/acreditaciones-pendientes</c>, que solo trae rechazos pasados) y la pestaña Plataforma de
-/// Documentos (<c>PlataformaTab</c>). El resto de la fila (estado y dirección del portal) sigue llegando a Consulta.
+/// extensión (cuya petición a la consulta excluye las acreditaciones con rechazo vigente) y la pestaña Plataforma de
+/// Documentos (<c>PlataformaTab</c>). El resto de la fila (estado y dirección del portal) sigue llegando a Consulta
+/// en el DTO de Application. El endpoint de la extensión proyecta su propio JSON, sin motivo ni URL de acceso al canal.
 /// </summary>
 public class MotivoRechazoPorRolEnAcreditacionesPorProveedorTests
 {
@@ -118,7 +119,7 @@ public class MotivoRechazoPorRolEnAcreditacionesPorProveedorTests
             acreditacion.CambiarEstadoAMano(EstadoAcreditacion.Rechazada, new DateOnly(2026, 11, 10), Motivo, "Nota interna",
                 Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-10));
             if (!rechazoVigente)
-                // La extensión excluye los rechazos vigentes: el motivo que le llega es el de un rechazo pasado.
+                // La petición de la extensión excluye los rechazos vigentes: el DTO de Application conserva el motivo del rechazo pasado.
                 acreditacion.CambiarEstadoAMano(EstadoAcreditacion.PendienteDeSubir, new DateOnly(2026, 11, 11), null, null,
                     Guid.NewGuid(), DateTime.UtcNow);
 

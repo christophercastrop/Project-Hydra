@@ -119,7 +119,8 @@ public class SituacionDocumentosEnCentrosService(
     // lo añade también al historial de rechazos (causa «Otro», sin autor ni nota), que no distingue su origen del de un
     // rechazo de la Plataforma CAE. Primero la vista rápida (Tanda 7, 2026-11-14) y después las otras cuatro vías, el listado
     // de Documentos, la Bandeja, Empresa 360 y la extensión (DECISION_LOG, «Tanda de decisiones pendientes del 15-11 tarde»).
-    // El resto de la acreditación (estado, vigencia y la dirección del portal) les sigue llegando por la regla operativa.
+    // El resto de la acreditación (estado, vigencia y la dirección del portal) les sigue llegando por la regla operativa,
+    // salvo a la extensión: su endpoint proyecta solo el estado y los campos que lee (vigencia y dirección no le llegan).
     // El historial de reclamaciones enviadas (ObtenerReclamacionesEnviadasQuery) NO la comprueba en el servidor: acota por
     // cartera, no por rol, y se le corta a Consulta solo en la presentación (Documentos.RolesDeGestionDocumental y
     // RolesComunicaciones.LecturaReclamaciones; HistorialReclamacionesEnComunicacionesTests, en la Web, fija que esas dos

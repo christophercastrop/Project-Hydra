@@ -23,7 +23,7 @@ namespace CaeManager.IntegrationTests.Documentos;
 /// Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 14 en el repositorio de negocio):
 /// <see cref="ObtenerAcreditacionesPorProveedorQuery"/> no tenía ningún test
 /// antes de este incremento — se cubre aquí tanto su comportamiento ya
-/// existente (agrupación, ámbito de gestión) como el canal que la extensión necesita
+/// existente (agrupación, ámbito de gestión) como el identificador de canal del DTO de Application
 /// (<see cref="AcreditacionDrillDownDto.CanalGestionDocumentalId"/>), sin DNI del Trabajador.
 /// </summary>
 public class ObtenerAcreditacionesPorProveedorQueryTests : IAsyncLifetime
