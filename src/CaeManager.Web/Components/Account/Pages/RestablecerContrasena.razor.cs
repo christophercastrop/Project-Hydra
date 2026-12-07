@@ -15,6 +15,8 @@ namespace CaeManager.Web.Components.Account.Pages;
 
 public partial class RestablecerContrasena : ComponentBase
 {
+    private const string NombreFormulario = "restablecer-contrasena";
+
     [Inject] private UserManager<ApplicationUser> UserManager { get; set; } = default!;
     [Inject] private SignInManager<ApplicationUser> SignInManager { get; set; } = default!;
     [Inject] private IServiceScopeFactory Ambitos { get; set; } = default!;
@@ -34,14 +36,16 @@ public partial class RestablecerContrasena : ComponentBase
     [SupplyParameterFromForm]
     private DatosEntrada? Entrada { get; set; }
 
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+
+    private bool EsPost => HttpContext is { } contexto && HttpMethods.IsPost(contexto.Request.Method);
+
     private ApplicationUser? _usuario;
     private string? _token;
-    private string? _correoCuenta;
     private bool _enlaceInvalido;
     private bool _completado;
     private string? _mensajeError;
-
-    private string? ExplicacionCuenta => _correoCuenta is null ? null : $"Para la cuenta {_correoCuenta}.";
+    private string? ExplicacionCuenta => _usuario?.Email is { } correo ? $"Para la cuenta {correo}." : null;
 
     // Aquí vivía PuedeGuardar, que gobernaba el disabled del botón. Retirado
     // en vez de dejarlo sin uso: era una barrera que NUNCA llegaba a
@@ -63,25 +67,16 @@ public partial class RestablecerContrasena : ComponentBase
     protected override async Task OnInitializedAsync()
     {
         if (DenegarSesionPrivilegiada()) return;
-        if (string.IsNullOrWhiteSpace(UserId) || string.IsNullOrWhiteSpace(Code))
+        if (!Guid.TryParse(UserId, out var usuarioId) || string.IsNullOrWhiteSpace(Code))
         {
             _enlaceInvalido = true;
             return;
         }
 
-        // Antes de que exista Tenant: la cuenta se busca por su clave bajo la RLS
-        // de AspNetUsers (ver AmbitoIdentificacionSinTenant, P1-M1).
-        using var identificacion = AmbitoIdentificacionSinTenant.Abrir();
-        _usuario = await UserManager.FindByIdAsync(UserId);
-        if (_usuario is null)
-        {
-            _enlaceInvalido = true;
-            return;
-        }
-
+        string token;
         try
         {
-            _token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(Code));
+            token = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(Code));
         }
         catch (FormatException)
         {
@@ -89,8 +84,37 @@ public partial class RestablecerContrasena : ComponentBase
             return;
         }
 
-        _correoCuenta = _usuario.Email;
+        // Antes de que exista Tenant, la búsqueda por Id bajo la RLS de AspNetUsers (P1-M1)
+        // permite verificar el token. Solo un token válido para una cuenta encontrada permite mostrar su correo.
+        using var identificacion = AmbitoIdentificacionSinTenant.Abrir();
+        var usuario = await UserManager.FindByIdAsync(usuarioId.ToString());
+        // La cuenta ficticia solo se usa en memoria para ejecutar la misma verificación de Identity. Iguala el
+        // trabajo de la verificación, no el de la búsqueda: FindByIdAsync hace un viaje más a la base cuando la
+        // cuenta existe. Aceptado: solo revelaría que un Guid de 122 bits es una cuenta, sin correo ni Tenant.
+        var tokenValido = await TokenDeRestablecimientoValidoAsync(
+            usuario ?? new ApplicationUser { Id = usuarioId, SecurityStamp = string.Empty }, token);
+        if (usuario is null || !tokenValido)
+        {
+            if (EsPost)
+                RegistrarTokenNoValido(usuarioId);
+
+            _enlaceInvalido = true;
+            return;
+        }
+
+        _usuario = usuario;
+        _token = token;
     }
+
+    private Task<bool> TokenDeRestablecimientoValidoAsync(ApplicationUser usuario, string token) =>
+        UserManager.VerifyUserTokenAsync(
+            usuario, UserManager.Options.Tokens.PasswordResetTokenProvider,
+            UserManager<ApplicationUser>.ResetPasswordTokenPurpose, token);
+
+    // El Id es el de la URL en las dos ramas (cuenta existente o no): el registro es idéntico y atribuible.
+    private void RegistrarTokenNoValido(Guid usuarioId) =>
+        LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog).LogWarning(
+            "Restablecimiento de contraseña rechazado (token inválido o caducado, prevalidación): {UsuarioId}", usuarioId);
 
     // Coherencia con el rol de solo lectura que TenantRlsConnectionInterceptor adopta con esta misma coordenada:
     // la guarda da un mensaje y un aviso en vez del fallo de Postgres (ASVS 4.0.3 V4.1.5). Solo actúa con la sesión
@@ -137,26 +161,17 @@ public partial class RestablecerContrasena : ComponentBase
 
         _mensajeError = null;
 
-        var logger = LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog);
-
-        // Prevalidación del token ANTES de competir por el cerrojo: un token
-        // inventado con un userId real (el userId viaja en la URL sin cifrar)
-        // no debe poder ocupar el cerrojo, ni siquiera brevemente, mientras el
-        // titular real de la cuenta intenta restablecer su propia contraseña.
-        // Mismo criterio de verificación que usa ResetPasswordAsync por
-        // dentro — se duplica aquí para decidir ANTES del cerrojo, no en vez
-        // de la comprobación de dentro: se repite con la cuenta releída ya
-        // dentro del cerrojo, que es lo que autoriza la revocación previa, y
-        // ResetPasswordAsync sigue siendo lo que autoriza el cambio.
-        var tokenValido = await UserManager.VerifyUserTokenAsync(
-            _usuario, UserManager.Options.Tokens.PasswordResetTokenProvider,
-            UserManager<ApplicationUser>.ResetPasswordTokenPurpose, _token);
-        if (!tokenValido)
+        // El enlace puede caducar tras inicializar la página. Se vuelve a validar antes de
+        // competir por el cerrojo. Dentro del cerrojo se comprueba con la cuenta releída
+        // antes de revocar sesiones, y ResetPasswordAsync vuelve a comprobarlo al cambiar la contraseña.
+        if (!await TokenDeRestablecimientoValidoAsync(_usuario, _token))
         {
-            logger.LogWarning("Restablecimiento de contraseña rechazado (token inválido o caducado, prevalidación): {UsuarioId}", _usuario.Id);
+            RegistrarTokenNoValido(_usuario.Id);
             _enlaceInvalido = true;
             return;
         }
+
+        var logger = LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog);
 
         // Prevalidación de la política, por lo mismo que la del token: una
         // contraseña que Identity va a rechazar no cierra ninguna sesión. Son
@@ -178,8 +193,7 @@ public partial class RestablecerContrasena : ComponentBase
         // distinto, en LoginCon2fa): son operaciones distintas y no hay
         // motivo para que una bloquee a la otra.
         //
-        // Se adquiere DESPUÉS de resolver el usuario y el token (arriba, en
-        // OnInitializedAsync) y ANTES de tocar ResetPasswordAsync: el
+        // Se adquiere DESPUÉS de volver a validar el token y ANTES de tocar ResetPasswordAsync: el
         // competidor se rechaza sin gastar ningún intento contra Identity.
         //
         // En un ámbito de servicios propio: _usuario se leyó antes del cerrojo y el contexto de la petición

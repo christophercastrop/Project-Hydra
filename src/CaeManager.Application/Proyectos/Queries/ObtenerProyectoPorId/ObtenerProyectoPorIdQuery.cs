@@ -5,6 +5,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Proyectos;
+using CaeManager.Application.Trabajadores;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,7 +34,8 @@ public record ProyectoDetalleDto(
     TipoProyecto Tipo = TipoProyecto.Obra);
 
 public class ObtenerProyectoPorIdQueryHandler(
-    ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IDocumentosQueryContext documentosContext, IProyectosQueryContext proyectosContext, IAlcanceDatosService alcanceDatos,
+    ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IDocumentosQueryContext documentosContext,
+    IProyectosQueryContext proyectosContext, ITrabajadoresQueryContext trabajadoresContext, IAlcanceDatosService alcanceDatos,
     IPoliticaNotaInterna politicaNotaInterna)
     : IRequestHandler<ObtenerProyectoPorIdQuery, ProyectoDetalleDto?>
 {
@@ -51,8 +53,16 @@ public class ObtenerProyectoPorIdQueryHandler(
         var centroNombre = await centrosContext.Centros
             .Where(c => c.Id == proyecto.CentroId).Select(c => c.Nombre).FirstAsync(cancellationToken);
 
-        var tecnicosActivos = await proyectosContext.ProyectosTecnicos
-            .CountAsync(pt => pt.ProyectoId == proyecto.Id && pt.FechaBaja == null, cancellationToken);
+        var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        var trabajadores = trabajadoresContext.Trabajadores;
+        if (trabajadorIdsVisibles is not null)
+            trabajadores = trabajadores.Where(t => trabajadorIdsVisibles.Contains(t.Id));
+
+        var tecnicosActivos = await (
+            from tecnico in proyectosContext.ProyectosTecnicos
+            where tecnico.ProyectoId == proyecto.Id && tecnico.FechaBaja == null
+            join trabajador in trabajadores on tecnico.TrabajadorId equals trabajador.Id
+            select tecnico).CountAsync(cancellationToken);
         var documentosGestionados = await documentosContext.Documentos
             .CountAsync(d => d.ProyectoId == proyecto.Id, cancellationToken);
 

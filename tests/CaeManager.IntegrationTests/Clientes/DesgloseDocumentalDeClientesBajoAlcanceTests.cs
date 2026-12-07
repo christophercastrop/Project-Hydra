@@ -66,6 +66,8 @@ public class DesgloseDocumentalDeClientesBajoAlcanceTests : IAsyncLifetime
     private Guid _clienteFuera;
     private Guid _clienteTope;
     private Guid _clienteAjeno;
+    private Guid _centroDentroMasReciente;
+    private Guid _centroTope;
     private Guid _nora;
     private Guid _iker;
     private Guid _aptitudVencidaDeNora;
@@ -243,9 +245,8 @@ public class DesgloseDocumentalDeClientesBajoAlcanceTests : IAsyncLifetime
     /// <para>
     /// Lo que este caso fija es el alcance de la FILA. El de la alerta lo aplica <c>ObtenerAlertasQuery</c> y
     /// aquí queda enmascarado: una alerta de Iker que se colara se atribuiría a su Cliente empresarial, que ya
-    /// no es fila, y las afirmaciones de abajo seguirían cumpliéndose. Tampoco hay en el escenario un Trabajador
-    /// asignado a la vez a un Centro alcanzable y a otro que no: sus alertas de vigencia van a su Cliente
-    /// empresarial principal, regla que este incremento no toca.
+    /// no es fila, y las afirmaciones de abajo seguirían cumpliéndose. La atribución de una alerta de vigencia
+    /// cuando el Trabajador tiene Asignaciones en Centros con distinta visibilidad se comprueba por separado.
     /// </para>
     /// </summary>
     [Theory]
@@ -276,6 +277,37 @@ public class DesgloseDocumentalDeClientesBajoAlcanceTests : IAsyncLifetime
         fuera.Incidencias.Select(i => i.DocumentoId).Should().Contain(_vencidoDeIker);
     }
 
+    [Fact]
+    public async Task La_alerta_de_vigencia_se_atribuye_al_centro_visible_y_aparece_en_el_desglose_del_cliente_empresarial()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        using (AmbitoTenantExplicito.Establecer(_tenantSesion))
+        {
+            _propietario.Asignaciones.Add(new Asignacion(_nora, _centroTope, DiaDeNegocio.Hoy().AddDays(-1)));
+            await _propietario.SaveChangesAsync();
+        }
+
+        var alertasGestor = await HandlerAlertas(_runtimeDelGestor, AlcanceDelGestor())
+            .Handle(new ObtenerAlertasQuery(), CancellationToken.None);
+        var visible = alertasGestor.Should().ContainSingle(a => a.DocumentoId == _aptitudVencidaDeNora).Subject;
+        visible.CentroId.Should().Be(_centroDentroMasReciente);
+        visible.ClienteId.Should().Be(_clienteDentro);
+        visible.ClienteNombre.Should().Be("Cervezas Duff Ibérica");
+        visible.CentroNombre.Should().BeNull();
+
+        var resultado = await HandlerDelGestor().Handle(Consulta(comoLaPantalla: true, conDesglose: true), CancellationToken.None);
+        var fila = resultado.Elementos.Should().ContainSingle().Subject;
+        fila.Id.Should().Be(_clienteDentro);
+        fila.Incidencias.Should().Contain(i => i.DocumentoId == _aptitudVencidaDeNora);
+
+        var alertasAdministrador = await HandlerAlertas(_runtime, new AlcanceDatosServiceFalso())
+            .Handle(new ObtenerAlertasQuery(), CancellationToken.None);
+        var sinRecorte = alertasAdministrador.Should().ContainSingle(a => a.DocumentoId == _aptitudVencidaDeNora).Subject;
+        sinRecorte.CentroId.Should().Be(_centroTope);
+        sinRecorte.ClienteId.Should().Be(_clienteTope);
+        sinRecorte.ClienteNombre.Should().Be("Transportes Tope");
+    }
+
     /// <summary>La consulta de la pantalla: orden por peor estado y recuentos de la franja. La llana, sin nada de eso.</summary>
     private static ObtenerClientesQuery Consulta(bool comoLaPantalla, bool conDesglose) => comoLaPantalla
         ? new ObtenerClientesQuery(
@@ -285,9 +317,10 @@ public class DesgloseDocumentalDeClientesBajoAlcanceTests : IAsyncLifetime
 
     private ObtenerClientesQueryHandler HandlerSinCartera() => Handler(_runtime, new AlcanceDatosServiceFalso());
 
-    private ObtenerClientesQueryHandler HandlerDelGestor() => Handler(
-        _runtimeDelGestor,
-        new AlcanceDatosService(_runtimeDelGestor, UsuarioGestor(), _tenantDeLaPeticion, new SesionPrivilegiadaAusente()));
+    private ObtenerClientesQueryHandler HandlerDelGestor() => Handler(_runtimeDelGestor, AlcanceDelGestor());
+
+    private AlcanceDatosService AlcanceDelGestor() =>
+        new(_runtimeDelGestor, UsuarioGestor(), _tenantDeLaPeticion, new SesionPrivilegiadaAusente());
 
     /// <summary>
     /// El handler del listado con el de alertas real detrás, los dos sobre el mismo contexto y el MISMO servicio
@@ -295,12 +328,14 @@ public class DesgloseDocumentalDeClientesBajoAlcanceTests : IAsyncLifetime
     /// </summary>
     private static ObtenerClientesQueryHandler Handler(CaeManagerDbContext contexto, IAlcanceDatosService alcance) => new(
         contexto, contexto, contexto,
-        new MediadorDeAlertas(new ObtenerAlertasQueryHandler(
-            contexto, contexto, contexto, contexto, contexto, contexto, contexto,
-            new ResolverClientePrincipalService(contexto, contexto, contexto), alcance,
-            new DocumentosFaltantesService(contexto, contexto, contexto), contexto, contexto)),
+        new MediadorDeAlertas(HandlerAlertas(contexto, alcance)),
         alcance,
         new CalculoEstadoCentroService(contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto));
+
+    private static ObtenerAlertasQueryHandler HandlerAlertas(CaeManagerDbContext contexto, IAlcanceDatosService alcance) => new(
+        contexto, contexto, contexto, contexto, contexto, contexto, contexto,
+        new ResolverClientePrincipalService(contexto, contexto, contexto), alcance,
+        new DocumentosFaltantesService(contexto, contexto, contexto), contexto, contexto);
 
     private CurrentUserServiceFalso UsuarioGestor() => new(_gestor, Roles.GestorCae, tenantOrigenId: _tenantSesion);
 
@@ -376,6 +411,7 @@ public class DesgloseDocumentalDeClientesBajoAlcanceTests : IAsyncLifetime
         await _propietario.SaveChangesAsync();
 
         (_clienteDentro, _clienteFuera, _clienteTope) = (clienteDentro.Id, clienteFuera.Id, clienteTope.Id);
+        (_centroDentroMasReciente, _centroTope) = (almacen.Id, centroTope.Id);
         (_nora, _iker) = (nora.Id, iker.Id);
         (_aptitudVencidaDeNora, _vencidoDeIker) = (aptitudVencida.Id, vencidoDeIker.Id);
     }

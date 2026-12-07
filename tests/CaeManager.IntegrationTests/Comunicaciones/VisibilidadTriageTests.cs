@@ -142,6 +142,62 @@ public class VisibilidadTriageTests : IAsyncLifetime
         detalle.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_sugerencia_de_vinculacion_solo_elige_hilos_visibles(bool coincideElHiloVisible)
+    {
+        var propietario = await OtorgarCarteraAsync();
+        var otroGestor = await OtorgarCarteraAsync();
+        await using var contexto = CrearContexto();
+        var hiloVisible = await contexto.Conversaciones.SingleAsync(c => c.ClienteId == _clientePropio);
+        var fechaOrigen = coincideElHiloVisible ? hiloVisible.FechaUltimoMensajeUtc : hiloVisible.FechaUltimoMensajeUtc.AddDays(-7);
+
+        var linea = new ConexionIntegracion("+34600000000", "Línea WhatsApp", proveedor: ProveedorIntegracion.WhatsApp);
+        var buzonPersonal = new ConexionIntegracion("gestor@ejemplo.local", "Buzón personal", gestorPropietarioId: propietario);
+        contexto.ConexionesIntegracion.AddRange(linea, buzonPersonal);
+
+        var origen = Conversacion.CrearWhatsApp("+34600111222", linea.Id, _clientePropio, otroGestor);
+        origen.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600111222", "Consulta", fechaOrigen);
+        origen.AlinearFechaConLosMensajes();
+
+        var hiloPersonal = new Conversacion("Asunto del buzón personal", _clientePropio);
+        hiloPersonal.AsociarConexion(buzonPersonal.Id, "hilo-personal-matching");
+        hiloPersonal.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@ejemplo.test", "Correo", fechaOrigen.AddHours(1));
+        hiloPersonal.AlinearFechaConLosMensajes();
+        contexto.Conversaciones.AddRange(origen, hiloPersonal);
+        await contexto.SaveChangesAsync();
+
+        async Task<ConversacionDetalleDto?> DetalleComoGestorCae(Guid usuarioId)
+        {
+            await using var lectura = CrearContexto();
+            var handler = new ObtenerConversacionPorIdQueryHandler(
+                lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura, AlcanceReal(lectura, usuarioId),
+                new GanssSanitizadorHtmlService(),
+                new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+            return await handler.Handle(new ObtenerConversacionPorIdQuery(origen.Id), CancellationToken.None);
+        }
+
+        var detalle = await DetalleComoGestorCae(otroGestor);
+        detalle.Should().NotBeNull("el otro Gestor CAE tiene acceso al hilo de origen");
+        var propuesta = detalle!.SugerenciaVinculacion;
+        if (coincideElHiloVisible)
+        {
+            propuesta.Should().NotBeNull();
+            propuesta!.ConversacionDestinoId.Should().Be(hiloVisible.Id);
+            propuesta.AsuntoDestino.Should().Be(hiloVisible.Asunto);
+        }
+        else
+        {
+            propuesta.Should().BeNull();
+        }
+
+        var propuestaDelPropietario = (await DetalleComoGestorCae(propietario))?.SugerenciaVinculacion;
+        propuestaDelPropietario.Should().NotBeNull();
+        propuestaDelPropietario!.ConversacionDestinoId.Should().Be(hiloPersonal.Id);
+        propuestaDelPropietario.AsuntoDestino.Should().Be(hiloPersonal.Asunto);
+    }
+
     [Fact]
     public async Task Un_gestor_con_ambito_acotado_no_ve_la_cola_de_triage_ni_en_la_lista_ni_en_el_detalle()
     {
