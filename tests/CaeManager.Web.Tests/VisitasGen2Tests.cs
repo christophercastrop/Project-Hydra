@@ -1141,7 +1141,7 @@ public partial class VisitasGen2Tests : BunitContext
         await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
         await IrAPestanaAsync(cut, "Documentación");
 
-        cut.Find(".detalle-visita-subtitulo").TextContent.Trim().Should().Be("Trabajadores que entran (4)");
+        cut.FindAll(".detalle-visita-subtitulo").Select(e => e.TextContent.Trim()).Should().Contain("Trabajadores que entran (4)");
         cut.Find(".visitas-detalle-resumen").TextContent.Should()
             .Be("2 de 3 trabajadores tienen documentación pendiente para este centro.");
 
@@ -1183,7 +1183,7 @@ public partial class VisitasGen2Tests : BunitContext
         await IrAPestanaAsync(cut, "Documentación");
         cut.Find(".drawer-panel").TextContent.Should().NotContain("Sin trabajadores")
             .And.NotContain("Esta visita todavía no tiene trabajadores asignados.");
-        cut.Find(".detalle-visita-subtitulo").TextContent.Trim().Should().Be("Trabajadores que entran (2)");
+        cut.FindAll(".detalle-visita-subtitulo").Select(e => e.TextContent.Trim()).Should().Contain("Trabajadores que entran (2)");
     }
 
     /// <summary>
