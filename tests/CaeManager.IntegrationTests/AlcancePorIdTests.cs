@@ -320,6 +320,7 @@ public class AlcancePorIdTests : IAsyncLifetime
 
     [Theory]
     [InlineData("Estandar", NivelServicioSubcontrata.Gestionada)]
+    [InlineData("1", NivelServicioSubcontrata.Gestionada)]
     [InlineData(nameof(NivelServicioSubcontrata.Supervisada), NivelServicioSubcontrata.Supervisada)]
     public async Task El_nivel_persistido_no_cambia_la_visibilidad_de_la_ficha_ni_del_historial(
         string nivelPersistido, NivelServicioSubcontrata nivelEsperado)
