@@ -174,7 +174,9 @@ public class ComunicacionesInboundHostedRegistroSinDatosPersonalesTests
         try
         {
             await servicio.StartAsync(cancellationToken);
-            await servicio.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
+            // Margen amplio: el primer modelo de EF sobre SQLite tarda varios segundos con la máquina cargada
+            // (preflight 2026-12-07: TimeoutException a los 5 s). Solo protege de un cuelgue.
+            await servicio.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
