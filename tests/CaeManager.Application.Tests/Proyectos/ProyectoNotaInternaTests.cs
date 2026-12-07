@@ -43,7 +43,8 @@ public class ProyectoNotaInternaTests
         var proyecto = Proyecto.Crear(cliente.Id, centro.Id, "Obra norte", new DateOnly(2026, 1, 10), null, Nota);
 
         var handler = new ObtenerProyectoPorIdQueryHandler(
-            centros, empresas, new DocumentosQueryContextFalso(), new ProyectosAsincronos(proyecto), new AlcanceDatosServiceFalso(),
+            centros, empresas, new DocumentosQueryContextFalso(), new ProyectosAsincronos(proyecto),
+            new TrabajadoresQueryContextFalso(), new AlcanceDatosServiceFalso(),
             PoliticaNotaInternaPruebas.Con(rol, sesion));
 
         return await handler.Handle(new ObtenerProyectoPorIdQuery(proyecto.Id), CancellationToken.None);

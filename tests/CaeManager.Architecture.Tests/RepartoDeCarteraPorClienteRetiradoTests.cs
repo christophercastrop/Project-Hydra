@@ -26,10 +26,14 @@ public class RepartoDeCarteraPorClienteRetiradoTests
     /// <c>AsignacionOperacion</c> acotada por Cliente empresarial tampoco tiene productor).
     ///
     /// <para>
-    /// De esto depende que las lecturas que nombran a los técnicos de un Proyecto no necesiten cruzar con
-    /// <c>ObtenerTrabajadorIdsVisiblesAsync</c>: bajo una operación acotada un Gestor CAE vería el Proyecto y
-    /// no a todos sus técnicos (<c>TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests</c>). Quien añada el
-    /// productor cruza antes esas lecturas.
+    /// La fila, el detalle y el panel de técnicos de Proyecto, las Empresas y los Vehículos derivados
+    /// y la baja de técnico cruzan con
+    /// <c>ObtenerTrabajadorIdsVisiblesAsync</c>. Bajo una Asignación de Operación acotada, un Gestor CAE
+    /// puede ver el Proyecto y solo recibe a los técnicos de su ámbito efectivo
+    /// (<c>TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests</c>).
+    /// Hueco declarado: Centro 360 NO recorta a los participantes de Eventos sin terminar por ámbito de
+    /// Trabajadores (decisión de producto pendiente, la misma que la de la documentación de la visita).
+    /// Hay que resolverlo antes de añadir un productor de <c>DeRelacionCliente</c>.
     /// </para>
     /// </summary>
     private const string FabricaDelAmbito = "DeRelacionCliente";
@@ -51,10 +55,10 @@ public class RepartoDeCarteraPorClienteRetiradoTests
             "ámbito nombra DeRelacionCliente; ningún productor la llama. Si necesitas dar alcance a un Gestor " +
             "CAE, es la cartera del Tenant entero por un acto explícito (IAsignacionesOperativasWriter." +
             "AsegurarCarteraTenantEnteroAsync, CatalogoIncorporacionCartera), no una cartera por Cliente " +
-            "empresarial. Si de verdad vas a añadir un productor de ámbitos por Cliente empresarial, antes cruza " +
-            "con ObtenerTrabajadorIdsVisiblesAsync las lecturas que nombran a los técnicos de un Proyecto " +
-            "(ObtenerProyectosQuery y ObtenerTecnicosProyectoQuery): bajo una operación acotada nombrarían a " +
-            "Trabajadores fuera del alcance (TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests). " +
+            "empresarial. La fila, el detalle y el panel de técnicos de Proyecto, las Empresas y los Vehículos " +
+            "derivados y la baja de técnico ya cruzan con " +
+            "ObtenerTrabajadorIdsVisiblesAsync. Hueco declarado: Centro 360 no recorta a los participantes de Eventos " +
+            "sin terminar (decisión de producto pendiente); resuélvelo antes de añadir un productor. " +
             "Control positivo incluido: la definición tiene que aparecer, o el escaneo no mira");
     }
 

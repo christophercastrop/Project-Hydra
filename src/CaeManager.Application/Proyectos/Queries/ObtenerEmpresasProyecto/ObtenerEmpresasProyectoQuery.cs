@@ -31,8 +31,8 @@ public record EmpresaProyectoDto(Guid Id, string RazonSocial, int TecnicosActivo
 }
 
 /// <summary>
-/// Empresas empleadoras derivadas de los técnicos activos del Proyecto, con ambas rutas contextuales
-/// cuando una Empresa aparece como empleadora directa y por Relación de Subcontrata.
+/// Empresas empleadoras derivadas de los técnicos activos y visibles del Proyecto. El recuento y las
+/// marcas de empleadora directa y por Relación de Subcontrata salen de esos mismos técnicos.
 /// Misma autoridad de entrada que ObtenerTecnicosProyecto; también se comprueba el Centro.
 /// Cada Empresa lleva el estado y la cifra de SUS documentos (no los de sus técnicos: esos son la pestaña
 /// Técnicos), con el mismo cálculo que el listado de Empresas. Los query contexts conservan Tenant
@@ -55,9 +55,11 @@ public class ObtenerEmpresasProyectoQueryHandler(
 
         var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
         var subcontrataIdsVisibles = await alcanceDatos.ObtenerSubcontrataIdsVisiblesAsync(cancellationToken);
+        var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var participantes = await (
             from tecnico in proyectosContext.ProyectosTecnicos
             where tecnico.ProyectoId == proyecto.Id && tecnico.FechaBaja == null
+                && (trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(tecnico.TrabajadorId))
             join trabajador in trabajadoresContext.Trabajadores on tecnico.TrabajadorId equals trabajador.Id
             join empresa in empresasContext.Empresas on (trabajador.EmpresaId ?? trabajador.SubcontrataId) equals (Guid?)empresa.Id
             where trabajador.EmpresaId != null
