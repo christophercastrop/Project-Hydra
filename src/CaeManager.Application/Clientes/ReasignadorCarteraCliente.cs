@@ -20,8 +20,11 @@ namespace CaeManager.Application.Clientes;
 ///
 /// <para>
 /// <b>No autoriza el rol de quien reasigna</b>: eso lo decide cada Command. Sí
-/// comprueba que el Cliente empresarial esté en su alcance y, bajo el candado de cartera,
-/// que el nuevo destino pueda llevar la referencia. Para un Coordinador CAE, la autoridad
+/// comprueba que el Cliente empresarial esté en su alcance y que el nuevo destino pueda llevar
+/// la referencia. El candado de cartera solo serializa la reasignación frente a la desactivación
+/// de la cuenta destino: un cambio de equipo o de rol en paralelo (EditarUsuarioCommand) no lo
+/// toma, y la referencia puede quedar en una cuenta que ya no cumple la regla (D-7: no es
+/// cartera, no da alcance). Para un Coordinador CAE, la autoridad
 /// sobre el destino se comprueba antes de devolver errores de actividad o de rol
 /// (<see cref="ReglaDestinoCarteraCliente"/>).
 /// </para>
