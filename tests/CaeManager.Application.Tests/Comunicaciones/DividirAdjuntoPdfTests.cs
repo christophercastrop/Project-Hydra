@@ -210,15 +210,17 @@ public class DividirAdjuntoPdfTests
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("Cliente")]
-    public async Task Un_hilo_sin_ancla_solo_lo_dividen_los_roles_de_gestion_CAE(string? rol)
+    [InlineData(null, false)]
+    [InlineData("Cliente", false)]
+    [InlineData("Cliente", true)]
+    public async Task Sin_un_rol_de_Comunicaciones_no_se_divide_el_adjunto(string? rol, bool anclado)
     {
-        var adjunto = await Sembrar(conversacion: new Conversacion("Sin ancla"));
+        var adjunto = await Sembrar(conversacion: anclado ? _conversacion : new Conversacion("Sin ancla"));
 
         var resultado = await Dividir(rol: rol).Handle(Orden(adjunto), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Adjunto.NoEncontrado");
+        _registro.Registrados.Should().BeEmpty();
         SinEfectos(adjunto, _mediador, _unitOfWork);
     }
 
@@ -558,13 +560,15 @@ public class DividirAdjuntoPdfTests
         _mediador.Preparaciones.Should().BeEmpty();
     }
 
-    /// <summary>El catálogo lleva Trabajadores y DNI: el rol Cliente de portal no llega aunque el hilo sea suyo.</summary>
-    [Fact]
-    public async Task Preparar_no_alcanza_a_quien_no_lee_lo_interno_del_reparto()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_Usuario_de_Cliente_no_puede_preparar_la_division_de_un_adjunto_visible(bool puedeLeerLoInterno)
     {
         var adjunto = await Sembrar();
 
-        var resultado = await Preparar(puedeLeer: false, rol: "Cliente").Handle(new PrepararDivisionAdjuntoQuery(adjunto.Id, _empresaGestionada), CancellationToken.None);
+        var resultado = await Preparar(puedeLeer: puedeLeerLoInterno, rol: "Cliente")
+            .Handle(new PrepararDivisionAdjuntoQuery(adjunto.Id, _empresaGestionada), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Adjunto.NoEncontrado");
         _mediador.Preparaciones.Should().BeEmpty();

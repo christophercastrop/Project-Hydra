@@ -177,8 +177,10 @@ public class ReasignarEjecutivoClienteCommandHandlerTests
         unitOfWork.VecesGuardado.Should().Be(0);
     }
 
-    [Fact]
-    public async Task Administrador_reasigna_sin_restriccion_de_ambito()
+    [Theory]
+    [InlineData("Administrador")]
+    [InlineData("DireccionCae")]
+    public async Task Reasigna_sin_restriccion_por_equipo_con_autoridad_sobre_el_Tenant(string rolActor)
     {
         var cliente = Empresa.CrearComoCliente("Cadena Industrial Iberia", "B12345674", false, null, null);
         var clienteRepositorio = new EmpresaRepositorioFalso();
@@ -186,16 +188,18 @@ public class ReasignarEjecutivoClienteCommandHandlerTests
         var configuracionIaRepositorio = new ConfiguracionIaDocumentoClienteRepositorioFalso();
         var notificacionRepositorio = new NotificacionUsuarioRepositorioFalso();
         var unitOfWork = new UnitOfWorkFalso();
-        // Sin cartera propia: Administrador tiene acceso total, no deriva de
-        // AlcanceDatosService una lista de clientes.
         var alcanceDatos = new AlcanceDatosServiceFalso(tieneAccesoTotal: true);
+        var destino = new DestinoCartera(true, "GestorCae", Guid.NewGuid(), false);
+        var destinoId = Guid.NewGuid();
         var handler = CrearHandler(
-            clienteRepositorio, configuracionIaRepositorio, notificacionRepositorio, unitOfWork, "Administrador", alcanceDatos);
+            clienteRepositorio, configuracionIaRepositorio, notificacionRepositorio, unitOfWork, rolActor, alcanceDatos,
+            directorio: new DirectorioDestinosCarteraFalso(destino));
 
         var resultado = await handler.Handle(
-            new ReasignarEjecutivoClienteCommand(cliente.Id, Guid.NewGuid()), CancellationToken.None);
+            new ReasignarEjecutivoClienteCommand(cliente.Id, destinoId), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
+        cliente.EjecutivoUsuarioId.Should().Be(destinoId);
         unitOfWork.VecesGuardado.Should().Be(1);
     }
 
@@ -231,9 +235,14 @@ public class ReasignarEjecutivoClienteCommandHandlerTests
         { "Administrador", new DestinoCartera(true, "CoordinadorCae", ActorId, true), "Cliente.DestinoNoEsGestorCae" },
         { "Administrador", new DestinoCartera(true, "Consulta", ActorId, true), "Cliente.DestinoNoEsGestorCae" },
         { "Administrador", new DestinoCartera(false, "GestorCae", ActorId, true), "Cliente.DestinoInactivo" },
-        { "CoordinadorCae", new DestinoCartera(true, "GestorCae", Guid.NewGuid(), false), "Cliente.DestinoFueraDeAlcance" },
-        { "CoordinadorCae", new DestinoCartera(true, "GestorCae", null, false), "Cliente.DestinoFueraDeAlcance" },
-        { "CoordinadorCae", new DestinoCartera(true, "GestorCae", Guid.NewGuid(), true), "Cliente.DestinoFueraDeAlcance" },
+        { "CoordinadorCae", null, "Cliente.DestinoNoAlcanzable" },
+        { "CoordinadorCae", new DestinoCartera(true, "GestorCae", Guid.NewGuid(), false), "Cliente.DestinoNoAlcanzable" },
+        { "CoordinadorCae", new DestinoCartera(false, "GestorCae", Guid.NewGuid(), false), "Cliente.DestinoNoAlcanzable" },
+        { "CoordinadorCae", new DestinoCartera(true, "Consulta", Guid.NewGuid(), false), "Cliente.DestinoNoAlcanzable" },
+        { "CoordinadorCae", new DestinoCartera(true, "GestorCae", null, false), "Cliente.DestinoNoAlcanzable" },
+        { "CoordinadorCae", new DestinoCartera(true, "GestorCae", Guid.NewGuid(), true), "Cliente.DestinoNoAlcanzable" },
+        { "CoordinadorCae", new DestinoCartera(false, "GestorCae", ActorId, false), "Cliente.DestinoInactivo" },
+        { "CoordinadorCae", new DestinoCartera(true, "Consulta", ActorId, false), "Cliente.DestinoNoEsGestorCae" },
     };
 
     [Theory]
