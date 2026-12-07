@@ -42,6 +42,9 @@ public record ObtenerSubcontratasQuery(
 /// de Centro 360) — <c>null</c> cuando ningún trabajador tiene un par
 /// Trabajador×TipoDocumento exigido por alguno de sus centros activos.
 /// </param>
+/// <param name="NivelServicio">
+/// El nivel persistido desconocido se proyecta como <see cref="NivelServicioSubcontrata.Gestionada"/> (ADR-005).
+/// </param>
 /// <param name="Recuentos">
 /// Las incidencias documentales de sus Trabajadores (el desplegable de la fila y la exportación). No deciden
 /// <see cref="EstadoDocumental"/>: el de la Subcontrata es el de su documentación de Empresa (decisión D-1).
@@ -140,7 +143,7 @@ public class ObtenerSubcontratasQueryHandler(
         if (request.SubcontrataId is not null)
             consulta = consulta.Where(s => s.Id == request.SubcontrataId);
 
-        // La columna guarda el nombre del enum como texto (deuda de F3, ver Empresa.NivelServicio).
+        // El filtro compara el texto persistido. El respaldo de ADR-005 se aplica al proyectar la fila.
         // Es un filtro por VALOR: no decide el rol de la Empresa por la nulidad de la columna.
         var nivelTexto = request.NivelServicio?.ToString();
         if (nivelTexto is not null)
@@ -378,8 +381,11 @@ public class ObtenerSubcontratasQueryHandler(
         {
             var resumen = resumenes.GetValueOrDefault(s.Id);
             var deLaSubcontrata = estado.Estados[s.Id];
+            var nivelServicio = Enum.TryParse<NivelServicioSubcontrata>(s.NivelServicio, out var nivel) && Enum.IsDefined(nivel)
+                ? nivel
+                : NivelServicioSubcontrata.Gestionada;
             return new SubcontrataListaDto(
-                s.Id, s.RazonSocial, s.Cif, s.CreadoEnUtc, Enum.Parse<NivelServicioSubcontrata>(s.NivelServicio),
+                s.Id, s.RazonSocial, s.Cif, s.CreadoEnUtc, nivelServicio,
                 resumen?.Fraccion.Porcentaje,
                 resumen is null ? RecuentosSubcontrataDto.Vacio : Desglosar(resumen))
             {
