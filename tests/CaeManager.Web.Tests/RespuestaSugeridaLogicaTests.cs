@@ -109,18 +109,23 @@ public class RespuestaSugeridaLogicaTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void Una_referencia_de_centro_restringida_no_redirige_la_nota_fija_a_la_agenda_del_cliente_empresarial(bool centroVisible)
+    [InlineData(TipoParticipanteOrigen.Centro, TipoPropietarioAgenda.Centro, true)]
+    [InlineData(TipoParticipanteOrigen.Centro, TipoPropietarioAgenda.Centro, false)]
+    [InlineData(TipoParticipanteOrigen.Empresa, TipoPropietarioAgenda.Empresa, true)]
+    [InlineData(TipoParticipanteOrigen.Empresa, TipoPropietarioAgenda.Empresa, false)]
+    [InlineData(TipoParticipanteOrigen.Subcontrata, TipoPropietarioAgenda.Subcontrata, true)]
+    [InlineData(TipoParticipanteOrigen.Subcontrata, TipoPropietarioAgenda.Subcontrata, false)]
+    public void Una_referencia_restringida_no_redirige_la_nota_fija_a_la_agenda_del_cliente_empresarial(
+        TipoParticipanteOrigen tipoOrigen, TipoPropietarioAgenda tipoAgenda, bool referenciaVisible)
     {
-        var centroId = Guid.NewGuid();
+        var entidadId = Guid.NewGuid();
         var participante = new ParticipanteDetalleDto(Guid.NewGuid(), "laura@obra.es", RolParticipante.De,
-            TipoParticipanteOrigen.Centro, centroVisible ? centroId : null);
+            tipoOrigen, referenciaVisible ? entidadId : null);
 
         var interlocutor = InterlocutorNotaFija.De(Detalle("laura@obra.es", ClienteId, [participante]));
 
-        if (centroVisible)
-            interlocutor.Should().Be(new InterlocutorNotaFija.Interlocutor(TipoPropietarioAgenda.Centro, centroId, "laura@obra.es"));
+        if (referenciaVisible)
+            interlocutor.Should().Be(new InterlocutorNotaFija.Interlocutor(tipoAgenda, entidadId, "laura@obra.es"));
         else
             interlocutor.Should().BeNull();
     }

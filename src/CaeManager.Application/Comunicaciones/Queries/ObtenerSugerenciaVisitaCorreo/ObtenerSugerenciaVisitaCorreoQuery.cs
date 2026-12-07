@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciaVisitaCorreo;
 
-/// <summary>Alimenta el prellenado de /visitas cuando el Gestor pulsa "Crear visita" desde una sugerencia en la Bandeja.</summary>
+/// <summary>Prellena /visitas desde una sugerencia cuyo Cliente empresarial y cuyo Centro, si se ha identificado, son visibles.</summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerSugerenciaVisitaCorreoQuery(Guid Id) : IRequest<SugerenciaVisitaPrefillDto?>;
 
@@ -17,8 +17,7 @@ public class ObtenerSugerenciaVisitaCorreoQueryHandler(
 {
     public async Task<SugerenciaVisitaPrefillDto?> Handle(ObtenerSugerenciaVisitaCorreoQuery request, CancellationToken cancellationToken)
     {
-        // Autorización sobre el Cliente de la conversación dueña del mensaje
-        // que originó la sugerencia — mismo criterio que ObtenerConversacionPorIdQuery (Issue #18).
+        // Conserva la comprobación del Cliente empresarial del hilo y aplica el mismo recorte de Centro que el detalle.
         var sugerencia = await (
             from s in comunicacionesContext.SugerenciasVisitaCorreo
             join m in comunicacionesContext.Mensajes on s.MensajeId equals m.Id
@@ -30,6 +29,10 @@ public class ObtenerSugerenciaVisitaCorreoQueryHandler(
         if (sugerencia is null) return null;
 
         if (sugerencia.ClienteId is null || !await alcanceDatos.ClienteVisibleAsync(sugerencia.ClienteId.Value, cancellationToken))
+            return null;
+
+        var cartera = new CarteraEnMemoria(alcanceDatos, comoConjunto: false);
+        if (!await SugerenciasDeConversacionVisibles.VisitaVisibleAsync(sugerencia.CentroId, cartera, cancellationToken))
             return null;
 
         return new SugerenciaVisitaPrefillDto(sugerencia.Id, sugerencia.CentroId, sugerencia.FechaInicioSugerida, sugerencia.FechaFinSugerida, sugerencia.Resumen);

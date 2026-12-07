@@ -47,7 +47,8 @@ public record SugerenciaGestionDetalleDto(
 /// <paramref name="MotivoRuido"/>/<paramref name="RuidoConfirmadoManualmente"/> vienen de
 /// <see cref="ClasificacionRuidoMensaje"/> (ronda de reducción de ruido en Comunicaciones).
 /// <paramref name="TieneSoloRepeticionesPendientes"/> es distinto: true cuando el mensaje tiene
-/// ítems de gestión pendientes (<see cref="SugerenciasGestion"/> no vacío) y TODOS están marcados
+/// ítems de Gestión pendientes visibles (<see cref="SugerenciasGestion"/> no vacío) y TODOS los ítems pendientes,
+/// incluidos los restringidos, están marcados
 /// como repetición de un pendiente ya reclamado (<c>ClasificacionRuidoDetalleGestion</c>) — un
 /// mensaje con un ítem repetido y uno genuinamente nuevo no cuenta como ruido, solo cuando no queda
 /// nada nuevo que atender.
@@ -59,7 +60,8 @@ public record MensajeDetalleDto(
     MotivoRuidoMensaje MotivoRuido = MotivoRuidoMensaje.Ninguno, bool RuidoConfirmadoManualmente = false,
     bool TieneSoloRepeticionesPendientes = false);
 
-/// <summary>El correo y el rol proceden del hilo. La referencia a un Centro o Trabajador solo se incluye si es visible.</summary>
+/// <summary>El correo y el rol proceden del hilo. La referencia a Centro o Trabajador exige alcance de lectura,
+/// y la referencia a Empresa o Subcontrata exige alcance de gestión.</summary>
 public record ParticipanteDetalleDto(
     Guid Id, string Email, RolParticipante Rol, TipoParticipanteOrigen TipoOrigen, Guid? EntidadRelacionadaId);
 
@@ -205,7 +207,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         var sugerenciasVisitaVisibles = new List<SugerenciaVisitaCorreo>();
         foreach (var sugerencia in sugerenciasPendientes)
         {
-            if (sugerencia.CentroId is not { } centroId || await cartera.CentroVisibleAsync(centroId, cancellationToken))
+            if (await SugerenciasDeConversacionVisibles.VisitaVisibleAsync(sugerencia.CentroId, cartera, cancellationToken))
                 sugerenciasVisitaVisibles.Add(sugerencia);
         }
 
@@ -236,7 +238,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         foreach (var detalle in detalles)
         {
             // El resumen es común a todo el mensaje y puede mencionar Trabajadores de ítems ya resueltos.
-            if (detalle.TrabajadorId is { } trabajadorId && !await cartera.TrabajadorVisibleAsync(trabajadorId, cancellationToken))
+            if (!await SugerenciasDeConversacionVisibles.GestionVisibleAsync(detalle.TrabajadorId, cartera, cancellationToken))
                 sugerenciasConResumenRestringido.Add(detalle.SugerenciaGestionCorreoId);
             else if (!detalle.Resuelta)
                 detallesVisiblesPendientes.Add(detalle);
@@ -275,9 +277,6 @@ public class ObtenerConversacionPorIdQueryHandler(
             .Select(c => new { c.MensajeId, c.Motivo, c.ConfirmadaManualmente })
             .ToDictionaryAsync(c => c.MensajeId, cancellationToken);
 
-        // Ronda de reducción de ruido en Comunicaciones: un mensaje tiene "solo repeticiones
-        // pendientes» cuando hay sugerencias visibles y ninguno de los ítems pendientes es genuinamente nuevo.
-        // Un ítem nuevo restringido tampoco permite afirmar que solo quedan repeticiones.
         var detallesPendientes = detalles.Where(d => !d.Resuelta).ToList();
         var detalleIdsPendientes = detallesPendientes.Select(d => d.Id).ToList();
         var detalleIdsRepeticion = (await comunicacionesContext.ClasificacionesRuidoDetalleGestion
@@ -289,7 +288,8 @@ public class ObtenerConversacionPorIdQueryHandler(
         var soloRepeticionesPorMensaje = sugerenciasGestionPendientes
             .Join(detallesPendientes, s => s.Id, d => d.SugerenciaGestionCorreoId, (s, d) => new { s.MensajeId, DetalleId = d.Id })
             .GroupBy(x => x.MensajeId)
-            .ToDictionary(g => g.Key, g => g.All(x => detalleIdsRepeticion.Contains(x.DetalleId)));
+            .ToDictionary(g => g.Key, g => SugerenciasDeConversacionVisibles.TieneSoloRepeticionesPendientes(
+                g.Select(x => detalleIdsRepeticion.Contains(x.DetalleId)), sugerenciasGestionPorMensaje.ContainsKey(g.Key)));
 
         var mensajes = mensajesCrudos
             .Select(m =>
@@ -301,7 +301,7 @@ public class ObtenerConversacionPorIdQueryHandler(
                     sugerenciasGestionPorMensaje.GetValueOrDefault(m.Id, []), m.EstadoEntrega, m.ErrorEntrega,
                     clasificacion?.Motivo ?? MotivoRuidoMensaje.Ninguno,
                     clasificacion?.ConfirmadaManualmente ?? false,
-                    sugerenciasGestionPorMensaje.ContainsKey(m.Id) && soloRepeticionesPorMensaje.GetValueOrDefault(m.Id));
+                    soloRepeticionesPorMensaje.GetValueOrDefault(m.Id));
             })
             .ToList();
 
@@ -315,6 +315,10 @@ public class ObtenerConversacionPorIdQueryHandler(
             .Where(p => p.ConversacionId == request.Id)
             .Select(p => new ParticipanteDetalleDto(p.Id, p.Email, p.Rol, p.TipoOrigen, p.EntidadRelacionadaId))
             .ToListAsync(cancellationToken);
+        // Los Documentos citados usan su propio alcance de lectura, también cuando el participante queda fuera del de gestión.
+        var empresaIdsDeParticipantes = participantes
+            .Where(p => p.TipoOrigen == TipoParticipanteOrigen.Empresa && p.EntidadRelacionadaId is not null)
+            .Select(p => p.EntidadRelacionadaId!.Value).Distinct().ToList();
         for (var i = 0; i < participantes.Count; i++)
         {
             var participante = participantes[i];
@@ -324,6 +328,8 @@ public class ObtenerConversacionPorIdQueryHandler(
             {
                 TipoParticipanteOrigen.Trabajador => await cartera.TrabajadorVisibleAsync(entidadId, cancellationToken),
                 TipoParticipanteOrigen.Centro => await cartera.CentroVisibleAsync(entidadId, cancellationToken),
+                TipoParticipanteOrigen.Empresa => await cartera.EmpresaParaGestionVisibleAsync(entidadId, cancellationToken),
+                TipoParticipanteOrigen.Subcontrata => await cartera.SubcontrataParaGestionVisibleAsync(entidadId, cancellationToken),
                 _ => true
             };
             if (!referenciaVisible)
@@ -340,7 +346,8 @@ public class ObtenerConversacionPorIdQueryHandler(
                 .ToListAsync(cancellationToken);
 
         var (documentosCitados, actualizacionesPorDocumento) = await ObtenerDocumentosCitadosAsync(
-            eventosCrudos, lineasReclamadas, participantes, mensajes.SelectMany(m => m.SugerenciasGestion).ToList(), cancellationToken);
+            eventosCrudos, lineasReclamadas, participantes, empresaIdsDeParticipantes,
+            mensajes.SelectMany(m => m.SugerenciasGestion).ToList(), cancellationToken);
         var eventos = await ObtenerEventosAsync(eventosCrudos, lineasReclamadas, actualizacionesPorDocumento, cartera, cancellationToken);
         var sugerenciaVinculacion = await ObtenerSugerenciaVinculacionAsync(
             conversacion.Id, conversacion.ClienteId, conversacion.Canal, conversacion.Estado, conversacion.FechaUltimoMensajeUtc, cancellationToken);
@@ -360,7 +367,7 @@ public class ObtenerConversacionPorIdQueryHandler(
     /// <summary>Las citas confirmadas y las descripciones del historial comparten el mismo lote de Documentos legibles.</summary>
     private async Task<(IReadOnlyList<DocumentoCitadoDetalleDto> Citados, Dictionary<Guid, string> ActualizacionesPorDocumento)> ObtenerDocumentosCitadosAsync(
         IReadOnlyList<EventoCrudo> eventos, IReadOnlyList<LineaReclamada> lineasReclamadas, IReadOnlyList<ParticipanteDetalleDto> participantes,
-        IReadOnlyList<SugerenciaGestionDetalleDto> sugerenciasGestion, CancellationToken cancellationToken)
+        IReadOnlyList<Guid> empresaIdsDeParticipantes, IReadOnlyList<SugerenciaGestionDetalleDto> sugerenciasGestion, CancellationToken cancellationToken)
     {
         // Una línea que pidió un Documento que faltaba carece de un Id que citar.
         var documentoIdsConfirmados = eventos
@@ -373,11 +380,7 @@ public class ObtenerConversacionPorIdQueryHandler(
         var trabajadorIds = participantes
             .Where(p => p.TipoOrigen == TipoParticipanteOrigen.Trabajador && p.EntidadRelacionadaId is not null)
             .Select(p => p.EntidadRelacionadaId!.Value).Distinct().ToList();
-        var empresaIds = participantes
-            .Where(p => p.TipoOrigen == TipoParticipanteOrigen.Empresa && p.EntidadRelacionadaId is not null)
-            .Select(p => p.EntidadRelacionadaId!.Value).Distinct().ToList();
-
-        var legibles = await lectorDocumentos.CargarAsync(documentoIdsConfirmados, trabajadorIds, empresaIds, cancellationToken);
+        var legibles = await lectorDocumentos.CargarAsync(documentoIdsConfirmados, trabajadorIds, empresaIdsDeParticipantes, cancellationToken);
         var legiblesPorId = legibles.ToDictionary(d => d.Id);
         var confirmados = documentoIdsConfirmados.Where(legiblesPorId.ContainsKey).Select(id => legiblesPorId[id]).ToList();
         var idsConfirmados = documentoIdsConfirmados.ToHashSet();

@@ -23,8 +23,13 @@ public static partial class InterlocutorNotaFija
         var participante = detalle.Participantes.FirstOrDefault(
             p => string.Equals(p.Email?.Trim(), correo, StringComparison.OrdinalIgnoreCase));
 
-        // Una referencia de Centro restringida conserva su origen. La nota de ese contacto no se redirige a otra Agenda.
-        if (participante is { TipoOrigen: TipoParticipanteOrigen.Centro, EntidadRelacionadaId: null }) return null;
+        // Una referencia restringida conserva su origen para evitar redirigir la nota de ese contacto a otra Agenda.
+        if (participante is
+            {
+                TipoOrigen: TipoParticipanteOrigen.Empresa or TipoParticipanteOrigen.Subcontrata or TipoParticipanteOrigen.Centro,
+                EntidadRelacionadaId: null
+            })
+            return null;
 
         // La entidad que la propia conversación sabe del participante manda; si no, el Cliente empresarial del hilo.
         if (participante is { EntidadRelacionadaId: { } entidadId })
