@@ -18,9 +18,9 @@ namespace CaeManager.Application.Comunicaciones.Commands.ActualizarDocumentoDesd
 
 /// <summary>
 /// Flujo "Actualizar documentación desde conversación" (Project-Hydra-Negocio/tecnico/docs/COMUNICACIONES.md
-/// § 12.7), paso 4 "Aplicar y registrar". No reimplementa la lógica de
-/// creación/renovación de Documento (verificación de Ámbito, cálculo de
-/// vencimiento, encolado de análisis IA) — delega en <see cref="CrearDocumentoCommand"/>/
+/// § 12.7), paso 4 "Aplicar y registrar". Comprueba el ámbito de cartera del destino antes de
+/// buscar el Documento operativo. La validación del alta, el cálculo de vencimiento y el
+/// encolado de análisis IA quedan en <see cref="CrearDocumentoCommand"/>/
 /// <see cref="RenovarDocumentoCommand"/> vía <see cref="IMediator"/>, mismo
 /// patrón de "un Command orquesta otro" que <c>PedirPrioridadValidacionCommand</c>.
 ///
@@ -124,6 +124,20 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
         if (request.AplicaPropuestaFijada && !EsLaPropuestaVigente(adjunto, request))
             return Result.Fallo<Guid>(Conflicto());
 
+        // El alta y la renovación revalidan el ámbito de cartera al guardar. Compruébalo también antes de decidir
+        // entre ambas para que el resultado de un destino fuera de cartera sea el mismo con o sin Documento operativo.
+        if ((request.TrabajadorId is { } trabajadorId && !await alcanceDatos.TrabajadorVisibleAsync(trabajadorId, cancellationToken))
+            || (request.EmpresaId is { } empresaId && !await alcanceDatos.EmpresaParaGestionVisibleAsync(empresaId, cancellationToken)))
+            return Result.Fallo<Guid>(Error.Crear("Adjunto.DestinoNoValido", "No encontramos ese destino."));
+
+        // La búsqueda del Documento operativo se limita al destino ya autorizado y al tipo solicitado (§ 12.7).
+        var documentoExistenteId = await documentosContext.Documentos.Operativos()
+            .Where(d => d.TipoDocumentoId == request.TipoDocumentoId)
+            .Where(d => (request.TrabajadorId != null && d.TrabajadorId == request.TrabajadorId)
+                || (request.EmpresaId != null && d.EmpresaId == request.EmpresaId))
+            .Select(d => (Guid?)d.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
         // Copia a una clave propia del Documento — nunca comparte
         // ArchivoUrl con el AdjuntoMensaje de origen (ver comentario de
         // clase): renovar, firmar en campo o purgar el Documento no debe
@@ -159,18 +173,6 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
         memoria.Position = 0;
         var extension = Path.GetExtension(adjunto.NombreArchivo).ToLowerInvariant();
         archivoUrlDocumento = await almacenamiento.GuardarAsync(memoria, "documento" + extension, cancellationToken);
-
-        // "Unicidad por tipo y entidad" (§ 12.7): a diferencia del alta manual
-        // (donde "editar" ya significa ir a la fila correcta y renovarla),
-        // aquí no hay fila seleccionada de antemano — así que el propio
-        // Command decide crear-o-renovar buscando un Documento existente del
-        // mismo propietario y tipo, ninguna regla de unicidad existía antes.
-        var documentoExistenteId = await documentosContext.Documentos.Operativos()
-            .Where(d => d.TipoDocumentoId == request.TipoDocumentoId)
-            .Where(d => (request.TrabajadorId != null && d.TrabajadorId == request.TrabajadorId)
-                || (request.EmpresaId != null && d.EmpresaId == request.EmpresaId))
-            .Select(d => (Guid?)d.Id)
-            .FirstOrDefaultAsync(cancellationToken);
 
         var usuarioId = await currentUserService.ObtenerUsuarioActualIdAsync();
         var documentoReservadoId = IdentificadorEntidad.Nuevo();
