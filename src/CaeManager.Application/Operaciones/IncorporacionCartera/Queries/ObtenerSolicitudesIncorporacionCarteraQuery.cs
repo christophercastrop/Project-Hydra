@@ -13,10 +13,10 @@ namespace CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
 /// Operador CAE:
 /// <list type="bullet">
 /// <item>un Coordinador CAE ve las pendientes de todo su Operador CAE (que
-/// puede aceptar o rechazar, salvo las suyas) y las incorporaciones vigentes
-/// (que puede revocar);</item>
+/// puede aceptar o rechazar, salvo las suyas) y las aceptadas con Asignación
+/// de Cartera vigente (que puede revocar);</item>
 /// <item>un Gestor CAE ve las suyas, en cualquier estado, y puede revocar las
-/// aceptadas.</item>
+/// aceptadas con independencia de la vigencia de la Asignación de Cartera.</item>
 /// </list>
 /// Nadie más la ve. Las pendientes son la fuente de la campana de avisos de los
 /// Coordinadores CAE: resolver una la quita de la bandeja y de la campana de
@@ -76,7 +76,7 @@ public class ObtenerSolicitudesIncorporacionCarteraQueryHandler(
             {
                 pendientes = await repositorio.ListarPendientesAsync(ctx.OperadorTenantId, cancellationToken);
                 if (!request.SoloPendientes)
-                    incorporaciones = await SoloConCarteraVigenteAsync(
+                    incorporaciones = await IncorporacionesRevocables.FiltrarAsync(catalogo,
                         await repositorio.ListarAceptadasAsync(ctx.OperadorTenantId, cancellationToken), cancellationToken);
             }
             else if (!request.SoloPendientes)
@@ -118,21 +118,6 @@ public class ObtenerSolicitudesIncorporacionCarteraQueryHandler(
                 incorporaciones.Select(ADto).ToList(),
                 propias.Select(ADto).ToList()));
         }
-    }
-
-    /// <summary>
-    /// Una aceptada cuya cartera ya se cerró por otra vía (el Tenant
-    /// propietario retiró al operador, la operación terminó) no es una
-    /// incorporación vigente: no hay nada que revocar.
-    /// </summary>
-    private async Task<IReadOnlyList<SolicitudIncorporacionCartera>> SoloConCarteraVigenteAsync(
-        IReadOnlyList<SolicitudIncorporacionCartera> aceptadas, CancellationToken cancellationToken)
-    {
-        var vigentes = await catalogo.FiltrarCarterasVigentesAsync(
-            aceptadas.Where(s => s.AsignacionCarteraId is not null).Select(s => s.AsignacionCarteraId!.Value).ToList(),
-            cancellationToken);
-
-        return aceptadas.Where(s => s.AsignacionCarteraId is { } id && vigentes.Contains(id)).ToList();
     }
 
     private async Task<Dictionary<Guid, string>> NombresEmpresaAsync(
