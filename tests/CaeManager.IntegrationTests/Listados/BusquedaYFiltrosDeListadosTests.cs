@@ -10,6 +10,7 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Subcontratas;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
@@ -201,6 +202,34 @@ public class BusquedaYFiltrosDeListadosTests : IAsyncLifetime
 
         fuera.Should().BeEmpty();
         dentro.Should().ContainSingle().Which.RazonSocial.Should().Be("Montajes Norte S.L.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Empresas_solo_cuenta_detecciones_pendientes_dentro_del_ambito_de_gestion(bool conRecuentosPorEstado)
+    {
+        await using (var contexto = CrearContexto())
+        {
+            var deteccionResuelta = DeteccionTrabajador.Nuevo(Guid.NewGuid(), _empresaNorteId, "Ana", "García", "12345678A");
+            deteccionResuelta.Resolver("Descartada");
+            contexto.DeteccionesTrabajador.AddRange(
+                deteccionResuelta,
+                DeteccionTrabajador.Nuevo(Guid.NewGuid(), _empresaNorteId, "Iker", "Mena Ruiz", "12345678Z"));
+            await contexto.SaveChangesAsync();
+        }
+
+        var consulta = new ObtenerEmpresasQuery(null, ConRecuentosPorEstado: conRecuentosPorEstado);
+        var portal = new AlcanceDatosServiceFalso(empresaIds: [_empresaNorteId], empresaIdsParaGestion: [], ladoDeGestion: false);
+        var carteraDeGestion = new AlcanceDatosServiceFalso(empresaIds: [_empresaNorteId]);
+
+        var paraPortal = (await ObtenerEmpresasAsync(consulta, portal)).Should().ContainSingle().Which;
+        paraPortal.Id.Should().Be(_empresaNorteId);
+        paraPortal.DeteccionesPendientes.Should().Be(0);
+
+        var paraGestion = (await ObtenerEmpresasAsync(consulta, carteraDeGestion)).Should().ContainSingle().Which;
+        paraGestion.Id.Should().Be(_empresaNorteId);
+        paraGestion.DeteccionesPendientes.Should().Be(1);
     }
 
     private async Task<IReadOnlyList<EmpresaListaDto>> ObtenerEmpresasAsync(ObtenerEmpresasQuery consulta, AlcanceDatosServiceFalso alcance)

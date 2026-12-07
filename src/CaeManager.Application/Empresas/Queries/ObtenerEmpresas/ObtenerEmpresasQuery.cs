@@ -64,10 +64,9 @@ public record ObtenerEmpresasQuery(
 /// ninguno de esos Centros tiene requisitos aplicables.
 /// </param>
 /// <param name="DeteccionesPendientes">
-/// Nº de altas/bajas de personal detectadas por IA sin resolver (Centro 360,
-/// Project-Hydra-Negocio/tecnico/docs/ux-audit/03-empresas-subcontratas.md H2) — mismo dato que
-/// <c>ObtenerDeteccionesPorEmpresaQuery</c>, batcheado aquí para toda la
-/// página. Antes solo visible desde una notificación transitoria.
+/// Número de altas y bajas de personal detectadas por IA sin resolver, agregado en lote para la página.
+/// Aplica el mismo ámbito de gestión de Empresas que <c>ObtenerDeteccionesPorEmpresaQuery</c>.
+/// El valor es cero cuando la Empresa queda fuera del ámbito de gestión o carece de detecciones pendientes.
 /// </param>
 public record EmpresaListaDto(
     Guid Id, string RazonSocial, string? Cif, DateTime CreadoEnUtc,
@@ -580,12 +579,17 @@ public class ObtenerEmpresasQueryHandler(
     }
 
     /// <summary>
-    /// Mismo dato que <c>ObtenerDeteccionesPorEmpresaQuery</c> (Project-Hydra-Negocio/tecnico/docs/ux-audit/03-empresas-subcontratas.md
-    /// H2) pero contado en lote para toda la página, no una consulta por fila.
+    /// Cuenta en lote las detecciones pendientes de las Empresas de la página visibles para gestión.
     /// </summary>
     private async Task<Dictionary<Guid, int>> ContarDeteccionesPendientesPorEmpresaAsync(
         IReadOnlyList<Guid> empresaIds, CancellationToken cancellationToken)
     {
+        if (empresaIds.Count == 0) return new Dictionary<Guid, int>();
+
+        var empresasGestionables = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
+        if (empresasGestionables is not null)
+            empresaIds = empresaIds.Intersect(empresasGestionables).ToList();
+
         if (empresaIds.Count == 0) return new Dictionary<Guid, int>();
 
         return await trabajadoresContext.DeteccionesTrabajador

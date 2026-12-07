@@ -344,6 +344,44 @@ public class F42bRelacionEmpresarialDiscriminadorTests : IAsyncLifetime
         resultado.EmpresaIds.Should().BeEquivalentTo([empresaPropiaId]);
     }
 
+    [Fact]
+    public async Task La_ficha_de_Subcontrata_devuelve_solo_las_contrapartes_en_la_cartera_efectiva()
+    {
+        await using var contexto = CrearContexto();
+        var subcontrata = Empresa.CrearComoSubcontrata("Subcontrata compartida", "B10380442", NivelServicioSubcontrata.Gestionada.ToString());
+        var clienteVisible = Empresa.CrearComoCliente("Cliente empresarial visible", "B10380459", false, null, null);
+        var clienteAjeno = Empresa.CrearComoCliente("Cliente empresarial fuera de cartera", "B10380483", false, null, null);
+        var empresaVisible = new Empresa("Empresa propia visible", "B10380467");
+        var empresaAjena = new Empresa("Empresa propia fuera de cartera", "B10380491");
+        contexto.Empresas.AddRange(subcontrata, clienteVisible, clienteAjeno, empresaVisible, empresaAjena);
+        await contexto.SaveChangesAsync();
+
+        var ahora = DateTime.UtcNow;
+        contexto.RelacionesEmpresariales.AddRange(
+            RelacionEmpresarial.Migrar(subcontrata.Id, clienteVisible.Id, ahora, ahora),
+            RelacionEmpresarial.Migrar(subcontrata.Id, clienteAjeno.Id, ahora, ahora),
+            RelacionEmpresarial.Migrar(subcontrata.Id, empresaVisible.Id, ahora, ahora),
+            RelacionEmpresarial.Migrar(subcontrata.Id, empresaAjena.Id, ahora, ahora));
+        await contexto.SaveChangesAsync();
+
+        var consulta = new ObtenerSubcontrataPorIdQuery(subcontrata.Id);
+        var portal = new AlcanceDatosServiceFalso(clienteIds: [clienteVisible.Id], empresaIds: [empresaVisible.Id],
+            subcontrataIds: [subcontrata.Id], empresaIdsParaGestion: [], ladoDeGestion: false);
+        var paraPortal = await new ObtenerSubcontrataPorIdQueryHandler(contexto, portal, PoliticaNotaInternaPruebas.Con("Cliente"))
+            .Handle(consulta, CancellationToken.None);
+        paraPortal.Should().NotBeNull();
+        paraPortal!.ClienteIds.Should().Equal(clienteVisible.Id);
+        paraPortal.EmpresaIds.Should().BeEmpty();
+
+        var carteraDeGestion = new AlcanceDatosServiceFalso(clienteIds: [clienteVisible.Id], empresaIds: [empresaVisible.Id],
+            subcontrataIds: [subcontrata.Id]);
+        var paraGestion = await new ObtenerSubcontrataPorIdQueryHandler(contexto, carteraDeGestion, PoliticaNotaInternaPruebas.Con("GestorCae"))
+            .Handle(consulta, CancellationToken.None);
+        paraGestion.Should().NotBeNull();
+        paraGestion!.ClienteIds.Should().Equal(clienteVisible.Id);
+        paraGestion.EmpresaIds.Should().Equal(empresaVisible.Id);
+    }
+
     /// <summary>
     /// La mitad de lectura del invariante de opacas: una contraparte
     /// soft-deleted no aparece en NINGÚN eje del DTO — es exactamente lo que

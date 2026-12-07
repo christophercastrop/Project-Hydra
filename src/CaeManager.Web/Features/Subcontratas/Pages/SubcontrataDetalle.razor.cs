@@ -135,8 +135,8 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
     private bool _errorCentros;
 
     /// <summary>
-    /// Nombres de las contrapartes de la relación, por Id. Los Ids de <see cref="SubcontrataDetalleDto"/> NO se
-    /// acotan por cartera y los selectores sí pueden hacerlo: un Id sin nombre se cuenta, no se inventa.
+    /// Nombres de las contrapartes de la relación, por Id. <see cref="SubcontrataDetalleDto"/> ya aplica
+    /// la cartera efectiva al conjunto de contrapartes que se muestra y se cuenta.
     /// </summary>
     private IReadOnlyDictionary<Guid, string> _nombresClientes = new Dictionary<Guid, string>();
     private IReadOnlyDictionary<Guid, string> _nombresEmpresas = new Dictionary<Guid, string>();
