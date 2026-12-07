@@ -2,6 +2,7 @@ using CaeManager.Application.Clientes.Commands.CrearCliente;
 using CaeManager.Application.Clientes.Commands.EditarCliente;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas.Commands.CrearEmpresa;
+using CaeManager.Application.Empresas.Commands.EditarEmpresa;
 using CaeManager.Application.Subcontratas.Commands.CrearSubcontrata;
 using CaeManager.Application.Subcontratas.Commands.EditarSubcontrata;
 using CaeManager.Domain.Common;
