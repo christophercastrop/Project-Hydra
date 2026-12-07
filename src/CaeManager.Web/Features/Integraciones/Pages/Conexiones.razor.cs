@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones.Commands.ActualizarLineaWhatsApp;
 using CaeManager.Application.Integraciones.Commands.CrearLineaWhatsApp;
 using CaeManager.Application.Integraciones.Commands.DesconectarBuzon;
@@ -24,6 +25,7 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
     [Inject] private ILogger<Conexiones> Logger { get; set; } = default!;
+    [Inject] private ITenantActual TenantActual { get; set; } = default!;
     [Inject] private DirectorioUsuariosTenant DirectorioUsuarios { get; set; } = default!;
 
     [Inject] private IOptions<Microsoft365GraphOptions> OpcionesMicrosoft365 { get; set; } = default!;
@@ -132,7 +134,8 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
             {
                 // También si falla antes de llegar al listado: «Sin conexiones» diría algo que no sabemos.
                 _cargaFallida = true;
-                Logger.LogError(ex, "Error al cargar las conexiones de integración.");
+                Logger.LogError("Error al cargar las conexiones de integración. Tenant {TenantId}. {Diagnostico}",
+                    TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
                 ToastService.Mostrar("No pudimos cargar las conexiones.", TonoToast.Error);
             }
         }
@@ -279,7 +282,8 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         {
             if (generacion == _generacionOperacionLinea)
             {
-                Logger.LogError(ex, "Error al guardar la línea de WhatsApp.");
+                Logger.LogError("Error al guardar la línea de WhatsApp. Tenant {TenantId}. {Diagnostico}",
+                    TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
                 _errorLinea = "No pudimos guardar la línea.";
             }
         }
@@ -361,7 +365,8 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al recargar las conexiones tras un fallo.");
+            Logger.LogError("Error al recargar las conexiones tras un fallo. Tenant {TenantId}. {Diagnostico}",
+                TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["AvisoRecargaFallida"], TonoToast.Error);
         }
     }
@@ -421,7 +426,8 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al confirmar el aviso del hueco de la conexión {ConexionId}.", conexion.Id);
+            Logger.LogError("Error al confirmar el aviso del hueco de la conexión {ConexionId}. {Diagnostico}",
+                conexion.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorConfirmarAvisoHueco"], TonoToast.Error);
         }
         finally
@@ -460,7 +466,8 @@ public partial class Conexiones : CaeManager.Web.Components.PaginaIntegrableConf
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al reparar la marca del hueco de la conexión {ConexionId}.", conexion.Id);
+            Logger.LogError("Error al reparar la marca del hueco de la conexión {ConexionId}. {Diagnostico}",
+                conexion.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorRepararHueco"], TonoToast.Error);
         }
         finally

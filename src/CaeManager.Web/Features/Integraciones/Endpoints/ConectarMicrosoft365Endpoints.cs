@@ -28,6 +28,8 @@ namespace CaeManager.Web.Features.Integraciones.Endpoints;
 /// <see cref="SolicitudConexionMicrosoft365.EsValidaPara"/> exige además que
 /// quien completa el callback sea quien inició el flujo, y la fila se borra
 /// al consumirse.
+/// Los fallos del callback tras validar la solicitud se registran con el
+/// diagnóstico sin datos personales y el TenantId de la solicitud.
 /// </summary>
 public static class ConectarMicrosoft365Endpoints
 {
@@ -132,7 +134,9 @@ public static class ConectarMicrosoft365Endpoints
             {
                 // Otro callback con el mismo state lo consumió antes (concurrencia) o la base no respondió: no se canjea
                 // nada y se vuelve con «solicitud», nunca con un 500.
-                logger.LogWarning(ex, "No se pudo consumir el \"state\" del callback de Microsoft 365 — descartado.");
+                logger.LogWarning(
+                    "No se pudo consumir el \"state\" del callback de Microsoft 365 — descartado. Tenant {TenantId}. {Diagnostico}",
+                    solicitud.TenantId, DiagnosticoExcepcion.Describir(ex));
                 return Results.LocalRedirect(RedireccionSolicitud);
             }
 
@@ -168,7 +172,9 @@ public static class ConectarMicrosoft365Endpoints
             {
                 // Lo que el cliente Graph no traduce a Result (límite de tiempo o circuito abierto de la resiliencia, un
                 // cuerpo que no es JSON) vuelve con el aviso genérico de autenticación, no con un 500 ni con /Error.
-                logger.LogError(ex, "Fallo inesperado al completar la conexión de Microsoft 365 tras consumir el \"state\".");
+                logger.LogError(
+                    "Fallo inesperado al completar la conexión de Microsoft 365 tras consumir el \"state\". Tenant {TenantId}. {Diagnostico}",
+                    solicitud.TenantId, DiagnosticoExcepcion.Describir(ex));
                 return Results.LocalRedirect(RedireccionAutenticacion);
             }
         }).RequireAuthorization(politica => politica.RequireRole(Roles.Administrador))

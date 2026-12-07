@@ -84,7 +84,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         catch (Exception ex)
         {
             _cargaFallida = true;
-            Logger.LogError(ex, "Error al cargar los buzones.");
+            Logger.LogError("Error al cargar los buzones. Tenant {TenantId}. {Diagnostico}",
+                TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {
@@ -140,7 +141,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogError(ex, "Error al cargar las Empresas gestionadas de los buzones.");
+            Logger.LogError("Error al cargar las Empresas gestionadas de los buzones. Tenant {TenantId}. {Diagnostico}",
+                TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
             _empresas = [];
         }
     }
@@ -184,7 +186,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         catch (Exception ex)
         {
             if (generacion == _generacionCarga) _consultaFallida = true;
-            Logger.LogError(ex, "Error al cargar los buzones de otra Empresa gestionada.");
+            Logger.LogError("Error al cargar los buzones de otra Empresa gestionada. Tenant activo {TenantId}. {Diagnostico}",
+                TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {
@@ -265,7 +268,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         {
             // Es un auxiliar del selector: si falla, el listado y el interruptor del acuse siguen y cada selector ofrece solo a su
             // Responsable actual (OpcionesDeResponsable), en vez de dejar la página sin cargar.
-            Logger.LogError(ex, "Error al calcular los responsables elegibles de los buzones.");
+            Logger.LogError("Error al calcular los responsables elegibles de los buzones. Tenant {TenantId}. {Diagnostico}",
+                TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
             return new Dictionary<Guid, IReadOnlySet<Guid>>();
         }
     }
@@ -284,7 +288,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogError(ex, "Error al calcular la actividad (último correo y conversaciones abiertas) de los buzones.");
+            Logger.LogError("Error al calcular la actividad (último correo y conversaciones abiertas) de los buzones. Tenant {TenantId}. {Diagnostico}",
+                TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
             return new Dictionary<Guid, ActividadBuzonDto>();
         }
     }
@@ -328,7 +333,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al recargar los buzones.");
+            Logger.LogError("Error al recargar los buzones. Tenant {TenantId}. {Diagnostico}",
+                TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -415,7 +421,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         catch (Exception ex)
         {
             // Sin las listas solo queda el buzón de la organización propia o un compartido: se dice y se puede seguir.
-            Logger.LogError(ex, "Error al cargar las Empresas y los Gestores CAE del cajón de añadir buzón.");
+            Logger.LogError("Error al cargar las Empresas y los Gestores CAE del cajón de añadir buzón. Tenant {TenantId}. {Diagnostico}",
+                TenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
             _opcionesCajon = OpcionesPropietarioBuzon.Vacias;
             _errorCajon = Textos["CajonErrorCarga"];
         }
@@ -485,7 +492,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al reconectar la conexión {ConexionId}.", conexion.Id);
+            Logger.LogError("Error al reconectar la conexión {ConexionId}. {Diagnostico}",
+                conexion.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorReconectar"], TonoToast.Error);
             await RecargarSinPropagarAsync();
         }
@@ -531,7 +539,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al comprobar el acceso a la conexión {ConexionId}.", conexion.Id);
+            Logger.LogError("Error al comprobar el acceso a la conexión {ConexionId}. {Diagnostico}",
+                conexion.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorComprobarAcceso"], TonoToast.Error);
         }
         finally
@@ -583,7 +592,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al activar el acuse automático de la conexión {ConexionId}.", conexion.Id);
+            Logger.LogError("Error al activar el acuse automático de la conexión {ConexionId}. {Diagnostico}",
+                conexion.Id, DiagnosticoExcepcion.Describir(ex));
             _errorAcuse = Textos["ErrorAcuse"];
         }
         finally
@@ -621,7 +631,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al cambiar el acuse automático de la conexión {ConexionId}.", conexion.Id);
+            Logger.LogError("Error al cambiar el acuse automático de la conexión {ConexionId}. {Diagnostico}",
+                conexion.Id, DiagnosticoExcepcion.Describir(ex));
             salioBien = false;
             if (enCajon) _errorAcuse = Textos["ErrorAcuse"];
             else ToastService.Mostrar(Textos["ErrorAcuse"], TonoToast.Error);
@@ -669,7 +680,8 @@ public partial class Buzones : CaeManager.Web.Components.PaginaIntegrableConfigu
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al cambiar el responsable de la conexión {ConexionId}.", conexion.Id);
+            Logger.LogError("Error al cambiar el responsable de la conexión {ConexionId}. {Diagnostico}",
+                conexion.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorResponsable"], TonoToast.Error);
 
             // Misma razón que en el acuse: tras una excepción no se sabe si el Responsable llegó a cambiar.
