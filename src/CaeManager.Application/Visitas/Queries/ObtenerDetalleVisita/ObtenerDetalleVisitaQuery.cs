@@ -15,7 +15,7 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
 
 /// <summary>
 /// Alimenta la vista de solo lectura "Ver visita" — a diferencia de
-/// <c>ObtenerVisitaPorIdQuery</c> (que solo trae <c>TrabajadorIds</c> en bruto
+/// <c>ObtenerVisitaPorIdQuery</c> (que solo trae los Ids de Trabajadores visibles
 /// para el formulario de edición), esta expone el nombre de cada Trabajador y
 /// el Id de Empresa, necesarios para mostrar quién entra y renderizar su
 /// documentación (ver <c>PestanaDocumentacion</c>, reutilizada tal cual desde

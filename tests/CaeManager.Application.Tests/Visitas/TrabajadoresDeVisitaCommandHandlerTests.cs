@@ -89,11 +89,12 @@ public class TrabajadoresDeVisitaCommandHandlerTests
         /// </summary>
         public Task<Domain.Common.Result> EditarAsync(
             IReadOnlyList<Guid> trabajadorIds, string? notas = null, TrabajadoresQueryContextFalso? trabajadores = null,
-            IActorAuditoria? actor = null) =>
+            IActorAuditoria? actor = null, IReadOnlyList<Guid>? trabajadorIdsAlAbrir = null) =>
             new EditarVisitaCommandHandler(
                     Visitas, Union, trabajadores ?? new TrabajadoresQueryContextFalso(), Centros, Empresas, Evaluador, UnitOfWork,
                     NullLogger<EditarVisitaCommandHandler>.Instance, Alcance, actor)
-                .Handle(new EditarVisitaCommand(Visita.Id, Visita.FechaInicio, Visita.FechaFin, trabajadorIds, notas), CancellationToken.None);
+                .Handle(new EditarVisitaCommand(Visita.Id, Visita.FechaInicio, Visita.FechaFin, trabajadorIds, notas,
+                    TrabajadorIdsAlAbrir: trabajadorIdsAlAbrir), CancellationToken.None);
 
         public static AlcanceDatosServiceFalso FueraDeAlcance() => new(tieneAccesoTotal: false, centroIdsVisibles: [Guid.NewGuid()]);
     }
@@ -264,6 +265,49 @@ public class TrabajadoresDeVisitaCommandHandlerTests
     }
 
     [Fact]
+    public async Task Editar_conserva_un_vinculo_omitido_al_abrir_aunque_ahora_sea_visible()
+    {
+        var (omitidoAlAbrir, desmarcado, queda) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var escenario = new Escenario(omitidoAlAbrir, desmarcado, queda);
+
+        var resultado = await escenario.EditarAsync([queda], trabajadorIdsAlAbrir: [desmarcado, queda]);
+
+        resultado.EsExitoso.Should().BeTrue();
+        escenario.Union.Filas.Select(f => f.TrabajadorId).Should().BeEquivalentTo([omitidoAlAbrir, queda]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Editar_con_seleccion_vacia_exige_que_quede_al_menos_un_vinculo(bool trabajadorVisible)
+    {
+        var unico = Guid.NewGuid();
+        var escenario = new Escenario(unico);
+        escenario.Alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            centroIdsParaGestion: [escenario.Centro.Id], trabajadorIdsVisibles: trabajadorVisible ? [unico] : []);
+        escenario.Visita.MarcarDocumentacionGestionada(Gestionada);
+
+        var comando = new EditarVisitaCommand(escenario.Visita.Id, Fecha, Fecha, [], "editada");
+        new EditarVisitaCommandValidator().Validate(comando).IsValid.Should().BeTrue();
+        var resultado = await escenario.EditarAsync([], notas: "editada");
+
+        resultado.EsExitoso.Should().Be(!trabajadorVisible);
+        escenario.Union.Filas.Select(f => f.TrabajadorId).Should().Equal(unico);
+        escenario.Visita.DocumentacionGestionadaEnUtc.Should().Be(Gestionada);
+        if (trabajadorVisible)
+        {
+            resultado.Error.Codigo.Should().Be(QuitarTrabajadorDeVisitaCommandHandler.CodigoUltimoTrabajador);
+            escenario.Visita.Notas.Should().BeNull();
+            escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+        }
+        else
+        {
+            escenario.Visita.Notas.Should().Be("editada");
+            escenario.UnitOfWork.VecesGuardado.Should().Be(1);
+        }
+    }
+
+    [Fact]
     public async Task Quitar_saca_al_trabajador_guarda_y_reevalua_el_expediente()
     {
         var (sale, queda) = (Guid.NewGuid(), Guid.NewGuid());
@@ -290,7 +334,7 @@ public class TrabajadoresDeVisitaCommandHandlerTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(QuitarTrabajadorDeVisitaCommandHandler.CodigoUltimoTrabajador,
-            "es la misma regla que el validador de EditarVisitaCommand: una visita incluye al menos un trabajador");
+            "es la misma regla que al editar: una Visita conserva al menos un vínculo guardado");
         escenario.Union.Filas.Should().HaveCount(1);
         escenario.UnitOfWork.VecesGuardado.Should().Be(0);
     }

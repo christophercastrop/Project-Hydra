@@ -53,8 +53,7 @@ public class QuitarTrabajadorDeVisitaCommandHandler(
         if (aQuitar is null)
             return Result.Exito();
 
-        // La misma regla que el validador de EditarVisitaCommand, aplicada sobre lo que hay
-        // guardado y no sobre lo que la pantalla creía tener.
+        // Como al editar, la Visita debe conservar al menos un vínculo guardado.
         if (actuales.Count == 1)
             return Result.Fallo(Error.Crear(CodigoUltimoTrabajador, "La visita debe incluir al menos un trabajador."));
 
