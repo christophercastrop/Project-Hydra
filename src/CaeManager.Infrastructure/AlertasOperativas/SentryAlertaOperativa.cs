@@ -19,29 +19,14 @@ namespace CaeManager.Infrastructure.AlertasOperativas;
 /// </summary>
 public class SentryAlertaOperativa : IAlertaOperativa
 {
-    public const string ClaveCapturaSinMensaje = "caemanager.captura_sin_mensaje";
-    private static readonly AsyncLocal<bool> AmbitoSinMensaje = new();
-
-    public static bool CapturaSinMensajeEnCurso => AmbitoSinMensaje.Value;
-
     public void Emitir(string mensaje, NivelAlertaOperativa nivel) =>
         SentrySdk.CaptureMessage(mensaje, NivelSentry(nivel));
 
     public void CapturarExcepcion(Exception excepcion) => SentrySdk.CaptureException(excepcion);
 
-    public void CapturarExcepcionSinMensaje(Exception excepcion, string codigo)
-    {
-        var anterior = AmbitoSinMensaje.Value;
-        AmbitoSinMensaje.Value = true;
-        try
-        {
-            SentrySdk.CaptureException(excepcion, ambito => ambito.SetExtra(ClaveCapturaSinMensaje, codigo));
-        }
-        finally
-        {
-            AmbitoSinMensaje.Value = anterior;
-        }
-    }
+    public void CapturarExcepcionSinMensaje(Exception excepcion, string codigo) =>
+        CapturaDeExcepcionSinMensaje.Ejecutar(() => SentrySdk.CaptureException(excepcion,
+            ambito => ambito.SetExtra(CapturaDeExcepcionSinMensaje.ClaveCapturaSinMensaje, codigo)));
 
     public void DejarMigaDePan(string mensaje) => SentrySdk.AddBreadcrumb(mensaje, level: BreadcrumbLevel.Error);
 

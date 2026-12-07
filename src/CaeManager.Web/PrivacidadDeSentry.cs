@@ -2,7 +2,6 @@ using System.Collections.Frozen;
 using System.Diagnostics.Metrics;
 using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
-using CaeManager.Infrastructure.AlertasOperativas;
 using Sentry;
 using Sentry.AspNetCore;
 using Sentry.Extensibility;
@@ -38,7 +37,8 @@ namespace CaeManager.Web.Services;
 /// datos de la <c>Activity</c> (<c>MaxRequestBodySize</c> y <c>IncludeActivityData</c> quedan apagados), y lo que otra
 /// vía meta en esos canales tampoco sale.</item>
 /// <item>los datos de toda miga de pan que no sea HTTP: sale con su mensaje saneado y sin <c>Data</c>.</item>
-/// <item>el texto libre, los datos de excepción y las rutas de archivos en las capturas operativas marcadas:
+/// <item>el texto libre, los datos de excepción y las rutas de archivos en los eventos marcados con
+/// <see cref="CapturaDeExcepcionSinMensaje.ClaveCapturaSinMensaje"/>:
 /// se conservan la cadena de tipos, los métodos de la pila y el código SQLSTATE.</item>
 /// <item>las transacciones de rendimiento, los perfiles y los logs de Sentry, que no pasan por <c>SetBeforeSend</c>:
 /// quedan apagados aunque la configuración los encienda, y una transacción que llegue a cerrarse igualmente (la de
@@ -112,7 +112,8 @@ public static partial class PrivacidadDeSentry
         opciones.TracesSampler = null;
         opciones.EnableLogs = false;
 
-        // El procesador de excepciones escribe Message en el diagnóstico del SDK, antes de BeforeSend.
+        // Durante CapturaDeExcepcionSinMensaje se silencia el diagnóstico del SDK: el procesador de excepciones
+        // puede escribir Message antes de BeforeSend.
         if (opciones.Debug)
             opciones.DiagnosticLogger = new DiagnosticoSdkSinMensajesPrivados(
                 opciones.DiagnosticLogger ?? new ConsoleDiagnosticLogger(opciones.DiagnosticLevel));
@@ -226,7 +227,7 @@ public static partial class PrivacidadDeSentry
     /// </summary>
     public static SentryEvent FiltrarEvento(SentryEvent evento)
     {
-        if (evento.Extra.ContainsKey(SentryAlertaOperativa.ClaveCapturaSinMensaje))
+        if (evento.Extra.ContainsKey(CapturaDeExcepcionSinMensaje.ClaveCapturaSinMensaje))
             FiltrarExcepcionesOperativas(evento);
 
         var peticion = evento.Request;
@@ -305,7 +306,7 @@ public static partial class PrivacidadDeSentry
     private sealed class DiagnosticoSdkSinMensajesPrivados(IDiagnosticLogger destino) : IDiagnosticLogger
     {
         public bool IsEnabled(SentryLevel nivel) =>
-            !SentryAlertaOperativa.CapturaSinMensajeEnCurso && destino.IsEnabled(nivel);
+            !CapturaDeExcepcionSinMensaje.CapturaSinMensajeEnCurso && destino.IsEnabled(nivel);
 
         public void Log(SentryLevel nivel, string mensaje, Exception? excepcion = null, params object?[] argumentos)
         {
