@@ -59,23 +59,24 @@ public class VerificacionKmsHostedService(
             if (Encoding.UTF8.GetString(descifrado.Plaintext.ToArray()) != Testigo)
             {
                 logger.LogError(
-                    "Data Protection: KMS respondió pero el texto descifrado no coincide con el original " +
-                    "(clave {KeyId}). NO confíes en el cifrado de las claves hasta aclararlo.", keyId);
+                    "Data Protection: KMS respondió pero el texto descifrado no coincide con el original. " +
+                    "NO confíes en el cifrado de las claves hasta aclararlo. {CodigoError}",
+                    "DataProtection.Kms.TestigoDistinto");
                 return;
             }
 
             logger.LogInformation(
-                "Data Protection: cifrado con AWS KMS operativo (clave {KeyId}, región {Region}). " +
+                "Data Protection: cifrado con AWS KMS operativo (región {Region}). " +
                 "Las claves creadas a partir de ahora se guardan cifradas; las anteriores siguen en claro.",
-                keyId, opciones.Value.Region);
+                opciones.Value.Region);
         }
         catch (Exception ex)
         {
-            logger.LogError(ex,
-                "Data Protection: KMS está activado pero la clave {KeyId} no responde. Las claves nuevas " +
+            logger.LogError(
+                "Data Protection: KMS está activado pero la clave configurada no responde. Las claves nuevas " +
                 "NO se podrán cifrar y, si ya hay alguna cifrada, las credenciales guardadas no se podrán " +
-                "leer. Revisa DataProtection:Kms (credenciales, región y permisos kms:Encrypt/kms:Decrypt).",
-                keyId);
+                "leer. Revisa DataProtection:Kms (credenciales, región y permisos kms:Encrypt/kms:Decrypt). {CodigoError} {Diagnostico}",
+                "DataProtection.Kms.VerificacionFallida", DiagnosticoExcepcion.Describir(ex));
         }
     }
 

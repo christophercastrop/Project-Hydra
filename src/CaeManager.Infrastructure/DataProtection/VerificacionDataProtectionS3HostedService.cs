@@ -62,10 +62,10 @@ public class VerificacionDataProtectionS3HostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex,
-                "Llavero de Data Protection: falló la escritura o la consulta de metadatos de prueba " +
-                "en el bucket {Bucket}. Revisa AccessKeyId/SecretAccessKey/BucketName/Region y los permisos IAM.",
-                config.BucketName);
+            logger.LogError(
+                "Llavero de Data Protection: falló la escritura o la consulta de metadatos de prueba en S3. " +
+                "Revisa AccessKeyId/SecretAccessKey/BucketName/Region y los permisos IAM. {CodigoError} {Diagnostico}",
+                "DataProtection.S3.VerificacionFallida", DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {
@@ -76,9 +76,9 @@ public class VerificacionDataProtectionS3HostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Llavero de Data Protection: no se pudo borrar el objeto testigo {Clave} del bucket {Bucket}.",
-                    clave, config.BucketName);
+                logger.LogError(
+                    "Llavero de Data Protection: no se pudo borrar el objeto testigo de S3. {CodigoError} {Diagnostico}",
+                    "DataProtection.S3.BorradoTestigoFallido", DiagnosticoExcepcion.Describir(ex));
             }
         }
 

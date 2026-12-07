@@ -43,7 +43,8 @@ public class CierreMensualCuadroDireccionHostedService(
             catch (Exception ex)
             {
                 correcto = false;
-                logger.LogError(ex, "Falló el cierre mensual del Cuadro de dirección; se reintentará.");
+                logger.LogError("Falló el cierre mensual del Cuadro de dirección; se reintentará. {CodigoError} {Diagnostico}",
+                    "CierreMensualCuadroDireccion.CicloFallido", DiagnosticoExcepcion.Describir(ex));
             }
             var espera = correcto ? proximoCierre - reloj.GetUtcNow().UtcDateTime : TimeSpan.FromMinutes(15);
             await Task.Delay(espera > TimeSpan.Zero ? espera : TimeSpan.FromSeconds(1), reloj, stoppingToken);
@@ -99,7 +100,8 @@ public class CierreMensualCuadroDireccionHostedService(
             catch (Exception ex)
             {
                 errores.Add(ex);
-                logger.LogError(ex, "Falló el cierre mensual del Tenant beneficiario {TenantId}.", tenantId);
+                logger.LogError("Falló el cierre mensual del Tenant beneficiario {TenantId}. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
         if (errores.Count > 0) throw new AggregateException(errores);

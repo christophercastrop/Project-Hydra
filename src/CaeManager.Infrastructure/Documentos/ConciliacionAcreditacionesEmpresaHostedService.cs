@@ -108,8 +108,9 @@ public class ConciliacionAcreditacionesEmpresaHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex,
-                "Falló la conciliación de acreditaciones de Documentos de Empresa (intento {Intento}); se reintentará.", intento);
+            logger.LogError(
+                "Falló la conciliación de acreditaciones de Documentos de Empresa (intento {Intento}); se reintentará. {CodigoError} {Diagnostico}",
+                intento, "ConciliacionAcreditacionesEmpresa.PasadaFallida", DiagnosticoExcepcion.Describir(ex));
             return false;
         }
     }
@@ -159,9 +160,9 @@ public class ConciliacionAcreditacionesEmpresaHostedService(
                 lotesFallidos += resultado.LotesFallidos;
                 tenantsIncompletos.Add(tenantId);
                 foreach (var error in resultado.Errores)
-                    logger.LogError(error,
-                        "Falló un lote de la conciliación de acreditaciones de Documentos de Empresa del Tenant propietario {TenantId}; se continúa con el resto.",
-                        tenantId);
+                    logger.LogError(
+                        "Falló un lote de la conciliación de acreditaciones de Documentos de Empresa del Tenant propietario {TenantId}; se continúa con el resto. {Diagnostico}",
+                        tenantId, DiagnosticoExcepcion.Describir(error));
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -170,9 +171,9 @@ public class ConciliacionAcreditacionesEmpresaHostedService(
             catch (Exception ex)
             {
                 tenantsIncompletos.Add(tenantId);
-                logger.LogError(ex,
-                    "Falló la conciliación de acreditaciones de Documentos de Empresa del Tenant propietario {TenantId}; se continúa con el resto.",
-                    tenantId);
+                logger.LogError(
+                    "Falló la conciliación de acreditaciones de Documentos de Empresa del Tenant propietario {TenantId}; se continúa con el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
 

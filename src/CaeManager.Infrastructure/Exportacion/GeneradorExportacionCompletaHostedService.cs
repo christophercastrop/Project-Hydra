@@ -86,7 +86,8 @@ public class GeneradorExportacionCompletaHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Falló un ciclo de la cola de exportaciones completas.");
+                logger.LogError("Falló un ciclo de la cola de exportaciones completas. {CodigoError} {Diagnostico}",
+                    "ExportacionCompleta.CicloFallido", DiagnosticoExcepcion.Describir(ex));
             }
         }
         while (await temporizador.WaitForNextTickAsync(stoppingToken));
@@ -116,8 +117,9 @@ public class GeneradorExportacionCompletaHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló la cola de exportaciones completas del Tenant {TenantId}; se sigue con el resto.", tenantId);
+                logger.LogError(
+                    "Falló la cola de exportaciones completas del Tenant propietario {TenantId}; se sigue con el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }
@@ -139,7 +141,8 @@ public class GeneradorExportacionCompletaHostedService(
         {
             // Un barrido que falla (p. ej. un fichero que no se deja borrar) no bloquea la generación de este Tenant:
             // la fila sigue Lista, la fecha de caducidad ya impide descargarla y la próxima vuelta lo reintenta.
-            logger.LogError(ex, "Falló el barrido de exportaciones caducadas del Tenant {TenantId}.", tenantId);
+            logger.LogError("Falló el barrido de exportaciones caducadas del Tenant propietario {TenantId}. {Diagnostico}",
+                tenantId, DiagnosticoExcepcion.Describir(ex));
         }
         try
         {
@@ -153,8 +156,9 @@ public class GeneradorExportacionCompletaHostedService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // La consulta bajo RLS u otro fallo que no es de disco: la excepción entera, para el diagnóstico.
-            logger.LogError(ex, "Falló el barrido de ficheros huérfanos de exportación del Tenant {TenantId}.", tenantId);
+            // El diagnóstico identifica el fallo de la consulta bajo RLS u otro fallo ajeno al disco.
+            logger.LogError("Falló el barrido de ficheros huérfanos de exportación del Tenant propietario {TenantId}. {Diagnostico}",
+                tenantId, DiagnosticoExcepcion.Describir(ex));
         }
         try
         {
@@ -164,7 +168,8 @@ public class GeneradorExportacionCompletaHostedService(
         {
             // Falló reclamar la pendiente, o marcarla fallida: la próxima vuelta lo reintenta, y si sigue sin
             // reclamarse pasado el umbral, la da por fallida el paso siguiente.
-            logger.LogError(ex, "Falló la generación de la exportación pendiente del Tenant {TenantId}.", tenantId);
+            logger.LogError("Falló la generación de la exportación pendiente del Tenant propietario {TenantId}. {Diagnostico}",
+                tenantId, DiagnosticoExcepcion.Describir(ex));
         }
         await FallarPendientesSinReclamarAsync(cancellationToken);
     }
@@ -411,7 +416,8 @@ public class GeneradorExportacionCompletaHostedService(
         catch (Exception ex)
         {
             var motivo = ex is OperationCanceledException && cancellationToken.IsCancellationRequested ? MotivoInterrumpida : MotivoGeneracionFallida;
-            logger.LogError(ex, "Falló la exportación completa {SolicitudId} del Tenant {TenantId}.", id, tenantId);
+            logger.LogError("Falló la exportación completa {SolicitudId} del Tenant propietario {TenantId}. {Diagnostico}",
+                id, tenantId, DiagnosticoExcepcion.Describir(ex));
             await FallarAsync(tenantId, id, motivo, ubicacionConfirmada);
             if (motivo == MotivoInterrumpida)
                 throw;

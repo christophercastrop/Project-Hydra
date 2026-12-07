@@ -44,7 +44,8 @@ public sealed class DespachadorBandejaSalidaHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Falló un ciclo del despachador de la bandeja de salida.");
+                logger.LogError("Falló un ciclo del despachador de la bandeja de salida. {CodigoError} {Diagnostico}",
+                    "BandejaSalida.CicloFallido", DiagnosticoExcepcion.Describir(ex));
             }
         }
         while (await temporizador.WaitForNextTickAsync(stoppingToken));
@@ -77,8 +78,9 @@ public sealed class DespachadorBandejaSalidaHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló el despacho de la bandeja de salida del Tenant propietario {TenantId}; se continúa con el resto.", tenantId);
+                logger.LogError(
+                    "Falló el despacho de la bandeja de salida del Tenant propietario {TenantId}; se continúa con el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

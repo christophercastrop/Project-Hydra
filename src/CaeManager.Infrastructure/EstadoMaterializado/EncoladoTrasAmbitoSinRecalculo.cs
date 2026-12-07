@@ -50,7 +50,9 @@ public static class EncoladoTrasAmbitoSinRecalculo
             catch (Exception ex)
             {
                 // Lo repone el cotejo (diseño § 7.2); la siembra ya está confirmada.
-                logger.LogError(ex, "Estado materializado: no se pudo encolar el Tenant {Tenant} al cerrar el ámbito sin recálculo.", tenantId);
+                logger.LogError(
+                    "Estado materializado: no se pudo encolar el Tenant propietario {TenantId} al cerrar el ámbito sin recálculo. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }
