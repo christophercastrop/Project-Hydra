@@ -199,6 +199,7 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
     [InlineData("Administrador", true)]
     public async Task El_listado_proyecta_nombres_visibles_y_cuenta_todos_los_vinculos(string rol, bool veElVinculoHistorico)
     {
+        await SembrarParametrosSistemaAsync();
         await SembrarVinculoHistoricoAsync();
         var usuario = new CurrentUserServiceFalso(_gestor, rol, tenantOrigenId: _tenant);
         await using var runtime = CrearContextoRuntime(usuario);
@@ -221,11 +222,7 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
     [InlineData("Administrador", true)]
     public async Task El_detalle_proyecta_Ids_y_nombres_visibles_y_cuenta_todos_los_vinculos(string rol, bool veElVinculoHistorico)
     {
-        using (AmbitoTenantExplicito.Establecer(_tenant))
-        {
-            _propietario.ParametrosSistema.Add(new ParametroSistema(umbralAmbarDias: 30, umbralRojoDias: 15));
-            await _propietario.SaveChangesAsync();
-        }
+        await SembrarParametrosSistemaAsync();
         await SembrarVinculoHistoricoAsync();
         var usuario = new CurrentUserServiceFalso(_gestor, rol, tenantOrigenId: _tenant);
         await using var runtime = CrearContextoRuntime(usuario);
@@ -724,6 +721,13 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
     }
 
     // ── Composición ───────────────────────────────────────────────────────
+
+    private async Task SembrarParametrosSistemaAsync()
+    {
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        _propietario.ParametrosSistema.Add(new ParametroSistema(umbralAmbarDias: 30, umbralRojoDias: 15));
+        await _propietario.SaveChangesAsync();
+    }
 
     private async Task SembrarVinculoHistoricoAsync()
     {
