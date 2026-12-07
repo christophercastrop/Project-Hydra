@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Configuracion.Commands.GuardarVistaRecordada;
 using CaeManager.Application.Configuracion.Commands.OlvidarVistaRecordada;
@@ -383,13 +384,15 @@ public class VistaRecordadaDeListadoTests : BunitContext
     [Fact]
     public async Task Si_leer_la_vista_recordada_falla_la_pagina_sigue_sin_ella()
     {
-        _mediador.Lectura = () => throw new InvalidOperationException("sin base");
+        var registro = Services.CapturarRegistroM9<VistaRecordadaDeListado>();
+        _mediador.Lectura = () => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
 
         var cut = Montar("/vehiculos");
         await VencerElReboteAsync(cut);
 
         _aplicadas.Should().BeEmpty();
         Toasts.Mensajes.Should().BeEmpty("que no se pueda recordar la vista no se le cuenta al usuario");
+        registro.ComprobarDiagnostico(LogLevel.Warning, "No se pudo leer la vista recordada de la pantalla Vehiculos", "Pantalla=Vehiculos");
     }
 
     [Fact]

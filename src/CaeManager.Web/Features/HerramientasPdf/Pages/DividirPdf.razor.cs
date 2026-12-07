@@ -195,7 +195,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or IOException)
         {
             _grandesPedidas.Remove(pagina);
-            Logger.LogInformation(ex, "Dividir PDF sigue sin vista grande");
+            Logger.LogInformation("Dividir PDF sigue sin vista grande {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -331,7 +331,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         }
         catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or IOException)
         {
-            Logger.LogInformation(ex, "Dividir PDF sigue sin vistas previas");
+            Logger.LogInformation("Dividir PDF sigue sin vistas previas {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -531,8 +531,8 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
     private void RegistrarCorteSinPantalla(IReadOnlyList<TramoACrear> tramos, string causa, Exception? excepcion)
     {
         if (excepcion is not null)
-            Logger.LogWarning("Dividir PDF cortó el lote con la pantalla ya cerrada sin crear ningún documento ({Excepcion}).",
-                excepcion.GetType().Name);
+            Logger.LogWarning("Dividir PDF cortó el lote con la pantalla ya cerrada sin crear ningún documento. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(excepcion));
         var codigo = CrearDocumentosDesdeDivisionCommandHandler.PrefijoNoIntentado + causa;
         foreach (var tramo in tramos)
             Logger.LogWarning("Dividir PDF, con la pantalla ya cerrada: páginas {PaginaInicial}-{PaginaFinal}, no intentado ({Codigo}).",
@@ -661,7 +661,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         catch (IOException ex)
         {
             // El temporal del original ha desaparecido o el disco ha fallado: se dice qué tramo no salió.
-            Logger.LogWarning(ex, "Dividir PDF no pudo leer el original para descargar un tramo");
+            Logger.LogWarning("Dividir PDF no pudo leer el original para descargar un tramo {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             if (enCurso is { } fallido)
                 _error = Textos["ErrorDescargaTramo", fallido.Inicial, fallido.Final];
         }
@@ -753,7 +753,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         }
         catch (JSException ex)
         {
-            Logger.LogWarning(ex, "Dividir PDF no pudo cargar el módulo de descarga");
+            Logger.LogWarning("Dividir PDF no pudo cargar el módulo de descarga {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return false;
         }
     }
@@ -808,7 +808,7 @@ public partial class DividirPdf : CaeManager.Web.Components.PaginaInteractiva, I
         }
         catch (JSException ex)
         {
-            Logger.LogWarning(ex, "Dividir PDF no pudo iniciar la descarga de un tramo");
+            Logger.LogWarning("Dividir PDF no pudo iniciar la descarga de un tramo {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return false;
         }
     }

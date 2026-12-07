@@ -1,3 +1,4 @@
+using CaeManager.Web.Tests.Email;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using Bunit;
@@ -82,21 +83,6 @@ public partial class EstadoComercialGen2Tests : BunitContext
 
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
             where TNotification : INotification => Task.CompletedTask;
-    }
-
-    private sealed class LoggerQueAnota : ILogger<EstadoComercial>
-    {
-        public List<string> Errores { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (logLevel >= LogLevel.Error)
-                Errores.Add(formatter(state, exception));
-        }
     }
 
     private sealed class TenantPersistido
@@ -234,10 +220,10 @@ public partial class EstadoComercialGen2Tests : BunitContext
         }
     }
 
-    private (IRenderedComponent<EstadoComercial> Cut, MediadorControlado Mediador, LoggerQueAnota Logger) Montar(Escenario escenario, bool integrada = false)
+    private (IRenderedComponent<EstadoComercial> Cut, MediadorControlado Mediador, RegistroQueCapturaTodo<EstadoComercial> Logger) Montar(Escenario escenario, bool integrada = false)
     {
         var mediador = new MediadorControlado(escenario.Responder);
-        var logger = new LoggerQueAnota();
+        var logger = new RegistroQueCapturaTodo<EstadoComercial>();
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
         Services.AddSingleton<ILogger<EstadoComercial>>(logger);
@@ -355,14 +341,15 @@ public partial class EstadoComercialGen2Tests : BunitContext
     {
         var escenario = new Escenario();
         var fallos = 0;
-        escenario.Fallar = p => p is ObtenerEstadoComercialTenantsQuery && fallos++ == 0 ? new InvalidOperationException("caída") : null;
+        escenario.Fallar = p => p is ObtenerEstadoComercialTenantsQuery && fallos++ == 0 ? new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba) : null;
         var (cut, mediador, logger) = Montar(escenario);
 
         cut.Markup.Should().Contain("No pudimos cargar el estado comercial");
         cut.Markup.Should().NotContain("No hay ninguna organización todavía");
         cut.FindAll("tbody tr").Should().BeEmpty();
         Toasts().Should().BeEmpty("el fallo se cuenta en la propia pantalla, no en un aviso que desaparece");
-        logger.Errores.Should().ContainSingle();
+        logger.Entradas.Should().ContainSingle(entrada => entrada.Nivel >= LogLevel.Error);
+        logger.ComprobarDiagnostico(LogLevel.Error, "Error al cargar el estado comercial de los tenants.");
 
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
 
@@ -597,6 +584,23 @@ public partial class EstadoComercialGen2Tests : BunitContext
         Enviados<ReactivarTenantCommand>(mediador).Should().ContainSingle().Which.TenantId.Should().Be(TenantBeitia);
         Enviados<SuspenderTenantCommand>(mediador).Should().BeEmpty();
         Celda(cut, TenantBeitia, 2).Should().Be("Activo");
+    }
+
+    [Fact]
+    public async Task Si_falla_la_suspension_registra_el_id_del_tenant_y_el_diagnostico()
+    {
+        var (cut, _, registro) = Montar(new Escenario
+        {
+            Fallar = p => p is SuspenderTenantCommand
+                ? new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba)
+                : null,
+        });
+
+        await BotonAccesoDeFila(cut, TenantArbeko).ClickAsync(new MouseEventArgs());
+        await BotonDe(Dialogo(cut, "¿Suspender esta organización?")!, "Suspender").ClickAsync(new MouseEventArgs());
+
+        registro.ComprobarDiagnostico(LogLevel.Error, "Error al cambiar la suspensión del tenant", $"TenantId={TenantArbeko}");
+        Celda(cut, TenantArbeko, 2).Should().Be("Activo");
     }
 
     [Fact]
@@ -851,7 +855,7 @@ public partial class EstadoComercialGen2Tests : BunitContext
         // mutación: quitar la guarda _desechado del catch pasaba en verde).
         await cut.InvokeAsync(() => { });
 
-        logger.Errores.Should().BeEmpty("una carga cancelada por retirar la pantalla no es un fallo que registrar");
+        logger.Entradas.Should().NotContain(entrada => entrada.Nivel >= LogLevel.Error, "una carga cancelada por retirar la pantalla no es un fallo que registrar");
         Toasts().Should().BeEmpty();
         mediador.Enviados.Should().ContainSingle();
     }

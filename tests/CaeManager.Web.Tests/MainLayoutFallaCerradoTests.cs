@@ -279,12 +279,16 @@ public class MainLayoutFallaCerradoTests : BunitContext
     [Fact]
     public void Con_la_llamada_previa_al_guard_fallando_y_el_circuito_vivo_tambien_se_retira_el_contenido()
     {
-        _autenticacion.Falla(new InvalidOperationException("el estado de autenticación no se pudo resolver"));
+        var registro = Services.CapturarRegistroM9<MainLayout>();
+        _autenticacion.Falla(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
 
         Render<MainLayout>();
 
-        var (ruta, _) = SepararRutaYConsulta(_navegacion.Destinos.Should().ContainSingle().Subject);
+        var (ruta, consulta) = SepararRutaYConsulta(_navegacion.Destinos.Should().ContainSingle().Subject);
         ruta.Should().Be("/Error");
+        Guid.Parse(consulta["ref"]!).Should().NotBeEmpty();
+        registro.ComprobarDiagnostico(LogLevel.Error, "El guard de seguridad de MainLayout no se pudo evaluar con el circuito vivo",
+            $"Referencia={consulta["ref"]}");
     }
 
     private static (string Ruta, Dictionary<string, string?> Consulta) SepararRutaYConsulta(string destinoAbsoluto)

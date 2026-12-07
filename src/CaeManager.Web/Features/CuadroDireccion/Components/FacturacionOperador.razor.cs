@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using System.Globalization;
 using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Domain.Dashboard;
@@ -91,7 +92,7 @@ public partial class FacturacionOperador : ComponentBase
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (version != _version) return;
-            Logger.LogError(ex, "Error al cargar la facturación del Operador CAE.");
+            Logger.LogError("Error al cargar la facturación del Operador CAE. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = true;
             return;
         }
@@ -143,7 +144,7 @@ public partial class FacturacionOperador : ComponentBase
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (version != _version) return;
-            Logger.LogError(ex, "Error al cargar los Trabajadores extranjeros del mes.");
+            Logger.LogError("Error al cargar los Trabajadores extranjeros del mes. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _errorExtranjeros = true;
         }
         finally

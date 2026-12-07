@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.ApiKeys.Commands.GenerarClaveApi;
 using CaeManager.Application.ApiKeys.Commands.RevocarClaveApi;
 using CaeManager.Application.ApiKeys.Queries.ObtenerClavesApi;
@@ -46,7 +47,7 @@ public partial class ClavesApi : CaeManager.Web.Components.PaginaIntegrableConfi
     {
         try { _delegacionesSoporte = (await Mediator.Send(new ObtenerDelegacionesQuery(), _ciclo.Token)).Where(d => d.EsSoporte && d.SomosLaConsultora).ToList(); }
         catch (OperationCanceledException) when (_ciclo.IsCancellationRequested) { }
-        catch (Exception ex) { Logger.LogError(ex, "Error al cargar las delegaciones de soporte disponibles."); ToastService.Mostrar("No pudimos cargar las organizaciones disponibles.", TonoToast.Error); }
+        catch (Exception ex) { Logger.LogError("Error al cargar las delegaciones de soporte disponibles. {Diagnostico}", DiagnosticoExcepcion.Describir(ex)); ToastService.Mostrar("No pudimos cargar las organizaciones disponibles.", TonoToast.Error); }
         finally { if (!_desechado) _cargandoDelegaciones = false; }
     }
 
@@ -91,7 +92,7 @@ public partial class ClavesApi : CaeManager.Web.Components.PaginaIntegrableConfi
         catch (Exception ex)
         {
             if (_desechado || version != _versionCarga || _delegacionSeleccionadaId != delegacionId) return;
-            Logger.LogError(ex, "Error al cargar las claves API de la delegación {DelegacionId}.", delegacionId);
+            Logger.LogError("Error al cargar las claves API de la delegación {DelegacionId}. {Diagnostico}", delegacionId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar("No pudimos cargar las claves de esta organización.", TonoToast.Error);
         }
         finally { if (!_desechado && version == _versionCarga && _delegacionSeleccionadaId == delegacionId) _cargandoClaves = false; }
@@ -161,7 +162,7 @@ public partial class ClavesApi : CaeManager.Web.Components.PaginaIntegrableConfi
             ToastService.Mostrar("Clave revocada.", TonoToast.Exito); _claveARevocar = null;
             await CargarClavesAsync();
         }
-        catch (Exception ex) { if (EsContextoVigente(generacionContexto, delegacionId)) { Logger.LogError(ex, "Error al revocar la clave API {ClaveApiId}.", clave.Id); ToastService.Mostrar("No pudimos revocar la clave. Vuelve a cargar la lista para ver en qué estado quedó.", TonoToast.Error); } }
+        catch (Exception ex) { if (EsContextoVigente(generacionContexto, delegacionId)) { Logger.LogError("Error al revocar la clave API {ClaveApiId}. {Diagnostico}", clave.Id, DiagnosticoExcepcion.Describir(ex)); ToastService.Mostrar("No pudimos revocar la clave. Vuelve a cargar la lista para ver en qué estado quedó.", TonoToast.Error); } }
         finally { if (EsContextoVigente(generacionContexto, delegacionId)) { _revocando = false; _procesandoId = null; } }
     }
 

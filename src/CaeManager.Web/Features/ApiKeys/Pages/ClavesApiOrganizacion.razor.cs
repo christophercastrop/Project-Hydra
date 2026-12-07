@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using System.Globalization;
 using CaeManager.Application.ApiKeys.Commands.RevocarClaveApiDeMiOrganizacion;
 using CaeManager.Application.ApiKeys.Queries.ObtenerClavesApi;
@@ -44,7 +45,7 @@ public partial class ClavesApiOrganizacion : CaeManager.Web.Components.PaginaInt
             _claves = claves ?? [];
         }
         catch (OperationCanceledException) when (_ciclo.IsCancellationRequested) { }
-        catch (Exception ex) { Logger.LogError(ex, "Error al cargar las claves API de la organización."); ToastService.Mostrar(Textos["ErrorCarga"].Value, TonoToast.Error); }
+        catch (Exception ex) { Logger.LogError("Error al cargar las claves API de la organización. {Diagnostico}", DiagnosticoExcepcion.Describir(ex)); ToastService.Mostrar(Textos["ErrorCarga"].Value, TonoToast.Error); }
         finally { if (!_desechado) _cargando = false; }
     }
 
@@ -72,7 +73,7 @@ public partial class ClavesApiOrganizacion : CaeManager.Web.Components.PaginaInt
             _claveARevocar = null;
             await CargarAsync();
         }
-        catch (Exception ex) { if (!_desechado) { Logger.LogError(ex, "Error al revocar la clave API {ClaveApiId}.", clave.Id); ToastService.Mostrar(Textos["ErrorRevocar"].Value, TonoToast.Error); } }
+        catch (Exception ex) { if (!_desechado) { Logger.LogError("Error al revocar la clave API {ClaveApiId}. {Diagnostico}", clave.Id, DiagnosticoExcepcion.Describir(ex)); ToastService.Mostrar(Textos["ErrorRevocar"].Value, TonoToast.Error); } }
         finally { if (!_desechado) _revocando = false; }
     }
 

@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
 using CaeManager.Web.Features.IncorporacionCartera.Recursos;
@@ -62,7 +63,7 @@ public partial class AvisoSinAsignacionCartera : ComponentBase
         catch (Exception ex)
         {
             // Un botón secundario no tumba el aviso: se esconde y queda registrado.
-            Logger.LogWarning(ex, "El aviso de alcance cero no pudo consultar los candidatos de incorporación a cartera.");
+            Logger.LogWarning("El aviso de alcance cero no pudo consultar los candidatos de incorporación a cartera. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _puedeAnadirACartera = false;
         }
     }

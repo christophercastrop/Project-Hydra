@@ -458,7 +458,7 @@ public partial class SelectorClienteActivo
         catch (Exception ex)
         {
             // Un contador es una comodidad: ni siquiera un circuito caído merece más que una traza.
-            Logger.LogWarning(ex, "SelectorClienteActivo descartó el contador de pendientes: {TipoExcepcion}", ex.GetType().Name);
+            Logger.LogWarning("SelectorClienteActivo descartó el contador de pendientes. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -488,8 +488,7 @@ public partial class SelectorClienteActivo
             // nada más que calcular aquí, y no hay nadie al otro lado
             // esperando el resultado de todos modos — pero sí queda
             // constancia de que ocurrió.
-            Logger.LogWarning(ex, "SelectorClienteActivo descartó una excepción de desconexión de circuito: {TipoExcepcion} — {Mensaje}",
-                ex.GetType().Name, ex.Message);
+            Logger.LogWarning("SelectorClienteActivo descartó una excepción de desconexión de circuito. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return;
         }
 

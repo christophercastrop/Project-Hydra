@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using System.Security.Claims;
 using CaeManager.Infrastructure.Identity;
 using Microsoft.AspNetCore.Components;
@@ -159,8 +160,7 @@ public partial class SelectorTema : IAsyncDisposable
             // "sin tema guardado" — no hay nadie al otro lado esperando el
             // resultado de todos modos, pero sí queda constancia de que
             // ocurrió.
-            LoggerDeCircuitoDesconectado.LogWarning(ex, "SelectorTema descartó una excepción de desconexión de circuito: {TipoExcepcion} — {Mensaje}",
-                ex.GetType().Name, ex.Message);
+            LoggerDeCircuitoDesconectado.LogWarning("SelectorTema descartó una excepción de desconexión de circuito. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
 
         _usuarioId = preferencias is null ? null : usuarioId;

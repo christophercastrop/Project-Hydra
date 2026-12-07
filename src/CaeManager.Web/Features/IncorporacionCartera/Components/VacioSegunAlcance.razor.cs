@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -48,7 +49,7 @@ public partial class VacioSegunAlcance : ComponentBase
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo comprobar el alcance cero; se muestra el estado vacío de la pantalla.");
+            Logger.LogWarning("No se pudo comprobar el alcance cero; se muestra el estado vacío de la pantalla. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _alcanceCero = false;
         }
 

@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using Microsoft.Extensions.Logging;
+using System.Reflection;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
@@ -56,6 +57,45 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
 
     private long _maximoPorCircuito = 600L * 1024 * 1024;
     private PresupuestoMemoriaDocumentos? _presupuestoMemoria;
+
+    [Fact]
+    public async Task Si_el_alta_lanza_registra_la_clave_local_del_elemento_y_el_diagnostico()
+    {
+        var registro = Services.CapturarRegistroM9<SubidaMasiva>();
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.CrearPendiente.SetException(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "nombre-privado.pdf");
+        var item = ((System.Collections.IList)Campo<object>(cut.Instance, "_items"))[0]!;
+        var claveLocal = (Guid)item.GetType().GetProperty("ClaveLocal")!.GetValue(item)!;
+
+        await GestionarYConfirmarAsync(cut);
+
+        registro.ComprobarDiagnostico(LogLevel.Error, "Fallo al crear el Documento del elemento", $"ClaveLocal={claveLocal}");
+        registro.DebeEstarLimpioDeDatosPersonales("nombre-privado.pdf");
+        await DisposeComponentsAsync();
+    }
+
+    [Fact]
+    public async Task Si_falla_la_limpieza_tras_un_alta_fuera_de_cartera_registra_sin_la_url_del_archivo()
+    {
+        var registro = Services.CapturarRegistroM9<SubidaMasiva>();
+        PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
+        _mediador.CrearResultado = Result.Fallo<Guid>(Error.Crear("Documento.PropietarioNoEncontrado", "El trabajador no existe."));
+        _almacenamiento.ArchivoGuardado = "almacen/ruta-privada.pdf";
+        _almacenamiento.FalloAlBorrar = new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
+        var cut = Render<SubidaMasiva>();
+        await ProcesarAsync(cut, "ajeno.pdf");
+
+        await GestionarYConfirmarAsync(cut);
+
+        FilaDe(cut, "ajeno.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be("El trabajador no existe.");
+        cut.Find(".progreso-subida-masiva").TextContent.Should().Contain("0 creados");
+        registro.ComprobarDiagnostico(LogLevel.Error, "Quedó un archivo huérfano en almacenamiento tras un alta fallida.");
+        registro.DebeEstarLimpioDeDatosPersonales(_almacenamiento.ArchivoGuardado);
+        await DisposeComponentsAsync();
+    }
 
     [Fact]
     public void El_mockup_se_pinta_con_miga_zona_de_subida_y_acciones_de_documentos()
@@ -657,11 +697,14 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     [Fact]
     public async Task Si_la_carga_inicial_falla_se_ofrece_Reintentar_y_al_reintentar_la_pantalla_carga()
     {
+        var registro = Services.CapturarRegistroM9<SubidaMasiva>();
         _mediador.FallarCarga = true;
         var cut = Render<SubidaMasiva>();
 
         cut.Find("h3").TextContent.Should().Be("No pudimos cargar la subida");
         cut.FindAll(".zona-subida-masiva").Should().BeEmpty();
+
+        registro.ComprobarDiagnostico(LogLevel.Warning, "No se pudieron cargar los datos de la subida múltiple.");
 
         _mediador.FallarCarga = false;
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
@@ -1322,7 +1365,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             Recibidas.Add((request, cancellationToken));
             object? valor = request switch
             {
-                ObtenerTrabajadoresParaSelectorQuery => FallarCarga ? throw new InvalidOperationException("carga") : Trabajadores,
+                ObtenerTrabajadoresParaSelectorQuery => FallarCarga ? throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba) : Trabajadores,
                 ObtenerTiposDocumentoQuery => Tipos,
                 DetectarCamposDocumentoQuery => Result.Exito(Deteccion ?? new DeteccionCamposDocumentoDto(null, null, 0)),
                 ConfirmarDocumentoPropuestoPorIaCommand when CrearPendiente is not null => EsperarCreacion<TResponse>(),
@@ -1351,6 +1394,8 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     {
         public int Guardados { get; private set; }
         public int Eliminados { get; private set; }
+        public string ArchivoGuardado { get; set; } = "archivo";
+        public Exception? FalloAlBorrar { get; set; }
 
         /// <summary>Como el almacenamiento real sin hueco en el presupuesto de memoria del proceso.</summary>
         public bool SinMemoria { get; set; }
@@ -1360,10 +1405,14 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
             if (SinMemoria)
                 return Task.FromException<string>(new PresupuestoMemoriaAgotadoException());
             Guardados++;
-            return Task.FromResult("archivo");
+            return Task.FromResult(ArchivoGuardado);
         }
         public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) { Eliminados++; return Task.CompletedTask; }
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Eliminados++;
+            return FalloAlBorrar is { } fallo ? Task.FromException(fallo) : Task.CompletedTask;
+        }
     }
     private sealed class Conversor : IConversorWordPdfService { public Task<byte[]> ConvertirAPdfAsync(byte[] contenidoDocx, CancellationToken cancellationToken = default) => throw new NotSupportedException(); }
     private sealed class Rasterizador : IRasterizadorPaginasPdfService

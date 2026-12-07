@@ -1,3 +1,4 @@
+using CaeManager.Web.Tests.Email;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
@@ -10,7 +11,6 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaeManager.Web.Tests;
 
@@ -101,13 +101,15 @@ public class LecturaIaGen2Tests : BunitContext
 
     // ---------------------------------------------------------------- arnés
 
+    private readonly RegistroQueCapturaTodo<SeleccionarClienteLecturaIa> _registro = new();
+
     private MediadorControlado Registrar(Escenario escenario)
     {
         var mediador = new MediadorControlado(escenario.Responder);
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<CaeManager.Application.Common.ICurrentUserService>(_ => new UsuarioDeVegaDePrueba());
         Services.AddScoped<ToastService>();
-        Services.AddSingleton<ILogger<SeleccionarClienteLecturaIa>>(_ => NullLogger<SeleccionarClienteLecturaIa>.Instance);
+        Services.AddSingleton<ILogger<SeleccionarClienteLecturaIa>>(_registro);
         return mediador;
     }
 
@@ -199,13 +201,15 @@ public class LecturaIaGen2Tests : BunitContext
         var escenario = new Escenario();
         var fallos = 1;
         escenario.Interceptar = p => p is ObtenerClientesParaSelectorQuery && fallos-- > 0
-            ? Task.FromException<object?>(new InvalidOperationException("caída simulada"))
+            ? Task.FromException<object?>(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba))
             : null;
         var (cut, mediador) = Renderizar(escenario);
 
         var alerta = cut.Find("[role=alert]");
         alerta.QuerySelector(".estado-vacio h3")!.TextContent.Trim().Should().Be("No pudimos cargar los Clientes");
         Filas(cut).Should().BeEmpty();
+
+        _registro.ComprobarDiagnostico(LogLevel.Error, "Error al cargar los Clientes para la lectura IA.");
 
         await BotonReintentar(cut).ClickAsync(new MouseEventArgs());
 

@@ -1,3 +1,4 @@
+using CaeManager.Web.Tests.Email;
 using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Auditoria;
@@ -139,14 +140,15 @@ public sealed class UnirPdfPantallaTests : BunitContext
                 new ClaimsIdentity([new Claim(ClaimTypes.Role, rol)], "test"))));
     }
 
-    private IRenderedComponent<UnirPdf> Renderizar(string rol = "GestorCae", Guid? tenantId = null, bool disponible = true)
+    private IRenderedComponent<UnirPdf> Renderizar(string rol = "GestorCae", Guid? tenantId = null, bool disponible = true,
+        ILogger<UnirPdf>? logger = null)
     {
         Services.AddScoped<IMediator>(_ => _mediador);
         Services.AddScoped<ICurrentUserService>(_ => new UsuarioFalso(rol));
         Services.AddScoped<ITenantActual>(_ => new TenantFijo(tenantId ?? TenantAId));
         Services.AddScoped<PuertaAccesoDatos>();
         Services.AddSingleton<IDisponibilidadHerramientasPdf>(new Disponibilidad(disponible));
-        Services.AddSingleton<ILogger<UnirPdf>>(_ => NullLogger<UnirPdf>.Instance);
+        Services.AddSingleton<ILogger<UnirPdf>>(_ => logger ?? NullLogger<UnirPdf>.Instance);
         Services.AddScoped<AuthenticationStateProvider>(_ => new AutenticacionFalsa(rol));
         Services.AddSingleton<IAlertaOperativa>(_alertas);
         Services.AddAuthorizationCore();
@@ -547,14 +549,17 @@ public sealed class UnirPdfPantallaTests : BunitContext
     [Fact]
     public async Task Si_la_descarga_falla_la_reserva_del_PDF_unido_se_devuelve_una_vez()
     {
+        var registro = new RegistroQueCapturaTodo<UnirPdf>();
         var reserva = UnirConReserva();
         var descarga = _descarga.SetupVoid("descargarPdf", _ => true);
-        var cut = Renderizar();
+        var cut = Renderizar(logger: registro);
         await SubirAsync(cut, "a.pdf", "b.pdf");
 
         PulsarBoton(cut, "Unir y descargar");
         cut.WaitForAssertion(() => descarga.Invocations.Should().ContainSingle());
-        await cut.InvokeAsync(() => descarga.SetException(new Microsoft.JSInterop.JSException("el navegador no pudo")));
+        await cut.InvokeAsync(() => descarga.SetException(new Microsoft.JSInterop.JSException(ComprobacionDeRegistroM9.CorreoDePrueba)));
+
+        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Warning, "Unir PDF no pudo iniciar la descarga"));
 
         cut.WaitForAssertion(() => reserva.Desechada.Should().Be(1));
         cut.FindAll("h1").Should().NotContain(h => h.TextContent.Contains("PDF unido"));

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using Bunit;
@@ -914,14 +915,17 @@ public class ImportacionEstructuraTests : BunitContext
     [Fact]
     public async Task VistaPrevia_SiFallaElCalculo_SePuedeReintentar()
     {
+        var registro = Services.CapturarRegistroM9<ImportacionEstructura>();
         var servidor = new Servidor();
         var intentos = 0;
-        servidor.RetenerPrevia = () => ++intentos == 1 ? throw new InvalidOperationException("boom") : Task.CompletedTask;
+        servidor.RetenerPrevia = () => ++intentos == 1 ? throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba) : Task.CompletedTask;
         var (cut, _) = await HastaValidacionAsync(servidor);
         await Pulsar(Primario(cut));
 
         Texto(cut.Find("[data-testid='est-error-previa']")).Should().Be("No pudimos calcular la vista previa. Inténtalo de nuevo.");
         Primario(cut).HasAttribute("disabled").Should().BeTrue("sin vista previa no se confirma");
+
+        registro.ComprobarDiagnostico(LogLevel.Error, "Error al calcular la vista previa de la plantilla maestra.");
 
         await Pulsar(Boton(cut, "Reintentar"));
 

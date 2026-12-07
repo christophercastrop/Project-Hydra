@@ -629,7 +629,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
         }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
-            Logger.LogWarning(ex, "No se pudieron cargar las opciones del filtro «Tipo de documento» del listado de documentos.");
+            Logger.LogWarning("No se pudieron cargar las opciones del filtro «Tipo de documento» del listado de documentos. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _opcionesTipo = [];
         }
 
@@ -645,7 +645,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
         }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
-            Logger.LogWarning(ex, "No se pudieron cargar las opciones del filtro «Plataforma» del listado de documentos.");
+            Logger.LogWarning("No se pudieron cargar las opciones del filtro «Plataforma» del listado de documentos. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _opcionesPlataforma = [];
             _codigoDePlataformaPorId = new Dictionary<string, string>();
             _codigoDePlataformaPorNombre = new Dictionary<string, string>();
@@ -1609,7 +1609,7 @@ public partial class Documentos : CaeManager.Web.Components.PaginaInteractiva, I
             // _errorCarga solo pinta un aviso genérico en la rejilla; sin este
             // log, un fallo al cargar la pantalla más usada del producto no
             // deja ningún rastro que permita diagnosticarlo después.
-            Logger.LogError(ex, "Error al cargar la rejilla de documentos (StartIndex {StartIndex}).", request.StartIndex);
+            Logger.LogError("Error al cargar la rejilla de documentos (StartIndex {StartIndex}). {Diagnostico}", request.StartIndex, DiagnosticoExcepcion.Describir(ex));
 
             _errorCarga = true;
             return GridItemsProviderResult.From(new List<DocumentoListaDto>(), 0);

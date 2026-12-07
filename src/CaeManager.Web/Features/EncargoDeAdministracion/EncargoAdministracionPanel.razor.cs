@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Commands.RegistrarEncargoAdministracion;
 using CaeManager.Application.Tenants.Commands.RetirarEncargoAdministracion;
 using CaeManager.Application.Tenants.Queries.ObtenerEncargosAdministracion;
@@ -72,7 +73,7 @@ public partial class EncargoAdministracionPanel : ComponentBase, IDisposable
         catch (Exception ex)
         {
             if (_desechado) return;
-            Logger.LogError(ex, "Error al cargar el Encargo de administración.");
+            Logger.LogError("Error al cargar el Encargo de administración. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = true;
         }
         finally
@@ -135,7 +136,7 @@ public partial class EncargoAdministracionPanel : ComponentBase, IDisposable
         catch (Exception ex)
         {
             if (_desechado) return;
-            Logger.LogError(ex, "Error al retirar el Encargo de administración {EncargoId}.", encargo.Id);
+            Logger.LogError("Error al retirar el Encargo de administración {EncargoId}. {Diagnostico}", encargo.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorRetirar"], TonoToast.Error);
         }
         finally
@@ -214,7 +215,7 @@ public partial class EncargoAdministracionPanel : ComponentBase, IDisposable
         catch (Exception ex)
         {
             if (_desechado) return;
-            Logger.LogError(ex, "Error al registrar el Encargo de administración.");
+            Logger.LogError("Error al registrar el Encargo de administración. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _mensajeErrorFormulario = Textos["ErrorGuardar"];
         }
         finally

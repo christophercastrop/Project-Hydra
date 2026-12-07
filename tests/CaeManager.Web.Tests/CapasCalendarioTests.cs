@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Calendario.Queries;
 using CaeManager.Domain.CalendarioLaboral;
@@ -218,10 +219,12 @@ public class CapasCalendarioTests : BunitContext
     [Fact]
     public void Si_la_carga_falla_el_calendario_sigue_sin_capas()
     {
-        var (cut, marcas, _) = Montar(_ => throw new InvalidOperationException("caída"));
+        var registro = Services.CapturarRegistroM9<CapasCalendario>();
+        var (cut, marcas, _) = Montar(_ => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
 
         cut.FindAll(".capas-calendario").Should().BeEmpty();
         marcas().TieneMarcas(Difuntos).Should().BeFalse();
+        registro.ComprobarDiagnostico(LogLevel.Warning, "No se pudieron cargar las capas del calendario de 2026-11.", "Anio=2026", "Mes=11");
     }
 
     [Fact]

@@ -586,10 +586,9 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex,
-                "Quedó un archivo huérfano en almacenamiento al descartar una subida: {ArchivoUrl}. " +
-                "No tiene Documento propietario, así que la retención no lo alcanza.",
-                huerfano);
+            Logger.LogError(
+                "Quedó un archivo huérfano en almacenamiento al descartar una subida. " +
+                "No tiene Documento propietario, así que la retención no lo alcanza. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -803,7 +802,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Fallo al procesar el archivo subido en Documentos");
+            Logger.LogError("Fallo al procesar el archivo subido en Documentos {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar("No pudimos procesar el archivo. Intenta nuevamente.", TonoToast.Error);
         }
         finally
@@ -875,7 +874,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo completar la detección automática de campos al subir un Documento.");
+            Logger.LogWarning("No se pudo completar la detección automática de campos al subir un Documento. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {
@@ -954,7 +953,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "El documento se guardó, pero no se pudo abrir el siguiente de la serie.");
+            Logger.LogError("El documento se guardó, pero no se pudo abrir el siguiente de la serie. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _pasosPendientes = [];
             _drawerVisible = false;
             ToastService.Mostrar(TextosDrawerGestionDocumento.Texto("SiguienteNoDisponible"), TonoToast.Error);

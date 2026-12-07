@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Documentos.Commands.GuardarFirmaGuardadaUsuario;
 using CaeManager.Application.Documentos.Queries.ObtenerFirmaGuardadaUsuario;
@@ -281,10 +282,11 @@ public class MiFirmaTests : BunitContext
     [Fact]
     public async Task Si_el_guardado_lanza_se_avisa_y_el_lienzo_conserva_el_trazo()
     {
+        var registro = Services.CapturarRegistroM9<MiFirma>();
         var antes = new DateTime(2026, 9, 1, 8, 0, 0, DateTimeKind.Utc);
         _modulo.Setup<string?>("exportarPng", _ => true).SetResult(Convert.ToBase64String([1, 2, 3]));
         var cut = Renderizar(() => Firma(antes));
-        _mediator.Guardar = () => throw new InvalidOperationException("almacenamiento caído");
+        _mediator.Guardar = () => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
 
         await cut.InvokeAsync(() => cut.Instance.MarcarTrazoIniciadoAsync());
         await BotonGuardar(cut).ClickAsync(new());
@@ -295,6 +297,7 @@ public class MiFirmaTests : BunitContext
         Llamadas("limpiar").Should().Be(0, "sin guardado confirmado no se borra el trazo");
         BotonGuardar(cut).HasAttribute("disabled").Should().BeFalse("el trazo sigue ahí: se puede reintentar sin redibujar");
         cut.Find("img").GetAttribute("src").Should().Be(UrlEsperada(antes));
+        registro.ComprobarDiagnostico(LogLevel.Error, "Fallo al guardar la firma del usuario en Mi firma.");
     }
 
     /// <summary>

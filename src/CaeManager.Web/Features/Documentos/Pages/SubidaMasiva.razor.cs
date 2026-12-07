@@ -296,7 +296,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudieron cargar los datos de la subida múltiple.");
+            Logger.LogWarning("No se pudieron cargar los datos de la subida múltiple. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             if (!EsVigente(carga)) return;
             _cargando = false;
             _errorCarga = true;
@@ -433,8 +433,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo leer {ReferenciaArchivo} del navegador en la subida múltiple.",
-                ReferenciaArchivoTraza.De(item.NombreArchivo));
+            Logger.LogWarning("No se pudo leer el elemento {ClaveLocal} del navegador en la subida múltiple. {Diagnostico}",
+                item.ClaveLocal, DiagnosticoExcepcion.Describir(ex));
             if (!EsVigente(carga)) return;
             MarcarError(item, Textos["ErrorSubida"]);
             StateHasChanged();
@@ -529,8 +529,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
             // InvalidDataException con texto técnico del framework, que va al
             // bloque de abajo.
             Logger.LogWarning(
-                "Se descartó un .zip que supera los límites de descompresión en la subida múltiple: {Motivo}",
-                ex.Message);
+                "Se descartó un .zip que supera los límites de descompresión en la subida múltiple. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             MarcarError(zip, ex.Message);
             StateHasChanged();
             return;
@@ -538,7 +538,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         catch (Exception ex)
         {
             if (!EsVigente(carga)) return;
-            Logger.LogWarning(ex, "No se pudo leer un .zip en la subida múltiple.");
+            Logger.LogWarning("No se pudo leer un .zip en la subida múltiple. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             MarcarError(zip, Textos["ErrorZipIlegible"]);
             StateHasChanged();
             return;
@@ -623,8 +623,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     if (!EsVigente(carga)) return;
-                    Logger.LogWarning(ex, "No se pudo recuperar {ReferenciaArchivo} del temporal en la subida múltiple.",
-                        ReferenciaArchivoTraza.De(item.NombreArchivo));
+                    Logger.LogWarning("No se pudo recuperar el elemento {ClaveLocal} del temporal en la subida múltiple. {Diagnostico}",
+                        item.ClaveLocal, DiagnosticoExcepcion.Describir(ex));
                     MarcarError(item, Textos["ErrorSubida"]);
                     StateHasChanged();
                     return;
@@ -709,8 +709,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         catch (Exception ex)
         {
             if (!EsVigente(carga)) return;
-            Logger.LogWarning(ex, "No se pudo convertir {ReferenciaArchivo} a PDF en la subida múltiple.",
-                ReferenciaArchivoTraza.De(nombreArchivo));
+            Logger.LogWarning("No se pudo convertir a PDF el elemento {ClaveLocal} en la subida múltiple. {Diagnostico}",
+                item.ClaveLocal, DiagnosticoExcepcion.Describir(ex));
             MarcarError(item, Textos["ErrorConvertir"]);
             StateHasChanged();
             return;
@@ -734,8 +734,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             if (!EsVigente(carga)) return;
-            Logger.LogWarning(ex, "No se pudo guardar el temporal de {ReferenciaArchivo} en la subida múltiple.",
-                ReferenciaArchivoTraza.De(nombreArchivo));
+            Logger.LogWarning("No se pudo guardar el temporal del elemento {ClaveLocal} en la subida múltiple. {Diagnostico}",
+                item.ClaveLocal, DiagnosticoExcepcion.Describir(ex));
             MarcarError(item, Textos["ErrorConvertir"]);
             StateHasChanged();
             return;
@@ -846,14 +846,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         if (resultado.EsFallido)
         {
             Logger.LogInformation(
-                // ReferenciaArchivoTraza y no el nombre: los nombres reales
-                // llegan con nombre, DNI y naturaleza médica dentro (#360). El
-                // caso "sin páginas" desaparece porque RasterizarPagina
-                // devuelve una imagen o un fallo, no una lista que pueda venir
-                // vacía.
-                "No se pudo generar miniatura para {ReferenciaArchivo} en la subida múltiple: {Error}",
-                ReferenciaArchivoTraza.De(nombreArchivo),
-                resultado.Error.Mensaje);
+                "No se pudo generar la miniatura en la subida múltiple: {CodigoError}.",
+                resultado.Error.Codigo);
             return null;
         }
 
@@ -870,8 +864,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo completar la detección automática para {ReferenciaArchivo} en la subida múltiple.",
-                ReferenciaArchivoTraza.De(nombreArchivo));
+            Logger.LogWarning("No se pudo completar la detección automática en la subida múltiple. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return null;
         }
     }
@@ -922,8 +915,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         catch (Exception ex)
         {
             // Sin vista previa la fila se puede confirmar igual; el temporal ya no estaba.
-            Logger.LogWarning(ex, "No se pudo leer la vista previa de {ReferenciaArchivo} en la subida múltiple.",
-                ReferenciaArchivoTraza.De(item.NombreArchivo));
+            Logger.LogWarning("No se pudo leer la vista previa del elemento {ClaveLocal} en la subida múltiple. {Diagnostico}",
+                item.ClaveLocal, DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {
@@ -1099,8 +1092,8 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         catch (Exception ex)
         {
             await DescartarArchivoHuerfanoAsync(archivoUrl);
-            Logger.LogError(ex, "Fallo al crear el Documento de {ReferenciaArchivo} desde la subida múltiple.",
-                ReferenciaArchivoTraza.De(item.NombreArchivo));
+            Logger.LogError("Fallo al crear el Documento del elemento {ClaveLocal} desde la subida múltiple. {Diagnostico}",
+                item.ClaveLocal, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(Textos["ErrorGuardar"], TonoToast.Error);
             if (!EsVigente(carga)) return;
             MarcarError(item, Textos["ErrorGuardar"]);
@@ -1130,10 +1123,9 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex,
-                "Quedó un archivo huérfano en almacenamiento tras un alta fallida: {ArchivoUrl}. " +
-                "No tiene Documento propietario, así que la retención no lo alcanza.",
-                archivoUrl);
+            Logger.LogError(
+                "Quedó un archivo huérfano en almacenamiento tras un alta fallida. " +
+                "No tiene Documento propietario, así que la retención no lo alcanza. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 

@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaAgrupada;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
@@ -266,7 +267,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IDis
         catch (Exception ex)
         {
             _errorCarga = true;
-            Logger.LogError(ex, "La cola de trabajo no pudo cargarse.");
+            Logger.LogError("La cola de trabajo no pudo cargarse. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {

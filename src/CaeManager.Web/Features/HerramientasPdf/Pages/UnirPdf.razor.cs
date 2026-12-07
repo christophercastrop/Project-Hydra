@@ -414,7 +414,7 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
         catch (Exception ex) when (ErroresLecturaSensible.EsMapeable(ex))
         {
             // Sin constancia del acceso no se entrega el PDF (falla en cerrado): se dice y se puede repetir.
-            Logger.LogWarning(ex, "Unir PDF no pudo registrar el acceso a Documentos; no se entrega el PDF.");
+            Logger.LogWarning("Unir PDF no pudo registrar el acceso a Documentos; no se entrega el PDF. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = Textos["UnirErrorSinConstancia"];
         }
         finally
@@ -462,7 +462,7 @@ public partial class UnirPdf : CaeManager.Web.Components.PaginaInteractiva, IDis
         }
         catch (JSException ex)
         {
-            Logger.LogWarning(ex, "Unir PDF no pudo iniciar la descarga");
+            Logger.LogWarning("Unir PDF no pudo iniciar la descarga {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = Textos["UnirErrorDescarga"];
             return;
         }

@@ -1,3 +1,4 @@
+using CaeManager.Web.Tests.Email;
 ﻿using System.Globalization;
 using AngleSharp.Dom;
 using Bunit;
@@ -230,23 +231,9 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         public Task<bool> TieneDobleFactorActivoAsync() => Task.FromResult(true);
     }
 
-    private sealed class LoggerQueGuarda : ILogger<DashboardEjecutivoPagina>
-    {
-        public List<string> Errores { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (logLevel >= LogLevel.Error) Errores.Add(formatter(state, exception));
-        }
-    }
-
     // ---------------------------------------------------------------- arnés
 
-    private sealed record Montaje(IRenderedComponent<DashboardEjecutivoPagina> Cut, MediadorConFanOut Mediador, LoggerQueGuarda Logger, ToastService Toasts);
+    private sealed record Montaje(IRenderedComponent<DashboardEjecutivoPagina> Cut, MediadorConFanOut Mediador, RegistroQueCapturaTodo<DashboardEjecutivoPagina> Logger, ToastService Toasts);
 
     private Montaje Renderizar(Escenario escenario)
     {
@@ -254,7 +241,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("es-ES");
 
         var mediador = new MediadorConFanOut(escenario);
-        var logger = new LoggerQueGuarda();
+        var logger = new RegistroQueCapturaTodo<DashboardEjecutivoPagina>();
         var toasts = new ToastService();
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped(_ => toasts);
@@ -1018,14 +1005,15 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         var escenario = new Escenario();
         var fallos = 1;
         escenario.Retener = p => p is ObtenerDashboardEjecutivoQuery && fallos-- > 0
-            ? Task.FromException<object?>(new InvalidOperationException("caída de prueba"))
+            ? Task.FromException<object?>(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba))
             : null;
 
         var (cut, mediador, logger, _) = Renderizar(escenario);
 
         Texto(cut.Find(".estado-vacio h3")).Should().Be("No pudimos cargar los Indicadores de IA y BPO");
         cut.FindAll(".tarjeta-metrica").Should().BeEmpty();
-        logger.Errores.Should().ContainSingle();
+        logger.Entradas.Should().ContainSingle(entrada => entrada.Nivel >= LogLevel.Error);
+        logger.ComprobarDiagnostico(LogLevel.Error, "Error al cargar el Dashboard Ejecutivo.");
 
         await Pulsar(cut, "Reintentar");
 
@@ -1076,7 +1064,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         await CierreDePagina.CerrarPaginaAsync(cut, this);
         await cut.InvokeAsync(() => respuesta.SetException(new OperationCanceledException("cancelada al salir")));
 
-        logger.Errores.Should().BeEmpty("la carga ya no es de nadie: su fallo no es un error que registrar");
+        logger.Entradas.Should().NotContain(entrada => entrada.Nivel >= LogLevel.Error, "la carga ya no es de nadie: su fallo no es un error que registrar");
     }
 
     /// <summary>
@@ -1101,7 +1089,8 @@ public class DashboardEjecutivoGen2Tests : BunitContext
 
         await cut.InvokeAsync(() => primera.SetException(new InvalidOperationException("carga retirada")));
 
-        logger.Errores.Should().BeEmpty("el fallo de una carga que ya no es la vigente no es un error de la pantalla");
+        logger.Entradas.Should().NotContain(entrada => entrada.Nivel >= LogLevel.Error,
+            "el fallo de una carga que ya no es la vigente no es un error de la pantalla");
         cut.FindAll(".estado-vacio").Should().BeEmpty();
         TextoPagina(cut).Should().Be(visibleTrasLaSegunda);
         mediador.Enviadas.Count(e => e.Peticion is ObtenerDashboardEjecutivoQuery).Should().Be(2);

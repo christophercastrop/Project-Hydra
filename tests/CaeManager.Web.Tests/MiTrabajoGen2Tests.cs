@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Globalization;
 using AngleSharp.Dom;
 using Bunit;
@@ -910,9 +911,11 @@ public partial class MiTrabajoGen2Tests : BunitContext
     [Fact]
     public void Si_la_consulta_falla_ofrece_reintentar()
     {
-        var cut = Renderizar(() => throw new InvalidOperationException("caída"));
+        var registro = Services.CapturarRegistroM9<MiTrabajoPagina>();
+        var cut = Renderizar(() => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
 
         cut.Markup.Should().Contain("No pudimos cargar tu trabajo");
+        registro.ComprobarDiagnostico(LogLevel.Error, "Mi trabajo no pudo cargar la vista agregada.");
     }
 
     [Fact]

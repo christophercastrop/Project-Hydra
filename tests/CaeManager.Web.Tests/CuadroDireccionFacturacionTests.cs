@@ -4,8 +4,10 @@ using CaeManager.Application.Dashboard.Queries;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Dashboard;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Features.CuadroDireccion.Components;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using CuadroDireccionPagina = CaeManager.Web.Features.CuadroDireccion.Pages.CuadroDireccion;
 
 namespace CaeManager.Web.Tests;
@@ -48,6 +50,22 @@ public partial class CuadroDireccionTests
         IrA(cut, "Facturación");
         cut.WaitForAssertion(() => cut.Find("[data-facturacion=operador] [data-fact-kpi=cuota]"));
         return cut;
+    }
+
+    [Fact]
+    public void Si_falla_la_facturacion_del_Operador_CAE_registra_el_diagnostico()
+    {
+        var registro = Services.CapturarRegistroM9<FacturacionOperador>();
+        var mediador = new MediatorFalso(() => Cuadro(EstadoCifraMensual.Parcial))
+        {
+            Facturacion = () => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba),
+        };
+        Services.AddScoped<MediatR.IMediator>(_ => mediador);
+        Services.AddScoped<CaeManager.Web.Components.DesignSystem.ToastService>();
+
+        Render<FacturacionOperador>(p => p.Add(c => c.Anyo, 2026).Add(c => c.Mes, 12).Add(c => c.NombreMes, "diciembre"));
+
+        registro.ComprobarDiagnostico(LogLevel.Error, "Error al cargar la facturación del Operador CAE.");
     }
 
     [Fact]

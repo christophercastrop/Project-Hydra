@@ -1,3 +1,4 @@
+using CaeManager.Web.Tests.Email;
 using System.Security.Claims;
 using AngleSharp.Dom;
 using Bunit;
@@ -225,6 +226,21 @@ public partial class DocumentosGen2Tests : BunitContext
     // ------------------------------------- Borrar un filtro guardado (T9)
 
     [Fact]
+    public void Si_fallan_las_opciones_del_filtro_de_tipo_de_documento_registra_el_diagnostico()
+    {
+        var registro = new RegistroQueCapturaTodo<PaginaDocumentos>();
+        var (cut, _) = Renderizar(new MediadorControlado
+        {
+            Interceptar = peticion => peticion is ObtenerTiposDocumentoQuery
+                ? Task.FromException<object?>(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba))
+                : null,
+        }, logger: registro);
+
+        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Warning,
+            "No se pudieron cargar las opciones del filtro «Tipo de documento» del listado de documentos."));
+    }
+
+    [Fact]
     public async Task Borrar_un_filtro_guardado_pide_confirmacion_y_solo_entonces_lo_borra()
     {
         var filtro = new FiltroGuardadoDto(Guid.NewGuid(), "Vencidos", "{\"Estado\":\"Vencido\"}", DateTime.UtcNow);
@@ -264,7 +280,7 @@ public partial class DocumentosGen2Tests : BunitContext
 
     private (IRenderedComponent<PaginaDocumentos> Cut, MediadorControlado Mediador) Renderizar(
         MediadorControlado? mediador = null, string url = "documentos", string rol = "Administrador",
-        Guid? tenantSeleccionado = null, string? rolEfectivo = null, bool sinRolEfectivo = false)
+        Guid? tenantSeleccionado = null, string? rolEfectivo = null, bool sinRolEfectivo = false, ILogger<PaginaDocumentos>? logger = null)
     {
         mediador ??= new MediadorControlado();
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba(tenantSeleccionado));
@@ -278,7 +294,7 @@ public partial class DocumentosGen2Tests : BunitContext
         Services.AddScoped<PuertaAccesoDatos>();
         Services.AddScoped<IFileStorageService, AlmacenArchivosQueNadieDebeTocar>();
         Services.AddScoped<IConversorWordPdfService, ConversorQueNadieDebeTocar>();
-        Services.AddSingleton<ILogger<PaginaDocumentos>>(_ => NullLogger<PaginaDocumentos>.Instance);
+        Services.AddSingleton<ILogger<PaginaDocumentos>>(_ => logger ?? NullLogger<PaginaDocumentos>.Instance);
         Services.AddScoped<AuthenticationStateProvider>(_ => new AutenticacionFalsa(rol));
         Services.AddAuthorizationCore();
         Services.AddScoped<IAuthorizationService, AutorizacionPorRoles>();

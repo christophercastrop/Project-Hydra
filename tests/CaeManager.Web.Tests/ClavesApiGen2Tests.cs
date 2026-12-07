@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.ApiKeys.Commands.GenerarClaveApi;
 using CaeManager.Application.ApiKeys.Commands.RevocarClaveApi;
@@ -28,6 +29,7 @@ public class ClavesApiGen2Tests : BunitContext
         public Queue<TaskCompletionSource> EsperasGeneracion { get; } = [];
         public Queue<string> ClavesGeneradas { get; } = [];
         public string? FallaGenerarCon { get; set; }
+        public Exception? FalloAlCargarClaves { get; set; }
         public IReadOnlyList<DelegacionDto>? Delegaciones { get; set; }
         /// <summary>Lista completa de claves cuando un test necesita más de una fila (atajos j/k).</summary>
         public IReadOnlyList<ClaveApiDto>? Claves { get; set; }
@@ -41,6 +43,7 @@ public class ClavesApiGen2Tests : BunitContext
             object respuesta = request switch
             {
                 ObtenerDelegacionesQuery => Delegaciones ?? [Delegacion(DelegacionId)],
+                ObtenerClavesApiQuery when FalloAlCargarClaves is { } fallo => throw fallo,
                 ObtenerClavesApiQuery => Claves ?? new[] { Clave(ClaveId) },
                 GenerarClaveApiCommand when FallaGenerarCon is { } motivo => Result.Fallo<ClaveApiGeneradaDto>(Error.Crear("claveapi.rechazada", motivo)),
                 GenerarClaveApiCommand => Result.Exito(new ClaveApiGeneradaDto(ClaveId, ClavesGeneradas.TryDequeue(out var claveGenerada) ? claveGenerada : string.Concat("tlv_", new string('x', 32)), "tlv_xxxxxx")),
@@ -69,6 +72,19 @@ public class ClavesApiGen2Tests : BunitContext
         return (Render<ClavesApi>(), mediator);
     }
     private static Task Seleccionar(IRenderedComponent<ClavesApi> cut, Guid id) => cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = id.ToString() });
+
+    [Fact]
+    public async Task Si_falla_la_carga_de_claves_registra_la_delegacion_y_el_diagnostico()
+    {
+        var registro = Services.CapturarRegistroM9<ClavesApi>();
+        var (cut, mediador) = Renderizar(m =>
+            m.FalloAlCargarClaves = new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
+
+        await Seleccionar(cut, mediador.DelegacionId);
+
+        registro.ComprobarDiagnostico(LogLevel.Error, "Error al cargar las claves API de la delegación",
+            $"DelegacionId={mediador.DelegacionId}");
+    }
 
     [Fact]
     public async Task Lista_muestra_datos_del_dto_y_no_la_clave_completa()

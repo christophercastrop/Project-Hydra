@@ -1,3 +1,5 @@
+using CaeManager.Web.Tests.Email;
+using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 using CaeManager.Web.Components.DesignSystem;
@@ -59,6 +61,28 @@ public class BandejaGen2Tests : BunitContext
     }
 
     // --------------------------------------------------------------- cabecera
+
+    private sealed class FabricaDeRegistro(ILogger registro) : ILoggerFactory
+    {
+        public ILogger CreateLogger(string categoryName) => registro;
+        public void AddProvider(ILoggerProvider provider) => throw new NotSupportedException();
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task Si_falla_la_cola_registra_el_diagnostico()
+    {
+        var registro = new RegistroQueCapturaTodo<Bandeja>();
+        Services.AddSingleton<ILoggerFactory>(new FabricaDeRegistro(registro));
+        var mediador = new MediatorDeLaBandeja();
+        var carga = new TaskCompletionSource<IReadOnlyList<ItemBandejaDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mediador.Retenidas.Add(1, carga);
+        var (cut, _) = Renderizar(mediador);
+
+        await cut.InvokeAsync(() => carga.SetException(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba)));
+
+        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Error, "La cola de trabajo no pudo cargarse."));
+    }
 
     [Fact]
     public void Todos_los_grupos_cargan_plegados_y_se_pueden_desplegar()

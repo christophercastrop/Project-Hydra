@@ -1,3 +1,4 @@
+using CaeManager.Web.Tests.Email;
 using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Common;
@@ -297,6 +298,24 @@ public sealed class DividirPdfPantallaTests : BunitContext
         Services.TryAddSingleton(TimeProvider.System);
 
         return Render<DividirPdf>();
+    }
+
+    [Fact]
+    public async Task Si_el_navegador_falla_al_descargar_registra_el_diagnostico()
+    {
+        var registro = new RegistroQueCapturaTodo<DividirPdf>();
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        var descarga = modulo.SetupVoid("descargarPdf", _ => true);
+        var cut = Renderizar(logger: registro);
+        await SubirAsync(cut);
+
+        Pulsar(cut, "Descargar 3 PDF");
+        cut.WaitForAssertion(() => descarga.Invocations.Should().ContainSingle());
+        await cut.InvokeAsync(() => descarga.SetException(
+            new Microsoft.JSInterop.JSException(ComprobacionDeRegistroM9.CorreoDePrueba)));
+
+        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Warning,
+            "Dividir PDF no pudo iniciar la descarga de un tramo"));
     }
 
     [Fact]
