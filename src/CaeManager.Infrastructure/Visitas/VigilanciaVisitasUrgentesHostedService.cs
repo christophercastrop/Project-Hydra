@@ -10,7 +10,6 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Configuracion;
 using CaeManager.Infrastructure.Coordinacion;
-using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,13 +33,9 @@ namespace CaeManager.Infrastructure.Visitas;
 /// de la sesión, inexistente en un job de fondo, y sin usuario el alcance es vacío, así que el aviso
 /// nunca saldría y el trabajo se registraría «exitoso, 0 evaluados».
 ///
-/// Destinatarios: quienes ejercen Administrador o DireccionCae en el Tenant, porque se vigila el
-/// Tenant entero (ver <see cref="DestinatariosDelAviso"/>). Mismos roles (y misma
-/// limitación documentada) que el resumen de alertas por correo, que aún mira el rol de
-/// origen del Operador Delegado — atribuir
-/// una gestión urgente a "el" Gestor CAE responsable exigiría resolver
-/// Trabajador/Centro → Empresa/Subcontrata → Cliente, y esa relación puede
-/// ser N:M (ver el comentario de EnvioAlertasVencimientoHostedService).
+/// Destinatarios: cuentas activas que ejercen Administrador o Dirección CAE sobre el Tenant
+/// propietario entero. Para una cuenta externa visible se comprueba la Asignación de Operación
+/// Outbound vigente que le da esa autoridad.
 ///
 /// Un único aviso agregado por Tenant y destinatario, con el número de gestiones urgentes y enlace a
 /// Mi trabajo: <see cref="EventoAvisoGestionesUrgentes"/> es fijo, y el índice único de
@@ -208,22 +203,6 @@ public class VigilanciaVisitasUrgentesHostedService(
     }
 
     /// <summary>
-    /// <c>ObtenerVisiblesEnRolAsync</c> mira el rol de origen, y el de un Operador Delegado es el de
-    /// otra organización: un Administrador del Operador CAE externo sin Asignación de Operación del
-    /// Tenant entero, o el personal de Soporte TALVEG en su ventana, no ejercen ese rol aquí y no deben recibir el
-    /// recuento del Tenant entero. El rol ejercido solo estrecha a quién se avisa: no concede acceso.
-    /// </summary>
-    internal static IReadOnlyList<CuentaVisibleEnRol> DestinatariosDelAviso(
-        IEnumerable<CuentaVisibleEnRol> administradores,
-        IEnumerable<CuentaVisibleEnRol> direccionCae,
-        IReadOnlyDictionary<Guid, string> rolesEjercidosPorDelegados) =>
-        administradores.Concat(direccionCae)
-            .DistinctBy(u => u.Id)
-            .Where(u => !rolesEjercidosPorDelegados.TryGetValue(u.Id, out var rolEjercido)
-                        || rolEjercido is Roles.Administrador or Roles.DireccionCae)
-            .ToList();
-
-    /// <summary>
     /// Deja el aviso de cada destinatario en el número de gestiones: el sin leer se actualiza sin
     /// reabrirlo, el leído se reabre y el que falta se crea. A cero, o para quien ya no es destinatario,
     /// el aviso sin leer se retira de la campana y conserva su fila para reabrirse si vuelve a tocar.
@@ -271,12 +250,7 @@ public class VigilanciaVisitasUrgentesHostedService(
         if (gestiones > 0)
         {
             var directorio = ambito.ServiceProvider.GetRequiredService<DirectorioUsuariosTenant>();
-            var administradores = await directorio.ObtenerVisiblesEnRolAsync(Roles.Administrador, stoppingToken);
-            var direccionCae = await directorio.ObtenerVisiblesEnRolAsync(Roles.DireccionCae, stoppingToken);
-            var rolesEjercidosPorDelegados = await directorio.ObtenerRolesDeOperadoresDelegadosAsync(stoppingToken);
-
-            destinatarios = DestinatariosDelAviso(administradores, direccionCae, rolesEjercidosPorDelegados)
-                .Select(d => d.Id).ToList();
+            destinatarios = await directorio.ObtenerDestinatariosAvisoVisitasUrgentesAsync(stoppingToken);
         }
 
         foreach (var aviso in SincronizarAvisos(gestiones, destinatarios, existentes))

@@ -1,7 +1,7 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Configuracion;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Alertas;
-using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Configuracion;
 using CaeManager.Infrastructure.Coordinacion;
 using FluentAssertions;
@@ -25,22 +25,37 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
     private static readonly Guid TenantId = Guid.NewGuid();
 
     [Fact]
-    public async Task Un_envio_fallido_se_registra_sin_la_direccion_ni_el_mensaje_del_error()
+    public async Task El_estado_cuenta_solo_los_envios_fallidos_y_comparte_su_correlacion_con_el_registro()
     {
         var registro = new RegistroCapturador();
-        var correo = new CorreoQueFalla(Error.Crear("Email.ErrorRed", $"Rechazado para {DireccionPersonal}: buzón inexistente"));
+        var correo = new CorreoQueFalla(Error.Crear(DireccionPersonal, $"Rechazado para {DireccionPersonal}: buzón inexistente"));
         var servicio = CrearServicio(registro);
 
-        var mensajeError = await servicio.EnviarResumenAsync(
-            correo, [new CuentaVisibleEnRol(Guid.NewGuid(), "Marta Gómez", DireccionPersonal, null)],
+        var mensajeError = await servicio.EnviarCorreosAsync(
+            correo, DestinatariosAsync(),
             "Asunto", "<p>Cuerpo</p>", TenantId, CancellationToken.None);
 
-        var aviso = registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Subject;
-        aviso.Contenido.Should().NotContain(DireccionPersonal).And.NotContain("buzón inexistente");
-        aviso.Contenido.Should().Contain("Email.ErrorRed", "el código basta para clasificar el fallo")
-            .And.Contain(TenantId.ToString());
-        mensajeError.Should().Contain(DireccionPersonal,
-            "el estado de la automatización, no el registro, sigue diciendo qué destinatario falló");
+        var campos = mensajeError!.Split(" | ");
+        campos.Should().HaveCount(3);
+        campos[0].Should().Be(DetalleFalloResumenVencimientos.CodigoEnvio);
+        Guid.TryParseExact(campos[1], "N", out _).Should().BeTrue();
+        campos[2].Should().Be("2");
+        mensajeError.Should().NotContain(DireccionPersonal).And.NotContain("buzón inexistente");
+        var avisos = registro.Entradas.Where(e => e.Nivel == LogLevel.Warning).ToList();
+        avisos.Should().HaveCount(2);
+        foreach (var aviso in avisos)
+        {
+            aviso.Contenido.Should().NotContain(DireccionPersonal).And.NotContain("buzón inexistente");
+            aviso.Contenido.Should().Contain(campos[0]).And.Contain(campos[1]).And.Contain(TenantId.ToString());
+        }
+    }
+
+    private static async IAsyncEnumerable<string> DestinatariosAsync()
+    {
+        await Task.CompletedTask;
+        yield return DireccionPersonal;
+        yield return "aceptada@example.com";
+        yield return "otra.rechazada@example.com";
     }
 
     [Fact]
@@ -97,7 +112,7 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
         public Task<Result> EnviarAsync(
             string destinatarioEmail, string asunto, string cuerpoHtml, TipoAvisoCorreo tipo,
             string? responderA = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Result.Fallo(error));
+            Task.FromResult(destinatarioEmail == "aceptada@example.com" ? Result.Exito() : Result.Fallo(error));
     }
 
     private sealed class ServicioConUnTenant(IServiceScopeFactory ambitos, RegistroCapturador registro, Guid tenantId)

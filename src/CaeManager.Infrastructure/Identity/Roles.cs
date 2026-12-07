@@ -76,12 +76,9 @@ public static class Roles
     /// solo lectura — alcance y autoridad son ejes distintos.
     ///
     /// <para>
-    /// Vive aquí y no en <c>AlcanceDatosService</c> porque hay dos lectores con
-    /// preguntas simétricas: aquel resuelve el alcance de quien MIRA (y
-    /// restringe datos con él), y la lista de /usuarios lo pinta para OTROS. Con
-    /// la condición escrita dos veces, añadir un rol de alcance total dejaba una
-    /// de las dos en silencio: la pantalla diría "sin cartera" de alguien que ve
-    /// todo, y nada se pondría rojo.
+    /// <c>AlcanceDatosService</c> aplica este criterio a quien consulta. El directorio lo usa para
+    /// mostrar el alcance en /usuarios y para elegir las cuentas propias que pueden recibir
+    /// el resumen de vencimientos del Tenant propietario.
     /// </para>
     ///
     /// <para>
