@@ -18,6 +18,7 @@ using CaeManager.IntegrationTests.Arranque;
 using CaeManager.IntegrationTests.EstadoMaterializado;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -70,6 +71,38 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
         var avisos = await AvisosAsync(tenant);
         avisos.Select(n => n.UsuarioDestinatarioId).Should().BeEquivalentTo(destinatarios, "uno solo por destinatario");
         avisos.Should().OnlyContain(n => n.Mensaje == mensaje);
+    }
+
+    [Fact]
+    public async Task Desactivar_una_cuenta_retira_su_aviso_aunque_conserve_el_rol_de_direccion()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        var (tenant, otrosDestinatarios) = await TenantConDestinatariosAsync(await TenantsConCentroAsync());
+        var cuentaId = Guid.NewGuid();
+        await fixture.Arnes.ComoBootstrapAsync(async db =>
+        {
+            var rol = await db.Roles.SingleAsync(r => r.Name == Roles.DireccionCae);
+            db.Users.Add(new ApplicationUser { Id = cuentaId, TenantId = tenant, NombreCompleto = "Dirección de prueba" });
+            db.UserRoles.Add(new IdentityUserRole<Guid> { UserId = cuentaId, RoleId = rol.Id });
+            return await db.SaveChangesAsync();
+        });
+
+        var manana = DiaDeNegocio.Hoy().AddDays(1);
+        await AnadirVisitasAsync(tenant, 1, manana, manana);
+        await CicloAsync();
+        (await AvisosAsync(tenant)).Should().ContainSingle(n => n.UsuarioDestinatarioId == cuentaId && !n.Leida);
+
+        await fixture.Arnes.ComoBootstrapAsync(async db =>
+        {
+            (await db.Users.SingleAsync(u => u.Id == cuentaId)).Desactivar();
+            return await db.SaveChangesAsync();
+        });
+        await CicloAsync();
+
+        var avisos = await AvisosAsync(tenant);
+        avisos.Should().ContainSingle(n => n.UsuarioDestinatarioId == cuentaId && n.Leida);
+        avisos.Where(n => !n.Leida).Select(n => n.UsuarioDestinatarioId).Should().BeEquivalentTo(otrosDestinatarios);
     }
 
     [Fact]
@@ -331,21 +364,13 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
         return conCentro;
     }
 
-    /// <summary>El primer Tenant con Administrador o Dirección CAE visibles: sin ellos, no se probaría el aviso.</summary>
+    /// <summary>El primer Tenant con destinatarios vigentes del aviso.</summary>
     private async Task<(Guid Tenant, IReadOnlyList<Guid> Destinatarios)> TenantConDestinatariosAsync(IEnumerable<Guid> tenants)
     {
         foreach (var tenant in tenants)
         {
-            var destinatarios = await fixture.Arnes.EnTenantAsync(tenant, async (_, sp) =>
-            {
-                var directorio = sp.GetRequiredService<DirectorioUsuariosTenant>();
-                var administradores = await directorio.ObtenerVisiblesEnRolAsync(Roles.Administrador);
-                var direccionCae = await directorio.ObtenerVisiblesEnRolAsync(Roles.DireccionCae);
-                var rolesEjercidos = await directorio.ObtenerRolesDeOperadoresDelegadosAsync();
-                return VigilanciaVisitasUrgentesHostedService
-                    .DestinatariosDelAviso(administradores, direccionCae, rolesEjercidos)
-                    .Select(u => u.Id).ToList();
-            });
+            var destinatarios = await fixture.Arnes.EnTenantAsync(tenant, (_, sp) =>
+                sp.GetRequiredService<DirectorioUsuariosTenant>().ObtenerDestinatariosAvisoVisitasUrgentesAsync(CancellationToken.None));
             if (destinatarios.Count > 0)
                 return (tenant, destinatarios);
         }

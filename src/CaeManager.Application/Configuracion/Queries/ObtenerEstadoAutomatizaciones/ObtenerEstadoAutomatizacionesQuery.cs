@@ -40,11 +40,14 @@ public class ObtenerEstadoAutomatizacionesQueryHandler(IConfiguracionQueryContex
                 var proximoCiclo = trabajo.Cadencia is { } cadencia && estado?.UltimaEjecucionUtc is { } ultima
                     ? ultima + cadencia
                     : (DateTime?)null;
+                var detalleError = trabajo.Id == CatalogoAutomatizaciones.AlertasVencimientoDiarias
+                    ? DetalleFalloResumenVencimientos.ObtenerCodigoSeguro(estado?.UltimoMensajeError)
+                    : estado?.UltimoMensajeError;
 
                 return new AutomatizacionDto(
                     trabajo.Id, trabajo.Nombre, trabajo.Descripcion, trabajo.Conmutable,
                     estado?.Activo ?? true, estado?.UltimaEjecucionUtc, estado?.UltimoResultadoExitoso,
-                    estado?.UltimoMensajeError, estado?.UltimosElementosEvaluados, estado?.UltimosElementosAfectados,
+                    detalleError, estado?.UltimosElementosEvaluados, estado?.UltimosElementosAfectados,
                     proximoCiclo);
             })
             .ToList();

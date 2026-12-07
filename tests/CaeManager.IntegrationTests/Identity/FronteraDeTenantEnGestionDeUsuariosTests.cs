@@ -12,6 +12,7 @@ using CaeManager.Application.Usuarios.Commands.GenerarActivacionUsuario;
 using CaeManager.Application.Usuarios.Queries.ObtenerCuentaUsuario;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Alertas;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Email;
 using CaeManager.Infrastructure.Identity;
@@ -190,6 +191,74 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
             .Should().ContainSingle().Which.Should().Be(_actorAdministrador);
         ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>()
             .ChangeTracker.Entries<ApplicationUser>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_resumen_llega_a_administracion_y_direccion_cae_activas_y_excluye_consulta()
+    {
+        using (var siembra = _servicios.CreateScope())
+        {
+            var cuentas = siembra.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var db = siembra.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            await CrearAsync(cuentas, "consulta-propia@x.test", _tenantPropio, Roles.Consulta);
+            await CrearAsync(cuentas, "gestora-propia@x.test", _tenantPropio, Roles.GestorCae);
+            await CrearAsync(cuentas, "direccion-propia@x.test", _tenantPropio, Roles.DireccionCae);
+            var baja = await CrearAsync(cuentas, "direccion-desactivada@x.test", _tenantPropio, Roles.DireccionCae);
+            var desactivada = (await cuentas.FindByIdAsync(baja.ToString()))!;
+            desactivada.Desactivar();
+            (await cuentas.UpdateAsync(desactivada)).Succeeded.Should().BeTrue();
+
+            var dobleRol = await CrearAsync(cuentas, "rol-ambiguo@x.test", _tenantPropio, Roles.Administrador);
+            var ambigua = (await cuentas.FindByIdAsync(dobleRol.ToString()))!;
+            (await cuentas.AddToRoleAsync(ambigua, Roles.GestorCae)).Succeeded.Should().BeTrue();
+
+            var externo = await CrearAsync(cuentas, "admin-externo@x.test", _tenantAjeno, Roles.Administrador);
+            var autorizacion = await db.DelegacionesTenant.SingleAsync(d => d.TenantClienteId == _tenantPropio);
+            db.AsignacionesOperadorDelegadoConRevocadas.Add(new AsignacionOperadorDelegado(autorizacion.Id, externo, Roles.GestorCae));
+            await db.SaveChangesAsync();
+        }
+
+        var correo = new EmailServiceEspia();
+        await EnviarResumenAsync(correo);
+
+        correo.Destinatarios.Should().BeEquivalentTo(new[] { "admin-propio@x.test", "direccion-propia@x.test" });
+    }
+
+    [Fact]
+    public async Task El_resumen_relee_el_rol_de_la_siguiente_cuenta_despues_del_primer_envio()
+    {
+        Guid direccion;
+        using (var siembra = _servicios.CreateScope())
+            direccion = await CrearAsync(siembra.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
+                "direccion-propia@x.test", _tenantPropio, Roles.DireccionCae);
+
+        var adminPrimero = _actorAdministrador.CompareTo(direccion) < 0;
+        var siguiente = adminPrimero ? direccion : _actorAdministrador;
+        var correo = new EmailServiceEspia(async () =>
+        {
+            using var cambio = _servicios.CreateScope();
+            var cuentas = cambio.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var usuario = (await cuentas.FindByIdAsync(siguiente.ToString()))!;
+            (await cuentas.RemoveFromRoleAsync(usuario, adminPrimero ? Roles.DireccionCae : Roles.Administrador)).Succeeded.Should().BeTrue();
+            (await cuentas.AddToRoleAsync(usuario, Roles.GestorCae)).Succeeded.Should().BeTrue();
+        });
+
+        await EnviarResumenAsync(correo);
+
+        correo.Destinatarios.Should().ContainSingle().Which.Should().Be(adminPrimero ? "admin-propio@x.test" : "direccion-propia@x.test");
+    }
+
+    private async Task EnviarResumenAsync(EmailServiceEspia correo)
+    {
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenantPropio);
+        using var ambito = _servicios.CreateScope();
+        var servicio = new EnvioAlertasVencimientoHostedService(
+            _servicios.GetRequiredService<IServiceScopeFactory>(), null!, Options.Create(new AlertasPorCorreoOptions()),
+            NullLogger<EnvioAlertasVencimientoHostedService>.Instance);
+        var directorio = ambito.ServiceProvider.GetRequiredService<DirectorioUsuariosTenant>();
+
+        var error = await servicio.EnviarResumenAsync(correo, directorio, "Asunto", "Cuerpo", _tenantPropio, CancellationToken.None);
+        error.Should().BeNull();
     }
 
     /// <summary>
@@ -674,14 +743,17 @@ public class FronteraDeTenantEnGestionDeUsuariosTests : IAsyncLifetime
     /// ataque llegara a disparar el envío, sería la prueba de que la frontera
     /// de tenant falló antes de la escritura, no solo antes del correo.
     /// </summary>
-    private sealed class EmailServiceEspia : IEmailService
+    private sealed class EmailServiceEspia(Func<Task>? alPrimerEnvio = null) : IEmailService
     {
-        public int Llamadas { get; private set; }
+        public List<string> Destinatarios { get; } = [];
+        public int Llamadas => Destinatarios.Count;
 
-        public Task<Result> EnviarAsync(string destinatarioEmail, string asunto, string cuerpoHtml, TipoAvisoCorreo tipo, string? responderA = null, CancellationToken cancellationToken = default)
+        public async Task<Result> EnviarAsync(string destinatarioEmail, string asunto, string cuerpoHtml, TipoAvisoCorreo tipo, string? responderA = null, CancellationToken cancellationToken = default)
         {
-            Llamadas++;
-            return Task.FromResult(Result.Exito());
+            Destinatarios.Add(destinatarioEmail);
+            if (Llamadas == 1 && alPrimerEnvio is not null)
+                await alPrimerEnvio();
+            return Result.Exito();
         }
     }
 
