@@ -54,6 +54,7 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Comunicaciones.Pages;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using FluentValidation;
 using FluentValidation.Results;
@@ -5329,13 +5330,16 @@ public partial class ComunicacionesGen2Tests : BunitContext
     }
 
     [Fact]
-    public async Task Un_fallo_inesperado_al_enviar_dice_que_fallo_y_que_el_texto_sigue_en_el_redactor()
+    public async Task Un_fallo_inesperado_al_enviar_conserva_el_redactor_y_registra_la_conversacion_sin_datos_personales()
     {
+        const string correoPersonal = "persona@ejemplo.test";
+        var registro = new RegistroQueCapturaTodo<Bandeja>();
+        Services.AddSingleton<ILogger<Bandeja>>(registro);
         var conversacion = Conversacion("Documentación pendiente", ClienteRefrielectric);
         var escenario = new Escenario
         {
             Detalle = _ => DetalleDe(conversacion),
-            AlResponder = _ => throw new InvalidOperationException("boom")
+            AlResponder = _ => throw new InvalidOperationException($"Fallo de envío para {correoPersonal}")
         };
         escenario.Conversaciones.Add(conversacion);
         var (cut, _) = Renderizar(escenario);
@@ -5347,6 +5351,11 @@ public partial class ComunicacionesGen2Tests : BunitContext
         var mensaje = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject.Mensaje;
         mensaje.Should().StartWith("No se envió la respuesta.").And.Contain("siguen en el redactor");
         mensaje.Should().NotContain("Intenta nuevamente");
+        registro.DebeEstarLimpioDeDatosPersonales(correoPersonal);
+        var entrada = registro.Entradas.Should().ContainSingle().Which;
+        entrada.Nivel.Should().Be(LogLevel.Error);
+        entrada.Contenido.Should().StartWith($"Error al responder en la conversación {conversacion.Id}.")
+            .And.Contain($"ConversacionId={conversacion.Id}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
     // ---------------------------------------------------------------- Contactar con un compañero

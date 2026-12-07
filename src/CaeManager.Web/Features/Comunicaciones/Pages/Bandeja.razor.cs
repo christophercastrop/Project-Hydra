@@ -652,7 +652,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
     /// </summary>
     private async Task CargarEmpresasGestionadasAsync()
     {
-        if (TenantActual.TenantId is null || _ciclo.IsCancellationRequested) return;
+        if (TenantActual.TenantId is not { } activo || _ciclo.IsCancellationRequested) return;
         try
         {
             var conjunto = await Mediator.Send(new ObtenerTenantsBeneficiariosVistaUnificadaQuery(), _ciclo.Token);
@@ -669,7 +669,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudieron leer las Empresas gestionadas del selector de Comunicaciones.");
+            Logger.LogWarning(
+                "No se pudieron leer las Empresas gestionadas del selector de Comunicaciones. Tenant activo {TenantId}. {Diagnostico}",
+                activo, DiagnosticoExcepcion.Describir(ex));
             _empresasGestionadas = [];
             _empresasSinContar = [];
         }
@@ -804,14 +806,18 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     // Sin actividad, los buzones salen sin recuento: nunca con un cero que no se ha contado.
-                    Logger.LogWarning(ex, "No se pudo leer la actividad de los buzones del desplegable de Comunicaciones.");
+                    Logger.LogWarning(
+                        "No se pudo leer la actividad de los buzones del desplegable de Comunicaciones. Tenant activo {TenantId}. {Diagnostico}",
+                        activo, DiagnosticoExcepcion.Describir(ex));
                 }
             }
             return new GrupoBuzonesDelDesplegable(activo, nombre, conexiones.Select(c => Buzon(c, actividad)).ToList());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogWarning(ex, "No se pudieron leer los buzones del Tenant activo para el desplegable de Comunicaciones.");
+            Logger.LogWarning(
+                "No se pudieron leer los buzones del Tenant activo {TenantId} para el desplegable de Comunicaciones. {Diagnostico}",
+                activo, DiagnosticoExcepcion.Describir(ex));
             return null;
         }
     }
@@ -827,7 +833,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogWarning(ex, "No se pudieron leer los buzones de una Empresa gestionada para el desplegable de Comunicaciones.");
+            Logger.LogWarning(
+                "No se pudieron leer los buzones de la Empresa gestionada {TenantId} para el desplegable de Comunicaciones. {Diagnostico}",
+                empresa.TenantId, DiagnosticoExcepcion.Describir(ex));
             return null;
         }
     }
@@ -917,7 +925,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudieron leer los compañeros Gestores CAE para la pantalla de Comunicaciones.");
+            Logger.LogWarning(
+                "No se pudieron leer los compañeros Gestores CAE para la pantalla de Comunicaciones. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             _companeros = [];
         }
     }
@@ -964,7 +974,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             }
             catch (Exception ex)
             {
-                Logger.LogWarning(ex, "No se pudo refrescar la bandeja al recibir un aviso de tiempo real.");
+                Logger.LogWarning(
+                    "No se pudo refrescar la bandeja al recibir un aviso de tiempo real. Conversación {ConversacionId}. {Diagnostico}",
+                    aviso.ConversacionId, DiagnosticoExcepcion.Describir(ex));
             }
         });
 
@@ -1096,7 +1108,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al cargar el buzón personal dentro de Comunicaciones.");
+            Logger.LogError(
+                "Error al cargar el buzón personal dentro de Comunicaciones. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             if (carga != _cargaListaVigente) return;
 
             _errorCargaLista = true;
@@ -1161,7 +1175,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
             // _errorCargaLista solo pinta un aviso genérico: sin este log, un
             // fallo al cargar la bandeja no deja ningún rastro que permita
             // diagnosticarlo después.
-            Logger.LogError(ex, "Error al cargar la lista de conversaciones de la bandeja.");
+            Logger.LogError(
+                "Error al cargar la lista de conversaciones de la bandeja. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             if (carga != _cargaListaVigente) return;
 
             _errorCargaLista = true;
@@ -1299,7 +1315,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudieron contar las conversaciones por canal.");
+            Logger.LogWarning(
+                "No se pudieron contar las conversaciones por canal. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             if (carga == _cargaListaVigente)
             {
                 _recuentosCanal = new int?[3];
@@ -1357,7 +1375,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudieron contar las conversaciones por vista.");
+            Logger.LogWarning(
+                "No se pudieron contar las conversaciones por vista. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
         finally
         {
@@ -1500,7 +1520,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo comprobar si hay buzones conectados para el vacío de la lista de conversaciones.");
+            Logger.LogWarning(
+                "No se pudo comprobar si hay buzones conectados para el vacío de la lista de conversaciones. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             return false;
         }
     }
@@ -1542,7 +1564,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogWarning(ex, "No se pudo leer el estado de los buzones para la banda de error de Comunicaciones.");
+            Logger.LogWarning(
+                "No se pudo leer el estado de los buzones para la banda de error de Comunicaciones. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -1564,7 +1588,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Logger.LogError(ex, "Error al reconectar la conexión {ConexionId} desde la banda de Comunicaciones.", buzon.Id);
+            Logger.LogError(
+                "Error al reconectar la conexión {ConexionId} desde la banda de Comunicaciones. {Diagnostico}",
+                buzon.Id, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(TextosLista["BandaBuzonErrorReconectar"].Value, TonoToast.Error);
         }
         finally
@@ -1950,7 +1976,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al abrir la conversación {ConversacionId}.", id);
+            Logger.LogError(
+                "Error al abrir la conversación {ConversacionId}. {Diagnostico}",
+                id, DiagnosticoExcepcion.Describir(ex));
             if (carga != _cargaDetalleVigente) return;
 
             _errorDetalle = true;
@@ -2161,7 +2189,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al aplicar la plantilla en la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError(
+                "Error al aplicar la plantilla en la conversación {ConversacionId}. {Diagnostico}",
+                conversacionId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar("No se pudo aplicar la plantilla.", TonoToast.Error);
         }
         finally { _aplicandoMacro = false; }
@@ -2212,7 +2242,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al generar los formatos requeridos del centro {CentroId}.", centroId);
+            Logger.LogError(
+                "Error al generar los formatos requeridos del centro {CentroId}. {Diagnostico}",
+                centroId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(ErroresTextos["ErrorResumenDocumentacion"].Value, TonoToast.Error);
         }
     }
@@ -2330,7 +2362,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al responder en la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError(
+                "Error al responder en la conversación {ConversacionId}. {Diagnostico}",
+                conversacionId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(ErroresTextos["ErrorEnviarRespuesta"].Value, TonoToast.Error);
         }
         finally
@@ -2380,7 +2414,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al migrar a correo la conversación {ConversacionId}.", conversacionId);
+            Logger.LogError(
+                "Error al migrar a correo la conversación {ConversacionId}. {Diagnostico}",
+                conversacionId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(ErroresTextos["ErrorEnviarCorreoFallback"].Value, TonoToast.Error);
         }
         finally
@@ -2583,7 +2619,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al descartar la sugerencia de visita {SugerenciaId}.", sugerenciaId);
+            Logger.LogError(
+                "Error al descartar la sugerencia de visita {SugerenciaId}. {Diagnostico}",
+                sugerenciaId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(ErroresTextos["ErrorDescartarSugerencia"].Value, TonoToast.Error);
         }
     }
@@ -2614,7 +2652,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al generar gestiones desde la sugerencia {SugerenciaId}.", sugerenciaId);
+            Logger.LogError(
+                "Error al generar gestiones desde la sugerencia {SugerenciaId}. {Diagnostico}",
+                sugerenciaId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(ErroresTextos["ErrorGenerarGestiones"].Value, TonoToast.Error);
         }
     }
@@ -2647,7 +2687,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al vincular la conversación {Origen} con {Destino}.", conversacionOrigenId, conversacionDestinoId);
+            Logger.LogError(
+                "Error al vincular la conversación {Origen} con {Destino}. {Diagnostico}",
+                conversacionOrigenId, conversacionDestinoId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(ErroresTextos["ErrorVincularConversacion"].Value, TonoToast.Error);
         }
     }
@@ -2670,7 +2712,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al confirmar la clasificación de ruido del mensaje {MensajeId}.", mensajeId);
+            Logger.LogError(
+                "Error al confirmar la clasificación de ruido del mensaje {MensajeId}. {Diagnostico}",
+                mensajeId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(ErroresTextos["ErrorConfirmarRuido"].Value, TonoToast.Error);
         }
     }
@@ -2692,7 +2736,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al descartar la sugerencia de gestión {SugerenciaId}.", sugerenciaId);
+            Logger.LogError(
+                "Error al descartar la sugerencia de gestión {SugerenciaId}. {Diagnostico}",
+                sugerenciaId, DiagnosticoExcepcion.Describir(ex));
             ToastService.Mostrar(ErroresTextos["ErrorDescartarSugerencia"].Value, TonoToast.Error);
         }
     }
@@ -2768,7 +2814,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al detectar la actualización de documentación del adjunto {AdjuntoId}.", adjuntoId);
+            Logger.LogError(
+                "Error al detectar la actualización de documentación del adjunto {AdjuntoId}. {Diagnostico}",
+                adjuntoId, DiagnosticoExcepcion.Describir(ex));
             if (Vigente())
                 _errorActualizarDocumento = "No pudimos analizar el adjunto. Puedes rellenar los campos a mano.";
         }
@@ -2899,7 +2947,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al actualizar la documentación desde el adjunto {AdjuntoId}.", adjuntoId);
+            Logger.LogError(
+                "Error al actualizar la documentación desde el adjunto {AdjuntoId}. {Diagnostico}",
+                adjuntoId, DiagnosticoExcepcion.Describir(ex));
             if (solicitud == _solicitudActualizarDocumentoVigente) _errorActualizarDocumento = ErroresTextos["ErrorActualizarDocumento"].Value;
         }
         finally
@@ -3019,7 +3069,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al preparar el borrador de pedir prioridad para el centro {CentroId}.", centroId);
+            Logger.LogError(
+                "Error al preparar el borrador de pedir prioridad para el centro {CentroId}. {Diagnostico}",
+                centroId, DiagnosticoExcepcion.Describir(ex));
             if (solicitud == _solicitudPrioridadVigente) _mensajeErrorPrioridad = ErroresTextos["ErrorBorradorPrioridad"].Value;
         }
         finally
@@ -3146,7 +3198,9 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error al enviar un mensaje nuevo desde la conexión {ConexionId}.", _conexionRedactarId);
+            Logger.LogError(
+                "Error al enviar un mensaje nuevo desde la conexión {ConexionId}. {Diagnostico}",
+                _conexionRedactarId, DiagnosticoExcepcion.Describir(ex));
             _redactarError = ErroresTextos["ErrorEnviarMensajeNuevo"].Value;
         }
         finally

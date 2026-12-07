@@ -30,8 +30,8 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveF
 /// el reintento es un éxito idempotente y escribe la fila; si otra rotación posterior ya lo relevó <b>y el <c>kid</c>
 /// relevado sigue en el fichero del llavero</b>, devuelve <see cref="ErroresRotacionClaveFirma.RotacionYaSustituida"/> sin
 /// volver a rotar. Límite: si la transacción falla después de rotar, la rotación queda sin su fila (el llavero es un fichero,
-/// no entra en la transacción); entonces se emite un registro crítico con el actor, la acción, el <c>kid</c> y el motivo,
-/// sin material de clave.
+/// no entra en la transacción); entonces se emite un registro crítico con el Actor real, la acción, el <c>kid</c> y
+/// un diagnóstico sin texto libre o un código de error. El registro excluye el material de clave.
 /// </para>
 ///
 /// <para>
@@ -108,6 +108,10 @@ public class RotarClaveFirmaCredencialesCommandHandler(
     ILogger<RotarClaveFirmaCredencialesCommandHandler> logger)
     : IRequestHandler<RotarClaveFirmaCredencialesCommand, Result>
 {
+    private const string TextoRotacionSinAuditoria =
+        "La clave de firma de credenciales se rotó (actor {ActorId}, acción {Accion}, kid {Kid}) y la transacción no " +
+        "guardó su fila de auditoría de plataforma. Registra la rotación a mano en la auditoría. ";
+
     public async Task<Result> Handle(RotarClaveFirmaCredencialesCommand request, CancellationToken cancellationToken)
     {
         // El validador ya lo exige en el pipeline; se repite porque el handler no debe depender de él para no rotar.
@@ -175,21 +179,16 @@ public class RotarClaveFirmaCredencialesCommandHandler(
         }
         catch (Exception ex) when (rotado)
         {
-            RastroCritico(actorId, accion, kidNuevo, $"{ex.GetType().Name}: {ex.Message}");
+            logger.LogCritical(TextoRotacionSinAuditoria + "{Diagnostico}",
+                actorId, accion, kidNuevo, DiagnosticoExcepcion.Describir(ex));
             throw;
         }
 
         if (resultado.EsFallido && rotado)
-            RastroCritico(actorId, accion, kidNuevo, resultado.Error.Codigo);
+            logger.LogCritical(TextoRotacionSinAuditoria + "{CodigoError}",
+                actorId, accion, kidNuevo, resultado.Error.Codigo);
         return resultado;
     }
-
-    /// <summary>Sin material de clave: actor, acción, kid y el motivo del fallo.</summary>
-    private void RastroCritico(Guid actorId, AccionAuditoriaPlataforma accion, string kid, string motivo) =>
-        logger.LogCritical(
-            "La clave de firma de credenciales se rotó (actor {ActorId}, acción {Accion}, kid {Kid}) y la transacción no " +
-            "guardó su fila de auditoría de plataforma: {Motivo}. Registra la rotación a mano en la auditoría.",
-            actorId, accion, kid, motivo);
 
     /// <summary>
     /// Solo identificadores técnicos (kid), nunca material de clave. Las claves de antes se leen antes de rotar; con el

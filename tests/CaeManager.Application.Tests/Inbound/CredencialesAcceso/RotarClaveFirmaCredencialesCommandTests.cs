@@ -20,6 +20,7 @@ namespace CaeManager.Application.Tests.Inbound.CredencialesAcceso;
 /// </summary>
 public class RotarClaveFirmaCredencialesCommandTests
 {
+    private const string CorreoPersonal = "persona@ejemplo.test";
     private static readonly Guid Actor = Guid.NewGuid();
     private static readonly DateTimeOffset Ahora = new(2026, 12, 5, 10, 0, 0, TimeSpan.Zero);
 
@@ -54,6 +55,7 @@ public class RotarClaveFirmaCredencialesCommandTests
         resultado.Error.Should().Be(esperado);
         e.Eventos.Should().BeEmpty("ni se guarda la auditoría ni se toca el llavero");
         e.Writer.RegistrosAnadidos.Should().BeEmpty();
+        e.Registro.Entradas.Should().BeEmpty();
     }
 
     [Theory]
@@ -127,7 +129,8 @@ public class RotarClaveFirmaCredencialesCommandTests
 
         resultado.Error.Should().Be(ErroresRotacionClaveFirma.LlaveroIlegible);
         e.Eventos.Should().Equal("guardar", "deshacer");
-        e.Logger.Criticos.Should().BeEmpty("no se rotó nada, así que no hay rotación sin fila");
+        e.Registro.Entradas.Should().NotContain(entrada => entrada.Nivel == LogLevel.Critical,
+            "no se rotó nada, así que no hay rotación sin fila");
     }
 
     [Theory]
@@ -142,10 +145,11 @@ public class RotarClaveFirmaCredencialesCommandTests
 
         await intento.Should().ThrowAsync<TimeoutException>();
         e.Eventos.Should().Contain(evento => evento.StartsWith("rotar", StringComparison.Ordinal));
-        var critico = e.Logger.Criticos.Should().ContainSingle().Subject;
-        critico.Should().Contain(Actor.ToString()).And.Contain(accion).And.Contain(Entorno.KidNuevo)
-            .And.Contain("TimeoutException").And.Contain("se cayó la conexión al confirmar");
-        critico.Should().NotContain("spki", "el rastro nunca lleva material de clave");
+        e.Registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal, "spki");
+        var critico = e.Registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Critical).Which.Contenido;
+        critico.Should().StartWith("La clave de firma de credenciales se rotó")
+            .And.Contain($"ActorId={Actor}").And.Contain($"Accion={accion}").And.Contain($"Kid={Entorno.KidNuevo}")
+            .And.Contain("Diagnostico=TimeoutException");
     }
 
     [Fact]
@@ -156,7 +160,7 @@ public class RotarClaveFirmaCredencialesCommandTests
         var intento = () => e.Handler().Handle(new RotarClaveFirmaCredencialesCommand(false, "Rotación anual"), default);
 
         await intento.Should().ThrowAsync<InvalidOperationException>();
-        e.Logger.Criticos.Should().BeEmpty();
+        e.Registro.Entradas.Should().NotContain(entrada => entrada.Nivel == LogLevel.Critical);
     }
 
     [Theory]
@@ -173,7 +177,7 @@ public class RotarClaveFirmaCredencialesCommandTests
             "guardar", $"{rotacion}:{Entorno.KidNuevo}", "reintentar",
             "guardar", $"ya-activa:{Entorno.KidNuevo}", "confirmar");
         e.Writer.RegistrosAnadidos.Last().Detalle.Should().Contain($"kid nuevo {Entorno.KidNuevo}");
-        e.Logger.Criticos.Should().BeEmpty("la fila del reintento se guardó");
+        e.Registro.Entradas.Should().NotContain(entrada => entrada.Nivel == LogLevel.Critical, "la fila del reintento se guardó");
     }
 
     [Theory]
@@ -190,8 +194,11 @@ public class RotarClaveFirmaCredencialesCommandTests
         e.Eventos.Should().Equal(
             "guardar", $"{(emergencia ? "rotar-emergencia" : "rotar")}:{Entorno.KidNuevo}", "reintentar",
             "guardar", $"sustituida:{Entorno.KidNuevo}", "deshacer");
-        e.Logger.Criticos.Should().ContainSingle()
-            .Which.Should().Contain(Entorno.KidNuevo).And.Contain(ErroresRotacionClaveFirma.RotacionYaSustituida.Codigo);
+        e.Registro.DebeEstarLimpioDeDatosPersonales(ErroresRotacionClaveFirma.RotacionYaSustituida.Mensaje);
+        var critico = e.Registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Critical).Which.Contenido;
+        critico.Should().StartWith("La clave de firma de credenciales se rotó")
+            .And.Contain($"Kid={Entorno.KidNuevo}")
+            .And.Contain($"CodigoError={ErroresRotacionClaveFirma.RotacionYaSustituida.Codigo}");
     }
 
     [Fact]
@@ -249,7 +256,7 @@ public class RotarClaveFirmaCredencialesCommandTests
         /// <summary>Entre los dos intentos, otra rotación releva la clave del primero.</summary>
         public bool RelevarEntreIntentos { get; init; }
 
-        public LoggerCaptura Logger { get; } = new();
+        public RegistroQueCapturaTodo<RotarClaveFirmaCredencialesCommandHandler> Registro { get; } = new();
         public LlaveroFalso? Llavero { get; private set; }
 
         public RotarClaveFirmaCredencialesCommandHandler Handler(
@@ -258,21 +265,7 @@ public class RotarClaveFirmaCredencialesCommandTests
             var llavero = Llavero = new LlaveroFalso(this);
             return new RotarClaveFirmaCredencialesCommandHandler(
                 usuario ?? UsuarioCompleto(), sesion ?? new SesionFalsa(null), autorizacion ?? AutorizacionAdminPlataformaFalsa.Global(),
-                llavero, llavero, Writer, new UnidadFalsa(this), new TransaccionFalsa(this), new RelojFijo(Ahora), Logger);
-        }
-    }
-
-    private sealed class LoggerCaptura : ILogger<RotarClaveFirmaCredencialesCommandHandler>
-    {
-        public List<string> Criticos { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-        {
-            if (logLevel == LogLevel.Critical)
-                Criticos.Add(formatter(state, exception));
+                llavero, llavero, Writer, new UnidadFalsa(this), new TransaccionFalsa(this), new RelojFijo(Ahora), Registro);
         }
     }
 
@@ -365,7 +358,7 @@ public class RotarClaveFirmaCredencialesCommandTests
                 if (e.ConfirmarFalla)
                 {
                     e.Eventos.Add("deshacer");
-                    throw new TimeoutException("se cayó la conexión al confirmar");
+                    throw new TimeoutException($"Se cayó la conexión al confirmar: {CorreoPersonal}");
                 }
 
                 if (e.PrimeraConfirmacionFalla && intento == 1)

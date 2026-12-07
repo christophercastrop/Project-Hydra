@@ -57,7 +57,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         catch (ValidationException validacion)
         {
             // La validación corre antes de cualquier handler: ningún Documento ha adoptado la clave y el motivo se puede decir.
-            await DescartarHuerfanoAsync(archivoUrl);
+            await DescartarHuerfanoAsync(archivoUrl, solicitud.RequerimientoId);
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error,
                 Mensaje: string.Join(" ", validacion.Errors.Select(e => e.ErrorMessage).Distinct()));
         }
@@ -65,14 +65,15 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         {
             // Una excepción puede llegar después de que el alta o la renovación confirmara (por ejemplo, al liberar la
             // conexión): borrar dejaría un Documento sin archivo. Como el alta individual, se prefiere el huérfano.
-            registro.LogWarning(excepcion, "La subida al requerimiento {RequerimientoId} ha fallado; se conserva el archivo {ArchivoUrl} por si un Documento lo adoptó.",
-                solicitud.RequerimientoId, archivoUrl);
+            registro.LogWarning(
+                "La subida al requerimiento {RequerimientoId} ha fallado; se conserva el archivo por si un Documento lo adoptó. {Diagnostico}",
+                solicitud.RequerimientoId, DiagnosticoExcepcion.Describir(excepcion));
             throw;
         }
 
         if (resultado.EsFallido)
         {
-            await DescartarHuerfanoAsync(archivoUrl);
+            await DescartarHuerfanoAsync(archivoUrl, solicitud.RequerimientoId);
             registro.LogWarning("La subida al requerimiento {RequerimientoId} no se ha guardado: {Codigo}.",
                 solicitud.RequerimientoId, resultado.Error.Codigo);
             // El motivo del servidor llega a la pantalla (D1 pide un error claro); ninguno identifica a un Gestor CAE (P-4).
@@ -98,13 +99,18 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         }
         catch (Exception excepcion)
         {
-            registro.LogWarning(excepcion, "El documento del requerimiento {RequerimientoId} se ha guardado, pero no se ha podido leer el siguiente pendiente.", subidoId);
+            registro.LogWarning(
+                "El documento del requerimiento {RequerimientoId} se ha guardado, pero no se ha podido leer el siguiente pendiente. {Diagnostico}",
+                subidoId, DiagnosticoExcepcion.Describir(excepcion));
             return null;
         }
     }
 
-    /// <summary>Borra de mejor esfuerzo la clave que ningún Documento adopta: si el borrado falla, queda registrada y la respuesta no cambia.</summary>
-    private async Task DescartarHuerfanoAsync(string archivoUrl)
+    /// <summary>
+    /// Borra de mejor esfuerzo la clave que ningún Documento adopta. Si falla, registra el Id del requerimiento y el
+    /// diagnóstico y conserva la respuesta.
+    /// </summary>
+    private async Task DescartarHuerfanoAsync(string archivoUrl, Guid requerimientoId)
     {
         try
         {
@@ -112,7 +118,9 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         }
         catch (Exception excepcion)
         {
-            registro.LogWarning(excepcion, "No se ha podido borrar el archivo huérfano {ArchivoUrl} de una subida a un requerimiento.", archivoUrl);
+            registro.LogWarning(
+                "No se ha podido borrar el archivo huérfano de la subida al requerimiento {RequerimientoId}. {Diagnostico}",
+                requerimientoId, DiagnosticoExcepcion.Describir(excepcion));
         }
     }
 
