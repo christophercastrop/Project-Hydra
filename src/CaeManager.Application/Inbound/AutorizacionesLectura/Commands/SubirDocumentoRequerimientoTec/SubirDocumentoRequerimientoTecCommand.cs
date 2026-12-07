@@ -211,7 +211,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         {
             // shortcut: una señal fallida se pierde y el Tenant TCE no se entera hasta la siguiente subida de ese Documento;
             // mejorarlo con el barrido de reconciliación de señales (B-12b) que reemita las que falten.
-            logger.LogWarning(ex, "No se pudo emitir la señal Inbound del Documento {DocumentoId}; la subida queda hecha.", documentoId);
+            logger.LogWarning(
+                "No se pudo emitir la señal Inbound del Documento {DocumentoId}; la subida queda hecha. {Diagnostico}",
+                documentoId, DiagnosticoExcepcion.Describir(ex));
         }
     }
 

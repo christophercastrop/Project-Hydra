@@ -55,7 +55,8 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         _reloj = new RelojFijo(_ahora);
     }
 
-    private LecturaVegaAdjuntosEntrantesService Crear(PresupuestoMemoriaDocumentos? presupuesto = null)
+    private LecturaVegaAdjuntosEntrantesService Crear(
+        PresupuestoMemoriaDocumentos? presupuesto = null, ILogger<LecturaVegaAdjuntosEntrantesService>? registro = null)
     {
         var opciones = Options.Create(new ExtraccionDocumentoAdjuntoOptions { Activa = _activa });
         var opcionesLectura = Options.Create(new LecturaVegaAdjuntoOptions { Activa = _lecturaActiva, TopeDiarioPorTenant = _tope });
@@ -66,7 +67,7 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         var lector = new LectorVegaAdjunto(
             _almacen, presupuesto, _router, opciones, _instruccion, tenant, _tipos, _trabajadores, _empresas);
         return new LecturaVegaAdjuntosEntrantesService(
-            _comunicaciones, lector, _repositorio, opcionesLectura, opciones, _instruccion, tenant, _reloj, _avisos, _logger);
+            _comunicaciones, lector, _repositorio, opcionesLectura, opciones, _instruccion, tenant, _reloj, _avisos, registro ?? _logger);
     }
 
     /// <summary>Una lectura ya guardada de otro adjunto, con la hora de lectura dada (cuenta para el tope de ese día).</summary>
@@ -507,16 +508,22 @@ public class LecturaVegaAdjuntosEntrantesServiceTests
         var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
         long reservadoDuranteElAnalisis = 0;
         _router.AlLlamar = () => reservadoDuranteElAnalisis = presupuesto.Reservado;
-        _router.Excepcion = new HttpRequestException("caído");
-        await AdjuntoAsync();
+        const string correoPersonal = "persona@ejemplo.test";
+        _router.Excepcion = new HttpRequestException(correoPersonal);
+        var adjunto = await AdjuntoAsync();
+        var registro = new RegistroQueCapturaTodo<LecturaVegaAdjuntosEntrantesService>();
 
-        await Crear(presupuesto).Invoking(s => s.LeerPendientesAsync(default)).Should().NotThrowAsync();
+        await Crear(presupuesto, registro).Invoking(s => s.LeerPendientesAsync(default)).Should().NotThrowAsync();
 
         _router.Llamadas.Should().Be(1);
         reservadoDuranteElAnalisis.Should().Be(CabeceraPdf.Length * LecturaAlmacenadaParaAnalisis.FactorMemoriaAnalisis);
         presupuesto.Reservado.Should().Be(0);
         _comunicaciones.ListaLecturasVegaAdjunto.Should().ContainSingle()
             .Which.MotivoFallo.Should().Be(LecturaVegaAdjuntosEntrantesService.MotivoExcepcion);
+        registro.DebeEstarLimpioDeDatosPersonales(correoPersonal);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"Vega no pudo leer el adjunto {adjunto.Id}; se guarda como lectura fallida.")
+            .And.Contain($"AdjuntoId={adjunto.Id}").And.Contain("Diagnostico=HttpRequestException");
     }
 
     /// <summary>

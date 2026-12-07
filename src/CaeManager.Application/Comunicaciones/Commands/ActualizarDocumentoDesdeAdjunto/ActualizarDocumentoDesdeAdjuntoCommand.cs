@@ -260,7 +260,9 @@ public class ActualizarDocumentoDesdeAdjuntoCommandHandler(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "No se pudo registrar el evento de timeline para el documento {DocumentoId}.", alta.Valor);
+            logger.LogWarning(
+                "No se pudo registrar el evento de timeline para el documento {DocumentoId}. {Diagnostico}",
+                alta.Valor, DiagnosticoExcepcion.Describir(ex));
         }
 
         return Result.Exito(alta.Valor);

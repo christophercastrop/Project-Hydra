@@ -25,7 +25,12 @@ public class AvisosConversacionesCriticasHostedService(IServiceScopeFactory scop
                 await lider.IntentarEjecutarComoLiderAsync("avisos-conversaciones-criticas", ProcesarAsync, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception ex) { logger.LogError(ex, "Falló el reintento de avisos de conversaciones Críticas."); }
+            catch (Exception ex)
+            {
+                logger.LogError(
+                    "Falló el reintento de avisos de conversaciones Críticas. {Diagnostico}",
+                    DiagnosticoExcepcion.Describir(ex));
+            }
         } while (await reloj.WaitForNextTickAsync(stoppingToken));
     }
 
@@ -63,13 +68,17 @@ public class AvisosConversacionesCriticasHostedService(IServiceScopeFactory scop
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        logger.LogWarning(ex, "El aviso de la conversación {ConversacionId} sigue pendiente.", id);
+                        logger.LogWarning(
+                            "El aviso de la conversación {ConversacionId} sigue pendiente. {Diagnostico}",
+                            id, DiagnosticoExcepcion.Describir(ex));
                     }
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogWarning(ex, "No se pudieron reintentar los avisos del Tenant propietario {TenantId}.", tenantId);
+                logger.LogWarning(
+                    "No se pudieron reintentar los avisos del Tenant propietario {TenantId}. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

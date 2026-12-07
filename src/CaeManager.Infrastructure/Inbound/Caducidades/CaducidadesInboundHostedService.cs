@@ -96,7 +96,9 @@ public sealed class CaducidadesInboundHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Falló un ciclo del servicio de caducidades de Inbound.");
+                logger.LogError(
+                    "Falló un ciclo del servicio de caducidades de Inbound. {Diagnostico}",
+                    DiagnosticoExcepcion.Describir(ex));
             }
 
             try
@@ -164,9 +166,9 @@ public sealed class CaducidadesInboundHostedService(
             {
                 var fallos = (_fallos.TryGetValue(tenantId, out var previo) ? previo.Fallos : 0) + 1;
                 _fallos[tenantId] = (fallos, reloj.GetUtcNow() + EsperaTrasFallos(fallos));
-                logger.LogError(ex,
-                    "Falló el servicio de caducidades de Inbound del Tenant propietario {TenantId} ({Fallos} seguidos); se continúa con el resto y se reintenta pasada la espera.",
-                    tenantId, fallos);
+                logger.LogError(
+                    "Falló el servicio de caducidades de Inbound del Tenant propietario {TenantId} ({Fallos} seguidos); se continúa con el resto y se reintenta pasada la espera. {Diagnostico}",
+                    tenantId, fallos, DiagnosticoExcepcion.Describir(ex));
             }
         }
 

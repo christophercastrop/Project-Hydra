@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging;
@@ -296,9 +297,9 @@ public sealed class LlaveroCredencialAcceso
             if (_selloAvisado != _sello) // un aviso por versión ilegible del fichero, no uno por cada lectura de QR
             {
                 _selloAvisado = _sello;
-                _registrador?.LogError(ex,
-                "El llavero de credenciales de acceso ({Ruta}) no se puede leer: toda verificación se deniega y no se firma hasta repararlo.",
-                _ruta);
+                _registrador?.LogError(
+                    "El llavero de credenciales de acceso no se puede leer: toda verificación se deniega y no se firma hasta repararlo. {Diagnostico}",
+                    DiagnosticoExcepcion.Describir(ex));
             }
             throw ex is InvalidOperationException
                 ? ex

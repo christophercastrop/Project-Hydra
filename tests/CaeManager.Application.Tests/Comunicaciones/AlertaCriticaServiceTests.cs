@@ -9,6 +9,7 @@ using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Incidencias;
 using CaeManager.Domain.Plataforma;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -16,6 +17,8 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 
 public class AlertaCriticaServiceTests
 {
+    private const string CorreoPersonal = "persona@ejemplo.test";
+
     private readonly Guid _tenant = Guid.NewGuid();
     private readonly Guid _direccion = Guid.NewGuid();
     private readonly Guid _coordinador = Guid.NewGuid();
@@ -26,8 +29,9 @@ public class AlertaCriticaServiceTests
 
     private bool _nivel0 = true;
 
-    private AlertaCriticaService Crear() => new(_repositorio, _avisos, new Directorio(_direccion, _coordinador),
-        new Tenant(_tenant), _opciones, _opinion, new Instruccion(_nivel0), NullLogger<AlertaCriticaService>.Instance);
+    private AlertaCriticaService Crear(ILogger<AlertaCriticaService>? registro = null) =>
+        new(_repositorio, _avisos, new Directorio(_direccion, _coordinador), new Tenant(_tenant),
+            _opciones, _opinion, new Instruccion(_nivel0), registro ?? NullLogger<AlertaCriticaService>.Instance);
 
     [Fact]
     public async Task Sin_Nivel_0_la_alerta_determinista_sale_pero_el_texto_no_va_a_la_IA()
@@ -55,7 +59,13 @@ public class AlertaCriticaServiceTests
     {
         _repositorio.Lanza = true;
         var mensaje = new Mensaje(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.Correo, "empresa@example.test", "Inspección de Trabajo", DateTime.UtcNow);
-        await Crear().Invoking(s => s.ProcesarAsync(mensaje, default)).Should().NotThrowAsync();
+        var registro = new RegistroQueCapturaTodo<AlertaCriticaService>();
+        await Crear(registro).Invoking(s => s.ProcesarAsync(mensaje, default)).Should().NotThrowAsync();
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"La detección de alerta crítica del mensaje {mensaje.Id} falló; la ingesta sigue.")
+            .And.Contain($"MensajeId={mensaje.Id}").And.Contain("Diagnostico=InvalidOperationException");
+
         using var cancelado = new CancellationTokenSource();
         await cancelado.CancelAsync();
         await Crear().Invoking(s => s.ProcesarAsync(mensaje, cancelado.Token)).Should().ThrowAsync<Exception>();
@@ -104,9 +114,14 @@ public class AlertaCriticaServiceTests
     {
         _opinion.Falla = true;
         var mensaje = new Mensaje(Guid.NewGuid(), DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600000000", "Sanció", DateTime.UtcNow);
-        await Crear().ProcesarAsync(mensaje, default);
+        var registro = new RegistroQueCapturaTodo<AlertaCriticaService>();
+        await Crear(registro).ProcesarAsync(mensaje, default);
         _repositorio.Alertas.Should().ContainSingle().Which.ConfianzaIa.Should().BeNull();
         _avisos.Notificaciones.Should().HaveCount(2);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"Segunda opinión de alerta crítica no disponible para el mensaje {mensaje.Id}.")
+            .And.Contain($"MensajeId={mensaje.Id}").And.Contain("Diagnostico=HttpRequestException");
     }
 
     [Fact]
@@ -265,7 +280,7 @@ public class AlertaCriticaServiceTests
         public bool Lanza { get; set; }
         public void Agregar(AlertaCriticaConversacion alerta) => Alertas.Add(alerta);
         public Task<AlertaCriticaConversacion?> ObtenerPendientePorConversacionAsync(Guid id, CancellationToken ct) =>
-            Lanza ? throw new InvalidOperationException("Base de datos caída")
+            Lanza ? throw new InvalidOperationException(CorreoPersonal)
                 : Task.FromResult(Alertas.FirstOrDefault(a => a.ConversacionId == id && a.Estado == EstadoAlertaCritica.Pendiente));
         public Task<AlertaCriticaConversacion?> ObtenerVigentePorConversacionAsync(Guid id, CancellationToken ct) =>
             Task.FromResult(Alertas.Where(a => a.ConversacionId == id).OrderByDescending(a => a.Estado == EstadoAlertaCritica.Pendiente)
@@ -280,7 +295,7 @@ public class AlertaCriticaServiceTests
         public Task<SegundaOpinionCritica?> EvaluarAsync(string texto, CancellationToken ct)
         {
             Llamadas++;
-            if (Falla) throw new HttpRequestException();
+            if (Falla) throw new HttpRequestException(CorreoPersonal);
             return Task.FromResult<SegundaOpinionCritica?>(new(false, 81));
         }
     }

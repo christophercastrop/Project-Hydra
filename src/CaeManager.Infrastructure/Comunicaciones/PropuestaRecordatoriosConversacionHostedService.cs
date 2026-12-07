@@ -66,7 +66,9 @@ public class PropuestaRecordatoriosConversacionHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo de propuesta de recordatorios de conversación.");
+            logger.LogError(
+                "Falló un ciclo de propuesta de recordatorios de conversación. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -106,9 +108,9 @@ public class PropuestaRecordatoriosConversacionHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló la propuesta de recordatorios del Tenant propietario {TenantId}; se continúa con el resto.",
-                    tenantId);
+                logger.LogError(
+                    "Falló la propuesta de recordatorios del Tenant propietario {TenantId}; se continúa con el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

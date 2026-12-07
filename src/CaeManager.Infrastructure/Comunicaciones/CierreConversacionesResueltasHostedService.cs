@@ -69,7 +69,9 @@ public class CierreConversacionesResueltasHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo de cierre de conversaciones resueltas.");
+            logger.LogError(
+                "Falló un ciclo de cierre de conversaciones resueltas. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -110,9 +112,9 @@ public class CierreConversacionesResueltasHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló el cierre de conversaciones resueltas del Tenant propietario {TenantId}; se continúa con el resto.",
-                    tenantId);
+                logger.LogError(
+                    "Falló el cierre de conversaciones resueltas del Tenant propietario {TenantId}; se continúa con el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

@@ -57,7 +57,9 @@ public class LecturaVegaAdjuntosHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Falló un ciclo de la lectura por Vega de los adjuntos de entrada.");
+                logger.LogError(
+                    "Falló un ciclo de la lectura por Vega de los adjuntos de entrada. {Diagnostico}",
+                    DiagnosticoExcepcion.Describir(ex));
             }
         }
         while (await temporizador.WaitForNextTickAsync(stoppingToken));
@@ -92,9 +94,9 @@ public class LecturaVegaAdjuntosHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló la lectura por Vega de los adjuntos de entrada del tenant {TenantId}; se continúa con el resto.",
-                    tenantId);
+                logger.LogError(
+                    "Falló la lectura por Vega de los adjuntos de entrada del tenant {TenantId}; se continúa con el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

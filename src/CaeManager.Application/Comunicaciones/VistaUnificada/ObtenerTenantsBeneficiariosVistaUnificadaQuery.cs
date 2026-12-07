@@ -85,7 +85,9 @@ public class ObtenerTenantsBeneficiariosVistaUnificadaQueryHandler(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogError(ex, "Vista unificada de Comunicaciones: no se pudo contar el Tenant {TenantId}; se devuelve el resto.", tenantId);
+                logger.LogError(
+                    "Vista unificada de Comunicaciones: no se pudo contar el Tenant {TenantId}; se devuelve el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
                 noConsultados.Add(new TenantNoConsultadoDto(tenantId, nombre, esOrigen));
             }
         }
