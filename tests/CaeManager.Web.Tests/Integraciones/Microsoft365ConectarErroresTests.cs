@@ -398,7 +398,10 @@ public class Microsoft365ConectarErroresTests
         const string codigoOAuth = "codigo-oauth-reservado";
         var escenario = new Escenario();
         var solicitud = escenario.SolicitudValida();
-        var fallo = new InvalidOperationException($"Fallo del callback para {correo}.");
+        // Antes de consumir, cualquier excepción del guardado; después, solo lo que el cliente Graph no traduce a Result (tiempo agotado de la resiliencia).
+        Exception fallo = fallaElConsumo
+            ? new InvalidOperationException($"Fallo del callback para {correo}.")
+            : new Polly.Timeout.TimeoutRejectedException($"Fallo del callback para {correo}.");
         if (fallaElConsumo)
             escenario.Unidad.Fallo = fallo;
         else
@@ -413,7 +416,7 @@ public class Microsoft365ConectarErroresTests
         var entrada = escenario.Registro.Entradas.Should().ContainSingle().Which;
         entrada.Nivel.Should().Be(nivel);
         entrada.Contenido.Should().Contain(texto).And.Contain($"TenantId={escenario.TenantId}")
-            .And.Contain("Diagnostico=InvalidOperationException");
+            .And.Contain($"Diagnostico={fallo.GetType().Name}");
     }
 
     /// <summary>Cada fallo de la preparación del alta vuelve con su código: solo lo que no tiene otro cae en «autenticacion».</summary>
