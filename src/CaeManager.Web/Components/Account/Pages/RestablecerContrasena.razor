@@ -28,7 +28,7 @@
     }
     else if (_usuario is not null || _mensajeError is not null)
     {
-        <CabeceraAcceso Titulo="Nueva contraseña" />
+        <CabeceraAcceso Titulo="Nueva contraseña" Explicacion="@ExplicacionCuenta" />
 
         @if (_mensajeError is not null)
         {

@@ -45,6 +45,7 @@ public partial class RestablecerContrasena : ComponentBase
     private bool _enlaceInvalido;
     private bool _completado;
     private string? _mensajeError;
+    private string? ExplicacionCuenta => _usuario?.Email is { } correo ? $"Para la cuenta {correo}." : null;
 
     // Aquí vivía PuedeGuardar, que gobernaba el disabled del botón. Retirado
     // en vez de dejarlo sin uso: era una barrera que NUNCA llegaba a
@@ -84,13 +85,16 @@ public partial class RestablecerContrasena : ComponentBase
         }
 
         // Antes de que exista Tenant, la búsqueda por Id bajo la RLS de AspNetUsers (P1-M1)
-        // permite verificar el token. El formulario anónimo exige un token válido y omite los datos de la cuenta.
+        // permite verificar el token. Solo un token válido para una cuenta encontrada permite mostrar su correo.
         using var identificacion = AmbitoIdentificacionSinTenant.Abrir();
         var usuario = await UserManager.FindByIdAsync(usuarioId.ToString());
-        if (usuario is null || !await TokenDeRestablecimientoValidoAsync(usuario, token))
+        // La cuenta ficticia solo se usa en memoria para ejecutar la misma verificación de Identity.
+        var tokenValido = await TokenDeRestablecimientoValidoAsync(
+            usuario ?? new ApplicationUser { Id = usuarioId, SecurityStamp = string.Empty }, token);
+        if (usuario is null || !tokenValido)
         {
-            if (usuario is not null && EsPost)
-                RegistrarTokenNoValido(usuario.Id);
+            if (EsPost)
+                RegistrarTokenNoValido();
 
             _enlaceInvalido = true;
             return;
@@ -105,9 +109,9 @@ public partial class RestablecerContrasena : ComponentBase
             usuario, UserManager.Options.Tokens.PasswordResetTokenProvider,
             UserManager<ApplicationUser>.ResetPasswordTokenPurpose, token);
 
-    private void RegistrarTokenNoValido(Guid usuarioId) =>
+    private void RegistrarTokenNoValido() =>
         LoggerFactory.CreateLogger(AuditoriaAutenticacion.CategoriaLog).LogWarning(
-            "Restablecimiento de contraseña rechazado (token inválido o caducado, prevalidación): {UsuarioId}", usuarioId);
+            "Restablecimiento de contraseña rechazado (token inválido o caducado, prevalidación).");
 
     // Coherencia con el rol de solo lectura que TenantRlsConnectionInterceptor adopta con esta misma coordenada:
     // la guarda da un mensaje y un aviso en vez del fallo de Postgres (ASVS 4.0.3 V4.1.5). Solo actúa con la sesión
@@ -159,7 +163,7 @@ public partial class RestablecerContrasena : ComponentBase
         // antes de revocar sesiones, y ResetPasswordAsync vuelve a comprobarlo al cambiar la contraseña.
         if (!await TokenDeRestablecimientoValidoAsync(_usuario, _token))
         {
-            RegistrarTokenNoValido(_usuario.Id);
+            RegistrarTokenNoValido();
             _enlaceInvalido = true;
             return;
         }
