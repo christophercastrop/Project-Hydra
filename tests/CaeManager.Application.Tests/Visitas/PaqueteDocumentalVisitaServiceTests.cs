@@ -12,6 +12,7 @@ using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.PaqueteDocumental;
 using CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
+using CaeManager.Application.Visitas.Queries.ObtenerSolicitudAccesoCorreo;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
@@ -52,7 +53,6 @@ public class PaqueteDocumentalVisitaServiceTests
     private readonly FileStorageServiceFalso _almacenamiento = new();
     private readonly LoggerCaptura _logger = new();
     private readonly RegistroAccesoQueAnota _registro = new();
-    private AlcanceDatosServiceFalso _alcance = new();
 
     private readonly Empresa _empresa = new("Contratista Demo SL", "B12345674");
     private readonly Centro _centro;
@@ -668,7 +668,7 @@ public class PaqueteDocumentalVisitaServiceTests
         return trabajador;
     }
 
-    // ---- S-B-1 y S-B-3: alcance del paquete y registro del acceso a lo sensible
+    // ---- Selección de asistentes y registro del acceso a lo sensible
 
     /// <summary>Anota cada registro pedido; con <c>Falla</c>, se comporta como el servicio real cuando no queda constancia (falla en cerrado).</summary>
     private sealed class RegistroAccesoQueAnota : IRegistroAccesoDocumentoSensibleService
@@ -712,9 +712,7 @@ public class PaqueteDocumentalVisitaServiceTests
         _registro.Falla = true;
         var archivosIniciales = _almacenamiento.ArchivosGuardados;
 
-        var generar = () => new PaqueteDocumentalVisitaService(
-                _visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _alcance, _registro, _logger)
-            .GenerarYEnviarAsync(_visita.Id, _conversacion.Id);
+        var generar = () => GenerarAsync();
 
         await generar.Should().ThrowAsync<InvalidOperationException>();
         _conversacion.Mensajes.Should().BeEmpty("sin constancia del acceso, el adjunto no se añade");
@@ -727,12 +725,7 @@ public class PaqueteDocumentalVisitaServiceTests
         var incluido = DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "incluido");
         DocumentoDeTrabajador(_luis, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "ausente", archivoInexistente: true);
         _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
-        var servicio = new PaqueteDocumentalVisitaService(
-            _visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _alcance, _registro, _logger);
-        var handler = new ObtenerPaqueteDocumentalVisitaQueryHandler(
-            _visitas, _centros, _alcance, servicio, new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new SesionPrivilegiadaAusente());
-
-        var resultado = await handler.Handle(new ObtenerPaqueteDocumentalVisitaQuery(_visita.Id), CancellationToken.None);
+        var resultado = await DescargarAsync(new AlcanceDatosServiceFalso());
 
         resultado.EsExitoso.Should().BeTrue();
         LeerZip(resultado.Valor.Contenido).Values.Should().BeEquivalentTo(["incluido"]);
@@ -744,13 +737,12 @@ public class PaqueteDocumentalVisitaServiceTests
     {
         DocumentoDeTrabajador(_ana, _reconocimiento, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "incluido");
         _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
-        var servicio = new PaqueteDocumentalVisitaService(
-            _visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _alcance, _registro, _logger);
         // Actor de Plataforma TALVEG: sin rol efectivo en el Tenant objetivo.
         var sesionMemoizada = new SesionMemoizadaRevocada(new SesionPrivilegiadaActiva(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CapacidadPrivilegio.SoporteLectura, null));
         var handler = new ObtenerPaqueteDocumentalVisitaQueryHandler(
-            _visitas, _centros, _alcance, servicio, new CurrentUserServiceFalso(Guid.NewGuid()), sesionMemoizada);
+            _visitas, _centros, new AlcanceDatosServiceFalso(), CrearServicio(),
+            new CurrentUserServiceFalso(Guid.NewGuid()), sesionMemoizada);
 
         var resultado = await handler.Handle(new ObtenerPaqueteDocumentalVisitaQuery(_visita.Id), CancellationToken.None);
 
@@ -760,16 +752,53 @@ public class PaqueteDocumentalVisitaServiceTests
     }
 
     [Fact]
-    public async Task El_paquete_no_incluye_a_un_Trabajador_de_la_Visita_fuera_del_alcance_de_quien_lo_genera()
+    public async Task La_descarga_incluye_a_los_dos_Trabajadores_vinculados_aunque_solo_uno_sea_visible()
     {
         DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(300)), "epi-ana");
         DocumentoDeTrabajador(_luis, _epi, Hoy.AddDays(-30), VigenciaDocumento.VenceEl(Hoy.AddDays(300)), "epi-luis");
-        _alcance = new AlcanceDatosServiceFalso(trabajadorIdsVisibles: [_ana.Id]);
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            centroIdsParaGestion: [_centro.Id], trabajadorIdsVisibles: [_ana.Id]);
 
-        var paquete = await ConstruirAsync();
+        var resultado = await DescargarAsync(alcance);
 
-        paquete.Should().NotBeNull();
-        LeerZip(paquete!.Contenido).Values.Should().BeEquivalentTo(["epi-ana"]);
+        resultado.EsExitoso.Should().BeTrue();
+        LeerZip(resultado.Valor.Contenido).Values.Should().BeEquivalentTo(["epi-ana", "epi-luis"]);
+    }
+
+    [Fact]
+    public async Task La_descarga_excluye_al_Trabajador_visible_de_la_misma_Empresa_vinculado_solo_a_otra_Visita()
+    {
+        var trabajadorDeOtraVisita = Trabajador.DeEmpresa(_empresa.Id, "Rosa", "Perez", "00000001R");
+        var otraVisita = new Visita(_centro.Id, Hoy.AddDays(3), Hoy.AddDays(4), null);
+        _trabajadores.ListaTrabajadores.Add(trabajadorDeOtraVisita);
+        _visitas.ListaVisitas.Add(otraVisita);
+        _visitas.ListaVisitasTrabajadores.Add(new VisitaTrabajador(otraVisita.Id, trabajadorDeOtraVisita.Id));
+        DocumentoDeTrabajador(trabajadorDeOtraVisita, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-otra-visita");
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-ana");
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            centroIdsParaGestion: [_centro.Id], trabajadorIdsVisibles: [_ana.Id, trabajadorDeOtraVisita.Id]);
+
+        var resultado = await DescargarAsync(alcance);
+
+        resultado.EsExitoso.Should().BeTrue();
+        LeerZip(resultado.Valor.Contenido).Values.Should().BeEquivalentTo(["epi-ana"]);
+    }
+
+    [Fact]
+    public async Task La_descarga_falla_si_el_Centro_no_es_visible_para_gestion()
+    {
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-ana");
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            centroIdsParaGestion: [], trabajadorIdsVisibles: [_ana.Id]);
+
+        var resultado = await DescargarAsync(alcance);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Should().Be(ObtenerSolicitudAccesoCorreoQueryHandler.NoEncontrada);
+        _registro.Registrados.Should().BeEmpty();
     }
 
     [Fact]
@@ -787,10 +816,18 @@ public class PaqueteDocumentalVisitaServiceTests
             "la aptitud médica de un Trabajador de otra Empresa nunca viaja al Centro");
     }
 
-    private Task<PaqueteDocumentalZip?> ConstruirAsync() =>
-        new PaqueteDocumentalVisitaService(
-                _visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _alcance, _registro, _logger)
-            .ConstruirAsync(_visita.Id);
+    private PaqueteDocumentalVisitaService CrearServicio() =>
+        new(_visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _registro, _logger);
+
+    private Task<PaqueteDocumentalZip?> ConstruirAsync() => CrearServicio().ConstruirAsync(_visita.Id);
+
+    private Task<Result<PaqueteDocumentalDescargaDto>> DescargarAsync(AlcanceDatosServiceFalso alcance)
+    {
+        var handler = new ObtenerPaqueteDocumentalVisitaQueryHandler(
+            _visitas, _centros, alcance, CrearServicio(),
+            new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new SesionPrivilegiadaAusente());
+        return handler.Handle(new ObtenerPaqueteDocumentalVisitaQuery(_visita.Id), CancellationToken.None);
+    }
 
     private static Dictionary<string, string> LeerZip(byte[] contenido)
     {
@@ -816,13 +853,7 @@ public class PaqueteDocumentalVisitaServiceTests
         _conversacion.Mensajes.Should().ContainSingle().Which.CuerpoHtml
             .Should().Contain($"<strong>{codificado}</strong>").And.NotContain("<script>");
     }
-    private async Task GenerarAsync()
-    {
-        var servicio = new PaqueteDocumentalVisitaService(
-            _visitas, _centros, _documentos, _tipos, _empresas, _trabajadores, _conversaciones, _almacenamiento, _alcance, _registro, _logger);
-
-        await servicio.GenerarYEnviarAsync(_visita.Id, _conversacion.Id);
-    }
+    private Task GenerarAsync() => CrearServicio().GenerarYEnviarAsync(_visita.Id, _conversacion.Id);
 
     /// <summary>Nombre de entrada → contenido del archivo original, para saber QUÉ copia viajó.</summary>
     private Dictionary<string, string> LeerZip()

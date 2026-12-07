@@ -373,7 +373,7 @@ public class PaqueteDocumentalVisitaCorreoTests
             new RegistroAccesoDocumentoSensibleRepository(contexto, NullLogger<RegistroAccesoDocumentoSensibleRepository>.Instance));
         var paquete = new PaqueteDocumentalVisitaService(
             contexto, contexto, contexto, contexto, contexto, contexto, new ConversacionRepository(contexto), _almacenamiento,
-            Alcance(contexto), registroAlternativo ?? registro, NullLogger<PaqueteDocumentalVisitaService>.Instance);
+            registroAlternativo ?? registro, NullLogger<PaqueteDocumentalVisitaService>.Instance);
 
         var handler = new ObtenerPaqueteDocumentalVisitaQueryHandler(
             contexto, contexto, Alcance(contexto), paquete, _usuario, sesionPrivilegiada ?? new SesionPrivilegiadaAusente());

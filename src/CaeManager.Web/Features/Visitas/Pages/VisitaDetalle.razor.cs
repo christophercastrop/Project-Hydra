@@ -597,8 +597,8 @@ public partial class VisitaDetalle : CaeManager.Web.Components.PaginaInteractiva
 
     /// <summary>
     /// «Enviar por correo»: construye el paquete con la misma consulta que la descarga
-    /// (<see cref="ObtenerPaqueteDocumentalVisitaQuery"/>: autoriza por alcance y por rol, aplica
-    /// la selección de qué viaja y registra el acceso a documentos sensibles) y abre el
+    /// (<see cref="ObtenerPaqueteDocumentalVisitaQuery"/>: comprueba el acceso de gestión al Centro y el rol,
+    /// selecciona qué viaja y registra el acceso a documentos sensibles) y abre el
     /// compositor. Si el ZIP supera lo que admite un correo, no abre nada: avisa con la descarga
     /// como alternativa.
     /// </summary>

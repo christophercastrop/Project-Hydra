@@ -31,10 +31,11 @@ public interface IPaqueteDocumentalVisitaService
     /// <summary>
     /// Construye el zip con la misma selección que <see cref="GenerarYEnviarAsync"/>
     /// (vigentes, uno por titular y tipo, nunca vencidos) sin adjuntarlo a ninguna
-    /// conversación. Lo usa la descarga manual de un Centro gestionado por correo
-    /// (P1-X1). Solo empaqueta a los Trabajadores de la Visita que son de su Empresa y visibles
-    /// para quien lo pide (S-B-1, <see cref="TrabajadoresAdmisiblesEnVisita"/>). <b>No autoriza la
-    /// Visita</b>: quien lo llame comprueba antes Tenant y alcance. Registra el acceso a cada
+    /// conversación. Lo usa la descarga manual de un Centro gestionado por correo (P1-X1).
+    /// Decisión del 2026-12-07: la documentación de Trabajadores se limita a los vinculados a la Visita
+    /// que cumplen la comprobación de Empresa del Centro (<see cref="TrabajadoresAdmisiblesEnVisita.DeLaEmpresa"/>),
+    /// con independencia de la Asignación de Cartera. Quien lo llame comprueba antes la autorización
+    /// sobre la Visita, incluido el acceso de gestión al Centro. Registra el acceso a cada
     /// documento de <see cref="PaqueteDocumentalZip.Documentos"/> que sea sensible antes de devolver el paquete;
     /// si el registro falla, no lo devuelve. Null si no hay nada que empaquetar o el Centro no requiere
     /// gestión CAE.

@@ -24,9 +24,10 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerPaqueteDocumentalVisita;
 /// (<see cref="CanalCorreoDeCentro"/>). Autorización idéntica a la del texto del correo
 /// (<see cref="ObtenerSolicitudAccesoCorreoQueryHandler"/>): alcance de <b>gestión</b>
 /// sobre el Centro, como <c>CrearVisita</c> (#889); fuera de alcance, lo mismo que una
-/// Visita inexistente. De los Trabajadores de la Visita solo entran los de su Empresa y visibles
-/// para quien descarga (S-B-1, <see cref="TrabajadoresAdmisiblesEnVisita"/>), el mismo criterio con
-/// el que <c>CrearVisita</c> los admite; el Tenant propietario lo imponen el filtro de consulta y RLS.
+/// Visita inexistente. Decisión del 2026-12-07: se incluye la documentación de los Trabajadores
+/// vinculados a la Visita que cumplen la comprobación de Empresa del Centro, con independencia
+/// de la Asignación de Cartera sobre cada Trabajador. El filtro de consulta y RLS imponen
+/// el aislamiento del Tenant propietario.
 /// </para>
 ///
 /// <para>
