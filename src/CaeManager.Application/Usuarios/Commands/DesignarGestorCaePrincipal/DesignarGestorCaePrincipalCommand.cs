@@ -84,7 +84,8 @@ public class DesignarGestorCaePrincipalCommandHandler(
         "Principal.DestinoDesactivado", "Esa persona tiene la cuenta desactivada: no puede ser el principal.");
 
     public static readonly Error PrincipalActualFueraDelEquipo = Error.Crear(
-        "Principal.PrincipalActualFueraDelEquipo", AsumirPrincipalDeOperacionCommandHandler.YaTienePrincipal.Mensaje);
+        "Principal.PrincipalActualFueraDelEquipo",
+        "Solo puedes designar principal dentro de tu equipo, o cuando el principal eres tú.");
 
     public static readonly Error CambioMientrasDecidias = Error.Crear(
         "Principal.CambioMientrasDecidias",
