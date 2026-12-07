@@ -103,16 +103,16 @@ public sealed class InfraestructuraRegistroM9ResidualTests
     [Fact]
     public async Task La_clave_de_integracion_vigente_recibe_su_token_si_falla_el_registro_de_uso()
     {
-        const string secretoFicticio = "talveg_int_ab12-solo-prueba";
+        const string presentadaEnPrueba = "talveg_int_ab12-solo-prueba";
         var clave = new ClaveIntegracionTenant("ERP", "ERP", "talveg_int_ab12",
-            CabeceraClaveApi.HashDeClave(secretoFicticio), [AlcancesIntegracion.ClientesLeer],
+            CabeceraClaveApi.HashDeClave(presentadaEnPrueba), [AlcancesIntegracion.ClientesLeer],
             DateTime.UtcNow.AddDays(1), Guid.NewGuid());
         var repositorio = new ClavesEnMemoria(clave, Guid.NewGuid());
         var registro = new RegistroQueCapturaTodo<EmisorTokenClaveIntegracion>();
         var emisor = new EmisorTokenClaveIntegracion(
             repositorio, new GuardadoQueFalla(), new EphemeralDataProtectionProvider(), registro);
 
-        var token = await emisor.EmitirAsync(new CredencialesClaveIntegracion(clave.Id, secretoFicticio));
+        var token = await emisor.EmitirAsync(new CredencialesClaveIntegracion(clave.Id, presentadaEnPrueba));
 
         token.Should().NotBeNullOrWhiteSpace();
         registro.DebeRegistrarDiagnostico("No se pudo registrar el último uso de la Clave de Integración",
