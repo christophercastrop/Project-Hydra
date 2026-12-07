@@ -102,11 +102,18 @@ public partial class AutomatizacionesPanel : ComponentBase
         _ => trabajo.ProximoCicloUtc!.Value.EnHoraPeninsular().ToString("dd/MM HH:mm")
     };
 
-    /// <summary>Detalle bajo el indicador de resultado: texto del fallo o recuento de evaluados y afectados.</summary>
+    /// <summary>
+    /// Detalle bajo el indicador de resultado: texto del fallo o recuento de evaluados y afectados.
+    /// REC-126: los fallos del BOE se muestran solo con el estado localizado; los del resumen de
+    /// vencimientos, con su texto fijo.
+    /// </summary>
     private string? FormatearDetalleResultado(AutomatizacionDto trabajo)
     {
         if (trabajo.UltimoResultadoExitoso == false)
         {
+            if (trabajo.Id == CatalogoAutomatizaciones.VigilanciaNormativaBoe)
+                return null;
+
             if (trabajo.Id != CatalogoAutomatizaciones.AlertasVencimientoDiarias)
                 return trabajo.UltimoMensajeError;
 
