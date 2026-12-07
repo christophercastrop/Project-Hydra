@@ -19,8 +19,8 @@ namespace CaeManager.IntegrationTests.Visitas;
 /// <summary>
 /// A diferencia de PestanaDocumentacion (todos los Documentos de una
 /// Empresa/Trabajador sin importar el Centro), esta Query solo muestra lo
-/// que aplica al Centro de la visita, incluye "Faltante" para Empresa y
-/// Trabajador, y ordena por severidad.
+/// que aplica al Centro de la Visita y a los Trabajadores visibles según el ámbito
+/// efectivo del usuario. Incluye "Faltante" para Empresa y Trabajador y ordena por severidad.
 /// </summary>
 public class ObtenerDocumentacionVisitaQueryTests : IAsyncLifetime
 {
@@ -95,6 +95,44 @@ public class ObtenerDocumentacionVisitaQueryTests : IAsyncLifetime
         trabajador.Documentacion.Documentos.Should().ContainSingle(d => d.Estado == EstadoDocumento.Faltante && d.TipoDocumentoId == _tipoObligatorioTrabajadorId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_el_centro_visible_solo_se_muestra_la_documentacion_de_los_trabajadores_visibles(bool anaVisible)
+    {
+        var otroTrabajador = Trabajador.DeEmpresa(_empresaId, "Luis", "Pérez", "12345678Z");
+        var hoy = DiaDeNegocio.Hoy();
+        var documento = Documento.DeTrabajador(
+            _trabajadorId, _tipoObligatorioTrabajadorId, hoy, VigenciaDocumento.VenceEl(hoy.AddYears(1)),
+            archivoUrl: "/documentos/epis-ana.pdf");
+
+        await using (var contexto = CrearContexto())
+        {
+            contexto.Trabajadores.Add(otroTrabajador);
+            contexto.VisitasTrabajadores.Add(new VisitaTrabajador(_visitaId, otroTrabajador.Id));
+            contexto.Documentos.Add(documento);
+            await contexto.SaveChangesAsync();
+        }
+
+        Guid[] idsVisibles = anaVisible ? [_trabajadorId, otroTrabajador.Id] : [otroTrabajador.Id];
+        var resultado = await EjecutarAsync(new AlcanceDatosServiceFalso(centroIds: [_centroId], trabajadorIds: idsVisibles));
+
+        resultado.Should().NotBeNull();
+        resultado!.EmpresaId.Should().Be(_empresaId);
+        resultado.Trabajadores.Select(t => t.TrabajadorId).Should().BeEquivalentTo(idsVisibles);
+
+        if (anaVisible)
+        {
+            var ana = resultado.Trabajadores.Single(t => t.TrabajadorId == _trabajadorId);
+            ana.NombreCompleto.Should().Be("Ana García");
+            ana.EmpleadorNombre.Should().Be("Empresa Doc Visita S.L.");
+            var item = ana.Documentacion.Documentos.Should().ContainSingle().Subject;
+            item.DocumentoId.Should().Be(documento.Id);
+            item.ArchivoUrl.Should().Be(documento.ArchivoUrl);
+            item.Estado.Should().Be(EstadoDocumento.Vigente);
+        }
+    }
+
     [Fact]
     public async Task Un_documento_vencido_del_trabajador_excluido_explicitamente_de_este_centro_no_aparece()
     {
@@ -166,11 +204,11 @@ public class ObtenerDocumentacionVisitaQueryTests : IAsyncLifetime
         trabajadorEncontrado.EmpleadorNombre.Should().Be("Subcontrata Doc Visita S.L.");
     }
 
-    private async Task<DocumentacionVisitaDto?> EjecutarAsync()
+    private async Task<DocumentacionVisitaDto?> EjecutarAsync(AlcanceDatosServiceFalso? alcanceDatos = null)
     {
         await using var contexto = CrearContexto();
         var handler = new ObtenerDocumentacionVisitaQueryHandler(
-            contexto, contexto, contexto, contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso());
+            contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcanceDatos ?? new AlcanceDatosServiceFalso());
 
         return await handler.Handle(new ObtenerDocumentacionVisitaQuery(_visitaId), CancellationToken.None);
     }

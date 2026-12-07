@@ -23,6 +23,9 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 /// (<c>TipoDocumentoCentro.Incluido = false</c>, Project-Hydra-Negocio/tecnico/docs/ux-audit/PLAN-EJECUCION-UX.md § 0.4),
 /// y eso no debe interferir en esta vista.
 ///
+/// De los Trabajadores vinculados a la Visita solo se muestran los datos y Documentos
+/// de quienes son visibles según el ámbito efectivo del usuario.
+///
 /// Incluye "Faltante" (documento obligatorio sin ningún Documento) tanto
 /// para Empresa como para Trabajador — a diferencia de ObtenerAlertasQuery/
 /// CalculoEstadoCentroService, que solo lo calculan para Trabajador; aquí sí
@@ -33,7 +36,7 @@ namespace CaeManager.Application.Visitas.Queries.ObtenerDocumentacionVisita;
 ///
 /// Cada sección viene pre-ordenada por severidad (Faltante, Vencido,
 /// Urgente, Próximo, Vigente) y sin SinCaducidad — es el orden en el que el
-/// Gestor quiere verlos, y el peor estado de la sección es el primer
+/// Gestor CAE quiere verlos, y el peor estado de la sección es el primer
 /// elemento tras ordenar.
 /// </summary>
 [AreaDelEncargo("Visitas")]
@@ -91,8 +94,12 @@ public class ObtenerDocumentacionVisitaQueryHandler(
         // enseñar los Documentos que existan, pero nunca un «Faltante».
         var centroRequiereGestionCae = centro.GestionCae != Domain.Centros.ModalidadGestionCae.SinGestionCae;
 
-        var trabajadorIds = await visitasContext.VisitasTrabajadores
-            .Where(vt => vt.VisitaId == request.VisitaId)
+        var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        var trabajadoresDeVisita = visitasContext.VisitasTrabajadores.Where(vt => vt.VisitaId == request.VisitaId);
+        if (trabajadorIdsVisibles is not null)
+            trabajadoresDeVisita = trabajadoresDeVisita.Where(vt => trabajadorIdsVisibles.Contains(vt.TrabajadorId));
+
+        var trabajadorIds = await trabajadoresDeVisita
             .Select(vt => vt.TrabajadorId)
             .ToListAsync(cancellationToken);
 
