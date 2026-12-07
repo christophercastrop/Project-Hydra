@@ -13,6 +13,7 @@ using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Vehiculos;
 using CaeManager.Application.Visitas;
+using CaeManager.Application.Visitas.Queries.ObtenerVisitaPorId;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Documentos.DocumentacionBase;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentacionBaseTrabajadores;
@@ -313,6 +314,90 @@ public class AlcancePorIdTests : IAsyncLifetime
             tipoNoRegistrado.Should().BeEquivalentTo(inexistente);
             sinTipo.Should().BeEquivalentTo(inexistente);
         }
+    }
+
+    [Theory]
+    [InlineData("Centro")]
+    [InlineData("Cliente")]
+    [InlineData("Empresa")]
+    [InlineData("Subcontrata")]
+    [InlineData("Trabajador")]
+    [InlineData("Vehiculo")]
+    [InlineData("Visita")]
+    public async Task El_historial_de_una_ficha_dada_de_baja_esta_vacio_incluso_con_acceso_total(string tipo)
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var (visibles, _) = await PrepararFichasHistorialAsync();
+        var id = visibles[tipo];
+        EntidadBase ficha = tipo switch
+        {
+            "Centro" => await _dbContext.Centros.SingleAsync(c => c.Id == id),
+            "Cliente" or "Empresa" or "Subcontrata" => await _dbContext.Empresas.SingleAsync(e => e.Id == id),
+            "Trabajador" => await _dbContext.Trabajadores.SingleAsync(t => t.Id == id),
+            "Vehiculo" => await _dbContext.Vehiculos.SingleAsync(v => v.Id == id),
+            "Visita" => await _dbContext.Visitas.SingleAsync(v => v.Id == id),
+            _ => throw new ArgumentOutOfRangeException(nameof(tipo)),
+        };
+        var autor = Guid.NewGuid();
+        var registro = new RegistroAuditoria(tipo, id, "Creado", null, null, autor, TipoActorAuditoria.Persona);
+        _dbContext.RegistrosAuditoria.Add(registro);
+        await _dbContext.SaveChangesAsync();
+
+        using var servicios = CrearServiciosHistorial(new AlcanceDatosServiceFalso(), rol: "Consulta");
+        var handler = servicios.GetRequiredService<IRequestHandler<ObtenerAuditoriaQuery, ResultadoPaginado<RegistroAuditoriaListaDto>>>();
+        var consulta = new ObtenerAuditoriaQuery(tipo, UsuarioId: null, EntidadId: id);
+        var antes = await handler.Handle(consulta, default);
+        antes.TotalElementos.Should().Be(1);
+        antes.Elementos.Select(r => r.Id).Should().Equal(registro.Id);
+
+        ficha.MarcarComoEliminado(autor);
+        await _dbContext.SaveChangesAsync();
+
+        var despues = await handler.Handle(consulta, default);
+        despues.Elementos.Should().BeEmpty();
+        despues.TotalElementos.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("Centro")]
+    [InlineData("Cliente")]
+    [InlineData("Empresa")]
+    public async Task Una_visita_fuera_del_ambito_efectivo_por_un_vinculo_dado_de_baja_no_devuelve_historial(string tipoVinculo)
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var (visibles, _) = await PrepararFichasHistorialAsync();
+        var centro = await _dbContext.Centros.SingleAsync(c => c.Id == visibles["Centro"]);
+        EntidadBase vinculo = tipoVinculo switch
+        {
+            "Centro" => centro,
+            "Cliente" => await _dbContext.Empresas.SingleAsync(e => e.Id == centro.ClienteId),
+            "Empresa" => await _dbContext.Empresas.SingleAsync(e => e.Id == centro.EmpresaId),
+            _ => throw new ArgumentOutOfRangeException(nameof(tipoVinculo)),
+        };
+        var visitaId = visibles["Visita"];
+        var autor = Guid.NewGuid();
+        var registro = new RegistroAuditoria("Visita", visitaId, "Creado", null, null, autor, TipoActorAuditoria.Persona);
+        _dbContext.RegistrosAuditoria.Add(registro);
+        await _dbContext.SaveChangesAsync();
+
+        using var servicios = CrearServiciosHistorial(new AlcanceDatosServiceFalso(centroIds: [centro.Id]));
+        var ficha = servicios.GetRequiredService<IRequestHandler<ObtenerVisitaPorIdQuery, VisitaDetalleDto?>>();
+        var historial = servicios.GetRequiredService<IRequestHandler<ObtenerAuditoriaQuery, ResultadoPaginado<RegistroAuditoriaListaDto>>>();
+        var consultaFicha = new ObtenerVisitaPorIdQuery(visitaId);
+        var consultaHistorial = new ObtenerAuditoriaQuery("Visita", UsuarioId: null, EntidadId: visitaId);
+
+        (await ficha.Handle(consultaFicha, default)).Should().NotBeNull();
+        var antes = await historial.Handle(consultaHistorial, default);
+        antes.TotalElementos.Should().Be(1);
+        antes.Elementos.Select(r => r.Id).Should().Equal(registro.Id);
+
+        vinculo.MarcarComoEliminado(autor);
+        await _dbContext.SaveChangesAsync();
+
+        (await ficha.Handle(consultaFicha, default)).Should().BeNull();
+        var despues = await historial.Handle(consultaHistorial, default);
+        despues.Elementos.Should().BeEmpty();
+        despues.TotalElementos.Should().Be(0);
     }
 
     private async Task<(Dictionary<string, Guid> Visibles, Dictionary<string, Guid> Ajenas)> PrepararFichasHistorialAsync()
