@@ -46,17 +46,14 @@ namespace CaeManager.Application.Alertas.Queries.ObtenerAlertas;
 public record ObtenerAlertasQuery : IRequest<IReadOnlyList<AlertaDto>>;
 
 /// <param name="CentroId">
-/// Solo resuelto para alertas de "documento faltante" (exacto, viene del par
-/// Trabajador-Centro evaluado) y para alertas de vigencia vía el Centro
-/// "principal" del Trabajador (<see cref="IResolverClientePrincipalService"/>)
-/// — null si el Trabajador no tiene ninguna asignación activa.
+/// Se rellena para alertas de "documento faltante" con el Centro de Trabajo del par evaluado.
+/// Para alertas de vigencia se usa el Centro de Trabajo de la Asignación activa más reciente
+/// entre los Centros visibles del Trabajador (<see cref="IResolverClientePrincipalService"/>),
+/// o null si no hay ninguna candidata.
 /// </param>
 /// <param name="ClienteId">
-/// Cliente del <see cref="CentroId"/> resuelto — alimenta la agrupación "por
-/// situación" del rediseño de Inicio (hallazgo P-03 de la auditoría de
-/// producto 2026-08-16). Ver el comentario de <see cref="IResolverClientePrincipalService"/>
-/// sobre por qué una alerta de vigencia (sin Centro propio) no tiene un
-/// Cliente canónico cuando el Trabajador tiene varias asignaciones activas.
+/// Empresa titular del Centro de Trabajo resuelto en <see cref="CentroId"/>.
+/// Se usa para agrupar las alertas por situación en Inicio.
 /// </param>
 public record AlertaDto(
     Guid? DocumentoId,
@@ -121,8 +118,8 @@ public class ObtenerAlertasQueryHandler(
     /// Punto de entrada explícito (sin pasar por MediatR ni por
     /// <see cref="IAlcanceDatosService"/>, que depende del usuario de la
     /// sesión actual y no existe fuera de una petición HTTP/circuito) para
-    /// quien ya sabe qué alcance quiere aplicar — <c>null</c> en cualquiera
-    /// de los dos significa "sin restricción". Usado por
+    /// quien ya dispone de las listas de Trabajadores, Centros y Empresas visibles.
+    /// <c>null</c> indica que la dimensión correspondiente se lee sin restricción. Usado por
     /// <c>EnvioAlertasVencimientoHostedService</c> (Infrastructure) para un
     /// resumen diario por correo sin cartera, dentro de un
     /// <c>AmbitoTenantExplicito</c> ya establecido por tenant.
@@ -186,7 +183,7 @@ public class ObtenerAlertasQueryHandler(
             .ToList();
 
         var clientePrincipalPorTrabajador = await resolverClientePrincipal.ResolverPorTrabajadorAsync(
-            alertasVigenciaSinCliente.Select(a => a.TrabajadorId!.Value).Distinct().ToList(), cancellationToken);
+            alertasVigenciaSinCliente.Select(a => a.TrabajadorId!.Value).Distinct().ToList(), centroIdsVisibles, cancellationToken);
 
         var alertasVigencia = alertasVigenciaSinCliente.Select(a =>
             clientePrincipalPorTrabajador.TryGetValue(a.TrabajadorId!.Value, out var principal)

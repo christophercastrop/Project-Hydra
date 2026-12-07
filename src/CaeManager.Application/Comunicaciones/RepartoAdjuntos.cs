@@ -45,9 +45,9 @@ internal static class RepartoAdjuntos
 }
 
 /// <summary>
-/// Lo que comparten leer un adjunto para dividirlo y dividirlo. Dividir abre el contenido, así que manda
-/// <see cref="AccesoATriage"/>, el criterio de la descarga, y no solo la visibilidad del hilo: en un hilo sin ancla la
-/// cartera no acota y deciden los roles de gestión CAE.
+/// Lo que comparten la preparación y la ejecución de la división. Ambas abren el contenido del adjunto y aplican
+/// el criterio de la descarga (<see cref="AccesoATriage"/>): conversación visible y rol efectivo admitido
+/// por la bandeja de Comunicaciones.
 ///
 /// El hilo se ancla a la contraparte, no a la Empresa gestionada, así que esta no se deduce de él: se recibe y aquí se
 /// exige en la cartera. Que sea una Empresa propia del Tenant lo comprueba <see cref="ObtenerCatalogoDivisionPdfQuery"/>.

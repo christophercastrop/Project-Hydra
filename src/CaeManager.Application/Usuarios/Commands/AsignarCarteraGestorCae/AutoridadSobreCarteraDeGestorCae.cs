@@ -46,9 +46,6 @@ public static class AutoridadSobreCarteraDeGestorCae
     public static readonly Error GestorNoAlcanzable = Error.Crear(
         "Cartera.GestorNoAlcanzable", "No encontramos a ese Gestor CAE en tu organización.");
 
-    public static readonly Error GestorFueraDeTuEquipo = Error.Crear(
-        "Cartera.GestorFueraDeTuEquipo", "Ese Gestor CAE no está en tu equipo: solo puedes cambiar la cartera de los tuyos.");
-
     public static readonly Error CuentaNoEsGestorCae = Error.Crear(
         "Cartera.CuentaNoEsGestorCae", "Solo un Gestor CAE tiene empresas en su cartera.");
 
@@ -146,6 +143,10 @@ public static class AutoridadSobreCarteraDeGestorCae
             : null;
     }
 
+    /// <summary>
+    /// Resuelve la autoridad sobre la cuenta. Para un Coordinador CAE, una cuenta fuera de su equipo
+    /// devuelve el mismo error que una inexistente, antes de validar el rol o la actividad de la cuenta.
+    /// </summary>
     public static async Task<Result<ContextoCarteraDeGestorCae>> ResolverAsync(
         Guid gestorUsuarioId,
         ICurrentUserService currentUserService,
@@ -168,11 +169,11 @@ public static class AutoridadSobreCarteraDeGestorCae
             var gestor = await directorioDestinos.ObtenerAsync(gestorUsuarioId, cancellationToken);
             if (gestor is null || gestor.EsOperadorDelegado)
                 return Result.Fallo<ContextoCarteraDeGestorCae>(GestorNoAlcanzable);
-            if (gestor.RolEfectivo != GestorCae)
-                return Result.Fallo<ContextoCarteraDeGestorCae>(CuentaNoEsGestorCae);
 
             if (rolActor == CoordinadorCae && gestor.CoordinadorUsuarioId != actorId)
-                return Result.Fallo<ContextoCarteraDeGestorCae>(GestorFueraDeTuEquipo);
+                return Result.Fallo<ContextoCarteraDeGestorCae>(GestorNoAlcanzable);
+            if (gestor.RolEfectivo != GestorCae)
+                return Result.Fallo<ContextoCarteraDeGestorCae>(CuentaNoEsGestorCae);
 
             return Result.Exito(new ContextoCarteraDeGestorCae(origen.Value, actorId.Value, gestorUsuarioId, gestor.Activa));
         }
