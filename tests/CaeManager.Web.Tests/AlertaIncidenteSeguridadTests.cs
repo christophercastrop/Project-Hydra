@@ -3,7 +3,9 @@ using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Seguridad.Incidentes;
 using CaeManager.Infrastructure.Seguridad.Incidentes;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -12,6 +14,7 @@ namespace CaeManager.Web.Tests;
 
 public class AlertaIncidenteSeguridadTests
 {
+    private const string Correo = "persona@ejemplo.test";
     private static readonly Guid Incidente = Guid.Parse("11111111-2222-3333-4444-555555555555");
 
     [Fact]
@@ -65,7 +68,8 @@ public class AlertaIncidenteSeguridadTests
         var canal = new CanalFalso { FallosAntesDeExito = int.MaxValue };
         var operativa = new AlertaOperativaFalsa();
         var esperas = new List<TimeSpan>();
-        var cola = new ColaAlertasIncidenteSeguridad(canal, operativa, NullLogger<ColaAlertasIncidenteSeguridad>.Instance,
+        var registro = new RegistroQueCapturaTodo<ColaAlertasIncidenteSeguridad>();
+        var cola = new ColaAlertasIncidenteSeguridad(canal, operativa, registro,
             (espera, _) => { esperas.Add(espera); return Task.CompletedTask; });
 
         (await cola.EnviarConReintentosAsync(Incidente, CancellationToken.None)).Should().BeFalse();
@@ -74,6 +78,30 @@ public class AlertaIncidenteSeguridadTests
         esperas.Should().Equal(ColaAlertasIncidenteSeguridad.EsperasEntreIntentos);
         operativa.Mensajes.Should().ContainSingle().Which.Should().Contain(Incidente.ToString("D"))
             .And.Subject.As<string>().Length.Should().BeLessThan(200);
+        registro.DebeEstarLimpioDeDatosPersonales(Correo);
+        var reintentos = registro.Entradas.Where(entrada => entrada.Nivel == LogLevel.Warning).ToList();
+        reintentos.Should().HaveCount(ColaAlertasIncidenteSeguridad.EsperasEntreIntentos.Length);
+        for (var i = 0; i < reintentos.Count; i++)
+            reintentos[i].Contenido.Should().Contain($"Falló el intento {i + 1} de alerta del incidente de seguridad {Incidente}; se reintenta.")
+                .And.Contain($"IncidenteId={Incidente}").And.Contain("Diagnostico=HttpRequestException");
+        registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain($"La alerta del incidente de seguridad {Incidente} no salió tras {canal.Intentos} intentos.")
+            .And.Contain($"IncidenteId={Incidente}").And.Contain("Diagnostico=HttpRequestException");
+    }
+
+    [Fact]
+    public void Un_fallo_al_encolar_registra_el_Incidente_y_el_diagnostico()
+    {
+        var registro = new RegistroQueCapturaTodo<ColaAlertasIncidenteSeguridad>();
+        var cola = new ColaAlertasIncidenteSeguridad(new CanalFalso { FallarAlConsultar = true },
+            new AlertaOperativaFalsa(), registro);
+
+        cola.Encolar(Incidente);
+
+        registro.DebeEstarLimpioDeDatosPersonales(Correo);
+        registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain($"No se pudo encolar la alerta del incidente de seguridad {Incidente}.")
+            .And.Contain($"IncidenteId={Incidente}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
     [Fact]
@@ -103,13 +131,14 @@ public class AlertaIncidenteSeguridadTests
     private sealed class CanalFalso : ICanalAlertaIncidenteSeguridad
     {
         public int FallosAntesDeExito { get; init; }
+        public bool FallarAlConsultar { get; init; }
         public int Intentos { get; private set; }
-        public bool Activo => true;
+        public bool Activo => FallarAlConsultar ? throw new InvalidOperationException(Correo) : true;
 
         public Task EnviarAsync(Guid incidenteId, CancellationToken ct = default)
         {
             Intentos++;
-            return Intentos <= FallosAntesDeExito ? throw new HttpRequestException("canal caído") : Task.CompletedTask;
+            return Intentos <= FallosAntesDeExito ? throw new HttpRequestException(Correo) : Task.CompletedTask;
         }
     }
 

@@ -150,9 +150,9 @@ public static class AvisoDeApoyoDeCartera
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             d.Catalogo.DescartarPendientes();
-            d.Logger.LogWarning(ex,
-                "El apoyo de cartera de la propuesta {PropuestaId} cambió ({Cambio}), pero no se pudo avisar.",
-                propuesta.Id, terminado ? "terminado" : "aceptado");
+            d.Logger.LogWarning(
+                "El apoyo de cartera de la propuesta {PropuestaId} cambió ({Cambio}), pero no se pudo avisar. {Diagnostico}",
+                propuesta.Id, terminado ? "terminado" : "aceptado", DiagnosticoExcepcion.Describir(ex));
         }
     }
 

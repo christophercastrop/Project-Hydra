@@ -897,7 +897,9 @@ public class TenantRlsConnectionInterceptor(
         }
         catch (Exception ex)
         {
-            log?.LogWarning(ex, "No se pudo cerrar la conexión retenida por la operación; se cierra la conexión física.");
+            log?.LogWarning(
+                "No se pudo cerrar la conexión retenida por la operación; se cierra la conexión física. {CodigoError} {Diagnostico}",
+                "ContextoRls.CierreConexionRetenidaFallido", DiagnosticoExcepcion.Describir(ex));
             try
             {
                 Olvidar(conexion.DbConnection);
@@ -905,7 +907,9 @@ public class TenantRlsConnectionInterceptor(
             }
             catch (Exception exCierre)
             {
-                log?.LogError(exCierre, "No se pudo cerrar la conexión física retenida por la operación.");
+                log?.LogError(
+                    "No se pudo cerrar la conexión física retenida por la operación. {CodigoError} {Diagnostico}",
+                    "ContextoRls.CierreConexionFisicaFallido", DiagnosticoExcepcion.Describir(exCierre));
                 throw new AggregateException(
                     "No se pudo cerrar la conexión retenida por la operación de acceso a datos.", ex, exCierre);
             }

@@ -42,9 +42,9 @@ public class GeneracionPoliticaExtension(CaeManagerDbContext dbContext, ILogger<
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            registro.LogWarning(ex,
-                "No se pudo leer la generación de la política de la extensión del Tenant propietario {TenantId}: se rechaza la credencial.",
-                tenantPropietarioId);
+            registro.LogWarning(
+                "No se pudo leer la generación de la política de la extensión del Tenant propietario {TenantId}: se rechaza la credencial. {Diagnostico}",
+                tenantPropietarioId, DiagnosticoExcepcion.Describir(ex));
             return null;
         }
     }

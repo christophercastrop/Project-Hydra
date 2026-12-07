@@ -323,8 +323,9 @@ public sealed class FirmanteContextoRls
                 // tumbar la apertura de la conexión desde el interceptor.
                 _falloPorBase[baseDeDatos] = _reloj.GetUtcNow();
                 _clavePorBase.TryRemove(baseDeDatos, out _);
-                _log.LogError(ex, "Contexto RLS sin firmar en {BaseDeDatos}: no se pudo leer ni registrar la clave.",
-                    baseDeDatos);
+                _log.LogError(
+                    "Contexto RLS sin firmar: no se pudo leer ni registrar la clave. {CodigoError} {Diagnostico}",
+                    "ContextoRls.PreparacionClaveFallida", CaeManager.Application.Common.DiagnosticoExcepcion.Describir(ex));
                 return null;
             }
 

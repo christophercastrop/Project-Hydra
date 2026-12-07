@@ -4,6 +4,7 @@ using CaeManager.Application.Documentos.Commands.AplicarDeteccionIaDocumento;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -118,14 +119,21 @@ public class AceptarDeteccionesIaEnBloqueCommandHandlerTests
     {
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
-        var mediador = new MediadorFalso(cmd => cmd.RevisionId == a ? throw new InvalidOperationException("boom") : Result.Exito());
+        const string correo = "persona@ejemplo.test";
+        var mediador = new MediadorFalso(cmd => cmd.RevisionId == a ? throw new InvalidOperationException(correo) : Result.Exito());
         var descarte = new DescarteFalso();
+        var registro = new RegistroQueCapturaTodo<AceptarDeteccionesIaEnBloqueCommandHandler>();
+        var handler = new AceptarDeteccionesIaEnBloqueCommandHandler(mediador, descarte, registro);
 
-        var resultado = await Crear(mediador, descarte).Handle(new AceptarDeteccionesIaEnBloqueCommand([a, b]), CancellationToken.None);
+        var resultado = await handler.Handle(new AceptarDeteccionesIaEnBloqueCommand([a, b]), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         descarte.Descartes.Should().Be(1, "el guardado fallido no puede contaminar al elemento siguiente");
         resultado.Valor.Resultados.Single(r => r.RevisionId == a).CodigoError.Should().Be("RevisionIa.ErrorInesperado");
         resultado.Valor.Resultados.Single(r => r.RevisionId == b).Aceptada.Should().BeTrue();
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain($"Fallo inesperado al aceptar en bloque la revisión IA {a}.")
+            .And.Contain($"RevisionId={a}").And.Contain("Diagnostico=InvalidOperationException");
     }
 }

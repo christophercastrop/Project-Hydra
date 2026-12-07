@@ -729,16 +729,15 @@ public class PropuestaApoyoCarteraTests
     }
 
     /// <summary>
-    /// A quien acepta se le dice que algo cambió, pero la excepción no se pierde: un fallo
-    /// determinista (clave ajena, tipo) llega por el mismo <c>catch</c> que una carrera, y sin
-    /// la entrada de registro —con el id de la propuesta y la excepción— no se distinguirían.
+    /// El diagnóstico seguro y el identificador de la propuesta permiten investigar fallos
+    /// deterministas y carreras de escritura que devuelven el mismo resultado.
     /// </summary>
     [Fact]
     public async Task Un_fallo_de_base_de_datos_al_confirmar_se_devuelve_como_cambio_concurrente_y_queda_registrado()
     {
         var e = new Escenario();
         var propuesta = e.PropuestaPendiente();
-        var registro = new RegistroCaptura();
+        var registro = new RegistroQueCapturaTodo<AceptarPropuestaApoyoCarteraCommandHandler>();
         var handler = new AceptarPropuestaApoyoCarteraCommandHandler(
             e.Como(GestorB), e.Roles, e.Catalogo, e.Repositorio, new TransaccionQueFalla(), e.Bloqueo,
             e.Cuentas, e.Notificaciones, e.Tenants, e.UnitOfWork, registro, CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto());
@@ -746,11 +745,10 @@ public class PropuestaApoyoCarteraTests
         var resultado = await handler.Handle(new AceptarPropuestaApoyoCarteraCommand(propuesta.Id), default);
 
         resultado.Error.Should().Be(ErroresPropuestaApoyo.CambioMientrasDecidias);
-        var entrada = registro.Entradas.Should().ContainSingle().Subject;
-        entrada.Nivel.Should().Be(LogLevel.Warning);
-        entrada.Mensaje.Should().Contain(propuesta.Id.ToString());
-        entrada.Excepcion.Should().BeOfType<DbUpdateException>()
-            .Which.Message.Should().Be("conflicto al confirmar");
+        registro.DebeEstarLimpioDeDatosPersonales("persona@ejemplo.test");
+        registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"La propuesta de apoyo de cartera {propuesta.Id} no se pudo aceptar: la base de datos rechazó la escritura.")
+            .And.Contain($"PropuestaId={propuesta.Id}").And.Contain("Diagnostico=DbUpdateException");
     }
 
     /// <summary>Control del anterior: una aceptación sin fallo no escribe nada en el registro.</summary>
@@ -759,7 +757,7 @@ public class PropuestaApoyoCarteraTests
     {
         var e = new Escenario();
         var propuesta = e.PropuestaPendiente();
-        var registro = new RegistroCaptura();
+        var registro = new RegistroQueCapturaTodo<AceptarPropuestaApoyoCarteraCommandHandler>();
         var handler = new AceptarPropuestaApoyoCarteraCommandHandler(
             e.Como(GestorB), e.Roles, e.Catalogo, e.Repositorio, e.Transaccion, e.Bloqueo,
             e.Cuentas, e.Notificaciones, e.Tenants, e.UnitOfWork, registro, CaeManager.Application.Tests.Comercial.OutboundCerradoTenantTecFijo.Abierto());
@@ -773,18 +771,7 @@ public class PropuestaApoyoCarteraTests
     private sealed class TransaccionQueFalla : ITransaccionDeComando
     {
         public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default) =>
-            throw new DbUpdateException("conflicto al confirmar");
-    }
-
-    private sealed class RegistroCaptura : ILogger<AceptarPropuestaApoyoCarteraCommandHandler>
-    {
-        public List<(LogLevel Nivel, string Mensaje, Exception? Excepcion)> Entradas { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entradas.Add((logLevel, formatter(state, exception), exception));
+            throw new DbUpdateException("Conflicto al confirmar para persona@ejemplo.test");
     }
 
     [Theory]

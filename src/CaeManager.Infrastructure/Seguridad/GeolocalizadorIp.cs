@@ -1,4 +1,5 @@
 using System.Net;
+using CaeManager.Application.Common;
 using CaeManager.Application.Seguridad.InicioSesion;
 using MaxMind.Db;
 using Microsoft.Extensions.Logging;
@@ -68,7 +69,9 @@ public sealed class GeolocalizadorIpDbIp(
             }
             catch (Exception ex) when (ex is InvalidDatabaseException or InvalidCastException or KeyNotFoundException)
             {
-                logger.LogWarning(ex, "La base de geolocalización no pudo leer una dirección; se trata como país desconocido.");
+                logger.LogWarning(
+                    "La base de geolocalización no pudo leer una dirección; se trata como país desconocido. {CodigoError} {Diagnostico}",
+                    "GeolocalizacionIp.LecturaFallida", DiagnosticoExcepcion.Describir(ex));
                 return null;
             }
         }
@@ -106,7 +109,9 @@ public sealed class GeolocalizadorIpDbIp(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "No se pudo abrir la base de geolocalización {Ruta}; el país queda como desconocido.", ruta);
+            logger.LogError(
+                "No se pudo abrir la base de geolocalización; el país queda como desconocido. {CodigoError} {Diagnostico}",
+                "GeolocalizacionIp.AperturaFallida", DiagnosticoExcepcion.Describir(ex));
         }
     }
 

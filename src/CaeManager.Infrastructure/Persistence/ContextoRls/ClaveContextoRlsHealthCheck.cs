@@ -44,7 +44,9 @@ public sealed class ClaveContextoRlsHealthCheck(
             // Sin capturar, HealthCheckService lo convertiría en Unhealthy (503)
             // y cortaría el sondeo del despliegue. La caída de la base ya la
             // enseña el check de NpgSql; este solo avisa de la clave.
-            log.LogError(ex, "No se pudo leer la clave del contexto RLS: las conexiones no llevan contexto firmado.");
+            log.LogError(
+                "No se pudo leer la clave del contexto RLS: las conexiones no llevan contexto firmado. {CodigoError} {Diagnostico}",
+                "ContextoRls.LecturaClaveFallida", CaeManager.Application.Common.DiagnosticoExcepcion.Describir(ex));
             return HealthCheckResult.Degraded("No se pudo leer la clave del contexto RLS.", ex);
         }
 
