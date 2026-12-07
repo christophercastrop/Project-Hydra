@@ -543,21 +543,13 @@ public class BuzonGen2Tests : BunitContext
     }
 
     /// <summary>
-    /// Gestor CAE fuera de cartera (o cualquier rol que el comando rechaza): ve el aviso del buzón que ya podía elegir, con
-    /// el texto que no nombra Confirmar, y sin botón.
+    /// La consulta devuelve false para un Gestor CAE fuera de la Asignación de Cartera. Ve el aviso del buzón que ya
+    /// podía elegir, con el texto que no nombra Confirmar y sin botón.
     /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Fuera_de_la_Asignacion_de_Cartera_el_aviso_no_ofrece_Confirmar(bool fallaLaConsulta)
+    [Fact]
+    public async Task Fuera_de_la_Asignacion_de_Cartera_el_aviso_no_ofrece_Confirmar()
     {
-        var escenario = new Escenario
-        {
-            PuedeConfirmar = false,
-            Interceptar = (peticion, _) => fallaLaConsulta && peticion is PuedeReconocerAvisoHuecoQuery
-                ? Task.FromException<object?>(new PostgresException($"Permiso denegado para {CorreoPersonal}",
-                    "ERROR", "ERROR", PostgresErrorCodes.InsufficientPrivilege)) : null
-        };
+        var escenario = new Escenario { PuedeConfirmar = false };
         escenario.Conexiones.Add(ConAviso(ConexionAId, "CAE Norte"));
         var registro = new RegistroQueCapturaTodo<Buzon>();
         var (cut, mediador) = Renderizar(escenario, registro: registro);
@@ -571,18 +563,7 @@ public class BuzonGen2Tests : BunitContext
         BotonesConfirmar(cut).Should().BeEmpty();
         mediador.Enviados.OfType<PuedeReconocerAvisoHuecoQuery>().Should().ContainSingle();
         mediador.Enviados.OfType<ReconocerAvisoHuecoCommand>().Should().BeEmpty();
-        if (fallaLaConsulta)
-        {
-            registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
-            var entrada = registro.Entradas.Should().ContainSingle().Which;
-            entrada.Nivel.Should().Be(LogLevel.Error);
-            entrada.Contenido.Should().StartWith("Error al comprobar si se puede confirmar el aviso del hueco en Buzón.")
-                .And.Contain("Diagnostico=PostgresException (SqlState: 42501)");
-        }
-        else
-        {
-            registro.Entradas.Should().BeEmpty();
-        }
+        registro.Entradas.Should().BeEmpty();
     }
 
     [Fact]
@@ -688,7 +669,8 @@ public class BuzonGen2Tests : BunitContext
         {
             PuedeConfirmar = true,
             Interceptar = (peticion, _) => peticion is PuedeReconocerAvisoHuecoQuery
-                ? Task.FromException<object?>(new InvalidOperationException("la base no responde")) : null,
+                ? Task.FromException<object?>(new PostgresException($"Permiso denegado para {CorreoPersonal}",
+                    "ERROR", "ERROR", PostgresErrorCodes.InsufficientPrivilege)) : null,
         };
         escenario.Conexiones.Add(ConAviso(ConexionAId, "CAE Norte"));
         escenario.Carpetas[ConexionAId] = [new("entrada", "Bandeja de entrada", null, 0, 1)];
@@ -702,7 +684,11 @@ public class BuzonGen2Tests : BunitContext
         Aviso(cut)!.TextContent.Should().NotContain("Confirmar");
         BotonesConfirmar(cut).Should().BeEmpty();
         CarpetasVisibles(cut).Should().Equal(["Bandeja de entrada"]);
-        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        var entrada = registro.Entradas.Should().ContainSingle().Which;
+        entrada.Nivel.Should().Be(LogLevel.Error);
+        entrada.Contenido.Should().StartWith("Error al comprobar si se puede confirmar el aviso del hueco en Buzón.")
+            .And.Contain("Diagnostico=PostgresException (SqlState: 42501)");
     }
 
     /// <summary>

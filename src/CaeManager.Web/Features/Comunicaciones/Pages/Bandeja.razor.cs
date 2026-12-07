@@ -751,11 +751,11 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
 
     /// <summary>
     /// Carga los buzones al abrir el desplegable: los del Tenant activo con <see cref="ObtenerConexionesIntegracionQuery"/> y su
-    /// actividad, y los de cada otra Empresa gestionada con <see cref="ObtenerBuzonesVistaUnificadaQuery"/> (#2415), que pasa por la
-    /// entrada de la vista unificada. Una Empresa gestionada que no se puede leer no sale (no se inventa que no tiene buzones).
+    /// actividad, y los de cada otro Tenant beneficiario con <see cref="ObtenerBuzonesVistaUnificadaQuery"/> (#2415), que pasa por la
+    /// entrada de la vista unificada. Si falla la lectura de un Tenant beneficiario, se omite su grupo de buzones.
     /// </summary>
-    // shortcut: una lectura por Empresa gestionada en cada apertura del desplegable; mejorarlo con una query de buzones de todo el
-    // conjunto (o una caché con invalidación) si el número de Empresas gestionadas de un Gestor CAE crece.
+    // shortcut: una lectura por Tenant beneficiario en cada apertura del desplegable, mejorar con una consulta agrupada
+    // o una caché con invalidación si crece el número de Tenants beneficiarios en la Asignación de Cartera del Gestor CAE.
     private async Task CargarBuzonesDelDesplegableAsync()
     {
         if (TenantActual.TenantId is not { } activo || _cargandoBuzones) return;
@@ -834,7 +834,7 @@ public partial class Bandeja : CaeManager.Web.Components.PaginaInteractiva, IAsy
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Logger.LogWarning(
-                "No se pudieron leer los buzones de la Empresa gestionada {TenantId} para el desplegable de Comunicaciones. {Diagnostico}",
+                "No se pudieron leer los buzones del Tenant beneficiario {TenantId} para el desplegable de Comunicaciones. {Diagnostico}",
                 empresa.TenantId, DiagnosticoExcepcion.Describir(ex));
             return null;
         }
