@@ -21,11 +21,9 @@ namespace CaeManager.Infrastructure.VigilanciaNormativa;
 /// cuando el título de una publicación toca una norma de <see cref="NormasVigiladas"/>.
 /// Sin interpretar nada — ni una IA ni una regla decide si la publicación
 /// afecta de verdad al catálogo, eso lo hace una persona al revisar el
-/// aviso. Global, no por tenant (mismo tratamiento que
-/// <see cref="Coordinacion.EleccionLiderPostgresService"/> exige para
-/// evitar procesos duplicados entre réplicas) — el BOE es el mismo para
-/// todos los tenants y el destinatario del aviso es quien mantiene
-/// Project-Hydra-Negocio/CATALOGO_FORMATOS_PRL.md, no un cliente.
+/// aviso. El sondeo y el catálogo son globales y el aviso se dirige a quien
+/// mantiene el catálogo de formatos PRL. La réplica que obtiene el liderazgo
+/// lo mantiene hasta publicar el resultado para cada Tenant propietario activo.
 /// </summary>
 public class VigilanciaNormativaBoeHostedService(
     IServiceScopeFactory ambitoFactory,
@@ -58,38 +56,51 @@ public class VigilanciaNormativaBoeHostedService(
     {
         try
         {
-            var publicacionesEvaluadas = 0;
-            var fueLider = await eleccionLider.IntentarEjecutarComoLiderAsync(
-                "vigilancia-normativa-boe", async ct => publicacionesEvaluadas = await ProcesarAsync(ct), stoppingToken);
-
-            // Hallazgo de revisión Codex (REC-084/REC-126): si otra réplica ya
-            // tiene el liderazgo, el callback no corre y publicacionesEvaluadas
-            // se queda en 0 — registrar "exitosa" aquí escribiría una ejecución
-            // que no ocurrió, con un recuento falso, en la pantalla de todos
-            // los tenants. Sin liderazgo, no hay nada que registrar.
-            if (fueLider)
-                await RegistrarEjecucionEnTodosLosTenantsAsync(exitosa: true, stoppingToken, elementosEvaluados: publicacionesEvaluadas);
+            await eleccionLider.IntentarEjecutarComoLiderAsync(
+                CatalogoAutomatizaciones.VigilanciaNormativaBoe, ProcesarYPublicarResultadoAsync, stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
         }
         catch (Exception ex)
         {
-            logger.LogError("Falló un ciclo de vigilancia normativa del BOE. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
-            await RegistrarEjecucionEnTodosLosTenantsAsync(exitosa: false, stoppingToken,
-                mensajeError: "No se pudo completar la vigilancia normativa del BOE.");
+            // ASVS 4.0.3 V7.1.1: tipos, pila y SQLSTATE sin los mensajes de la excepción. El estado por Tenant
+            // propietario lo registra cada ciclo de Tenant; aquí solo falla la coordinación o la publicación.
+            logger.LogError(
+                "Falló la coordinación o la publicación del estado de la vigilancia normativa del BOE. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 
+    private async Task ProcesarYPublicarResultadoAsync(CancellationToken stoppingToken)
+    {
+        int? publicacionesEvaluadas = null;
+        string? codigoError = null;
+        try
+        {
+            publicacionesEvaluadas = await ProcesarAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            codigoError = "fallo-procesamiento-boe";
+            logger.LogError("Falló el procesamiento global del BOE ({TipoError}).", ex.GetType().Name);
+        }
+
+        await RegistrarEjecucionEnTodosLosTenantsAsync(
+            codigoError is null, stoppingToken, publicacionesEvaluadas, codigoError);
+    }
+
     /// <summary>
-    /// Este trabajo es global (mismo BOE para todos los tenants, ver
-    /// comentario de clase) — no tiene un Activo por tenant que comprobar,
-    /// pero la pantalla de Automatizaciones SÍ es por tenant, así que se
-    /// deja una marca de "última ejecución" en cada tenant activo para que
-    /// cada uno vea un dato real en vez de "—" permanente.
+    /// Publica el resultado global del BOE para Automatizaciones en cada Tenant propietario activo.
+    /// Si una escritura falla, el log identifica a ese Tenant propietario y el tipo de error.
+    /// Los demás reciben el resultado del procesamiento global.
     /// </summary>
     private async Task RegistrarEjecucionEnTodosLosTenantsAsync(
-        bool exitosa, CancellationToken stoppingToken, int? elementosEvaluados = null, string? mensajeError = null)
+        bool exitosa, CancellationToken stoppingToken, int? elementosEvaluados, string? codigoError)
     {
         List<Guid> tenantsActivos;
         using (var ambito = ambitoFactory.CreateScope())
@@ -102,12 +113,27 @@ public class VigilanciaNormativaBoeHostedService(
 
         foreach (var tenantId in tenantsActivos)
         {
-            using var ambito = ambitoFactory.CreateScope();
-            using var _ = AmbitoTenantExplicito.Establecer(tenantId);
-            var registro = ambito.ServiceProvider.GetRequiredService<IRegistroAutomatizacionesService>();
-            await registro.RegistrarEjecucionAsync(
-                CatalogoAutomatizaciones.VigilanciaNormativaBoe, exitosa, stoppingToken,
-                mensajeError: mensajeError, elementosEvaluados: elementosEvaluados);
+            stoppingToken.ThrowIfCancellationRequested();
+
+            try
+            {
+                using var ambito = ambitoFactory.CreateScope();
+                using var _ = AmbitoTenantExplicito.Establecer(tenantId);
+                var registro = ambito.ServiceProvider.GetRequiredService<IRegistroAutomatizacionesService>();
+                await registro.RegistrarEjecucionAsync(
+                    CatalogoAutomatizaciones.VigilanciaNormativaBoe, exitosa, stoppingToken,
+                    mensajeError: codigoError, elementosEvaluados: elementosEvaluados);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(
+                    "Falló el registro de la vigilancia normativa del BOE para el Tenant propietario {TenantId} ({TipoError}).",
+                    tenantId, ex.GetType().Name);
+            }
         }
     }
 
