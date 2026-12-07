@@ -115,7 +115,8 @@ public partial class VisitasGen2Tests : BunitContext
 
         public static DetalleVisitaDto Detalle(VisitaListaDto v, TramoAntelacion? tramo = null) => new(
             v.Id, v.CentroNombre, v.ClienteRazonSocial, v.EmpresaId, v.EmpresaRazonSocial, v.FechaInicio, v.FechaFin,
-            Notas: null, v.NotificadoCliente, Trabajadores: [], HoraEstimadaAcceso: null, FechaHoraSolicitudUtc: null,
+            Notas: null, v.NotificadoCliente, Trabajadores: [], TotalTrabajadores: v.TotalTrabajadores,
+            HoraEstimadaAcceso: null, FechaHoraSolicitudUtc: null,
             FechaHoraExpedienteCompletoUtc: null, AntelacionNominalHoras: 36m, AntelacionEfectivaHoras: 11m, tramo,
             AtribucionUrgencia.SinUrgencia, CentroRequiereGestionCae: v.CentroRequiereGestionCae,
             EstaCancelada: v.EstaCancelada, MotivoCancelacion: v.MotivoCancelacion, Version: v.Version);

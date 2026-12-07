@@ -14,13 +14,10 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
 
 /// <summary>
-/// Alimenta la vista de solo lectura "Ver visita" — a diferencia de
-/// <c>ObtenerVisitaPorIdQuery</c> (que solo trae los Ids de Trabajadores visibles
-/// para el formulario de edición), esta expone el nombre de cada Trabajador y
-/// el Id de Empresa, necesarios para mostrar quién entra y renderizar su
-/// documentación (ver <c>PestanaDocumentacion</c>, reutilizada tal cual desde
-/// el Context Workspace). Sin DNI: el detalle de la Visita no es una vista
-/// autorizada para él (decisión del 2026-09-24); está en la ficha del Trabajador.
+/// Alimenta el panel del listado y Visita 360. Devuelve el total de vínculos
+/// guardados y los Ids y nombres de los Trabajadores visibles según el mismo
+/// criterio que <c>ObtenerVisitaPorIdQuery</c>. El DNI se consulta en la ficha
+/// del Trabajador (decisión del 2026-09-24).
 /// </summary>
 [AreaDelEncargo("Visitas")]
 public record ObtenerDetalleVisitaQuery(Guid Id) : IRequest<DetalleVisitaDto?>;
@@ -38,6 +35,7 @@ public record DetalleVisitaDto(
     string? Notas,
     bool NotificadoCliente,
     IReadOnlyList<TrabajadorVisitaDto> Trabajadores,
+    int TotalTrabajadores,
     TimeOnly? HoraEstimadaAcceso,
     DateTime? FechaHoraSolicitudUtc,
     DateTime? FechaHoraExpedienteCompletoUtc,
@@ -134,8 +132,12 @@ public class ObtenerDetalleVisitaQueryHandler(
             .Select(vt => vt.TrabajadorId)
             .ToListAsync(cancellationToken);
 
+        var trabajadoresVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        var trabajadorIdsVisibles = trabajadoresVisibles is null
+            ? trabajadorIds
+            : trabajadorIds.Intersect(trabajadoresVisibles).ToList();
         var trabajadores = await trabajadoresContext.Trabajadores
-            .Where(t => trabajadorIds.Contains(t.Id))
+            .Where(t => trabajadorIdsVisibles.Contains(t.Id))
             .OrderBy(t => t.Apellidos).ThenBy(t => t.Nombre)
             .Select(t => new TrabajadorVisitaDto(t.Id, t.Nombre + " " + t.Apellidos))
             .ToListAsync(cancellationToken);
@@ -156,7 +158,7 @@ public class ObtenerDetalleVisitaQueryHandler(
         return new DetalleVisitaDto(
             visita.Id, visita.CentroNombre, visita.ClienteRazonSocial, visita.EmpresaId, visita.EmpresaRazonSocial,
             visita.FechaInicio, visita.FechaFin, conNotaInterna ? visita.Notas : null, visita.NotificadoCliente, trabajadores,
-            visita.HoraEstimadaAcceso, visita.FechaHoraSolicitudUtc, visita.FechaHoraExpedienteCompletoUtc,
+            trabajadorIds.Count, visita.HoraEstimadaAcceso, visita.FechaHoraSolicitudUtc, visita.FechaHoraExpedienteCompletoUtc,
             visita.AntelacionNominalHoras, visita.AntelacionEfectivaHoras, visita.Tramo, visita.Atribucion,
             requiereGestionCae,
             gestionadoPorCorreo,

@@ -9,6 +9,7 @@ using CaeManager.Application.Visitas.Commands.MarcarDocumentacionGestionada;
 using CaeManager.Application.Visitas.Commands.QuitarMarcaDocumentacionGestionada;
 using CaeManager.Application.Visitas.Commands.QuitarTrabajadorDeVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerCandidatosTrabajadorVisita;
+using CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitaPorId;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Application.Visitas.Commands.CancelarVisita;
@@ -16,6 +17,7 @@ using CaeManager.Application.Visitas.Commands.CancelarVisitas;
 using CaeManager.Application.Visitas.Commands.ReactivarVisita;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Subcontratas;
@@ -217,6 +219,31 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
     [Theory]
     [InlineData("GestorCae", false)]
     [InlineData("Administrador", true)]
+    public async Task El_detalle_proyecta_Ids_y_nombres_visibles_y_cuenta_todos_los_vinculos(string rol, bool veElVinculoHistorico)
+    {
+        using (AmbitoTenantExplicito.Establecer(_tenant))
+        {
+            _propietario.ParametrosSistema.Add(new ParametroSistema(umbralAmbarDias: 30, umbralRojoDias: 15));
+            await _propietario.SaveChangesAsync();
+        }
+        await SembrarVinculoHistoricoAsync();
+        var usuario = new CurrentUserServiceFalso(_gestor, rol, tenantOrigenId: _tenant);
+        await using var runtime = CrearContextoRuntime(usuario);
+        var handler = new ObtenerDetalleVisitaQueryHandler(runtime, runtime, runtime, runtime,
+            CrearAlcance(runtime, usuario), runtime, PoliticaNotaInternaPruebas.Con(rol));
+
+        var detalle = await handler.Handle(new ObtenerDetalleVisitaQuery(_visitaDentro), CancellationToken.None);
+
+        detalle.Should().NotBeNull();
+        var dentro = new TrabajadorVisitaDto(_trabajadorDentro, "Nora Dentro");
+        var fuera = new TrabajadorVisitaDto(_trabajadorFuera, "Iker Fuera");
+        detalle!.Trabajadores.Should().BeEquivalentTo(veElVinculoHistorico ? new[] { dentro, fuera } : new[] { dentro });
+        detalle.TotalTrabajadores.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("GestorCae", false)]
+    [InlineData("Administrador", true)]
     public async Task La_lectura_para_editar_solo_proyecta_Ids_de_Trabajadores_visibles(string rol, bool veElVinculoHistorico)
     {
         await SembrarVinculoHistoricoAsync();
@@ -349,6 +376,33 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
 
         baja.EsExitoso.Should().BeTrue(baja.EsFallido ? baja.Error.Codigo : "");
         (await TrabajadoresDeAsync(_visitaDentro)).Should().BeEquivalentTo([_trabajadorLibre]);
+    }
+
+    [Fact]
+    public async Task Quitar_trata_el_vinculo_oculto_como_ausente_y_permite_la_baja_del_visible()
+    {
+        await SembrarVinculoHistoricoAsync();
+        var version = await VersionAsync(_visitaDentro);
+        var noVinculado = await QuitarTrabajadorAsync(_gestor, "GestorCae", _visitaDentro, _trabajadorLibre);
+        var oculto = await QuitarTrabajadorAsync(_gestor, "GestorCae", _visitaDentro, _trabajadorFuera);
+
+        oculto.EsFallido.Should().BeTrue();
+        noVinculado.EsFallido.Should().BeTrue();
+        noVinculado.Error.Codigo.Should().Be("Visita.TrabajadorNoEncontrado");
+        noVinculado.Error.Mensaje.Should().Be("No encontramos este trabajador en la visita.");
+        oculto.Error.Codigo.Should().Be(noVinculado.Error.Codigo);
+        oculto.Error.Mensaje.Should().Be(noVinculado.Error.Mensaje);
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().BeEquivalentTo([_trabajadorDentro, _trabajadorFuera]);
+        (await VersionAsync(_visitaDentro)).Should().Be(version);
+
+        var visible = await QuitarTrabajadorAsync(_gestor, "GestorCae", _visitaDentro, _trabajadorDentro);
+
+        visible.EsExitoso.Should().BeTrue();
+        var ultimoOculto = await QuitarTrabajadorAsync(_gestor, "GestorCae", _visitaDentro, _trabajadorFuera);
+        ultimoOculto.EsFallido.Should().BeTrue();
+        ultimoOculto.Error.Codigo.Should().Be(noVinculado.Error.Codigo);
+        ultimoOculto.Error.Mensaje.Should().Be(noVinculado.Error.Mensaje);
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().Equal(_trabajadorFuera);
     }
 
     /// <summary>

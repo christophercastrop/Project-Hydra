@@ -101,6 +101,8 @@ public class EditarVisitaCommandHandler(
             && (request.TrabajadorIdsAlAbrir is null || request.TrabajadorIdsAlAbrir.Contains(vt.TrabajadorId))).ToList();
         if (trabajadoresQueSalen.Count > 0)
         {
+            // Si el Trabajador dejó de ser visible desde la apertura, se conserva su vínculo.
+            // El guardado aplica los demás cambios y devuelve el resultado habitual, sin aviso específico de esa baja.
             var trabajadoresVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
             if (trabajadoresVisibles is not null)
                 trabajadoresQueSalen.RemoveAll(vt => !trabajadoresVisibles.Contains(vt.TrabajadorId));

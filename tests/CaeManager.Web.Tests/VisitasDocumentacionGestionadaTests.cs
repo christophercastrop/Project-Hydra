@@ -63,6 +63,7 @@ public class VisitasDocumentacionGestionadaTests : BunitContext
         private DetalleVisitaDto Detalle() => new(
             VisitaId, "Centro Norte", "Iberojet S.A.", Guid.NewGuid(), "Instalaciones Arbeko S.L.", Hoy, Hoy.AddDays(2),
             Notas: null, NotificadoCliente: Avisada, Trabajadores: [new TrabajadorVisitaDto(Guid.NewGuid(), "Ana García Ruiz")],
+            TotalTrabajadores: 1,
             HoraEstimadaAcceso: null, FechaHoraSolicitudUtc: null, FechaHoraExpedienteCompletoUtc: null,
             AntelacionNominalHoras: null, AntelacionEfectivaHoras: null, Tramo: null, AtribucionUrgencia.SinUrgencia,
             CentroRequiereGestionCae: RequiereGestionCae, Version: Version, DocumentacionGestionadaEnUtc: GestionadaEn);
