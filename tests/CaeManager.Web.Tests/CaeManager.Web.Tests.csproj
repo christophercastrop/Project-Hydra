@@ -67,6 +67,8 @@
     <Compile Include="..\CaeManager.Application.Tests\Clientes\UnitOfWorkFalso.cs" Link="PuertaConector\UnitOfWorkFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\Common\FileStorageServiceFalso.cs" Link="PuertaConector\FileStorageServiceFalso.cs" />
     <Compile Include="..\CaeManager.Application.Tests\CurrentUserServiceFalso.cs" Link="PuertaConector\CurrentUserServiceFalso.cs" />
+    <Compile Include="..\CaeManager.Application.Tests\Comercial\TenantsQueryContextFalso.cs" Link="Integraciones\TenantsQueryContextFalso.cs" />
+    <Compile Include="..\CaeManager.Application.Tests\Integraciones\IntegracionesQueryContextFalso.cs" Link="Integraciones\IntegracionesQueryContextFalso.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -52,7 +52,8 @@ public class ReintentoVerificacionIdentidadBuzonHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo de reintento de la verificación de identidad de los buzones.");
+            logger.LogError("Falló un ciclo de reintento de la verificación de identidad de los buzones. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -86,9 +87,9 @@ public class ReintentoVerificacionIdentidadBuzonHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló el reintento de verificación de identidad de los buzones del tenant {TenantId}; se continúa con el resto.",
-                    tenantId);
+                logger.LogError(
+                    "Falló el reintento de verificación de identidad de los buzones del Tenant propietario {TenantId}; se continúa con el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

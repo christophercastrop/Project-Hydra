@@ -136,7 +136,9 @@ public class RecuperacionHuecoCorreoService(
             {
                 // Una colisión de concurrencia (otro proceso guardó la conexión) o un fallo de la base: lo rastreado se
                 // descarta y la conexión se reintenta en el ciclo siguiente, desde lo que haya en la base.
-                logger.LogWarning(ex, "Falló la recuperación del hueco de correo de {ConexionId}; se reintenta en el ciclo siguiente.", conexionId);
+                logger.LogWarning(
+                    "Falló la recuperación del hueco de correo de {ConexionId}; se reintenta en el ciclo siguiente. {Diagnostico}",
+                    conexionId, DiagnosticoExcepcion.Describir(ex));
                 descarteCambios.DescartarCambiosPendientes();
             }
         }
@@ -214,7 +216,7 @@ public class RecuperacionHuecoCorreoService(
                 var token = await accesoGraph.ObtenerAccessTokenVigenteAsync(conexion, CancellationToken.None);
                 if (token.EsFallido)
                 {
-                    logger.LogWarning("Sin token para recuperar el hueco de {ConexionId}: {Error}.", conexionId, token.Error.Mensaje);
+                    logger.LogWarning("Sin token para recuperar el hueco de {ConexionId}: {CodigoError}.", conexionId, token.Error.Codigo);
                     // El inicio y una rotación del refresh token se guardan igualmente: no se pierde nada por guardarlos.
                     await unitOfWork.SaveChangesAsync(CancellationToken.None);
                     inicio = new Inicio(ResultadoRecuperacionHueco.Interrumpida);
@@ -277,14 +279,14 @@ public class RecuperacionHuecoCorreoService(
                 if (enSegundo && !EsFalloPasajero(respuesta.Error))
                 {
                     logger.LogWarning(
-                        "La recuperación del hueco de {ConexionId} está detenida en {Segundo}: el recorrido por Id de ese segundo falló ({Error}). No se encola, el cursor no avanza y la marca se queda.",
-                        conexionId, segundoDelCursor, respuesta.Error.Mensaje);
+                        "La recuperación del hueco de {ConexionId} está detenida en {Segundo}: el recorrido por Id de ese segundo falló ({CodigoError}). No se encola, el cursor no avanza y la marca se queda.",
+                        conexionId, segundoDelCursor, respuesta.Error.Codigo);
                     return await RegistrarAtascoAsync(conexionId, recuperacion, cancellationToken);
                 }
 
                 logger.LogWarning(
-                    "Falló la página {Pagina} de la recuperación del hueco de {ConexionId}: {Error}. La marca y el cursor se quedan.",
-                    pagina, conexionId, respuesta.Error.Mensaje);
+                    "Falló la página {Pagina} de la recuperación del hueco de {ConexionId}: {CodigoError}. La marca y el cursor se quedan.",
+                    pagina, conexionId, respuesta.Error.Codigo);
                 return new Listado(ResultadoRecuperacionHueco.Interrumpida);
             }
 
@@ -331,8 +333,8 @@ public class RecuperacionHuecoCorreoService(
                         if (porFecha.EsFallido)
                         {
                             logger.LogWarning(
-                                "Falló la página {Pagina} de la recuperación del hueco de {ConexionId}: {Error}. La marca y el cursor se quedan.",
-                                pagina, conexionId, porFecha.Error.Mensaje);
+                                "Falló la página {Pagina} de la recuperación del hueco de {ConexionId}: {CodigoError}. La marca y el cursor se quedan.",
+                                pagina, conexionId, porFecha.Error.Codigo);
                             return new Listado(ResultadoRecuperacionHueco.Interrumpida);
                         }
 

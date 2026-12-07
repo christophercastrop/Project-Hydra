@@ -67,7 +67,8 @@ public class SuscripcionAlRehabilitarService(
         catch (Exception ex)
         {
             logger.LogWarning(
-                ex, "No se pudo guardar la marca de hueco de la conexión {ConexionId} antes de llamar a Graph: no se llama.", conexion.Id);
+                "No se pudo guardar la marca de hueco de la conexión {ConexionId} antes de llamar a Graph: no se llama. {Diagnostico}",
+                conexion.Id, DiagnosticoExcepcion.Describir(ex));
             descarteCambios.DescartarCambiosPendientes();
             throw;
         }
@@ -98,8 +99,8 @@ public class SuscripcionAlRehabilitarService(
                 return Result.Fallo<SuscripcionVigente>(renovacion.Error);
 
             logger.LogWarning(
-                "La suscripción {SubscriptionId} de la conexión {ConexionId} ya no se puede renovar ({Error}): se crea otra antes de rehabilitarla.",
-                suscripcion.GraphSubscriptionId, conexion.Id, renovacion.Error.Mensaje);
+                "La suscripción {SubscriptionId} de la conexión {ConexionId} ya no se puede renovar ({CodigoError}): se crea otra antes de rehabilitarla.",
+                suscripcion.GraphSubscriptionId, conexion.Id, renovacion.Error.Codigo);
 
             // El rechazo definitivo es la observación de que la suscripción ya no vive: la misma regla con la expiración
             // efectiva min(guardada, hora de la respuesta), guardada antes del POST de la sustituta. En cuanto la fila
@@ -152,11 +153,13 @@ public class SuscripcionAlRehabilitarService(
         {
             var eliminada = await graphClient.EliminarSuscripcionAsync(accessToken, vigente.GraphSubscriptionId, cancellationToken);
             if (eliminada.EsFallido)
-                logger.LogWarning("No se pudo eliminar la suscripción huérfana {SubscriptionId}: {Error}", vigente.GraphSubscriptionId, eliminada.Error.Mensaje);
+                logger.LogWarning("No se pudo eliminar la suscripción huérfana {SubscriptionId}: {CodigoError}",
+                    vigente.GraphSubscriptionId, eliminada.Error.Codigo);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "No se pudo eliminar la suscripción huérfana {SubscriptionId}.", vigente.GraphSubscriptionId);
+            logger.LogWarning("No se pudo eliminar la suscripción huérfana {SubscriptionId}. {Diagnostico}",
+                vigente.GraphSubscriptionId, DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

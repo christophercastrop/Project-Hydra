@@ -53,7 +53,7 @@ public class RecuperacionHuecoCorreoHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo de recuperación del hueco de correo.");
+            logger.LogError("Falló un ciclo de recuperación del hueco de correo. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -89,9 +89,9 @@ public class RecuperacionHuecoCorreoHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló la recuperación del hueco de correo del tenant {TenantId}; se continúa con el resto de tenants en este ciclo.",
-                    tenantId);
+                logger.LogError(
+                    "Falló la recuperación del hueco de correo del Tenant propietario {TenantId}; se continúa con el resto de Tenants en este ciclo. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }
