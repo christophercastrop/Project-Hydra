@@ -84,9 +84,9 @@ public sealed class AvisoDeCarteraSinGestorCae(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             catalogo.DescartarPendientes();
-            logger.LogWarning(ex,
-                "Se desactivó a un Gestor CAE y {Cuantos} Tenants beneficiarios quedaron sin Gestor CAE en el Operador CAE {TenantId}, pero no se pudo avisar.",
-                sinGestorCae.Count, operadorTenantId);
+            logger.LogWarning(
+                "Se desactivó a un Gestor CAE y {Cuantos} Tenants beneficiarios quedaron sin Gestor CAE en el Operador CAE {TenantId}, pero no se pudo avisar. {Diagnostico}",
+                sinGestorCae.Count, operadorTenantId, DiagnosticoExcepcion.Describir(ex));
         }
     }
 

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CaeManager.Application.Comercial.Common;
 using CaeManager.Infrastructure.Comercial;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -179,24 +180,31 @@ public class StripePaymentProviderTests
     /// Un fallo de red no sale como excepción (el webhook respondería 500), sino como fallo
     /// controlado del proveedor, que el webhook traduce a 503 para que Stripe reintente.
     /// </summary>
-    [Fact]
-    public async Task ObtenerSuscripcionAsync_convierte_un_fallo_de_red_en_proveedor_no_disponible()
+    [Theory]
+    [InlineData(false, "PaymentProvider.NoDisponible", "Stripe no respondió al consultar la suscripción", nameof(HttpRequestException))]
+    [InlineData(true, "PaymentProvider.ErrorApi", "Error consultando la suscripción", nameof(Stripe.StripeException))]
+    public async Task ObtenerSuscripcionAsync_registra_un_fallo_del_proveedor_sin_datos_personales(
+        bool fallaApi, string codigo, string textoFijo, string tipo)
     {
+        var registro = new RegistroQueCapturaTodo<StripePaymentProvider>();
         var proveedor = new StripePaymentProvider(
-            Options.Create(new StripeOptions { ApiKey = ApiKey, WebhookSecret = WebhookSecret }), NullLogger<StripePaymentProvider>.Instance)
+            Options.Create(new StripeOptions { ApiKey = ApiKey, WebhookSecret = WebhookSecret }), registro)
         {
-            ManejadorHttp = new RedCaida(),
+            ManejadorHttp = new RedCaida(fallaApi),
         };
 
         var resultado = await proveedor.ObtenerSuscripcionAsync("sub_123");
 
         resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be("PaymentProvider.NoDisponible");
+        resultado.Error.Codigo.Should().Be(codigo);
+        registro.DebeRegistrarDiagnostico(textoFijo, tipo, "IdSuscripcion=sub_123");
     }
 
-    private sealed class RedCaida : HttpMessageHandler
+    private sealed class RedCaida(bool fallaApi) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            throw new HttpRequestException("conexión rechazada");
+            fallaApi
+                ? throw new Stripe.StripeException("persona@ejemplo.test")
+                : throw new HttpRequestException("persona@ejemplo.test");
     }
 }

@@ -39,7 +39,7 @@ public class PurgaRegistrosCaducadosHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló la purga de registros de auditoría fuera de retención.");
+            logger.LogError("Falló la purga de registros de auditoría fuera de retención. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 

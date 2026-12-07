@@ -4,6 +4,7 @@ using CaeManager.Application.Usuarios.Queries.ObtenerAvatarPropio;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Usuarios.Pages;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,12 +24,15 @@ public class MiAvatarTests : BunitContext
     private const string Rebote = "mi-emblema-vista-figura-rebota";
     private readonly MediatorFalso _mediador = new();
 
+    private readonly RegistroQueCapturaTodo<MiAvatar> _registro = new();
+
     public MiAvatarTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
         Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        Services.AddSingleton<ILogger<MiAvatar>>(_registro);
         Services.AddScoped<ToastService>();
         Services.AddSingleton<IMediator>(_mediador);
         AddAuthorization().SetAuthorized("marta.ibarra@ejemplo.test");
@@ -165,6 +169,7 @@ public class MiAvatarTests : BunitContext
 
         cut.FindAll("[role=alert]").Should().BeEmpty();
         cut.Find(".mi-emblema-guardar").Should().NotBeNull("la pantalla carga con normalidad");
+        _registro.DebeRegistrarDiagnostico("No se pudo cargar el avatar de la cuenta", nameof(InvalidOperationException));
     }
 
     [Fact]
@@ -226,6 +231,7 @@ public class MiAvatarTests : BunitContext
         aviso.Mensaje.Should().Be("No pudimos guardar el avatar.");
         aviso.TextoAccion.Should().Be("Reintentar");
         cut.FindAll(".mi-emblema-guardar").Should().ContainSingle("la pantalla sigue en pie");
+        _registro.DebeRegistrarDiagnostico("No se pudo guardar el avatar de la cuenta", nameof(InvalidOperationException));
     }
 
     // ---------- 1:1 con el export de Design (§B, DDL-083): textos, vista previa en contexto, medidas ----------
@@ -316,12 +322,12 @@ public class MiAvatarTests : BunitContext
                     return (Task<TResponse>)(object)Carga.Task;
                 case ObtenerAvatarPropioQuery when FallosDeCarga > 0:
                     FallosDeCarga--;
-                    return Task.FromException<TResponse>(new InvalidOperationException("Fallo simulado."));
+                    return Task.FromException<TResponse>(new InvalidOperationException("persona@ejemplo.test"));
                 case ElegirAvatarPropioCommand elegir when Guardado is not null:
                     Elegidas.Add(elegir.Clave);
                     return (Task<TResponse>)(object)Guardado.Task;
                 case ElegirAvatarPropioCommand when ExcepcionAlElegir:
-                    return Task.FromException<TResponse>(new InvalidOperationException("Fallo simulado."));
+                    return Task.FromException<TResponse>(new InvalidOperationException("persona@ejemplo.test"));
             }
 
             object? respuesta = request switch

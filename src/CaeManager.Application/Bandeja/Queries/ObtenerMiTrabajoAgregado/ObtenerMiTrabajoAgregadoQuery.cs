@@ -279,7 +279,7 @@ public class ObtenerMiTrabajoAgregadoQueryHandler(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "Mi trabajo: no se pudo construir la cola del Tenant {TenantId}; se devuelve el resto de la cartera.", tenant.TenantId);
+            logger.LogError("Mi trabajo: no se pudo construir la cola del Tenant {TenantId}; se devuelve el resto de la cartera. {Diagnostico}", tenant.TenantId, DiagnosticoExcepcion.Describir(ex));
             return new ParteMiTrabajoDto(0, 0, NoConsultado: new TenantNoConsultadoDto(tenant.TenantId, tenant.Nombre, tenant.EsOrigen));
         }
     }

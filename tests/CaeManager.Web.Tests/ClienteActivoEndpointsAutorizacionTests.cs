@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
@@ -7,6 +8,7 @@ using CaeManager.Domain.Soporte;
 using CaeManager.Domain.Tenants;
 using CaeManager.Web.Features.Tenants;
 using CaeManager.Web.Services;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Builder;
@@ -508,6 +510,66 @@ public class ClienteActivoEndpointsAutorizacionTests
             (Destino, (Guid?)operacion.Id, RegistroCambioContextoService.OrigenPorDefecto, RegistroSeleccionVigente.Huella(token)));
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task La_seleccion_por_defecto_exige_cartera_y_depura_el_fallo_de_auditoria(bool tieneCartera, bool fallaAuditoria)
+    {
+        await using var db = await CrearContexto();
+        var ahora = DateTime.UtcNow;
+        var operacion = AsignacionOperacion.Externa(Destino, Origen, ServicioCae.Outbound, AmbitoAsignacion.Universal,
+            ahora.AddDays(-2), null, ahora);
+        var delegacion = new DelegacionTenant(Origen, Destino);
+        operacion.FijarOrigen(delegacion);
+        db.AddRange(operacion, delegacion);
+        if (tieneCartera)
+            db.Add(AsignacionCartera.Externa(operacion, Usuario, "GestorCae", AmbitoAsignacion.Universal,
+                ahora.AddDays(-2), null, ahora));
+        await db.SaveChangesAsync();
+
+        var auditoria = new RegistroCambioFalso { Lanzar = fallaAuditoria };
+        using var servicios = new ServiceCollection().AddSingleton<IRegistroCambioContexto>(auditoria).BuildServiceProvider();
+        var http = new DefaultHttpContext
+        {
+            RequestServices = servicios,
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Usuario.ToString())], "Prueba")),
+        };
+        http.Request.Method = HttpMethods.Get;
+        http.Request.Path = "/";
+        http.Request.Headers.Accept = "text/html";
+        var mediator = System.Reflection.DispatchProxy.Create<MediatR.IMediator, MediatorConTenantPorDefecto>();
+        var registro = new RegistroQueCapturaTodo<TenantBeneficiarioPorDefectoMiddleware>();
+        var continuaciones = 0;
+        var middleware = new TenantBeneficiarioPorDefectoMiddleware(_ =>
+        {
+            continuaciones++;
+            return Task.CompletedTask;
+        });
+
+        await middleware.InvokeAsync(http, mediator, new UsuarioActual(), db, db, _protector, registro);
+
+        if (tieneCartera && !fallaAuditoria)
+        {
+            continuaciones.Should().Be(0);
+            http.Response.StatusCode.Should().Be(StatusCodes.Status302Found);
+            http.Response.Headers.SetCookie.Should().ContainSingle(c => c!.StartsWith(ClienteActivoSeleccionado.NombreCookie + "="));
+            auditoria.Cambios.Should().ContainSingle().Which.Destino.Should().Be(Destino);
+        }
+        else
+        {
+            continuaciones.Should().Be(1);
+            http.Response.Headers.SetCookie.Should().BeEmpty();
+            http.Response.Headers.Location.Should().BeEmpty();
+            auditoria.Cambios.Should().BeEmpty();
+        }
+
+        if (fallaAuditoria)
+            registro.DebeRegistrarDiagnostico("No se pudo evaluar el Tenant beneficiario por defecto", nameof(InvalidOperationException));
+        else
+            registro.Entradas.Should().BeEmpty();
+    }
+
     /// <summary>La lista del selector con un único Tenant beneficiario gestionado de la cartera: el Tenant por defecto.</summary>
     public class MediatorConTenantPorDefecto : System.Reflection.DispatchProxy
     {
@@ -535,7 +597,7 @@ public class ClienteActivoEndpointsAutorizacionTests
         public Task RegistrarCambioAsync(Guid tenantDestinoId, Guid? asignacionOperacionId, string origen,
             string versionSeleccion, CancellationToken cancellationToken)
         {
-            if (Lanzar) throw new InvalidOperationException("Auditoría fallida de prueba.");
+            if (Lanzar) throw new InvalidOperationException("persona@ejemplo.test");
             Cambios.Add((tenantDestinoId, asignacionOperacionId, origen, versionSeleccion));
             return Task.CompletedTask;
         }

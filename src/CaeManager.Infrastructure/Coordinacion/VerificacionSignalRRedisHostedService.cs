@@ -37,10 +37,11 @@ public class VerificacionSignalRRedisHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex,
+            logger.LogError(
                 "Backplane de SignalR: SignalR:Redis está activado pero no se pudo conectar. " +
                 "Revisa la cadena de conexión — mientras tanto, cada réplica sigue con su propio " +
-                "backplane en memoria, así que un circuito puede perderse si el balanceador cambia de réplica.");
+                "backplane en memoria, así que un circuito puede perderse si el balanceador cambia de réplica. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 

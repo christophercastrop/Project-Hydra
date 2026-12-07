@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Usuarios;
 using CaeManager.Application.Usuarios.Commands.ElegirAvatarPropio;
 using CaeManager.Application.Usuarios.Queries.ObtenerAvatarPropio;
@@ -79,7 +80,7 @@ public partial class MiAvatar : CaeManager.Web.Components.PaginaInteractiva
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
-            Logger.LogError(excepcion, "No se pudo cargar el avatar de la cuenta");
+            Logger.LogError("No se pudo cargar el avatar de la cuenta. {Diagnostico}", DiagnosticoExcepcion.Describir(excepcion));
             _errorCarga = true;
         }
         finally
@@ -136,7 +137,7 @@ public partial class MiAvatar : CaeManager.Web.Components.PaginaInteractiva
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
-            Logger.LogError(excepcion, "No se pudo guardar el avatar de la cuenta");
+            Logger.LogError("No se pudo guardar el avatar de la cuenta. {Diagnostico}", DiagnosticoExcepcion.Describir(excepcion));
             AvisarErrorAlGuardar(Textos["AvatarErrorGuardar"], clave);
         }
         finally

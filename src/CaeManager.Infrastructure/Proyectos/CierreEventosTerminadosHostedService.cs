@@ -84,7 +84,7 @@ public class CierreEventosTerminadosHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo de cierre de eventos terminados.");
+            logger.LogError("Falló un ciclo de cierre de eventos terminados. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -124,9 +124,9 @@ public class CierreEventosTerminadosHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló el cierre de eventos terminados del Tenant propietario {TenantId}; se continúa con el resto.",
-                    tenantId);
+                logger.LogError(
+                    "Falló el cierre de eventos terminados del Tenant propietario {TenantId}; se continúa con el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

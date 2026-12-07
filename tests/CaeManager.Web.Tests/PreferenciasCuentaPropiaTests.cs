@@ -4,6 +4,7 @@ using CaeManager.Domain.Auditoria;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
@@ -39,7 +40,7 @@ public sealed class PreferenciasCuentaPropiaTests : IAsyncLifetime
     private readonly SqliteConnection _conexion = new("Data Source=:memory:");
     private readonly ComandosAnotados _comandos = new();
     private readonly EscrituraAjena _ajena;
-    private readonly RegistroCapturado _registro = new();
+    private readonly RegistroQueCapturaTodo<PreferenciasCuentaPropia> _registro = new();
     private CaeManagerDbContext _contexto = null!;
     private PreferenciasCuentaPropia _preferencias = null!;
 
@@ -274,25 +275,23 @@ public sealed class PreferenciasCuentaPropiaTests : IAsyncLifetime
 
     /// <summary>
     /// El 42501 también lo da una violación de <c>WITH CHECK</c> de una política RLS, y los llamadores solo ven el valor
-    /// del enum: sin esta traza esa denegación no dejaría diagnóstico. Se exige la excepción original adjunta y que el
-    /// resultado siga siendo <see cref="ResultadoEscrituraCuenta.NoPermitida"/>.
+    /// del enum. El registro conserva el usuario, el SQLSTATE y el diagnóstico depurado de la causa.
     /// </summary>
     [Fact]
-    public async Task Un_42501_deja_una_entrada_de_registro_con_la_excepcion_adjunta_y_sigue_devolviendo_NoPermitida()
+    public async Task Un_42501_registra_el_diagnostico_depurado_y_sigue_devolviendo_NoPermitida()
     {
         var denegacion = new PostgresException(
-            "permission denied for table AspNetUsers", "ERROR", "ERROR", PostgresErrorCodes.InsufficientPrivilege);
+            "persona@ejemplo.test", "ERROR", "ERROR", PostgresErrorCodes.InsufficientPrivilege);
         _comandos.FalloEnActualizacion = denegacion;
 
         var resultado = await _preferencias.GuardarTemaAsync(_usuarioId, TemaPreferido.Oscuro);
 
         resultado.Should().Be(ResultadoEscrituraCuenta.NoPermitida);
-        var entrada = _registro.Entradas.Should().ContainSingle("una denegación deja una sola traza, sin duplicar por reintento").Subject;
+        _registro.Entradas.Should().ContainSingle("una denegación deja una sola traza, sin duplicar por reintento");
+        var entrada = _registro.DebeRegistrarDiagnostico("Escritura de preferencias de la cuenta",
+            nameof(DbUpdateException), $"UsuarioId={_usuarioId}", "SqlState=42501");
         entrada.Nivel.Should().Be(LogLevel.Warning);
-        entrada.Excepcion.Should().BeOfType<DbUpdateException>().Which.InnerException
-            .Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
-        entrada.Mensaje.Should().Contain(PostgresErrorCodes.InsufficientPrivilege).And.Contain(denegacion.MessageText,
-            "el texto de la base es lo que dice qué tabla o política negó la escritura");
+        entrada.Contenido.Should().Contain("PostgresException (SqlState: 42501)");
     }
 
     [Fact]
@@ -301,21 +300,6 @@ public sealed class PreferenciasCuentaPropiaTests : IAsyncLifetime
         (await _preferencias.GuardarTemaAsync(_usuarioId, TemaPreferido.Oscuro)).Should().Be(ResultadoEscrituraCuenta.Guardada);
 
         _registro.Entradas.Should().BeEmpty();
-    }
-
-    private sealed record EntradaDeRegistro(LogLevel Nivel, Exception? Excepcion, string Mensaje);
-
-    private sealed class RegistroCapturado : ILogger<PreferenciasCuentaPropia>
-    {
-        public List<EntradaDeRegistro> Entradas { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter) =>
-            Entradas.Add(new EntradaDeRegistro(logLevel, exception, formatter(state, exception)));
     }
 
     [Fact]

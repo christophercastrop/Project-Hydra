@@ -107,9 +107,15 @@ public class ObtenerContextoMarcoQueryTests
     [Fact]
     public async Task Si_el_perfil_de_vocabulario_falla_se_pinta_con_el_perfil_por_defecto_y_no_se_lee_nada_mas()
     {
-        var emisor = new Emisor(FallaEn<ObtenerPerfilVocabularioActualQuery>());
+        var registro = new RegistroQueCapturaTodo<ObtenerContextoMarcoQueryHandler>();
+        var emisor = new Emisor(r => r is ObtenerPerfilVocabularioActualQuery
+            ? throw new InvalidOperationException("persona@ejemplo.test") : Respuestas(r));
 
-        var contexto = await Componer(emisor);
+        var contexto = await new ObtenerContextoMarcoQueryHandler(emisor, registro)
+            .Handle(new ObtenerContextoMarcoQuery(), CancellationToken.None);
+
+        registro.DebeRegistrarDiagnostico("No se pudo leer el perfil de vocabulario del marco",
+            nameof(InvalidOperationException), "Parte=el perfil de vocabulario");
 
         contexto.PerfilVocabulario.Should().Be(PerfilVocabularioTenant.ClienteDirecto);
         contexto.ClientesAutorizados.Should().Equal(Propio, Beneficiario);

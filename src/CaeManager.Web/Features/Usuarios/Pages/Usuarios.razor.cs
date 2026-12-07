@@ -1151,7 +1151,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         }
         catch (Exception excepcion)
         {
-            Logger.LogError(excepcion, "Fallo al guardar el usuario {UsuarioId}.", _editandoId);
+            Logger.LogError("Fallo al guardar el usuario {UsuarioId}. {Diagnostico}", _editandoId, DiagnosticoExcepcion.Describir(excepcion));
             _mensajeErrorFormulario =
                 "No pudimos guardar los cambios. Vuelve a intentarlo — no hemos perdido nada de lo que has escrito.";
         }
@@ -1697,7 +1697,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         }
         catch (Exception excepcion)
         {
-            Logger.LogError(excepcion, "Fallo al cambiar la activación del usuario {UsuarioId}.", usuarioLista.Id);
+            Logger.LogError("Fallo al cambiar la activación del usuario {UsuarioId}. {Diagnostico}", usuarioLista.Id, DiagnosticoExcepcion.Describir(excepcion));
             ToastService.Mostrar(
                 usuarioLista.Activo
                     ? "No pudimos desactivar esta cuenta. Vuelve a intentarlo."
@@ -2053,7 +2053,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         }
         catch (Exception excepcion)
         {
-            Logger.LogError(excepcion, "Fallo al leer la cartera de {UsuarioId} para desactivarlo.", usuarioLista.Id);
+            Logger.LogError("Fallo al leer la cartera de {UsuarioId} para desactivarlo. {Diagnostico}", usuarioLista.Id, DiagnosticoExcepcion.Describir(excepcion));
             ToastService.Mostrar(TextosUsuarios["DesactivarErrorAlPreparar"].Value, TonoToast.Error);
             return;
         }
@@ -2146,7 +2146,7 @@ public partial class Usuarios : CaeManager.Web.Components.PaginaIntegrableConfig
         }
         catch (Exception excepcion)
         {
-            Logger.LogError(excepcion, "Fallo al releer la cartera de {UsuarioId} para desactivarlo.", usuario.Id);
+            Logger.LogError("Fallo al releer la cartera de {UsuarioId} para desactivarlo. {Diagnostico}", usuario.Id, DiagnosticoExcepcion.Describir(excepcion));
             QuitarDestinoRechazado(destinoRechazado);
             _carteraIlegible = true;
             _errorDesactivar = TextosUsuarios["DesactivarCarteraNoLegible"].Value;

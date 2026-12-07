@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
+using CaeManager.Application.Common;
 using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Infrastructure.HerramientasPdf;
@@ -282,7 +283,7 @@ public sealed class LanzadorProcesoAislado(ILogger<LanzadorProcesoAislado> logge
             () => MatarArbol(proceso),
             proceso.WaitForExitAsync,
             EsperaDeMuerte,
-            ex => logger.LogWarning(ex, "No se pudo confirmar que terminara un proceso aislado ({Id}); puede seguir vivo.", id));
+            ex => logger.LogWarning("No se pudo confirmar que terminara un proceso aislado ({Id}); puede seguir vivo. {Diagnostico}", id, DiagnosticoExcepcion.Describir(ex)));
 
     /// <summary>
     /// <c>true</c> solo si el hijo consta terminado: ya había salido, o salió dentro de <paramref name="margen"/> tras

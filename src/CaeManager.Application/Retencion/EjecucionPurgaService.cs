@@ -198,13 +198,12 @@ public class EjecucionPurgaService(
                 {
                     // No se aborta la purga entera por un archivo: el resto de
                     // la supresión sigue siendo válida y necesaria. Este
-                    // documento se queda como estaba. El detalle de la
-                    // excepción va al log, no a IncidenciaPurga — esa es
-                    // durable y no debe llevar rutas de almacenamiento ni
-                    // otros detalles internos crudos.
-                    logger.LogError(ex,
-                        "No se pudo borrar el archivo del documento {DocumentoId} durante la purga: se deja sin anonimizar para que un reintento posterior pueda encontrarlo.",
-                        documento.Id);
+                    // documento se queda como estaba. El log conserva el
+                    // diagnóstico depurado y la IncidenciaPurga durable
+                    // conserva un motivo fijo.
+                    logger.LogError(
+                        "No se pudo borrar el archivo del documento {DocumentoId} durante la purga: se deja sin anonimizar para que un reintento posterior pueda encontrarlo. {Diagnostico}",
+                        documento.Id, DiagnosticoExcepcion.Describir(ex));
                     noSuprimidos.Add(documento.Id);
                     incidencias.Add(IncidenciaPurga.Crear(
                         solicitudId, documento.Id, TipoIncidenciaPurga.FalloEliminacionArchivo,

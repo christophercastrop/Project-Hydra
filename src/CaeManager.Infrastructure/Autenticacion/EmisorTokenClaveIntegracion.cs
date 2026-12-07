@@ -48,7 +48,7 @@ public class EmisorTokenClaveIntegracion(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "No se pudo registrar el último uso de la Clave de Integración del Tenant {ClaveId}.", clave.Id);
+            logger.LogWarning("No se pudo registrar el último uso de la Clave de Integración del Tenant {ClaveId}. {Diagnostico}", clave.Id, DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

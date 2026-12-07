@@ -59,7 +59,7 @@ public class LimpiezaSolicitudesAltaHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló la limpieza de Solicitudes de alta.");
+            logger.LogError("Falló la limpieza de Solicitudes de alta. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 

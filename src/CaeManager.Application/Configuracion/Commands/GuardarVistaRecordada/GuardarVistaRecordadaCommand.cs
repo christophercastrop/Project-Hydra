@@ -89,8 +89,8 @@ public class GuardarVistaRecordadaCommandHandler(
 
                 // Dos fallos seguidos ya no son esa carrera. Se deja escrito y se responde con un
                 // fallo legible: recordar la vista es una comodidad, no rompe la pantalla.
-                logger.LogWarning(excepcion,
-                    "No se pudo recordar la vista de {Pantalla} tras {Intentos} intentos.", request.Pantalla, IntentosMaximos);
+                logger.LogWarning(
+                    "No se pudo recordar la vista de {Pantalla} tras {Intentos} intentos. {Diagnostico}", request.Pantalla, IntentosMaximos, DiagnosticoExcepcion.Describir(excepcion));
                 return Result.Fallo(Error.Crear(
                     "VistaRecordada.NoGuardada", "No pudimos recordar esta vista. Tus filtros siguen aplicados."));
             }

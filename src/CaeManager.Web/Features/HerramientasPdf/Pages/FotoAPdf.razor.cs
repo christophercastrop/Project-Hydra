@@ -366,7 +366,7 @@ public partial class FotoAPdf : CaeManager.Web.Components.PaginaInteractiva, IAs
         }
         catch (Exception ex) when (ex is PresupuestoMemoriaAgotadoException or CuotaSubidaMasivaSuperadaException or IOException)
         {
-            Logger.LogInformation(ex, "Foto a PDF sin espacio para generar");
+            Logger.LogInformation("Foto a PDF sin espacio para generar. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _error = Textos["ErrorSinEspacio"];
         }
         catch (Exception ex) when (ex is JSException or JSDisconnectedException)
