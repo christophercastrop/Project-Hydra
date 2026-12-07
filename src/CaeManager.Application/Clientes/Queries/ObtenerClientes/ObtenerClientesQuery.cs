@@ -153,9 +153,9 @@ public sealed record RecuentoAlertasClienteDto(int Vencidos, int Pendientes, int
 /// Lleva lo justo para nombrarla en la ventana del listado y para corregirla sin salir de él: con
 /// <see cref="DocumentoId"/> se renueva ese documento; sin él, se da de alta el que falta con
 /// <see cref="TrabajadorId"/> y <see cref="TipoDocumentoId"/>. La atribución es la de la alerta: una de
-/// vigencia va al Cliente empresarial titular del Centro visible de la Asignación activa más reciente
-/// del Trabajador (<c>IResolverClientePrincipalService</c>). Una de documento faltante va al Cliente
-/// empresarial titular del Centro donde falta.
+/// vigencia va a la Empresa titular del Centro de Trabajo (<c>Centro.ClienteId</c>) visible de la Asignación activa más reciente
+/// del Trabajador (<c>IResolverClientePrincipalService</c>). Una de documento faltante va a la Empresa
+/// titular del Centro de Trabajo donde falta.
 /// </para>
 /// </summary>
 /// <param name="Clave">Identidad de la alerta entre las de su fila (<c>AlertaDto.IdDeFila</c>): sirve de <c>@key</c>.</param>
