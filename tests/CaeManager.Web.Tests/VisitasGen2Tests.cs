@@ -1118,13 +1118,14 @@ public partial class VisitasGen2Tests : BunitContext
     }
 
     /// <summary>
-    /// La comprobación previa cuenta pendientes entre los Trabajadores visibles y los ordena
-    /// del peor estado al mejor. El subtítulo usa el total de vínculos D-7 de la Visita.
+    /// La comprobación previa se deriva de la documentación que ya trae la
+    /// query: cuenta quién tiene algo pendiente y los pone primero, del peor
+    /// estado al mejor, en vez del orden por nombre que llega.
     /// </summary>
     [Fact]
     public async Task La_comprobacion_previa_resume_los_pendientes_y_los_pone_primero()
     {
-        var norte = Visita("Centro Norte") with { TotalTrabajadores = 4 };
+        var norte = Visita("Centro Norte");
         var mediator = new MediatorVisitas
         {
             Documentacion = new DocumentacionVisitaDto(Guid.NewGuid(),
@@ -1141,7 +1142,6 @@ public partial class VisitasGen2Tests : BunitContext
         await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
         await IrAPestanaAsync(cut, "Documentación");
 
-        cut.FindAll(".detalle-visita-subtitulo").Select(e => e.TextContent.Trim()).Should().Contain("Trabajadores que entran (4)");
         cut.Find(".visitas-detalle-resumen").TextContent.Should()
             .Be("2 de 3 trabajadores tienen documentación pendiente para este centro.");
 
@@ -1159,31 +1159,6 @@ public partial class VisitasGen2Tests : BunitContext
 
         static TrabajadorDocumentacionDto Trabajador(string nombre, EstadoDocumento peor) =>
             new(Guid.NewGuid(), nombre, "Instalaciones Arbeko S.L.", new SeccionDocumentacionDto(peor, []));
-    }
-
-    [Fact]
-    public async Task La_pestana_documentacion_solo_muestra_el_estado_vacio_con_total_cero()
-    {
-        var sinTrabajadores = Visita("Centro Norte") with { TotalTrabajadores = 0 };
-        var sinTrabajadoresVisibles = Visita("Planta Zaragoza") with { TotalTrabajadores = 2 };
-        var mediator = new MediatorVisitas
-        {
-            Visitas = { sinTrabajadores, sinTrabajadoresVisibles },
-            Documentacion = new(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), []),
-        };
-        var cut = Renderizar(mediator);
-
-        await BotonVistaRapida(cut, "Centro Norte").ClickAsync(new MouseEventArgs());
-        await IrAPestanaAsync(cut, "Documentación");
-        cut.Find(".drawer-panel").TextContent.Should().Contain("Sin trabajadores")
-            .And.Contain("Esta visita todavía no tiene trabajadores asignados.");
-        await cut.Find(".drawer-panel .drawer-cerrar").ClickAsync(new MouseEventArgs());
-
-        await BotonVistaRapida(cut, "Planta Zaragoza").ClickAsync(new MouseEventArgs());
-        await IrAPestanaAsync(cut, "Documentación");
-        cut.Find(".drawer-panel").TextContent.Should().NotContain("Sin trabajadores")
-            .And.NotContain("Esta visita todavía no tiene trabajadores asignados.");
-        cut.FindAll(".detalle-visita-subtitulo").Select(e => e.TextContent.Trim()).Should().Contain("Trabajadores que entran (2)");
     }
 
     /// <summary>

@@ -668,27 +668,11 @@ public partial class Visita360PaginaTests : BunitContext
     [Fact]
     public void Sin_trabajadores_no_hay_anillo_ni_banda_y_se_ofrece_editar()
     {
-        var detalle = Detalle() with { Trabajadores = [], TotalTrabajadores = 0 };
-        var (cut, _) = Montar(detalle, documentacion: new(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), []));
+        var (cut, _) = Montar(Detalle(), documentacion: new(Guid.NewGuid(), new(EstadoDocumento.Vigente, []), []));
 
         cut.FindAll("[data-pieza=anillo]").Should().BeEmpty();
         cut.FindAll("[data-pieza=banda]").Should().BeEmpty();
-        cut.Markup.Should().Contain("Sin trabajadores").And.Contain("Esta visita todavía no tiene trabajadores asignados.");
-        cut.FindAll(".estado-vacio-accion button").Should().ContainSingle(b => b.TextContent.Trim() == "Editar visita");
-    }
-
-    [Fact]
-    public void Sin_trabajadores_visibles_la_comprobacion_muestra_la_documentacion_de_empresa()
-    {
-        var detalle = Detalle() with { Trabajadores = [], TotalTrabajadores = 2 };
-        var documentacion = new DocumentacionVisitaDto(detalle.EmpresaId,
-            new(EstadoDocumento.Vigente, [Documento("RNT", EstadoDocumento.Vigente)]), []);
-        var (cut, _) = Montar(detalle, documentacion: documentacion);
-
-        cut.Markup.Should().NotContain("Sin trabajadores").And.NotContain("Esta visita todavía no tiene trabajadores asignados.");
-        cut.FindAll(".estado-vacio-accion button").Should().NotContain(b => b.TextContent.Trim() == "Editar visita");
-        cut.FindAll(".visita360-grupo span").Select(s => s.TextContent).Should().Equal("Documentación de la empresa");
-        FilaDeDocumento(cut, "RNT").Should().NotBeNull();
+        cut.Markup.Should().Contain("Sin trabajadores");
     }
 
     // ── Comprobación previa ───────────────────────────────────────────────

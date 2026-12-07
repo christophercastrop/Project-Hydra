@@ -853,8 +853,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     /// Vista de solo lectura — quién entra y el estado de su documentación.
     /// A diferencia de la versión anterior (PestanaDocumentacion, sin
     /// filtrar por Centro), ObtenerDocumentacionVisitaQuery solo trae lo que
-    /// aplica al Centro de esta Visita y a los Trabajadores visibles según el ámbito
-    /// efectivo del usuario. Incluye "Faltante" y viene ordenada
+    /// aplica al Centro de esta visita, incluye "Faltante" y viene ordenada
     /// por severidad — ver el comentario de esa Query.
     /// </summary>
     private Task AbrirDetalleAsync(Guid id) => AbrirDetalleAsync(id, PestanaInformacion);

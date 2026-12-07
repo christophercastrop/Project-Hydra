@@ -355,7 +355,7 @@
                                             { <SoloConEscritura><button type="button" class="enlace-nombre-fila" data-accion="gestionar" @onclick="() => AbrirDetalleAsync(context.Id, PestanaDocumentacion)">@Textos["BotonGestionar"]</button></SoloConEscritura> }
                                         </div>
                                     }
-                                    @if (context.TotalTrabajadores == 0) { <p class="visitas-celda-secundaria">@Textos["PreparacionSinTrabajadores"]</p> }
+                                    @if (preparacion.Trabajadores.Count == 0) { <p class="visitas-celda-secundaria">@Textos["PreparacionSinTrabajadores"]</p> }
                                 }
                             </td></tr>
                         }
@@ -841,9 +841,8 @@
                     </ChildContent>
                 </SeccionColapsable>
 
-                @* El total de vínculos D-7 determina el recuento y el estado vacío. La lista muestra los Trabajadores visibles según el ámbito efectivo. *@
-                <h3 class="detalle-visita-subtitulo">@Textos["SubtituloTrabajadoresQueEntran", _detalle.TotalTrabajadores]</h3>
-                @if (_detalle.TotalTrabajadores == 0)
+                <h3 class="detalle-visita-subtitulo">@Textos["SubtituloTrabajadoresQueEntran", _documentacion.Trabajadores.Count]</h3>
+                @if (_documentacion.Trabajadores.Count == 0)
                 {
                     <EstadoVacio Titulo="@Textos["VacioTrabajadoresTitulo"]" Descripcion="@Textos["VacioTrabajadoresDescripcion"]" />
                 }
