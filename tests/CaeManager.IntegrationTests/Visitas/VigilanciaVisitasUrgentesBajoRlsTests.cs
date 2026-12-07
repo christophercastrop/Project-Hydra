@@ -5,12 +5,14 @@ using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Notificaciones;
 using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.Infrastructure.Visitas;
 using CaeManager.IntegrationTests.Arranque;
 using CaeManager.IntegrationTests.EstadoMaterializado;
@@ -217,18 +219,49 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     }
 
     [Fact]
-    public async Task Una_sugerencia_de_visita_sin_Centro_resuelto_cuenta_en_el_Tenant_entero()
+    public async Task El_aviso_del_Administrador_cuenta_la_sugerencia_sin_Centro_del_buzon_compartido_y_excluye_la_personal()
     {
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
         using var actor = AmbitoActorAuditoria.EstablecerSistema();
-        var tenant = (await TenantsConCentroAsync())[0];
+        var tenant = await fixture.Arnes.TenantIdAsync(CatalogoPilotoOutbound.NombreTenantC);
+        var administradorId = (await fixture.Arnes.ComoCuentaAsync(
+            CatalogoPilotoOutbound.NombreTenantC, CuentasPilotoOutbound.Locales.AdministradorT1,
+            sp => sp.GetRequiredService<ICurrentUserService>().ObtenerUsuarioActualIdAsync()))!.Value;
+        var gestoraId = (await fixture.Arnes.ComoCuentaAsync(
+            CatalogoPilotoOutbound.NombreTenantOperador, CuentasPilotoOutbound.Locales.GestoraPrimera,
+            sp => sp.GetRequiredService<ICurrentUserService>().ObtenerUsuarioActualIdAsync()))!.Value;
 
         await CicloAsync();
-        var inicial = await EstadoAsync(tenant);
+        var inicial = (await EstadoAsync(tenant)).UltimosElementosEvaluados!.Value;
+        var mensajeInicial = (await AvisosAsync(tenant)).SingleOrDefault(n => n.UsuarioDestinatarioId == administradorId)?.Mensaje;
 
-        await fixture.Arnes.EnTenantAsync(tenant, async (db, _) =>
+        await AnadirSugerenciaUrgenteAsync(tenant, new ConexionIntegracion(
+            "personal-visitas@ejemplo.test", "Buzón personal de Visitas", gestorPropietarioId: gestoraId));
+        await CicloAsync();
+
+        var conPersonal = await EstadoAsync(tenant);
+        conPersonal.UltimoResultadoExitoso.Should().BeTrue();
+        conPersonal.UltimosElementosEvaluados.Should().Be(inicial);
+        var mensajeConPersonal = (await AvisosAsync(tenant)).SingleOrDefault(n => n.UsuarioDestinatarioId == administradorId)?.Mensaje;
+        mensajeConPersonal.Should().Be(mensajeInicial);
+
+        await AnadirSugerenciaUrgenteAsync(tenant, ConexionIntegracion.CrearBuzonCompartido(
+            "compartido-visitas@ejemplo.test", "Buzón compartido de Visitas", Guid.NewGuid().ToString(), administradorId));
+        await CicloAsync();
+
+        var conCompartida = await EstadoAsync(tenant);
+        conCompartida.UltimoResultadoExitoso.Should().BeTrue();
+        conCompartida.UltimosElementosEvaluados.Should().Be(inicial + 1);
+        (await AvisosAsync(tenant)).Should().ContainSingle(n => n.UsuarioDestinatarioId == administradorId)
+            .Which.Mensaje.Should().Be(MensajeEsperado(inicial + 1));
+    }
+
+    private Task<int> AnadirSugerenciaUrgenteAsync(Guid tenant, ConexionIntegracion conexion) =>
+        fixture.Arnes.EnTenantAsync(tenant, async (db, _) =>
         {
             var conversacion = new Conversacion("Solicitud urgente de entrada");
+            conversacion.AsociarConexion(conexion.Id, "solicitud-urgente");
+            db.ConexionesIntegracion.Add(conexion);
             db.Conversaciones.Add(conversacion);
             await db.SaveChangesAsync();
             var mensaje = conversacion.AgregarMensaje(
@@ -237,10 +270,6 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
             db.SugerenciasVisitaCorreo.Add(new SugerenciaVisitaCorreo(mensaje.Id, null, null, null, "Pide entrar hoy mismo", 90, 90, 0));
             return await db.SaveChangesAsync();
         });
-        await CicloAsync();
-
-        (await EstadoAsync(tenant)).UltimosElementosEvaluados.Should().Be(inicial.UltimosElementosEvaluados + 1);
-    }
 
     /// <summary>
     /// Con más de una página de urgentes, leer solo la primera contaría de menos. Las Visitas en curso

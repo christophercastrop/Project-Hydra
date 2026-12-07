@@ -676,6 +676,9 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Retencion.IRetencionQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Incidencias.IIncidenciasQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Comunicaciones.IComunicacionesQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        services.AddScoped(sp => CaeManager.Application.Comunicaciones.ConversacionesVisibles.ParaSugerencias(
+            sp.GetRequiredService<ICurrentUserService>(),
+            sp.GetRequiredService<CaeManager.Application.Integraciones.IIntegracionesQueryContext>(), sp.GetRequiredService<ITenantActual>()));
         services.AddScoped<CaeManager.Application.AsistenteIa.Tareas.ITareasAsistenteQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.Telemetria.ITelemetriaQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Application.ApiKeys.IApiKeysQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());

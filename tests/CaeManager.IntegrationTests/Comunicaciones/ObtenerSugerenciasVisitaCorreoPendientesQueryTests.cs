@@ -1,4 +1,5 @@
 using CaeManager.Domain.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciaVisitaCorreo;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciasVisitaCorreoPendientes;
 using CaeManager.Domain.Centros;
@@ -47,18 +48,17 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryTests : IAsyncLifetime
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
     private async Task<SugerenciaVisitaCorreo> SembrarSugerenciaAsync(
-        Guid? centroId, bool resuelta, CanalConversacion canal = CanalConversacion.Correo, ConexionIntegracion? buzonPersonal = null)
+        Guid? centroId, bool resuelta, CanalConversacion canal = CanalConversacion.Correo,
+        ConexionIntegracion? conexion = null, Guid? conexionInexistenteId = null)
     {
         await using var contexto = CrearContexto();
 
         var conversacion = canal == CanalConversacion.WhatsApp
-            ? Conversacion.CrearWhatsApp("+34600000000", Guid.NewGuid(), clienteId: _clienteEmpresarialId, ejecutivoId: null)
+            ? Conversacion.CrearWhatsApp("+34600000000", conexion!.Id, clienteId: _clienteEmpresarialId, ejecutivoId: null)
             : new Conversacion("Solicitud de entrada", clienteId: _clienteEmpresarialId);
-        if (buzonPersonal is not null)
-        {
-            contexto.ConexionesIntegracion.Add(buzonPersonal);
-            conversacion.AsociarConexion(buzonPersonal.Id, "solicitud-de-entrada");
-        }
+        if (conexion is not null) contexto.ConexionesIntegracion.Add(conexion);
+        if (canal == CanalConversacion.Correo && (conexion?.Id ?? conexionInexistenteId) is { } conexionId)
+            conversacion.AsociarConexion(conexionId, "solicitud-de-entrada");
         contexto.Conversaciones.Add(conversacion);
         await contexto.SaveChangesAsync();
 
@@ -81,7 +81,7 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryTests : IAsyncLifetime
         await SembrarSugerenciaAsync(_centroVisibleId, resuelta: true);
 
         await using var lectura = CrearContexto();
-        var handler = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(lectura, lectura, lectura, new AlcanceDatosServiceFalso());
+        var handler = CrearHandler(lectura);
 
         var resultado = await handler.Handle(new ObtenerSugerenciasVisitaCorreoPendientesQuery(), CancellationToken.None);
 
@@ -94,8 +94,8 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryTests : IAsyncLifetime
         await SembrarSugerenciaAsync(_centroAjenoId, resuelta: false);
 
         await using var lectura = CrearContexto();
-        var handler = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
-            lectura, lectura, lectura, new AlcanceDatosServiceFalso(clienteIds: [_clienteEmpresarialId], centroIds: [_centroVisibleId]));
+        var handler = CrearHandler(lectura,
+            new AlcanceDatosServiceFalso(clienteIds: [_clienteEmpresarialId], centroIds: [_centroVisibleId]));
 
         var resultado = await handler.Handle(new ObtenerSugerenciasVisitaCorreoPendientesQuery(), CancellationToken.None);
 
@@ -105,10 +105,11 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryTests : IAsyncLifetime
     [Fact]
     public async Task Trae_el_canal_de_la_conversacion_de_origen()
     {
-        var whatsapp = await SembrarSugerenciaAsync(_centroVisibleId, resuelta: false, canal: CanalConversacion.WhatsApp);
+        var linea = new ConexionIntegracion("+34600000000", "Línea de WhatsApp", proveedor: ProveedorIntegracion.WhatsApp);
+        var whatsapp = await SembrarSugerenciaAsync(_centroVisibleId, resuelta: false, CanalConversacion.WhatsApp, linea);
 
         await using var lectura = CrearContexto();
-        var handler = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(lectura, lectura, lectura, new AlcanceDatosServiceFalso());
+        var handler = CrearHandler(lectura);
 
         var resultado = await handler.Handle(new ObtenerSugerenciasVisitaCorreoPendientesQuery(), CancellationToken.None);
 
@@ -118,13 +119,12 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryTests : IAsyncLifetime
     [Fact]
     public async Task Pendientes_excluye_el_buzon_personal_ajeno_aunque_la_cartera_sea_universal()
     {
-        var buzon = new ConexionIntegracion("personal@ejemplo.test", "Buzón personal", gestorPropietarioId: Guid.NewGuid());
-        var sugerencia = await SembrarSugerenciaAsync(_centroVisibleId, resuelta: false, buzonPersonal: buzon);
+        var propietarioId = Guid.NewGuid();
+        var buzon = new ConexionIntegracion("personal@ejemplo.test", "Buzón personal", gestorPropietarioId: propietarioId);
+        var sugerencia = await SembrarSugerenciaAsync(_centroVisibleId, resuelta: false, conexion: buzon);
         await using var lectura = CrearContexto();
-        var ajeno = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(lectura, lectura, lectura,
-            new AlcanceDatosServiceFalso(conexionesIntegracionAjenas: [buzon.Id]));
-        var propio = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(lectura, lectura, lectura,
-            new AlcanceDatosServiceFalso(buzonesPersonalesPropios: [buzon.Id]));
+        var ajeno = CrearHandler(lectura, usuarioId: Guid.NewGuid());
+        var propio = CrearHandler(lectura, usuarioId: propietarioId);
 
         (await ajeno.Handle(new(), CancellationToken.None)).Should().BeEmpty();
         var pendiente = (await propio.Handle(new(), CancellationToken.None)).Should().ContainSingle().Which;
@@ -133,10 +133,26 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Pendientes_excluye_las_conexiones_eliminadas_o_inexistentes()
+    {
+        var eliminada = new ConexionIntegracion("eliminado@ejemplo.test", "Buzón eliminado");
+        eliminada.MarcarComoEliminado(Guid.NewGuid());
+        await SembrarSugerenciaAsync(_centroVisibleId, resuelta: false, conexion: eliminada);
+        await SembrarSugerenciaAsync(_centroVisibleId, resuelta: false, conexionInexistenteId: Guid.NewGuid());
+        var compartida = new ConexionIntegracion("compartido@ejemplo.test", "Buzón compartido");
+        var visible = await SembrarSugerenciaAsync(_centroVisibleId, resuelta: false, conexion: compartida);
+
+        await using var lectura = CrearContexto();
+        var resultado = await CrearHandler(lectura, usuarioId: Guid.NewGuid()).Handle(new(), CancellationToken.None);
+
+        resultado.Should().ContainSingle().Which.Id.Should().Be(visible.Id);
+    }
+
+    [Fact]
     public async Task Prellenado_devuelve_ausencia_para_el_buzon_personal_ajeno_aunque_la_cartera_sea_universal()
     {
         var buzon = new ConexionIntegracion("personal@ejemplo.test", "Buzón personal", gestorPropietarioId: Guid.NewGuid());
-        var sugerencia = await SembrarSugerenciaAsync(_centroVisibleId, resuelta: false, buzonPersonal: buzon);
+        var sugerencia = await SembrarSugerenciaAsync(_centroVisibleId, resuelta: false, conexion: buzon);
         await using var lectura = CrearContexto();
         var ajeno = new ObtenerSugerenciaVisitaCorreoQueryHandler(lectura,
             new AlcanceDatosServiceFalso(conexionesIntegracionAjenas: [buzon.Id]));
@@ -153,16 +169,20 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryTests : IAsyncLifetime
     [Fact]
     public async Task El_calculo_de_fondo_incluye_sugerencias_sin_Centro_sin_usar_el_alcance_de_un_usuario()
     {
-        var buzon = new ConexionIntegracion("personal@ejemplo.test", "Buzón personal", gestorPropietarioId: Guid.NewGuid());
-        var sugerencia = await SembrarSugerenciaAsync(centroId: null, resuelta: false, buzonPersonal: buzon);
+        var buzon = new ConexionIntegracion("compartido@ejemplo.test", "Buzón compartido");
+        var sugerencia = await SembrarSugerenciaAsync(centroId: null, resuelta: false, conexion: buzon);
         await using var lectura = CrearContexto();
-        var handler = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(lectura, lectura, lectura,
-            new AlcanceDatosServiceFalso(centroIds: [], conexionesIntegracionAjenas: [buzon.Id]));
+        var handler = CrearHandler(lectura, new AlcanceDatosServiceFalso(centroIds: []));
 
         var resultado = await handler.CalcularAsync(centroIdsVisibles: null, CancellationToken.None);
 
         resultado.Should().ContainSingle().Which.Id.Should().Be(sugerencia.Id);
     }
+
+    private ObtenerSugerenciasVisitaCorreoPendientesQueryHandler CrearHandler(
+        CaeManagerDbContext lectura, AlcanceDatosServiceFalso? alcance = null, Guid? usuarioId = null) =>
+        new(lectura, lectura, lectura, alcance ?? new(), ConversacionesVisibles.ParaSugerencias(
+            new CurrentUserServiceFalso(usuarioId), lectura, new TenantActualAmbiental { TenantId = _tenant }));
 
     private CaeManagerDbContext CrearContexto()
     {

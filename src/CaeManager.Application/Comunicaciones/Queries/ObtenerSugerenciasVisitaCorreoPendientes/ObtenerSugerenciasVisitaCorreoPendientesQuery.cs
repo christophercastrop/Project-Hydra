@@ -22,32 +22,35 @@ public record SugerenciaVisitaCorreoPendienteDto(
 
 public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
     IComunicacionesQueryContext comunicacionesContext, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
-    IAlcanceDatosService alcanceDatos)
+    IAlcanceDatosService alcanceDatos, ConversacionesVisibles.FiltroDeSugerencias filtrarConversacionesVisibles)
     : IRequestHandler<ObtenerSugerenciasVisitaCorreoPendientesQuery, IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>>
 {
     public async Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> Handle(
         ObtenerSugerenciasVisitaCorreoPendientesQuery request, CancellationToken cancellationToken) =>
         await CalcularAsync(await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken),
-            comprobarVisibilidadConversacion: true, cancellationToken);
+            alcanceDeSesion: alcanceDatos, cancellationToken);
 
     /// <summary>
     /// Calcula las sugerencias para el trabajo de fondo sin sesión de usuario. Con <paramref name="centroIdsVisibles"/>
     /// a <c>null</c> incluye también las sugerencias sin Centro resuelto, dentro del Tenant acotado por
-    /// <see cref="AmbitoTenantExplicito"/> y por RLS. Las peticiones de usuario pasan por <see cref="Handle"/>.
+    /// <see cref="AmbitoTenantExplicito"/> y por RLS. Excluye los buzones personales y las conexiones eliminadas.
+    /// Las peticiones de usuario pasan por <see cref="Handle"/>.
     /// </summary>
     public Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> CalcularAsync(
         IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken) =>
-        CalcularAsync(centroIdsVisibles, comprobarVisibilidadConversacion: false, cancellationToken);
+        CalcularAsync(centroIdsVisibles, alcanceDeSesion: null, cancellationToken);
 
     private async Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> CalcularAsync(
-        IReadOnlyList<Guid>? centroIdsVisibles, bool comprobarVisibilidadConversacion, CancellationToken cancellationToken)
+        IReadOnlyList<Guid>? centroIdsVisibles, IAlcanceDatosService? alcanceDeSesion, CancellationToken cancellationToken)
     {
+        var conversaciones = await filtrarConversacionesVisibles(
+            comunicacionesContext.Conversaciones, alcanceDeSesion, cancellationToken);
         var consulta =
             from sugerencia in comunicacionesContext.SugerenciasVisitaCorreo
             where !sugerencia.Resuelta
             join mensaje in comunicacionesContext.Mensajes on sugerencia.MensajeId equals mensaje.Id
-            join conversacion in comunicacionesContext.Conversaciones on mensaje.ConversacionId equals conversacion.Id
-            select new { sugerencia, conversacion };
+            join conversacion in conversaciones on mensaje.ConversacionId equals conversacion.Id
+            select new { sugerencia, conversacion.Canal };
 
         // Sin Centro resuelto no hay forma de acotar por cartera — se
         // excluye en vez de mostrarla a todo el mundo (fail closed, mismo
@@ -56,17 +59,6 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
             consulta = consulta.Where(x => x.sugerencia.CentroId != null && centroIdsVisibles.Contains(x.sugerencia.CentroId.Value));
 
         var pendientes = await consulta.ToListAsync(cancellationToken);
-        if (comprobarVisibilidadConversacion)
-        {
-            var conversacionesVisibles = new HashSet<Guid>();
-            // shortcut: una comprobación por conversación con sugerencias pendientes, agrupar las lecturas si el volumen de Mi trabajo lo exige
-            foreach (var conversacion in pendientes.Select(p => p.conversacion).DistinctBy(c => c.Id))
-            {
-                if (await alcanceDatos.ConversacionVisibleAsync(conversacion, cancellationToken))
-                    conversacionesVisibles.Add(conversacion.Id);
-            }
-            pendientes.RemoveAll(p => !conversacionesVisibles.Contains(p.conversacion.Id));
-        }
         if (pendientes.Count == 0) return [];
 
         var centroIds = pendientes.Where(p => p.sugerencia.CentroId is not null).Select(p => p.sugerencia.CentroId!.Value).Distinct().ToList();
@@ -83,7 +75,7 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
                     centro?.Nombre,
                     p.sugerencia.FechaInicioSugerida,
                     p.sugerencia.Resumen,
-                    p.conversacion.Canal,
+                    p.Canal,
                     p.sugerencia.CreadaEnUtc,
                     ClienteId: centro?.ClienteId,
                     ClienteNombre: centro?.ClienteNombre);
