@@ -50,6 +50,9 @@ public class ObtenerSubcontratasContratantesTests
     [InlineData("Estandar", false)]
     [InlineData("Estandar", true)]
     [InlineData("99", false)]
+    [InlineData("1", false)]
+    [InlineData("supervisada", true)]
+    [InlineData("Gestionada, Supervisada", false)]
     public async Task Un_nivel_desconocido_no_impide_listar_solo_las_subcontratas_visibles(
         string nivelDesconocido, bool conRecuentosPorEstado)
     {

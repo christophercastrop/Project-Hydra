@@ -381,7 +381,10 @@ public class ObtenerSubcontratasQueryHandler(
         {
             var resumen = resumenes.GetValueOrDefault(s.Id);
             var deLaSubcontrata = estado.Estados[s.Id];
-            var nivelServicio = Enum.TryParse<NivelServicioSubcontrata>(s.NivelServicio, out var nivel) && Enum.IsDefined(nivel)
+            // Solo el nombre exacto del miembro: «1», «supervisada» o una lista con comas se tratan como desconocidos,
+            // igual que el filtro exacto, que compara el texto persistido.
+            var nivelServicio = Enum.TryParse<NivelServicioSubcontrata>(s.NivelServicio, out var nivel)
+                && Enum.IsDefined(nivel) && nivel.ToString() == s.NivelServicio
                 ? nivel
                 : NivelServicioSubcontrata.Gestionada;
             return new SubcontrataListaDto(
