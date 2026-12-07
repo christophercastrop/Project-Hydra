@@ -1,7 +1,7 @@
 ﻿using System.Globalization;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
-using CaeManager.Application.Common.Archivos;
+using HuellaArchivoAlmacenado = CaeManager.Application.Common.Archivos.HuellaArchivoAlmacenado;
 using CaeManager.Application.Documentos.Commands.ConfirmarDocumentoPropuestoPorIa;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa.Common;
