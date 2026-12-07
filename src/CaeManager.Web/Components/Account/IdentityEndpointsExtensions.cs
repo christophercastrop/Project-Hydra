@@ -72,14 +72,21 @@ public static class IdentityEndpointsExtensions
         }
 
         // Punto de entrada del botón "Iniciar sesión con Microsoft" (Login.razor)
-        // — solo se muestra si AzureAdOptions.EstaConfigurado. El propio
-        // middleware de autenticación intercepta la vuelta desde Microsoft en
+        // — solo se muestra si AzureAdOptions.EstaConfigurado. Si falta el esquema,
+        // el GET vuelve al inicio de sesión con el aviso genérico del callback.
+        // El middleware de autenticación intercepta la vuelta desde Microsoft en
         // CallbackPath (InicioSesionMicrosoft.RutaRespuesta) antes de que
         // llegue aquí ningún código nuestro; RedirectUri es a dónde se manda
         // al navegador después de que ese middleware ya haya firmado la
         // cookie externa temporal.
-        endpoints.MapGet("/cuenta/iniciar-sesion-microsoft", (string? returnUrl, bool? reautenticar) => InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar == true))
-            .AllowAnonymous();
+        endpoints.MapGet("/cuenta/iniciar-sesion-microsoft", async Task<IResult> (
+            IAuthenticationSchemeProvider esquemas, string? returnUrl, bool? reautenticar) =>
+        {
+            if (await esquemas.GetSchemeAsync(EsquemaMicrosoft) is null)
+                return Results.LocalRedirect("/cuenta/iniciar-sesion?errorSso=fallo");
+
+            return InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar == true);
+        }).AllowAnonymous();
 
         // A dónde vuelve el navegador ya con la cookie externa temporal
         // firmada (IdentityConstants.ExternalScheme) tras un login de
