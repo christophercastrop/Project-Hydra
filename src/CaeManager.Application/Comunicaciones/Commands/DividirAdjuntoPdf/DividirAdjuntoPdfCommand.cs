@@ -77,7 +77,7 @@ public class DividirAdjuntoPdfCommandHandler(
 
         var contenido = await DivisionDeAdjuntos.LeerPdfAsync(almacen, adjunto.ArchivoUrl, adjunto.NombreArchivo, cancellationToken);
         if (contenido is null)
-            return Fallo(DivisionDeAdjuntos.ArchivoNoValido());
+            return Fallo(RepartoAdjuntos.ArchivoNoValido());
 
         if (await ReservarAsync(adjunto, usuarioId, cancellationToken) is { } conflicto)
             return Fallo(conflicto);

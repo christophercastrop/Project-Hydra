@@ -16,14 +16,14 @@ public record ObtenerClientesDeEmpresaQuery(Guid EmpresaId) : IRequest<IReadOnly
 public record ClienteDeEmpresaDto(Guid Id, string RazonSocial, string? Cif);
 
 /// <summary>
-/// F4.2b: repuntado de <c>EmpresaCliente</c> a <c>RelacionEmpresarial</c>.
-/// Aquí el lado fijado es la proveedora y el ambiguo la contraparte:
-/// <c>RelacionEmpresarial.ClienteId</c> contiene un Cliente real en las
-/// shapes Empresa→Cliente y Subcontrata→Cliente, pero una <b>Empresa
-/// propia</b> en la shape Subcontrata→Empresa. Como el alcance de Empresa
-/// (lectura o gestión, ver <c>ObtenerEmpresaIdsVisiblesAsync</c>) no comprueba
-/// tipo bajo acceso total, sin filtrar por <c>EsCritico != null</c> una
-/// Empresa propia podría acabar listada como "Cliente de la Empresa".
+/// Exige permiso de gestión sobre la Empresa proveedora porque expone su cartera comercial.
+/// Antes de REC-153, un usuario del portal con el rol <c>Cliente</c> podía verla con solo tener
+/// la Empresa en su alcance de lectura. Devuelve solo los Clientes empresariales vigentes
+/// visibles para el usuario, con el mismo criterio que <c>EditarEmpresaCommand</c>.
+/// Con acceso total, <c>ClientesEmpresarialesVisiblesAsync</c> devuelve <c>null</c> y el discriminador
+/// legacy <c>EsCritico != null</c> es el único filtro de tipo. Así se evita listar como Cliente
+/// empresarial a la Empresa propia que figura como contraparte de una Empresa subcontratista
+/// en la Relación Empresarial.
 /// </summary>
 public class ObtenerClientesDeEmpresaQueryHandler(IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos)
     : IRequestHandler<ObtenerClientesDeEmpresaQuery, IReadOnlyList<ClienteDeEmpresaDto>>
@@ -31,16 +31,15 @@ public class ObtenerClientesDeEmpresaQueryHandler(IEmpresasQueryContext empresas
     public async Task<IReadOnlyList<ClienteDeEmpresaDto>> Handle(
         ObtenerClientesDeEmpresaQuery request, CancellationToken cancellationToken)
     {
-        // Alcance de GESTIÓN, no de lectura (REC-153): esto expone la cartera
-        // COMERCIAL de la contratista —qué otros Clientes tiene—, que no es
-        // documentación del propio Cliente. Con el alcance de lectura
-        // (ObtenerEmpresaIdsVisiblesAsync) como puerta, un usuario de portal
-        // (rol Cliente) veía qué otros clientes tiene su contratista solo por
-        // tenerla en su propia cartera de lectura.
         if (!await alcanceDatos.EmpresaParaGestionVisibleAsync(request.EmpresaId, cancellationToken))
             return [];
 
-        return await ClientesVigentesDeEmpresas.De(empresasContext, [request.EmpresaId])
+        var clientes = ClientesVigentesDeEmpresas.De(empresasContext, [request.EmpresaId]);
+        var clientesVisibles = await alcanceDatos.ClientesEmpresarialesVisiblesAsync(cancellationToken);
+        if (clientesVisibles is not null)
+            clientes = clientes.Where(c => clientesVisibles.Contains(c.ClienteEmpresarialId));
+
+        return await clientes
             .OrderBy(f => f.RazonSocial)
             .Select(f => new ClienteDeEmpresaDto(f.ClienteEmpresarialId, f.RazonSocial, f.Cif))
             .ToListAsync(cancellationToken);
@@ -57,12 +56,12 @@ internal sealed class ClienteVigenteDeEmpresa
 }
 
 /// <summary>
-/// Predicado de «a quién presta servicio esta Empresa»: Relación Empresarial vigente en la que la
-/// Empresa es la proveedora y la contraparte es un Cliente empresarial real (<c>EsCritico != null</c>; ver
-/// el comentario del handler de arriba). Lo llaman el handler de arriba (la pestaña «Clientes» de Empresa 360) y
-/// el filtro y la agrupación «Por Cliente» de /empresas (<c>ObtenerEmpresasQueryHandler</c>). NO aplica alcance:
-/// el llamador acota antes con el alcance de GESTIÓN de las Empresas (REC-153). Proyecta a una clase con inicializador, no a un record
-/// con constructor, para que EF pueda ordenar después de la proyección.
+/// Selecciona las Relaciones Empresariales vigentes en las que la Empresa es la proveedora
+/// y la contraparte es un Cliente empresarial (<c>EsCritico != null</c>). Se usa en la pestaña
+/// «Clientes» de Empresa 360 y en el filtro y la agrupación «Por Cliente» de /empresas
+/// (<c>ObtenerEmpresasQueryHandler</c>). El llamador aplica el alcance de GESTIÓN de las Empresas
+/// (REC-153) y acota los Clientes empresariales con <c>ClientesEmpresarialesVisiblesAsync</c>.
+/// La proyección usa una clase con inicializador para que EF pueda ordenar después.
 /// </summary>
 internal static class ClientesVigentesDeEmpresas
 {

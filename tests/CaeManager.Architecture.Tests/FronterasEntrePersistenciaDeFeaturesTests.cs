@@ -1038,6 +1038,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Proyectos.ObtenerProyectoPorIdQueryHandler", "ICentrosQueryContext"),
         ("Proyectos.ObtenerProyectoPorIdQueryHandler", "IClientesQueryContext"),
         ("Proyectos.ObtenerProyectoPorIdQueryHandler", "IDocumentosQueryContext"),
+        ("Proyectos.ObtenerProyectoPorIdQueryHandler", "ITrabajadoresQueryContext"),
         ("Proyectos.ObtenerProyectosParaSelectorQueryHandler", "ICentrosQueryContext"),
         ("Proyectos.ObtenerProyectosParaSelectorQueryHandler", "IClientesQueryContext"),
         ("Proyectos.ObtenerProyectosQueryHandler", "ICentrosQueryContext"),

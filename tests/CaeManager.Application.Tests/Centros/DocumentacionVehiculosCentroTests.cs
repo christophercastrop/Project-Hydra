@@ -25,7 +25,7 @@ namespace CaeManager.Application.Tests.Centros;
 
 /// <summary>
 /// Vista «Vehículos» de Centro 360: los Vehículos salen de ObtenerVehiculosConActividadDeCentroQuery, con el alcance de
-/// los Trabajadores del Centro (Centro visible por rol y cartera), y la Empresa contratista de una Subcontrata solo se
+/// los Vehículos y del Centro, y la Empresa contratista de una Subcontrata solo se
 /// nombra si el usuario ve esa Empresa.
 /// </summary>
 public class DocumentacionVehiculosCentroTests
@@ -86,11 +86,29 @@ public class DocumentacionVehiculosCentroTests
     private Task<IReadOnlyList<VehiculoDocumentacionCentroDto>> Leer(IAlcanceDatosService? alcance = null)
     {
         alcance ??= new AlcanceDatosServiceFalso();
-        var conActividad = new ObtenerVehiculosConActividadDeCentroQueryHandler(_asignaciones, _empresas, _trabajadores, _vehiculos, alcance);
+        var conActividad = CrearConsultaDeActividad(alcance);
         var mediador = new Mediador(c => conActividad.Handle(c, CancellationToken.None));
         return new ObtenerDocumentacionVehiculosDeCentroQueryHandler(mediador, _documentos, _tipos, _configuracion,
                 new SituacionDocumentosSinDatos(), _centros, _asignaciones, _trabajadores, _empresas, alcance)
             .Handle(new(_centro.Id), CancellationToken.None);
+    }
+
+    private ObtenerVehiculosConActividadDeCentroQueryHandler CrearConsultaDeActividad(IAlcanceDatosService alcance) =>
+        new(_asignaciones, _empresas, _trabajadores, _vehiculos, alcance);
+
+    [Fact]
+    public async Task La_actividad_del_Centro_solo_muestra_nombre_y_matricula_de_Vehiculos_visibles()
+    {
+        var alcanceAcotado = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centro.Id],
+            empresaIdsVisibles: [_contratista.Id], subcontrataIdsVisibles: [], vehiculoIdsVisibles: [_furgoneta.Id]);
+
+        var acotados = await CrearConsultaDeActividad(alcanceAcotado).Handle(new(_centro.Id), CancellationToken.None);
+        var conAccesoTotal = await CrearConsultaDeActividad(new AlcanceDatosServiceFalso())
+            .Handle(new(_centro.Id), CancellationToken.None);
+
+        acotados.Select(v => (v.Id, v.Nombre, v.NumeroPlaca)).Should()
+            .Equal((_furgoneta.Id, _furgoneta.Nombre, _furgoneta.NumeroPlaca));
+        conAccesoTotal.Select(v => v.Id).Should().BeEquivalentTo([_furgoneta.Id, _grua.Id]);
     }
 
     [Fact]

@@ -168,7 +168,7 @@ public class AsignarCarteraGestorCaeBajoRuntimeTests : IAsyncLifetime
 
         var ajeno = await Ejecutar(_otroCoordinador, Roles.CoordinadorCae, _operador.Id,
             new AsignarCarteraGestorCaeCommand(_gestor, [_beneficiarioB.Id], null));
-        ajeno.Error.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorFueraDeTuEquipo);
+        ajeno.Error.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorNoAlcanzable);
 
         await using var propietario = ContextoPropietario(_operador.Id);
         (await propietario.AsignacionesCartera.Where(c => c.UsuarioId == _gestor).Select(c => c.PropietarioTenantId).ToListAsync())

@@ -74,8 +74,8 @@ public record ProyectoListaDto(
     public string ClienteRazonSocial { get; init; } = string.Empty;
 
     /// <summary>
-    /// Técnicos con alta vigente en el proyecto, por nombre. Es lo que enseña el recuento de la
-    /// fila del listado; el historial completo (bajas incluidas) lo da ObtenerTecnicosProyectoQuery.
+    /// Técnicos visibles con alta vigente en el Proyecto, por nombre. El recuento de la fila sale de
+    /// esta lista. ObtenerTecnicosProyectoQuery da también las bajas de los Trabajadores visibles.
     /// </summary>
     public IReadOnlyList<TecnicoActivoListaDto> TecnicosActivos { get; init; } = [];
 
@@ -196,18 +196,18 @@ public class ObtenerProyectosQueryHandler(
 
         if (proyectos.Count > 0)
         {
-            // Una sola consulta para los técnicos de la página devuelta (no una por fila, ni los de las
-            // páginas que no se enseñan). El join con Trabajadores aplica sus filtros de consulta (Tenant
-            // propietario, baja lógica), igual que ObtenerTecnicosProyectoQuery. No se cruza con
-            // ObtenerTrabajadorIdsVisiblesAsync: los roles que entran en Proyectos y ven el Cliente
-            // empresarial del proyecto alcanzan hoy a todos los Trabajadores del Tenant (ver el comentario
-            // de ObtenerTecnicosProyectoQueryHandler y su test bajo RLS). El rol Cliente (portal) no entra
-            // en Proyectos: si algún día se le abre esta lectura, hay que cruzarla antes.
+            // Una sola consulta para los técnicos de la página. El filtro por ámbito efectivo de
+            // Trabajadores se aplica a los nombres y al recuento de cada fila.
             var proyectoIds = proyectos.Select(p => p.Id).ToList();
+            var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+            var trabajadores = trabajadoresContext.Trabajadores;
+            if (trabajadorIdsVisibles is not null)
+                trabajadores = trabajadores.Where(t => trabajadorIdsVisibles.Contains(t.Id));
+
             var tecnicos = await (
                 from proyectoTecnico in proyectosContext.ProyectosTecnicos
                 where proyectoIds.Contains(proyectoTecnico.ProyectoId) && proyectoTecnico.FechaBaja == null
-                join trabajador in trabajadoresContext.Trabajadores on proyectoTecnico.TrabajadorId equals trabajador.Id
+                join trabajador in trabajadores on proyectoTecnico.TrabajadorId equals trabajador.Id
                 orderby trabajador.Nombre, trabajador.Apellidos
                 select new { proyectoTecnico.ProyectoId, trabajador.Id, Nombre = trabajador.Nombre + " " + trabajador.Apellidos })
                 .ToListAsync(cancellationToken);
