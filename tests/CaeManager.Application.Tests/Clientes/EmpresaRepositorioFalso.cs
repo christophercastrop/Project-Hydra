@@ -50,7 +50,7 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
 
     private IEnumerable<Empresa> ActivasPorRazonSocial(string razonSocial) =>
         Empresas.Where(e => !e.EstaEliminado && e.TenantId == TenantPropietarioId
-            && string.Equals(e.RazonSocial, razonSocial, StringComparison.OrdinalIgnoreCase));
+            && string.Equals(e.RazonSocial, razonSocial.Trim(), StringComparison.OrdinalIgnoreCase));
 
     public Guid TenantPropietarioId { get; set; }
 
