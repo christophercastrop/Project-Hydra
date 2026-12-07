@@ -60,8 +60,8 @@ public class EditarVisitaCommandHandler(
         // alcance se responde igual que "no existe", y antes de la comprobación de
         // concurrencia, para no revelar qué hay fuera ni su versión.
         //
-        // Los Trabajadores que se AÑADEN se acotan igual que al crear: de la
-        // Empresa gestionada activa y visibles para quien edita (S-B-1,
+        // Todos los Trabajadores de la selección enviada deben ser visibles al guardar.
+        // Las altas también deben ser admisibles para la Empresa del Centro (S-B-1,
         // TrabajadoresAdmisiblesEnVisita). Las bajas se limitan a los vínculos
         // que se pudieron desmarcar y siguen siendo visibles al guardar.
         var visita = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
@@ -75,8 +75,13 @@ public class EditarVisitaCommandHandler(
         if (ConcurrenciaOptimista.Verificar(visita, request.Version, "esta visita") is { } conflicto)
             return Result.Fallo(conflicto);
 
-        var trabajadoresActuales = await visitaTrabajadorRepositorio.ObtenerPorVisitaAsync(visita.Id, cancellationToken);
         var trabajadorIdsDeseados = request.TrabajadorIds.Distinct().ToHashSet();
+        // La respuesta a un Id oculto debe ser la misma con y sin vínculo guardado.
+        var trabajadoresVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        if (trabajadoresVisibles is not null && trabajadorIdsDeseados.Any(id => !trabajadoresVisibles.Contains(id)))
+            return Result.Fallo(TrabajadoresAdmisiblesEnVisita.NoAdmisible(varios: true));
+
+        var trabajadoresActuales = await visitaTrabajadorRepositorio.ObtenerPorVisitaAsync(visita.Id, cancellationToken);
         var trabajadorIdsActuales = trabajadoresActuales.Select(vt => vt.TrabajadorId).ToHashSet();
 
         // Verificación de Ids ajenos — ver P0-1 de Project-Hydra-Negocio/MATURITY_REVIEW.md.
@@ -99,14 +104,10 @@ public class EditarVisitaCommandHandler(
         var trabajadoresQueSalen = trabajadoresActuales.Where(vt =>
             !trabajadorIdsDeseados.Contains(vt.TrabajadorId)
             && (request.TrabajadorIdsAlAbrir is null || request.TrabajadorIdsAlAbrir.Contains(vt.TrabajadorId))).ToList();
-        if (trabajadoresQueSalen.Count > 0)
-        {
-            // Si el Trabajador dejó de ser visible desde la apertura, se conserva su vínculo.
-            // El guardado aplica los demás cambios y devuelve el resultado habitual, sin aviso específico de esa baja.
-            var trabajadoresVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
-            if (trabajadoresVisibles is not null)
-                trabajadoresQueSalen.RemoveAll(vt => !trabajadoresVisibles.Contains(vt.TrabajadorId));
-        }
+        // Si el Trabajador dejó de ser visible desde la apertura, se conserva su vínculo.
+        // El guardado aplica los demás cambios y devuelve el resultado habitual, sin aviso específico de esa baja.
+        if (trabajadoresVisibles is not null)
+            trabajadoresQueSalen.RemoveAll(vt => !trabajadoresVisibles.Contains(vt.TrabajadorId));
 
         if (trabajadoresActuales.Count - trabajadoresQueSalen.Count + trabajadorIdsNuevos.Count == 0)
             return Result.Fallo(Error.Crear(QuitarTrabajadorDeVisitaCommandHandler.CodigoUltimoTrabajador,

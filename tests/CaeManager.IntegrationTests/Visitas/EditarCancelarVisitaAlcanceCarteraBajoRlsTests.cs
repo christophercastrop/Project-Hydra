@@ -276,6 +276,34 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
             : new[] { _trabajadorDentro, _trabajadorFuera });
     }
 
+    [Fact]
+    public async Task Editar_rechaza_el_mismo_Trabajador_oculto_con_y_sin_vinculo()
+    {
+        var seleccion = new[] { _trabajadorDentro, _trabajadorFuera };
+        var version = await VersionAsync(_visitaDentro);
+        var sinVinculo = await EditarAsync(_gestor, "GestorCae", _visitaDentro, seleccion);
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().Equal(_trabajadorDentro);
+
+        await SembrarVinculoHistoricoAsync();
+        var conVinculo = await EditarAsync(_gestor, "GestorCae", _visitaDentro, seleccion);
+
+        sinVinculo.EsFallido.Should().BeTrue();
+        conVinculo.EsFallido.Should().BeTrue();
+        sinVinculo.Error.Codigo.Should().Be(TrabajadoresAdmisiblesEnVisita.CodigoNoAdmisible);
+        sinVinculo.Error.Mensaje.Should().Be(TrabajadoresAdmisiblesEnVisita.NoAdmisible(varios: true).Mensaje);
+        conVinculo.Error.Codigo.Should().Be(sinVinculo.Error.Codigo);
+        conVinculo.Error.Mensaje.Should().Be(sinVinculo.Error.Mensaje);
+        (await VersionAsync(_visitaDentro)).Should().Be(version);
+        (await FechaInicioAsync(_visitaDentro)).Should().Be(FechaOriginal);
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().BeEquivalentTo([_trabajadorDentro, _trabajadorFuera]);
+
+        var soloVisible = await EditarAsync(_gestor, "GestorCae", _visitaDentro, [_trabajadorDentro]);
+
+        soloVisible.EsExitoso.Should().BeTrue(soloVisible.EsFallido ? soloVisible.Error.Codigo : "");
+        (await FechaInicioAsync(_visitaDentro)).Should().Be(FechaOriginal.AddDays(7));
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().BeEquivalentTo([_trabajadorDentro, _trabajadorFuera]);
+    }
+
     /// <summary>
     /// S-B-1 (decisión del propietario, 2026-10-28): ni editando ni desde el panel entra en la Visita
     /// un Trabajador fuera de la cartera y de una Subcontrata que no es proveedora de la Empresa del
