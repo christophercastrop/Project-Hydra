@@ -12,9 +12,9 @@ namespace CaeManager.Infrastructure.DataProtection;
 /// Comprueba al arrancar que el bucket de <c>DataProtection:S3</c> configurado
 /// existe, es accesible y permite escribir, consultar los metadatos y borrar
 /// un objeto testigo con clave propia de cada ejecución, incluso cuando varias
-/// réplicas comparten prefijo. Igual que en <c>VerificacionKmsHostedService</c>,
-/// la comprobación detecta credenciales IAM incorrectas antes de que una réplica
-/// necesite descifrar datos que cifró otra.
+/// réplicas comparten prefijo. Un fallo de escritura o de consulta aborta el
+/// arranque. El borrado se intenta incluso si la prueba falla o se cancela, y
+/// su propio fallo se registra por separado.
 /// </summary>
 public class VerificacionDataProtectionS3HostedService(
     IOptions<DataProtectionS3Options> opciones,
@@ -43,6 +43,7 @@ public class VerificacionDataProtectionS3HostedService(
         var config = opciones.Value;
         using var cliente = _crearClienteS3(config);
         var clave = $"{config.Prefijo}{NombreTestigo}-{Guid.NewGuid():N}";
+        var testigoBorrado = false;
 
         try
         {
@@ -54,21 +55,36 @@ public class VerificacionDataProtectionS3HostedService(
             }, cancellationToken);
 
             await cliente.GetObjectMetadataAsync(config.BucketName, clave, cancellationToken);
-            await cliente.DeleteObjectAsync(config.BucketName, clave, cancellationToken);
-
-            logger.LogInformation(
-                "Llavero de Data Protection: S3 operativo (bucket {Bucket}, región {Region}, prefijo {Prefijo}). " +
-                "Todas las réplicas comparten el mismo juego de claves.",
-                config.BucketName, config.Region, config.Prefijo);
         }
         catch (Exception ex)
         {
             logger.LogError(ex,
-                "Llavero de Data Protection: DataProtection:S3 está activado pero el bucket {Bucket} no " +
-                "respondió al put/get/delete de prueba. Revisa AccessKeyId/SecretAccessKey/BucketName/Region " +
-                "y los permisos IAM — mientras tanto, las claves siguen leyéndose/escribiéndose ahí igual, " +
-                "así que cualquier fallo real de acceso solo aparecerá al generar o leer una clave.",
+                "Llavero de Data Protection: falló la escritura o la consulta de metadatos de prueba " +
+                "en el bucket {Bucket}. Revisa AccessKeyId/SecretAccessKey/BucketName/Region y los permisos IAM.",
                 config.BucketName);
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                await cliente.DeleteObjectAsync(config.BucketName, clave, CancellationToken.None);
+                testigoBorrado = true;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex,
+                    "Llavero de Data Protection: no se pudo borrar el objeto testigo {Clave} del bucket {Bucket}.",
+                    clave, config.BucketName);
+            }
+        }
+
+        if (testigoBorrado)
+        {
+            logger.LogInformation(
+                "Llavero de Data Protection: S3 operativo (bucket {Bucket}, región {Region}, prefijo {Prefijo}). " +
+                "Todas las réplicas comparten el mismo juego de claves.",
+                config.BucketName, config.Region, config.Prefijo);
         }
     }
 
