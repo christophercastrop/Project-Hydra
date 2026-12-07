@@ -1,13 +1,13 @@
 ﻿using System.Globalization;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Documentos.Commands.ConfirmarDocumentoPropuestoPorIa;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Domain.Documentos;
-using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Documentos;
@@ -1130,7 +1130,7 @@ public partial class SubidaMasiva : CaeManager.Web.Components.PaginaInteractiva,
         }
         catch (Exception ex)
         {
-            var huella = DiskFileStorageService.HuellaArchivo(archivoUrl, out var tenantPropietarioId);
+            var huella = HuellaArchivoAlmacenado.Calcular(archivoUrl, out var tenantPropietarioId);
             Logger.LogError(
                 "Quedó un archivo huérfano en almacenamiento tras un alta fallida. " +
                 "Tenant propietario {TenantId}, huella {HuellaArchivo}, elemento {ClaveLocal} ({Extension}). " +

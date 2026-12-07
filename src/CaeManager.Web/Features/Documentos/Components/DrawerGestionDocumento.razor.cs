@@ -1,6 +1,7 @@
 ﻿using CaeManager.Domain.Common;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
+using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Documentos.Queries.DetectarCamposDocumento;
@@ -12,7 +13,6 @@ using CaeManager.Application.Trabajadores.Commands.AsignarAliasTrabajador;
 using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector;
 using CaeManager.Application.Vehiculos.Queries.ObtenerVehiculosParaSelector;
 using CaeManager.Domain.Documentos;
-using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Documentos;
 using CaeManager.Web.Features.Documentos.Recursos;
@@ -587,7 +587,7 @@ public partial class DrawerGestionDocumento : ComponentBase
         }
         catch (Exception ex)
         {
-            var huella = DiskFileStorageService.HuellaArchivo(huerfano, out var tenantPropietarioId);
+            var huella = HuellaArchivoAlmacenado.Calcular(huerfano, out var tenantPropietarioId);
             Logger.LogError(
                 "Quedó un archivo huérfano en almacenamiento al descartar una subida. " +
                 "Tenant propietario {TenantId}, huella {HuellaArchivo}. " +

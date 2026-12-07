@@ -7,6 +7,8 @@ namespace CaeManager.Architecture.Tests;
 
 /// <summary>
 /// Los registros operativos conservan solo diagnósticos depurados.
+/// De las excepciones se admiten miembros booleanos, numéricos, enum o Guid,
+/// y la propiedad de texto SqlState de PostgresException.
 /// Un tipo sin resolver en un argumento de registro o en un catch hace fallar el análisis.
 /// </summary>
 public class RegistrosDeM9PaginasWebTests
@@ -90,22 +92,36 @@ public class RegistrosDeM9PaginasWebTests
     [InlineData("Logger.LogInformation($\"Fallo: {ex}\");", true)]
     [InlineData("Logger?.LogCritical(\"x {Traza}\", ex?.StackTrace);", true)]
     [InlineData("Logger.LogWarning(\"x {Mensaje}\", ex.Message);", true)]
+    [InlineData("Logger.LogWarning(\"x {Datos}\", fallo.Data);", true)]
+    [InlineData("if (!usuarioTieneAsignacionDeCartera) Logger.LogWarning(\"Alta fuera de cartera {Detalle}\", pg.Detail);", true)]
+    [InlineData("Logger.LogWarning(\"x {MensajePg}\", pg.MessageText);", true)]
+    [InlineData("Logger.LogWarning(\"x {ContextoPg}\", pg?.Where);", true)]
+    [InlineData("Logger.LogWarning(\"x {Archivo}\", fnf.FileName);", true)]
     [InlineData("Logger.LogWarning(\"x {Mensaje}\", resultado.Mensaje);", true)]
     [InlineData("Logger.LogWarning(\"x {ArchivoUrl}\", resultado.ArchivoUrl);", true)]
     [InlineData("Logger.LogWarning(\"x {ArchivoUrl}\", \"ruta\");", true)]
     [InlineData("Logger.LogWarning(\"x {DocumentoId} {Diagnostico}\", documentoId, DiagnosticoExcepcion.Describir(ex));", false)]
     [InlineData("Logger.LogWarning(\"x {CodigoError}\", resultado.Codigo);", false)]
-    [InlineData("Logger.LogWarning(\"x {Limite}\", fallo.Filas ? \"filas\" : \"celdas\");", false)]
+    [InlineData("Logger.LogWarning(\"x {Limite}\", ex.Filas ? \"filas\" : \"celdas\");", false)]
     [InlineData("Logger.LogWarning(\"x {Filas}\", (fallo).Filas, fallo?.Filas);", false)]
+    [InlineData("Logger.LogWarning(\"x {Codigo} {Dia} {TenantId}\", ex.HResult, fallo.Dia, fallo.TenantPropietarioId);", false)]
+    [InlineData("if (!usuarioTieneAsignacionDeCartera) Logger.LogWarning(\"Alta fuera de cartera {Estado}\", pg.SqlState);", false)]
     [InlineData("try { } catch (IOException) { Logger.LogWarning(\"x {Estado}\", StatusCodes.Status400BadRequest); }", false)]
     public void El_detector_distingue_los_datos_prohibidos_del_diagnostico_depurado(string sentencia, bool infractora)
     {
         var fuente = $$"""
             using CaeManager.Application.Common;
-            class Fallo : Exception { public bool Filas { get; } }
+            using Npgsql;
+            class Fallo : Exception
+            {
+                public bool Filas { get; }
+                public DayOfWeek Dia { get; }
+                public Guid TenantPropietarioId { get; }
+            }
             class Ejemplo(ILogger Logger)
             {
-                void Registrar(Exception ex, Fallo fallo, Guid documentoId, (string Mensaje, string ArchivoUrl, string Codigo) resultado)
+                void Registrar(Fallo ex, Fallo fallo, PostgresException pg, FileNotFoundException fnf, bool usuarioTieneAsignacionDeCartera,
+                    Guid documentoId, (string Mensaje, string ArchivoUrl, string Codigo) resultado)
                 {
                     {{sentencia}}
                 }
@@ -178,7 +194,7 @@ public class RegistrosDeM9PaginasWebTests
                     .Any(expresion =>
                     {
                         var tipo = modelo.GetTypeInfo(expresion).Type;
-                        return tipo is IErrorTypeSymbol || (EsExcepcion(tipo, tipoExcepcion) && EsValorDeExcepcionRegistrado(expresion));
+                        return tipo is IErrorTypeSymbol || (EsExcepcion(tipo, tipoExcepcion) && EsUsoNoDepuradoDeExcepcion(expresion, modelo));
                     }));
             yield return (arbol.GetLineSpan(llamada.Span).StartLinePosition.Line + 1, infractora);
         }
@@ -199,23 +215,41 @@ public class RegistrosDeM9PaginasWebTests
         return false;
     }
 
-    private static bool EsValorDeExcepcionRegistrado(ExpressionSyntax expresion)
+    private static bool EsUsoNoDepuradoDeExcepcion(ExpressionSyntax expresion, SemanticModel modelo)
     {
         while (expresion.Parent is ParenthesizedExpressionSyntax parentesis)
             expresion = parentesis;
 
-        // El receptor de un acceso no es el valor registrado. ToString sí vuelca la excepción.
-        return expresion.Parent switch
+        // En «ex?.Propiedad.Otra» el miembro de la excepción es el enlace inicial.
+        ExpressionSyntax? miembro = expresion.Parent switch
         {
-            MemberAccessExpressionSyntax acceso when acceso.Expression == expresion =>
-                acceso.Name.Identifier.ValueText == "ToString",
+            MemberAccessExpressionSyntax acceso when acceso.Expression == expresion => acceso,
             ConditionalAccessExpressionSyntax acceso when acceso.Expression == expresion =>
-                acceso.WhenNotNull is InvocationExpressionSyntax
-                {
-                    Expression: MemberBindingExpressionSyntax { Name.Identifier.ValueText: "ToString" },
-                },
-            _ => true,
+                acceso.WhenNotNull.DescendantNodesAndSelf().OfType<MemberBindingExpressionSyntax>()
+                    .FirstOrDefault(enlace => enlace.SpanStart == acceso.WhenNotNull.SpanStart),
+            _ => null,
         };
+
+        var simbolo = miembro is null ? null : modelo.GetSymbolInfo(miembro).Symbol;
+        if (simbolo is IPropertySymbol { Name: "SqlState", Type.SpecialType: SpecialType.System_String } propiedad
+            && propiedad.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::Npgsql.PostgresException")
+            return false;
+
+        var tipo = simbolo switch
+        {
+            IPropertySymbol propiedadAccedida => propiedadAccedida.Type,
+            IFieldSymbol campo => campo.Type,
+            _ => null,
+        };
+        return tipo?.TypeKind != TypeKind.Enum
+            && tipo?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) != "global::System.Guid"
+            && tipo?.SpecialType is not (SpecialType.System_Boolean
+                or SpecialType.System_SByte or SpecialType.System_Byte
+                or SpecialType.System_Int16 or SpecialType.System_UInt16
+                or SpecialType.System_Int32 or SpecialType.System_UInt32
+                or SpecialType.System_Int64 or SpecialType.System_UInt64
+                or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
+                or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal);
     }
 
     // shortcut: los datos sensibles se buscan en los argumentos, añadir análisis de flujo si se guardan en variables intermedias.
