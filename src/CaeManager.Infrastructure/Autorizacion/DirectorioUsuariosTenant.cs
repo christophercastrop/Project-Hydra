@@ -583,6 +583,7 @@ public class DirectorioUsuariosTenant(
         public Guid Id { get; init; }
         public string? Rol { get; init; }
         // Copia de solo lectura de ApplicationUser.LockoutEnd; otro nombre para no parecer un escritor del bloqueo.
+        public DateTimeOffset? FinBloqueo { get; init; }
         public string? Email { get; init; }
     }
 
