@@ -85,7 +85,10 @@ public class CompensacionWhatsAppBajoRlsTests
             await servicio.StopAsync(CancellationToken.None);
         }
 
-        automatizaciones.Fallo.Should().Be(fallo.Message, "se alcanzó el guardado final y su error sobrevivió a la compensación");
+        // El estado guarda un texto fijo, nunca el mensaje de la excepción (ASVS 4.0.3 V7.1.1).
+        automatizaciones.Fallo.Should().Be("No se pudo completar la ingesta de webhooks de WhatsApp.",
+            "se alcanzó el guardado final y su fallo sobrevivió a la compensación");
+        automatizaciones.Fallo.Should().NotContain(fallo.Message);
         almacen.Subidas.Should().Equal(falloIntermedio ? new[] { "confirmado.pdf" } : new[] { "confirmado.pdf", "huerfano.pdf" });
         whatsApp.Envios.Should().Be(falloIntermedio ? 0 : 1);
         using var coordenada = AmbitoTenantExplicito.Establecer(propietario.Id);
