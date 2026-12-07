@@ -149,9 +149,9 @@ public class RevocarIncorporacionCarteraCommandHandler(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             catalogo.DescartarPendientes();
-            logger.LogWarning(ex,
-                "La incorporación a cartera {SolicitudId} se revocó, pero no se pudo avisar al Gestor CAE.",
-                solicitud.Id);
+            logger.LogWarning(
+                "La incorporación a cartera {SolicitudId} se revocó, pero no se pudo avisar al Gestor CAE. {Diagnostico}",
+                solicitud.Id, DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

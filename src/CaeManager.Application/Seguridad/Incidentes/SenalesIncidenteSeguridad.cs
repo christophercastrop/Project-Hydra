@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Domain.Plataforma;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -141,7 +142,9 @@ public sealed class SenalesIncidenteSeguridad(
             // Detectar no puede romper la operación que disparó la señal. El error
             // llega a Sentry por el log, que es el segundo camino hacia la guardia.
             alFallar?.Invoke();
-            logger.LogError(ex, "No se pudo registrar el incidente de seguridad de la señal {Senal}.", senal);
+            logger.LogError(
+                "No se pudo registrar el incidente de seguridad de la señal {Senal}. {Diagnostico}",
+                senal, DiagnosticoExcepcion.Describir(ex));
             return;
         }
 

@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Runtime.CompilerServices;
+using CaeManager.Application.Common;
 using CaeManager.Application.EstadoMaterializado.Frescura;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -202,7 +203,9 @@ public sealed class AvisoEstadoTrasConfirmarInterceptor(
     private void DescartarTrasFallo(BuzonAvisosEstado buzon, Exception ex)
     {
         buzon.Descartar();
-        logger?.LogWarning(ex, "Estado materializado: no se pudo comprobar el Tenant de la transacción antes del COMMIT; no se avisa.");
+        logger?.LogWarning(
+            "Estado materializado: no se pudo comprobar el Tenant propietario de la transacción antes del COMMIT; no se avisa. {CodigoError} {Diagnostico}",
+            "EstadoMaterializado.ComprobacionTenantFallida", DiagnosticoExcepcion.Describir(ex));
     }
 
     private void Descartar(DbContext? contexto)
@@ -227,8 +230,9 @@ public sealed class AvisoEstadoTrasConfirmarInterceptor(
             }
             catch (Exception ex)
             {
-                logger?.LogWarning(ex, "Estado materializado: no se pudo avisar a los circuitos del Tenant {Tenant} (versión {Version}).",
-                    aviso.TenantId, aviso.Version);
+                logger?.LogWarning(
+                    "Estado materializado: no se pudo avisar a los circuitos del Tenant propietario {TenantId} (versión {Version}). {Diagnostico}",
+                    aviso.TenantId, aviso.Version, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

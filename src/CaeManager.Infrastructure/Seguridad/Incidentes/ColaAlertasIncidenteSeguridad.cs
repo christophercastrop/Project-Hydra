@@ -13,9 +13,10 @@ namespace CaeManager.Infrastructure.Seguridad.Incidentes;
 /// <para>
 /// <b>Si el canal falla o no existe</b>, el incidente ya está en la base (se registra antes
 /// de encolar) y la alerta cae al segundo camino: <see cref="IAlertaOperativa"/> en nivel
-/// crítico (Sentry, que también llega a la guardia) y el log como error. El mensaje solo
-/// lleva el identificador del incidente. Un proceso que muere con alertas en la cola las
-/// pierde, no los incidentes, que quedan en la base sin alerta (deuda anotada para el incremento 3:
+/// crítico (Sentry, que también llega a la guardia) y el log como error. La alerta operativa
+/// lleva el identificador del incidente y un motivo fijo. El log conserva el diagnóstico seguro
+/// del fallo. Si el proceso muere con alertas en la cola, los incidentes quedan en la base sin
+/// alerta (deuda anotada para el incremento 3:
 /// marca de alerta enviada y barrido al arrancar). El lector es <see cref="EnvioAlertasIncidenteSeguridadHostedService"/>.
 /// </para>
 /// </summary>
@@ -76,7 +77,9 @@ public sealed class ColaAlertasIncidenteSeguridad : IAlertaIncidenteSeguridad
         catch (Exception ex)
         {
             // Encolar no lanza nunca hacia la operación que disparó la señal.
-            _logger.LogError(ex, "No se pudo encolar la alerta del incidente de seguridad {IncidenteId}.", incidenteId);
+            _logger.LogError(
+                "No se pudo encolar la alerta del incidente de seguridad {IncidenteId}. {Diagnostico}",
+                incidenteId, DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -98,14 +101,16 @@ public sealed class ColaAlertasIncidenteSeguridad : IAlertaIncidenteSeguridad
             {
                 if (intento >= EsperasEntreIntentos.Length)
                 {
-                    _logger.LogError(ex, "La alerta del incidente de seguridad {IncidenteId} no salió tras {Intentos} intentos.",
-                        incidenteId, intento + 1);
+                    _logger.LogError(
+                        "La alerta del incidente de seguridad {IncidenteId} no salió tras {Intentos} intentos. {Diagnostico}",
+                        incidenteId, intento + 1, DiagnosticoExcepcion.Describir(ex));
                     _alertaOperativa.Emitir(MensajeOperativo(incidenteId, "el canal de alerta falló"), NivelAlertaOperativa.Critica);
                     return false;
                 }
 
-                _logger.LogWarning(ex, "Falló el intento {Intento} de alerta del incidente de seguridad {IncidenteId}; se reintenta.",
-                    intento + 1, incidenteId);
+                _logger.LogWarning(
+                    "Falló el intento {Intento} de alerta del incidente de seguridad {IncidenteId}; se reintenta. {Diagnostico}",
+                    intento + 1, incidenteId, DiagnosticoExcepcion.Describir(ex));
                 await _esperar(EsperasEntreIntentos[intento], ct);
             }
         }

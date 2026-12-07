@@ -12,6 +12,8 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -134,12 +136,15 @@ public class FinDeApoyoCarteraTests
             return Repositorio.Propuestas.Single(p => p.Id == propuestaId.Valor);
         }
 
-        private TerminarApoyoCarteraCommandHandler Handler(Guid actor, Guid? origen, string? rolDeSesion) =>
-            new(Como(actor, origen, rolDeSesion), Roles, Cuentas, Catalogo, Repositorio, Transaccion, Bloqueo,
-                Notificaciones, Tenants, UnitOfWork, NullLogger<TerminarApoyoCarteraCommandHandler>.Instance);
+        private TerminarApoyoCarteraCommandHandler Handler(
+            Guid actor, Guid? origen, string? rolDeSesion,
+            ILogger<TerminarApoyoCarteraCommandHandler>? registro = null, ITransaccionDeComando? transaccion = null) =>
+            new(Como(actor, origen, rolDeSesion), Roles, Cuentas, Catalogo, Repositorio, transaccion ?? Transaccion, Bloqueo,
+                Notificaciones, Tenants, UnitOfWork, registro ?? NullLogger<TerminarApoyoCarteraCommandHandler>.Instance);
 
-        public Task<Result> Desasignarme(Guid actor, Guid propuestaId, string? rolDeSesion = "GestorCae", Guid? origen = null) =>
-            Handler(actor, origen, rolDeSesion).Handle(new DesasignarmeDeApoyoCommand(propuestaId), default);
+        public Task<Result> Desasignarme(Guid actor, Guid propuestaId, string? rolDeSesion = "GestorCae", Guid? origen = null,
+            ILogger<TerminarApoyoCarteraCommandHandler>? registro = null, ITransaccionDeComando? transaccion = null) =>
+            Handler(actor, origen, rolDeSesion, registro, transaccion).Handle(new DesasignarmeDeApoyoCommand(propuestaId), default);
 
         public Task<Result> RetirarLoConcedido(Guid actor, Guid propuestaId, string? rolDeSesion = "GestorCae") =>
             Handler(actor, null, rolDeSesion).Handle(new RetirarApoyoConcedidoCommand(propuestaId), default);
@@ -580,12 +585,42 @@ public class FinDeApoyoCarteraTests
     {
         var e = new Escenario();
         var propuesta = await e.ApoyoAceptado();
-        e.UnitOfWork.ExcepcionAlGuardar = new InvalidOperationException("sin base de datos");
+        const string correo = "persona@ejemplo.test";
+        var registro = new RegistroQueCapturaTodo<TerminarApoyoCarteraCommandHandler>();
+        e.UnitOfWork.ExcepcionAlGuardar = new InvalidOperationException(correo);
 
-        (await e.Desasignarme(GestorB, propuesta.Id)).EsExitoso.Should().BeTrue("el apoyo ya estaba terminado cuando se intentó avisar");
+        (await e.Desasignarme(GestorB, propuesta.Id, registro: registro)).EsExitoso.Should().BeTrue();
 
         propuesta.Estado.Should().Be(EstadoPropuestaApoyoCartera.Terminada);
         e.Catalogo.VecesDescartado.Should().BeGreaterThan(0, "lo que quedó a medio escribir se descarta");
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"El apoyo de cartera de la propuesta {propuesta.Id} cambió (terminado), pero no se pudo avisar.")
+            .And.Contain($"PropuestaId={propuesta.Id}").And.Contain("Diagnostico=InvalidOperationException");
+    }
+
+    [Fact]
+    public async Task Un_fallo_de_escritura_al_terminar_el_apoyo_registra_su_propuesta_y_el_diagnostico()
+    {
+        const string correo = "persona@ejemplo.test";
+        var e = new Escenario();
+        var propuesta = await e.ApoyoAceptado();
+        var registro = new RegistroQueCapturaTodo<TerminarApoyoCarteraCommandHandler>();
+
+        var resultado = await e.Desasignarme(GestorB, propuesta.Id, registro: registro,
+            transaccion: new TransaccionQueFallaAlEmpezar(correo));
+
+        resultado.Error.Should().Be(ErroresPropuestaApoyo.CambioMientrasDecidias);
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"El apoyo de cartera de la propuesta {propuesta.Id} no se pudo terminar: la base de datos rechazó la escritura.")
+            .And.Contain($"PropuestaId={propuesta.Id}").And.Contain("Diagnostico=DbUpdateException");
+    }
+
+    private sealed class TransaccionQueFallaAlEmpezar(string mensaje) : ITransaccionDeComando
+    {
+        public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+            => throw new DbUpdateException(mensaje);
     }
 
     // ================= D-5: fecha de fin opcional =================

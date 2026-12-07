@@ -65,15 +65,16 @@ public class LimpiezaTemporalesConversionWordHostedService(
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    logger.LogWarning(ex,
-                        "No se pudo borrar el directorio temporal de conversión {Directorio}. Puede contener una copia del documento subido.",
-                        directorio);
+                    logger.LogWarning(
+                        "No se pudo borrar el directorio temporal de conversión. Puede contener una copia del documento subido. {CodigoError} {Diagnostico}",
+                        "ConversionWord.BarridoDirectorioFallido", DiagnosticoExcepcion.Describir(ex));
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "No se pudieron revisar los temporales de conversión de Word en {Raiz}.", raiz);
+            logger.LogWarning("No se pudieron revisar los temporales de conversión de Word. {CodigoError} {Diagnostico}",
+                "ConversionWord.BarridoRaizFallido", DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

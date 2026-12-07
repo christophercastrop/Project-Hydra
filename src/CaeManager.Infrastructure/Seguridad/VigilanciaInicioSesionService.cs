@@ -133,7 +133,9 @@ public sealed class VigilanciaInicioSesionService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "No se pudo evaluar el bloqueo por país de la cuenta {UsuarioId}; se permite la entrada.", usuarioId);
+            logger.LogError(
+                "No se pudo evaluar el bloqueo por país de la cuenta {UsuarioId}; se permite la entrada. {Diagnostico}",
+                usuarioId, DiagnosticoExcepcion.Describir(ex));
             return true;
         }
     }

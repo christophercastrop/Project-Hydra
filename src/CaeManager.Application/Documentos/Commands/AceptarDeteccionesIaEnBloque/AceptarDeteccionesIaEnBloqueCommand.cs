@@ -83,7 +83,9 @@ public class AceptarDeteccionesIaEnBloqueCommandHandler(
             {
                 // Mismo motivo que arriba, para una excepción que escapa del pipeline (IDescarteCambiosPendientes).
                 descarteCambios.DescartarCambiosPendientes();
-                logger.LogError(ex, "Fallo inesperado al aceptar en bloque la revisión IA {RevisionId}", id);
+                logger.LogError(
+                    "Fallo inesperado al aceptar en bloque la revisión IA {RevisionId}. {Diagnostico}",
+                    id, DiagnosticoExcepcion.Describir(ex));
                 resultados.Add(new ResultadoAceptacionRevisionIa(
                     id, false, "RevisionIa.ErrorInesperado", "No se pudo aceptar esta lectura; inténtalo de nuevo."));
             }

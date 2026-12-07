@@ -105,7 +105,8 @@ public class CambioDeDiaEstadoMaterializadoHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo del cambio de día del estado materializado.");
+            logger.LogError("Falló un ciclo del cambio de día del estado materializado. {CodigoError} {Diagnostico}",
+                "EstadoMaterializado.CicloCambioDeDiaFallido", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -157,9 +158,9 @@ public class CambioDeDiaEstadoMaterializadoHostedService(
             {
                 var fallos = (_fallos.TryGetValue(tenantId, out var previo) ? previo.Fallos : 0) + 1;
                 _fallos[tenantId] = (fallos, reloj.GetUtcNow() + EsperaTrasFallos(fallos));
-                logger.LogError(ex,
-                    "Falló el cambio de día del estado materializado del Tenant propietario {TenantId} ({Fallos} seguidos); se continúa con el resto.",
-                    tenantId, fallos);
+                logger.LogError(
+                    "Falló el cambio de día del estado materializado del Tenant propietario {TenantId} ({Fallos} seguidos); se continúa con el resto. {Diagnostico}",
+                    tenantId, fallos, DiagnosticoExcepcion.Describir(ex));
             }
         }
 

@@ -68,7 +68,8 @@ public class ColaEstadoMaterializadoHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo de la cola del estado materializado.");
+            logger.LogError("Falló un ciclo de la cola del estado materializado. {CodigoError} {Diagnostico}",
+                "EstadoMaterializado.CicloColaFallido", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -107,8 +108,9 @@ public class ColaEstadoMaterializadoHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló la cola del estado materializado del Tenant propietario {TenantId}; se continúa con el resto.", tenantId);
+                logger.LogError(
+                    "Falló la cola del estado materializado del Tenant propietario {TenantId}; se continúa con el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

@@ -5,6 +5,7 @@ using CaeManager.Application.Tests.Notificaciones;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -58,12 +59,13 @@ public class IncorporacionCarteraCommandsTests
         new(usuario, _directorio, _catalogo, _repositorio, _outbound);
 
     private AceptarSolicitudIncorporacionCarteraCommandHandler Aceptar(
-        CurrentUserServicePorAmbito usuario, bool solicitanteActivo = true)
+        CurrentUserServicePorAmbito usuario, bool solicitanteActivo = true,
+        ILogger<AceptarSolicitudIncorporacionCarteraCommandHandler>? registro = null)
     {
         if (!solicitanteActivo)
             _directorio.Desactivar(_gestor);
         return new(usuario, _catalogo, _repositorio, _directorio,
-            _notificaciones, _tenants, _unitOfWork, NullLogger<AceptarSolicitudIncorporacionCarteraCommandHandler>.Instance,
+            _notificaciones, _tenants, _unitOfWork, registro ?? NullLogger<AceptarSolicitudIncorporacionCarteraCommandHandler>.Instance,
             new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa(),
             _bloqueo, _outbound);
     }
@@ -72,9 +74,10 @@ public class IncorporacionCarteraCommandsTests
         new(usuario, _directorio, _catalogo, _repositorio, _notificaciones, _tenants);
 
     private RevocarIncorporacionCarteraCommandHandler Revocar(
-        CurrentUserServicePorAmbito usuario, CaeManager.Application.Clientes.DestinoCartera? cuentaDelGestor = null) =>
+        CurrentUserServicePorAmbito usuario, CaeManager.Application.Clientes.DestinoCartera? cuentaDelGestor = null,
+        ILogger<RevocarIncorporacionCarteraCommandHandler>? registro = null) =>
         new(usuario, _directorio, _catalogo, _repositorio, _notificaciones, _tenants, _unitOfWork,
-            NullLogger<RevocarIncorporacionCarteraCommandHandler>.Instance,
+            registro ?? NullLogger<RevocarIncorporacionCarteraCommandHandler>.Instance,
             new CaeManager.Application.Tests.Clientes.TransaccionDeComandoFalsa(),
             new CaeManager.Application.Tests.Clientes.DirectorioDestinosCarteraFalso(cuentaDelGestor),
             _bloqueo);
@@ -504,14 +507,20 @@ public class IncorporacionCarteraCommandsTests
     public async Task Un_fallo_al_avisar_no_deshace_la_aceptacion()
     {
         var solicitud = Pendiente();
-        _unitOfWork.ExcepcionAlGuardar = new InvalidOperationException("sin base");
+        const string correo = "persona@ejemplo.test";
+        var registro = new RegistroQueCapturaTodo<AceptarSolicitudIncorporacionCarteraCommandHandler>();
+        _unitOfWork.ExcepcionAlGuardar = new InvalidOperationException(correo);
 
-        var resultado = await Aceptar(Como(_coordinador, "CoordinadorCae"))
+        var resultado = await Aceptar(Como(_coordinador, "CoordinadorCae"), registro: registro)
             .Handle(new AceptarSolicitudIncorporacionCarteraCommand(solicitud.Id), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         solicitud.Estado.Should().Be(EstadoSolicitudIncorporacionCartera.Aceptada);
         _catalogo.VecesDescartado.Should().Be(1, "el aviso fallido no puede colarse en el siguiente guardado");
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"La solicitud de incorporación a cartera {solicitud.Id} se aceptó, pero no se pudo notificar al solicitante.")
+            .And.Contain($"SolicitudId={solicitud.Id}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
     // ── Rechazar ─────────────────────────────────────────────────────────
@@ -686,6 +695,32 @@ public class IncorporacionCarteraCommandsTests
             "la misma persona: el exclusivo es sobre el Gestor CAE solicitante, no sobre quien revoca (B-02a, ronda 5)");
         eventos.Should().Equal(["exclusivo", "filtrar", "retirar"],
             "el candado se toma antes de comprobar la vigencia y de retirar la Asignación de Cartera");
+    }
+
+    [Fact]
+    public async Task Revocar_fuera_de_la_cartera_no_registra_la_solicitud_y_el_aviso_autorizado_usa_un_diagnostico_seguro()
+    {
+        const string correo = "persona@ejemplo.test";
+        var solicitud = Aceptada();
+        var registro = new RegistroQueCapturaTodo<RevocarIncorporacionCarteraCommandHandler>();
+        _unitOfWork.ExcepcionAlGuardar = new InvalidOperationException(correo);
+        var comando = new RevocarIncorporacionCarteraCommand(solicitud.Id);
+
+        var ajeno = await Revocar(Como(Guid.NewGuid(), "GestorCae"), registro: registro).Handle(comando, default);
+
+        ajeno.Error.Codigo.Should().Be("SolicitudCartera.NoEncontrada");
+        solicitud.Estado.Should().Be(EstadoSolicitudIncorporacionCartera.Aceptada);
+        _catalogo.TenantsAlRetirar.Should().BeEmpty();
+        registro.Entradas.Should().BeEmpty();
+
+        var autorizado = await Revocar(Como(_coordinador, "CoordinadorCae"), registro: registro).Handle(comando, default);
+
+        autorizado.EsExitoso.Should().BeTrue();
+        solicitud.Estado.Should().Be(EstadoSolicitudIncorporacionCartera.Revocada);
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"La incorporación a cartera {solicitud.Id} se revocó, pero no se pudo avisar al Gestor CAE.")
+            .And.Contain($"SolicitudId={solicitud.Id}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
     [Theory]

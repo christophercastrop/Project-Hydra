@@ -1,5 +1,8 @@
+using System.Reflection;
 using CaeManager.Infrastructure.Conversion;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -7,6 +10,8 @@ namespace CaeManager.Web.Tests;
 
 public class TemporalesConversionWordTests : IDisposable
 {
+    private const string DireccionPersonal = "persona@ejemplo.test";
+
     private readonly string _raiz = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
 
     private LibreOfficeConversorWordPdfService CrearServicio() => new(
@@ -84,6 +89,28 @@ public class TemporalesConversionWordTests : IDisposable
     }
 
     [Fact]
+    public void Si_falla_el_borrado_de_la_conversion_registra_el_codigo_sin_la_ruta()
+    {
+        var registro = new RegistroQueCapturaTodo<LibreOfficeConversorWordPdfService>();
+        var servicio = new LibreOfficeConversorWordPdfService(
+            Options.Create(new LibreOfficeConversorWordPdfServiceOptions()), registro);
+        Directory.CreateDirectory(_raiz);
+        var ruta = Path.Combine(_raiz, DireccionPersonal);
+        Assert.Throws<DirectoryNotFoundException>(() => Directory.Delete(ruta, recursive: true))
+            .Message.Should().Contain(DireccionPersonal);
+
+        typeof(LibreOfficeConversorWordPdfService)
+            .GetMethod("BorrarDirectorioDeTrabajo", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(servicio, [ruta]);
+
+        registro.DebeEstarLimpioDeDatosPersonales(DireccionPersonal, _raiz);
+        var entrada = registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which;
+        entrada.Contenido.Should().Contain("No se pudo borrar el directorio temporal de conversión.")
+            .And.Contain("CodigoError=ConversionWord.BorradoTemporalFallido")
+            .And.Contain("Diagnostico=DirectoryNotFoundException");
+    }
+
+    [Fact]
     public async Task Al_arrancar_borra_solo_directorios_de_conversion_antiguos()
     {
         var antiguo = Directory.CreateDirectory(Path.Combine(_raiz, "caemanager-word2pdf-antiguo"));
@@ -103,15 +130,28 @@ public class TemporalesConversionWordTests : IDisposable
     [Fact]
     public async Task Al_arrancar_no_borra_un_directorio_antiguo_cuya_conversion_sigue_activa()
     {
-        var activo = Directory.CreateDirectory(Path.Combine(_raiz, "caemanager-word2pdf-activo"));
-        using (new FileStream(Path.Combine(activo.FullName, ".activo"), FileMode.CreateNew,
+        var registro = new RegistroQueCapturaTodo<LimpiezaTemporalesConversionWordHostedService>();
+        var barrido = new LimpiezaTemporalesConversionWordHostedService(
+            Options.Create(new LibreOfficeConversorWordPdfServiceOptions { RutaTemporales = _raiz }), registro);
+        var activo = Directory.CreateDirectory(Path.Combine(_raiz, $"caemanager-word2pdf-{DireccionPersonal}"));
+        var marca = Path.Combine(activo.FullName, ".activo");
+        using (new FileStream(marca, FileMode.CreateNew,
             FileAccess.ReadWrite, FileShare.None))
         {
             Directory.SetLastWriteTimeUtc(activo.FullName, DateTime.UtcNow.AddHours(-2));
+            Assert.Throws<IOException>(() =>
+            {
+                using var segundo = new FileStream(marca, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }).Message.Should().Contain(DireccionPersonal);
 
-            await CrearBarrido().StartAsync(CancellationToken.None);
+            await barrido.StartAsync(CancellationToken.None);
 
             Directory.Exists(activo.FullName).Should().BeTrue();
+            registro.DebeEstarLimpioDeDatosPersonales(DireccionPersonal, _raiz);
+            registro.Entradas.Should().Contain(e => e.Nivel == LogLevel.Warning
+                && e.Contenido.Contains("No se pudo borrar el directorio temporal de conversión.")
+                && e.Contenido.Contains("CodigoError=ConversionWord.BarridoDirectorioFallido")
+                && e.Contenido.Contains("Diagnostico=IOException"));
         }
     }
 
