@@ -33,7 +33,6 @@ AsistenteIa.Queries.ProponerPlan :: ProponerPlanAsistenteQueryHandler[AsistenteI
 AsistenteIa.Tareas.Queries :: ListarTareasAsistenteQueryHandler[AsistenteIa.Tareas.Queries.ListarTareasAsistenteQuery] = 1
 AsistenteIa.Tareas.Queries :: ObtenerTareaAsistenteQueryHandler[AsistenteIa.Tareas.Queries.ObtenerTareaAsistenteQuery] = 1
 Auditoria.Queries :: ObtenerAccesosDocumentosSensiblesQueryHandler[Auditoria.Queries.ObtenerAccesosDocumentosSensiblesQuery] = 1
-Auditoria.Queries :: ObtenerAuditoriaQueryHandler[Auditoria.Queries.ObtenerAuditoriaQuery] = 1
 Auditoria.Queries :: ObtenerRegistroAuditoriaPorIdQueryHandler[Auditoria.Queries.ObtenerRegistroAuditoriaPorIdQuery] = 1
 # Plantilla de credencial del Tenant TCE (AF-16a): configuracion del Tenant entero (una fila por Tenant, que solo dice que
 # campos lleva el carne), no filas de una cartera. Decide la capacidad LeerInbound de IAutorizacionInbound y el lado de gestion;

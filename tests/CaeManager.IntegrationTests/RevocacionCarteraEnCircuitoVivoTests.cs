@@ -1,6 +1,13 @@
 using CaeManager.Application.Plataforma;
+using CaeManager.Application.Auditoria.Queries;
+using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadorPorId;
+using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -117,6 +124,41 @@ public class RevocacionCarteraEnCircuitoVivoTests : IAsyncLifetime
     public void La_configuracion_puede_acortar_la_cota_pero_nunca_alargarla_ni_anularla(int configurado, int esperado)
     {
         CaducidadAlcanceOptions.DesdeSegundos(configurado).Should().Be(TimeSpan.FromSeconds(esperado));
+    }
+
+    [Fact]
+    public async Task El_historial_de_una_ficha_abierta_revalida_la_cartera_revocada_antes_de_que_caduque_su_memoizacion()
+    {
+        var (clienteEmpresarial, empresaPropia) = await SembrarTenantAsync(_tenant, "B10380186", "B10380194");
+        var gestorCae = Guid.NewGuid();
+        var cartera = await OtorgarCarteraAsync(_tenant, gestorCae, clienteEmpresarial);
+        await using var contexto = CrearContexto(_tenant);
+        var centro = new Centro(clienteEmpresarial, empresaPropia, "Centro de la operación");
+        var trabajador = Trabajador.DeEmpresa(empresaPropia, "Álvaro", "Sánchez Martín", "77189989B");
+        var asignacion = new Asignacion(trabajador.Id, centro.Id, DiaDeNegocio.Hoy());
+        var registro = new RegistroAuditoria(
+            "Trabajador", trabajador.Id, "Creado", null, null, gestorCae, TipoActorAuditoria.Persona);
+        contexto.AddRange(centro, trabajador, asignacion, registro);
+        await contexto.SaveChangesAsync();
+
+        var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
+        var circuito = CrearServicio(contexto, gestorCae, tenantActual, new RelojManual());
+        var detalle = new ObtenerTrabajadorPorIdQueryHandler(contexto, contexto, circuito, PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var historial = new ObtenerAuditoriaQueryHandler(
+            contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto, tenantActual,
+            new UsuarioQueSigueAlTenant(gestorCae, tenantActual), circuito, [detalle]);
+        var consulta = new ObtenerAuditoriaQuery("Trabajador", UsuarioId: null, EntidadId: trabajador.Id);
+        var antes = await historial.Handle(consulta, default);
+        antes.TotalElementos.Should().Be(1);
+        antes.Elementos.Should().ContainSingle().Which.Id.Should().Be(registro.Id);
+
+        await RevocarDesdeOtroCircuitoAsync(_tenant, cartera);
+
+        (await circuito.ObtenerTrabajadorIdsVisiblesAsync()).Should().Contain(trabajador.Id,
+            "el circuito conserva la cartera memoizada porque el reloj de caducidad sigue fijo");
+        var despues = await historial.Handle(consulta, default);
+        despues.TotalElementos.Should().Be(0);
+        despues.Elementos.Should().BeEmpty();
     }
 
     [Fact]

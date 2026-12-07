@@ -31,6 +31,16 @@ public static class ApplicationServiceCollectionExtensions
         var ensamblado = Assembly.GetExecutingAssembly();
 
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(ensamblado));
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Centros.Queries.ObtenerCentroPorId.ObtenerCentroPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Clientes.Queries.ObtenerClientePorId.ObtenerClientePorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Documentos.Queries.ObtenerDocumentoPorId.ObtenerDocumentoPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Empresas.Queries.ObtenerEmpresaPorId.ObtenerEmpresaPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Proyectos.Queries.ObtenerProyectoPorId.ObtenerProyectoPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Subcontratas.Queries.ObtenerSubcontrataPorId.ObtenerSubcontrataPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Trabajadores.Queries.ObtenerTrabajadorPorId.ObtenerTrabajadorPorIdQueryHandler>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Vehiculos.Queries.ObtenerVehiculoPorId.VisibilidadHistorialVehiculo>();
+        services.AddScoped<IVisibilidadFichaDeAuditoria, Visitas.Queries.ObtenerVisitaPorId.ObtenerVisitaPorIdQueryHandler>();
+
         services.AddValidatorsFromAssembly(ensamblado);
         services.AddOptions<CaeManager.Application.AsistenteIa.AsistenteConsultaOptions>();
         services.TryAddSingleton(TimeProvider.System);

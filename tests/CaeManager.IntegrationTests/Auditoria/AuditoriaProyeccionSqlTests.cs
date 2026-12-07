@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CaeManager.Application.Auditoria.Queries;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -90,7 +91,8 @@ public class AuditoriaProyeccionSqlTests : IAsyncLifetime
         var handler = new ObtenerAuditoriaQueryHandler(
             contextoLectura, contextoLectura, contextoLectura, contextoLectura, contextoLectura,
             contextoLectura, contextoLectura, contextoLectura,
-            new TenantActualAmbiental { TenantId = _tenant });
+            new TenantActualAmbiental { TenantId = _tenant },
+            new CurrentUserServiceFalso(rol: "Administrador"), new InvalidadorAlcanceInerte(), []);
 
         var resultado = await handler.Handle(
             new ObtenerAuditoriaQuery(EntidadTipo: entidadTipo, UsuarioId: null, Pagina: 1, TamanoPagina: 10),
@@ -155,7 +157,8 @@ public class AuditoriaProyeccionSqlTests : IAsyncLifetime
         var handler = new ObtenerAuditoriaQueryHandler(
             contextoLectura, contextoLectura, contextoLectura, contextoLectura, contextoLectura,
             contextoLectura, contextoLectura, contextoLectura,
-            new TenantActualAmbiental { TenantId = _tenant });
+            new TenantActualAmbiental { TenantId = _tenant },
+            new CurrentUserServiceFalso(rol: "Administrador"), new InvalidadorAlcanceInerte(), []);
 
         var resultado = await handler.Handle(
             new ObtenerAuditoriaQuery(EntidadTipo: "Cliente", UsuarioId: null, Pagina: 1, TamanoPagina: 10),
@@ -234,7 +237,8 @@ public class AuditoriaProyeccionSqlTests : IAsyncLifetime
         var handler = new ObtenerAuditoriaQueryHandler(
             contextoLectura, contextoLectura, contextoLectura, contextoLectura, contextoLectura,
             contextoLectura, contextoLectura, contextoLectura,
-            new TenantActualAmbiental { TenantId = _tenant });
+            new TenantActualAmbiental { TenantId = _tenant },
+            new CurrentUserServiceFalso(rol: "Administrador"), new InvalidadorAlcanceInerte(), []);
 
         var resultado = await handler.Handle(
             new ObtenerAuditoriaQuery(EntidadTipo: "RolDeUsuario", UsuarioId: null, Pagina: 1, TamanoPagina: 10),
@@ -266,7 +270,8 @@ public class AuditoriaProyeccionSqlTests : IAsyncLifetime
         var handler = new ObtenerAuditoriaQueryHandler(
             contextoLectura, contextoLectura, contextoLectura, contextoLectura, contextoLectura,
             contextoLectura, contextoLectura, contextoLectura,
-            new TenantActualAmbiental { TenantId = _tenant });
+            new TenantActualAmbiental { TenantId = _tenant },
+            new CurrentUserServiceFalso(rol: "Administrador"), new InvalidadorAlcanceInerte(), []);
 
         var resultado = await handler.Handle(
             new ObtenerAuditoriaQuery(EntidadTipo: "Usuario", UsuarioId: null, Pagina: 1, TamanoPagina: 10),
@@ -332,7 +337,8 @@ public class AuditoriaProyeccionSqlTests : IAsyncLifetime
         var handler = new ObtenerAuditoriaQueryHandler(
             contextoLectura, contextoLectura, contextoLectura, contextoLectura, contextoLectura,
             contextoLectura, contextoLectura, contextoLectura,
-            new TenantActualAmbiental { TenantId = _tenant });
+            new TenantActualAmbiental { TenantId = _tenant },
+            new CurrentUserServiceFalso(rol: "Administrador"), new InvalidadorAlcanceInerte(), []);
 
         var resultado = await handler.Handle(
             new ObtenerAuditoriaQuery(EntidadTipo: entidadTipo, UsuarioId: null, Pagina: 1, TamanoPagina: 10),
