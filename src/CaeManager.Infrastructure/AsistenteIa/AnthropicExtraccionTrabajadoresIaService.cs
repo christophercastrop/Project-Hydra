@@ -97,7 +97,8 @@ public class AnthropicExtraccionTrabajadoresIaService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la extracción de trabajadores ({Correlacion}).", CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la extracción de trabajadores ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
 
                 return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
                     "ExtraccionTrabajadores.RespuestaIncompleta", "No pudimos leer el documento automáticamente."));

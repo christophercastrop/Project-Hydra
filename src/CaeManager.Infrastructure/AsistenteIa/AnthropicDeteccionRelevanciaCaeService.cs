@@ -105,7 +105,8 @@ public class AnthropicDeteccionRelevanciaCaeService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la detección de relevancia CAE ({Correlacion}).", CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la detección de relevancia CAE ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
 
                 return Result.Fallo<DeteccionRelevanciaCaeDto>(Error.Crear(
                     "DeteccionRelevanciaCae.RespuestaIncompleta", "No pudimos analizar la conversación automáticamente."));

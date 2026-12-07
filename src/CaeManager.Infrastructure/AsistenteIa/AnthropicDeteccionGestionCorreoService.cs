@@ -195,7 +195,8 @@ public partial class AnthropicDeteccionGestionCorreoService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la detección de gestión en correo ({Correlacion}).", CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la detección de gestión en correo ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
 
                 return Result.Fallo<DeteccionGestionCorreoDto>(Error.Crear(
                     "DeteccionGestionCorreo.RespuestaIncompleta", "No pudimos analizar el correo automáticamente."));

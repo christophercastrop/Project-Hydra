@@ -42,6 +42,10 @@ public class PdfRegistroM9Tests
     }
 
     [Fact]
+    // El rasterizador de produccion solo corre en estas plataformas (PdfToPngRasterizadorPaginasPdfService).
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
     public void Rasterizar_registra_el_indice_y_excluye_el_error_del_lector()
     {
         const int indice = 3;

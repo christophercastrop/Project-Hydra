@@ -17,6 +17,7 @@ public class AnthropicRegistroM9Tests
     private const string Correo = "persona@ejemplo.test";
     private const string Modelo = "modelo-de-prueba";
     private const string PeticionId = "req_m9_prueba";
+    private static readonly JsonSerializerOptions JsonOpciones = new(JsonSerializerDefaults.Web);
 
     [Theory]
     [InlineData(nameof(AnthropicAsistenteIaService), "Fallo de red al contactar la API de Anthropic")]
@@ -37,39 +38,80 @@ public class AnthropicRegistroM9Tests
             .And.Contain($"Modelo={Modelo}").And.Contain("Diagnostico=HttpRequestException");
     }
 
-    [Theory]
-    [InlineData(nameof(AnthropicDecisionesCerradasService), "La decisión cerrada se descarta por incompleta")]
-    [InlineData(nameof(AnthropicDeteccionGestionCorreoService), "La API de Anthropic no completó la detección de gestión en correo")]
-    [InlineData(nameof(AnthropicDeteccionIntencionCaeService), "La API de Anthropic no completó la detección de intención CAE")]
-    [InlineData(nameof(AnthropicDeteccionRelevanciaCaeService), "La API de Anthropic no completó la detección de relevancia CAE")]
-    [InlineData(nameof(AnthropicDeteccionVisitaCorreoService), "La API de Anthropic no completó la detección de visita en correo")]
-    [InlineData(nameof(AnthropicDocumentAIProvider), "La API de Anthropic no completó la lectura del documento")]
-    [InlineData(nameof(AnthropicExtraccionTrabajadoresIaService), "La API de Anthropic no completó la extracción de trabajadores")]
-    [InlineData(nameof(AnthropicRedaccionRespuestaIaService), "La API de Anthropic no completó la respuesta sugerida")]
-    public async Task La_parada_incompleta_conserva_el_id_y_excluye_el_texto_de_la_respuesta(string adaptador, string texto)
+    public static TheoryData<string, string, string, string> ParadasIncompletas()
     {
-        var registro = await LlamarAsync(adaptador, () => Respuesta(Correo, "texto del modelo que debe quedar fuera"));
+        (string Adaptador, string Texto)[] adaptadores =
+        [
+            (nameof(AnthropicDecisionesCerradasService), "La decisión cerrada se descarta por incompleta"),
+            (nameof(AnthropicDeteccionGestionCorreoService), "La API de Anthropic no completó la detección de gestión en correo"),
+            (nameof(AnthropicDeteccionIntencionCaeService), "La API de Anthropic no completó la detección de intención CAE"),
+            (nameof(AnthropicDeteccionRelevanciaCaeService), "La API de Anthropic no completó la detección de relevancia CAE"),
+            (nameof(AnthropicDeteccionVisitaCorreoService), "La API de Anthropic no completó la detección de visita en correo"),
+            (nameof(AnthropicDocumentAIProvider), "La API de Anthropic no completó la lectura del documento"),
+            (nameof(AnthropicExtraccionTrabajadoresIaService), "La API de Anthropic no completó la extracción de trabajadores"),
+            (nameof(AnthropicRedaccionRespuestaIaService), "La API de Anthropic no completó la respuesta sugerida"),
+        ];
+        var casos = new TheoryData<string, string, string, string>();
+        foreach (var (adaptador, texto) in adaptadores)
+        {
+            casos.Add(adaptador, texto, Correo, "desconocida");
+            casos.Add(adaptador, texto, "max_tokens", "max_tokens");
+        }
+        return casos;
+    }
+
+    [Theory]
+    [MemberData(nameof(ParadasIncompletas))]
+    public async Task La_parada_incompleta_conserva_el_id_y_registra_el_motivo_depurado(
+        string adaptador, string texto, string motivoParada, string motivoRegistrado)
+    {
+        var registro = await LlamarAsync(adaptador, () => Respuesta(motivoParada, "texto del modelo que debe quedar fuera"));
 
         registro.Nivel.Should().Be(LogLevel.Warning);
         registro.Contenido.Should().StartWith($"{texto} (request-id={PeticionId}).")
             .And.Contain($"Correlacion=request-id={PeticionId}")
+            .And.Contain($"MotivoParada={motivoRegistrado}")
             .And.NotContain("texto del modelo que debe quedar fuera");
     }
 
     [Theory]
-    [InlineData(nameof(AnthropicDeteccionGestionCorreoService), """{"items":{}}""", "detección de gestión en correo", "DeteccionGestionCorreo")]
-    [InlineData(nameof(AnthropicDeteccionIntencionCaeService), """{"confianza":{}}""", "detección de intención CAE", "DeteccionIntencionCae")]
-    [InlineData(nameof(AnthropicDeteccionRelevanciaCaeService), """{"confianza":{}}""", "detección de relevancia CAE", "DeteccionRelevanciaCae")]
-    [InlineData(nameof(AnthropicDeteccionVisitaCorreoService), """{"confianza":{}}""", "detección de visita en correo", "DeteccionVisitaCorreo")]
-    [InlineData(nameof(AnthropicDocumentAIProvider), """{"campos":{"persona@ejemplo.test":{}}}""", "extracción estructurada", "DocumentAIProvider")]
-    [InlineData(nameof(AnthropicExtraccionTrabajadoresIaService), """[{"nombre":{}}]""", "extracción de trabajadores", "ExtraccionTrabajadores")]
-    public async Task Un_json_invalido_conserva_el_codigo_estable(string adaptador, string json, string operacion, string prefijo)
+    [InlineData("end_turn", "end_turn")]
+    [InlineData("stop_sequence", "stop_sequence")]
+    [InlineData("max_tokens", "max_tokens")]
+    [InlineData("refusal", "refusal")]
+    [InlineData("pause_turn", "pause_turn")]
+    [InlineData("tool_use", "tool_use")]
+    [InlineData("model_context_window_exceeded", "model_context_window_exceeded")]
+    [InlineData("MAX_TOKENS", "desconocida")]
+    [InlineData("", "desconocida")]
+    [InlineData(null, "ausente")]
+    public void Para_registro_solo_conserva_los_motivos_conocidos(string? motivoParada, string esperado)
     {
+        ParadaRespuestaAnthropic.ParaRegistro(motivoParada).Should().Be(esperado);
+    }
+
+    [Theory]
+    [InlineData(nameof(AnthropicDeteccionGestionCorreoService), """{"confianza":{}}""", "detección de gestión en correo", "DeteccionGestionCorreo", typeof(DeteccionConConfianza), "$.confianza")]
+    [InlineData(nameof(AnthropicDeteccionIntencionCaeService), """{"confianza":{}}""", "detección de intención CAE", "DeteccionIntencionCae", typeof(DeteccionConConfianza), "$.confianza")]
+    [InlineData(nameof(AnthropicDeteccionRelevanciaCaeService), """{"confianza":{}}""", "detección de relevancia CAE", "DeteccionRelevanciaCae", typeof(DeteccionConConfianza), "$.confianza")]
+    [InlineData(nameof(AnthropicDeteccionVisitaCorreoService), """{"confianza":{}}""", "detección de visita en correo", "DeteccionVisitaCorreo", typeof(DeteccionConConfianza), "$.confianza")]
+    [InlineData(nameof(AnthropicDocumentAIProvider), """{"campos":{"persona@ejemplo.test":{}}}""", "extracción estructurada", "DocumentAIProvider", typeof(ExtraccionConCampos), Correo)]
+    [InlineData(nameof(AnthropicExtraccionTrabajadoresIaService), """[{"nombre":{}}]""", "extracción de trabajadores", "ExtraccionTrabajadores", typeof(List<TrabajadorConNombre>), "$[0].nombre")]
+    public async Task Un_json_invalido_conserva_el_codigo_estable_y_excluye_el_error_del_lector(
+        string adaptador, string json, string operacion, string prefijo, Type tipo, string fragmentoDelError)
+    {
+        var errorDelLector = Assert.IsType<JsonException>(Record.Exception(() =>
+        {
+            _ = JsonSerializer.Deserialize(json, tipo, JsonOpciones);
+        }));
+        errorDelLector.Message.Should().Contain(fragmentoDelError);
+
         var registro = await LlamarAsync(adaptador, () => Respuesta("end_turn", json));
 
         registro.Nivel.Should().Be(LogLevel.Warning);
         registro.Contenido.Should().StartWith($"No se pudo deserializar el resultado de la {operacion}.")
-            .And.Contain($"CodigoError={prefijo}.RespuestaInvalida").And.Contain("Diagnostico=JsonException");
+            .And.Contain($"CodigoError={prefijo}.RespuestaInvalida").And.Contain("Diagnostico=JsonException")
+            .And.NotContain(errorDelLector.Message).And.NotContain(fragmentoDelError);
     }
 
     [Theory]
@@ -140,6 +182,11 @@ public class AnthropicRegistroM9Tests
         respuesta.Headers.Add("request-id", PeticionId);
         return respuesta;
     }
+
+    // Estos tipos reproducen la propiedad cuyo convertidor falla en el lector de cada adaptador.
+    private sealed record DeteccionConConfianza(int Confianza);
+    private sealed record ExtraccionConCampos(Dictionary<string, string?> Campos);
+    private sealed record TrabajadorConNombre(string? Nombre);
 
     private sealed class TransporteSimulado(Func<HttpResponseMessage> responder) : HttpMessageHandler
     {

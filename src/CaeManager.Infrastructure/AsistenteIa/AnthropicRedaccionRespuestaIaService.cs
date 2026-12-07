@@ -94,8 +94,8 @@ public class AnthropicRedaccionRespuestaIaService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la respuesta sugerida ({Correlacion}).",
-                    CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la respuesta sugerida ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
                 return Result.Fallo<string>(NoDisponible);
             }
 

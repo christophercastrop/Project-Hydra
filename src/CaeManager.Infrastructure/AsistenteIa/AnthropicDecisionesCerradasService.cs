@@ -75,8 +75,8 @@ public class AnthropicDecisionesCerradasService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La decisión cerrada se descarta por incompleta ({Correlacion}).",
-                    CorrelacionRespuestaIa.Describir(respuesta));
+                    "La decisión cerrada se descarta por incompleta ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
                 return Fallo("RespuestaIncompleta");
             }
             var texto = cuerpo?.Content?.FirstOrDefault(c => c.Type == "text")?.Text;

@@ -54,7 +54,7 @@ public class RegistrosDeM9AsistenteIaVisitasTests
         var fuente = File.ReadAllText(ruta);
         foreach (var (configuracion, opciones) in SinTransaccionesFueraDeEfTests.Configuraciones)
         {
-            var llamadas = AnalizarRegistros(fuente, opciones).ToList();
+            var llamadas = AnalizarRegistros(fuente, relativa, opciones).ToList();
             llamadas.Should().NotBeEmpty($"el detector debe observar registros en {relativa} en {configuracion}");
             llamadas.Where(llamada => llamada.Infractora).Select(llamada => $"{relativa}:{llamada.Linea}")
                 .Should().BeEmpty($"el registro en {configuracion} solo debe conservar el diagnóstico depurado");
@@ -71,6 +71,7 @@ public class RegistrosDeM9AsistenteIaVisitasTests
     [InlineData("Logger.LogError(\"x {Fallo}\", fallo.StackTrace);", true)]
     [InlineData("Logger.LogError(\"x {Fallo}\", new object[] { fallo.InnerException });", true)]
     [InlineData("try { } catch (IOException error) { Logger.LogError(error, \"x\"); }", true)]
+    [InlineData("try { } catch (IOException) { Logger.LogWarning(\"x\"); }", false)]
     [InlineData("Logger?.LogWarning(\"x {Mensaje}\", fallo?.Message);", true)]
     [InlineData("Logger.LogWarning(\"x {Mensaje}\", resultado.Mensaje);", true)]
     [InlineData("Logger.LogWarning(\"x {Diagnostico}\", DiagnosticoExcepcion.Describir(fallo), fallo.Message);", true)]
@@ -93,7 +94,28 @@ public class RegistrosDeM9AsistenteIaVisitasTests
         AnalizarRegistros(fuente).Should().ContainSingle().Which.Infractora.Should().Be(infractora);
     }
 
-    private static IEnumerable<(int Linea, bool Infractora)> AnalizarRegistros(string fuente, CSharpParseOptions? opciones = null)
+    [Theory]
+    [InlineData("ExcepcionInexistente")]
+    [InlineData("string")]
+    public void El_detector_falla_si_el_tipo_del_catch_no_es_una_excepcion_resuelta(string tipo)
+    {
+        var fuente = $$"""
+            class Ejemplo(ILogger Logger)
+            {
+                void Registrar()
+                {
+                    try { } catch ({{tipo}} error) { Logger.LogWarning("x"); }
+                }
+            }
+            """;
+
+        Action analizar = () => AnalizarRegistros(fuente, "Capturas.cs").ToList();
+        analizar.Should().Throw<InvalidOperationException>()
+            .WithMessage($"Capturas.cs:5: el tipo {tipo} del catch debe resolverse y derivar de System.Exception.");
+    }
+
+    private static IEnumerable<(int Linea, bool Infractora)> AnalizarRegistros(
+        string fuente, string fichero = "Ejemplo.cs", CSharpParseOptions? opciones = null)
     {
         var (compilacion, arbol) = SinTransaccionesFueraDeEfTests.CompilacionDeEjemplo(fuente, opciones);
         compilacion = compilacion.AddSyntaxTrees(CSharpSyntaxTree.ParseText(UsingsImplicitos, (CSharpParseOptions)arbol.Options));
@@ -103,7 +125,19 @@ public class RegistrosDeM9AsistenteIaVisitasTests
         var tipoDiagnostico = compilacion.GetTypeByMetadataName(typeof(DiagnosticoExcepcion).FullName!)
             ?? throw new InvalidOperationException("Roslyn necesita la referencia a DiagnosticoExcepcion.");
 
-        foreach (var llamada in arbol.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+        var raiz = arbol.GetRoot();
+        // Toda captura tipada debe resolverse para que el detector pueda reconocer sus excepciones.
+        foreach (var captura in raiz.DescendantNodes().OfType<CatchDeclarationSyntax>())
+        {
+            var tipo = (modelo.GetDeclaredSymbol(captura) as ILocalSymbol)?.Type ?? modelo.GetTypeInfo(captura.Type).Type;
+            if (tipo is IErrorTypeSymbol || !EsExcepcion(tipo, tipoExcepcion))
+            {
+                var linea = arbol.GetLineSpan(captura.Span).StartLinePosition.Line + 1;
+                throw new InvalidOperationException($"{fichero}:{linea}: el tipo {captura.Type} del catch debe resolverse y derivar de System.Exception.");
+            }
+        }
+
+        foreach (var llamada in raiz.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
             var nombre = llamada.Expression switch
             {

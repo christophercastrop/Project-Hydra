@@ -207,7 +207,8 @@ public class AnthropicDocumentAIProvider(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la lectura del documento ({Correlacion}).", CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la lectura del documento ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
 
                 return Result.Fallo<RespuestaConUso>(Error.Crear(
                     $"{prefijoError}.RespuestaIncompleta", "No pudimos procesar el documento automáticamente."));
