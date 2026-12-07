@@ -214,14 +214,16 @@ public class EmpresasVacioPorFiltroTests : BunitContext
             "cabecera y fila comparten la misma definición de rejilla: si no coinciden las celdas, las columnas no cuadran");
     }
 
-    [Fact]
-    public void Una_empresa_sin_detecciones_conserva_su_celda_para_no_desalinear_la_fila()
+    [Theory]
+    [InlineData(null, "")]
+    [InlineData(0, "—")]
+    public void La_celda_de_detecciones_distingue_fuera_del_ambito_de_gestion_de_cero(int? detecciones, string texto)
     {
-        var cut = Renderizar(empresas: new EmpresaListaDto(Guid.NewGuid(), "Montajes Ebro S.L.", "B-48.220.917", DateTime.UtcNow));
+        var cut = Renderizar(empresas: new EmpresaListaDto(Guid.NewGuid(), "Montajes Ebro S.L.", "B-48.220.917", DateTime.UtcNow,
+            DeteccionesPendientes: detecciones));
 
-        cut.FindAll(".badge-deteccion").Should().BeEmpty("esta empresa no tiene detecciones pendientes");
-        cut.FindAll(".celda-sin-deteccion").Should().HaveCount(1,
-            "la celda se reserva igual: es lo que mantiene la rejilla cuadrada de fila en fila");
+        cut.Find(".celda-detecciones-empresa").TextContent.Trim().Should().Be(texto);
+        cut.FindAll(".badge-deteccion").Should().BeEmpty();
     }
 
     /// <summary>

@@ -308,8 +308,8 @@
                                Cada celda va envuelta para que la rejilla tenga SIEMPRE el mismo número
                                de columnas: un componente que no se pinta desalinearía la fila
                                respecto a la cabecera. *@
-                            <span class="@(empresa.DeteccionesPendientes > 0 ? "celda-detecciones-empresa" : "celda-detecciones-empresa celda-detecciones-vacia")">
-                                @if (empresa.DeteccionesPendientes > 0)
+                            <span class="@(empresa.DeteccionesPendientes is > 0 ? "celda-detecciones-empresa" : "celda-detecciones-empresa celda-detecciones-vacia")">
+                                @if (empresa.DeteccionesPendientes is > 0)
                                 {
                                     <span class="rotulo-celda-empresa">@Textos["ColDetecciones"]</span>
                                     <button type="button" class="badge-deteccion"
@@ -318,7 +318,7 @@
                                         @(empresa.DeteccionesPendientes == 1 ? "1 alta/baja ›" : $"{empresa.DeteccionesPendientes} altas/bajas ›")
                                     </button>
                                 }
-                                else
+                                else if (empresa.DeteccionesPendientes is not null)
                                 {
                                     <span class="celda-sin-deteccion">—</span>
                                 }

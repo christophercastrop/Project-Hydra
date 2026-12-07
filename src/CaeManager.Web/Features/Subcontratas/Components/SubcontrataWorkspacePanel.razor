@@ -217,11 +217,11 @@ else
                         @{ var clientes = _detalle.ClienteIds; }
                         @if (clientes.Count > 0)
                         {
-                            <div class="celda-info-subcontrata-360"><span>@Textos["RotuloClientesEmpresariales"]</span><strong>@TextoRelaciones(clientes, _nombresClientes)</strong></div>
+                            <div class="celda-info-subcontrata-360"><span>@Textos["RotuloClientesEmpresariales"]</span><strong>@TextoRelaciones(clientes)</strong></div>
                         }
                         @if (_detalle.EmpresaIds.Count > 0)
                         {
-                            <div class="celda-info-subcontrata-360"><span>@Textos["EtiquetaEmpresasPrestaServicio"]</span><strong>@TextoRelaciones(_detalle.EmpresaIds, _nombresEmpresas)</strong></div>
+                            <div class="celda-info-subcontrata-360"><span>@Textos["EtiquetaEmpresasPrestaServicio"]</span><strong>@TextoRelaciones(_detalle.EmpresaIds, _detalle.NombresEmpresasPropias)</strong></div>
                         }
                         <div class="celda-info-subcontrata-360"><span>@Textos["RotuloAlta"]</span><strong>@(_detalle.CreadoEnUtc.EnHoraPeninsular().ToString("dd/MM/yyyy", CultureInfo.CurrentCulture))</strong></div>
                     </div>
@@ -668,12 +668,10 @@ else
     private bool _errorCentros;
 
     /// <summary>
-    /// Nombres de las contrapartes de la relación, por Id. Los Ids de
-    /// <see cref="SubcontrataDetalleDto"/> NO se acotan por cartera y los
-    /// selectores sí pueden hacerlo: un Id sin nombre se cuenta, no se inventa.
+    /// Nombres de los Clientes empresariales incluidos en el detalle. Los nombres de las Empresas propias
+    /// ya llegan en <see cref="SubcontrataDetalleDto"/> con el ámbito efectivo de ese eje.
     /// </summary>
     private IReadOnlyDictionary<Guid, string> _nombresClientes = new Dictionary<Guid, string>();
-    private IReadOnlyDictionary<Guid, string> _nombresEmpresas = new Dictionary<Guid, string>();
     private bool _nombresCargados;
     private bool _errorNombres;
 
@@ -725,8 +723,11 @@ else
     private bool _abriendoEdicion;
     private string _razonSocialInfo = string.Empty;
     private string _cifInfo = string.Empty;
+    private Guid _versionInfo;
     private HashSet<Guid> _clienteIdsInfo = [];
     private HashSet<Guid> _empresaIdsInfo = [];
+    private IReadOnlyList<Guid> _clientesEmpresarialesMostrados = [];
+    private IReadOnlyList<Guid> _empresasPropiasMostradas = [];
     private IReadOnlyList<ClienteSelectorDto> _clientesDisponibles = [];
     private IReadOnlyList<EmpresaSelectorDto> _empresasDisponibles = [];
     private IReadOnlyList<ElementoSeleccionable> _clientesDisponiblesSelector =>
@@ -879,11 +880,15 @@ else
             ? Textos["UltimaVerificacionRegistrada", fecha.ToString("dd/MM/yyyy", CultureInfo.CurrentCulture)]
             : Textos["SinVerificacionesRegistradas"];
 
-    private string TextoRelaciones(IReadOnlyList<Guid> ids, IReadOnlyDictionary<Guid, string> nombresPorId)
+    private string TextoRelaciones(IReadOnlyList<Guid> ids, IReadOnlyDictionary<Guid, string>? nombresPorId = null)
     {
         if (ids.Count == 0) return "—";
-        if (_errorNombres) return ids.Count == 1 ? Textos["RelacionesErrorNombresUno"] : Textos["RelacionesErrorNombresVarios", ids.Count];
-        if (!_nombresCargados) return ids.Count.ToString();
+        if (nombresPorId is null)
+        {
+            if (_errorNombres) return ids.Count == 1 ? Textos["RelacionesErrorNombresUno"] : Textos["RelacionesErrorNombresVarios", ids.Count];
+            if (!_nombresCargados) return ids.Count.ToString();
+            nombresPorId = _nombresClientes;
+        }
 
         var nombres = ids.Where(nombresPorId.ContainsKey)
             .Select(id => nombresPorId[id])
@@ -987,7 +992,6 @@ else
         _errorSupervision = false;
         _cargandoSupervision = false;
         _nombresClientes = new Dictionary<Guid, string>();
-        _nombresEmpresas = new Dictionary<Guid, string>();
         _nombresCargados = false;
         _errorNombres = false;
         _credencial = null;
@@ -1125,7 +1129,7 @@ else
         var detalle = _detalle;
         _errorNombres = false;
 
-        if (detalle.ClienteIds.Count == 0 && detalle.EmpresaIds.Count == 0)
+        if (detalle.ClienteIds.Count == 0)
         {
             _nombresCargados = true;
             return;
@@ -1133,13 +1137,11 @@ else
 
         try
         {
-            var clientes = detalle.ClienteIds.Count == 0 ? [] : await Mediator.Send(new ObtenerClientesParaSelectorQuery(), _cancelacion);
-            if (carga != _cargaNombres) return;
-            var empresas = detalle.EmpresaIds.Count == 0 ? [] : await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(), _cancelacion);
+            var clientes = await Mediator.Send(new ObtenerClientesParaSelectorQuery(), _cancelacion);
             if (carga != _cargaNombres) return;
 
-            _nombresClientes = clientes.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().RazonSocial);
-            _nombresEmpresas = empresas.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First().RazonSocial);
+            _nombresClientes = clientes.Where(c => detalle.ClienteIds.Contains(c.Id))
+                .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().RazonSocial);
             _nombresCargados = true;
         }
         catch (Exception)
@@ -1328,11 +1330,19 @@ else
         if (_detalle is null || _abriendoEdicion) return;
 
         var generacion = _generacion;
-        var detalle = _detalle;
+        var id = _detalle.Id;
         _abriendoEdicion = true;
 
         try
         {
+            var detalle = await Mediator.Send(new ObtenerSubcontrataPorIdQuery(id), _cancelacion);
+            if (generacion != _generacion) return;
+            if (detalle is null)
+            {
+                ToastService.Mostrar(Textos["ToastErrorAbrirEdicion"], TonoToast.Error);
+                return;
+            }
+
             var clientes = await Mediator.Send(new ObtenerClientesParaSelectorQuery(), _cancelacion);
             if (generacion != _generacion) return;
             var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(), _cancelacion);
@@ -1346,8 +1356,13 @@ else
             _empresasDisponibles = empresas;
             _razonSocialInfo = detalle.RazonSocial;
             _cifInfo = detalle.Cif ?? string.Empty;
-            _clienteIdsInfo = detalle.ClienteIds.ToHashSet();
-            _empresaIdsInfo = detalle.EmpresaIds.ToHashSet();
+            _versionInfo = detalle.Version;
+            // Las contrapartes inicialmente marcadas son las vinculadas según el detalle leído
+            // al abrir la edición y que aparecen en los selectores de ese formulario.
+            _clientesEmpresarialesMostrados = detalle.ClienteIds.Intersect(clientes.Select(c => c.Id)).ToList();
+            _empresasPropiasMostradas = detalle.EmpresaIds.Intersect(empresas.Select(e => e.Id)).ToList();
+            _clienteIdsInfo = _clientesEmpresarialesMostrados.ToHashSet();
+            _empresaIdsInfo = _empresasPropiasMostradas.ToHashSet();
             _mensajeErrorInformacion = null;
             _erroresInformacion = new Dictionary<string, string>();
 
@@ -1455,7 +1470,8 @@ else
         {
             var cif = string.IsNullOrWhiteSpace(_cifInfo) ? null : _cifInfo;
             var comando = new EditarSubcontrataCommand(
-                detalle.Id, _razonSocialInfo, cif, _clienteIdsInfo.ToList(), _empresaIdsInfo.ToList(), detalle.Version);
+                detalle.Id, _razonSocialInfo, cif, _clienteIdsInfo.ToList(), _empresaIdsInfo.ToList(), _versionInfo,
+                ClientesEmpresarialesMostrados: _clientesEmpresarialesMostrados, EmpresasPropiasMostradas: _empresasPropiasMostradas);
             new EditarSubcontrataCommandValidator().ValidateAndThrow(comando);
             var resultado = await Mediator.Send(comando);
             // El guardado ya es firme aunque el panel haya pasado a otra ficha: el listado que
