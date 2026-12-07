@@ -14,6 +14,7 @@ public class WhatsAppRegistroSinDatosPersonalesTests
     private const string Linea = "1234567890";
     private const string Destinatario = "+34900000001";
     private const string TextoPrivado = "Incidencia de Persona Sintética TEST0002B";
+    private const string MensajeDeUsuario = "Aviso privado de Meta";
 
     [Theory]
     [InlineData(false, "Integraciones.WhatsApp.ErrorEnvio", "400")]
@@ -26,16 +27,18 @@ public class WhatsAppRegistroSinDatosPersonalesTests
             ? throw new HttpRequestException(TextoPrivado, new IOException(Destinatario))
             : new HttpResponseMessage(HttpStatusCode.BadRequest)
             {
-                Content = new StringContent($$$"""{"error":{"code":100,"message":"{{{TextoPrivado}}} ({{{Destinatario}}})"}}""")
+                Content = new StringContent($$$"""{"error":{"code":131047,"error_subcode":2494010,"type":"OAuthException","fbtrace_id":"Aq4gYpTr3xS4","message":"{{{TextoPrivado}}} ({{{Destinatario}}})","error_user_msg":"{{{MensajeDeUsuario}}}"}}""")
             }));
         var cliente = new WhatsAppCloudApiClient(http, Options.Create(new WhatsAppCloudApiOptions()), registro);
 
         var resultado = await cliente.EnviarTextoAsync("token-de-prueba", Linea, Destinatario, TextoPrivado, CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(codigo);
-        registro.DebeEstarLimpioDeDatosPersonales(Destinatario, TextoPrivado, "Cuerpo=");
-        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido
-            .Should().Contain(Linea).And.Contain(diagnostico);
+        registro.DebeEstarLimpioDeDatosPersonales(Destinatario, TextoPrivado, MensajeDeUsuario, "Cuerpo=");
+        var entrada = registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido;
+        entrada.Should().Contain(Linea).And.Contain(diagnostico);
+        if (!falloDeRed)
+            entrada.Should().Contain("131047").And.Contain("2494010").And.Contain("OAuthException").And.Contain("Aq4gYpTr3xS4");
     }
 
     [Fact]

@@ -550,7 +550,7 @@ public class IngestaWebhookServiceTests
         var (conexion, conexiones) = ConexionCompartida();
         var conversaciones = new ConversacionRepositorioFalso();
         var graph = new Microsoft365GraphClientFalso { MensajeIdsADevolver = ["roto", "sano"] };
-        graph.ErroresLecturaPorId["roto"] = Error.Crear("Integraciones.Microsoft365.ErrorApi", "403");
+        graph.ErroresLecturaPorId["roto"] = Error.Crear("Integraciones.Microsoft365.ErrorApi", "403 para persona@example.test");
         graph.MensajesPorId["sano"] = new MensajeGraphDto(
             "sano", "hilo-sano", "Documentación", "contratista@ejemplo.test", "<p>ok</p>", DateTime.UtcNow,
             [new ParticipanteGraphDto("contratista@ejemplo.test", RolParticipante.De)], []);
@@ -560,7 +560,7 @@ public class IngestaWebhookServiceTests
 
         conversaciones.Conversaciones.Should().ContainSingle().Which.Mensajes.Should().ContainSingle(m => m.MensajeExternoId == "sano");
         evento.Estado.Should().Be(EstadoEventoWebhook.Pendiente);
-        evento.ErrorProcesado.Should().Contain("403");
+        evento.ErrorProcesado.Should().Be("No se pudo procesar el evento de webhook de Microsoft 365.");
     }
 
     [Fact]

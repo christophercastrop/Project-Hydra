@@ -161,10 +161,11 @@ public class EnvioAlertasVencimientoHostedService(
                 CatalogoAutomatizaciones.AlertasVencimientoDiarias, exitosa: mensajeError is null, stoppingToken,
                 mensajeError: mensajeError, elementosEvaluados: alertasEvaluadas);
         }
-        catch (Exception ex)
+        catch
         {
             await registroAutomatizaciones.RegistrarEjecucionAsync(
-                CatalogoAutomatizaciones.AlertasVencimientoDiarias, exitosa: false, stoppingToken, mensajeError: ex.Message);
+                CatalogoAutomatizaciones.AlertasVencimientoDiarias, exitosa: false, stoppingToken,
+                mensajeError: "No se pudo completar el envío del resumen de vencimientos.");
             throw;
         }
     }
@@ -200,21 +201,17 @@ public class EnvioAlertasVencimientoHostedService(
         var emailService = ambito.ServiceProvider.GetRequiredService<IEmailService>();
         var (asunto, cuerpo) = ConstruirCorreo(alertas, opciones.Value.UrlBase);
 
-        // REC-126: un fallo de envío individual (Result fallido, sin lanzar
-        // excepción) marcaba la ejecución como no exitosa pero sin ningún
-        // mensaje que explicara por qué — el panel mostraba "Fallida" a
-        // secas. Se acumulan los errores de los destinatarios fallidos para
-        // que RegistrarEjecucionAsync tenga algo que mostrar.
+        // REC-126: si falla algún envío, el estado muestra un texto fijo de producto.
         var mensajeError = await EnviarResumenAsync(emailService, destinatarios, asunto, cuerpo, tenantId, stoppingToken);
         return (mensajeError, alertas.Count);
     }
 
-    /// <returns>El mensaje de error acumulado (null si todos recibieron el resumen). Va al estado de la automatización, no al registro.</returns>
+    /// <returns>Un texto fijo para el estado de la automatización, o null si todos recibieron el resumen.</returns>
     internal async Task<string?> EnviarResumenAsync(
         IEmailService emailService, IReadOnlyList<CuentaVisibleEnRol> destinatarios,
         string asunto, string cuerpo, Guid tenantId, CancellationToken stoppingToken)
     {
-        var errores = new List<string>();
+        string? mensajeError = null;
         foreach (var destinatario in destinatarios)
         {
             var resultado = await emailService.EnviarAsync(
@@ -222,7 +219,7 @@ public class EnvioAlertasVencimientoHostedService(
                 cancellationToken: stoppingToken);
             if (resultado.EsFallido)
             {
-                errores.Add($"{destinatario.Email}: {resultado.Error.Mensaje}");
+                mensajeError = "No se pudo enviar el resumen de vencimientos a todos los destinatarios.";
                 // ASVS 4.0.3 V7.1.1: ni la dirección ni el mensaje del error (que un IEmailService puede
                 // componer con ella) van al registro; el código basta para clasificar el fallo.
                 logger.LogWarning(
@@ -231,7 +228,7 @@ public class EnvioAlertasVencimientoHostedService(
             }
         }
 
-        return errores.Count == 0 ? null : string.Join("; ", errores);
+        return mensajeError;
     }
 
     // internal para poder probar la normalización de la URL base sin levantar el servicio (InternalsVisibleTo de Web.Tests).

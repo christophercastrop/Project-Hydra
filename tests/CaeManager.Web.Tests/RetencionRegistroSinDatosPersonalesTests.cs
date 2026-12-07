@@ -10,6 +10,7 @@ using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -21,7 +22,7 @@ public class RetencionRegistroSinDatosPersonalesTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task El_barrido_registra_el_tipo_sin_el_contenido_de_la_excepcion(bool falloDelCiclo)
+    public async Task El_barrido_registra_la_causa_la_pila_y_el_estado_sql_sin_datos_personales(bool falloDelCiclo)
     {
         var registro = new RegistroQueCapturaTodo<RetencionHostedService>();
         var automatizaciones = new RegistroAutomatizacion();
@@ -30,7 +31,7 @@ public class RetencionRegistroSinDatosPersonalesTests
         contexto.Add(tenant);
         await contexto.SaveChangesAsync();
 
-        var excepcion = new IOException(TextoPrivado, new TimeoutException("Ruta de archivo interna"));
+        var excepcion = new IOException(TextoPrivado, new PostgresException("Ruta de archivo interna", "ERROR", "ERROR", "23505"));
         using var servicios = new ServiceCollection()
             .AddOptions()
             .AddSingleton<ITenantsQueryContext>(contexto)
@@ -52,9 +53,10 @@ public class RetencionRegistroSinDatosPersonalesTests
             await servicio.StopAsync(limite.Token);
         }
 
-        registro.DebeEstarLimpioDeDatosPersonales(TextoPrivado, "Ruta de archivo interna");
+        registro.DebeEstarLimpioDeDatosPersonales(TextoPrivado, "Ruta de archivo interna", ".cs");
         var entrada = registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which;
-        entrada.Contenido.Should().Contain(nameof(IOException));
+        entrada.Contenido.Should().Contain(nameof(IOException)).And.Contain(nameof(PostgresException))
+            .And.Contain("23505").And.Contain(falloDelCiclo ? nameof(Lider.IntentarEjecutarComoLiderAsync) : nameof(RetencionHostedService));
         if (falloDelCiclo)
         {
             entrada.Contenido.Should().Contain("ciclo");
@@ -64,7 +66,7 @@ public class RetencionRegistroSinDatosPersonalesTests
         {
             entrada.Contenido.Should().Contain(tenant.Id.ToString());
             automatizaciones.Fallos.Should().ContainSingle().Which.Should()
-                .Be(((Guid?)tenant.Id, CatalogoAutomatizaciones.BarridoRetencionDatos, nameof(IOException)));
+                .Be(((Guid?)tenant.Id, CatalogoAutomatizaciones.BarridoRetencionDatos, "No se pudo completar el barrido de retención."));
         }
     }
 

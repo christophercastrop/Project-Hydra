@@ -25,7 +25,7 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
     private static readonly Guid TenantId = Guid.NewGuid();
 
     [Fact]
-    public async Task Un_envio_fallido_se_registra_sin_la_direccion_ni_el_mensaje_del_error()
+    public async Task Un_envio_fallido_excluye_la_direccion_y_el_mensaje_del_registro_y_del_estado()
     {
         var registro = new RegistroCapturador();
         var correo = new CorreoQueFalla(Error.Crear("Email.ErrorRed", $"Rechazado para {DireccionPersonal}: buzón inexistente"));
@@ -39,8 +39,7 @@ public class EnvioAlertasVencimientoRegistroSinDatosPersonalesTests
         aviso.Contenido.Should().NotContain(DireccionPersonal).And.NotContain("buzón inexistente");
         aviso.Contenido.Should().Contain("Email.ErrorRed", "el código basta para clasificar el fallo")
             .And.Contain(TenantId.ToString());
-        mensajeError.Should().Contain(DireccionPersonal,
-            "el estado de la automatización, no el registro, sigue diciendo qué destinatario falló");
+        mensajeError.Should().Be("No se pudo enviar el resumen de vencimientos a todos los destinatarios.");
     }
 
     [Fact]

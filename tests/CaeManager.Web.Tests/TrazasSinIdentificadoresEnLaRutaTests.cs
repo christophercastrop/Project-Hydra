@@ -131,16 +131,18 @@ public class TrazasSinIdentificadoresEnLaRutaTests
     }
 
     [Theory]
-    [InlineData(true, HttpStatusCode.Forbidden)]
-    [InlineData(true, HttpStatusCode.OK)]
-    [InlineData(false, HttpStatusCode.OK)]
+    [InlineData(true, HttpStatusCode.Forbidden, false)]
+    [InlineData(true, HttpStatusCode.OK, false)]
+    [InlineData(false, HttpStatusCode.OK, false)]
+    [InlineData(true, HttpStatusCode.OK, true)]
     public async Task Graph_normaliza_la_traza_del_buzon_compartido_incluso_si_Exchange_deniega_el_acceso(
-        bool compartido, HttpStatusCode estadoHttp)
+        bool compartido, HttpStatusCode estadoHttp, bool reintentar)
     {
         const string direccion = "cartera+privada@empresa.example";
         const string bandeja = """{"id":"bandeja-inmutable"}""";
         const string denegacion = """{"error":{"code":"ErrorAccessDenied","message":"cartera+privada@empresa.example"}}""";
-        using var servidor = new ServidorHttpLocal(estadoHttp, estadoHttp == HttpStatusCode.OK ? bandeja : denegacion);
+        using var servidor = new ServidorHttpLocal(estadoHttp, estadoHttp == HttpStatusCode.OK ? bandeja : denegacion,
+            estadoInicial: reintentar ? HttpStatusCode.ServiceUnavailable : null);
         var trazadas = new ConcurrentQueue<Activity>();
         using var proveedor = Sdk.CreateTracerProviderBuilder()
             .AddSource(Observabilidad.NombreOrigen)
@@ -165,6 +167,7 @@ public class TrazasSinIdentificadoresEnLaRutaTests
             resultado.Valor.Should().Be("bandeja-inmutable");
         else
             resultado.Error.Codigo.Should().Be("Integraciones.Microsoft365.SinAccesoBuzon");
+        servidor.Peticiones.Should().Be(reintentar ? 2 : 1);
 
         var direccionEscapada = Uri.EscapeDataString(direccion);
         var ruta = compartido ? $"/v1.0/users/{direccionEscapada}/" : "/v1.0/me/";
@@ -274,21 +277,23 @@ public class TrazasSinIdentificadoresEnLaRutaTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { RequestMessage = request });
     }
 
-    /// <summary>Un servidor HTTP/1.1 mínimo en el bucle local que devuelve la respuesta prefijada y cierra la conexión.</summary>
+    /// <summary>Servidor HTTP/1.1 local con una respuesta inicial opcional para probar reintentos.</summary>
     private sealed class ServidorHttpLocal : IDisposable
     {
         private readonly TcpListener _escucha = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _fin = new();
+        private int _peticiones;
 
-        public ServidorHttpLocal(HttpStatusCode estado = HttpStatusCode.OK, string cuerpo = "{}")
+        public ServidorHttpLocal(HttpStatusCode estado = HttpStatusCode.OK, string cuerpo = "{}", HttpStatusCode? estadoInicial = null)
         {
             _escucha.Start();
-            _ = AtenderAsync(estado, cuerpo);
+            _ = AtenderAsync(estado, cuerpo, estadoInicial);
         }
 
         public string UrlBase => $"http://127.0.0.1:{((IPEndPoint)_escucha.LocalEndpoint).Port}/app/";
+        public int Peticiones => Volatile.Read(ref _peticiones);
 
-        private async Task AtenderAsync(HttpStatusCode estado, string cuerpo)
+        private async Task AtenderAsync(HttpStatusCode estado, string cuerpo, HttpStatusCode? estadoInicial)
         {
             while (!_fin.IsCancellationRequested)
             {
@@ -302,7 +307,8 @@ public class TrazasSinIdentificadoresEnLaRutaTests
                     return;
                 }
 
-                _ = Task.Run(() => ContestarAsync(conexion, estado, cuerpo));
+                var respuesta = Interlocked.Increment(ref _peticiones) == 1 ? estadoInicial ?? estado : estado;
+                _ = Task.Run(() => ContestarAsync(conexion, respuesta, cuerpo));
             }
         }
 

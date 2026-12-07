@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Configuracion;
+using CaeManager.Application.Configuracion.Queries.ObtenerEstadoAutomatizaciones;
 using CaeManager.Application.Visitas;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Common;
@@ -11,6 +12,7 @@ using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.Infrastructure.Visitas;
 using CaeManager.IntegrationTests.Arranque;
 using CaeManager.IntegrationTests.EstadoMaterializado;
@@ -158,6 +160,46 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
         enSuTenant.Should().ContainSingle();
         enOtroTenant.Should().BeEmpty();
         enOtroTenantSinFiltros.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_estado_del_fallo_es_legible_en_su_Tenant_propietario_y_ajeno_a_la_otra_sesion()
+    {
+        var nombrePropietario = CatalogoPilotoOutbound.NombreTenantOperador;
+        var tenantPropietario = await fixture.Arnes.TenantIdAsync(nombrePropietario);
+        var cuentas = CuentasPilotoOutbound.Locales;
+
+        Task<AutomatizacionDto> LeerEstadoAsync(string nombreTenant, string correo) =>
+            fixture.Arnes.ComoCuentaAsync(nombreTenant, correo, async sp =>
+                (await sp.GetRequiredService<ISender>().Send(new ObtenerEstadoAutomatizacionesQuery()))
+                    .Single(e => e.Id == CatalogoAutomatizaciones.VigilanciaVisitasUrgentes));
+
+        var ajenoAntes = await LeerEstadoAsync(CatalogoPilotoOutbound.NombreTenantC, cuentas.AdministradorT1);
+        var servicios = fixture.Arnes.Servicios;
+        using var vigilancia = new VigilanciaConFallo(
+            servicios.GetRequiredService<IServiceScopeFactory>(), servicios.GetRequiredService<IEleccionLiderService>(),
+            servicios.GetRequiredService<ILogger<VigilanciaVisitasUrgentesHostedService>>());
+
+        try
+        {
+            using (AmbitoActorAuditoria.EstablecerSistema())
+                await vigilancia.ProcesarTenantsAsync([tenantPropietario], CancellationToken.None);
+
+            var ajenoDespues = await LeerEstadoAsync(CatalogoPilotoOutbound.NombreTenantC, cuentas.AdministradorT1);
+            ajenoDespues.Should().BeEquivalentTo(ajenoAntes);
+
+            var propio = await LeerEstadoAsync(nombrePropietario, cuentas.AdministradorOperador);
+            propio.UltimoResultadoExitoso.Should().BeFalse();
+            propio.UltimoMensajeError.Should().Be("No se pudo completar la vigilancia de gestiones urgentes de visita.");
+        }
+        finally
+        {
+            using var actor = AmbitoActorAuditoria.EstablecerSistema();
+            using var normal = new VigilanciaVisitasUrgentesHostedService(
+                servicios.GetRequiredService<IServiceScopeFactory>(), servicios.GetRequiredService<IEleccionLiderService>(),
+                servicios.GetRequiredService<ILogger<VigilanciaVisitasUrgentesHostedService>>());
+            await normal.ProcesarTenantsAsync([tenantPropietario], CancellationToken.None);
+        }
     }
 
     /// <summary>
@@ -345,6 +387,14 @@ public class VigilanciaVisitasUrgentesBajoRlsTests(EstadoMaterializadoPilotoFixt
     {
         protected override Task<int> ContarGestionesUrgentesAsync(IServiceScope ambito, CancellationToken stoppingToken) =>
             Task.FromResult(0);
+    }
+
+    private sealed class VigilanciaConFallo(
+        IServiceScopeFactory ambitoFactory, IEleccionLiderService eleccionLider, ILogger<VigilanciaVisitasUrgentesHostedService> logger)
+        : VigilanciaVisitasUrgentesHostedService(ambitoFactory, eleccionLider, logger)
+    {
+        protected override Task<int> ContarGestionesUrgentesAsync(IServiceScope ambito, CancellationToken stoppingToken) =>
+            throw new IOException("No se pudo leer el archivo de persona@example.test.");
     }
 
     private sealed class RelojFijo(DateTimeOffset instante) : TimeProvider

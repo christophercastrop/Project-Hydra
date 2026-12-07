@@ -171,18 +171,18 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al pedir un token de aplicación a Microsoft Entra ID.");
+            logger.LogError("Fallo de red al pedir un token de aplicación a Microsoft Entra ID. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokenAplicacionGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Entra ID no respondió a tiempo al pedir un token de aplicación.");
+            logger.LogError("Microsoft Entra ID no respondió a tiempo al pedir un token de aplicación. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokenAplicacionGraphDto>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
             // Un 200 ilegible no es un rechazo de Entra: se reintenta.
-            logger.LogError(ex, "Microsoft Entra ID devolvió una respuesta ilegible al pedir un token de aplicación.");
+            logger.LogError("Microsoft Entra ID devolvió una respuesta ilegible al pedir un token de aplicación. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokenAplicacionGraphDto>(ErrorTransitorio);
         }
     }
@@ -269,18 +269,18 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al canjear tokens con Microsoft Entra ID.");
+            logger.LogError("Fallo de red al canjear tokens con Microsoft Entra ID. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokensGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Entra ID no respondió a tiempo al canjear tokens.");
+            logger.LogError("Microsoft Entra ID no respondió a tiempo al canjear tokens. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokensGraphDto>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
             // Un 200 con un cuerpo ilegible (JSON roto o charset inválido) no es un rechazo de Entra: se reintenta.
-            logger.LogError(ex, "Microsoft Entra ID devolvió una respuesta de tokens ilegible.");
+            logger.LogError("Microsoft Entra ID devolvió una respuesta de tokens ilegible. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokensGraphDto>(ErrorTransitorio);
         }
     }
@@ -359,12 +359,12 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al comprobar el acceso a un buzón vía Microsoft Graph.");
+            logger.LogError("Fallo de red al comprobar el acceso a un buzón vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Graph no respondió a tiempo al comprobar el acceso a un buzón.");
+            logger.LogError("Microsoft Graph no respondió a tiempo al comprobar el acceso a un buzón. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
@@ -856,19 +856,19 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al leer el mensaje {MensajeId} vía Microsoft Graph.", mensajeId);
+            logger.LogError("Fallo de red al leer el mensaje {MensajeId} vía Microsoft Graph. {Diagnostico}", mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MensajeGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Graph no respondió a tiempo al leer el mensaje {MensajeId}.", mensajeId);
+            logger.LogError("Microsoft Graph no respondió a tiempo al leer el mensaje {MensajeId}. {Diagnostico}", mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MensajeGraphDto>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
             // Un 200 con un cuerpo ilegible es un fallo de Graph como otro cualquiera: se devuelve, para que la ingesta
             // siga con los demás mensajes del lote y reintente este.
-            logger.LogError(ex, "Microsoft Graph devolvió un mensaje {MensajeId} ilegible.", mensajeId);
+            logger.LogError("Microsoft Graph devolvió un mensaje {MensajeId} ilegible. {Diagnostico}", mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MensajeGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorApi", "No pudimos leer el mensaje."));
         }
     }
@@ -970,7 +970,8 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al descargar el adjunto {AdjuntoId} del mensaje {MensajeId} vía Microsoft Graph.", adjuntoExternoId, mensajeId);
+            logger.LogError("Fallo de red al descargar el adjunto {AdjuntoId} del mensaje {MensajeId} vía Microsoft Graph. {Diagnostico}",
+                adjuntoExternoId, mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<byte[]>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
     }
@@ -1118,18 +1119,18 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al crear la suscripción del buzón vía Microsoft Graph.");
+            logger.LogError("Fallo de red al crear la suscripción del buzón vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(Error.Crear(CodigosErrorMicrosoft365.ErrorRed, "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Graph no respondió a tiempo al crear la suscripción del buzón.");
+            logger.LogError("Microsoft Graph no respondió a tiempo al crear la suscripción del buzón. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             // Un 200 ilegible no dice si la suscripción existe: transitorio, para no dejar la conexión en ConError.
-            logger.LogError(ex, "Microsoft Graph devolvió una suscripción ilegible.");
+            logger.LogError("Microsoft Graph devolvió una suscripción ilegible. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(ErrorTransitorio);
         }
     }
@@ -1165,12 +1166,14 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al renovar la suscripción {SubscriptionId} vía Microsoft Graph.", graphSubscriptionId);
+            logger.LogError("Fallo de red al renovar la suscripción {SubscriptionId} vía Microsoft Graph. {Diagnostico}",
+                graphSubscriptionId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Graph no respondió a tiempo al renovar la suscripción {SubscriptionId}.", graphSubscriptionId);
+            logger.LogError("Microsoft Graph no respondió a tiempo al renovar la suscripción {SubscriptionId}. {Diagnostico}",
+                graphSubscriptionId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(ErrorTiempoAgotado);
         }
     }
@@ -1278,12 +1281,13 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al listar la carpeta Inbox para recuperar el hueco de correo.");
+            logger.LogError("Fallo de red al listar la carpeta Inbox para recuperar el hueco de correo. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<PaginaMensajesRecibidosGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Graph no respondió a tiempo al listar la carpeta Inbox para recuperar el hueco.");
+            logger.LogError("Microsoft Graph no respondió a tiempo al listar la carpeta Inbox para recuperar el hueco. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<PaginaMensajesRecibidosGraphDto>(ErrorTiempoAgotado);
         }
     }
@@ -1384,7 +1388,8 @@ public class Microsoft365GraphClient(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Payload de notificación de webhook de Microsoft Graph no es JSON válido.");
+            logger.LogWarning("El cuerpo de la notificación de webhook de Microsoft Graph no es JSON válido. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             return [];
         }
     }
@@ -1418,7 +1423,8 @@ public class Microsoft365GraphClient(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Payload de notificación de webhook de Microsoft Graph no es JSON válido.");
+            logger.LogWarning("El cuerpo de la notificación de webhook de Microsoft Graph no es JSON válido. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             return null;
         }
     }

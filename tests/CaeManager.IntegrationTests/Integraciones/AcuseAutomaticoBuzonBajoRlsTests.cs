@@ -287,7 +287,7 @@ public class AcuseAutomaticoBuzonBajoRlsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task La_lectura_de_buzon_compartido_respeta_el_Tenant_propietario_y_solo_traza_la_plantilla()
+    public async Task La_lectura_ajena_no_llama_a_Graph_y_la_propia_marca_la_plantilla_del_buzon_compartido()
     {
         const string direccion = "cartera+privada@example.test";
         var buzon = ConexionIntegracion.CrearBuzonCompartido(direccion, "Buzón compartido", Guid.NewGuid().ToString("D"), _administrador);

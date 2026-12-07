@@ -164,7 +164,7 @@ public class RegistroYVerificacionAltaTests : BunitContext
     }
 
     [Fact]
-    public async Task La_cola_continua_tras_un_fallo_y_registra_solo_el_tipo_de_excepcion()
+    public async Task La_cola_continua_tras_un_fallo_y_registra_los_tipos_y_la_pila()
     {
         const string correo = "solicitud-privada@example.test";
         const string siguiente = "siguiente@example.test";
@@ -196,7 +196,8 @@ public class RegistroYVerificacionAltaTests : BunitContext
         }
 
         registro.DebeEstarLimpioDeDatosPersonales(correo, "Persona Sintética", siguiente);
-        registro.Entradas.Should().ContainSingle().Which.Contenido.Should().Contain(nameof(IOException));
+        registro.Entradas.Should().ContainSingle().Which.Contenido.Should().Contain(nameof(IOException))
+            .And.Contain(nameof(TimeoutException)).And.Contain(nameof(La_cola_continua_tras_un_fallo_y_registra_los_tipos_y_la_pila));
     }
 
     private static DatosRegistroAlta Datos(string correo) => new(correo, "AQAAAAIAAYagAAAAEHashDePrueba", "203.0.113.9", "Navegador de prueba");

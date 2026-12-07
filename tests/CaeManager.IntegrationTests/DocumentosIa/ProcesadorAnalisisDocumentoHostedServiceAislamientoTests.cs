@@ -130,7 +130,7 @@ public class ProcesadorAnalisisDocumentoHostedServiceAislamientoTests : IAsyncLi
     }
 
     [Fact]
-    public async Task Un_fallo_del_analisis_se_registra_con_el_tipo_y_los_identificadores_del_trabajo()
+    public async Task Un_fallo_del_analisis_registra_los_tipos_la_pila_y_los_identificadores_del_trabajo()
     {
         const string textoPrivado = "Documento de Persona Sintética TEST0002B";
         const string causaPrivada = "Ruta del archivo del usuario";
@@ -169,13 +169,14 @@ public class ProcesadorAnalisisDocumentoHostedServiceAislamientoTests : IAsyncLi
 
         entrada.Excepcion.Should().BeNull();
         entrada.Mensaje.Should().NotContainAny(textoPrivado, causaPrivada).And
-            .Contain(nameof(IOException)).And.Contain(trabajo.Id.ToString()).And.Contain(tenant.Id.ToString());
+            .Contain(nameof(IOException)).And.Contain(nameof(TimeoutException)).And.Contain(nameof(VerificacionFallida.ProcesarDocumentoAsync))
+            .And.Contain(trabajo.Id.ToString()).And.Contain(tenant.Id.ToString());
     }
 
     private sealed class VerificacionFallida(IOException excepcion) : IVerificacionIaDocumentoService
     {
         public Task<string?> ProcesarDocumentoAsync(EncargoVerificacionIa encargo, CancellationToken cancellationToken = default) =>
-            Task.FromException<string?>(excepcion);
+            throw excepcion;
     }
 
     private sealed class RegistroDelAnalisis : ILogger<ProcesadorAnalisisDocumentoHostedService>

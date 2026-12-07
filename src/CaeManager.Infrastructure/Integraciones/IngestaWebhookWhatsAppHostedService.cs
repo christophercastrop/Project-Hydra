@@ -64,7 +64,7 @@ public class IngestaWebhookWhatsAppHostedService(
         await SondeoConRetroceso.EjecutarAsync(
             eleccionLider, "ingesta-webhook-whatsapp", SondearTodosLosTenantsAsync,
             new RetrocesoSondeo(IntervaloSondeo, TopeSondeo), reloj,
-            ex => logger.LogError(ex, "Falló un ciclo de sondeo de la cola de ingesta de webhooks de WhatsApp."),
+            ex => logger.LogError("Falló un ciclo de sondeo de la cola de ingesta de webhooks de WhatsApp. {Diagnostico}", DiagnosticoExcepcion.Describir(ex)),
             stoppingToken,
             senal.EsperarAsync);
     }
@@ -99,9 +99,9 @@ public class IngestaWebhookWhatsAppHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló el sondeo de la cola de ingesta de webhooks de WhatsApp del tenant {TenantId}; se continúa con el resto de tenants en este tick.",
-                    tenantId);
+                logger.LogError(
+                    "Falló el sondeo de la cola de ingesta de webhooks de WhatsApp del Tenant propietario {TenantId}. El ciclo continúa con los demás. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
 
                 // Pudo fallar con un evento ya reclamado: no se retrocede por él (ver SondeoConRetroceso).
                 huboTrabajo = true;
@@ -185,8 +185,8 @@ public class IngestaWebhookWhatsAppHostedService(
                     }
                     catch (Exception ex)
                     {
-                        logger.LogWarning(ex, "Falló la publicación del aviso de mensaje WhatsApp de la conversación {ConversacionId}.",
-                            aviso.ConversacionId);
+                        logger.LogWarning("Falló la publicación del aviso de mensaje WhatsApp de la conversación {ConversacionId}. {Diagnostico}",
+                            aviso.ConversacionId, DiagnosticoExcepcion.Describir(ex));
                     }
                 }
             }
@@ -195,9 +195,10 @@ public class IngestaWebhookWhatsAppHostedService(
         {
             throw;
         }
-        catch (Exception ex)
+        catch
         {
-            await RegistrarEjecucionAsync(tenantId, exitosa: false, stoppingToken, mensajeError: ex.Message);
+            await RegistrarEjecucionAsync(tenantId, exitosa: false, stoppingToken,
+                mensajeError: "No se pudo completar la ingesta de webhooks de WhatsApp.");
             throw;
         }
 

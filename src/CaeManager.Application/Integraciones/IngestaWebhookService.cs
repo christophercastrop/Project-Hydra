@@ -99,8 +99,9 @@ public class IngestaWebhookService(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Fallo procesando el evento de webhook {EventoId} (intento {Intento}).", evento.Id, evento.Intentos + 1);
-            evento.RegistrarFallo(ex.Message);
+            logger.LogWarning("Fallo procesando el evento de webhook {EventoId} (intento {Intento}). {Diagnostico}",
+                evento.Id, evento.Intentos + 1, DiagnosticoExcepcion.Describir(ex));
+            evento.RegistrarFallo("No se pudo procesar el evento de webhook de Microsoft 365.");
 
             // Si con este fallo agotó sus intentos, su correo no se leerá: es una pérdida real y se marca. Se guarda con
             // el evento; si la conexión no se puede leer ahora, la excepción sale y el evento no se guarda descartado.
@@ -268,8 +269,8 @@ public class IngestaWebhookService(
                 return $"No se pudo leer el mensaje {mensajeId} de Graph: {mensajeResultado.Error.Mensaje}";
 
             logger.LogWarning(
-                "No se pudo obtener el mensaje {MensajeId} de Graph para la conexión {ConexionId}: {Error}",
-                mensajeId, conexion.Id, mensajeResultado.Error.Mensaje);
+                "No se pudo obtener el mensaje {MensajeId} de Graph para la conexión {ConexionId} ({CodigoError}).",
+                mensajeId, conexion.Id, mensajeResultado.Error.Codigo);
             return null;
         }
 
@@ -451,8 +452,8 @@ public class IngestaWebhookService(
         if (contenidoResultado.EsFallido)
         {
             logger.LogWarning(
-                "No se pudo descargar el adjunto {AdjuntoId} del mensaje {MensajeId}: {Error}",
-                adjunto.AdjuntoExternoId, mensajeExternoId, contenidoResultado.Error.Mensaje);
+                "No se pudo descargar el adjunto {AdjuntoId} del mensaje {MensajeId} ({CodigoError}).",
+                adjunto.AdjuntoExternoId, mensajeExternoId, contenidoResultado.Error.Codigo);
             return;
         }
 

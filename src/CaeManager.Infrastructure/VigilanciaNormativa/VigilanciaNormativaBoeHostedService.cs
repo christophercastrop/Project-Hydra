@@ -75,8 +75,9 @@ public class VigilanciaNormativaBoeHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo de vigilancia normativa del BOE.");
-            await RegistrarEjecucionEnTodosLosTenantsAsync(exitosa: false, stoppingToken, mensajeError: ex.Message);
+            logger.LogError("Falló un ciclo de vigilancia normativa del BOE. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            await RegistrarEjecucionEnTodosLosTenantsAsync(exitosa: false, stoppingToken,
+                mensajeError: "No se pudo completar la vigilancia normativa del BOE.");
         }
     }
 

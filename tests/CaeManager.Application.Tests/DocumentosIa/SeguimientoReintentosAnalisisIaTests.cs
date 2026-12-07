@@ -35,6 +35,7 @@ public class SeguimientoReintentosAnalisisIaTests
         trabajo.UltimoError.Should().Be(nameof(IOException));
         alerta.Alertas.Should().BeEmpty();
         alerta.ExcepcionesCapturadas.Should().BeEmpty("un fallo transitorio con reintentos restantes no debe generar un evento de Sentry");
+        alerta.ExcepcionesSinMensajeCapturadas.Should().BeEmpty();
     }
 
     [Fact]
@@ -50,16 +51,20 @@ public class SeguimientoReintentosAnalisisIaTests
             seguimiento.RegistrarFallo(trabajo, new IOException(TextoPrivado));
         }
 
-        alerta.Alertas.Should().BeEmpty("aún quedaba al menos un reintento");
+        alerta.ExcepcionesSinMensajeCapturadas.Should().BeEmpty("aún quedaba al menos un reintento");
 
         seguimiento.AlEmpezarIntento(trabajo.Id);
-        seguimiento.RegistrarFallo(trabajo, new IOException(TextoPrivado, new TimeoutException("Causa privada")));
+        var excepcion = new IOException(TextoPrivado, new TimeoutException("Causa privada"));
+        seguimiento.RegistrarFallo(trabajo, excepcion);
 
         trabajo.Estado.Should().Be(EstadoTrabajoAnalisisDocumento.Fallido);
         trabajo.UltimoError.Should().Be(nameof(IOException));
         alerta.ExcepcionesCapturadas.Should().BeEmpty();
-        alerta.Alertas.Should().ContainSingle().Which.Should().Be(("DocumentosIa.AnalisisFallido", NivelAlertaOperativa.Critica));
-        var migas = alerta.MigasDeAlertas.Should().ContainSingle().Which;
+        alerta.Alertas.Should().BeEmpty();
+        var captura = alerta.ExcepcionesSinMensajeCapturadas.Should().ContainSingle().Which;
+        captura.Codigo.Should().Be("DocumentosIa.AnalisisFallido");
+        captura.Excepcion.Should().BeSameAs(excepcion);
+        var migas = captura.MigasDePan;
         migas.Should().HaveCount(TrabajoAnalisisDocumento.MaximoIntentos);
         for (var intento = 1; intento <= TrabajoAnalisisDocumento.MaximoIntentos; intento++)
             migas[intento - 1].Should().Be($"Intento {intento}/{TrabajoAnalisisDocumento.MaximoIntentos} de VerificacionIa falló para el trabajo {trabajo.Id}: IOException");
@@ -83,8 +88,11 @@ public class SeguimientoReintentosAnalisisIaTests
         trabajo.Intentos.Should().Be(1, "el salto a Fallido es inmediato, no por agotar MaximoIntentos");
         trabajo.UltimoError.Should().Be(tipoExcepcion);
         alerta.ExcepcionesCapturadas.Should().BeEmpty();
-        alerta.Alertas.Should().ContainSingle().Which.Should().Be(("DocumentosIa.AnalisisFallido", NivelAlertaOperativa.Critica));
-        alerta.MigasDeAlertas.Should().ContainSingle().Which.Should().ContainSingle().Which
+        alerta.Alertas.Should().BeEmpty();
+        var captura = alerta.ExcepcionesSinMensajeCapturadas.Should().ContainSingle().Which;
+        captura.Codigo.Should().Be("DocumentosIa.AnalisisFallido");
+        captura.Excepcion.GetType().Name.Should().Be(tipoExcepcion);
+        captura.MigasDePan.Should().ContainSingle().Which
             .Should().EndWith($"{trabajo.Id}: {tipoExcepcion}").And.NotContainAny(TextoPrivado, "ruta-privada");
     }
 
@@ -109,8 +117,7 @@ public class SeguimientoReintentosAnalisisIaTests
         seguimiento.AlEmpezarIntento(trabajoB.Id);
         seguimiento.RegistrarFallo(trabajoB, new IOException($"Fallo de B definitivo para el documento {trabajoB.DocumentoId}."));
 
-        alerta.Alertas.Should().ContainSingle("solo B llegó a agotar sus reintentos");
-        var migasDeB = alerta.MigasDeAlertas[0];
+        var migasDeB = alerta.ExcepcionesSinMensajeCapturadas.Should().ContainSingle("solo B llegó a agotar sus reintentos").Which.MigasDePan;
         migasDeB.Should().HaveCount(TrabajoAnalisisDocumento.MaximoIntentos);
         migasDeB.Should().OnlyContain(
             miga => miga.Contains(trabajoB.Id.ToString()),
@@ -131,8 +138,8 @@ public class SeguimientoReintentosAnalisisIaTests
         seguimiento.AlEmpezarIntento(trabajo.Id);
         seguimiento.RegistrarFallo(trabajo, new FileNotFoundException("Segundo fallo, ahora definitivo."));
 
-        alerta.Alertas.Should().ContainSingle();
-        alerta.MigasDeAlertas[0].Should().ContainSingle(
+        var captura = alerta.ExcepcionesSinMensajeCapturadas.Should().ContainSingle().Which;
+        captura.MigasDePan.Should().ContainSingle(
             miga => miga.EndsWith($"{trabajo.Id}: IOException"),
             "la miga del primer intento debía seguir viva cuando el segundo emitió la alerta");
     }

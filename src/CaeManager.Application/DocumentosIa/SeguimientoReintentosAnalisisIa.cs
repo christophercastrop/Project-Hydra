@@ -8,7 +8,7 @@ namespace CaeManager.Application.DocumentosIa;
 /// (D3, decisión del propietario del producto sobre el ruido en Sentry):
 /// cada intento fallido deja una miga de pan con el tipo de excepción y el identificador del trabajo.
 /// Se emite una sola alerta con ese historial al agotar <see cref="TrabajoAnalisisDocumento.MaximoIntentos"/>
-/// o ante un fallo definitivo. El estado guarda el tipo de excepción y la alerta lleva un código fijo.
+/// o ante un fallo definitivo. El estado guarda el tipo de excepción y la alerta conserva el diagnóstico sin el mensaje.
 ///
 /// El aislamiento por trabajo (<see cref="AlEmpezarIntento"/>) es la parte
 /// que no es gratis: <see cref="IAlertaOperativa.IniciarAmbitoDeCaptura"/>
@@ -66,7 +66,7 @@ public sealed class SeguimientoReintentosAnalisisIa(IAlertaOperativa alertaOpera
             $"Intento {trabajo.Intentos}/{TrabajoAnalisisDocumento.MaximoIntentos} de {trabajo.Tipo} " +
             $"falló para el trabajo {trabajo.Id}: {tipoExcepcion}");
         if (trabajo.Estado == EstadoTrabajoAnalisisDocumento.Fallido)
-            alertaOperativa.Emitir("DocumentosIa.AnalisisFallido", NivelAlertaOperativa.Critica);
+            alertaOperativa.CapturarExcepcionSinMensaje(excepcion, "DocumentosIa.AnalisisFallido");
     }
 
     public void Dispose() => _ambitoCaptura?.Dispose();

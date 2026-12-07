@@ -14,20 +14,19 @@ namespace CaeManager.Application.Tests.Common;
 public class AlertaOperativaFalsa : IAlertaOperativa
 {
     public List<(string Mensaje, NivelAlertaOperativa Nivel)> Alertas { get; } = [];
-    public List<IReadOnlyList<string>> MigasDeAlertas { get; } = [];
 
     public List<(Exception Excepcion, IReadOnlyList<string> MigasDePan)> ExcepcionesCapturadas { get; } = [];
+    public List<(Exception Excepcion, string Codigo, IReadOnlyList<string> MigasDePan)> ExcepcionesSinMensajeCapturadas { get; } = [];
 
     private readonly Stack<List<string>> _ambitos = new();
 
-    public void Emitir(string mensaje, NivelAlertaOperativa nivel)
-    {
-        Alertas.Add((mensaje, nivel));
-        MigasDeAlertas.Add(CopiarMigas());
-    }
+    public void Emitir(string mensaje, NivelAlertaOperativa nivel) => Alertas.Add((mensaje, nivel));
 
     public void CapturarExcepcion(Exception excepcion) =>
         ExcepcionesCapturadas.Add((excepcion, CopiarMigas()));
+
+    public void CapturarExcepcionSinMensaje(Exception excepcion, string codigo) =>
+        ExcepcionesSinMensajeCapturadas.Add((excepcion, codigo, CopiarMigas()));
 
     private IReadOnlyList<string> CopiarMigas() => _ambitos.Count > 0 ? [.. _ambitos.Peek()] : [];
 

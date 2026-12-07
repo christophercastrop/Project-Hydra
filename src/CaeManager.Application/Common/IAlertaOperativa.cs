@@ -20,9 +20,14 @@ public interface IAlertaOperativa
     /// <summary>
     /// Reporta una excepción real (con su stack trace) a Sentry — distinto
     /// de <see cref="Emitir"/>, que manda un mensaje sin excepción asociada.
-    /// Si la excepción puede llevar datos personales o texto libre, se usa <see cref="Emitir"/> con un código fijo.
+    /// Si la excepción puede llevar datos personales o texto libre, se usa <see cref="CapturarExcepcionSinMensaje"/>.
     /// </summary>
     void CapturarExcepcion(Exception excepcion);
+
+    /// <summary>
+    /// Reporta el tipo y la pila con un código fijo. Las implementaciones que solo admiten mensajes emiten el código.
+    /// </summary>
+    void CapturarExcepcionSinMensaje(Exception excepcion, string codigo) => Emitir(codigo, NivelAlertaOperativa.Critica);
 
     /// <summary>
     /// Deja constancia de un intento fallido SIN generar un evento propio —

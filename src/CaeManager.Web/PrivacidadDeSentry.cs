@@ -2,9 +2,11 @@ using System.Collections.Frozen;
 using System.Diagnostics.Metrics;
 using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
+using CaeManager.Infrastructure.AlertasOperativas;
 using Sentry;
 using Sentry.AspNetCore;
 using Sentry.Extensibility;
+using Sentry.Infrastructure;
 using Sentry.Protocol;
 
 namespace CaeManager.Web.Services;
@@ -36,6 +38,8 @@ namespace CaeManager.Web.Services;
 /// datos de la <c>Activity</c> (<c>MaxRequestBodySize</c> y <c>IncludeActivityData</c> quedan apagados), y lo que otra
 /// vía meta en esos canales tampoco sale.</item>
 /// <item>los datos de toda miga de pan que no sea HTTP: sale con su mensaje saneado y sin <c>Data</c>.</item>
+/// <item>el texto libre, los datos de excepción y las rutas de archivos en las capturas operativas marcadas:
+/// se conservan la cadena de tipos, los métodos de la pila y el código SQLSTATE.</item>
 /// <item>las transacciones de rendimiento, los perfiles y los logs de Sentry, que no pasan por <c>SetBeforeSend</c>:
 /// quedan apagados aunque la configuración los encienda, y una transacción que llegue a cerrarse igualmente (la de
 /// una petición entrante con <c>sentry-trace</c> muestreada) se descarta en <c>SetBeforeSendTransaction</c>.</item>
@@ -44,8 +48,8 @@ namespace CaeManager.Web.Services;
 /// Un evento o una miga que el fallo cerrado descarta suma uno a la métrica <see cref="NombreMetricaDescartes"/>
 /// (exportada a Seq por OTLP, no a Sentry), etiquetada solo con el tipo y el nombre de la excepción del filtro.
 ///
-/// Un GUID suelto fuera de una URL se conserva: la miga de un reintento de análisis IA lleva a propósito el Id del
-/// documento (<c>SeguimientoReintentosAnalisisIa</c>).
+/// Un GUID suelto fuera de una URL se conserva: la miga de un reintento de análisis IA lleva el Id del trabajo
+/// (<c>SeguimientoReintentosAnalisisIa</c>).
 /// </summary>
 public static partial class PrivacidadDeSentry
 {
@@ -107,6 +111,11 @@ public static partial class PrivacidadDeSentry
         opciones.TracesSampleRate = null;
         opciones.TracesSampler = null;
         opciones.EnableLogs = false;
+
+        // El procesador de excepciones escribe Message en el diagnóstico del SDK, antes de BeforeSend.
+        if (opciones.Debug)
+            opciones.DiagnosticLogger = new DiagnosticoSdkSinMensajesPrivados(
+                opciones.DiagnosticLogger ?? new ConsoleDiagnosticLogger(opciones.DiagnosticLevel));
 
         // Sentry.AspNetCore (la de UseSentry): sin leer el cuerpo de la petición entrante ni copiar al evento las etiquetas
         // y el baggage de la Activity, aunque la configuración (Sentry__MaxRequestBodySize, Sentry__IncludeActivityData)
@@ -217,6 +226,9 @@ public static partial class PrivacidadDeSentry
     /// </summary>
     public static SentryEvent FiltrarEvento(SentryEvent evento)
     {
+        if (evento.Extra.ContainsKey(SentryAlertaOperativa.ClaveCapturaSinMensaje))
+            FiltrarExcepcionesOperativas(evento);
+
         var peticion = evento.Request;
         if (peticion.Url is { } url)
             peticion.Url = OrigenDe(url);
@@ -238,6 +250,68 @@ public static partial class PrivacidadDeSentry
         }
 
         return evento;
+    }
+
+    private static void FiltrarExcepcionesOperativas(SentryEvent evento)
+    {
+        evento.Message = null;
+        if (evento.Exception is { } excepcion)
+        {
+            // El SDK también copia entradas «sentry:tag:…» de Exception.Data a etiquetas del evento.
+            const string prefijo = "sentry:tag:";
+            foreach (var causa in DiagnosticoExcepcion.EnumerarCausas(excepcion))
+            foreach (var clave in causa.Data.Keys.OfType<string>().Where(c => c.StartsWith(prefijo, StringComparison.OrdinalIgnoreCase)))
+                evento.UnsetTag(clave[prefijo.Length..]);
+
+            if (DiagnosticoExcepcion.PrimerEstadoSql(excepcion) is { } estadoSql)
+                evento.SetTag("sql_state", estadoSql);
+        }
+
+        // Sentry 6.7 copia «sentry:context:…» a Extra bajo «Exception[índice][clave]».
+        // Si el SDK deja de exponer el diccionario editable, el filtro descarta el evento.
+        var clavesDeExcepcion = evento.Extra.Keys.Where(c => c.StartsWith("Exception[", StringComparison.Ordinal)).ToArray();
+        if (clavesDeExcepcion.Length > 0 && evento.Extra is IDictionary<string, object?> extras)
+            foreach (var clave in clavesDeExcepcion)
+                extras.Remove(clave);
+        if (clavesDeExcepcion.Any(evento.Extra.ContainsKey))
+            throw new InvalidOperationException();
+
+        foreach (var excepcionSentry in evento.SentryExceptions ?? [])
+        {
+            excepcionSentry.Value = null;
+            if (excepcionSentry.Mechanism is { } mecanismo)
+            {
+                mecanismo.Data.Clear();
+                if (mecanismo.Type is not ("generic" or "chained"))
+                    mecanismo.Type = "generic";
+                mecanismo.Description = null;
+                mecanismo.HelpLink = null;
+            }
+
+            if (excepcionSentry.Stacktrace is { } pila)
+                foreach (var marco in pila.Frames)
+                {
+                    marco.FileName = null;
+                    marco.AbsolutePath = null;
+                    marco.Package = null;
+                    marco.ContextLine = null;
+                    marco.PreContext.Clear();
+                    marco.PostContext.Clear();
+                    marco.Vars.Clear();
+                }
+        }
+    }
+
+    private sealed class DiagnosticoSdkSinMensajesPrivados(IDiagnosticLogger destino) : IDiagnosticLogger
+    {
+        public bool IsEnabled(SentryLevel nivel) =>
+            !SentryAlertaOperativa.CapturaSinMensajeEnCurso && destino.IsEnabled(nivel);
+
+        public void Log(SentryLevel nivel, string mensaje, Exception? excepcion = null, params object?[] argumentos)
+        {
+            if (IsEnabled(nivel))
+                destino.Log(nivel, mensaje, excepcion, argumentos);
+        }
     }
 
     // Solo las de la lista blanca, y el Referer reducido a su origen: lo mismo en la petición que en la respuesta.
