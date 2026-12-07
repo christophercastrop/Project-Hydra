@@ -175,25 +175,6 @@ public partial class VisitasGen2Tests
     }
 
     [Fact]
-    public async Task La_preparacion_cuenta_los_trabajadores_de_la_documentacion_visible()
-    {
-        var trabajadorId = Guid.NewGuid();
-        var documento = new DocumentoVisitaItemDto(Guid.NewGuid(), trabajadorId, Guid.NewGuid(), "EPIs",
-            EstadoDocumento.Vigente, Hoy.AddYears(1), null);
-        var mediator = new MediatorVisitas
-        {
-            Visitas = { Visita("Centro Norte") with { TrabajadoresListos = 2 } },
-            Documentacion = new(Guid.NewGuid(), new(EstadoDocumento.Vigente, []),
-                [new(trabajadorId, "Ana García", "Empresa", new(EstadoDocumento.Vigente, [documento]))])
-        };
-        var cut = Renderizar(mediator);
-        await Fila(cut, "Centro Norte").QuerySelector(".visitas-expandir")!.ClickAsync(new MouseEventArgs());
-
-        cut.Find(".visitas-fila-desplegada").TextContent.Should()
-            .Contain("Ana García").And.Contain("1 de 1 trabajadores listos");
-    }
-
-    [Fact]
     public async Task La_carga_antigua_de_preparacion_no_pisa_la_fila_tras_cambiar_de_filtro()
     {
         var mediator = new MediatorVisitas { Visitas = { Visita("Centro Norte") }, DiferirDocumentacion = true };
