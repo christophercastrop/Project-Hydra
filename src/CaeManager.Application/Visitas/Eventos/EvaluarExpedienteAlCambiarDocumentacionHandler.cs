@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Visitas.Antelacion;
 using MediatR;
@@ -23,7 +24,9 @@ public class EvaluarExpedienteAlCambiarDocumentacionHandler(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "No se pudieron evaluar los expedientes de visita afectados por el documento {DocumentoId}.", notification.DocumentoId);
+            logger.LogWarning(
+                "No se pudieron evaluar los expedientes de visita afectados por el documento {DocumentoId}. {Diagnostico}",
+                notification.DocumentoId, DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

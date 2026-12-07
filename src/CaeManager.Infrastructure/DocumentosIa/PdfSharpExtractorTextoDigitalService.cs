@@ -68,10 +68,11 @@ public class PdfSharpExtractorTextoDigitalService(
         }
         catch (Exception ex)
         {
-            // Mismo motivo que en PdfSharpClasificadorDocumentoService: el
-            // microcopy del Result no sirve para diagnosticar, y esta es la
-            // única oportunidad de saber por qué falló la extracción.
-            logger.LogError(ex, "No se pudo extraer el texto digital del PDF ({Bytes} bytes).", contenidoPdf.Length);
+            // El diagnóstico depurado permite investigar los fallos de extracción
+            // con el mismo criterio que PdfSharpClasificadorDocumentoService.
+            logger.LogError(
+                "No se pudo extraer el texto digital del PDF ({Bytes} bytes). {Diagnostico}",
+                contenidoPdf.Length, DiagnosticoExcepcion.Describir(ex));
 
             return Result.Fallo<IReadOnlyList<string>>(Error.Crear(
                 "ExtractorTextoDigital.ArchivoInvalido", "No pudimos leer el texto de este archivo."));

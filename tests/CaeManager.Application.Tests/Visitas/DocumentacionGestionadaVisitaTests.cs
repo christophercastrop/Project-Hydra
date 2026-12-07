@@ -11,7 +11,6 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
 using MediatR;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Visitas;
@@ -38,6 +37,7 @@ public class DocumentacionGestionadaVisitaTests
         public DescarteCambiosPendientesFalso Descarte { get; } = new();
         public AlcanceDatosServiceFalso Alcance { get; set; } = new();
         public EmisorDeMensajes Emisor { get; } = new();
+        public RegistroQueCapturaTodo<EnviarPaqueteAcreditacionVisitaCommandHandler> Registro { get; } = new();
 
         public Escenario()
         {
@@ -56,7 +56,7 @@ public class DocumentacionGestionadaVisitaTests
 
         public Task<Result<Guid>> EnviarPaqueteAsync(Guid? version = null) =>
             new EnviarPaqueteAcreditacionVisitaCommandHandler(
-                    Visitas, Centros, Alcance, Emisor, UnitOfWork, NullLogger<EnviarPaqueteAcreditacionVisitaCommandHandler>.Instance, Descarte)
+                    Visitas, Centros, Alcance, Emisor, UnitOfWork, Registro, Descarte)
                 .Handle(
                     new EnviarPaqueteAcreditacionVisitaCommand(
                         Visita.Id, version ?? Visita.Version, Guid.NewGuid(), ["titular@example.test"], "Acceso", "<p>Adjunto</p>",
@@ -409,8 +409,8 @@ public class DocumentacionGestionadaVisitaTests
     {
         var escenario = new Escenario();
         escenario.UnitOfWork.ExcepcionAlGuardar = porConcurrencia
-            ? new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException("otra sesión tocó la Visita")
-            : new Microsoft.EntityFrameworkCore.DbUpdateException("la base no respondió");
+            ? new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException(RegistroM9Visitas.Correo)
+            : new Microsoft.EntityFrameworkCore.DbUpdateException(RegistroM9Visitas.Correo);
 
         var resultado = await escenario.EnviarPaqueteAsync();
 
@@ -418,6 +418,9 @@ public class DocumentacionGestionadaVisitaTests
         escenario.Emisor.Enviados.Should().ContainSingle();
         escenario.UnitOfWork.VecesGuardado.Should().Be(0, "control: el guardado de la marca falló de verdad");
         escenario.Descarte.VecesDescartado.Should().Be(1, "con la marca pendiente, el rastro del siguiente envío de la pantalla no se guardaría");
+        RegistroM9Visitas.Comprobar(escenario.Registro,
+            "El paquete de la visita {VisitaId} se envió, pero no se pudo marcar su documentación como gestionada.", "VisitaId", escenario.Visita.Id,
+            porConcurrencia ? "DbUpdateConcurrencyException" : "DbUpdateException");
     }
 
     /// <summary>

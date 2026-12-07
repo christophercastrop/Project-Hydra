@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CaeManager.Application.Common;
 using CaeManager.Application.AsistenteIa.Preparacion;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Common;
@@ -146,7 +147,8 @@ public class AnthropicDeteccionVisitaCorreoService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la detección de visita en correo (stop_reason {MotivoParada}, {Correlacion}).", cuerpo!.StopReason, CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la detección de visita en correo ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
 
                 return Result.Fallo<DeteccionVisitaCorreoDto>(Error.Crear(
                     "DeteccionVisitaCorreo.RespuestaIncompleta", "No pudimos analizar el correo automáticamente."));
@@ -164,7 +166,9 @@ public class AnthropicDeteccionVisitaCorreoService(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al contactar la API de Anthropic para detección de visita en correo.");
+            logger.LogError(
+                "Fallo de red al contactar la API de Anthropic para detección de visita en correo (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<DeteccionVisitaCorreoDto>(Error.Crear(
                 "DeteccionVisitaCorreo.ErrorRed", "No pudimos analizar el correo automáticamente."));
         }
@@ -227,9 +231,12 @@ public class AnthropicDeteccionVisitaCorreoService(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "No se pudo deserializar el resultado de la detección de visita en correo.");
-            return Result.Fallo<DeteccionVisitaCorreoDto>(Error.Crear(
-                "DeteccionVisitaCorreo.RespuestaInvalida", "No pudimos interpretar el resultado del análisis automático."));
+            var error = Error.Crear(
+                "DeteccionVisitaCorreo.RespuestaInvalida", "No pudimos interpretar el resultado del análisis automático.");
+            logger.LogWarning(
+                "No se pudo deserializar el resultado de la detección de visita en correo. {CodigoError}. {Diagnostico}",
+                error.Codigo, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DeteccionVisitaCorreoDto>(error);
         }
     }
 

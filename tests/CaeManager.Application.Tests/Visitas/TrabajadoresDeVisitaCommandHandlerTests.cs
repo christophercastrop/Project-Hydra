@@ -8,7 +8,6 @@ using CaeManager.Application.Visitas.Commands.EditarVisita;
 using CaeManager.Application.Visitas.Commands.QuitarTrabajadorDeVisita;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Visitas;
@@ -39,10 +38,13 @@ public class TrabajadoresDeVisitaCommandHandlerTests
     private sealed class EvaluadorFalso : IEvaluadorExpedienteVisitaService
     {
         public List<Guid> Evaluadas { get; } = [];
+        public bool Fallar { get; set; }
 
         public Task<bool> EvaluarAsync(Guid visitaId, CancellationToken cancellationToken = default)
         {
             Evaluadas.Add(visitaId);
+            if (Fallar)
+                throw new InvalidOperationException(RegistroM9Visitas.Correo);
             return Task.FromResult(false);
         }
 
@@ -58,6 +60,9 @@ public class TrabajadoresDeVisitaCommandHandlerTests
         public VisitaRepositorioFalso Visitas { get; } = new();
         public VisitaTrabajadorRepositorioFalso Union { get; } = new();
         public EvaluadorFalso Evaluador { get; } = new();
+        public RegistroQueCapturaTodo<AnadirTrabajadorAVisitaCommandHandler> RegistroAnadir { get; } = new();
+        public RegistroQueCapturaTodo<QuitarTrabajadorDeVisitaCommandHandler> RegistroQuitar { get; } = new();
+        public RegistroQueCapturaTodo<EditarVisitaCommandHandler> RegistroEditar { get; } = new();
         public UnitOfWorkFalso UnitOfWork { get; } = new();
         public AlcanceDatosServiceFalso Alcance { get; set; } = new();
 
@@ -72,14 +77,14 @@ public class TrabajadoresDeVisitaCommandHandlerTests
 
         public Task<Domain.Common.Result> QuitarAsync(Guid trabajadorId, Guid version = default) =>
             new QuitarTrabajadorDeVisitaCommandHandler(
-                    Visitas, Union, Evaluador, UnitOfWork, NullLogger<QuitarTrabajadorDeVisitaCommandHandler>.Instance, Alcance)
+                    Visitas, Union, Evaluador, UnitOfWork, RegistroQuitar, Alcance)
                 .Handle(new QuitarTrabajadorDeVisitaCommand(Visita.Id, trabajadorId, version), CancellationToken.None);
 
         public Task<Domain.Common.Result> AnadirAsync(
             Guid trabajadorId, Guid version = default, TrabajadoresQueryContextFalso? trabajadores = null,
             IActorAuditoria? actor = null) =>
             new AnadirTrabajadorAVisitaCommandHandler(
-                    Visitas, Union, trabajadores!, Centros, Empresas, Evaluador, UnitOfWork, NullLogger<AnadirTrabajadorAVisitaCommandHandler>.Instance, Alcance,
+                    Visitas, Union, trabajadores!, Centros, Empresas, Evaluador, UnitOfWork, RegistroAnadir, Alcance,
                     actor)
                 .Handle(new AnadirTrabajadorAVisitaCommand(Visita.Id, trabajadorId, version), CancellationToken.None);
 
@@ -92,7 +97,7 @@ public class TrabajadoresDeVisitaCommandHandlerTests
             IActorAuditoria? actor = null, IReadOnlyList<Guid>? trabajadorIdsAlAbrir = null) =>
             new EditarVisitaCommandHandler(
                     Visitas, Union, trabajadores ?? new TrabajadoresQueryContextFalso(), Centros, Empresas, Evaluador, UnitOfWork,
-                    NullLogger<EditarVisitaCommandHandler>.Instance, Alcance, actor)
+                    RegistroEditar, Alcance, actor)
                 .Handle(new EditarVisitaCommand(Visita.Id, Visita.FechaInicio, Visita.FechaFin, trabajadorIds, notas,
                     TrabajadorIdsAlAbrir: trabajadorIdsAlAbrir), CancellationToken.None);
 
@@ -122,6 +127,60 @@ public class TrabajadoresDeVisitaCommandHandlerTests
         var contexto = new TrabajadoresQueryContextFalso();
         contexto.ListaTrabajadores.Add(trabajador);
         return (contexto, trabajador.Id);
+    }
+
+    [Fact]
+    public async Task Anadir_registra_el_fallo_de_evaluacion_con_el_id_de_visita()
+    {
+        var escenario = new Escenario(Guid.NewGuid());
+        var (trabajadores, nuevo) = UnTrabajador(escenario);
+        escenario.Evaluador.Fallar = true;
+
+        (await escenario.AnadirAsync(nuevo, trabajadores: trabajadores)).EsExitoso.Should().BeTrue();
+
+        RegistroM9Visitas.Comprobar(escenario.RegistroAnadir,
+            "No se pudo evaluar el expediente documental de la visita {VisitaId}.", "VisitaId", escenario.Visita.Id, nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task Quitar_registra_el_fallo_de_evaluacion_con_el_id_de_visita()
+    {
+        var sale = Guid.NewGuid();
+        var escenario = new Escenario(sale, Guid.NewGuid());
+        escenario.Evaluador.Fallar = true;
+
+        (await escenario.QuitarAsync(sale)).EsExitoso.Should().BeTrue();
+
+        RegistroM9Visitas.Comprobar(escenario.RegistroQuitar,
+            "No se pudo evaluar el expediente documental de la visita {VisitaId}.", "VisitaId", escenario.Visita.Id, nameof(InvalidOperationException));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Editar_respeta_la_cartera_y_depura_el_fallo_de_evaluacion(bool tieneElCentroEnCartera)
+    {
+        var trabajador = Guid.NewGuid();
+        var escenario = new Escenario(trabajador);
+        escenario.Evaluador.Fallar = true;
+        escenario.Alcance = tieneElCentroEnCartera
+            ? new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [escenario.Centro.Id])
+            : Escenario.FueraDeAlcance();
+
+        var resultado = await escenario.EditarAsync([trabajador], notas: "Nota de prueba");
+
+        if (!tieneElCentroEnCartera)
+        {
+            resultado.Error.Codigo.Should().Be("Visita.NoEncontrada");
+            escenario.UnitOfWork.VecesGuardado.Should().Be(0);
+            escenario.Evaluador.Evaluadas.Should().BeEmpty();
+            escenario.RegistroEditar.Entradas.Should().BeEmpty();
+            return;
+        }
+
+        resultado.EsExitoso.Should().BeTrue();
+        RegistroM9Visitas.Comprobar(escenario.RegistroEditar,
+            "No se pudo evaluar el expediente documental de la visita {VisitaId}.", "VisitaId", escenario.Visita.Id, nameof(InvalidOperationException));
     }
 
     [Fact]

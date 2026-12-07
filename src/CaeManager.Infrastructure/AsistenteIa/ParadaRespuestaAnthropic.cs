@@ -20,6 +20,11 @@ internal static class ParadaRespuestaAnthropic
     /// <summary>Los clasificadores de seguridad del modelo declinaron la petición.</summary>
     public const string Rechazo = "refusal";
 
+    public const string MaximoDeTokens = "max_tokens";
+    public const string PausaDeTurno = "pause_turn";
+    public const string UsoDeHerramienta = "tool_use";
+    public const string VentanaDeContextoAgotada = "model_context_window_exceeded";
+
     /// <summary>
     /// Lista blanca, no negra: solo los dos motivos de fin normal cuentan
     /// como respuesta completa. Cualquier otro —el tope de tokens, un rechazo,
@@ -29,6 +34,14 @@ internal static class ParadaRespuestaAnthropic
     /// </summary>
     public static bool EsIncompleta(string? motivoParada) =>
         motivoParada is not (null or FinDeTurno or SecuenciaDeParada);
+
+    /// <summary>El registro solo conserva motivos de la lista blanca y distingue un valor ausente de uno desconocido.</summary>
+    public static string ParaRegistro(string? motivoParada) => motivoParada switch
+    {
+        FinDeTurno or SecuenciaDeParada or MaximoDeTokens or Rechazo or PausaDeTurno or UsoDeHerramienta or VentanaDeContextoAgotada => motivoParada,
+        null => "ausente",
+        _ => "desconocida",
+    };
 }
 
 /// <summary>Bloque <c>output_config</c> de la solicitud a la Messages API.</summary>

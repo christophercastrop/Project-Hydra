@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Domain.Common;
 using Microsoft.Extensions.Logging;
@@ -87,10 +88,12 @@ public class PdfToPngRasterizadorPaginasPdfService(
         }
         catch (Exception ex)
         {
-            // La excepción va al log, no al mensaje del Result. Ese mensaje no
-            // se queda en pantalla: DocumentAIRouterService lo copia a las incidencias de la auditoría.
+            // El registro recibe únicamente el diagnóstico depurado y el índice de página.
+            // DocumentAIRouterService copia el mensaje del Result a las incidencias de la auditoría.
             // El seguimiento de reintentos guarda el tipo de excepción en el trabajo y en las migas.
-            logger.LogError(ex, "No se pudo rasterizar la página {Pagina} del PDF.", indicePagina);
+            logger.LogError(
+                "No se pudo rasterizar la página {Pagina} del PDF. {Diagnostico}",
+                indicePagina, DiagnosticoExcepcion.Describir(ex));
 
             return Result.Fallo<byte[]>(
                 Error.Crear("Rasterizador.FalloConversion", "No pudimos convertir las páginas de este documento."));

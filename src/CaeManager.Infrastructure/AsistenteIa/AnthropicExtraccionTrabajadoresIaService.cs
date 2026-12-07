@@ -97,7 +97,8 @@ public class AnthropicExtraccionTrabajadoresIaService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la extracción de trabajadores (stop_reason {MotivoParada}, {Correlacion}).", cuerpo!.StopReason, CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la extracción de trabajadores ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
 
                 return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
                     "ExtraccionTrabajadores.RespuestaIncompleta", "No pudimos leer el documento automáticamente."));
@@ -115,7 +116,9 @@ public class AnthropicExtraccionTrabajadoresIaService(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al contactar la API de Anthropic para extracción de trabajadores.");
+            logger.LogError(
+                "Fallo de red al contactar la API de Anthropic para extracción de trabajadores (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
                 "ExtraccionTrabajadores.ErrorRed", "No pudimos leer el documento automáticamente."));
         }
@@ -153,9 +156,12 @@ public class AnthropicExtraccionTrabajadoresIaService(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "No se pudo deserializar el resultado de la extracción de trabajadores.");
-            return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(Error.Crear(
-                "ExtraccionTrabajadores.RespuestaInvalida", "No pudimos interpretar el resultado de la lectura automática."));
+            var error = Error.Crear(
+                "ExtraccionTrabajadores.RespuestaInvalida", "No pudimos interpretar el resultado de la lectura automática.");
+            logger.LogWarning(
+                "No se pudo deserializar el resultado de la extracción de trabajadores. {CodigoError}. {Diagnostico}",
+                error.Codigo, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<IReadOnlyList<TrabajadorExtraidoDto>>(error);
         }
     }
 

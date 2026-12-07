@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CaeManager.Application.Common;
 using CaeManager.Application.AsistenteIa.Decisiones;
 using CaeManager.Domain.Common;
 using Microsoft.Extensions.Logging;
@@ -73,7 +74,9 @@ public class AnthropicDecisionesCerradasService(
             var cuerpo = await respuesta.Content.ReadFromJsonAsync<RespuestaAnthropic>(cancellationToken);
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
-                logger.LogWarning("La decisión cerrada terminó con la parada {StopReason}: se descarta por incompleta.", cuerpo?.StopReason ?? "(ninguna)");
+                logger.LogWarning(
+                    "La decisión cerrada se descarta por incompleta ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
                 return Fallo("RespuestaIncompleta");
             }
             var texto = cuerpo?.Content?.FirstOrDefault(c => c.Type == "text")?.Text;
@@ -90,7 +93,9 @@ public class AnthropicDecisionesCerradasService(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al contactar Anthropic para una decisión cerrada.");
+            logger.LogError(
+                "Fallo de red al contactar Anthropic para una decisión cerrada (modelo {Modelo}). {Diagnostico}",
+                ruta.Modelo, DiagnosticoExcepcion.Describir(ex));
             return Fallo("ErrorRed");
         }
         // Tiempo agotado de la resiliencia o circuito abierto: un fallo controlado
@@ -98,17 +103,23 @@ public class AnthropicDecisionesCerradasService(
         // pedida por quien llama sí se propaga.
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "Tiempo agotado al decidir con Anthropic.");
+            logger.LogWarning(
+                "Tiempo agotado al decidir con Anthropic (modelo {Modelo}). {Diagnostico}",
+                ruta.Modelo, DiagnosticoExcepcion.Describir(ex));
             return Fallo("TiempoAgotado");
         }
         catch (Polly.ExecutionRejectedException ex)
         {
-            logger.LogWarning(ex, "La resiliencia rechazó la decisión cerrada con Anthropic.");
+            logger.LogWarning(
+                "La resiliencia rechazó la decisión cerrada con Anthropic (modelo {Modelo}). {Diagnostico}",
+                ruta.Modelo, DiagnosticoExcepcion.Describir(ex));
             return Fallo("TiempoAgotado");
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Respuesta de decisión cerrada no válida.");
+            logger.LogWarning(
+                "Respuesta de decisión cerrada no válida (modelo {Modelo}). {Diagnostico}",
+                ruta.Modelo, DiagnosticoExcepcion.Describir(ex));
             return Fallo("RespuestaInvalida");
         }
     }

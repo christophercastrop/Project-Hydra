@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CaeManager.Application.Common;
 using CaeManager.Application.AsistenteIa.Preparacion;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Common;
@@ -104,7 +105,8 @@ public class AnthropicDeteccionRelevanciaCaeService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la detección de relevancia CAE (stop_reason {MotivoParada}, {Correlacion}).", cuerpo!.StopReason, CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la detección de relevancia CAE ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
 
                 return Result.Fallo<DeteccionRelevanciaCaeDto>(Error.Crear(
                     "DeteccionRelevanciaCae.RespuestaIncompleta", "No pudimos analizar la conversación automáticamente."));
@@ -122,7 +124,9 @@ public class AnthropicDeteccionRelevanciaCaeService(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al contactar la API de Anthropic para detección de relevancia CAE.");
+            logger.LogError(
+                "Fallo de red al contactar la API de Anthropic para detección de relevancia CAE (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<DeteccionRelevanciaCaeDto>(Error.Crear(
                 "DeteccionRelevanciaCae.ErrorRed", "No pudimos analizar la conversación automáticamente."));
         }
@@ -160,9 +164,12 @@ public class AnthropicDeteccionRelevanciaCaeService(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "No se pudo deserializar el resultado de la detección de relevancia CAE.");
-            return Result.Fallo<DeteccionRelevanciaCaeDto>(Error.Crear(
-                "DeteccionRelevanciaCae.RespuestaInvalida", "No pudimos interpretar el resultado del análisis automático."));
+            var error = Error.Crear(
+                "DeteccionRelevanciaCae.RespuestaInvalida", "No pudimos interpretar el resultado del análisis automático.");
+            logger.LogWarning(
+                "No se pudo deserializar el resultado de la detección de relevancia CAE. {CodigoError}. {Diagnostico}",
+                error.Codigo, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DeteccionRelevanciaCaeDto>(error);
         }
     }
 

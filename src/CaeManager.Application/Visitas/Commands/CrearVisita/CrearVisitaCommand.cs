@@ -242,7 +242,9 @@ public class CrearVisitaCommandHandler(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "No se pudo evaluar el expediente documental de la visita {VisitaId}.", visita.Id);
+            logger.LogWarning(
+                "No se pudo evaluar el expediente documental de la visita {VisitaId}. {Diagnostico}",
+                visita.Id, DiagnosticoExcepcion.Describir(ex));
         }
 
         // Mejor esfuerzo, en una segunda operación separada: un fallo
@@ -258,7 +260,9 @@ public class CrearVisitaCommandHandler(
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "No se pudo generar el paquete documental automático para la visita {VisitaId}.", visita.Id);
+                logger.LogWarning(
+                    "No se pudo generar el paquete documental automático para la visita {VisitaId}. {Diagnostico}",
+                    visita.Id, DiagnosticoExcepcion.Describir(ex));
             }
 
             // Publicado DESPUÉS del commit (Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md
@@ -270,7 +274,9 @@ public class CrearVisitaCommandHandler(
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "No se pudo registrar el evento de timeline para la visita {VisitaId}.", visita.Id);
+                logger.LogWarning(
+                    "No se pudo registrar el evento de timeline para la visita {VisitaId}. {Diagnostico}",
+                    visita.Id, DiagnosticoExcepcion.Describir(ex));
             }
         }
 

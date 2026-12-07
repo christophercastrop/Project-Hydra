@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.DocumentosIa;
@@ -206,7 +207,8 @@ public class AnthropicDocumentAIProvider(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la lectura del documento (stop_reason {MotivoParada}, {Correlacion}).", cuerpo!.StopReason, CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la lectura del documento ({Correlacion}). Motivo de parada {MotivoParada}.",
+                    CorrelacionRespuestaIa.Describir(respuesta), ParadaRespuestaAnthropic.ParaRegistro(cuerpo?.StopReason));
 
                 return Result.Fallo<RespuestaConUso>(Error.Crear(
                     $"{prefijoError}.RespuestaIncompleta", "No pudimos procesar el documento automáticamente."));
@@ -229,7 +231,9 @@ public class AnthropicDocumentAIProvider(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al contactar la API de Anthropic.");
+            logger.LogError(
+                "Fallo de red al contactar la API de Anthropic (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<RespuestaConUso>(Error.Crear($"{prefijoError}.ErrorRed", "No pudimos procesar el documento automáticamente."));
         }
     }
@@ -282,9 +286,12 @@ public class AnthropicDocumentAIProvider(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "No se pudo deserializar el resultado de la extracción estructurada.");
-            return Result.Fallo<ExtraccionEstructuradaDto>(Error.Crear(
-                "DocumentAIProvider.RespuestaInvalida", "No pudimos interpretar el resultado de la extracción automática."));
+            var error = Error.Crear(
+                "DocumentAIProvider.RespuestaInvalida", "No pudimos interpretar el resultado de la extracción automática.");
+            logger.LogWarning(
+                "No se pudo deserializar el resultado de la extracción estructurada. {CodigoError}. {Diagnostico}",
+                error.Codigo, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<ExtraccionEstructuradaDto>(error);
         }
     }
 

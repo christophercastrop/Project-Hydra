@@ -152,7 +152,9 @@ public class AnthropicAsistenteIaService(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al contactar la API de Anthropic.");
+            logger.LogError(
+                "Fallo de red al contactar la API de Anthropic (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(Error.Crear(
                 "AsistenteIa.ErrorRed", "No pudimos contactar al asistente. Intenta de nuevo en unos minutos."));
         }

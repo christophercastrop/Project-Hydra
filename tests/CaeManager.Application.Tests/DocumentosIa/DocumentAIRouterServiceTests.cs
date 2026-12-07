@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.DocumentosIa;
 using CaeManager.Application.DocumentosIa.Common;
@@ -6,6 +8,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.DocumentosIa;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -27,7 +30,12 @@ public class DocumentAIRouterServiceTests
     }
 
     private static (DocumentAIRouterService Router, ExtraccionIaCacheRepositorioFalso Cache, AuditoriaExtraccionIaRepositorioFalso Auditoria, RasterizadorPaginasFalso Rasterizador) CrearRouterConDependencias(
-        Result<ClasificacionDocumentoDto> clasificacion, Result<IReadOnlyList<string>> textoPorPagina, params IDocumentAIProvider[] proveedores)
+        Result<ClasificacionDocumentoDto> clasificacion, Result<IReadOnlyList<string>> textoPorPagina, params IDocumentAIProvider[] proveedores) =>
+        CrearRouterConRegistro(clasificacion, textoPorPagina, NullLogger<DocumentAIRouterService>.Instance, proveedores);
+
+    private static (DocumentAIRouterService Router, ExtraccionIaCacheRepositorioFalso Cache, AuditoriaExtraccionIaRepositorioFalso Auditoria, RasterizadorPaginasFalso Rasterizador) CrearRouterConRegistro(
+        Result<ClasificacionDocumentoDto> clasificacion, Result<IReadOnlyList<string>> textoPorPagina,
+        ILogger<DocumentAIRouterService> registro, params IDocumentAIProvider[] proveedores)
     {
         var cache = new ExtraccionIaCacheRepositorioFalso();
         var auditoria = new AuditoriaExtraccionIaRepositorioFalso();
@@ -41,12 +49,39 @@ public class DocumentAIRouterServiceTests
             cache,
             auditoria,
             new UnitOfWorkFalso(),
-            NullLogger<DocumentAIRouterService>.Instance);
+            registro);
         return (router, cache, auditoria, rasterizador);
     }
 
     private static Result<ClasificacionDocumentoDto> Clasificacion(TipoContenidoDocumento tipo, params bool[] paginas) =>
         Result.Exito(new ClasificacionDocumentoDto(tipo, paginas.Length, paginas));
+
+    [Fact]
+    public async Task Reprocesa_la_entrada_de_cache_invalida_y_registra_su_id_sin_el_json()
+    {
+        const string correo = "persona@ejemplo.test";
+        const string json = """{"campos":{"persona@ejemplo.test":{}}}""";
+        byte[] pdf = [1, 2, 3];
+        var registro = new RegistroQueCapturaTodo<DocumentAIRouterService>();
+        var proveedor = new ProveedorIaFalso("anthropic", CapacidadesProveedorIa.ExtraccionEstructurada);
+        var (router, cache, _, _) = CrearRouterConRegistro(
+            Clasificacion(TipoContenidoDocumento.Digital, true), Result.Exito<IReadOnlyList<string>>(["texto"]), registro, proveedor);
+        var entrada = ExtraccionIaCache.Crear(Convert.ToHexStringLower(SHA256.HashData(pdf)), "Formación", json);
+        cache.Agregar(entrada);
+        var excepcion = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ExtraccionEstructuradaDto>(
+            json, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        excepcion.Message.Should().Contain(correo, "la ruta JSON del error incluye la clave con el correo");
+
+        var resultado = await router.ProcesarAsync(pdf, "documento.pdf", "Formación");
+
+        resultado.EsExitoso.Should().BeTrue();
+        proveedor.VecesLlamadoParaEstructurado.Should().Be(1);
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        var aviso = registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Subject;
+        aviso.Contenido.Should()
+            .StartWith($"No se pudo deserializar la entrada {entrada.Id} de la caché documental — se ignora y se reprocesa.")
+            .And.Contain($"EntradaCacheId={entrada.Id}").And.Contain("Diagnostico=JsonException");
+    }
 
     [Fact]
     public async Task Caso_1_documento_digital_no_llama_a_ningun_proveedor_de_ocr()
