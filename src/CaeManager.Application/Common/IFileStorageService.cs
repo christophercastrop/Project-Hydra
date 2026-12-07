@@ -8,7 +8,10 @@ namespace CaeManager.Application.Common;
 /// </summary>
 public interface IFileStorageService
 {
-    /// <summary>Guarda el contenido y devuelve un identificador opaco para recuperarlo después.</summary>
+    /// <summary>
+    /// Guarda el contenido y devuelve una clave opaca única por llamada para recuperarlo después.
+    /// La clave nunca se reutiliza, aunque se vuelva a guardar el mismo nombre o contenido.
+    /// </summary>
     Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default);
 
     /// <summary>

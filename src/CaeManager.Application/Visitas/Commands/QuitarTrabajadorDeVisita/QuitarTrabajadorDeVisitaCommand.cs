@@ -10,8 +10,9 @@ using Microsoft.Extensions.Logging;
 namespace CaeManager.Application.Visitas.Commands.QuitarTrabajadorDeVisita;
 
 /// <summary>
-/// Quita un Trabajador de una Visita desde el panel. Misma autorización, Tenant y alcance que
-/// <c>EditarVisitaCommand</c>, y su misma regla: una Visita no se queda sin Trabajadores.
+/// Quita un Trabajador visible de una Visita desde el panel. Aplica la misma autorización de
+/// gestión del Centro que <c>EditarVisitaCommand</c> y conserva al menos un vínculo guardado.
+/// Un Trabajador fuera del ámbito efectivo del usuario se trata como un Trabajador no vinculado.
 /// </summary>
 [AreaDelEncargo("Visitas")]
 public record QuitarTrabajadorDeVisitaCommand(Guid VisitaId, Guid TrabajadorId, Guid Version = default) : ICommand;
@@ -48,13 +49,12 @@ public class QuitarTrabajadorDeVisitaCommandHandler(
 
         var actuales = await visitaTrabajadorRepositorio.ObtenerPorVisitaAsync(visita.Id, cancellationToken);
         var aQuitar = actuales.FirstOrDefault(vt => vt.TrabajadorId == request.TrabajadorId);
+        var trabajadoresVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
 
-        // Quitar a quien ya no entra no es un error: mismo estado final.
-        if (aQuitar is null)
-            return Result.Exito();
+        if (aQuitar is null || (trabajadoresVisibles is not null && !trabajadoresVisibles.Contains(request.TrabajadorId)))
+            return Result.Fallo(Error.Crear("Visita.TrabajadorNoEncontrado", "No encontramos este trabajador en la visita."));
 
-        // La misma regla que el validador de EditarVisitaCommand, aplicada sobre lo que hay
-        // guardado y no sobre lo que la pantalla creía tener.
+        // Como al editar, la Visita debe conservar al menos un vínculo guardado.
         if (actuales.Count == 1)
             return Result.Fallo(Error.Crear(CodigoUltimoTrabajador, "La visita debe incluir al menos un trabajador."));
 

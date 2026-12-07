@@ -75,6 +75,21 @@ public sealed class DiskFileStorageServicePresupuestoMemoriaTests : IDisposable
     }
 
     [Fact]
+    public async Task Guardar_el_mismo_nombre_dos_veces_da_claves_distintas()
+    {
+        var servicio = Servicio(Presupuesto());
+        var contenido = "mismo adjunto"u8.ToArray();
+        using var primero = new MemoryStream(contenido);
+        using var segundo = new MemoryStream(contenido);
+
+        var clavePrimera = await servicio.GuardarAsync(primero, "adjunto.pdf");
+        var claveSegunda = await servicio.GuardarAsync(segundo, "adjunto.pdf");
+
+        claveSegunda.Should().NotBe(clavePrimera);
+        FicherosEnDisco().Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task Un_origen_sin_longitud_se_reserva_por_trozos_y_se_guarda_igual()
     {
         var presupuesto = new PresupuestoContado(Presupuesto());

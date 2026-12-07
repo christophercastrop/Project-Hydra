@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Visitas.Queries.ObtenerVisitaPorId;
 
+/// <summary>Datos para editar la Visita, con los Ids de los Trabajadores vinculados que se pueden ver.</summary>
 [AreaDelEncargo("Visitas")]
 public record ObtenerVisitaPorIdQuery(Guid Id) : IRequest<VisitaDetalleDto?>;
 
@@ -60,8 +61,13 @@ public class ObtenerVisitaPorIdQueryHandler(
         if (visita is null) return null;
         if (!await alcanceDatos.CentroVisibleAsync(visita.CentroId, cancellationToken)) return null;
 
-        var trabajadorIds = await visitasContext.VisitasTrabajadores
-            .Where(vt => vt.VisitaId == request.Id)
+        var trabajadoresVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
+        var vinculosVisibles = visitasContext.VisitasTrabajadores
+            .Where(vt => vt.VisitaId == request.Id);
+        if (trabajadoresVisibles is not null)
+            vinculosVisibles = vinculosVisibles.Where(vt => trabajadoresVisibles.Contains(vt.TrabajadorId));
+
+        var trabajadorIds = await vinculosVisibles
             .Select(vt => vt.TrabajadorId)
             .ToListAsync(cancellationToken);
 

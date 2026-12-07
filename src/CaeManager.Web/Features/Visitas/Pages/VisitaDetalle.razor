@@ -320,7 +320,7 @@
                             <div class="visita360-dato-ancho"><dt>@Textos["DetalleEmpresa"]</dt><dd>@visita.EmpresaRazonSocial</dd></div>
                             <div><dt>@Textos["DetalleEntrada"]</dt><dd>@(visita.HoraEstimadaAcceso?.ToString("HH:mm") ?? Textos["DetalleSinHora"].Value)</dd></div>
                             <div><dt>@Textos["EtiquetaOrigen"]</dt><dd>@TextoOrigen(visita.Origen)</dd></div>
-                            <div><dt>@Textos["EtiquetaTrabajadores"]</dt><dd>@visita.Trabajadores.Count</dd></div>
+                            <div><dt>@Textos["EtiquetaTrabajadores"]</dt><dd>@visita.TotalTrabajadores</dd></div>
                             @if (!EsSinGestionCae && !EsCancelada)
                             {
                                 <div class="visita360-dato-ancho"><dt>@Textos["ColumnaDocumentacion"]</dt><dd>@TextoDocumentacionGestionada(visita)</dd></div>
