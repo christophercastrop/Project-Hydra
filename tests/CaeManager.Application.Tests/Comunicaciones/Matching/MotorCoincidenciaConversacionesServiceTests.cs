@@ -54,6 +54,48 @@ public class MotorCoincidenciaConversacionesServiceTests
     }
 
     [Fact]
+    public async Task Descarta_la_candidata_mas_reciente_de_un_buzon_ajeno_y_propone_la_siguiente_visible()
+    {
+        var clienteEmpresarialId = Guid.NewGuid();
+        var repositorio = new ConversacionRepositorioFalso();
+        var referencia = DateTime.UtcNow.AddYears(1);
+        var origen = Conversacion.CrearWhatsApp("+34600111222", Guid.NewGuid(), clienteEmpresarialId, Guid.NewGuid());
+        repositorio.Agregar(origen);
+
+        var conexionDelHiloMasReciente = Guid.NewGuid();
+        var candidataVisible = AgregarCandidataDeCorreo(repositorio, clienteEmpresarialId, Guid.NewGuid(), referencia.AddHours(-2));
+        AgregarCandidataDeCorreo(repositorio, clienteEmpresarialId, conexionDelHiloMasReciente, referencia.AddHours(-1));
+        var alcanceDatos = new AlcanceDatosServiceFalso(conexionesIntegracionAjenas: [conexionDelHiloMasReciente]);
+        var motor = new MotorCoincidenciaConversacionesService(repositorio);
+
+        var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteEmpresarialId, referencia, alcanceDatos, CancellationToken.None);
+
+        propuesta.Should().NotBeNull();
+        propuesta!.ConversacionId.Should().Be(candidataVisible.Id);
+    }
+
+    [Fact]
+    public async Task No_propone_nada_si_todas_las_candidatas_son_de_buzones_ajenos()
+    {
+        var clienteEmpresarialId = Guid.NewGuid();
+        var repositorio = new ConversacionRepositorioFalso();
+        var referencia = DateTime.UtcNow.AddYears(1);
+        var origen = Conversacion.CrearWhatsApp("+34600111222", Guid.NewGuid(), clienteEmpresarialId, Guid.NewGuid());
+        repositorio.Agregar(origen);
+
+        var primeraConexionAjena = Guid.NewGuid();
+        var segundaConexionAjena = Guid.NewGuid();
+        AgregarCandidataDeCorreo(repositorio, clienteEmpresarialId, primeraConexionAjena, referencia.AddHours(-1));
+        AgregarCandidataDeCorreo(repositorio, clienteEmpresarialId, segundaConexionAjena, referencia.AddHours(-2));
+        var alcanceDatos = new AlcanceDatosServiceFalso(conexionesIntegracionAjenas: [primeraConexionAjena, segundaConexionAjena]);
+        var motor = new MotorCoincidenciaConversacionesService(repositorio);
+
+        var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteEmpresarialId, referencia, alcanceDatos, CancellationToken.None);
+
+        propuesta.Should().BeNull();
+    }
+
+    [Fact]
     public async Task No_propone_nada_si_ninguna_candidata_tuvo_actividad_en_72h()
     {
         var clienteId = Guid.NewGuid();
@@ -107,5 +149,15 @@ public class MotorCoincidenciaConversacionesServiceTests
         var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteId, DateTime.UtcNow, _alcanceDatos, CancellationToken.None);
 
         propuesta.Should().BeNull();
+    }
+
+    private static Conversacion AgregarCandidataDeCorreo(ConversacionRepositorioFalso repositorio,
+        Guid clienteEmpresarialId, Guid conexionIntegracionId, DateTime fechaMensajeUtc)
+    {
+        var candidata = new Conversacion("Consulta por correo", clienteEmpresarialId);
+        candidata.AsociarConexion(conexionIntegracionId, $"hilo-{candidata.Id}");
+        candidata.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "contacto@empresa.test", "Consulta", fechaMensajeUtc);
+        repositorio.Agregar(candidata);
+        return candidata;
     }
 }
