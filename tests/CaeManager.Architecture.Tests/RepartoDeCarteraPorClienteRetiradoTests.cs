@@ -31,6 +31,9 @@ public class RepartoDeCarteraPorClienteRetiradoTests
     /// <c>ObtenerTrabajadorIdsVisiblesAsync</c>. Bajo una Asignación de Operación acotada, un Gestor CAE
     /// puede ver el Proyecto y solo recibe a los técnicos de su ámbito efectivo
     /// (<c>TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests</c>).
+    /// Hueco declarado: Centro 360 NO recorta a los participantes de Eventos sin terminar por ámbito de
+    /// Trabajadores (decisión de producto pendiente, la misma que la de la documentación de la visita).
+    /// Hay que resolverlo antes de añadir un productor de <c>DeRelacionCliente</c>.
     /// </para>
     /// </summary>
     private const string FabricaDelAmbito = "DeRelacionCliente";
@@ -54,7 +57,8 @@ public class RepartoDeCarteraPorClienteRetiradoTests
             "AsegurarCarteraTenantEnteroAsync, CatalogoIncorporacionCartera), no una cartera por Cliente " +
             "empresarial. La fila, el detalle y el panel de técnicos de Proyecto, las Empresas y los Vehículos " +
             "derivados y la baja de técnico ya cruzan con " +
-            "ObtenerTrabajadorIdsVisiblesAsync. " +
+            "ObtenerTrabajadorIdsVisiblesAsync. Hueco declarado: Centro 360 no recorta a los participantes de Eventos " +
+            "sin terminar (decisión de producto pendiente); resuélvelo antes de añadir un productor. " +
             "Control positivo incluido: la definición tiene que aparecer, o el escaneo no mira");
     }
 

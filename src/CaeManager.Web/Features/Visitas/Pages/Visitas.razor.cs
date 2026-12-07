@@ -1648,9 +1648,9 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     }
 
     /// <summary>
-    /// Recalcula los Trabajadores «relacionados» con la Visita nueva mediante la consulta de Centro 360:
-    /// los de Asignación activa al Centro elegido y los participantes visibles de sus Eventos sin terminar.
-    /// Solo se mantienen los que además ofrece el selector, así que no amplía lo que
+    /// Recalcula los Trabajadores «relacionados» con la Visita nueva: los de Asignación activa al
+    /// Centro elegido (misma query y mismo alcance de Centro visible que la pestaña Trabajadores
+    /// del Centro). Solo se mantienen los que además ofrece el selector, así que no amplía lo que
     /// el usuario puede ver. Sin Centro no hay filtro; con Centro sin asignados se avisa y el
     /// filtro se desmarca solo para no dejar la lista vacía sin explicación.
     /// </summary>
