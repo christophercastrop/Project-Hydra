@@ -163,7 +163,7 @@ public class VigilanciaVisitasUrgentesHostedService(
             // completo sí se conserva en el estado de la automatización (BD, visible al propio Tenant).
             logger.LogError("Falló la vigilancia de gestiones urgentes de visita del tenant {TenantId} ({TipoExcepcion}).",
                 tenantId, ex.GetType().Name);
-            await RegistrarFalloAsync(ex.Message, stoppingToken);
+            await RegistrarFalloAsync(ex.GetType().Name, stoppingToken);
         }
     }
 

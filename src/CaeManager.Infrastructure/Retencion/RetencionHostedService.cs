@@ -79,7 +79,7 @@ public class RetencionHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo del barrido automático de retención.");
+            logger.LogError("Falló un ciclo del barrido automático de retención ({TipoExcepcion}).", ex.GetType().Name);
         }
     }
 
@@ -111,9 +111,9 @@ public class RetencionHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló el barrido de retención del tenant {TenantId}; se continúa con el resto de tenants en este ciclo.",
-                    tenantId);
+                logger.LogError(
+                    "Falló el barrido de retención del Tenant propietario {TenantId} ({TipoExcepcion}); se continúa con el resto en este ciclo.",
+                    tenantId, ex.GetType().Name);
             }
         }
     }
@@ -160,7 +160,7 @@ public class RetencionHostedService(
         }
         catch (Exception ex)
         {
-            await RegistrarEjecucionAsync(tenantId, exitosa: false, stoppingToken, mensajeError: ex.Message);
+            await RegistrarEjecucionAsync(tenantId, exitosa: false, stoppingToken, mensajeError: ex.GetType().Name);
             throw;
         }
     }

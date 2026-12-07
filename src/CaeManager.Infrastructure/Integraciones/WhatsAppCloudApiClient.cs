@@ -230,17 +230,15 @@ public class WhatsAppCloudApiClient(
         try
         {
             using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
-            var cuerpo = await respuesta.Content.ReadAsStringAsync(cancellationToken);
-
             if (!respuesta.IsSuccessStatusCode)
             {
-                logger.LogError("Meta devolvió {StatusCode} al enviar WhatsApp por la línea {PhoneNumberId}: {Cuerpo}",
-                    (int)respuesta.StatusCode, phoneNumberId, cuerpo);
+                logger.LogError("Meta devolvió {StatusCode} al enviar WhatsApp por la línea {PhoneNumberId}.",
+                    (int)respuesta.StatusCode, phoneNumberId);
                 return Result.Fallo<string>(Error.Crear(
                     "Integraciones.WhatsApp.ErrorEnvio", "No pudimos enviar el mensaje de WhatsApp."));
             }
 
-            using var documento = JsonDocument.Parse(cuerpo);
+            using var documento = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync(cancellationToken));
             var wamid = documento.RootElement.TryGetProperty("messages", out var mensajes) &&
                         mensajes.ValueKind == JsonValueKind.Array &&
                         mensajes.GetArrayLength() > 0 &&
@@ -255,7 +253,8 @@ public class WhatsAppCloudApiClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al enviar WhatsApp por la línea {PhoneNumberId}.", phoneNumberId);
+            logger.LogError("Fallo de red al enviar WhatsApp por la línea {PhoneNumberId} ({TipoExcepcion}).",
+                phoneNumberId, ex.GetType().Name);
             return Result.Fallo<string>(Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta."));
         }
     }

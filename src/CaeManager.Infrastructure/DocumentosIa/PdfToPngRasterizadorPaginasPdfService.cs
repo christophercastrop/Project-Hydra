@@ -88,14 +88,8 @@ public class PdfToPngRasterizadorPaginasPdfService(
         catch (Exception ex)
         {
             // La excepción va al log, no al mensaje del Result. Ese mensaje no
-            // se queda en pantalla: DocumentAIRouterService lo copia a las
-            // Incidencias de la auditoría y, cuando el trabajo falla, acaba
-            // también en TrabajoAnalisisDocumento.UltimoError y en las migas de
-            // pan de Sentry — tres destinos persistentes, con sus backups, para
-            // un texto que produce una librería de terceros al tropezar con el
-            // PDF de un cliente. Mismo criterio que el resto del directorio
-            // (ver PdfSharpClasificadorDocumentoService) y que
-            // CorrelacionRespuestaIa para las respuestas de proveedor.
+            // se queda en pantalla: DocumentAIRouterService lo copia a las incidencias de la auditoría.
+            // El seguimiento de reintentos guarda el tipo de excepción en el trabajo y en las migas.
             logger.LogError(ex, "No se pudo rasterizar la página {Pagina} del PDF.", indicePagina);
 
             return Result.Fallo<byte[]>(

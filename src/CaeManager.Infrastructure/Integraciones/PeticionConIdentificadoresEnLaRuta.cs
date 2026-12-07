@@ -2,7 +2,7 @@ namespace CaeManager.Infrastructure.Integraciones;
 
 /// <summary>
 /// Marca de una petición saliente cuya ruta lleva identificadores de personas o Empresas (un CIF, un NIF, una
-/// matrícula). La pone el cliente HTTP de la plataforma CAE en cada petición que construye, y la leen la
+/// matrícula o dirección de correo). La ponen los clientes HTTP de plataformas CAE y de Microsoft Graph antes del envío. La leen la
 /// instrumentación de OpenTelemetry y los filtros de Sentry de Web para no exportar esa ruta: ni un span con
 /// <c>url.full</c>, ni una miga de pan con la URL, ni el evento de una petición fallida (OWASP ASVS 4.0.3 V7.1.1).
 ///

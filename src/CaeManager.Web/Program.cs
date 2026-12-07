@@ -191,8 +191,8 @@ builder.WebHost.UseSentry(options =>
     // Ninguna petición saliente lleva sentry-trace ni baggage (el valor por defecto las manda a todo host, también a
     // las plataformas CAE externas); las migas de pan y los eventos salen con solo el origen de la URL de su petición
     // HTTP, marcada o no, solo con las cabeceras de su lista blanca y sin URLs ni correos en el mensaje de las migas; sin
-    // datos personales por defecto, sin transacciones ni logs de Sentry; el 5xx de una petición marcada con un CIF
-    // o un NIF no se envía: ver PrivacidadDeSentry y TrazasSinIdentificadoresEnLaRuta. El filtro de eventos de aquí va
+    // datos personales por defecto, sin transacciones ni logs de Sentry; el 5xx de una petición marcada por llevar
+    // identificadores en la ruta no se envía: ver PrivacidadDeSentry y TrazasSinIdentificadoresEnLaRuta. El filtro de aquí va
     // dentro del único SetBeforeSend, el de PrivacidadDeSentry, y corre antes de que el evento pierda la ruta. Va al
     // final para que nada de lo anterior lo sustituya.
     PrivacidadDeSentry.Configurar(options, (sentryEvent, pista) =>
@@ -249,8 +249,8 @@ if (!string.IsNullOrWhiteSpace(urlSeq))
             // MediatR: ver Observabilidad.ActivitySource / LoggingBehavior.
             .AddSource(Observabilidad.NombreOrigen)
             // HTTP entrante (páginas Razor, endpoints, API v1) y saliente
-            // (Anthropic OCR, Microsoft Graph...). Sin las salientes con un CIF o un NIF en la ruta
-            // (TrazasSinIdentificadoresEnLaRuta): su url.full llegaría a Seq.
+            // (Anthropic OCR, Microsoft Graph...). Se excluyen las peticiones marcadas con identificadores en
+            // la ruta (TrazasSinIdentificadoresEnLaRuta). Graph aporta una traza con la plantilla del buzón compartido.
             .AddAspNetCoreInstrumentation()
             .AddHttpClientInstrumentation(TrazasSinIdentificadoresEnLaRuta.ConfigurarInstrumentacionHttp)
             // EF Core: la traza real de cada SELECT/INSERT/UPDATE — lo que

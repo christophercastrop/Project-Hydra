@@ -91,7 +91,7 @@ public sealed class ColaRegistroAlta(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "No se pudo procesar un registro del alta autónoma.");
+                logger.LogError("No se pudo procesar un registro del alta autónoma ({TipoExcepcion}).", ex.GetType().Name);
             }
         }
     }

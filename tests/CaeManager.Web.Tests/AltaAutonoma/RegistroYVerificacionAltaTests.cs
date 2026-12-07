@@ -163,6 +163,42 @@ public class RegistroYVerificacionAltaTests : BunitContext
         }
     }
 
+    [Fact]
+    public async Task La_cola_continua_tras_un_fallo_y_registra_solo_el_tipo_de_excepcion()
+    {
+        const string correo = "solicitud-privada@example.test";
+        const string siguiente = "siguiente@example.test";
+        var registro = new CaeManager.Web.Tests.Email.RegistroQueCapturaTodo<ColaRegistroAlta>();
+        var procesada = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var servicios = new ServiceCollection().BuildServiceProvider();
+        using var cola = new ColaRegistroAlta(servicios.GetRequiredService<IServiceScopeFactory>(), TimeProvider.System, registro)
+        {
+            ProcesadorDePrueba = (datos, _, _) =>
+            {
+                if (datos.Correo == correo)
+                    throw new IOException($"Fallo de la solicitud {correo}", new TimeoutException("Persona Sintética"));
+                procesada.SetResult(datos.Correo);
+                return Task.CompletedTask;
+            },
+        };
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await cola.StartAsync(limite.Token);
+        try
+        {
+            cola.Encolar(Datos(correo), correo, Base);
+            cola.Encolar(Datos(siguiente), siguiente, Base);
+            (await procesada.Task.WaitAsync(limite.Token)).Should().Be(siguiente);
+        }
+        finally
+        {
+            await cola.StopAsync(limite.Token);
+        }
+
+        registro.DebeEstarLimpioDeDatosPersonales(correo, "Persona Sintética", siguiente);
+        registro.Entradas.Should().ContainSingle().Which.Contenido.Should().Contain(nameof(IOException));
+    }
+
     private static DatosRegistroAlta Datos(string correo) => new(correo, "AQAAAAIAAYagAAAAEHashDePrueba", "203.0.113.9", "Navegador de prueba");
 
     internal sealed class AccesoQueCuenta : IAccesoSolicitudesAlta

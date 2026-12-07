@@ -392,9 +392,9 @@ public class ProcesadorAnalisisDocumentoHostedService(
                 // documento ya subido. Lo que cambia es que ahora reintenta
                 // hasta TrabajoAnalisisDocumento.MaximoIntentos veces antes
                 // de darlo por perdido, en vez de una sola línea de log.
-                logger.LogError(ex,
-                    "Falló el análisis {Tipo} del trabajo {TrabajoId} (documento {DocumentoId}, tenant {TenantId}, intento {Intento}).",
-                    trabajo.Tipo, trabajo.Id, trabajo.DocumentoId, tenantId, trabajo.Intentos + 1);
+                logger.LogError(
+                    "Falló el análisis {Tipo} del trabajo {TrabajoId} (documento {DocumentoId}, Tenant propietario {TenantId}, intento {Intento}, {TipoExcepcion}).",
+                    trabajo.Tipo, trabajo.Id, trabajo.DocumentoId, tenantId, trabajo.Intentos + 1, ex.GetType().Name);
 
                 seguimiento.RegistrarFallo(trabajo, ex);
             }

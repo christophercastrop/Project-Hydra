@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos.Verificacion;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Tenants;
@@ -11,6 +12,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -127,7 +129,72 @@ public class ProcesadorAnalisisDocumentoHostedServiceAislamientoTests : IAsyncLi
         repositorio.LlamadasReclamar(tenantSano.Id).Should().Be(1);
     }
 
-    private sealed class RepositorioFalsoConFalloPorTenant(Guid tenantQueFalla) : ITrabajoAnalisisDocumentoRepository
+    [Fact]
+    public async Task Un_fallo_del_analisis_se_registra_con_el_tipo_y_los_identificadores_del_trabajo()
+    {
+        const string textoPrivado = "Documento de Persona Sintética TEST0002B";
+        const string causaPrivada = "Ruta del archivo del usuario";
+        var tenant = new Tenant("Tenant propietario de prueba");
+        await using (var contexto = CrearContexto())
+        {
+            contexto.Tenants.Add(tenant);
+            await contexto.SaveChangesAsync();
+        }
+
+        var trabajo = new TrabajoAnalisisDocumento(Guid.NewGuid(), null, TipoAnalisisDocumento.VerificacionIa);
+        trabajo.MarcarEnProceso();
+        var excepcion = new IOException(textoPrivado, new TimeoutException(causaPrivada));
+        var servicios = new ServiceCollection()
+            .AddScoped(_ => CrearContexto())
+            .AddScoped<ITenantsQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>())
+            .AddSingleton<ITrabajoAnalisisDocumentoRepository>(new RepositorioFalsoConFalloPorTenant(Guid.Empty, trabajo))
+            .AddSingleton<IVerificacionIaDocumentoService>(new VerificacionFallida(excepcion))
+            .AddSingleton<IUnitOfWork>(new UnitOfWorkFalso());
+        await using var proveedor = servicios.BuildServiceProvider();
+        var registro = new RegistroDelAnalisis();
+        using var servicio = new ProcesadorAnalisisDocumentoHostedService(proveedor.GetRequiredService<IServiceScopeFactory>(),
+            new SiempreLiderFalso(), new AlertaOperativaFalsa(), TimeProvider.System, registro);
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        await servicio.StartAsync(limite.Token);
+        (string Mensaje, Exception? Excepcion) entrada;
+        try
+        {
+            entrada = await registro.Error.Task.WaitAsync(limite.Token);
+        }
+        finally
+        {
+            await servicio.StopAsync(limite.Token);
+        }
+
+        entrada.Excepcion.Should().BeNull();
+        entrada.Mensaje.Should().NotContainAny(textoPrivado, causaPrivada).And
+            .Contain(nameof(IOException)).And.Contain(trabajo.Id.ToString()).And.Contain(tenant.Id.ToString());
+    }
+
+    private sealed class VerificacionFallida(IOException excepcion) : IVerificacionIaDocumentoService
+    {
+        public Task<string?> ProcesarDocumentoAsync(EncargoVerificacionIa encargo, CancellationToken cancellationToken = default) =>
+            Task.FromException<string?>(excepcion);
+    }
+
+    private sealed class RegistroDelAnalisis : ILogger<ProcesadorAnalisisDocumentoHostedService>
+    {
+        public TaskCompletionSource<(string Mensaje, Exception? Excepcion)> Error { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error)
+                Error.TrySetResult((formatter(state, exception), exception));
+        }
+    }
+
+    private sealed class RepositorioFalsoConFalloPorTenant(Guid tenantQueFalla, TrabajoAnalisisDocumento? pendiente = null)
+        : ITrabajoAnalisisDocumentoRepository
     {
         private readonly ConcurrentDictionary<Guid, int> _llamadasObtener = new();
         private readonly ConcurrentDictionary<Guid, int> _llamadasReclamar = new();
@@ -166,7 +233,7 @@ public class ProcesadorAnalisisDocumentoHostedServiceAislamientoTests : IAsyncLi
             if (tenantId == tenantQueFalla)
                 throw new InvalidOperationException("Fallo simulado del tenant bajo prueba.");
 
-            return Task.FromResult<TrabajoAnalisisDocumento?>(null);
+            return Task.FromResult(Interlocked.Exchange(ref pendiente, null));
         }
 
         public Task<IReadOnlyList<TrabajoAnalisisDocumento>> ObtenerEstancadosAsync(
