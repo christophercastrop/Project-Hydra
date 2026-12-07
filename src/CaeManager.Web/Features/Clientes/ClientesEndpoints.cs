@@ -38,15 +38,16 @@ public static class ClientesEndpoints
             CaeManager.Infrastructure.Identity.Roles.GestorCae,
             CaeManager.Infrastructure.Identity.Roles.Consulta));
 
-        // Solo se enlazan desde /importacion (Importacion.razor: Roles = ConCargaMasivaCsv: Administrador, Dirección CAE y Coordinador CAE)
-        // — mismo motivo que el RequireAuthorization de /clientes/exportar.xlsx más
-        // arriba, aunque aquí el archivo es una plantilla en blanco sin datos de
-        // tenant, no un export con contenido real.
+        // Las plantillas de ejemplo comparten los roles de carga masiva de ImportarClientes e ImportarCombinado
+        // y la condición de papel de la plantilla maestra (/importacion/plantilla-maestra.xlsx): el papel Inbound
+        // queda fuera, y como cualquier endpoint DeOutbound se niegan al Tenant de origen con Producto Contratado
+        // solo Inbound (decisión «Inbound sin Outbound» del 2026-11-18), que tampoco puede importar Clientes.
         endpoints.MapGet("/clientes/plantilla.xlsx", (IPlantillaClientesService servicio) =>
             Results.File(
                 servicio.GenerarPlantilla(),
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 "plantilla-clientes.xlsx"))
+        .DeOutbound()
         .RequireAuthorization(policy => policy.RequireRole(CaeManager.Infrastructure.Identity.Roles.Administrador, CaeManager.Infrastructure.Identity.Roles.DireccionCae, CaeManager.Infrastructure.Identity.Roles.CoordinadorCae))
         .ExcluidoDelEncargoDeAdministracion();
 
@@ -55,6 +56,7 @@ public static class ClientesEndpoints
                 servicio.GenerarPlantilla(),
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 "plantilla-combinada.xlsx"))
+        .DeOutbound()
         .RequireAuthorization(policy => policy.RequireRole(CaeManager.Infrastructure.Identity.Roles.Administrador, CaeManager.Infrastructure.Identity.Roles.DireccionCae, CaeManager.Infrastructure.Identity.Roles.CoordinadorCae))
         .ExcluidoDelEncargoDeAdministracion();
 

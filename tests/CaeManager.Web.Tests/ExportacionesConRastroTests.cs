@@ -1,9 +1,11 @@
 using System.Reflection;
+using CaeManager.Application.Asignaciones.Queries.ObtenerAsignaciones;
 using CaeManager.Application.Auditoria.Queries;
 using CaeManager.Application.Common;
 using CaeManager.Application.Facturacion.Queries.ObtenerResumenFacturacion;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Reportes.Queries;
+using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Documentos;
@@ -51,16 +53,19 @@ public class ExportacionesConRastroTests
         }
     }
 
-    /// <summary>Página vacía a cualquier listado paginado; a los informes y al resumen, un resultado con una fila.</summary>
-    private sealed class MediatorFalso : IMediator
+    /// <summary>Lista autorizada para la selección, página vacía para los listados y una fila para los informes y el resumen.</summary>
+    private sealed class MediatorFalso(IReadOnlyList<ClienteAutorizadoDto>? autorizados = null) : IMediator
     {
         public List<ObtenerAuditoriaQuery> ConsultasAuditoria { get; } = [];
+        public List<ObtenerAsignacionesQuery> ConsultasAsignaciones { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             if (request is ObtenerAuditoriaQuery consultaAuditoria) ConsultasAuditoria.Add(consultaAuditoria);
+            if (request is ObtenerAsignacionesQuery consultaAsignaciones) ConsultasAsignaciones.Add(consultaAsignaciones);
             object? respuesta = request switch
             {
+                ObtenerClientesAutorizadosQuery { ParaTenantActivo: true } => autorizados ?? [],
                 GenerarInformeVigenciaQuery => new InformeVigenciaDto("Tenant", []),
                 GenerarInformeAsignacionesQuery => new InformeAsignacionesDto(
                     "Tenant", [new FilaInformeAsignacionDto("Ana Ruiz", "Centro", new DateOnly(2026, 1, 1))]),
@@ -119,7 +124,8 @@ public class ExportacionesConRastroTests
             new MediatorFalso(), r, Servicios.GetRequiredService<IStringLocalizer<TextosIncidencias>>(), default),
         ["auditoria"] = r => AuditoriaEndpoints.ExportarAsync(null, null, null, new MediatorFalso(), r, Servicios.GetRequiredService<IStringLocalizer<TextosAuditoria>>(), default),
         ["asignaciones"] = r => AsignacionesEndpoints.ExportarAsync(
-            new MediatorFalso(), Sesion(activa: false), r, Servicios.GetRequiredService<IStringLocalizer<TextosAsignaciones>>(), default),
+            new MediatorFalso(), new TenantActualFijo(Guid.NewGuid()), Sesion(activa: false), r,
+            Servicios.GetRequiredService<IStringLocalizer<TextosAsignaciones>>(), default),
         ["resumenFacturacion"] = r => FacturacionEndpoints.ExportarResumenAsync(
             Guid.NewGuid(), 2026, 10, new MediatorFalso(), new DefaultHttpContext(),
             DispatchProxy.Create<IAlcanceDatosService, AlcanceProxy>(), r, default),
@@ -271,13 +277,54 @@ public class ExportacionesConRastroTests
             .And.Contain("anyo", "2026").And.Contain("mes", "10");
     }
 
+    private static MediatorFalso MediadorConCartera(Guid origen, Guid beneficiario) => new(
+    [
+        new(origen, "Operador CAE externo", EsOrigen: true),
+        new(beneficiario, "Tenant beneficiario", EsOrigen: false, EsGestionadoPorOperacion: true, EsCarteraGestorCae: true),
+        new(Guid.NewGuid(), "Otro Tenant beneficiario", EsOrigen: false, EsGestionadoPorOperacion: true, EsCarteraGestorCae: true),
+    ]);
+
+    [Fact]
+    public async Task Sin_Tenant_beneficiario_elegido_redirige_a_centros_sin_consultar_ni_registrar_asignaciones()
+    {
+        var origen = Guid.NewGuid();
+        var mediador = MediadorConCartera(origen, Guid.NewGuid());
+        var registro = new RegistroFalso();
+
+        var resultado = await AsignacionesEndpoints.ExportarAsync(
+            mediador, new TenantActualFijo(origen), Sesion(activa: false), registro,
+            Servicios.GetRequiredService<IStringLocalizer<TextosAsignaciones>>(), default);
+
+        resultado.Should().BeOfType<RedirectHttpResult>().Which.Url.Should().Be("/centros");
+        mediador.ConsultasAsignaciones.Should().BeEmpty();
+        registro.Registros.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Con_Tenant_beneficiario_elegido_exporta_las_asignaciones_y_registra_la_descarga()
+    {
+        var beneficiario = Guid.NewGuid();
+        var mediador = MediadorConCartera(Guid.NewGuid(), beneficiario);
+        var registro = new RegistroFalso();
+
+        var resultado = await AsignacionesEndpoints.ExportarAsync(
+            mediador, new TenantActualFijo(beneficiario), Sesion(activa: false), registro,
+            Servicios.GetRequiredService<IStringLocalizer<TextosAsignaciones>>(), default);
+
+        var archivo = resultado.Should().BeOfType<FileStreamHttpResult>().Which;
+        using var contenido = archivo.FileStream;
+        archivo.FileDownloadName.Should().Be("asignaciones.xlsx");
+        mediador.ConsultasAsignaciones.Should().ContainSingle().Which.Activa.Should().Be(true);
+        registro.Registros.Should().ContainSingle().Which.Tipo.Should().Be(nameof(Asignacion));
+    }
+
     [Fact]
     public async Task En_Sesion_Privilegiada_las_asignaciones_se_niegan_sin_leer_datos()
     {
         var registro = new RegistroFalso();
 
         var resultado = await AsignacionesEndpoints.ExportarAsync(
-            null!, Sesion(activa: true), registro,
+            null!, null!, Sesion(activa: true), registro,
             Servicios.GetRequiredService<IStringLocalizer<TextosAsignaciones>>(), default);
 
         resultado.Should().BeOfType<StatusCodeHttpResult>().Which.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
