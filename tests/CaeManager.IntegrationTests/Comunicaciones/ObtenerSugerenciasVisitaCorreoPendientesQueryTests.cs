@@ -1,5 +1,4 @@
 using CaeManager.Domain.Common;
-using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciaVisitaCorreo;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciasVisitaCorreoPendientes;
 using CaeManager.Domain.Centros;
@@ -102,6 +101,25 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryTests : IAsyncLifetime
         resultado.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_el_Centro_visible_y_buzon_compartido_la_sugerencia_exige_ver_su_Cliente_empresarial(
+        bool clienteEmpresarialVisible)
+    {
+        var buzon = new ConexionIntegracion("compartido@ejemplo.test", "Buzón compartido");
+        var sugerencia = await SembrarSugerenciaAsync(_centroVisibleId, resuelta: false, conexion: buzon);
+        await using var lectura = CrearContexto();
+        var alcance = new AlcanceDatosServiceFalso(
+            clienteIds: clienteEmpresarialVisible ? [_clienteEmpresarialId] : [], centroIds: [_centroVisibleId]);
+        var handler = CrearHandler(lectura, alcance, usuarioId: Guid.NewGuid());
+
+        var resultado = await handler.Handle(new(), CancellationToken.None);
+
+        Guid[] idsEsperados = clienteEmpresarialVisible ? [sugerencia.Id] : [];
+        resultado.Select(s => s.Id).Should().Equal(idsEsperados);
+    }
+
     [Fact]
     public async Task Trae_el_canal_de_la_conversacion_de_origen()
     {
@@ -181,8 +199,8 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryTests : IAsyncLifetime
 
     private ObtenerSugerenciasVisitaCorreoPendientesQueryHandler CrearHandler(
         CaeManagerDbContext lectura, AlcanceDatosServiceFalso? alcance = null, Guid? usuarioId = null) =>
-        new(lectura, lectura, lectura, alcance ?? new(), ConversacionesVisibles.ParaSugerencias(
-            new CurrentUserServiceFalso(usuarioId), lectura, new TenantActualAmbiental { TenantId = _tenant }));
+        new(lectura, lectura, lectura, lectura, alcance ?? new(),
+            new CurrentUserServiceFalso(usuarioId), new TenantActualAmbiental { TenantId = _tenant });
 
     private CaeManagerDbContext CrearContexto()
     {

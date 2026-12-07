@@ -1,5 +1,4 @@
 using CaeManager.Application.Common;
-using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciasVisitaCorreoPendientes;
 using CaeManager.Application.Configuracion;
 using CaeManager.Application.Tenants;
@@ -194,8 +193,8 @@ public class VigilanciaVisitasUrgentesHostedService(
         var visitasHandler = new ObtenerVisitasQueryHandler(
             dbContext, dbContext, dbContext, dbContext, dbContext, dbContext, alcanceDatos, dbContext);
         var sugerenciasHandler = new ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
-            dbContext, dbContext, dbContext, alcanceDatos,
-            ambito.ServiceProvider.GetRequiredService<ConversacionesVisibles.FiltroDeSugerencias>());
+            dbContext, dbContext, dbContext, dbContext, alcanceDatos,
+            ambito.ServiceProvider.GetRequiredService<ICurrentUserService>(), ambito.ServiceProvider.GetRequiredService<ITenantActual>());
 
         var visitas = await visitasHandler.LeerTodasAsync(
             GestionesUrgentesDeVisita.ConsultaCandidatas(), centroIdsVisibles: null, stoppingToken);

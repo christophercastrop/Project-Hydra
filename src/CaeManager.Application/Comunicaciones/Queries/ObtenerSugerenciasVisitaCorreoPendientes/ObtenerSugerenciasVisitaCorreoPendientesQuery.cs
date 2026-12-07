@@ -1,6 +1,7 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Comunicaciones;
 using MediatR;
@@ -22,7 +23,8 @@ public record SugerenciaVisitaCorreoPendienteDto(
 
 public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
     IComunicacionesQueryContext comunicacionesContext, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
-    IAlcanceDatosService alcanceDatos, ConversacionesVisibles.FiltroDeSugerencias filtrarConversacionesVisibles)
+    IIntegracionesQueryContext integracionesContext, IAlcanceDatosService alcanceDatos, ICurrentUserService usuarioActual,
+    ITenantActual tenantActual)
     : IRequestHandler<ObtenerSugerenciasVisitaCorreoPendientesQuery, IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>>
 {
     public async Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> Handle(
@@ -43,8 +45,9 @@ public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
     private async Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> CalcularAsync(
         IReadOnlyList<Guid>? centroIdsVisibles, IAlcanceDatosService? alcanceDeSesion, CancellationToken cancellationToken)
     {
-        var conversaciones = await filtrarConversacionesVisibles(
-            comunicacionesContext.Conversaciones, alcanceDeSesion, cancellationToken);
+        var conversaciones = await ConversacionesVisibles.FiltrarAsync(
+            comunicacionesContext.Conversaciones, alcanceDeSesion, usuarioActual, integracionesContext, tenantActual,
+            exigirConexionExistente: true, cancellationToken);
         var consulta =
             from sugerencia in comunicacionesContext.SugerenciasVisitaCorreo
             where !sugerencia.Resuelta

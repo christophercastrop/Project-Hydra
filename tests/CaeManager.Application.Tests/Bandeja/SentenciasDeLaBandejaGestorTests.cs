@@ -148,8 +148,8 @@ public class SentenciasDeLaBandejaGestorTests
         }
 
         public ObtenerSugerenciasVisitaCorreoPendientesQueryHandler Handler(AlcanceDatosServiceFalso alcance) =>
-            new(_comunicaciones, _t._centros, _t._empresas, alcance, ConversacionesVisibles.ParaSugerencias(
-                new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), _integraciones, new TenantActualDeSugerencias(Guid.NewGuid())));
+            new(_comunicaciones, _t._centros, _t._empresas, _integraciones, alcance,
+                new CurrentUserServiceFalso(Guid.NewGuid(), "GestorCae"), new TenantActualDeSugerencias(Guid.NewGuid()));
 
         public SugerenciaVisitaCorreoPendienteDto Esperada(SugerenciaVisitaCorreo s, Centro? centro, Empresa? cliente) => new(
             s.Id, s.CentroId, centro?.Nombre, s.FechaInicioSugerida, s.Resumen, CanalConversacion.Correo, s.CreadaEnUtc,
