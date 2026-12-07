@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Empresas.Commands.CrearEmpresa;
 using CaeManager.Domain.Common;
@@ -27,29 +28,37 @@ public class DuplicadosRazonSocialEmpresaTests : IAsyncLifetime
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_conexion);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Carrera_del_indice_de_razon_social_se_traduce_y_no_reintenta(bool baja)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Carrera_del_indice_de_razon_social_se_traduce_y_no_reintenta(bool baja, bool visible)
     {
         await using var perdedora = CrearContexto(_tenant);
         var repo = new EmpresaRepository(perdedora);
         (await repo.ObtenerDuplicadaPorRazonSocialAsync(" Ganadora ")).Should().BeNull();
+        var existente = new Empresa("Ganadora");
         await using (var ganadora = CrearContexto(_tenant))
         {
-            var existente = new Empresa("Ganadora");
             if (baja) existente.MarcarComoEliminado(Guid.NewGuid());
             ganadora.Empresas.Add(existente);
             await ganadora.SaveChangesAsync();
         }
         perdedora.Empresas.Add(new Empresa(" Ganadora "));
-        var behavior = new DuplicadosEmpresaBehavior<CrearEmpresaCommand, Result<Guid>>(
-            new ServiceCollection().AddSingleton<IEmpresaRepository>(repo).BuildServiceProvider());
+        var alcance = new AlcanceDatosServiceFalso(clienteIds: [], empresaIds: visible ? [existente.Id] : [], subcontrataIds: []);
+        using var proveedor = new ServiceCollection().AddSingleton<IEmpresaRepository>(repo)
+            .AddSingleton<IAlcanceDatosService>(alcance).BuildServiceProvider();
+        var behavior = new DuplicadosEmpresaBehavior<CrearEmpresaCommand, Result<Guid>>(proveedor);
         var resultado = await behavior.Handle(new CrearEmpresaCommand(" Ganadora ", null, []), async ct =>
         {
             await perdedora.SaveChangesAsync(ct);
             return Result.Exito(Guid.NewGuid());
         }, default);
-        resultado.Error.Codigo.Should().Be(baja ? "Empresa.RazonSocialDeBaja" : "Empresa.RazonSocialDuplicada");
+        resultado.Error.Codigo.Should().Be(baja && visible ? "Empresa.RazonSocialDeBaja" : "Empresa.RazonSocialDuplicada");
+        if (baja && visible)
+            resultado.Error.Mensaje.Should().Contain("Restáurala");
+        else
+            resultado.Error.Mensaje.Should().Be("Ya existe una empresa con esta razón social.");
         (await perdedora.SaveChangesAsync()).Should().Be(0);
         (await perdedora.Empresas.IgnoreQueryFilters().CountAsync(e => e.TenantId == _tenant)).Should().Be(1);
     }
@@ -66,6 +75,7 @@ public class DuplicadosRazonSocialEmpresaTests : IAsyncLifetime
         {
             var repo = new EmpresaRepository(contexto);
             (await repo.ObtenerDuplicadaPorRazonSocialAsync("Reservada")).Should().BeNull();
+            (await repo.ListarActivasPorRazonSocialAsync("Reservada")).Should().BeEmpty();
             var baja = new Empresa("Reservada");
             baja.MarcarComoEliminado(Guid.NewGuid());
             contexto.Empresas.Add(baja);
@@ -73,8 +83,13 @@ public class DuplicadosRazonSocialEmpresaTests : IAsyncLifetime
             (await repo.ObtenerDuplicadaPorRazonSocialAsync(" Reservada "))!.EstaEliminado.Should().BeTrue();
             (await repo.ObtenerDuplicadaPorRazonSocialAsync("Reservada", baja.Id)).Should().BeNull();
             (await repo.ObtenerDuplicadaPorRazonSocialAsync("RESERVADA")).Should().BeNull();
-            contexto.Empresas.Add(new Empresa("RESERVADA"));
+            var activa = new Empresa("RESERVADA");
+            contexto.Empresas.Add(activa);
             await contexto.SaveChangesAsync();
+            (await repo.ListarActivasPorRazonSocialAsync("Reservada")).Select(e => e.Id).Should().Equal(activa.Id);
+            (await repo.ListarActivasPorRazonSocialAsync("  rEsErVaDa  ")).Select(e => e.Id).Should().Equal(activa.Id);
+            (await repo.ExisteConRazonSocialAsync("  rEsErVaDa  ")).Should().BeTrue();
+            (await repo.ExisteConRazonSocialAsync("  rEsErVaDa  ", activa.Id)).Should().BeFalse();
         }
         await using var sinTenant = CrearContexto(null);
         (await new EmpresaRepository(sinTenant).ObtenerDuplicadaPorRazonSocialAsync("Reservada")).Should().BeNull();

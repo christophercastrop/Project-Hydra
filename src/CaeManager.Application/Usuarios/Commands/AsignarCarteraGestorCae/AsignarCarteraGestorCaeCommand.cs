@@ -19,7 +19,8 @@ namespace CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
 ///
 /// <para>
 /// <b>Autoridad</b>: <see cref="AutoridadSobreCarteraDeGestorCae"/> (Administrador, Dirección CAE
-/// y Coordinador CAE sobre su equipo; ninguno concede roles de Propiedad).
+/// y Coordinador CAE sobre su equipo; ninguno concede roles de Propiedad). Para un Coordinador
+/// CAE, una cuenta fuera de su equipo se trata como inexistente antes de validar su rol o actividad.
 /// <b>Qué se asigna</b>: solo Tenants entre los asignables del Operador CAE
 /// (<see cref="ICatalogoIncorporacionCartera.ObtenerAsignablesAsync"/>: Asignación de Operación
 /// externa, no raíz, universal y vigente, con su delegación viva). <b>Qué se retira</b>: solo

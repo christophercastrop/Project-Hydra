@@ -19,14 +19,16 @@ namespace CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
 /// <b>Autoridad</b> (INFERENCE por analogía directa con <see cref="AsignarCarteraGestorCaeCommand"/>, sin decisión que
 /// la contradiga): <see cref="AutoridadSobreCarteraDeGestorCae"/>, es decir, Administrador, Dirección CAE o Coordinador
 /// CAE (este, solo sobre su equipo) del Operador CAE, sobre un Gestor CAE de ese Operador CAE. El propio Gestor CAE no
-/// se asigna nada. El Tenant TCE que llega de la petición se valida contra las operaciones Inbound del Operador CAE de
+/// se asigna nada. Para un Coordinador CAE, una cuenta fuera de su equipo se trata como inexistente antes de validar su
+/// rol o actividad. El Tenant TCE que llega de la petición se valida contra las operaciones Inbound del Operador CAE de
 /// origen antes de abrirlo como ámbito, y otra vez al escribir.
 /// </para>
 ///
 /// <para>
 /// <b>Atomicidad y candado</b>: una transacción con el candado compartido de cartera del Gestor CAE
 /// (<see cref="IBloqueoCarteraUsuario"/>), como asignar una cartera Outbound: espera a una desactivación en curso y, si la
-/// cuenta quedó desactivada, no le asigna nada. La autoridad se repite dentro, ya con el candado.
+/// cuenta quedó desactivada, no le asigna nada. Bajo el candado se vuelve a resolver la autoridad,
+/// con el mismo error de cuenta inexistente si la cuenta ha salido del equipo del Coordinador CAE.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]

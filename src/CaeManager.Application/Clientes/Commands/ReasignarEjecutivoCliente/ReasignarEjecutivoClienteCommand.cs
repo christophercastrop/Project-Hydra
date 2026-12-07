@@ -25,13 +25,13 @@ namespace CaeManager.Application.Clientes.Commands.ReasignarEjecutivoCliente;
 /// decisión no se comprobaba aquí. Administrador y DireccionCae conservan
 /// alcance total, coherente con su rol.
 ///
-/// <b>El destino también se valida aquí, no solo en la pantalla</b> (revisión
-/// Codex de la PR #931): tiene que ser un Gestor CAE activo alcanzable desde el
-/// Tenant activo y, para un Coordinador CAE, uno de los que le reportan — ver
-/// <see cref="ReglaDestinoCarteraCliente"/>. Quitar el Gestor CAE (destino
-/// <c>null</c>) no necesita destino que validar. Todo eso lo aplica
-/// <see cref="ReasignadorCarteraCliente"/>, que comparte con la desactivación de un
-/// Gestor CAE con traspaso de cartera.
+/// <b>El destino se valida al escribir</b> (revisión Codex de la PR #931):
+/// tiene que ser un Gestor CAE activo alcanzable desde el
+/// Tenant activo. Para un Coordinador CAE, primero se comprueba si el destino le reporta.
+/// Una cuenta fuera de su equipo y una inexistente devuelven el mismo error
+/// (<see cref="ReglaDestinoCarteraCliente"/>).
+/// <see cref="ReasignadorCarteraCliente"/> aplica la regla al cambiar la referencia por
+/// otro Gestor CAE. Quitar la referencia (destino <c>null</c>) no requiere validar una cuenta.
 /// </summary>
 [AreaDelEncargo("Clientes")]
 public record ReasignarEjecutivoClienteCommand(Guid ClienteId, Guid? NuevoEjecutivoUsuarioId) : ICommand;

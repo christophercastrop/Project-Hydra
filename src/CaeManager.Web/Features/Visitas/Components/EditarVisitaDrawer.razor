@@ -1,8 +1,8 @@
 @*
     Edición de una Visita desde su página 360. Mismos campos, validaciones y
     comando (EditarVisitaCommand, con la versión leída al abrir) que la rama de
-    edición del formulario del listado (Visitas.razor): el Centro va fijo y la
-    lista de trabajadores no se filtra por el Centro, igual que allí al editar.
+    edición del formulario del listado (Visitas.razor): el Centro va fijo y el
+    selector muestra los Trabajadores visibles para el usuario, igual que allí al editar.
 
     No lleva la casilla «Marcar como avisado al titular del Centro» del
     formulario del listado: allí su valor no viaja a ningún comando, y en esta
@@ -11,6 +11,7 @@
 *@
 @using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadoresParaSelector
 @using CaeManager.Application.Visitas.Commands.EditarVisita
+@using CaeManager.Application.Visitas.Commands.QuitarTrabajadorDeVisita
 @using CaeManager.Application.Visitas.Queries.ObtenerVisitaPorId
 @using CaeManager.Web.Features.Visitas.Recursos
 @using FluentValidation
@@ -69,6 +70,7 @@
     private string _fechaFin = string.Empty;
     private string _horaEstimadaAcceso = string.Empty;
     private HashSet<Guid> _trabajadorIdsSeleccionados = [];
+    private IReadOnlyList<Guid> _trabajadorIdsAlAbrirEdicion = [];
     private string _notas = string.Empty;
     private string? _instantaneaAlAbrir;
     private string? _mensajeErrorFormulario;
@@ -121,6 +123,7 @@
             _fechaInicio = visita.FechaInicio.ToString("yyyy-MM-dd");
             _fechaFin = visita.FechaFin.ToString("yyyy-MM-dd");
             _horaEstimadaAcceso = visita.HoraEstimadaAcceso?.ToString("HH:mm") ?? string.Empty;
+            _trabajadorIdsAlAbrirEdicion = visita.TrabajadorIds;
             _trabajadorIdsSeleccionados = visita.TrabajadorIds.ToHashSet();
             _notas = visita.Notas ?? string.Empty;
             _instantaneaAlAbrir = Instantanea();
@@ -160,17 +163,6 @@
 
         try
         {
-            // Sin trabajadores el comando se rechazaría igualmente: se avisa junto a la lista y
-            // con un toast, porque con el cuerpo del drawer desplazado el aviso de arriba no se ve.
-            if (_trabajadorIdsSeleccionados.Count == 0)
-            {
-                _erroresCampo["TrabajadorIds"] = Textos["ErrorSeleccionaTrabajador"];
-                ToastService.Mostrar(Textos["ErrorSeleccionaTrabajador"], TonoToast.Error);
-                if (_selectorTrabajadores is not null)
-                    await _selectorTrabajadores.EnfocarAsync();
-                return;
-            }
-
             if (!DateOnly.TryParse(_fechaInicio, out var fechaInicio) || !DateOnly.TryParse(_fechaFin, out var fechaFin))
             {
                 _mensajeErrorFormulario = Textos["ErrorFechasNoValidas"];
@@ -181,11 +173,21 @@
             TimeOnly? horaEstimada = TimeOnly.TryParse(_horaEstimadaAcceso, out var hora) ? hora : null;
 
             var resultado = await Mediator.Send(new EditarVisitaCommand(
-                VisitaId, fechaInicio, fechaFin, _trabajadorIdsSeleccionados.ToList(), notas, _version, horaEstimada));
+                VisitaId, fechaInicio, fechaFin, _trabajadorIdsSeleccionados.ToList(), notas, _version, horaEstimada, _trabajadorIdsAlAbrirEdicion));
 
             if (resultado.EsFallido)
             {
-                _mensajeErrorFormulario = resultado.Error.Mensaje;
+                if (resultado.Error.Codigo == QuitarTrabajadorDeVisitaCommandHandler.CodigoUltimoTrabajador)
+                {
+                    _erroresCampo["TrabajadorIds"] = Textos["ErrorSeleccionaTrabajador"];
+                    ToastService.Mostrar(Textos["ErrorSeleccionaTrabajador"], TonoToast.Error);
+                    if (_selectorTrabajadores is not null)
+                        await _selectorTrabajadores.EnfocarAsync();
+                }
+                else
+                {
+                    _mensajeErrorFormulario = resultado.Error.Mensaje;
+                }
                 return;
             }
 

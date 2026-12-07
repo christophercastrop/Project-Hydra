@@ -1,7 +1,9 @@
-﻿using CaeManager.Application.Asignaciones;
+using CaeManager.Application.Asignaciones;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Documentos.Commands.ResolverRevisionIaDocumento;
 using CaeManager.Application.Documentos.Queries.ObtenerRevisionesIaPendientes;
+using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Empresas;
@@ -84,6 +86,42 @@ public class RevisionIaDocumentoTests : IAsyncLifetime
         resultado.Should().ContainSingle();
         resultado[0].Id.Should().Be(_revisionVisible.Id);
         resultado[0].PropietarioNombre.Should().Contain(_trabajadorVisible.Nombre);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(-1)] // alcance total: sin lista de Centros, sin recorte
+    public async Task La_revision_conserva_el_documento_y_solo_se_atribuye_a_un_centro_visible(int cantidadDeCentrosVisibles)
+    {
+        var titularDentro = Empresa.CrearComoCliente("Montajes Ficticios S.L.", "B12345674", false, null, null);
+        var titularFuera = Empresa.CrearComoCliente("Aislamientos Ficticios S.L.", "B87654323", false, null, null);
+        var centroAntiguo = new Centro(titularDentro.Id, _trabajadorVisible.EmpresaId!.Value, "Centro de la Asignación anterior");
+        var centroReciente = new Centro(titularFuera.Id, _trabajadorVisible.EmpresaId!.Value, "Centro de la Asignación más reciente");
+        var hoy = DiaDeNegocio.Hoy();
+        _dbContext.Empresas.AddRange(titularDentro, titularFuera);
+        _dbContext.Centros.AddRange(centroAntiguo, centroReciente);
+        _dbContext.Asignaciones.AddRange(
+            new Asignacion(_trabajadorVisible.Id, centroAntiguo.Id, hoy.AddDays(-2)),
+            new Asignacion(_trabajadorVisible.Id, centroReciente.Id, hoy.AddDays(-1)));
+        await _dbContext.SaveChangesAsync();
+
+        var alcance = new AlcanceDatosServiceFalso(
+            clienteIds: cantidadDeCentrosVisibles < 0 ? null : new[] { titularDentro.Id, titularFuera.Id }.Take(cantidadDeCentrosVisibles).ToArray(),
+            centroIds: cantidadDeCentrosVisibles < 0 ? null : new[] { centroAntiguo.Id, centroReciente.Id }.Take(cantidadDeCentrosVisibles).ToArray(),
+            trabajadorIds: [_trabajadorVisible.Id]);
+        var handler = new ObtenerRevisionesIaPendientesQueryHandler(_dbContext, _dbContext, _dbContext, _dbContext,
+            new ResolverClientePrincipalService(_dbContext, _dbContext, _dbContext), alcance, _dbContext);
+
+        var revisiones = await handler.Handle(new ObtenerRevisionesIaPendientesQuery(), CancellationToken.None);
+
+        var revision = revisiones.Should().ContainSingle().Subject;
+        revision.Id.Should().Be(_revisionVisible.Id);
+        revision.DocumentoId.Should().Be(_revisionVisible.DocumentoId);
+        var titularEsperado = cantidadDeCentrosVisibles switch { 1 => titularDentro, 2 or -1 => titularFuera, _ => null };
+        revision.ClienteId.Should().Be(titularEsperado?.Id);
+        revision.ClienteNombre.Should().Be(titularEsperado?.RazonSocial);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using CaeManager.Domain.Auditoria;
 using CaeManager.Application.Auditoria.Queries;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
+using CaeManager.Application.Centros.Commands.EliminarCentro;
 using CaeManager.Application.Centros.Commands.RestaurarCentro;
 using CaeManager.Application.Clientes.Commands.RestaurarCliente;
 using CaeManager.Application.Documentos.Commands.RestaurarDocumento;
@@ -236,6 +237,73 @@ public class RestaurarEntidadesTests : IAsyncLifetime
 
         resultado.EsExitoso.Should().BeTrue();
         (await contextoRestaurar.Centros.SingleAsync(c => c.Id == centroId)).EstaEliminado.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_gestor_cae_restaura_un_centro_con_la_misma_cartera_que_permite_su_baja(bool tenantEntero)
+    {
+        var gestorAutorizado = Guid.NewGuid();
+        var gestorDeOtraOperacion = Guid.NewGuid();
+        var tenant = new TenantActualAmbiental { TenantId = _tenant };
+        Guid centroId;
+
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var titular = tenantEntero
+                ? Empresa.CrearComoContraparte("Empresa titular", "B12345674")
+                : Empresa.CrearComoCliente("Empresa titular", "B12345674", false, null, null);
+            var otroClienteEmpresarial = Empresa.CrearComoCliente("Otro Cliente empresarial", "B87654323", false, null, null);
+            var empresaPropia = new Empresa("Empresa propia");
+            contexto.Empresas.AddRange(titular, otroClienteEmpresarial, empresaPropia);
+            await contexto.SaveChangesAsync();
+
+            var centro = new Centro(titular.Id, empresaPropia.Id, "Centro de Trabajo a restaurar");
+            contexto.Centros.Add(centro);
+            AsignarCartera(contexto, gestorAutorizado, tenantEntero ? null : titular.Id);
+            AsignarCartera(contexto, gestorDeOtraOperacion, otroClienteEmpresarial.Id);
+            await contexto.SaveChangesAsync();
+            centroId = centro.Id;
+        }
+
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var usuario = UsuarioGestor(gestorAutorizado);
+            var alcance = AlcanceDelGestor(contexto, usuario, tenant);
+            (await alcance.TieneAccesoTotalAsync()).Should().BeFalse();
+            (await alcance.AlcanzaElTenantEnteroAsync()).Should().Be(tenantEntero);
+
+            var eliminar = new EliminarCentroCommandHandler(new CentroRepository(contexto), new AsignacionRepository(contexto),
+                alcance, contexto, usuario);
+            (await eliminar.Handle(new EliminarCentroCommand(centroId), default)).EsExitoso.Should().BeTrue();
+        }
+
+        await using (var contexto = CrearContexto(_tenant))
+        {
+            var restaurar = CrearRestaurador(contexto, gestorDeOtraOperacion);
+            var ajeno = await restaurar.Handle(new RestaurarCentroCommand(centroId), default);
+            var inexistente = await restaurar.Handle(new RestaurarCentroCommand(Guid.NewGuid()), default);
+
+            ajeno.EsFallido.Should().BeTrue();
+            inexistente.Error.Codigo.Should().Be("Centro.NoEncontrado");
+            ajeno.Error.Codigo.Should().Be(inexistente.Error.Codigo);
+            ajeno.Error.Mensaje.Should().Be(inexistente.Error.Mensaje);
+            (await contexto.Centros.IgnoreQueryFilters().AsNoTracking().SingleAsync(c => c.Id == centroId))
+                .EstaEliminado.Should().BeTrue();
+        }
+
+        await using var contextoAutorizado = CrearContexto(_tenant);
+        (await CrearRestaurador(contextoAutorizado, gestorAutorizado).Handle(new RestaurarCentroCommand(centroId), default))
+            .EsExitoso.Should().BeTrue();
+        (await contextoAutorizado.Centros.AnyAsync(c => c.Id == centroId)).Should().BeTrue();
+
+        RestaurarCentroCommandHandler CrearRestaurador(CaeManagerDbContext contexto, Guid gestor)
+        {
+            var alcance = AlcanceDelGestor(contexto, UsuarioGestor(gestor), tenant);
+            return new RestaurarCentroCommandHandler(contexto, tenant, alcance, contexto,
+                AltaAcreditacionesDePrueba.Con(contexto), new SerializacionAltasSinBloqueo(), new CentroRepository(contexto), alcance);
+        }
     }
 
     [Fact]

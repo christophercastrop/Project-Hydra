@@ -68,14 +68,9 @@ public class EditarClienteCommandHandler(
         if (ConcurrenciaOptimista.Verificar(empresa, request.Version, "este Cliente") is { } conflicto)
             return Result.Fallo(conflicto);
 
-        if (await repositorio.ExisteConRazonSocialAsync(request.RazonSocial, request.Id, cancellationToken))
-            return Result.Fallo(Error.Crear("Cliente.RazonSocialDuplicada", "Ya existe una organización con esta razón social."));
-
-        if (await DuplicadosEmpresa.ComprobarRazonSocialAsync(repositorio, request.RazonSocial, request.Id, "Cliente.RazonSocialDuplicada", cancellationToken) is { } duplicadaRazonSocial)
-            return Result.Fallo(duplicadaRazonSocial);
-
-        if (await DuplicadosEmpresa.ComprobarAsync(repositorio, request.Cif, request.Id, "Cliente.CifDuplicado", cancellationToken) is { } duplicadoCif)
-            return Result.Fallo(duplicadoCif);
+        if (await DuplicadosEmpresa.ComprobarEdicionAsync(repositorio, alcanceDatos, request.RazonSocial,
+                request.Cif, request.Id, "Cliente", cancellationToken) is { } duplicado)
+            return Result.Fallo(duplicado);
 
         // DECISION_LOG 2026-12-05: el mismo CIF que edita EditarEmpresaCommand, con la misma guarda.
         return await DuplicadosEmpresa.EscribirConGuardaDeCifAsync(usoCifEmpresaContratista, empresa, request.Cif, async ct =>

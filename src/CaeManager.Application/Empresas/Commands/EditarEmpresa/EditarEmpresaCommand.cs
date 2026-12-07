@@ -68,14 +68,9 @@ public class EditarEmpresaCommandHandler(
         if (ConcurrenciaOptimista.Verificar(empresa, request.Version, "esta empresa") is { } conflicto)
             return Result.Fallo(conflicto);
 
-        if (await repositorio.ExisteConRazonSocialAsync(request.RazonSocial, request.Id, cancellationToken))
-            return Result.Fallo(Error.Crear("Empresa.RazonSocialDuplicada", "Ya existe una empresa con esta razón social."));
-
-        if (await DuplicadosEmpresa.ComprobarRazonSocialAsync(repositorio, request.RazonSocial, request.Id, "Empresa.RazonSocialDuplicada", cancellationToken) is { } duplicadaRazonSocial)
-            return Result.Fallo(duplicadaRazonSocial);
-
-        if (await DuplicadosEmpresa.ComprobarAsync(repositorio, request.Cif, request.Id, "Empresa.CifDuplicado", cancellationToken) is { } duplicadoCif)
-            return Result.Fallo(duplicadoCif);
+        if (await DuplicadosEmpresa.ComprobarEdicionAsync(repositorio, alcanceDatos, request.RazonSocial,
+                request.Cif, request.Id, "Empresa", cancellationToken) is { } duplicado)
+            return Result.Fallo(duplicado);
 
         // DECISION_LOG 2026-12-05: el vínculo de un contrato de acceso con el Tenant de su Empresa contratista se hizo por
         // este CIF y no se deshace, así que no se cambia mientras haya uno vinculado y no finalizado. Solo se pregunta si el

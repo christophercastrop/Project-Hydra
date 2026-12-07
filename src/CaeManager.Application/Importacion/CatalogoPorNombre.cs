@@ -70,8 +70,8 @@ internal sealed class CatalogoPorNombre<TValor>
     /// <summary>
     /// Qué entidades ve el acto (autoridad acotada). Si se fija, la ambigüedad solo cuenta las homónimas VISIBLES: que haya
     /// otra homónima fuera del ámbito no puede cambiar el resultado de quien no la ve (sería un oráculo de multiplicidad).
-    /// Con una sola visible se resuelve a ella; con ninguna visible se resuelve a la primera, y el control de ámbito de la
-    /// fila la omite con el motivo uniforme.
+    /// Con una sola visible se resuelve a ella. Con ninguna visible se devuelve la primera candidata. Corresponde al
+    /// llamador autorizar la entidad antes de usarla y decidir la causal para la hoja.
     /// </summary>
     public Func<TValor, bool>? EsVisible { get; set; }
 

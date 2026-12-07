@@ -7,25 +7,11 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Comunicaciones.Queries.ObtenerAdjuntoParaDescarga;
 
 /// <summary>
-/// Resuelve un adjunto para servirlo por el endpoint de descarga —
-/// comprueba el alcance sobre el Cliente de la conversación dueña Y, si el
-/// hilo cuelga de un buzón personal de un gestor, que sea su propio dueño
-/// (<see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/>),
-/// antes de devolver el <c>ArchivoUrl</c> — mismo criterio que
-/// <c>ObtenerDocumentoPorIdQuery</c> para <c>/documentos/{id}/archivo</c>:
-/// nunca servir un archivo por clave sin verificar que la fila es visible
-/// para quien lo pide (Issue #18; auditoría módulo 6: sin el eje de
-/// ConexionIntegracionId, cualquier gestor que adivinara el Guid podía
-/// descargar un adjunto del buzón personal de otro gestor).
-///
-/// <para>
-/// Un hilo sin ancla (la cola de triage) no tiene cartera que lo acote, y
-/// <see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/> lo da
-/// por visible. Lo que lo acota es el rol (<see cref="AccesoATriage"/>). El
-/// endpoint solo exige sesión, así que sin esta comprobación cualquier usuario
-/// del Tenant propietario que tuviera el Guid se llevaba el adjunto (SEG-9,
-/// ASVS 4.0.3 V4.1.3 y V4.2.1).
-/// </para>
+/// Resuelve un adjunto para el endpoint de descarga. Antes de devolver el <c>ArchivoUrl</c>,
+/// <see cref="AccesoATriage"/> exige un rol efectivo admitido por la bandeja de Comunicaciones,
+/// incluso en hilos anclados, y comprueba la visibilidad de la conversación con
+/// <see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/> (Issue #18, auditoría
+/// módulo 6, SEG-9, ASVS 4.0.3 V4.1.3 y V4.2.1).
 ///
 /// <para>
 /// Cada entrega queda en la auditoría antes de devolver la referencia, y si no

@@ -29,10 +29,11 @@ namespace CaeManager.Application.Visitas;
 /// (<see cref="IAlcanceDatosService.ObtenerTrabajadorIdsVisiblesAsync"/>, el mismo criterio que
 /// <c>ObtenerDocumentoPorIdQuery</c> aplica al abrir cada Documento).</item>
 /// </list>
-/// Lo usan <c>CrearVisita</c>, <c>EditarVisita</c> (solo para los Trabajadores que se añaden),
-/// <c>AnadirTrabajadorAVisita</c>, los candidatos del panel y, como defensa en profundidad, el
-/// paquete documental. Un Id que no existe, de otra Empresa o fuera de alcance recibe la misma
-/// respuesta, para no revelar qué hay fuera.
+/// Lo usan <c>CrearVisita</c>, <c>EditarVisita</c> para las altas, <c>AnadirTrabajadorAVisita</c>,
+/// los candidatos del panel y, como defensa en profundidad, el paquete documental. Al pedir un alta,
+/// un Id inexistente, de otra Empresa o fuera del alcance de datos recibe la misma respuesta.
+/// <c>EditarVisita</c> devuelve ese mismo error si algún Id de la selección enviada está fuera
+/// del alcance de datos, con independencia de que ya esté vinculado.
 /// </para>
 /// </summary>
 public static class TrabajadoresAdmisiblesEnVisita
