@@ -17,6 +17,11 @@ namespace CaeManager.Application.Centros.Queries.ObtenerTrabajadoresAsignadosDeC
 /// activo) en un evento de ese Centro que no ha terminado (ni cerrado ni pasada su fecha de fin). Quien solo
 /// entró por eventos ya terminados no aparece: el Centro no acumula a los voluntarios que pasaron por él. Un
 /// Trabajador con Asignación activa aparece una sola vez, como asignado.
+///
+/// En Centro 360 se ve a quienes participan en Eventos sin terminar si el Centro es visible
+/// (<see cref="AlcanceDatosServiceExtensions.CentroVisibleAsync"/>), aunque queden fuera del Ámbito de Cartera del
+/// Gestor CAE. La decisión de producto del 2026-12-07 mantiene visibles a las personas cuya acreditación hay que
+/// comprobar, por el mismo criterio de prevención de riesgos laborales que la Comprobación previa de la Visita.
 /// </summary>
 [AreaDelEncargo("Centros")]
 public record ObtenerTrabajadoresAsignadosDeCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<TrabajadorAsignadoDto>>;
