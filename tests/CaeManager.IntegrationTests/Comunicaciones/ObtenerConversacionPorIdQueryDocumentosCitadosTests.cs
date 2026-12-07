@@ -1,5 +1,7 @@
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
+using CaeManager.Application.Documentos;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -25,7 +27,6 @@ public class ObtenerConversacionPorIdQueryDocumentosCitadosTests : IAsyncLifetim
 {
     private readonly string _cadenaConexion = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Guid _tenant = Guid.NewGuid();
-    private readonly AlcanceDatosServiceFalso _alcanceDatos = new();
 
     public async Task InitializeAsync()
     {
@@ -36,7 +37,7 @@ public class ObtenerConversacionPorIdQueryDocumentosCitadosTests : IAsyncLifetim
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
     [Fact]
-    public async Task Nivel_confirmado_incluye_el_documento_del_evento_DocumentoActualizado()
+    public async Task Nivel_confirmado_incluye_el_documento_del_evento_DocumentoActualizado_aunque_se_haya_sustituido()
     {
         Guid conversacionId, documentoId;
         await using (var contexto = CrearContexto())
@@ -62,6 +63,9 @@ public class ObtenerConversacionPorIdQueryDocumentosCitadosTests : IAsyncLifetim
             var documento = Documento.DeTrabajador(trabajador.Id, tipoDocumento.Id, new DateOnly(2026, 8, 1), VigenciaDocumento.VenceEl(new DateOnly(2027, 8, 1)));
             contexto.Documentos.Add(documento);
             await contexto.SaveChangesAsync();
+            var renovado = Documento.DeTrabajador(trabajador.Id, tipoDocumento.Id, documento.FechaEmision, VigenciaDocumento.VenceEl(new DateOnly(2028, 8, 1)));
+            contexto.Documentos.Add(renovado);
+            documento.SustituirPor(renovado, MotivoSustitucionDocumento.Renovacion, DateTime.UtcNow);
             documentoId = documento.Id;
 
             contexto.EventosConversacion.Add(new EventoConversacion(conversacionId, TipoEventoConversacion.DocumentoActualizado, documentoId, DateTime.UtcNow));
@@ -211,11 +215,138 @@ public class ObtenerConversacionPorIdQueryDocumentosCitadosTests : IAsyncLifetim
         detalle.DocumentosCitados.Should().Contain(d => d.DocumentoId == documentoPropietarioId && d.Nivel == NivelConfianzaDocumentoCitado.DelPropietario);
     }
 
-    private async Task<ConversacionDetalleDto> EjecutarAsync(Guid conversacionId)
+    [Fact]
+    public async Task El_limite_de_cinco_documentos_de_titulares_se_aplica_despues_de_comprobar_su_legibilidad()
+    {
+        await using var contexto = CrearContexto();
+        var cliente = Empresa.CrearComoCliente("Cliente con hilo visible", "B10000016", false, null, null);
+        var empresaVisible = new Empresa("Empresa visible", "B10000024");
+        var empresaRestringida = new Empresa("Empresa restringida", "B20000022");
+        var tipo = new TipoDocumento("Documento de empresa", 12, true, 1, AmbitoAplicacion.Empresa);
+        contexto.Empresas.AddRange(cliente, empresaVisible, empresaRestringida);
+        contexto.TiposDocumento.Add(tipo);
+        await contexto.SaveChangesAsync();
+
+        var conversacion = new Conversacion("Hilo con dos Empresas participantes", cliente.Id);
+        conversacion.AgregarParticipante("visible@empresa.test", RolParticipante.De, TipoParticipanteOrigen.Empresa, empresaVisible.Id);
+        conversacion.AgregarParticipante("restringida@empresa.test", RolParticipante.Cc, TipoParticipanteOrigen.Empresa, empresaRestringida.Id);
+        contexto.Conversaciones.Add(conversacion);
+        await contexto.SaveChangesAsync();
+
+        var emision = new DateOnly(2026, 1, 1);
+        var documentosRestringidos = Enumerable.Range(1, 5).Select(i => Documento.DeEmpresa(
+            empresaRestringida.Id, tipo.Id, emision, VigenciaDocumento.VenceEl(emision.AddDays(i)))).ToList();
+        var documentosVisibles = Enumerable.Range(6, 6).Select(i => Documento.DeEmpresa(
+            empresaVisible.Id, tipo.Id, emision, VigenciaDocumento.VenceEl(emision.AddDays(i)))).ToList();
+        contexto.Documentos.AddRange(documentosRestringidos.Concat(documentosVisibles));
+        await contexto.SaveChangesAsync();
+
+        var acotado = await EjecutarAsync(conversacion.Id, new AlcanceDatosServiceFalso(
+            clienteIds: [cliente.Id], empresaIds: [empresaVisible.Id]));
+        acotado.DocumentosCitados.Select(c => c.DocumentoId).Should().Equal(documentosVisibles.Take(5).Select(d => (Guid?)d.Id));
+        acotado.DocumentosCitados.Should().OnlyContain(c => c.Nivel == NivelConfianzaDocumentoCitado.DelPropietario);
+
+        var ambosTitulares = await EjecutarAsync(conversacion.Id, new AlcanceDatosServiceFalso(
+            clienteIds: [cliente.Id], empresaIds: [empresaVisible.Id, empresaRestringida.Id]));
+        ambosTitulares.DocumentosCitados.Select(c => c.DocumentoId).Should().Equal(documentosRestringidos.Select(d => (Guid?)d.Id));
+    }
+
+    [Fact]
+    public async Task El_hilo_visible_recorta_las_sugerencias_y_referencias_de_participantes_fuera_del_ambito_efectivo()
+    {
+        await using var contexto = CrearContexto();
+        var cliente = Empresa.CrearComoCliente("Cliente del hilo", "B10000016", false, null, null);
+        var empresa = new Empresa("Empresa empleadora", "B10000024");
+        contexto.Empresas.AddRange(cliente, empresa);
+        await contexto.SaveChangesAsync();
+
+        var centroVisible = new Centro(cliente.Id, empresa.Id, "Nave Norte");
+        var centroRestringido = new Centro(cliente.Id, empresa.Id, "Nave Sur");
+        var trabajadorVisible = Trabajador.DeEmpresa(empresa.Id, "Nuria", "Prado", "21223344W");
+        var trabajadorRestringido = Trabajador.DeEmpresa(empresa.Id, "Iker", "Solano", "31223344Q");
+        var tipo = new TipoDocumento("Formación PRL", 12, true, 1, AmbitoAplicacion.Trabajador);
+        contexto.Centros.AddRange(centroVisible, centroRestringido);
+        contexto.Trabajadores.AddRange(trabajadorVisible, trabajadorRestringido);
+        contexto.TiposDocumento.Add(tipo);
+        await contexto.SaveChangesAsync();
+
+        var conversacion = new Conversacion("Revisión de propuestas", cliente.Id);
+        var participanteCentroVisible = conversacion.AgregarParticipante("norte@ejemplo.test", RolParticipante.Cc, TipoParticipanteOrigen.Centro, centroVisible.Id);
+        var participanteCentroRestringido = conversacion.AgregarParticipante("sur@ejemplo.test", RolParticipante.Cc, TipoParticipanteOrigen.Centro, centroRestringido.Id);
+        var participanteTrabajadorVisible = conversacion.AgregarParticipante("nuria@ejemplo.test", RolParticipante.De, TipoParticipanteOrigen.Trabajador, trabajadorVisible.Id);
+        var participanteTrabajadorRestringido = conversacion.AgregarParticipante("iker@ejemplo.test", RolParticipante.Cc, TipoParticipanteOrigen.Trabajador, trabajadorRestringido.Id);
+        contexto.Conversaciones.Add(conversacion);
+        await contexto.SaveChangesAsync();
+
+        var ahora = DateTime.UtcNow;
+        var mensajeMixto = new Mensaje(conversacion.Id, DireccionMensaje.Entrante, CanalConversacion.Correo, "nuria@ejemplo.test", "Primer correo", ahora);
+        var mensajeRestringido = new Mensaje(conversacion.Id, DireccionMensaje.Entrante, CanalConversacion.Correo, "iker@ejemplo.test", "Segundo correo", ahora.AddMinutes(1));
+        contexto.Mensajes.AddRange(mensajeMixto, mensajeRestringido);
+        await contexto.SaveChangesAsync();
+
+        var fechaVisita = new DateOnly(2026, 12, 8);
+        contexto.SugerenciasVisitaCorreo.AddRange(
+            new SugerenciaVisitaCorreo(mensajeMixto.Id, centroVisible.Id, fechaVisita, fechaVisita, "Visita a Nave Norte", 90, 90, 90),
+            new SugerenciaVisitaCorreo(mensajeRestringido.Id, centroRestringido.Id, fechaVisita, fechaVisita, "Visita a Nave Sur", 90, 90, 90));
+        var mixta = new SugerenciaGestionCorreo(mensajeMixto.Id, "Formación de Nuria Prado e Iker Solano.", 80);
+        mixta.AgregarDetalle(trabajadorVisible.Id, tipo.Id, 80, 80);
+        mixta.AgregarDetalle(trabajadorRestringido.Id, tipo.Id, 80, 80).Resolver(ResolucionSugerencia.Descartada);
+        var restringida = new SugerenciaGestionCorreo(mensajeRestringido.Id, "Formación de Iker Solano.", 80);
+        var detalleRestringido = restringida.AgregarDetalle(trabajadorRestringido.Id, tipo.Id, 80, 80);
+        contexto.SugerenciasGestionCorreo.AddRange(mixta, restringida);
+
+        var documentoRestringido = Documento.DeTrabajador(trabajadorRestringido.Id, tipo.Id,
+            new DateOnly(2026, 1, 1), VigenciaDocumento.VenceEl(new DateOnly(2026, 10, 1)));
+        contexto.Documentos.Add(documentoRestringido);
+        await contexto.SaveChangesAsync();
+        var reclamacion = ReclamacionDocumental.ParaCliente(cliente.Id, Guid.NewGuid(), "portal@cliente.test",
+            ahora, [documentoRestringido.Id], conversacion.Id);
+        contexto.ReclamacionesDocumentales.Add(reclamacion);
+        await contexto.SaveChangesAsync();
+        contexto.ClasificacionesRuidoDetalleGestion.Add(new ClasificacionRuidoDetalleGestion(detalleRestringido.Id, reclamacion.Documentos.Single().Id));
+        await contexto.SaveChangesAsync();
+
+        var acotado = await EjecutarAsync(conversacion.Id, new AlcanceDatosServiceFalso(
+            clienteIds: [cliente.Id], centroIds: [centroVisible.Id], trabajadorIds: [trabajadorVisible.Id]));
+        var visible = acotado.Mensajes.Should().ContainSingle(m => m.Id == mensajeMixto.Id).Which;
+        visible.SugerenciaVisita!.CentroId.Should().Be(centroVisible.Id);
+        visible.SugerenciaVisita.CentroNombre.Should().Be("Nave Norte");
+        var gestionVisible = visible.SugerenciasGestion.Should().ContainSingle().Which;
+        gestionVisible.TrabajadorId.Should().Be(trabajadorVisible.Id);
+        gestionVisible.TrabajadorNombre.Should().Be("Nuria Prado");
+        gestionVisible.Resumen.Should().Be("Sugerencia de gestión pendiente.");
+        var oculto = acotado.Mensajes.Should().ContainSingle(m => m.Id == mensajeRestringido.Id).Which;
+        oculto.SugerenciaVisita.Should().BeNull();
+        oculto.SugerenciasGestion.Should().BeEmpty();
+        oculto.TieneSoloRepeticionesPendientes.Should().BeFalse();
+        acotado.DocumentosCitados.Should().ContainSingle().Which.PropietarioNombre.Should().Be("Nuria Prado");
+        var participantes = acotado.Participantes.ToDictionary(p => p.Id);
+        participantes[participanteCentroVisible.Id].EntidadRelacionadaId.Should().Be(centroVisible.Id);
+        participantes[participanteTrabajadorVisible.Id].EntidadRelacionadaId.Should().Be(trabajadorVisible.Id);
+        participantes[participanteCentroRestringido.Id].EntidadRelacionadaId.Should().BeNull();
+        participantes[participanteTrabajadorRestringido.Id].EntidadRelacionadaId.Should().BeNull();
+
+        var completo = await EjecutarAsync(conversacion.Id, new AlcanceDatosServiceFalso(clienteIds: [cliente.Id],
+            centroIds: [centroVisible.Id, centroRestringido.Id], trabajadorIds: [trabajadorVisible.Id, trabajadorRestringido.Id]));
+        var antesOculto = completo.Mensajes.Should().ContainSingle(m => m.Id == mensajeRestringido.Id).Which;
+        antesOculto.SugerenciaVisita!.CentroNombre.Should().Be("Nave Sur");
+        antesOculto.SugerenciasGestion.Should().ContainSingle().Which.TrabajadorNombre.Should().Be("Iker Solano");
+        antesOculto.TieneSoloRepeticionesPendientes.Should().BeTrue();
+        completo.Mensajes.Should().ContainSingle(m => m.Id == mensajeMixto.Id).Which
+            .SugerenciasGestion.Should().ContainSingle().Which.Resumen.Should().Be(mixta.Resumen);
+        completo.DocumentosCitados.Should().Contain(c => c.PropietarioNombre == "Iker Solano");
+        completo.DocumentosCitados.Should().Contain(c => c.DocumentoId == documentoRestringido.Id && c.Nivel == NivelConfianzaDocumentoCitado.DelPropietario);
+        completo.Participantes.Should().Contain(p => p.Id == participanteCentroRestringido.Id && p.EntidadRelacionadaId == centroRestringido.Id);
+        completo.Participantes.Should().Contain(p => p.Id == participanteTrabajadorRestringido.Id && p.EntidadRelacionadaId == trabajadorRestringido.Id);
+    }
+
+    private async Task<ConversacionDetalleDto> EjecutarAsync(Guid conversacionId, AlcanceDatosServiceFalso? alcance = null)
     {
         await using var lectura = CrearContexto();
+        alcance ??= new AlcanceDatosServiceFalso();
         var handler = new ObtenerConversacionPorIdQueryHandler(
-            lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura, _alcanceDatos, new GanssSanitizadorHtmlService(),
+            lectura, lectura, lectura, lectura, lectura, new LectorDocumentosLegibles(lectura, lectura, alcance),
+            lectura, lectura, alcance, new GanssSanitizadorHtmlService(),
             new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
 
         var detalle = await handler.Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);

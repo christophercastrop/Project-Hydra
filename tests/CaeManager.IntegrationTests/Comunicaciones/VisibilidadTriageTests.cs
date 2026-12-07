@@ -2,6 +2,7 @@ using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Plataforma;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Integraciones;
@@ -84,10 +85,7 @@ public class VisibilidadTriageTests : IAsyncLifetime
     {
         // Acotar solo el listado dejaba el hilo accesible por Id. El detalle tampoco mira el rol (ver el test de arriba).
         await using var contexto = CrearContexto();
-        var handler = new ObtenerConversacionPorIdQueryHandler(
-            contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto, AlcanceDelRolClienteConTodoLoDemasAbierto(),
-            new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var handler = HandlerDetalle(contexto, AlcanceDelRolClienteConTodoLoDemasAbierto());
 
         var detalle = await handler.Handle(
             new ObtenerConversacionPorIdQuery(_conversacionSinCliente), CancellationToken.None);
@@ -131,11 +129,8 @@ public class VisibilidadTriageTests : IAsyncLifetime
         }
 
         await using var lectura = CrearContexto();
-        var handler = new ObtenerConversacionPorIdQueryHandler(
-            lectura, lectura, lectura, lectura, lectura, lectura, lectura, lectura,
-            new AlcanceDatosServiceFalso(clienteIds: [_clientePropio], conexionesIntegracionAjenas: [conexionPersonalId]),
-            new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var handler = HandlerDetalle(lectura,
+            new AlcanceDatosServiceFalso(clienteIds: [_clientePropio], conexionesIntegracionAjenas: [conexionPersonalId]));
 
         var detalle = await handler.Handle(new ObtenerConversacionPorIdQuery(conversacionPersonalId), CancellationToken.None);
 
@@ -408,13 +403,15 @@ public class VisibilidadTriageTests : IAsyncLifetime
     private async Task<ConversacionDetalleDto?> DetalleComo(Guid conversacionId, AlcanceDatosServiceFalso alcance)
     {
         await using var contexto = CrearContexto();
-        var handler = new ObtenerConversacionPorIdQueryHandler(
-            contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto, alcance,
-            new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var handler = HandlerDetalle(contexto, alcance);
 
         return await handler.Handle(new ObtenerConversacionPorIdQuery(conversacionId), CancellationToken.None);
     }
+
+    private static ObtenerConversacionPorIdQueryHandler HandlerDetalle(CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance) =>
+        new(contexto, contexto, contexto, contexto, contexto, new LectorDocumentosLegibles(contexto, contexto, alcance),
+            contexto, contexto, alcance, new GanssSanitizadorHtmlService(),
+            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"));
 
     private sealed class SesionPrivilegiadaAusente : ISesionPrivilegiadaActual
     {
@@ -449,11 +446,7 @@ public class VisibilidadTriageTests : IAsyncLifetime
     private async Task<ConversacionDetalleDto?> DetalleSinClienteComo(bool triajeVisible)
     {
         await using var contexto = CrearContexto();
-        var handler = new ObtenerConversacionPorIdQueryHandler(
-            contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto,
-            new AlcanceDatosServiceFalso(clienteIds: [_clientePropio], triajeVisible: triajeVisible),
-            new GanssSanitizadorHtmlService(),
-            new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var handler = HandlerDetalle(contexto, new AlcanceDatosServiceFalso(clienteIds: [_clientePropio], triajeVisible: triajeVisible));
 
         return await handler.Handle(new ObtenerConversacionPorIdQuery(_conversacionSinCliente), CancellationToken.None);
     }

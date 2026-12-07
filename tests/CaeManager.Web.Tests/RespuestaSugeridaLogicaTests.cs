@@ -108,6 +108,23 @@ public class RespuestaSugeridaLogicaTests
         interlocutor.Should().Be(new InterlocutorNotaFija.Interlocutor(TipoPropietarioAgenda.Empresa, EmpresaId, "laura@obra.es"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Una_referencia_de_centro_restringida_no_redirige_la_nota_fija_a_la_agenda_del_cliente_empresarial(bool centroVisible)
+    {
+        var centroId = Guid.NewGuid();
+        var participante = new ParticipanteDetalleDto(Guid.NewGuid(), "laura@obra.es", RolParticipante.De,
+            TipoParticipanteOrigen.Centro, centroVisible ? centroId : null);
+
+        var interlocutor = InterlocutorNotaFija.De(Detalle("laura@obra.es", ClienteId, [participante]));
+
+        if (centroVisible)
+            interlocutor.Should().Be(new InterlocutorNotaFija.Interlocutor(TipoPropietarioAgenda.Centro, centroId, "laura@obra.es"));
+        else
+            interlocutor.Should().BeNull();
+    }
+
     [Fact]
     public void Sin_cliente_ni_entidad_no_hay_a_quien_preguntar() =>
         InterlocutorNotaFija.De(Detalle("laura@obra.es", null)).Should().BeNull();

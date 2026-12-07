@@ -281,6 +281,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddScoped<
             Documentos.SituacionEnCentro.ISituacionDocumentosEnCentrosService,
             Documentos.SituacionEnCentro.SituacionDocumentosEnCentrosService>();
+        services.AddScoped<Documentos.ILectorDocumentosLegibles, Documentos.LectorDocumentosLegibles>();
         // La vista previa de una reclamación llama a PrepararAsync de los handlers de envío (una sola
         // implementación de «qué se envía y a quién»): hace falta resolverlos como clases concretas.
         services.AddScoped<Reclamaciones.Commands.EnviarReclamacion.EnviarReclamacionCommandHandler>();

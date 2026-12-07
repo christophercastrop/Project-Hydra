@@ -210,17 +210,30 @@ public class UnifiedTimelineTests : BunitContext
         cut.FindAll(".timeline-mensaje-fila").Should().ContainSingle();
     }
 
-    [Fact]
-    public void Un_evento_de_documento_actualizado_incluye_el_enlace_ver_documento()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void El_historial_solo_enlaza_el_documento_actualizado_si_recibe_una_referencia(bool documentoLegible)
     {
+        var evento = CrearEvento(DateTime.UtcNow, "Se ha actualizado un documento.", TipoEventoConversacion.DocumentoActualizado);
+        if (!documentoLegible) evento = evento with { ReferenciaId = null };
+
         var cut = Render<UnifiedTimeline>(parametros => parametros
             .Add(p => p.Mensajes, [])
             .Add(p => p.Participantes, [])
-            .Add(p => p.Eventos, [CrearEvento(
-                DateTime.UtcNow, "Se ha actualizado el documento Certificado de Elena Soto.", TipoEventoConversacion.DocumentoActualizado)]));
+            .Add(p => p.Eventos, [evento]));
 
-        cut.Markup.Should().Contain("Se ha actualizado el documento Certificado de Elena Soto.");
-        cut.Find(".timeline-evento-enlace").TextContent.Should().Be("Ver documento");
+        cut.Markup.Should().Contain("Se ha actualizado un documento.");
+        if (documentoLegible)
+        {
+            var enlace = cut.Find(".timeline-evento-enlace");
+            enlace.TextContent.Should().Be("Ver documento");
+            enlace.GetAttribute("href").Should().Be($"/documentos?documentoId={evento.ReferenciaId}");
+        }
+        else
+        {
+            cut.FindAll(".timeline-evento-enlace").Should().BeEmpty();
+        }
     }
 
     [Fact]
