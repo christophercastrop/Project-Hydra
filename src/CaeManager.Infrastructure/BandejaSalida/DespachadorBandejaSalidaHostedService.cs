@@ -45,7 +45,7 @@ public sealed class DespachadorBandejaSalidaHostedService(
             catch (Exception ex)
             {
                 logger.LogError("Falló un ciclo del despachador de la bandeja de salida. {CodigoError} {Diagnostico}",
-                    "BandejaSalida.CicloFallido", DiagnosticoExcepcion.Describir(ex));
+                    "DespachoSalida.CicloFallido", DiagnosticoExcepcion.Describir(ex));
             }
         }
         while (await temporizador.WaitForNextTickAsync(stoppingToken));

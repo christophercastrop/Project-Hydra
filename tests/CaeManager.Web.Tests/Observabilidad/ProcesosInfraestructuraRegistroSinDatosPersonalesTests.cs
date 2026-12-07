@@ -55,7 +55,7 @@ public class ProcesosInfraestructuraRegistroSinDatosPersonalesTests
         if (fallaCiclo)
         {
             await lider.EjecutarUnCicloAsync(servicio);
-            ComprobarRegistro(registro, "Falló un ciclo del despachador de la bandeja de salida.", "CodigoError=BandejaSalida.CicloFallido");
+            ComprobarRegistro(registro, "Falló un ciclo del despachador de la bandeja de salida.", "CodigoError=DespachoSalida.CicloFallido");
         }
         else
         {
