@@ -653,6 +653,7 @@ public class IncorporacionCarteraCommandsTests
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("SolicitudCartera.NoEncontrada");
+        _bloqueo.Exclusivos.Should().Equal([_gestor]);
         solicitud.Estado.Should().Be(EstadoSolicitudIncorporacionCartera.Aceptada);
         solicitud.RevocadaPorUsuarioId.Should().BeNull();
         _catalogo.TenantsAlRetirar.Should().BeEmpty();
@@ -683,8 +684,8 @@ public class IncorporacionCarteraCommandsTests
         _bloqueo.Exclusivos.Should().Equal([_gestor],
             "decidir si la fila heredada sobra exige serializar con otra revocación o con el job sobre la cartera de " +
             "la misma persona: el exclusivo es sobre el Gestor CAE solicitante, no sobre quien revoca (B-02a, ronda 5)");
-        eventos.Should().Equal(["exclusivo", "retirar"],
-            "el candado tiene que estar tomado antes de que RetirarAsync lea las demás carteras; tomado después no serializa nada");
+        eventos.Should().Equal(["exclusivo", "filtrar", "retirar"],
+            "el candado se toma antes de comprobar la vigencia y de retirar la Asignación de Cartera");
     }
 
     [Theory]
