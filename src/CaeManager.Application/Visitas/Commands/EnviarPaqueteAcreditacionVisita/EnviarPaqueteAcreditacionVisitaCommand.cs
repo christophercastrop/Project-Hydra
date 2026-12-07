@@ -103,7 +103,9 @@ public class EnviarPaqueteAcreditacionVisitaCommandHandler(
         }
         catch (DbUpdateException ex)
         {
-            logger.LogWarning(ex, "El paquete de la visita {VisitaId} se envió, pero no se pudo marcar su documentación como gestionada.", visita.Id);
+            logger.LogWarning(
+                "El paquete de la visita {VisitaId} se envió, pero no se pudo marcar su documentación como gestionada. {Diagnostico}",
+                visita.Id, DiagnosticoExcepcion.Describir(ex));
             descarteCambios.DescartarCambiosPendientes();
         }
 

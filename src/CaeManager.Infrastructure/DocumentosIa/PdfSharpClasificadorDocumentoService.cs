@@ -92,10 +92,8 @@ public class PdfSharpClasificadorDocumentoService(
         }
         catch (Exception ex)
         {
-            // El Result que devolvemos lleva microcopy para el usuario, que a
-            // propósito no dice nada técnico. Sin registrar la excepción aquí
-            // se pierde el único rastro de por qué un PDF concreto no se pudo
-            // clasificar (PDF cifrado, corrupto, formato no soportado...).
+            // El registro conserva un diagnóstico depurado del fallo de clasificación.
+            // El Result conserva el mensaje previsto para el usuario.
             //
             // No se interpola nombreArchivo: el nombre de archivo que sube un
             // tenant puede llevar dato de categoría especial (art. 9 RGPD) —
@@ -105,7 +103,9 @@ public class PdfSharpClasificadorDocumentoService(
             // este mismo fallo (mismo criterio que cerró el hueco equivalente
             // en el Módulo 3, PR #383), así que el hash sigue permitiendo
             // correlacionar el registro con la fila de auditoría.
-            logger.LogError(ex, "No se pudo clasificar el archivo (hash {HashContenido}).", CalcularHash(contenido));
+            logger.LogError(
+                "No se pudo clasificar el archivo (hash {HashContenido}). {Diagnostico}",
+                CalcularHash(contenido), DiagnosticoExcepcion.Describir(ex));
 
             return Task.FromResult(Result.Fallo<ClasificacionDocumentoDto>(Error.Crear(
                 "ClasificacionDocumento.ArchivoInvalido", "No pudimos leer este archivo para clasificarlo.")));

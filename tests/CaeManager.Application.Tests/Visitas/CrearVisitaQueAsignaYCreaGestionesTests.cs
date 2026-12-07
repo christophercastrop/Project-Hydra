@@ -20,6 +20,8 @@ using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using CurrentUserServiceFalso = CaeManager.Application.Tests.CurrentUserServiceFalso;
@@ -76,7 +78,8 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
 
     private CrearVisitaCommandHandler Handler(
         IAlcanceDatosService? alcance = null, IAutoridadAsignacionesService? autoridad = null, IInvalidadorAlcance? invalidador = null,
-        bool sinServicioDeAlta = false, bool planSinSolapadas = false)
+        bool sinServicioDeAlta = false, bool planSinSolapadas = false,
+        ILogger<CrearVisitaCommandHandler>? registro = null, bool fallarDespuesDeGuardar = false)
     {
         alcance ??= AlcanceDeMiCartera();
         var alta = new AltaDeVisitaConAsignaciones(
@@ -85,9 +88,11 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
 
         return new CrearVisitaCommandHandler(
             _visitas, _visitaTrabajadores, _centros, _trabajadores, _empresas, _sugerencias,
-            _comunicaciones, new PaqueteQueNoEnvia(), new EvaluadorQueNoSella(),
-            new CurrentUserServiceFalso(Guid.NewGuid()), new PublisherFalso(), _unitOfWork,
-            NullLogger<CrearVisitaCommandHandler>.Instance, alcance, actorAuditoria: null,
+            _comunicaciones, new PaqueteQueNoEnvia(fallarDespuesDeGuardar),
+            fallarDespuesDeGuardar ? new RegistroM9Visitas.EvaluadorQueFalla() : new EvaluadorQueNoSella(),
+            new CurrentUserServiceFalso(Guid.NewGuid()),
+            fallarDespuesDeGuardar ? new PublicadorQueFalla() : new PublisherFalso(), _unitOfWork,
+            registro ?? NullLogger<CrearVisitaCommandHandler>.Instance, alcance, actorAuditoria: null,
             altaConAsignaciones: sinServicioDeAlta ? null : alta);
     }
 
@@ -350,13 +355,7 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
     [Fact]
     public async Task Con_una_sugerencia_las_Gestiones_se_enlazan_al_mensaje_del_que_nacio_la_Visita()
     {
-        var conversacion = new Conversacion("Pide visita el lunes", clienteId: _clienteDeMiCartera);
-        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@contraparte.es", "<p>El lunes.</p>");
-        _comunicaciones.ListaConversaciones.Add(conversacion);
-        _comunicaciones.ListaMensajes.Add(mensaje);
-        var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, _centro.Id, Inicio, Fin, "Pide visita", 90, 90, 90);
-        _comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);
-        _sugerencias.Agregar(sugerencia);
+        var (conversacion, mensajeId, sugerencia) = SembrarSugerencia();
 
         var resultado = await Handler().Handle(
             Crear([_asignada.Id, _sinAsignar.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id }, CancellationToken.None);
@@ -364,7 +363,39 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
         var visita = _visitas.Visitas.Should().ContainSingle().Subject;
         visita.ConversacionOrigenId.Should().Be(conversacion.Id);
-        _gestiones.Gestiones.Should().HaveCount(2).And.OnlyContain(g => g.MensajeOrigenId == mensaje.Id);
+        _gestiones.Gestiones.Should().HaveCount(2).And.OnlyContain(g => g.MensajeOrigenId == mensajeId);
+    }
+
+    [Fact]
+    public async Task Los_tres_fallos_posteriores_al_alta_se_registran_con_el_id_de_visita()
+    {
+        var (_, _, sugerencia) = SembrarSugerencia();
+        var registro = new RegistroQueCapturaTodo<CrearVisitaCommandHandler>();
+
+        var resultado = await Handler(registro: registro, fallarDespuesDeGuardar: true).Handle(
+            Crear([_asignada.Id, _sinAsignar.Id]) with { SugerenciaVisitaCorreoId = sugerencia.Id }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _visitas.Visitas.Should().ContainSingle().Which.Id.Should().Be(resultado.Valor);
+        foreach (var texto in new[]
+        {
+            "No se pudo evaluar el expediente documental de la visita {VisitaId}.",
+            "No se pudo generar el paquete documental automático para la visita {VisitaId}.",
+            "No se pudo registrar el evento de timeline para la visita {VisitaId}.",
+        })
+            RegistroM9Visitas.Comprobar(registro, texto, "VisitaId", resultado.Valor, nameof(InvalidOperationException));
+    }
+
+    private (Conversacion Conversacion, Guid MensajeId, SugerenciaVisitaCorreo Sugerencia) SembrarSugerencia()
+    {
+        var conversacion = new Conversacion("Pide visita el lunes", clienteId: _clienteDeMiCartera);
+        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@contraparte.es", "<p>El lunes.</p>");
+        _comunicaciones.ListaConversaciones.Add(conversacion);
+        _comunicaciones.ListaMensajes.Add(mensaje);
+        var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, _centro.Id, Inicio, Fin, "Pide visita", 90, 90, 90);
+        _comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);
+        _sugerencias.Agregar(sugerencia);
+        return (conversacion, mensaje.Id, sugerencia);
     }
 
     [Fact]
@@ -512,12 +543,22 @@ public class CrearVisitaQueAsignaYCreaGestionesTests
         public void Invalidar() { }
     }
 
-    private sealed class PaqueteQueNoEnvia : IPaqueteDocumentalVisitaService
+    private sealed class PaqueteQueNoEnvia(bool fallar = false) : IPaqueteDocumentalVisitaService
     {
-        public Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task GenerarYEnviarAsync(Guid visitaId, Guid conversacionId, CancellationToken cancellationToken = default) =>
+            fallar ? throw new InvalidOperationException(RegistroM9Visitas.Correo) : Task.CompletedTask;
 
         public Task<PaqueteDocumentalZip?> ConstruirAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
             Task.FromResult<PaqueteDocumentalZip?>(null);
+    }
+
+    private sealed class PublicadorQueFalla : IPublisher
+    {
+        public Task Publish(object notification, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException(RegistroM9Visitas.Correo);
+
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : INotification => throw new InvalidOperationException(RegistroM9Visitas.Correo);
     }
 
     private sealed class EvaluadorQueNoSella : IEvaluadorExpedienteVisitaService

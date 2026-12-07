@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Common;
@@ -69,7 +70,7 @@ public class AnthropicDeteccionIntencionCaeService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la detección de intención CAE (stop_reason {MotivoParada}, {Correlacion}).", cuerpo!.StopReason, CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la detección de intención CAE ({Correlacion}).", CorrelacionRespuestaIa.Describir(respuesta));
 
                 return Result.Fallo<PropuestaIntencionCae>(Error.Crear(
                     "DeteccionIntencionCae.RespuestaIncompleta", "No pudimos analizar la conversación automáticamente."));
@@ -97,7 +98,9 @@ public class AnthropicDeteccionIntencionCaeService(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al contactar la API de Anthropic para detección de intención CAE.");
+            logger.LogError(
+                "Fallo de red al contactar la API de Anthropic para detección de intención CAE (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<PropuestaIntencionCae>(Error.Crear(
                 "DeteccionIntencionCae.ErrorRed", "No pudimos analizar la conversación automáticamente."));
         }
@@ -133,9 +136,12 @@ public class AnthropicDeteccionIntencionCaeService(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "No se pudo deserializar el resultado de la detección de intención CAE.");
-            return Result.Fallo<PropuestaIntencionCae>(Error.Crear(
-                "DeteccionIntencionCae.RespuestaInvalida", "No pudimos interpretar el resultado del análisis automático."));
+            var error = Error.Crear(
+                "DeteccionIntencionCae.RespuestaInvalida", "No pudimos interpretar el resultado del análisis automático.");
+            logger.LogWarning(
+                "No se pudo deserializar el resultado de la detección de intención CAE. {CodigoError}. {Diagnostico}",
+                error.Codigo, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<PropuestaIntencionCae>(error);
         }
     }
 

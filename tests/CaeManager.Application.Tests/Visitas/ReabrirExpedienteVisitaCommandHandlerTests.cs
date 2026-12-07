@@ -5,6 +5,7 @@ using CaeManager.Application.Visitas.Commands.ReabrirExpedienteVisita;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -68,14 +69,6 @@ public class ReabrirExpedienteVisitaCommandHandlerTests
         public Task EvaluarPorDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    private sealed class EvaluadorQueFalla : IEvaluadorExpedienteVisitaService
-    {
-        public Task<bool> EvaluarAsync(Guid visitaId, CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("caída del evaluador");
-
-        public Task EvaluarPorDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default) => Task.CompletedTask;
-    }
-
     private static DateOnly DentroDe(int dias) => DiaDeNegocio.Hoy().AddDays(dias);
 
     private static Visita VisitaFutura() => new(Guid.NewGuid(), DentroDe(10), DentroDe(11), null);
@@ -101,9 +94,9 @@ public class ReabrirExpedienteVisitaCommandHandlerTests
 
     private static ReabrirExpedienteVisitaCommandHandler Handler(
         Visita visita, UnitOfWorkFalso unitOfWork, IAlcanceDatosService alcance, string? rol, IEvaluadorExpedienteVisitaService evaluador,
-        TransaccionDeComandoFalsa? transaccion = null) =>
+        TransaccionDeComandoFalsa? transaccion = null, ILogger<ReabrirExpedienteVisitaCommandHandler>? registro = null) =>
         new(Repositorio(visita), unitOfWork, transaccion ?? new TransaccionDeComandoFalsa(), alcance, new Usuario(rol), evaluador,
-            NullLogger<ReabrirExpedienteVisitaCommandHandler>.Instance);
+            registro ?? NullLogger<ReabrirExpedienteVisitaCommandHandler>.Instance);
 
     [Fact]
     public void El_rol_que_reabre_es_el_de_Gestor_CAE()
@@ -162,13 +155,17 @@ public class ReabrirExpedienteVisitaCommandHandlerTests
     {
         var visita = VisitaSellada();
         var transaccion = new TransaccionDeComandoFalsa();
+        var registro = new RegistroQueCapturaTodo<ReabrirExpedienteVisitaCommandHandler>();
 
-        var resultado = await Handler(visita, new UnitOfWorkFalso(), CarteraCon(visita.CentroId), "GestorCae", new EvaluadorQueFalla(), transaccion)
+        var resultado = await Handler(visita, new UnitOfWorkFalso(), CarteraCon(visita.CentroId), "GestorCae",
+                new RegistroM9Visitas.EvaluadorQueFalla(), transaccion, registro)
             .Handle(new ReabrirExpedienteVisitaCommand(visita.Id, visita.Version, "motivo"), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("Visita.ReaperturaNoEvaluada");
         transaccion.Deshechas.Should().Be(1);
         transaccion.Confirmadas.Should().Be(0);
+        RegistroM9Visitas.Comprobar(registro,
+            "No se pudo reevaluar el expediente de la visita {VisitaId}; la reapertura no se guarda.", "VisitaId", visita.Id, nameof(InvalidOperationException));
     }
 
     /// <summary>revisor-puente (#2266): un conflicto en el guardado del evaluador llega a ConcurrenciaBehavior, no se traga.</summary>

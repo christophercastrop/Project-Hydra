@@ -50,6 +50,22 @@ public class ReactivarVisitaCommandHandlerTests
         return repositorio;
     }
 
+    [Fact]
+    public async Task Reactivar_registra_el_fallo_de_evaluacion_con_el_id_de_visita()
+    {
+        var visita = VisitaCancelada();
+        var registro = new RegistroQueCapturaTodo<ReactivarVisitaCommandHandler>();
+        var handler = new ReactivarVisitaCommandHandler(
+            Repositorio(visita), new UnitOfWorkFalso(), Alcance("CarteraConElCentro", visita.CentroId),
+            new RegistroM9Visitas.EvaluadorQueFalla(), registro);
+
+        var resultado = await handler.Handle(new ReactivarVisitaCommand(visita.Id, visita.Version, "Se retoma"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        RegistroM9Visitas.Comprobar(registro,
+            "No se pudo evaluar el expediente documental de la visita {VisitaId}.", "VisitaId", visita.Id, nameof(InvalidOperationException));
+    }
+
     /// <summary>
     /// Los alcances de GESTIÓN de cada rol que puede cancelar: todo el Tenant
     /// (Administrador, Dirección CAE) o una cartera que incluye el Centro

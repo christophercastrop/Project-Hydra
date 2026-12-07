@@ -94,8 +94,8 @@ public class AnthropicRedaccionRespuestaIaService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la respuesta sugerida (stop_reason {MotivoParada}, {Correlacion}).",
-                    cuerpo!.StopReason, CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la respuesta sugerida ({Correlacion}).",
+                    CorrelacionRespuestaIa.Describir(respuesta));
                 return Result.Fallo<string>(NoDisponible);
             }
 
@@ -121,7 +121,9 @@ public class AnthropicRedaccionRespuestaIaService(
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             // Fallo cerrado ante red, tiempo agotado o respuesta ilegible: sin borrador, sin nada guardado.
-            logger.LogError(ex, "Fallo al redactar una respuesta sugerida con la API de Anthropic.");
+            logger.LogError(
+                "Fallo al redactar una respuesta sugerida con la API de Anthropic (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(NoDisponible);
         }
     }

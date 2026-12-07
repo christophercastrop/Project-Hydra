@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using CaeManager.Application.Common;
 using CaeManager.Application.AsistenteIa.Preparacion;
 using CaeManager.Application.Comunicaciones.Deteccion;
 using CaeManager.Domain.Common;
@@ -194,7 +195,7 @@ public partial class AnthropicDeteccionGestionCorreoService(
             if (ParadaRespuestaAnthropic.EsIncompleta(cuerpo?.StopReason))
             {
                 logger.LogWarning(
-                    "La API de Anthropic no completó la detección de gestión en correo (stop_reason {MotivoParada}, {Correlacion}).", cuerpo!.StopReason, CorrelacionRespuestaIa.Describir(respuesta));
+                    "La API de Anthropic no completó la detección de gestión en correo ({Correlacion}).", CorrelacionRespuestaIa.Describir(respuesta));
 
                 return Result.Fallo<DeteccionGestionCorreoDto>(Error.Crear(
                     "DeteccionGestionCorreo.RespuestaIncompleta", "No pudimos analizar el correo automáticamente."));
@@ -212,7 +213,9 @@ public partial class AnthropicDeteccionGestionCorreoService(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al contactar la API de Anthropic para detección de gestión en correo.");
+            logger.LogError(
+                "Fallo de red al contactar la API de Anthropic para detección de gestión en correo (modelo {Modelo}). {Diagnostico}",
+                solicitud.Model, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<DeteccionGestionCorreoDto>(Error.Crear(
                 "DeteccionGestionCorreo.ErrorRed", "No pudimos analizar el correo automáticamente."));
         }
@@ -287,9 +290,12 @@ public partial class AnthropicDeteccionGestionCorreoService(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "No se pudo deserializar el resultado de la detección de gestión en correo.");
-            return Result.Fallo<DeteccionGestionCorreoDto>(Error.Crear(
-                "DeteccionGestionCorreo.RespuestaInvalida", "No pudimos interpretar el resultado del análisis automático."));
+            var error = Error.Crear(
+                "DeteccionGestionCorreo.RespuestaInvalida", "No pudimos interpretar el resultado del análisis automático.");
+            logger.LogWarning(
+                "No se pudo deserializar el resultado de la detección de gestión en correo. {CodigoError}. {Diagnostico}",
+                error.Codigo, DiagnosticoExcepcion.Describir(ex));
+            return Result.Fallo<DeteccionGestionCorreoDto>(error);
         }
     }
 

@@ -82,7 +82,9 @@ public class ReactivarVisitaCommandHandler(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "No se pudo evaluar el expediente documental de la visita {VisitaId}.", visita.Id);
+            logger.LogWarning(
+                "No se pudo evaluar el expediente documental de la visita {VisitaId}. {Diagnostico}",
+                visita.Id, DiagnosticoExcepcion.Describir(ex));
         }
 
         return Result.Exito();

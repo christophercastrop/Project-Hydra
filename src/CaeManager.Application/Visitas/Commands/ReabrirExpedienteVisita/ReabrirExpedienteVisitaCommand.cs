@@ -141,7 +141,9 @@ public class ReabrirExpedienteVisitaCommandHandler(
         // deshace y ConcurrenciaBehavior lo devuelve como Concurrencia.Conflicto.
         catch (Exception ex) when (ex is not OperationCanceledException and not DbUpdateConcurrencyException)
         {
-            logger.LogWarning(ex, "No se pudo reevaluar el expediente de la visita {VisitaId}; la reapertura no se guarda.", visita.Id);
+            logger.LogWarning(
+                "No se pudo reevaluar el expediente de la visita {VisitaId}; la reapertura no se guarda. {Diagnostico}",
+                visita.Id, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo(Error.Crear(
                 "Visita.ReaperturaNoEvaluada",
                 "No se pudo reevaluar el expediente ahora mismo, así que no se ha reabierto. Inténtalo de nuevo."));

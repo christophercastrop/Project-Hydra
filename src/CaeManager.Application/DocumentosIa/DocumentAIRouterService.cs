@@ -126,7 +126,7 @@ public class DocumentAIRouterService(
         var cacheado = usarCache ? await cacheRepositorio.ObtenerAsync(hash, tipoEsperado, cancellationToken) : null;
         if (cacheado is not null)
         {
-            var resultadoCache = DeserializarDesdeCache(cacheado.ExtraccionJson);
+            var resultadoCache = DeserializarDesdeCache(cacheado);
             if (resultadoCache is not null)
             {
                 // Vínculo REC-036/DEC-34: un acierto de caché sobre un
@@ -826,15 +826,17 @@ public class DocumentAIRouterService(
         }
     }
 
-    private ExtraccionEstructuradaDto? DeserializarDesdeCache(string json)
+    private ExtraccionEstructuradaDto? DeserializarDesdeCache(ExtraccionIaCache entrada)
     {
         try
         {
-            return JsonSerializer.Deserialize<ExtraccionEstructuradaDto>(json, JsonOpciones);
+            return JsonSerializer.Deserialize<ExtraccionEstructuradaDto>(entrada.ExtraccionJson, JsonOpciones);
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "No se pudo deserializar una entrada de la caché documental — se ignora y se reprocesa.");
+            logger.LogWarning(
+                "No se pudo deserializar la entrada {EntradaCacheId} de la caché documental — se ignora y se reprocesa. {Diagnostico}",
+                entrada.Id, DiagnosticoExcepcion.Describir(ex));
             return null;
         }
     }

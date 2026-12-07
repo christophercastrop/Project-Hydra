@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Domain.Common;
 using MediatR;
@@ -44,7 +45,9 @@ public class ReevaluarExpedientesTrasCambioDeAcreditacionBehavior<TRequest, TRes
         }
         catch (Exception ex)
         {
-            servicios.GetService<ILogger<ReevaluarExpedientesTrasCambioDeAcreditacionBehavior<TRequest, TResponse>>>()?.LogWarning(ex, "No se pudieron evaluar los expedientes de visita afectados por la acreditación {AcreditacionId}.", cambio.AcreditacionId);
+            servicios.GetService<ILogger<ReevaluarExpedientesTrasCambioDeAcreditacionBehavior<TRequest, TResponse>>>()?.LogWarning(
+                "No se pudieron evaluar los expedientes de visita afectados por la acreditación {AcreditacionId}. {Diagnostico}",
+                cambio.AcreditacionId, DiagnosticoExcepcion.Describir(ex));
         }
 
         return respuesta;

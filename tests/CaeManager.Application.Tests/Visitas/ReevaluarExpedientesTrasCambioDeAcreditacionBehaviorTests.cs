@@ -1,10 +1,13 @@
 using CaeManager.Application.Documentos;
+using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Visitas.Antelacion;
+using CaeManager.Application.Visitas.Eventos;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Visitas;
@@ -21,14 +24,12 @@ public class ReevaluarExpedientesTrasCambioDeAcreditacionBehaviorTests
     private sealed class EvaluadorQueAnota : IEvaluadorExpedienteVisitaService
     {
         public List<Guid> DocumentosEvaluados { get; } = [];
-        public bool Lanzar { get; init; }
         public bool Cancelar { get; init; }
 
         public Task<bool> EvaluarAsync(Guid visitaId, CancellationToken cancellationToken = default) => Task.FromResult(false);
 
         public Task EvaluarPorDocumentoAsync(Guid documentoId, CancellationToken cancellationToken = default)
         {
-            if (Lanzar) throw new InvalidOperationException("fallo del evaluador");
             if (Cancelar) throw new OperationCanceledException("cancelada");
             DocumentosEvaluados.Add(documentoId);
             return Task.CompletedTask;
@@ -44,13 +45,15 @@ public class ReevaluarExpedientesTrasCambioDeAcreditacionBehaviorTests
     }
 
     private static ReevaluarExpedientesTrasCambioDeAcreditacionBehavior<TRequest, Result> Behavior<TRequest>(
-        DocumentosQueryContextFalso documentos, IEvaluadorExpedienteVisitaService evaluador) where TRequest : notnull
+        DocumentosQueryContextFalso documentos, IEvaluadorExpedienteVisitaService evaluador,
+        ILogger<ReevaluarExpedientesTrasCambioDeAcreditacionBehavior<TRequest, Result>>? registro = null) where TRequest : notnull
     {
         var servicios = new ServiceCollection()
             .AddSingleton<IDocumentosQueryContext>(documentos)
-            .AddSingleton(evaluador)
-            .BuildServiceProvider();
-        return new(servicios);
+            .AddSingleton(evaluador);
+        if (registro is not null)
+            servicios.AddSingleton(registro);
+        return new(servicios.BuildServiceProvider());
     }
 
     [Fact]
@@ -132,11 +135,26 @@ public class ReevaluarExpedientesTrasCambioDeAcreditacionBehaviorTests
     public async Task Un_fallo_al_reevaluar_no_tumba_la_orden_ya_guardada()
     {
         var (documentos, acreditacion) = Mundo();
-        var evaluador = new EvaluadorQueAnota { Lanzar = true };
+        var registro = new RegistroQueCapturaTodo<ReevaluarExpedientesTrasCambioDeAcreditacionBehavior<OrdenDeAcreditacion, Result>>();
 
-        var respuesta = await Behavior<OrdenDeAcreditacion>(documentos, evaluador)
+        var respuesta = await Behavior<OrdenDeAcreditacion>(documentos, new RegistroM9Visitas.EvaluadorQueFalla(), registro)
             .Handle(new OrdenDeAcreditacion(acreditacion.Id), _ => Task.FromResult(Result.Exito()), CancellationToken.None);
 
         respuesta.EsExitoso.Should().BeTrue();
+        RegistroM9Visitas.Comprobar(registro, "No se pudieron evaluar los expedientes de visita afectados por la acreditación {AcreditacionId}.",
+            "AcreditacionId", acreditacion.Id, nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public async Task Un_fallo_al_evaluar_por_documento_se_registra_con_el_id_de_documento()
+    {
+        var documentoId = Guid.NewGuid();
+        var registro = new RegistroQueCapturaTodo<EvaluarExpedienteAlCambiarDocumentacionHandler>();
+        var handler = new EvaluarExpedienteAlCambiarDocumentacionHandler(new RegistroM9Visitas.EvaluadorQueFalla(), registro);
+
+        await handler.Handle(new DocumentacionCambiadaEvent(documentoId), CancellationToken.None);
+
+        RegistroM9Visitas.Comprobar(registro, "No se pudieron evaluar los expedientes de visita afectados por el documento {DocumentoId}.",
+            "DocumentoId", documentoId, nameof(InvalidOperationException));
     }
 }
