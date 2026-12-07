@@ -33,7 +33,7 @@ public class ResponsabilidadInboundGestorCaeCommandsTests
         public BloqueoCarteraUsuarioFalso Bloqueo { get; } = new();
         public DirectorioRolesEnOrigen Directorio { get; } = new();
         public string? RolDeSesion { get; init; } = "Administrador";
-        public DestinoCartera Destino { get; init; } = new(Activa: true, RolEfectivo: "GestorCae", CoordinadorUsuarioId: null, EsOperadorDelegado: false);
+        public DestinoCartera? Destino { get; init; } = new(Activa: true, RolEfectivo: "GestorCae", CoordinadorUsuarioId: null, EsOperadorDelegado: false);
 
         public Escenario ActorConRol(string rol)
         {
@@ -43,14 +43,14 @@ public class ResponsabilidadInboundGestorCaeCommandsTests
 
         private CurrentUserServicePorAmbito Usuario => new(Actor, Operador, RolDeSesion);
 
-        public Task<Result> Asignar(Guid tenantTce) =>
+        public Task<Result> Asignar(Guid tenantTce, IDirectorioDestinosCartera? destinos = null) =>
             new AsignarResponsabilidadInboundCommandHandler(
-                    Usuario, Directorio, new DirectorioDestinosCarteraFalso(Destino), Inbound, Transaccion, Bloqueo)
+                    Usuario, Directorio, destinos ?? new DirectorioDestinosCarteraFalso(Destino), Inbound, Transaccion, Bloqueo)
                 .Handle(new AsignarResponsabilidadInboundCommand(Gestor, tenantTce), default);
 
-        public Task<Result> Retirar(Guid tenantTce) =>
+        public Task<Result> Retirar(Guid tenantTce, IDirectorioDestinosCartera? destinos = null) =>
             new RetirarResponsabilidadInboundCommandHandler(
-                    Usuario, Directorio, new DirectorioDestinosCarteraFalso(Destino), Inbound, Transaccion, Bloqueo)
+                    Usuario, Directorio, destinos ?? new DirectorioDestinosCarteraFalso(Destino), Inbound, Transaccion, Bloqueo)
                 .Handle(new RetirarResponsabilidadInboundCommand(Gestor, tenantTce), default);
     }
 
@@ -114,15 +114,21 @@ public class ResponsabilidadInboundGestorCaeCommandsTests
         e.Inbound.Carteras.Should().ContainSingle(c => c.Cierre == null);
     }
 
-    [Fact]
-    public async Task Un_Coordinador_CAE_no_toca_a_un_Gestor_CAE_fuera_de_su_equipo()
+    [Theory]
+    [InlineData("GestorCae", true)]
+    [InlineData("GestorCae", false)]
+    [InlineData("Consulta", true)]
+    public async Task Para_un_Coordinador_CAE_una_cuenta_de_otro_equipo_equivale_a_una_inexistente(string rol, bool activa)
     {
-        var e = new Escenario { RolDeSesion = "CoordinadorCae", Destino = new(true, "GestorCae", Guid.NewGuid(), false) }
+        var e = new Escenario { RolDeSesion = "CoordinadorCae", Destino = new(activa, rol, Guid.NewGuid(), false) }
             .ActorConRol("CoordinadorCae");
         e.Inbound.ConCartera(Operador, TenantTce, Gestor);
 
-        (await e.Asignar(TenantTce)).Error.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorFueraDeTuEquipo);
-        (await e.Retirar(TenantTce)).Error.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorFueraDeTuEquipo);
+        var sinDestino = new Escenario { RolDeSesion = "CoordinadorCae", Destino = null }.ActorConRol("CoordinadorCae");
+        var inexistente = await sinDestino.Asignar(TenantTce);
+        inexistente.Error.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorNoAlcanzable);
+        (await e.Asignar(TenantTce)).Error.Should().Be(inexistente.Error);
+        (await e.Retirar(TenantTce)).Error.Should().Be(inexistente.Error);
         NadaEscrito(e);
     }
 
@@ -165,6 +171,40 @@ public class ResponsabilidadInboundGestorCaeCommandsTests
         e.Inbound.TenantsAlEscribir.Should().BeEmpty();
         e.Inbound.TenantsAlGuardar.Should().BeEmpty();
         e.Transaccion.Confirmadas.Should().Be(0);
+    }
+
+    private static async Task<(Escenario Escenario, Result Resultado)> EjecutarConCambioDeDestino(bool retirar)
+    {
+        var e = new Escenario { RolDeSesion = "CoordinadorCae" }.ActorConRol("CoordinadorCae");
+        var destino = new DestinoCartera(true, "GestorCae", Actor, false);
+        var destinos = new DirectorioDestinosPorUsuario();
+        destinos.Cuentas[Gestor] = destino;
+        e.Bloqueo.AlTomarElCompartido = () =>
+            destinos.Cuentas[Gestor] = destino with { CoordinadorUsuarioId = Guid.NewGuid() };
+
+        if (retirar)
+        {
+            e.Inbound.ConCartera(Operador, TenantTce, Gestor);
+            return (e, await e.Retirar(TenantTce, destinos));
+        }
+
+        return (e, await e.Asignar(TenantTce, destinos));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_Gestor_CAE_cambia_de_equipo_al_tomar_el_candado_su_responsabilidad_Inbound_no_cambia(bool retirar)
+    {
+        var (e, resultado) = await EjecutarConCambioDeDestino(retirar);
+
+        resultado.Error.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorNoAlcanzable);
+        resultado.Error.Mensaje.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorNoAlcanzable.Mensaje);
+        e.Bloqueo.Compartidos.Should().Equal(Gestor);
+        e.Inbound.TenantsAlEscribir.Should().BeEmpty();
+        e.Inbound.TenantsAlGuardar.Should().BeEmpty();
+        e.Inbound.Carteras.Count(c => c.Cierre is null).Should().Be(retirar ? 1 : 0);
+        e.Transaccion.Deshechas.Should().Be(1);
     }
 
     [Fact]
