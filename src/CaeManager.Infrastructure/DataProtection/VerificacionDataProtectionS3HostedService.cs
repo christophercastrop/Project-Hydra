@@ -10,17 +10,27 @@ namespace CaeManager.Infrastructure.DataProtection;
 
 /// <summary>
 /// Comprueba al arrancar que el bucket de <c>DataProtection:S3</c> configurado
-/// existe, es accesible y hace el viaje completo de ida y vuelta (put/get/
-/// delete) — mismo criterio que <c>VerificacionKmsHostedService</c>:
-/// una credencial IAM mal
-/// copiada no se nota hasta que una réplica necesita descifrar algo que
-/// cifró otra, y ahí ya es tarde.
+/// existe, es accesible y permite escribir, consultar los metadatos y borrar
+/// un objeto testigo con clave propia de cada ejecución, incluso cuando varias
+/// réplicas comparten prefijo. Igual que en <c>VerificacionKmsHostedService</c>,
+/// la comprobación detecta credenciales IAM incorrectas antes de que una réplica
+/// necesite descifrar datos que cifró otra.
 /// </summary>
 public class VerificacionDataProtectionS3HostedService(
     IOptions<DataProtectionS3Options> opciones,
     ILogger<VerificacionDataProtectionS3HostedService> logger) : IHostedService
 {
     private const string NombreTestigo = "_verificacion-dataprotection-s3-caemanager";
+    private readonly Func<DataProtectionS3Options, IAmazonS3> _crearClienteS3 = config => new AmazonS3Client(
+        config.AccessKeyId, config.SecretAccessKey, RegionEndpoint.GetBySystemName(config.Region));
+
+    internal VerificacionDataProtectionS3HostedService(
+        IOptions<DataProtectionS3Options> opciones,
+        ILogger<VerificacionDataProtectionS3HostedService> logger,
+        Func<DataProtectionS3Options, IAmazonS3> crearClienteS3) : this(opciones, logger)
+    {
+        _crearClienteS3 = crearClienteS3;
+    }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -31,9 +41,8 @@ public class VerificacionDataProtectionS3HostedService(
         using var ambitoActor = AmbitoActorAuditoria.EstablecerSistema();
 
         var config = opciones.Value;
-        using var cliente = new AmazonS3Client(
-            config.AccessKeyId, config.SecretAccessKey, RegionEndpoint.GetBySystemName(config.Region));
-        var clave = $"{config.Prefijo}{NombreTestigo}";
+        using var cliente = _crearClienteS3(config);
+        var clave = $"{config.Prefijo}{NombreTestigo}-{Guid.NewGuid():N}";
 
         try
         {
