@@ -20,6 +20,7 @@ using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Plataforma;
+using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
 using FluentAssertions;
@@ -33,6 +34,8 @@ namespace CaeManager.Application.Tests.Visitas;
 /// Cliente empresarial: se envían los documentos vigentes, uno por titular y tipo, y de las
 /// copias vigentes de un tipo la de FechaEmision más reciente (aunque otra venza más tarde);
 /// nunca los vencidos. «Sin confirmar» y «No caduca» son vigentes y entran.
+/// Los documentos de un Trabajador de una Empresa subcontratista dejan de entrar al cerrar su
+/// Relación Empresarial con la Empresa titular del Centro de Trabajo, aunque siga vinculado a la Visita.
 ///
 /// Antes de este cambio el servicio filtraba solo por «tiene archivo», así que
 /// viajaban los vencidos y todas las copias repetidas (el colisionador de nombres
@@ -799,6 +802,45 @@ public class PaqueteDocumentalVisitaServiceTests
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Should().Be(ObtenerSolicitudAccesoCorreoQueryHandler.NoEncontrada);
         _registro.Registrados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_descarga_excluye_al_Trabajador_que_sigue_vinculado_tras_cerrar_la_Relacion_Empresarial_de_su_Subcontrata()
+    {
+        var empresaSubcontratista = new Empresa("Montajes Demo SL");
+        var ahora = DateTime.UtcNow;
+        var relacion = RelacionEmpresarial.Crear(empresaSubcontratista.Id, _centro.EmpresaId, ahora.AddDays(-30));
+        _empresas.ListaEmpresas.Add(empresaSubcontratista);
+        _empresas.ListaRelacionesEmpresariales.Add(relacion);
+
+        var elena = Trabajador.DeSubcontrata(empresaSubcontratista.Id, "Elena", "Mora", "00000005M");
+        var vinculoElena = new VisitaTrabajador(_visita.Id, elena.Id);
+        _trabajadores.ListaTrabajadores.Add(elena);
+        _visitas.ListaVisitasTrabajadores.RemoveAll(vinculo => vinculo.TrabajadorId == _luis.Id);
+        _visitas.ListaVisitasTrabajadores.Add(vinculoElena);
+        DocumentoDeTrabajador(_ana, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-ana");
+        DocumentoDeTrabajador(elena, _epi, Hoy.AddDays(-30), VigenciaDocumento.NoCaduca, "epi-elena");
+        _centros.ListaCanalesGestionDocumental.Add(CanalGestionDocumental.PorEmail(_centro.Id, "Acceso", "acceso@example.com", null));
+        var alcance = new AlcanceDatosServiceFalso();
+
+        var descargaConRelacionVigente = await DescargarAsync(alcance);
+
+        descargaConRelacionVigente.EsExitoso.Should().BeTrue();
+        LeerZip(descargaConRelacionVigente.Valor.Contenido).Should().Equal(new Dictionary<string, string>
+        {
+            ["Trabajadores/Entrega de EPI - Ana Garcia.pdf"] = "epi-ana",
+            ["Trabajadores/Entrega de EPI - Elena Mora.pdf"] = "epi-elena"
+        });
+
+        relacion.Cerrar(ahora);
+        var descargaConRelacionCerrada = await DescargarAsync(alcance);
+
+        _visitas.ListaVisitasTrabajadores.Should().Contain(vinculoElena);
+        descargaConRelacionCerrada.EsExitoso.Should().BeTrue();
+        LeerZip(descargaConRelacionCerrada.Valor.Contenido).Should().Equal(new Dictionary<string, string>
+        {
+            ["Trabajadores/Entrega de EPI - Ana Garcia.pdf"] = "epi-ana"
+        });
     }
 
     [Fact]
