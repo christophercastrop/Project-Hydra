@@ -151,6 +151,8 @@ public class EjecutarImportacionCombinadaCommandHandler(
     {
         var plan = request.Plan;
         var ambito = await AmbitoCargaMasiva.ResolverAsync(autoridad, alcanceDatos, cancellationToken);
+        var recortaClientes = ambito.Recorta(EntidadDelAmbito.Cliente);
+        var recortaEmpresas = ambito.Recorta(EntidadDelAmbito.Empresa);
         operacionImportacionRepositorio.Agregar(OperacionImportacion.Registrar(plan.OperacionId));
 
         var reemplazar = request.ReemplazarExistentes;
@@ -323,6 +325,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
         // guardado, uno por comando, igual que en EjecutarImportacionCommand.
         var limiteRechazado = false;
         var empresasActualizadas = 0;
+        const string EmpresaOClientesAsociados = "Esta empresa o alguno de sus Clientes empresariales asociados";
 
         foreach (var fila in plan.Empresas)
         {
@@ -335,11 +338,47 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 continue;
             }
 
-            // Un Cliente asociado ambiguo deja la fila sin resolver: se omite ENTERA antes de tocar la Empresa o sus
-            // Relaciones. Seguir sin él haría que Reemplazar lo viera como "ausente" y cerrase por error una Relación
-            // Empresarial vigente, y la fila saldría a la vez omitida y contada.
-            var clientesAmbiguos = fila.ClientesAsociados
-                .Where(nombre => clientesIdPorRazonSocial.Buscar(nombre) == ResultadoBusquedaPorNombre.Ambiguo).ToList();
+            var esNueva = busquedaEmpresa == ResultadoBusquedaPorNombre.NoExiste;
+            if (recortaEmpresas && !esNueva && !ambito.Empresa(existente!.Id))
+            {
+                omitidosEnEscritura.Add(new ItemImportacionDto(
+                    "Empresas", fila.Fila, fila.RazonSocial, AmbitoCargaMasiva.Motivo(EmpresaOClientesAsociados)));
+                continue;
+            }
+
+            var asociadosBuscados = fila.ClientesAsociados.Select(nombre =>
+            {
+                var busqueda = clientesIdPorRazonSocial.Buscar(nombre, out var idDelCliente);
+                return (Nombre: nombre, Busqueda: busqueda, Id: idDelCliente);
+            }).ToList();
+
+            var clientesDeLaFila = asociadosBuscados
+                .Where(a => a.Busqueda == ResultadoBusquedaPorNombre.Unico)
+                .Select(a => a.Id)
+                .ToHashSet();
+
+            var clienteEmpresarialAusente = asociadosBuscados
+                .FirstOrDefault(a => a.Busqueda == ResultadoBusquedaPorNombre.NoExiste).Nombre;
+
+            // Una referencia ausente omite la fila entera antes de resolver homónimos o modificar Relaciones Empresariales.
+            // Si el ámbito de Clientes empresariales recorta, la omisión usa el mismo motivo que una referencia fuera de él.
+            if (recortaClientes && (!clientesDeLaFila.All(ambito.Cliente)
+                || clienteEmpresarialAusente is not null))
+            {
+                omitidosEnEscritura.Add(new ItemImportacionDto(
+                    "Empresas", fila.Fila, fila.RazonSocial, AmbitoCargaMasiva.Motivo(EmpresaOClientesAsociados)));
+                continue;
+            }
+
+            if (clienteEmpresarialAusente is not null)
+            {
+                omitidosEnEscritura.Add(new ItemImportacionDto(
+                    "Empresas", fila.Fila, fila.RazonSocial, MotivoClienteEmpresarialNoEncontrado(clienteEmpresarialAusente)));
+                continue;
+            }
+
+            var clientesAmbiguos = asociadosBuscados.Where(a => a.Busqueda == ResultadoBusquedaPorNombre.Ambiguo)
+                .Select(a => a.Nombre).ToList();
             if (clientesAmbiguos.Count > 0)
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto(
@@ -347,29 +386,11 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 continue;
             }
 
-            var esNueva = busquedaEmpresa == ResultadoBusquedaPorNombre.NoExiste;
-
-            // Ámbito: una Empresa existente solo se toca dentro de él, y toda Relación Empresarial que la fila abra o cierre
-            // exige el Cliente empresarial dentro del ámbito (mismo criterio que la asociación unitaria). La fila se omite
-            // ENTERA antes de tocar nada.
-            var clientesDeLaFila = fila.ClientesAsociados
-                .Select(nombre => clientesIdPorRazonSocial.Buscar(nombre, out var idCliente) == ResultadoBusquedaPorNombre.Unico ? idCliente : (Guid?)null)
-                .OfType<Guid>().ToHashSet();
-            var clientesQueSeCierran = reemplazar && !esNueva
-                ? asociacionesActuales.Where(par => par.EmpresaId == existente!.Id)
-                    .Select(par => par.ClienteId)
-                    // Solo se cierran las Relaciones con Clientes empresariales que el acto ve: una vigente con uno de fuera
-                    // del ámbito no se toca ni omite la fila (omitirla delataría esa Relación), como en EditarEmpresa.
-                    .Where(idCliente => !clientesDeLaFila.Contains(idCliente) && ambito.Cliente(idCliente))
-                : [];
-            if ((!esNueva && !ambito.Empresa(existente!.Id))
-                || !clientesDeLaFila.Concat(clientesQueSeCierran).All(ambito.Cliente))
+            if ((!recortaEmpresas && !esNueva && !ambito.Empresa(existente!.Id))
+                || (!recortaClientes && !clientesDeLaFila.All(ambito.Cliente)))
             {
-                // Motivo uniforme también para una segunda fila de una Empresa que esta carga acaba de crear: distinguirla
-                // dependería de si sus Clientes empresariales asociados existen fuera del ámbito o no existen (Codex sobre
-                // dff89fbe3), un oráculo que no es el de clave única aceptado.
                 omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Empresas", fila.Fila, fila.RazonSocial, AmbitoCargaMasiva.Motivo("Esta empresa o alguno de sus Clientes empresariales asociados")));
+                    "Empresas", fila.Fila, fila.RazonSocial, AmbitoCargaMasiva.Motivo(EmpresaOClientesAsociados)));
                 continue;
             }
 
@@ -413,17 +434,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 empresa = existente!;
             }
 
-            var asociadosBuscados = fila.ClientesAsociados.Select(nombre =>
-            {
-                var busqueda = clientesIdPorRazonSocial.Buscar(nombre, out var idDelCliente);
-                return (Nombre: nombre, Busqueda: busqueda, Id: idDelCliente);
-            }).ToList();
-
-            var clienteIdsDeseados = asociadosBuscados
-                .Where(a => a.Busqueda == ResultadoBusquedaPorNombre.Unico)
-                .Select(a => a.Id)
-                .ToHashSet();
-
+            var clienteIdsDeseados = clientesDeLaFila;
             var asociacionesDeLaEmpresa = asociacionesActuales.Where(ec => ec.EmpresaId == empresa.Id).ToList();
             var clienteIdsActuales = asociacionesDeLaEmpresa.Select(ec => ec.ClienteId).ToHashSet();
 
@@ -440,7 +451,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 // Una Relación con un Cliente empresarial fuera del ámbito ni se cierra ni delata su existencia: se deja intacta.
                 foreach (var ec in asociacionesDeLaEmpresa)
                 {
-                    var (_, idCliente) = ec;
+                    var idCliente = ec.ClienteId;
                     if (clienteIdsDeseados.Contains(idCliente) || !ambito.Cliente(idCliente)) continue;
                     asociacionesActuales.Remove(ec);
                     await relacionEmpresarialRepositorio.CerrarVigenteAsync(empresa.Id, idCliente, ahora, cancellationToken);
@@ -476,36 +487,39 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
         var centrosCreados = 0;
         var centrosActualizados = 0;
+        const string ClienteOEmpresaDelCentro = "El Cliente empresarial o la empresa de este centro";
 
         foreach (var fila in plan.Centros)
         {
+            // Con ámbito acotado, se resuelve cada referencia antes de consultar la siguiente o el Centro de Trabajo.
             var busquedaClienteDelCentro = clientesIdPorRazonSocial.Buscar(fila.RazonSocialCliente, out var clienteId);
-            if (busquedaClienteDelCentro == ResultadoBusquedaPorNombre.Ambiguo)
+            bool ClienteDelCentroEnAmbito() => ambito.Cliente(clienteId);
+            if (busquedaClienteDelCentro != ResultadoBusquedaPorNombre.Unico || (recortaClientes && !ClienteDelCentroEnAmbito()))
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Centros", fila.Fila, fila.Nombre, MotivoVariosClientes([fila.RazonSocialCliente])));
-                continue;
-            }
-
-            if (busquedaClienteDelCentro == ResultadoBusquedaPorNombre.NoExiste)
-            {
-                omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Centros", fila.Fila, fila.Nombre, $"No se encontró el Cliente \"{fila.RazonSocialCliente}\" (ni en el sistema ni en la hoja Clientes de este archivo)."));
+                    "Centros", fila.Fila, fila.Nombre, busquedaClienteDelCentro switch
+                    {
+                        ResultadoBusquedaPorNombre.Ambiguo => MotivoVariosClientes([fila.RazonSocialCliente]),
+                        ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
+                            ClienteOEmpresaDelCentro, EntidadDelAmbito.Cliente,
+                            MotivoClienteEmpresarialNoEncontrado(fila.RazonSocialCliente)),
+                        _ => AmbitoCargaMasiva.Motivo(ClienteOEmpresaDelCentro),
+                    }));
                 continue;
             }
 
             var busquedaEmpresaDelCentro = empresasIdPorRazonSocial.Buscar(fila.RazonSocialEmpresa, out var empresaId);
-            if (busquedaEmpresaDelCentro == ResultadoBusquedaPorNombre.Ambiguo)
+            if (busquedaEmpresaDelCentro != ResultadoBusquedaPorNombre.Unico || (recortaEmpresas && !ambito.Empresa(empresaId)))
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Centros", fila.Fila, fila.Nombre, MotivoVariasEmpresas(fila.RazonSocialEmpresa)));
-                continue;
-            }
-
-            if (busquedaEmpresaDelCentro == ResultadoBusquedaPorNombre.NoExiste)
-            {
-                omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Centros", fila.Fila, fila.Nombre, $"No se encontró la empresa \"{fila.RazonSocialEmpresa}\" (ni en el sistema ni en la hoja Empresas de este archivo)."));
+                    "Centros", fila.Fila, fila.Nombre, busquedaEmpresaDelCentro switch
+                    {
+                        ResultadoBusquedaPorNombre.Ambiguo => MotivoVariasEmpresas(fila.RazonSocialEmpresa),
+                        ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
+                            ClienteOEmpresaDelCentro, EntidadDelAmbito.Empresa,
+                            $"No se encontró la empresa \"{fila.RazonSocialEmpresa}\" (ni en el sistema ni en la hoja Empresas de este archivo)."),
+                        _ => MotivoEmpresaDelCentroFueraDeAmbito(ClienteDelCentroEnAmbito(), empresaId, fila.RazonSocialEmpresa),
+                    }));
                 continue;
             }
 
@@ -546,16 +560,11 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 continue;
             }
 
-            var clienteDelCentroEnAmbito = ambito.Cliente(clienteId);
+            var clienteDelCentroEnAmbito = ClienteDelCentroEnAmbito();
             if (!clienteDelCentroEnAmbito || !ambito.Empresa(empresaId))
             {
-                // Con el Cliente empresarial dentro, una Empresa creada por esta misma carga no es «algo de fuera» que
-                // ocultar (ver AmbitoCargaMasiva.RegistrarEmpresaCreada).
                 omitidosEnEscritura.Add(new ItemImportacionDto(
-                    "Centros", fila.Fila, fila.Nombre,
-                    clienteDelCentroEnAmbito && ambito.EsEmpresaCreadaFueraDelAmbito(empresaId)
-                        ? AmbitoCargaMasiva.MotivoEmpresaCreadaFueraDeCartera(fila.RazonSocialEmpresa)
-                        : AmbitoCargaMasiva.Motivo("El Cliente empresarial o la empresa de este centro")));
+                    "Centros", fila.Fila, fila.Nombre, MotivoEmpresaDelCentroFueraDeAmbito(clienteDelCentroEnAmbito, empresaId, fila.RazonSocialEmpresa)));
                 continue;
             }
 
@@ -573,6 +582,12 @@ public class EjecutarImportacionCombinadaCommandHandler(
             }
         }
 
+        // El aviso específico solo se da si quien carga acaba de crear la Empresa y puede citar al Cliente empresarial.
+        string MotivoEmpresaDelCentroFueraDeAmbito(bool clienteDelCentroEnAmbito, Guid idDeEmpresa, string razonSocial) =>
+            clienteDelCentroEnAmbito && ambito.EsEmpresaCreadaFueraDelAmbito(idDeEmpresa)
+                ? AmbitoCargaMasiva.MotivoEmpresaCreadaFueraDeCartera(razonSocial)
+                : AmbitoCargaMasiva.Motivo(ClienteOEmpresaDelCentro);
+
         // Un trabajador anonimizado (Dni null) no puede ser destino de un
         // emparejamiento por DNI: queda fuera del diccionario.
         var trabajadoresExistentes = await trabajadoresContext.Trabajadores
@@ -585,6 +600,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
 
         var trabajadoresCreados = 0;
         var trabajadoresActualizados = 0;
+        const string EmpresaDelTrabajador = "La empresa de este trabajador";
 
         foreach (var fila in plan.Trabajadores)
         {
@@ -599,6 +615,15 @@ public class EjecutarImportacionCombinadaCommandHandler(
             }
 
             var busquedaEmpresaDelTrabajador = empresasIdPorRazonSocial.Buscar(fila.RazonSocialEmpresa, out var empresaId);
+            if (recortaEmpresas && (busquedaEmpresaDelTrabajador == ResultadoBusquedaPorNombre.NoExiste
+                || (busquedaEmpresaDelTrabajador == ResultadoBusquedaPorNombre.Unico && !ambito.Empresa(empresaId))))
+            {
+                omitidosEnEscritura.Add(new ItemImportacionDto(
+                    "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})",
+                    MotivoEmpresaDelTrabajadorFueraDeAmbito(empresaId, fila.RazonSocialEmpresa)));
+                continue;
+            }
+
             if (busquedaEmpresaDelTrabajador == ResultadoBusquedaPorNombre.Ambiguo)
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto(
@@ -641,9 +666,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto(
                     "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})",
-                    ambito.EsEmpresaCreadaFueraDelAmbito(empresaId)
-                        ? AmbitoCargaMasiva.MotivoEmpresaCreadaFueraDeCartera(fila.RazonSocialEmpresa)
-                        : AmbitoCargaMasiva.Motivo("La empresa de este trabajador")));
+                    MotivoEmpresaDelTrabajadorFueraDeAmbito(empresaId, fila.RazonSocialEmpresa)));
                 continue;
             }
 
@@ -661,6 +684,11 @@ public class EjecutarImportacionCombinadaCommandHandler(
                     "Trabajadores", fila.Fila, $"{fila.Nombre} {fila.Apellidos} ({fila.Dni})", ex.Message));
             }
         }
+
+        string MotivoEmpresaDelTrabajadorFueraDeAmbito(Guid idDeEmpresa, string razonSocial) =>
+            ambito.EsEmpresaCreadaFueraDelAmbito(idDeEmpresa)
+                ? AmbitoCargaMasiva.MotivoEmpresaCreadaFueraDeCartera(razonSocial)
+                : AmbitoCargaMasiva.Motivo(EmpresaDelTrabajador);
 
         // Guarda TODO lo pendiente junto con la marca de la operación en un único SaveChangesAsync: si dos
         // confirmaciones de la MISMA operación compiten, la perdedora choca en el índice único y no escribe nada.
@@ -715,6 +743,9 @@ public class EjecutarImportacionCombinadaCommandHandler(
             centrosCreados, centrosActualizados, trabajadoresCreados, trabajadoresActualizados,
             [.. plan.Advertencias, .. advertenciasEnEscritura], [.. plan.Omitidos, .. omitidosEnEscritura]);
     }
+
+    private static string MotivoClienteEmpresarialNoEncontrado(string razonSocial) =>
+        $"No se encontró el Cliente \"{razonSocial}\" (ni en el sistema ni en la hoja Clientes de este archivo).";
 
     private static string MotivoVariasEmpresas(string razonSocial) =>
         $"Hay varias empresas con la razón social \"{razonSocial}\" en el sistema (el nombre solo cambia en mayúsculas); la importación no puede saber a cuál se refiere esta fila. Unifica o renombra las empresas duplicadas y vuelve a importar.";

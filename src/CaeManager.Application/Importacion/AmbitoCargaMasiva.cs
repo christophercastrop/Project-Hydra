@@ -47,8 +47,8 @@ public sealed class AmbitoCargaMasiva
 
     /// <summary>
     /// La Asignación de Cartera universal alcanza el Tenant entero aunque sus listas sean explícitas
-    /// (<see cref="IAlcanceDatosService.AlcanzaElTenantEnteroAsync"/>). Solo decide los MOTIVOS: no hay nada fuera del
-    /// ámbito que ocultar, así que se conservan los accionables. Las comprobaciones de escritura siguen usando las listas.
+    /// (<see cref="IAlcanceDatosService.AlcanzaElTenantEnteroAsync"/>). Se conservan las causales accionables
+    /// de las referencias. Las comprobaciones de escritura siguen usando las listas.
     /// </summary>
     private bool _alcanzaElTenantEntero;
 
@@ -226,7 +226,8 @@ public sealed class AmbitoCargaMasiva
     public string MotivoPapeleraSinDistinguir(string quePide, string dni) =>
         MotivoSinDistinguirExistencia(quePide, EntidadDelAmbito.Trabajador, DnisEnPapelera.Motivo(dni));
 
-    private bool Recorta(EntidadDelAmbito entidad) => !_sinRestriccion && !_alcanzaElTenantEntero && entidad switch
+    /// <summary>Si una referencia de este tipo puede quedar oculta por el ámbito efectivo.</summary>
+    internal bool Recorta(EntidadDelAmbito entidad) => !_sinRestriccion && !_alcanzaElTenantEntero && entidad switch
     {
         EntidadDelAmbito.Cliente => _clientes is not null,
         EntidadDelAmbito.Empresa => _empresas is not null,

@@ -7,26 +7,18 @@ namespace CaeManager.Application.Asignaciones;
 public record ClientePrincipalTrabajador(Guid CentroId, string CentroNombre, Guid ClienteId, string ClienteNombre);
 
 /// <summary>
-/// Resuelve el Centro/Cliente "principal" de un Trabajador — para agrupar
-/// items de la Bandeja "por situación" en el rediseño de Inicio (hallazgo
-/// P-03 de la auditoría de producto 2026-08-16). Un Trabajador puede tener
-/// varias asignaciones activas simultáneas a distintos Clientes, así que
-/// preguntas como "de qué Cliente es esta alerta de vigencia" (que a
-/// diferencia de un Faltante o un Requisito no referencia un Centro
-/// concreto) no tienen una única respuesta canónica. Se resuelve por la
-/// asignación activa con la <c>FechaAlta</c> más reciente — mismo criterio
-/// de "elegir uno determinista entre N" que
-/// <see cref="CaeManager.Domain.Centros.CanalGestionDocumental.EsPrincipal"/>
-/// usa para varios canales por Centro.
+/// Atribuye una alerta de vigencia o una revisión IA al Centro de Trabajo de la Asignación
+/// activa más reciente entre los Centros visibles y a su Empresa titular. Una lista
+/// de Centros <c>null</c> admite todos los Centros que devuelve el contexto.
 ///
-/// Sin ninguna asignación activa, el Trabajador queda sin entrada en el
-/// diccionario devuelto — quien lo consuma debe tratar eso como "sin grupo",
-/// nunca como un error.
+/// Sin Asignación activa a un Centro visible, el Trabajador queda sin entrada en el
+/// diccionario. La alerta o revisión visible se conserva sin esta atribución.
 /// </summary>
 public interface IResolverClientePrincipalService
 {
     Task<IReadOnlyDictionary<Guid, ClientePrincipalTrabajador>> ResolverPorTrabajadorAsync(
-        IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default);
+        IReadOnlyCollection<Guid> trabajadorIds, IReadOnlyList<Guid>? centroIdsVisibles,
+        CancellationToken cancellationToken = default);
 }
 
 public class ResolverClientePrincipalService(
@@ -34,14 +26,16 @@ public class ResolverClientePrincipalService(
     : IResolverClientePrincipalService
 {
     public async Task<IReadOnlyDictionary<Guid, ClientePrincipalTrabajador>> ResolverPorTrabajadorAsync(
-        IReadOnlyCollection<Guid> trabajadorIds, CancellationToken cancellationToken = default)
+        IReadOnlyCollection<Guid> trabajadorIds, IReadOnlyList<Guid>? centroIdsVisibles,
+        CancellationToken cancellationToken = default)
     {
-        if (trabajadorIds.Count == 0)
+        if (trabajadorIds.Count == 0 || centroIdsVisibles is { Count: 0 })
             return new Dictionary<Guid, ClientePrincipalTrabajador>();
 
         var filas = await (
             from asignacion in asignacionesContext.Asignaciones
             where asignacion.FechaBaja == null && trabajadorIds.Contains(asignacion.TrabajadorId)
+            where centroIdsVisibles == null || centroIdsVisibles.Contains(asignacion.CentroId)
             join centro in centrosContext.Centros on asignacion.CentroId equals centro.Id
             // F3b — ClienteId ahora repunta contra Empresas.
             join cliente in empresasContext.Empresas on centro.ClienteId equals cliente.Id

@@ -25,11 +25,10 @@ public record ObtenerRevisionesIaPendientesQuery : IRequest<IReadOnlyList<Revisi
 /// <param name="PropietarioNombre">El trabajador ("Nombre Apellidos") o la razón social de la Empresa, según el ámbito del Documento.</param>
 /// <param name="VigenciaLaFijaElTipo">El tipo calcula el vencimiento desde la emisión (<c>TipoDocumento.FijaVigenciaDesdeLaEmision</c>): condición para aceptar la lectura en bloque.</param>
 /// <param name="ClienteId">
-/// Solo para revisiones de Documento de Trabajador — Cliente "principal" del
-/// Trabajador (<see cref="IResolverClientePrincipalService"/>), para la
-/// agrupación "por situación" del rediseño de Inicio (hallazgo P-03 de la
-/// auditoría de producto 2026-08-16). Null en revisiones de Documento de
-/// Empresa: ahí <paramref name="EmpresaId"/> ya es el grupo natural.
+/// Empresa titular del Centro de Trabajo de la Asignación activa más reciente entre los Centros
+/// visibles del Trabajador (<see cref="IResolverClientePrincipalService"/>). Null si no hay
+/// una Asignación candidata o si la revisión es de un Documento de Empresa, que se agrupa por
+/// <paramref name="EmpresaId"/>.
 /// </param>
 public record RevisionIaDocumentoDto(
     Guid Id,
@@ -169,7 +168,9 @@ public class ObtenerRevisionesIaPendientesQueryHandler(
         if (revisiones.Count == 0) return revisiones;
 
         var trabajadorIds = revisiones.Where(r => r.TrabajadorId is not null).Select(r => r.TrabajadorId!.Value).Distinct().ToList();
-        var clientePrincipalPorTrabajador = await resolverClientePrincipal.ResolverPorTrabajadorAsync(trabajadorIds, cancellationToken);
+        var centroIdsVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
+        var clientePrincipalPorTrabajador = await resolverClientePrincipal.ResolverPorTrabajadorAsync(
+            trabajadorIds, centroIdsVisibles, cancellationToken);
 
         var conCliente = revisiones
             .Select(r => r.TrabajadorId is { } trabajadorId && clientePrincipalPorTrabajador.TryGetValue(trabajadorId, out var principal)

@@ -8,9 +8,8 @@ using Xunit;
 namespace CaeManager.Application.Tests.Comunicaciones;
 
 /// <summary>
-/// SEG-9: el endpoint de adjuntos solo exige sesión, así que quién se lleva un
-/// adjunto de un hilo de triage lo decide esta consulta, y cada entrega deja
-/// rastro antes de producirse (ASVS 4.0.3 V4.1.3, V4.2.1, V7.1.3 y V7.2.2).
+/// La consulta exige visibilidad de la conversación y un rol efectivo de Comunicaciones para entregar
+/// un adjunto. Cada entrega deja rastro antes de producirse (SEG-9, ASVS 4.0.3 V4.1.3, V4.2.1, V7.1.3 y V7.2.2).
 /// </summary>
 public class ObtenerAdjuntoParaDescargaQueryTests
 {
@@ -46,20 +45,36 @@ public class ObtenerAdjuntoParaDescargaQueryTests
         registro.Registrados.Should().BeEmpty("sin entrega no hay acceso que registrar");
     }
 
-    [Fact]
-    public async Task Un_hilo_anclado_a_un_Cliente_se_sigue_acotando_por_cartera_y_no_por_rol()
+    [Theory]
+    [InlineData(true, "Cliente", false)]
+    [InlineData(false, "Cliente", false)]
+    [InlineData(true, "GestorCae", true)]
+    [InlineData(false, "Consulta", true)]
+    public async Task Un_adjunto_con_ancla_visible_solo_se_entrega_y_registra_con_rol_de_Comunicaciones(
+        bool ancladoAClienteEmpresarial, string rol, bool permitido)
     {
-        var clienteId = Guid.NewGuid();
-        var (contexto, adjunto) = Escenario(new Conversacion("Con Cliente", clienteId));
+        var anclaId = Guid.NewGuid();
+        var conversacion = ancladoAClienteEmpresarial
+            ? new Conversacion("Con Cliente empresarial", anclaId)
+            : new Conversacion("Con Empresa contraparte", empresaId: anclaId);
+        var (contexto, adjunto) = Escenario(conversacion);
         var registro = new RegistroAccesoDatoSensibleFalso();
         var handler = new ObtenerAdjuntoParaDescargaQueryHandler(
-            contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteId]),
-            new CurrentUserServiceFalso(rol: "Cliente"), registro);
+            contexto, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [anclaId], empresaIdsParaGestion: [anclaId]),
+            new CurrentUserServiceFalso(rol: rol), registro);
 
         var resultado = await handler.Handle(new ObtenerAdjuntoParaDescargaQuery(adjunto.Id), CancellationToken.None);
 
-        resultado.Should().NotBeNull();
-        registro.Registrados.Should().Equal((nameof(AdjuntoMensaje), adjunto.Id));
+        if (permitido)
+        {
+            resultado.Should().NotBeNull();
+            registro.Registrados.Should().Equal((nameof(AdjuntoMensaje), adjunto.Id));
+        }
+        else
+        {
+            resultado.Should().BeNull();
+            registro.Registrados.Should().BeEmpty();
+        }
     }
 
     [Fact]
@@ -97,17 +112,6 @@ public class ObtenerAdjuntoParaDescargaQueryTests
         var accion = () => handler.Handle(new ObtenerAdjuntoParaDescargaQuery(adjunto.Id), CancellationToken.None);
 
         await accion.Should().ThrowAsync<InvalidOperationException>();
-    }
-
-    [Fact]
-    public async Task Un_hilo_anclado_solo_a_una_Empresa_no_es_triage()
-    {
-        var (contexto, adjunto) = Escenario(new Conversacion("Con Empresa", empresaId: Guid.NewGuid()));
-        var registro = new RegistroAccesoDatoSensibleFalso();
-
-        var resultado = await Handler(contexto, "Cliente", registro).Handle(new ObtenerAdjuntoParaDescargaQuery(adjunto.Id), CancellationToken.None);
-
-        resultado.Should().NotBeNull();
     }
 
     [Fact]

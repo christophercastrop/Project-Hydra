@@ -32,14 +32,9 @@ public class CrearClienteCommandValidator : AbstractValidator<CrearClienteComman
 }
 
 /// <summary>
-/// F3b — reemplaza <c>IClienteRepository</c> por <c>IEmpresaRepository</c>:
-/// desde la congelación, "crear un Cliente" es crear una Empresa
-/// contraparte (<see cref="Empresa.CrearComoCliente"/>). La comprobación
-/// de unicidad de RazonSocial/Cif abarca el Tenant propietario (contra todas las
-/// Empresas, no solo contra los antiguos Clientes) porque el índice único
-/// de la base incluye todas esas Empresas desde F3a — un mensaje que dijera "ya existe un
-/// Cliente" sería inexacto si la colisión es con una Empresa propia o una
-/// ex-Subcontrata.
+/// El alta de Cliente empresarial crea una Empresa contraparte (<see cref="Empresa.CrearComoCliente"/>).
+/// La unicidad de la razón social y del CIF se comprueba sobre todas las Empresas del Tenant propietario.
+/// El detalle del conflicto se devuelve solo dentro del ámbito efectivo del usuario.
 /// </summary>
 public class CrearClienteCommandHandler(
     IEmpresaRepository repositorio, IUnitOfWork unitOfWork, ICurrentUserService currentUserService,
@@ -52,14 +47,8 @@ public class CrearClienteCommandHandler(
 
     public async Task<Result<Guid>> Handle(CrearClienteCommand request, CancellationToken cancellationToken)
     {
-        if (await repositorio.ExisteConRazonSocialAsync(request.RazonSocial, cancellationToken: cancellationToken))
-            return Result.Fallo<Guid>(Error.Crear("Cliente.RazonSocialDuplicada", "Ya existe una organización con esta razón social."));
-
-        if (await DuplicadosEmpresa.ComprobarRazonSocialAsync(repositorio, request.RazonSocial, null, "Cliente.RazonSocialDuplicada", cancellationToken) is { } duplicadaRazonSocial)
-            return Result.Fallo<Guid>(duplicadaRazonSocial);
-
-        if (await DuplicadosEmpresa.ComprobarAsync(repositorio, request.Cif, null, "Cliente.CifDuplicado", cancellationToken) is { } duplicadoCif)
-            return Result.Fallo<Guid>(duplicadoCif);
+        if (await DuplicadosEmpresa.ComprobarAltaAsync(repositorio, request.RazonSocial, request.Cif, "Cliente", cancellationToken) is { } conflicto)
+            return conflicto;
 
         // Un Cliente creado por un Gestor CAE lo tiene a él como Gestor CAE de
         // referencia (Empresa.EjecutivoUsuarioId). Es solo una referencia —enrutado
