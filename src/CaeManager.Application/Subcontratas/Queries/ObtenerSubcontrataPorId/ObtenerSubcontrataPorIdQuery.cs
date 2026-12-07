@@ -78,10 +78,8 @@ public class ObtenerSubcontrataPorIdQueryHandler(
 
         var veLaNota = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
 
-        // El texto persistido que el enum no reconoce se proyecta como Gestionada, el valor por defecto de ADR-005.
-        var nivelServicio = Enum.TryParse<NivelServicioSubcontrata>(subcontrata.NivelServicio, out var nivel)
-            ? nivel
-            : NivelServicioSubcontrata.Gestionada;
+        // La ficha comparte con el listado la regla de nombre exacto y el valor por defecto de ADR-005.
+        var nivelServicio = ConversionNivelServicioSubcontrata.DesdeTextoPersistido(subcontrata.NivelServicio);
 
         return new SubcontrataDetalleDto(
             subcontrata.Id, subcontrata.RazonSocial, subcontrata.Cif, subcontrata.CreadoEnUtc, clienteIds, empresaIds,

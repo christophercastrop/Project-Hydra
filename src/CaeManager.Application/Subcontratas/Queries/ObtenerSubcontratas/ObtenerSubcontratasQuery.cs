@@ -43,7 +43,8 @@ public record ObtenerSubcontratasQuery(
 /// Trabajador×TipoDocumento exigido por alguno de sus centros activos.
 /// </param>
 /// <param name="NivelServicio">
-/// El nivel persistido desconocido se proyecta como <see cref="NivelServicioSubcontrata.Gestionada"/> (ADR-005).
+/// Se reconoce el nombre exacto de un miembro definido. Cualquier otro texto persistido se proyecta como
+/// <see cref="NivelServicioSubcontrata.Gestionada"/> (ADR-005).
 /// </param>
 /// <param name="Recuentos">
 /// Las incidencias documentales de sus Trabajadores (el desplegable de la fila y la exportación). No deciden
@@ -381,12 +382,7 @@ public class ObtenerSubcontratasQueryHandler(
         {
             var resumen = resumenes.GetValueOrDefault(s.Id);
             var deLaSubcontrata = estado.Estados[s.Id];
-            // Solo el nombre exacto del miembro: «1», «supervisada» o una lista con comas se tratan como desconocidos,
-            // igual que el filtro exacto, que compara el texto persistido.
-            var nivelServicio = Enum.TryParse<NivelServicioSubcontrata>(s.NivelServicio, out var nivel)
-                && Enum.IsDefined(nivel) && nivel.ToString() == s.NivelServicio
-                ? nivel
-                : NivelServicioSubcontrata.Gestionada;
+            var nivelServicio = ConversionNivelServicioSubcontrata.DesdeTextoPersistido(s.NivelServicio);
             return new SubcontrataListaDto(
                 s.Id, s.RazonSocial, s.Cif, s.CreadoEnUtc, nivelServicio,
                 resumen?.Fraccion.Porcentaje,
