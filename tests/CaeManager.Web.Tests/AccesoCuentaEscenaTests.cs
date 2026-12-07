@@ -344,7 +344,8 @@ public class AccesoCuentaEscenaTests : BunitContext
         respuestaConCuenta.Should().NotContain(usuario.Email!).And.NotContain(usuario.Id.ToString());
         usuarios.LlamadasVerificarToken.Should().Be(1);
 
-        navegacion.NavigateTo($"/cuenta/restablecer-contrasena?userId={Guid.NewGuid()}&code={codigo}");
+        var idInexistente = Guid.NewGuid();
+        navegacion.NavigateTo($"/cuenta/restablecer-contrasena?userId={idInexistente}&code={codigo}");
         var paginaSinCuenta = Render<RestablecerContrasena>(p => p.AddCascadingValue<HttpContext>(contexto));
         HtmlDeRestablecimiento(paginaSinCuenta).Should().Be(respuestaConCuenta);
         usuarios.LlamadasVerificarToken.Should().Be(2, "Identity también verifica el token cuando falta la cuenta");
@@ -359,8 +360,9 @@ public class AccesoCuentaEscenaTests : BunitContext
             }
         }
 
-        avisos.Mensajes.Should().Equal(Enumerable.Repeat(
-            "Restablecimiento de contraseña rechazado (token inválido o caducado, prevalidación).", esPost ? 2 : 0));
+        static string Aviso(Guid id) => $"Restablecimiento de contraseña rechazado (token inválido o caducado, prevalidación): {id}";
+        avisos.Mensajes.Should().Equal(esPost ? new[] { Aviso(usuario.Id), Aviso(idInexistente) } : Array.Empty<string>(),
+            "las dos ramas registran el mismo aviso con el Id de la URL");
         usuarios.LlamadasReset.Should().Be(0);
         _almacen.HashContrasena.Should().Be("hash-anterior");
         _sesiones.DemasCerradas.Should().BeEmpty();
