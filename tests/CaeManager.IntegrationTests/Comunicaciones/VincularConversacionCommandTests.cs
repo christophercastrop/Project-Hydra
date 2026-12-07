@@ -1,7 +1,7 @@
 using CaeManager.Application.Comunicaciones.Commands.VincularConversacion;
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
-using CaeManager.Application.Documentos;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Empresas;
 using CaeManager.Infrastructure.Comunicaciones;
@@ -62,7 +62,8 @@ public class VincularConversacionCommandTests : IAsyncLifetime
         await using (var lectura = CrearContexto())
         {
             var handlerQuery = new ObtenerConversacionPorIdQueryHandler(
-                lectura, lectura, lectura, lectura, lectura, new LectorDocumentosLegibles(lectura, lectura, _alcanceDatos),
+                lectura, lectura, lectura, lectura, lectura,
+                ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(lectura, lectura, _alcanceDatos),
                 lectura, lectura, _alcanceDatos, new GanssSanitizadorHtmlService(),
                 new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
 

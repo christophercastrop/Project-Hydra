@@ -1,6 +1,6 @@
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
-using CaeManager.Application.Documentos;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -61,7 +61,8 @@ public class CuerpoMensajeSaneadoTests : IAsyncLifetime
         await using var contexto = CrearContexto();
         var alcance = new AlcanceDatosServiceFalso();
         var handler = new ObtenerConversacionPorIdQueryHandler(
-            contexto, contexto, contexto, contexto, contexto, new LectorDocumentosLegibles(contexto, contexto, alcance),
+            contexto, contexto, contexto, contexto, contexto,
+            ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(contexto, contexto, alcance),
             contexto, contexto, alcance, new GanssSanitizadorHtmlService(),
             new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"));
 

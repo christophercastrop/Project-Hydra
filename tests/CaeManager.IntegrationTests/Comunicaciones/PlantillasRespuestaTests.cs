@@ -2,7 +2,7 @@ using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.AplicarMacro;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
-using CaeManager.Application.Documentos;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Tenants;
@@ -46,7 +46,7 @@ public class PlantillasRespuestaTests : IAsyncLifetime
         resultado.Valor.Should().Be("Hola Empresa destinataria");
         contexto.ChangeTracker.Clear();
         var lectura = new ObtenerConversacionPorIdQueryHandler(contexto, contexto, contexto, contexto, contexto,
-            new LectorDocumentosLegibles(contexto, contexto, alcance),
+            ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(contexto, contexto, alcance),
             contexto, contexto, alcance, new GanssSanitizadorHtmlService(),
             new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"));
         var detalle = await lectura.Handle(new(conversacion.Id), CancellationToken.None);

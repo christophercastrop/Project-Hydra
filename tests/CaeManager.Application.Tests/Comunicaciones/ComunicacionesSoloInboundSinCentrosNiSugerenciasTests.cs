@@ -2,7 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones.Commands.ConfirmarClasificacionRuidoMensaje;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
-using CaeManager.Application.Documentos;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Gestiones;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -295,7 +295,8 @@ public class ComunicacionesSoloInboundSinCentrosNiSugerenciasTests
         {
             var alcance = Alcance();
             return new(_centros, Comunicaciones, new TrabajadoresQueryContextFalso(), new TiposDocumentoQueryContextFalso(),
-                new VisitasVacias(), new LectorDocumentosLegibles(new DocumentosQueryContextFalso(), new ProyectosQueryContextFalso(), alcance),
+                new VisitasVacias(), ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(
+                    new DocumentosQueryContextFalso(), new ProyectosQueryContextFalso(), alcance),
                 new EmpresasQueryContextFalso(), new ReclamacionesQueryContextFalso(), alcance, new SanitizadorIdentidad(),
                 new MotorQueNoSeUsa(), PoliticaNotaInternaPruebas.Con("GestorCae"));
         }

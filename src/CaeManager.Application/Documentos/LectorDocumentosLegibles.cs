@@ -1,5 +1,3 @@
-using CaeManager.Application.Common;
-using CaeManager.Application.Proyectos;
 using CaeManager.Domain.Documentos;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,14 +10,15 @@ public record ResumenDocumentoLegible(
 /// <summary>Lee en lote los Documentos que el usuario actual puede abrir en su ficha.</summary>
 public interface ILectorDocumentosLegibles
 {
-    /// <summary>Incluye el historial citado por Id y los Documentos operativos de los titulares indicados.</summary>
+    /// <summary>Incluye el historial citado por Id y los Documentos operativos de los Trabajadores y Empresas indicados.</summary>
     Task<IReadOnlyList<ResumenDocumentoLegible>> CargarAsync(
         IReadOnlyCollection<Guid> documentoIds, IReadOnlyCollection<Guid> trabajadorIds,
         IReadOnlyCollection<Guid> empresaIds, CancellationToken cancellationToken);
 }
 
-public sealed class LectorDocumentosLegibles(
-    IDocumentosQueryContext documentosContext, IProyectosQueryContext proyectosContext, IAlcanceDatosService alcanceDatos)
+internal sealed class LectorDocumentosLegibles(
+    IDocumentosQueryContext documentosContext,
+    Func<IReadOnlyCollection<Guid>, CancellationToken, Task<HashSet<Guid>>> filtrarDocumentosLegibles)
     : ILectorDocumentosLegibles
 {
     public async Task<IReadOnlyList<ResumenDocumentoLegible>> CargarAsync(
@@ -34,8 +33,7 @@ public sealed class LectorDocumentosLegibles(
                 .Select(d => d.Id)
                 .ToListAsync(cancellationToken);
 
-        var legibles = await alcanceDatos.DocumentosLegiblesAsync(
-            documentoIds.Union(idsDeTitulares).ToList(), documentosContext, proyectosContext, cancellationToken);
+        var legibles = await filtrarDocumentosLegibles(documentoIds.Union(idsDeTitulares).ToList(), cancellationToken);
         if (legibles.Count == 0) return [];
 
         return await documentosContext.Documentos

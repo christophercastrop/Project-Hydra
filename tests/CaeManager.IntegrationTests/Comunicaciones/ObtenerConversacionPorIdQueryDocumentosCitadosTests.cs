@@ -2,11 +2,12 @@ using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciaVisitaCorreo;
-using CaeManager.Application.Documentos;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Proyectos;
 using CaeManager.Domain.Reclamaciones;
 using CaeManager.Domain.Subcontratas;
 using CaeManager.Domain.Trabajadores;
@@ -82,6 +83,57 @@ public class ObtenerConversacionPorIdQueryDocumentosCitadosTests : IAsyncLifetim
         citado.Nivel.Should().Be(NivelConfianzaDocumentoCitado.Confirmado);
         citado.TipoDocumentoNombre.Should().Be("Apto médico");
         citado.PropietarioNombre.Should().Be("Nuria Prado");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_cita_y_el_evento_de_un_documento_de_proyecto_respetan_la_cartera_del_cliente_empresarial(bool proyectoVisible)
+    {
+        await using var contexto = CrearContexto();
+        var clienteEmpresarialDelHilo = Empresa.CrearComoCliente("Cliente empresarial del hilo", "B10000016", false, null, null);
+        var clienteEmpresarialDelProyecto = Empresa.CrearComoCliente("Cliente empresarial del proyecto", "B10000024", false, null, null);
+        var empresaContratista = new Empresa("Empresa contratista", "B12345674");
+        contexto.Empresas.AddRange(clienteEmpresarialDelHilo, clienteEmpresarialDelProyecto, empresaContratista);
+        await contexto.SaveChangesAsync();
+
+        var centro = new Centro(clienteEmpresarialDelProyecto.Id, empresaContratista.Id, "Nave del proyecto");
+        var tipo = new TipoDocumento("Acta de recepción de obra", 12, true, 1, AmbitoAplicacion.Proyecto);
+        var conversacion = new Conversacion("Documentación recibida", clienteEmpresarialDelHilo.Id);
+        contexto.Centros.Add(centro);
+        contexto.TiposDocumento.Add(tipo);
+        contexto.Conversaciones.Add(conversacion);
+        await contexto.SaveChangesAsync();
+
+        var fecha = new DateOnly(2026, 8, 1);
+        var proyecto = Proyecto.Crear(clienteEmpresarialDelProyecto.Id, centro.Id, "Obra citada", fecha, null, null);
+        var documento = Documento.DeProyecto(proyecto.Id, tipo.Id, fecha, VigenciaDocumento.NoCaduca);
+        contexto.Proyectos.Add(proyecto);
+        contexto.Documentos.Add(documento);
+        contexto.EventosConversacion.Add(new EventoConversacion(
+            conversacion.Id, TipoEventoConversacion.DocumentoActualizado, documento.Id, DateTime.UtcNow));
+        await contexto.SaveChangesAsync();
+
+        var alcance = new AlcanceDatosServiceFalso(clienteIds: proyectoVisible
+            ? [clienteEmpresarialDelHilo.Id, clienteEmpresarialDelProyecto.Id]
+            : [clienteEmpresarialDelHilo.Id]);
+        var detalle = await EjecutarAsync(conversacion.Id, alcance);
+
+        var evento = detalle.Eventos.Should().ContainSingle(e => e.Tipo == TipoEventoConversacion.DocumentoActualizado).Which;
+        if (proyectoVisible)
+        {
+            var cita = detalle.DocumentosCitados.Should().ContainSingle().Which;
+            cita.DocumentoId.Should().Be(documento.Id);
+            cita.Nivel.Should().Be(NivelConfianzaDocumentoCitado.Confirmado);
+            evento.ReferenciaId.Should().Be(documento.Id);
+            evento.Descripcion.Should().Contain(tipo.Nombre);
+        }
+        else
+        {
+            detalle.DocumentosCitados.Should().BeEmpty();
+            evento.ReferenciaId.Should().BeNull();
+            evento.Descripcion.Should().Be("Se ha actualizado un documento a partir de esta conversación.");
+        }
     }
 
     [Fact]
@@ -503,7 +555,8 @@ public class ObtenerConversacionPorIdQueryDocumentosCitadosTests : IAsyncLifetim
         await using var lectura = CrearContexto();
         alcance ??= new AlcanceDatosServiceFalso();
         var handler = new ObtenerConversacionPorIdQueryHandler(
-            lectura, lectura, lectura, lectura, lectura, new LectorDocumentosLegibles(lectura, lectura, alcance),
+            lectura, lectura, lectura, lectura, lectura,
+            ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(lectura, lectura, alcance),
             lectura, lectura, alcance, new GanssSanitizadorHtmlService(),
             new MotorCoincidenciaConversacionesService(new ConversacionRepository(lectura)), PoliticaNotaInternaPruebas.Con("GestorCae"));
 

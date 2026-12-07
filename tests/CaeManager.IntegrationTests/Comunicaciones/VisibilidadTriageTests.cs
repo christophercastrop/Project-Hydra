@@ -2,7 +2,7 @@ using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Plataforma;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
-using CaeManager.Application.Documentos;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Integraciones;
@@ -409,7 +409,8 @@ public class VisibilidadTriageTests : IAsyncLifetime
     }
 
     private static ObtenerConversacionPorIdQueryHandler HandlerDetalle(CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance) =>
-        new(contexto, contexto, contexto, contexto, contexto, new LectorDocumentosLegibles(contexto, contexto, alcance),
+        new(contexto, contexto, contexto, contexto, contexto,
+            ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(contexto, contexto, alcance),
             contexto, contexto, alcance, new GanssSanitizadorHtmlService(),
             new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con("GestorCae"));
 

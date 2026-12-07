@@ -1,6 +1,6 @@
 using CaeManager.Application.Comunicaciones.Matching;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversacionPorId;
-using CaeManager.Application.Documentos;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Documentos;
@@ -300,7 +300,8 @@ public class ObtenerConversacionPorIdQueryEventosTests : IAsyncLifetime
 
     private static ObtenerConversacionPorIdQueryHandler Handler(
         CaeManagerDbContext contexto, AlcanceDatosServiceFalso alcance, string rol = "GestorCae") =>
-        new(contexto, contexto, contexto, contexto, contexto, new LectorDocumentosLegibles(contexto, contexto, alcance),
+        new(contexto, contexto, contexto, contexto, contexto,
+            ApplicationServiceCollectionExtensions.CrearLectorDocumentosLegibles(contexto, contexto, alcance),
             contexto, contexto, alcance, new GanssSanitizadorHtmlService(),
             new MotorCoincidenciaConversacionesService(new ConversacionRepository(contexto)), PoliticaNotaInternaPruebas.Con(rol));
 
