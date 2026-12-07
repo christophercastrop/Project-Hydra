@@ -34,14 +34,11 @@ namespace CaeManager.Application.Bandeja.Queries.ObtenerBandejaGestor;
 /// cola de trabajo real — ver `EstadoDocumentoUi`. Sigue disponible completo
 /// en `/alertas`, que no pierde ninguna fila.
 ///
-/// Fase F añade dos fuentes más: Visitas ya confirmadas dentro de la ventana
-/// mínima de validación de la plataforma del cliente, y sugerencias de
-/// visita (correo/WhatsApp) sin resolver todavía dentro de esa misma
-/// ventana — estas últimas son las de mayor prioridad entre lo que no
-/// bloquea el acceso: una "visita sorpresa" sin confirmar es lo más urgente
-/// de gestionar, porque hasta que alguien la confirma ni siquiera hay Visita
-/// ni documentación verificada. Por delante de todo va lo que bloquea el
-/// acceso (ver <see cref="ObtenerBandejaGestorQueryHandler.Ordenar"/>).
+/// La cola incluye Visitas confirmadas dentro de la ventana de aviso y sugerencias
+/// de Visita urgentes sin resolver. Para incluir una sugerencia, el usuario debe poder
+/// ver su conversación de origen (correo o WhatsApp) y cumplir el filtro de cartera de
+/// Centros. Las sugerencias urgentes tienen la mayor prioridad después de los bloqueos
+/// de acceso (ver <see cref="ObtenerBandejaGestorQueryHandler.Ordenar"/>).
 /// </summary>
 [AreaDelEncargo("Bandeja")]
 public record ObtenerBandejaGestorQuery : IRequest<IReadOnlyList<ItemBandejaDto>>;

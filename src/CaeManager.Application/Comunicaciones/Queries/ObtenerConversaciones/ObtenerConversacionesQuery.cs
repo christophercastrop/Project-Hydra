@@ -387,17 +387,14 @@ public class ObtenerConversacionesQueryHandler(
         var mensajesPorConversacion = mensajes.GroupBy(m => m.ConversacionId).ToDictionary(g => g.Key, g => g.ToList());
         var remitentesPorConversacion = remitentes.GroupBy(p => p.ConversacionId).ToDictionary(g => g.Key, g => g.First().Email);
         var conversacionPorMensaje = mensajes.ToDictionary(m => m.Id, m => m.ConversacionId);
-        var mensajesRuidoPorConversacion = await ContarMensajesRuidoPorConversacionAsync(conversacionPorMensaje, cancellationToken);
 
         // Datos de la fila del lienzo (L-12). Todo se lee por los Ids de la página ya paginada, nunca por fila (sin N+1), y
         // por los mismos contextos de lectura (mismo filtro de Tenant y misma RLS): no amplían el conjunto de filas, solo
         // rellenan columnas de las que ya salieron de la visibilidad R-3a.
         var adjuntosPorConversacion = await ContarAdjuntosPorConversacionAsync(conversacionPorMensaje, cancellationToken);
-        // DN-L: «acción por aprobar» solo cuenta en conversaciones abiertas (DN-O). Las Resueltas y Cerradas no entran siquiera en la
-        // lectura de propuestas, así que una propuesta sin resolver en un hilo archivado no enciende el indicador ni cuesta SQL.
         var idsAbiertas = conversaciones.Where(c => GruposEstadoConversacion.EsAbierta(c.Estado)).Select(c => c.Id).ToHashSet();
-        var conversacionesConAccionPorAprobar = await ConversacionesConAccionPorAprobarAsync(
-            conversacionPorMensaje.Where(m => idsAbiertas.Contains(m.Value)).ToDictionary(m => m.Key, m => m.Value), cancellationToken);
+        var (mensajesRuidoPorConversacion, conversacionesConAccionPorAprobar) = await ObtenerIndicadoresDeSugerenciasAsync(
+            conversacionPorMensaje, idsAbiertas, cancellationToken);
         var nombresAsignados = await ObtenerNombresAsignadosAsync(
             conversaciones.Where(c => c.EjecutivoAsignadoId != null).Select(c => c.EjecutivoAsignadoId!.Value).Distinct().ToList(),
             cancellationToken);
@@ -468,58 +465,82 @@ public class ObtenerConversacionesQueryHandler(
     }
 
     /// <summary>
-    /// Ronda de reducción de ruido en Comunicaciones: cuenta, por conversación, los mensajes
-    /// clasificados como ruido — <see cref="ClasificacionRuidoMensaje"/> con un motivo distinto de
-    /// Ninguno, o un mensaje cuyos ítems de gestión pendientes son todos repetición de algo ya
-    /// reclamado. Ambas clasificaciones se descartan si el Gestor ya confirmó manualmente que
-    /// importan (ConfirmadaManualmente). Mismo criterio "cargar plano y agrupar en memoria" que el
-    /// resto de este handler — evita una subconsulta correlacionada compleja para un contador
-    /// secundario.
+    /// La fila usa el mismo recorte de cartera y la misma regla de «solo repeticiones pendientes» que el detalle.
+    /// Una clasificación de ruido confirmada manualmente deja de contar como ruido.
+    /// «Acción por aprobar» cuenta solo en hilos abiertos (DN-L) y exige una sugerencia de Visita
+    /// o un ítem de Gestión pendiente visible, sin clasificación de ruido en el mensaje o en el propio ítem.
+    /// Una Visita pendiente visible puede coexistir con ruido derivado de ítems de Gestión del mismo mensaje.
+    /// En el Tenant solo Inbound (D6=a), ambos indicadores prescinden de las sugerencias de Outbound como el detalle.
+    /// Se leen los ítems de Gestión una sola vez por página para derivar ambos indicadores.
     /// </summary>
-    private async Task<Dictionary<Guid, int>> ContarMensajesRuidoPorConversacionAsync(
-        IReadOnlyDictionary<Guid, Guid> conversacionPorMensaje, CancellationToken cancellationToken)
+    private async Task<(Dictionary<Guid, int> MensajesRuido, HashSet<Guid> ConversacionesConAccion)>
+        ObtenerIndicadoresDeSugerenciasAsync(
+            IReadOnlyDictionary<Guid, Guid> conversacionPorMensaje, IReadOnlySet<Guid> idsAbiertas, CancellationToken cancellationToken)
     {
         var mensajeIds = conversacionPorMensaje.Keys.ToList();
-        if (mensajeIds.Count == 0) return [];
+        if (mensajeIds.Count == 0) return ([], []);
 
-        var mensajesConMotivo = await comunicacionesContext.ClasificacionesRuidoMensaje
+        var mensajesConMotivo = (await comunicacionesContext.ClasificacionesRuidoMensaje
             .Where(c => mensajeIds.Contains(c.MensajeId) && c.Motivo != MotivoRuidoMensaje.Ninguno && !c.ConfirmadaManualmente)
             .Select(c => c.MensajeId)
-            .ToListAsync(cancellationToken);
-
-        // Con el marco de Comunicaciones del Tenant solo Inbound (D6=a), el detalle no proyecta sugerencias de Gestión;
-        // la bandeja tampoco las cuenta como ruido, o el número revelaría que existen y no coincidiría con el detalle.
-        var sugerenciasGestion = AmbitoComunicacionesSoloInbound.Activo ? [] : await comunicacionesContext.SugerenciasGestionCorreo
-            .Where(s => mensajeIds.Contains(s.MensajeId))
-            .Select(s => new { s.Id, s.MensajeId })
-            .ToListAsync(cancellationToken);
-
-        var sugerenciaIds = sugerenciasGestion.Select(s => s.Id).ToList();
-        var detallesPendientes = await comunicacionesContext.DetallesSugerenciaGestionCorreo
-            .Where(d => sugerenciaIds.Contains(d.SugerenciaGestionCorreoId) && !d.Resuelta)
-            .Select(d => new { d.Id, d.SugerenciaGestionCorreoId })
-            .ToListAsync(cancellationToken);
-
-        var detalleIdsPendientes = detallesPendientes.Select(d => d.Id).ToList();
-        var detalleIdsRepeticion = (await comunicacionesContext.ClasificacionesRuidoDetalleGestion
-            .Where(c => detalleIdsPendientes.Contains(c.DetalleSugerenciaGestionCorreoId) && !c.ConfirmadaManualmente)
-            .Select(c => c.DetalleSugerenciaGestionCorreoId)
             .ToListAsync(cancellationToken))
             .ToHashSet();
 
-        var mensajesSoloRepeticiones = sugerenciasGestion
-            .Join(detallesPendientes, s => s.Id, d => d.SugerenciaGestionCorreoId, (s, d) => new { s.MensajeId, DetalleId = d.Id })
-            .GroupBy(x => x.MensajeId)
-            .Where(g => g.All(x => detalleIdsRepeticion.Contains(x.DetalleId)))
+        var sinSugerencias = AmbitoComunicacionesSoloInbound.Activo;
+        var detallesPendientes = sinSugerencias ? [] : await (
+            from sugerencia in comunicacionesContext.SugerenciasGestionCorreo
+            join detalle in comunicacionesContext.DetallesSugerenciaGestionCorreo on sugerencia.Id equals detalle.SugerenciaGestionCorreoId
+            where mensajeIds.Contains(sugerencia.MensajeId) && !detalle.Resuelta
+            select new
+            {
+                sugerencia.MensajeId,
+                detalle.TrabajadorId,
+                EsRepeticion = comunicacionesContext.ClasificacionesRuidoDetalleGestion.Any(c =>
+                    c.DetalleSugerenciaGestionCorreoId == detalle.Id && !c.ConfirmadaManualmente)
+            }).ToListAsync(cancellationToken);
+
+        var cartera = new CarteraEnMemoria(alcanceDatos);
+        var mensajesConGestionVisible = new HashSet<Guid>();
+        var mensajesConGestionAprobable = new HashSet<Guid>();
+        foreach (var detalle in detallesPendientes)
+        {
+            if (!await SugerenciasDeConversacionVisibles.GestionVisibleAsync(detalle.TrabajadorId, cartera, cancellationToken))
+                continue;
+
+            mensajesConGestionVisible.Add(detalle.MensajeId);
+            if (!detalle.EsRepeticion)
+                mensajesConGestionAprobable.Add(detalle.MensajeId);
+        }
+
+        var mensajesSoloRepeticiones = detallesPendientes
+            .GroupBy(d => d.MensajeId)
+            .Where(g => SugerenciasDeConversacionVisibles.TieneSoloRepeticionesPendientes(
+                g.Select(d => d.EsRepeticion), mensajesConGestionVisible.Contains(g.Key)))
             .Select(g => g.Key);
 
-        var mensajesRuidoIds = mensajesConMotivo.ToHashSet();
-        mensajesRuidoIds.UnionWith(mensajesSoloRepeticiones);
+        var mensajeIdsAprobables = conversacionPorMensaje
+            .Where(m => idsAbiertas.Contains(m.Value) && !mensajesConMotivo.Contains(m.Key))
+            .Select(m => m.Key)
+            .ToList();
+        var mensajesConAccion = mensajesConGestionAprobable.Intersect(mensajeIdsAprobables).ToHashSet();
 
-        return mensajeIds
-            .Where(mensajesRuidoIds.Contains)
+        if (!sinSugerencias && mensajeIdsAprobables.Count > 0)
+        {
+            var visitasPendientes = await comunicacionesContext.SugerenciasVisitaCorreo
+                .Where(s => mensajeIdsAprobables.Contains(s.MensajeId) && !s.Resuelta)
+                .Select(s => new { s.MensajeId, s.CentroId })
+                .ToListAsync(cancellationToken);
+            foreach (var visita in visitasPendientes)
+            {
+                if (await SugerenciasDeConversacionVisibles.VisitaVisibleAsync(visita.CentroId, cartera, cancellationToken))
+                    mensajesConAccion.Add(visita.MensajeId);
+            }
+        }
+
+        var mensajesRuidoPorConversacion = mensajesConMotivo.Union(mensajesSoloRepeticiones)
             .GroupBy(mensajeId => conversacionPorMensaje[mensajeId])
             .ToDictionary(g => g.Key, g => g.Count());
+        return (mensajesRuidoPorConversacion, mensajesConAccion.Select(id => conversacionPorMensaje[id]).ToHashSet());
     }
 
     /// <summary>
@@ -541,48 +562,6 @@ public class ObtenerConversacionesQueryHandler(
         return porMensaje
             .GroupBy(a => conversacionPorMensaje[a.MensajeId])
             .ToDictionary(g => g.Key, g => g.Sum(a => a.Total));
-    }
-
-    /// <summary>
-    /// Conversaciones con una propuesta de Vega sin resolver: una sugerencia de Visita pendiente o un detalle de sugerencia de
-    /// Gestión pendiente (<c>!Resuelta</c>, como el detalle), salvo lo que el sistema ya clasificó como ruido y nadie
-    /// confirmó a mano: un mensaje con motivo de ruido (<c>ClasificacionRuidoMensaje</c>) no aporta ninguna de las dos
-    /// propuestas, y un detalle de Gestión que repite algo ya reclamado (<c>ClasificacionRuidoDetalleGestion</c>) tampoco.
-    /// Es la regla de <see cref="ContarMensajesRuidoPorConversacionAsync"/> para que una fila no salga a la vez con ruido y con
-    /// acción por aprobar POR LO MISMO. Distinto del detalle, que sigue proyectando esas propuestas como pendientes y las
-    /// agrupa aparte como ruido. Salvedad conocida: un mensaje cuyos detalles de Gestión son todos repetición cuenta como
-    /// ruido en la fila aunque lleve además una sugerencia de Visita pendiente sin clasificar, que sí cuenta aquí. Solo se le pasan los
-    /// mensajes de conversaciones abiertas (DN-L, 2026-11-20: ni Resuelta ni Cerrada, <see cref="GruposEstadoConversacion"/>); el
-    /// detalle, en cambio, sigue proyectando las propuestas de un hilo archivado. Con el marco de Comunicaciones del Tenant solo Inbound (D6=a) no se
-    /// cuentan, como tampoco se proyectan en el detalle ni cuentan como ruido: el indicador revelaría que existen. Es el único
-    /// sitio donde se decide qué es «acción por aprobar» para la fila. Una sola sentencia (UNION), por el presupuesto de SQL.
-    /// </summary>
-    private async Task<HashSet<Guid>> ConversacionesConAccionPorAprobarAsync(
-        IReadOnlyDictionary<Guid, Guid> conversacionPorMensaje, CancellationToken cancellationToken)
-    {
-        var mensajeIds = conversacionPorMensaje.Keys.ToList();
-        if (mensajeIds.Count == 0 || AmbitoComunicacionesSoloInbound.Activo) return [];
-
-        var mensajesConVisita = comunicacionesContext.SugerenciasVisitaCorreo
-            .Where(s => mensajeIds.Contains(s.MensajeId) && !s.Resuelta
-                && !comunicacionesContext.ClasificacionesRuidoMensaje.Any(c =>
-                    c.MensajeId == s.MensajeId && c.Motivo != MotivoRuidoMensaje.Ninguno && !c.ConfirmadaManualmente))
-            .Select(s => s.MensajeId);
-
-        var mensajesConGestion =
-            from detalle in comunicacionesContext.DetallesSugerenciaGestionCorreo
-            where !detalle.Resuelta
-                && !comunicacionesContext.ClasificacionesRuidoDetalleGestion.Any(c =>
-                    c.DetalleSugerenciaGestionCorreoId == detalle.Id && !c.ConfirmadaManualmente)
-            join sugerencia in comunicacionesContext.SugerenciasGestionCorreo on detalle.SugerenciaGestionCorreoId equals sugerencia.Id
-            where mensajeIds.Contains(sugerencia.MensajeId)
-                && !comunicacionesContext.ClasificacionesRuidoMensaje.Any(c =>
-                    c.MensajeId == sugerencia.MensajeId && c.Motivo != MotivoRuidoMensaje.Ninguno && !c.ConfirmadaManualmente)
-            select sugerencia.MensajeId;
-
-        var mensajesConAccion = await mensajesConVisita.Union(mensajesConGestion).ToListAsync(cancellationToken);
-
-        return mensajesConAccion.Select(id => conversacionPorMensaje[id]).ToHashSet();
     }
 
     /// <summary>

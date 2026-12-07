@@ -356,6 +356,7 @@ public class ObtenerConversacionesDatosDeFilaTests
     private sealed class Banda
     {
         private readonly Guid _empresa = Guid.NewGuid();
+        private readonly Guid _centro = Guid.NewGuid();
         public Guid Usuario { get; } = Guid.NewGuid();
         public ComunicacionesQueryContextFalso Comunicaciones { get; } = new();
         private readonly IntegracionesQueryContextFalso _integraciones = new();
@@ -391,7 +392,7 @@ public class ObtenerConversacionesDatosDeFilaTests
         public SugerenciaVisitaCorreo SugerenciaVisita(Mensaje mensaje)
         {
             var sugerencia = new SugerenciaVisitaCorreo(
-                mensaje.Id, Guid.NewGuid(), new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 2), "Visita de mantenimiento", 90, 90, 90);
+                mensaje.Id, _centro, new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 2), "Visita de mantenimiento", 90, 90, 90);
             Comunicaciones.ListaSugerenciasVisitaCorreo.Add(sugerencia);
             return sugerencia;
         }
@@ -436,7 +437,7 @@ public class ObtenerConversacionesDatosDeFilaTests
         private ObtenerConversacionesQueryHandler Handler(IDirectorioUsuariosService? directorio) => new(
             new EmpresasQueryContextFalso(), Comunicaciones, _integraciones, new CentrosQueryContextFalso(),
             new GestionesVacias(), new VisitasVacias(),
-            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: [_empresa]),
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: [_empresa], centroIdsVisibles: [_centro]),
             new CurrentUserServiceFalso(Usuario, "GestorCae"), new SinTenant(),
             directorioUsuarios: directorio);
     }

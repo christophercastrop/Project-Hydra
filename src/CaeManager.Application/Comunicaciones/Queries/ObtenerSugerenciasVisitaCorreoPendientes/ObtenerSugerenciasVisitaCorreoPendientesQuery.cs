@@ -1,6 +1,7 @@
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
+using CaeManager.Application.Integraciones;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Comunicaciones;
 using MediatR;
@@ -9,44 +10,49 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Comunicaciones.Queries.ObtenerSugerenciasVisitaCorreoPendientes;
 
 /// <summary>
-/// Fase F: sugerencias de visita detectadas por IA (correo o WhatsApp, ver
-/// <see cref="Conversacion.Canal"/>) todavía sin resolver — el punto de
-/// entrada que la Bandeja del gestor usa para saber si hay una "visita
-/// sorpresa" pendiente de confirmar, sin tener que abrir /comunicaciones.
+/// Sugerencias de Visita pendientes de Mi trabajo y de la Bandeja del Gestor CAE. El usuario debe poder
+/// ver la conversación de origen (correo o WhatsApp) y cumplir el filtro de cartera de Centros.
 /// </summary>
 [AreaDelEncargo("Comunicaciones")]
 public record ObtenerSugerenciasVisitaCorreoPendientesQuery : IRequest<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>>;
 
-/// <param name="ClienteId">Cliente del Centro detectado — null cuando la IA no pudo resolver un Centro. Alimenta la agrupación "por situación" del rediseño de Inicio (hallazgo P-03 de la auditoría de producto 2026-08-16).</param>
+/// <param name="ClienteId">Cliente empresarial del Centro detectado, o null si no se ha podido identificar. Alimenta la agrupación por situación de Inicio.</param>
 public record SugerenciaVisitaCorreoPendienteDto(
     Guid Id, Guid? CentroId, string? CentroNombre, DateOnly? FechaInicioSugerida, string Resumen, CanalConversacion Canal,
     DateTime CreadaEnUtc, Guid? ClienteId = null, string? ClienteNombre = null);
 
 public class ObtenerSugerenciasVisitaCorreoPendientesQueryHandler(
     IComunicacionesQueryContext comunicacionesContext, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
-    IAlcanceDatosService alcanceDatos)
+    IIntegracionesQueryContext integracionesContext, IAlcanceDatosService alcanceDatos, ICurrentUserService usuarioActual,
+    ITenantActual tenantActual)
     : IRequestHandler<ObtenerSugerenciasVisitaCorreoPendientesQuery, IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>>
 {
     public async Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> Handle(
         ObtenerSugerenciasVisitaCorreoPendientesQuery request, CancellationToken cancellationToken) =>
-        await CalcularAsync(await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken), cancellationToken);
+        await CalcularAsync(await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken),
+            alcanceDeSesion: alcanceDatos, cancellationToken);
 
     /// <summary>
-    /// Las sugerencias con el alcance de Centros ya resuelto. <see cref="Handle"/> lo resuelve para el
-    /// usuario de la sesión; un trabajo de fondo no tiene usuario, y por <see cref="IAlcanceDatosService"/>
-    /// obtendría una lista vacía, así que llama aquí con <paramref name="centroIdsVisibles"/> a <c>null</c>:
-    /// el Tenant entero, ya acotado por <see cref="AmbitoTenantExplicito"/> y por RLS, también las
-    /// sugerencias sin Centro resuelto, igual que las ve quien tiene acceso total. Es un parámetro de este
-    /// método, y la Query no lleva ningún campo de alcance, para que ninguna sesión de usuario pueda pedirlo.
+    /// Calcula las sugerencias para el trabajo de fondo sin sesión de usuario. Con <paramref name="centroIdsVisibles"/>
+    /// a <c>null</c> incluye también las sugerencias sin Centro resuelto, dentro del Tenant acotado por
+    /// <see cref="AmbitoTenantExplicito"/> y por RLS. Excluye los buzones personales y las conexiones eliminadas.
+    /// Las peticiones de usuario pasan por <see cref="Handle"/>.
     /// </summary>
-    public async Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> CalcularAsync(
-        IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> CalcularAsync(
+        IReadOnlyList<Guid>? centroIdsVisibles, CancellationToken cancellationToken) =>
+        CalcularAsync(centroIdsVisibles, alcanceDeSesion: null, cancellationToken);
+
+    private async Task<IReadOnlyList<SugerenciaVisitaCorreoPendienteDto>> CalcularAsync(
+        IReadOnlyList<Guid>? centroIdsVisibles, IAlcanceDatosService? alcanceDeSesion, CancellationToken cancellationToken)
     {
+        var conversaciones = await ConversacionesVisibles.FiltrarAsync(
+            comunicacionesContext.Conversaciones, alcanceDeSesion, usuarioActual, integracionesContext, tenantActual,
+            exigirConexionExistente: true, cancellationToken);
         var consulta =
             from sugerencia in comunicacionesContext.SugerenciasVisitaCorreo
             where !sugerencia.Resuelta
             join mensaje in comunicacionesContext.Mensajes on sugerencia.MensajeId equals mensaje.Id
-            join conversacion in comunicacionesContext.Conversaciones on mensaje.ConversacionId equals conversacion.Id
+            join conversacion in conversaciones on mensaje.ConversacionId equals conversacion.Id
             select new { sugerencia, conversacion.Canal };
 
         // Sin Centro resuelto no hay forma de acotar por cartera — se

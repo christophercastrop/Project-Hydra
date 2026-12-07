@@ -1,3 +1,4 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
@@ -42,8 +43,14 @@ public record SubcontrataDetalleDto(
 /// </summary>
 public class ObtenerSubcontrataPorIdQueryHandler(
     IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna)
-    : IRequestHandler<ObtenerSubcontrataPorIdQuery, SubcontrataDetalleDto?>
+    : IRequestHandler<ObtenerSubcontrataPorIdQuery, SubcontrataDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Subcontrata";
+
+    // El historial reutiliza los filtros de la ficha, sin otra lectura del discriminador.
+    async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
+        await Handle(new ObtenerSubcontrataPorIdQuery(entidadId), cancellationToken) is not null;
+
     public async Task<SubcontrataDetalleDto?> Handle(ObtenerSubcontrataPorIdQuery request, CancellationToken cancellationToken)
     {
         if (!await alcanceDatos.SubcontrataVisibleAsync(request.Id, cancellationToken)) return null;
@@ -81,9 +88,14 @@ public class ObtenerSubcontrataPorIdQueryHandler(
 
         var veLaNota = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
 
+        // El texto persistido que el enum no reconoce se proyecta como Gestionada, el valor por defecto de ADR-005.
+        var nivelServicio = Enum.TryParse<NivelServicioSubcontrata>(subcontrata.NivelServicio, out var nivel)
+            ? nivel
+            : NivelServicioSubcontrata.Gestionada;
+
         return new SubcontrataDetalleDto(
             subcontrata.Id, subcontrata.RazonSocial, subcontrata.Cif, subcontrata.CreadoEnUtc, clienteIds, nombresEmpresasPropias.Keys.ToList(),
-            subcontrata.Version, Enum.Parse<NivelServicioSubcontrata>(subcontrata.NivelServicio),
+            subcontrata.Version, nivelServicio,
             Notas: veLaNota ? subcontrata.Notas : null, NotaInternaVisible: veLaNota)
         {
             NombresEmpresasPropias = nombresEmpresasPropias

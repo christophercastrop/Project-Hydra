@@ -263,6 +263,7 @@ namespace CaeManager.IntegrationTests.Inbound.Comercial
             servicios.AddSingleton<CaeManager.Application.Configuracion.IConfiguracionQueryContext>(runtime);
             servicios.AddSingleton<CaeManager.Application.Visitas.IVisitasQueryContext>(runtime);
             servicios.AddSingleton<CaeManager.Application.Comunicaciones.IComunicacionesQueryContext>(runtime);
+            servicios.AddSingleton<CaeManager.Application.Integraciones.IIntegracionesQueryContext>(runtime);
             servicios.AddSingleton<CaeManager.Application.Integraciones.IProveedoresPlataformaCaeQueryContext>(runtime);
             servicios.AddSingleton<ICurrentUserService>(usuario);
             // El alcance real, con el criterio real de AddApplication (CriterioDeOutbound → TenantSoloInboundService →
