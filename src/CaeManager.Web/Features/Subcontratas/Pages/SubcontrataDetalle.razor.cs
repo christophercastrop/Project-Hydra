@@ -5,7 +5,6 @@ using CaeManager.Application.Asignaciones.Queries.ObtenerAsignacionesDocumentaci
 using CaeManager.Application.Centros;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
 using CaeManager.Application.Common;
-using CaeManager.Application.Empresas.Queries.ObtenerEmpresasParaSelector;
 using CaeManager.Application.Subcontratas.Commands.CambiarNivelServicioSubcontrata;
 using CaeManager.Application.Subcontratas.Commands.EliminarSubcontrata;
 using CaeManager.Application.Subcontratas.Commands.EliminarVerificacionExterna;
@@ -135,11 +134,10 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
     private bool _errorCentros;
 
     /// <summary>
-    /// Nombres de las contrapartes de la relación, por Id. <see cref="SubcontrataDetalleDto"/> ya aplica
-    /// la cartera efectiva al conjunto de contrapartes que se muestra y se cuenta.
+    /// Nombres de los Clientes empresariales incluidos en el detalle. Los nombres de las Empresas propias
+    /// ya llegan en <see cref="SubcontrataDetalleDto"/> con el ámbito efectivo de ese eje.
     /// </summary>
     private IReadOnlyDictionary<Guid, string> _nombresClientes = new Dictionary<Guid, string>();
-    private IReadOnlyDictionary<Guid, string> _nombresEmpresas = new Dictionary<Guid, string>();
     private bool _nombresCargados;
     private bool _errorNombres;
 
@@ -305,7 +303,6 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
         _cargandoCentros = true;
         _errorCentros = false;
         _nombresClientes = new Dictionary<Guid, string>();
-        _nombresEmpresas = new Dictionary<Guid, string>();
         _nombresCargados = false;
         _errorNombres = false;
         _credencial = null;
@@ -458,7 +455,7 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
         var detalle = _detalle;
         _errorNombres = false;
 
-        if (detalle.ClienteIds.Count == 0 && detalle.EmpresaIds.Count == 0)
+        if (detalle.ClienteIds.Count == 0)
         {
             _nombresCargados = true;
             return;
@@ -466,13 +463,11 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
 
         try
         {
-            var clientes = detalle.ClienteIds.Count == 0 ? [] : await Mediator.Send(new ObtenerClientesParaSelectorQuery(), _cancelacion);
-            if (carga != _cargaNombres) return;
-            var empresas = detalle.EmpresaIds.Count == 0 ? [] : await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(), _cancelacion);
+            var clientes = await Mediator.Send(new ObtenerClientesParaSelectorQuery(), _cancelacion);
             if (carga != _cargaNombres) return;
 
-            _nombresClientes = clientes.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().RazonSocial);
-            _nombresEmpresas = empresas.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First().RazonSocial);
+            _nombresClientes = clientes.Where(c => detalle.ClienteIds.Contains(c.Id))
+                .GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First().RazonSocial);
             _nombresCargados = true;
         }
         catch (Exception)
@@ -1007,11 +1002,15 @@ public partial class SubcontrataDetalle : CaeManager.Web.Components.PaginaIntera
             ? Textos["DescripcionNivelGestionada360"]
             : Textos["DescripcionNivelSupervisada360"];
 
-    private string TextoRelaciones(IReadOnlyList<Guid> ids, IReadOnlyDictionary<Guid, string> nombresPorId)
+    private string TextoRelaciones(IReadOnlyList<Guid> ids, IReadOnlyDictionary<Guid, string>? nombresPorId = null)
     {
         if (ids.Count == 0) return "—";
-        if (_errorNombres) return ids.Count == 1 ? Textos["RelacionesErrorNombresUno"] : Textos["RelacionesErrorNombresVarios", ids.Count];
-        if (!_nombresCargados) return ids.Count.ToString(CultureInfo.CurrentCulture);
+        if (nombresPorId is null)
+        {
+            if (_errorNombres) return ids.Count == 1 ? Textos["RelacionesErrorNombresUno"] : Textos["RelacionesErrorNombresVarios", ids.Count];
+            if (!_nombresCargados) return ids.Count.ToString(CultureInfo.CurrentCulture);
+            nombresPorId = _nombresClientes;
+        }
 
         var nombres = ids.Where(nombresPorId.ContainsKey)
             .Select(id => nombresPorId[id])

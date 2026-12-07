@@ -8,8 +8,10 @@ using CaeManager.Application.Plataforma;
 using CaeManager.Application.Subcontratas.Commands.CrearSubcontrata;
 using CaeManager.Application.Subcontratas.Commands.EditarSubcontrata;
 using CaeManager.Application.Subcontratas.Queries.ObtenerSubcontrataPorId;
+using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.RelacionesEmpresariales;
 using CaeManager.Domain.Subcontratas;
 using CaeManager.Infrastructure.Autorizacion;
@@ -174,8 +176,7 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Gemelo de Subcontrata, en el eje de Empresas: empresaUno queda fuera del alcance de gestión,
-    /// así que una edición que no la menciona no cierra la arista Subcontrata → empresaUno.
+    /// Una Empresa propia que se mostró pero ya queda fuera del ámbito de gestión sigue vinculada.
     /// </summary>
     [Fact]
     public async Task EditarSubcontrataCommand_no_cierra_por_ausencia_una_Empresa_fuera_de_la_cartera()
@@ -203,7 +204,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
             var resultado = await handler.Handle(
-                new EditarSubcontrataCommand(subcontrataId, "Subcontrata Cartera Uno S.L.", "B10380947", [], []),
+                new EditarSubcontrataCommand(subcontrataId, "Subcontrata Cartera Uno S.L.", "B10380947", [], [],
+                    EmpresasPropiasMostradas: [empresaUno]),
                 CancellationToken.None);
 
             resultado.EsExitoso.Should().BeTrue();
@@ -211,12 +213,11 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
 
         await using var verificacion = CrearContexto();
         (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == empresaUno))
-            .EstaVigente.Should().BeTrue("empresaUno está fuera de la cartera: el usuario no pudo desmarcarla");
+            .EstaVigente.Should().BeTrue("la Empresa propia mostrada queda fuera del ámbito de gestión al guardar");
     }
 
     /// <summary>
-    /// Gemelo del anterior en el eje de Clientes empresariales: clienteUno no está en la cartera de
-    /// lectura de Clientes, así que la edición que no lo menciona no cierra la arista.
+    /// Un Cliente empresarial que se mostró pero ya queda fuera del ámbito de la Asignación de Cartera sigue vinculado.
     /// </summary>
     [Fact]
     public async Task EditarSubcontrataCommand_no_cierra_por_ausencia_un_Cliente_fuera_de_la_cartera()
@@ -237,14 +238,14 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
         await using (var contexto = CrearContexto())
         {
             var resultado = await EditarSubcontrataConCartera(contexto, subcontrataId, "Subcontrata Cartera Dos S.L.", "B10380970",
-                clienteIds: [], empresaIds: [], carteraDeClientes: []);
+                clienteIds: [], empresaIds: [], carteraDeClientes: [], clientesMostrados: [clienteUno]);
 
             resultado.EsExitoso.Should().BeTrue();
         }
 
         await using var verificacion = CrearContexto();
         (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == clienteUno))
-            .EstaVigente.Should().BeTrue("clienteUno está fuera de la cartera: el usuario no pudo desmarcarlo");
+            .EstaVigente.Should().BeTrue("el Cliente empresarial mostrado queda fuera del ámbito efectivo al guardar");
     }
 
     /// <summary>
@@ -323,7 +324,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
     /// </summary>
     private static async Task<Result> EditarSubcontrataConCartera(
         CaeManagerDbContext contexto, Guid subcontrataId, string razonSocial, string cif,
-        IReadOnlyList<Guid> clienteIds, IReadOnlyList<Guid> empresaIds, IReadOnlyList<Guid> carteraDeClientes)
+        IReadOnlyList<Guid> clienteIds, IReadOnlyList<Guid> empresaIds, IReadOnlyList<Guid> carteraDeClientes,
+        IReadOnlyList<Guid>? clientesMostrados = null)
     {
         var handler = new EditarSubcontrataCommandHandler(
             new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
@@ -332,7 +334,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
             contexto, new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
             new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
-        return await handler.Handle(new EditarSubcontrataCommand(subcontrataId, razonSocial, cif, clienteIds, empresaIds), CancellationToken.None);
+        return await handler.Handle(new EditarSubcontrataCommand(subcontrataId, razonSocial, cif, clienteIds, empresaIds,
+            ClientesEmpresarialesMostrados: clientesMostrados), CancellationToken.None);
     }
 
     /// <summary>
@@ -433,25 +436,34 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 "único candidato coherente: la Empresa vinculada ya servía a este Cliente");
     }
 
-    [Fact]
-    public async Task EditarSubcontrataCommand_diffs_de_ambos_ejes_sobre_la_arista()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EditarSubcontrataCommand_vincula_y_solo_cierra_la_Empresa_propia_si_se_mostro(bool empresaMostrada)
     {
-        Guid subcontrataId, cliente, empresaUno, empresaDos;
+        Guid subcontrataId, cliente, clienteVinculado, empresaUno, empresaDos, empresaNoMostrada;
         await using (var contexto = CrearContexto())
         {
             var cli = Empresa.CrearComoCliente("Cliente Fuente Unica Cinco S.A.", "B10380285", false, null, null);
+            var cliVinculado = Empresa.CrearComoCliente("Cliente empresarial vinculado S.A.", "B10380418", false, null, null);
             var e1 = new Empresa("Empresa Fuente Unica Cuatro S.L.", "B10380293");
             var e2 = new Empresa("Empresa Fuente Unica Cinco S.L.", "B10380301");
-            contexto.Empresas.AddRange(cli, e1, e2);
+            var eNoMostrada = new Empresa("Empresa propia no mostrada S.L.", "B10380426");
+            contexto.Empresas.AddRange(cli, cliVinculado, e1, e2, eNoMostrada);
             await contexto.SaveChangesAsync();
-            cliente = cli.Id; empresaUno = e1.Id; empresaDos = e2.Id;
+            cliente = cli.Id; clienteVinculado = cliVinculado.Id;
+            empresaUno = e1.Id; empresaDos = e2.Id; empresaNoMostrada = eNoMostrada.Id;
 
             var subcontrata = Empresa.CrearComoSubcontrata("Subcontrata Fuente Unica Dos S.L.", "B10380319", NivelServicioSubcontrata.Gestionada.ToString());
             contexto.Empresas.Add(subcontrata);
             await contexto.SaveChangesAsync();
             subcontrataId = subcontrata.Id;
 
-            contexto.RelacionesEmpresariales.Add(RelacionEmpresarial.Crear(subcontrataId, empresaUno, DateTime.UtcNow));
+            var ahora = DateTime.UtcNow;
+            contexto.RelacionesEmpresariales.AddRange(
+                RelacionEmpresarial.Crear(subcontrataId, empresaUno, ahora),
+                RelacionEmpresarial.Crear(subcontrataId, empresaNoMostrada, ahora),
+                RelacionEmpresarial.Crear(subcontrataId, clienteVinculado, ahora));
             await contexto.SaveChangesAsync();
         }
 
@@ -464,9 +476,10 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
                 new TenantActualDeLimiteTenantTec(Guid.NewGuid()), OutboundTenantTecAbierto.Instancia,
                 new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
 
-            // Deseado: quitar empresaUno, añadir empresaDos y el cliente.
+            // Se añaden la segunda Empresa propia y el Cliente empresarial. La baja exige haber mostrado la primera Empresa propia.
             var resultado = await handler.Handle(
-                new EditarSubcontrataCommand(subcontrataId, "Subcontrata Fuente Unica Dos S.L.", "B10380319", [cliente], [empresaDos]),
+                new EditarSubcontrataCommand(subcontrataId, "Subcontrata Fuente Unica Dos S.L.", "B10380319", [cliente], [empresaDos],
+                    EmpresasPropiasMostradas: empresaMostrada ? [empresaUno] : null),
                 CancellationToken.None);
 
             resultado.EsExitoso.Should().BeTrue();
@@ -474,11 +487,15 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
 
         await using var verificacion = CrearContexto();
         (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == empresaUno))
-            .EstaVigente.Should().BeFalse("empresaUno se quitó — cerrar, no borrar");
+            .EstaVigente.Should().Be(!empresaMostrada);
         (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == empresaDos))
             .EstaVigente.Should().BeTrue();
         (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == cliente))
             .EstaVigente.Should().BeTrue();
+        (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == clienteVinculado))
+            .EstaVigente.Should().BeTrue("el llamador omitió las contrapartes mostradas del eje de Clientes empresariales");
+        (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == empresaNoMostrada))
+            .EstaVigente.Should().BeTrue("el formulario no mostró esta Empresa propia");
     }
 
     [Fact]
@@ -691,7 +708,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
             // Guardado "sin cambios": el request es literalmente lo que el DTO trajo.
             var resultado = await handler.Handle(
                 new EditarSubcontrataCommand(
-                    dto.Id, dto.RazonSocial, dto.Cif, dto.ClienteIds, dto.EmpresaIds, dto.Version),
+                    dto.Id, dto.RazonSocial, dto.Cif, dto.ClienteIds, dto.EmpresaIds, dto.Version,
+                    ClientesEmpresarialesMostrados: dto.ClienteIds, EmpresasPropiasMostradas: dto.EmpresaIds),
                 CancellationToken.None);
 
             resultado.EsExitoso.Should().BeTrue();
@@ -701,6 +719,74 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
         (await verificacion.RelacionesEmpresariales.CountAsync(r => r.ProveedoraId == subcontrataId && r.VigenciaHasta == null))
             .Should().Be(3,
                 "un guardado sin cambios no debe cerrar NADA — tampoco la relación con la contraparte soft-deleted que el DTO no pudo mostrar");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ampliar_la_cartera_entre_leer_y_guardar_solo_permite_cerrar_el_Cliente_empresarial_desmarcado(bool desmarcarMostrado)
+    {
+        var gestorCae = Guid.NewGuid();
+        var ahora = DateTime.UtcNow;
+        var subcontrata = Empresa.CrearComoSubcontrata("Subcontrata Cartera Ampliada", "B10380400", NivelServicioSubcontrata.Gestionada.ToString());
+        var mostrado = Empresa.CrearComoCliente("Cliente empresarial A", "B10380418", false, null, null);
+        var incorporado = Empresa.CrearComoCliente("Cliente empresarial B", "B10380426", false, null, null);
+
+        void OtorgarCartera(CaeManagerDbContext contexto, Guid clienteEmpresarial)
+        {
+            var operacion = AsignacionOperacion.Interna(_tenant, ServicioCae.Outbound,
+                AmbitoAsignacion.DeRelacionCliente(clienteEmpresarial), ahora, null, ahora);
+            contexto.AsignacionesOperacion.Add(operacion);
+            contexto.AsignacionesCartera.Add(AsignacionCartera.Interna(
+                operacion, gestorCae, AmbitoAsignacion.Universal, ahora, null, ahora));
+        }
+
+        await using (var siembra = CrearContexto())
+        {
+            siembra.Empresas.AddRange(subcontrata, mostrado, incorporado);
+            await siembra.SaveChangesAsync();
+            siembra.RelacionesEmpresariales.AddRange(
+                RelacionEmpresarial.Crear(subcontrata.Id, mostrado.Id, ahora),
+                RelacionEmpresarial.Crear(subcontrata.Id, incorporado.Id, ahora));
+            OtorgarCartera(siembra, mostrado.Id);
+            await siembra.SaveChangesAsync();
+        }
+
+        await using var contexto = CrearContexto();
+        var alcance = new AlcanceDatosService(contexto,
+            new CurrentUserServiceFalso(gestorCae, "GestorCae", tenantOrigenId: _tenant),
+            new TenantActualAmbiental { TenantId = _tenant }, new SesionPrivilegiadaAusente());
+        var consulta = new ObtenerSubcontrataPorIdQueryHandler(contexto, alcance, PoliticaNotaInternaPruebas.Con("GestorCae"));
+        var ficha = (await consulta.Handle(new ObtenerSubcontrataPorIdQuery(subcontrata.Id), CancellationToken.None))!;
+        ficha.ClienteIds.Should().Equal(mostrado.Id);
+
+        await using (var asignacion = CrearContexto())
+        {
+            OtorgarCartera(asignacion, incorporado.Id);
+            await asignacion.SaveChangesAsync();
+        }
+
+        var comando = new EditarSubcontrataCommand(
+            ficha.Id, ficha.RazonSocial, ficha.Cif, desmarcarMostrado ? [] : ficha.ClienteIds, ficha.EmpresaIds, ficha.Version,
+            ClientesEmpresarialesMostrados: ficha.ClienteIds, EmpresasPropiasMostradas: ficha.EmpresaIds);
+        var handler = new EditarSubcontrataCommandHandler(
+            new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
+            new GuardDeCierreDeArista(contexto, contexto, contexto),
+            alcance, contexto, new TenantActualDeLimiteTenantTec(_tenant), OutboundTenantTecAbierto.Instancia,
+            new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
+        var resultado = await new InvalidacionAlcanceBehavior<EditarSubcontrataCommand, Result>(alcance)
+            .Handle(comando, async ct =>
+            {
+                (await alcance.ObtenerClienteIdsVisiblesAsync(ct)).Should().BeEquivalentTo([mostrado.Id, incorporado.Id]);
+                return await handler.Handle(comando, ct);
+            }, CancellationToken.None);
+        resultado.EsExitoso.Should().BeTrue();
+
+        await using var verificacion = CrearContexto();
+        var relaciones = await verificacion.RelacionesEmpresariales.Where(r => r.ProveedoraId == subcontrata.Id)
+            .ToDictionaryAsync(r => r.ClienteId, r => r.VigenciaHasta);
+        relaciones[mostrado.Id].HasValue.Should().Be(desmarcarMostrado);
+        relaciones[incorporado.Id].Should().BeNull("la ampliación de cartera no marca el Cliente empresarial B en el formulario ya abierto");
     }
 
     private async Task<ResultadoImportacionCombinadaDto> EjecutarImportacionAsync(PlanImportacionCombinadaDto plan)

@@ -20,13 +20,17 @@ public record ObtenerSubcontrataPorIdQuery(Guid Id) : IRequest<SubcontrataDetall
 /// </param>
 public record SubcontrataDetalleDto(
     Guid Id, string RazonSocial, string? Cif, DateTime CreadoEnUtc, IReadOnlyList<Guid> ClienteIds, IReadOnlyList<Guid> EmpresaIds,
-    Guid Version, NivelServicioSubcontrata NivelServicio, string? Notas, bool NotaInternaVisible);
+    Guid Version, NivelServicioSubcontrata NivelServicio, string? Notas, bool NotaInternaVisible)
+{
+    /// <summary>Nombres de las Empresas propias incluidas en <see cref="EmpresaIds"/>.</summary>
+    public IReadOnlyDictionary<Guid, string> NombresEmpresasPropias { get; init; } = new Dictionary<Guid, string>();
+}
 
 /// <summary>
-/// <c>ClienteIds</c> contiene los Clientes empresariales visibles y <c>EmpresaIds</c> las Empresas propias
-/// visibles para gestión. Ambos ejes salen de relaciones vigentes con contrapartes activas. La clasificación
-/// de <c>ContrapartesVigentes</c> y estas mismas reglas de cartera delimitan las bajas por ausencia de
-/// <c>EditarSubcontrataCommand</c>, de modo que un guardado sin cambios conserva las relaciones ocultas.
+/// Ambos ejes salen de Relaciones Empresariales vigentes con contrapartes activas. <c>ClienteIds</c>
+/// contiene los Clientes empresariales visibles y <c>EmpresaIds</c> las Empresas propias dentro del ámbito
+/// de gestión o, para el Usuario de Cliente, del ámbito de lectura. El formulario envía por separado
+/// las contrapartes que mostró marcadas para delimitar las bajas por ausencia de <c>EditarSubcontrataCommand</c>.
 ///
 /// <para>
 /// <b>Nota interna: el corte es de aquí, no de la página.</b> La subcontrata la lee también el rol Cliente (usuario
@@ -64,19 +68,25 @@ public class ObtenerSubcontrataPorIdQueryHandler(
             .ToListAsync(cancellationToken);
 
         var contrapartesEmpresaPropia = empresasContext.Empresas.Where(e => e.EsPropia);
-        var empresasGestionables = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
-        if (empresasGestionables is not null)
-            contrapartesEmpresaPropia = contrapartesEmpresaPropia.Where(e => empresasGestionables.Contains(e.Id));
+        var empresasVisibles = await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken)
+            ? await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken)
+            : await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
+        if (empresasVisibles is not null)
+            contrapartesEmpresaPropia = contrapartesEmpresaPropia.Where(e => empresasVisibles.Contains(e.Id));
 
-        var empresaIds = await relacionesVigentes
-            .Join(contrapartesEmpresaPropia, r => r.ClienteId, e => e.Id, (r, e) => e.Id)
-            .ToListAsync(cancellationToken);
+        var nombresEmpresasPropias = await relacionesVigentes
+            .Join(contrapartesEmpresaPropia, r => r.ClienteId, e => e.Id, (r, e) => new { e.Id, e.RazonSocial })
+            .Distinct()
+            .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
 
         var veLaNota = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
 
         return new SubcontrataDetalleDto(
-            subcontrata.Id, subcontrata.RazonSocial, subcontrata.Cif, subcontrata.CreadoEnUtc, clienteIds, empresaIds,
+            subcontrata.Id, subcontrata.RazonSocial, subcontrata.Cif, subcontrata.CreadoEnUtc, clienteIds, nombresEmpresasPropias.Keys.ToList(),
             subcontrata.Version, Enum.Parse<NivelServicioSubcontrata>(subcontrata.NivelServicio),
-            Notas: veLaNota ? subcontrata.Notas : null, NotaInternaVisible: veLaNota);
+            Notas: veLaNota ? subcontrata.Notas : null, NotaInternaVisible: veLaNota)
+        {
+            NombresEmpresasPropias = nombresEmpresasPropias
+        };
     }
 }

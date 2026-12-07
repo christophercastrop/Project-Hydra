@@ -66,11 +66,11 @@ public record ObtenerEmpresasQuery(
 /// <param name="DeteccionesPendientes">
 /// Número de altas y bajas de personal detectadas por IA sin resolver, agregado en lote para la página.
 /// Aplica el mismo ámbito de gestión de Empresas que <c>ObtenerDeteccionesPorEmpresaQuery</c>.
-/// El valor es cero cuando la Empresa queda fuera del ámbito de gestión o carece de detecciones pendientes.
+/// Es nulo fuera del ámbito de gestión y cero cuando la Empresa se puede gestionar y carece de detecciones pendientes.
 /// </param>
 public record EmpresaListaDto(
     Guid Id, string RazonSocial, string? Cif, DateTime CreadoEnUtc,
-    EstadoDocumento? EstadoDocumental = null, int? CumplimientoPorcentaje = null, int DeteccionesPendientes = 0)
+    EstadoDocumento? EstadoDocumental = null, int? CumplimientoPorcentaje = null, int? DeteccionesPendientes = null)
 {
     /// <summary>
     /// Los documentos de ámbito Empresa que explican su <see cref="EstadoDocumental"/> y los demás que piden
@@ -579,23 +579,26 @@ public class ObtenerEmpresasQueryHandler(
     }
 
     /// <summary>
-    /// Cuenta en lote las detecciones pendientes de las Empresas de la página visibles para gestión.
+    /// Cuenta en lote las detecciones pendientes y devuelve una entrada, incluso con cero, para cada
+    /// Empresa de la página dentro del ámbito de gestión. Una Empresa fuera de ese ámbito queda sin entrada.
     /// </summary>
-    private async Task<Dictionary<Guid, int>> ContarDeteccionesPendientesPorEmpresaAsync(
+    private async Task<Dictionary<Guid, int?>> ContarDeteccionesPendientesPorEmpresaAsync(
         IReadOnlyList<Guid> empresaIds, CancellationToken cancellationToken)
     {
-        if (empresaIds.Count == 0) return new Dictionary<Guid, int>();
+        if (empresaIds.Count == 0) return [];
 
         var empresasGestionables = await alcanceDatos.ObtenerEmpresaIdsParaGestionAsync(cancellationToken);
         if (empresasGestionables is not null)
             empresaIds = empresaIds.Intersect(empresasGestionables).ToList();
 
-        if (empresaIds.Count == 0) return new Dictionary<Guid, int>();
+        if (empresaIds.Count == 0) return [];
 
-        return await trabajadoresContext.DeteccionesTrabajador
+        var recuentos = await trabajadoresContext.DeteccionesTrabajador
             .Where(d => !d.Resuelta && empresaIds.Contains(d.EmpresaId))
             .GroupBy(d => d.EmpresaId)
             .Select(g => new { EmpresaId = g.Key, Cantidad = g.Count() })
             .ToDictionaryAsync(x => x.EmpresaId, x => x.Cantidad, cancellationToken);
+
+        return empresaIds.ToDictionary(id => id, id => (int?)recuentos.GetValueOrDefault(id));
     }
 }

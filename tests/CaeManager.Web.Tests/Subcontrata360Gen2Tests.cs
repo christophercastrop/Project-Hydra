@@ -765,9 +765,11 @@ public partial class Subcontrata360Gen2Tests : BunitContext
         var clienteSinNombre = Guid.NewGuid();
         var montajes = Guid.NewGuid();
         var mediador = Registrar(new MediatorFalso());
-        mediador.Detalles[id] = Detalle(id, "Pinturas Lauburu S.A.", clientes: [refrielectric, clienteSinNombre], empresas: [montajes]);
+        mediador.Detalles[id] = Detalle(id, "Pinturas Lauburu S.A.", clientes: [refrielectric, clienteSinNombre], empresas: [montajes]) with
+        {
+            NombresEmpresasPropias = new Dictionary<Guid, string> { [montajes] = "Montajes Ebro S.L." }
+        };
         mediador.Clientes.Add(new(refrielectric, "Refrielectric S.A."));
-        mediador.Empresas.Add(new(montajes, "Montajes Ebro S.L."));
 
         var cut = Renderizar(id);
 
@@ -1174,10 +1176,19 @@ public partial class Subcontrata360Gen2Tests : BunitContext
     public async Task Guardar_la_edicion_envia_los_datos_editados_y_vuelve_a_la_lectura_con_la_cabecera_refrescada()
     {
         var escena = PrepararEdicion(new MediatorFalso());
+        var contratanteInicial = Guid.NewGuid();
+        escena.Mediador.Empresas.Add(new(contratanteInicial, "Contratante inicial S.L."));
+        escena.Mediador.Detalles[escena.Original.Id] = escena.Original with
+        {
+            ClienteIds = [escena.Refrielectric, Guid.NewGuid()],
+            EmpresaIds = [contratanteInicial, Guid.NewGuid()]
+        };
         var cut = await AbrirEdicionAsync(escena);
 
         await Control(cut, "Razón social").InputAsync(new ChangeEventArgs { Value = "Pinturas Lauburu Norte S.A." });
         await Control(cut, "Identificación fiscal *").InputAsync(new ChangeEventArgs { Value = "B12345674" });
+        await Casilla(cut, "Refrielectric S.A.").ChangeAsync(new ChangeEventArgs { Value = false });
+        await Casilla(cut, "Contratante inicial S.L.").ChangeAsync(new ChangeEventArgs { Value = false });
         await Casilla(cut, "Talleres Arrasate S.Coop.").ChangeAsync(new ChangeEventArgs { Value = true });
         await Casilla(cut, "Montajes Ebro S.L.").ChangeAsync(new ChangeEventArgs { Value = true });
         // Lo que devolverá la cabecera al volver a pedirla.
@@ -1189,8 +1200,10 @@ public partial class Subcontrata360Gen2Tests : BunitContext
         comando.Id.Should().Be(escena.Original.Id);
         comando.RazonSocial.Should().Be("Pinturas Lauburu Norte S.A.");
         comando.Cif.Should().Be("B12345674");
-        comando.ClienteIds.Should().BeEquivalentTo([escena.Refrielectric, escena.Arrasate], "se conserva el que tenía y se añade el marcado");
+        comando.ClienteIds.Should().BeEquivalentTo([escena.Arrasate]);
         comando.EmpresaIds.Should().BeEquivalentTo([escena.Montajes]);
+        comando.ClientesEmpresarialesMostrados.Should().Equal(escena.Refrielectric);
+        comando.EmpresasPropiasMostradas.Should().Equal(contratanteInicial);
         comando.Version.Should().Be(escena.Original.Version, "la versión leída es la que protege contra una edición concurrente");
 
         cut.Find(".cabecera-subcontrata-360 h2").TextContent.Trim().Should().Be("Pinturas Lauburu Norte S.A.");

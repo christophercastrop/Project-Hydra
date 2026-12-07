@@ -371,15 +371,19 @@ public class F42bRelacionEmpresarialDiscriminadorTests : IAsyncLifetime
             .Handle(consulta, CancellationToken.None);
         paraPortal.Should().NotBeNull();
         paraPortal!.ClienteIds.Should().Equal(clienteVisible.Id);
-        paraPortal.EmpresaIds.Should().BeEmpty();
+        paraPortal.EmpresaIds.Should().Equal(empresaVisible.Id);
+        paraPortal.NombresEmpresasPropias.Keys.Should().Equal(empresaVisible.Id);
+        paraPortal.NombresEmpresasPropias[empresaVisible.Id].Should().Be(empresaVisible.RazonSocial);
 
-        var carteraDeGestion = new AlcanceDatosServiceFalso(clienteIds: [clienteVisible.Id], empresaIds: [empresaVisible.Id],
-            subcontrataIds: [subcontrata.Id]);
+        var carteraDeGestion = new AlcanceDatosServiceFalso(clienteIds: [clienteVisible.Id],
+            empresaIds: [empresaVisible.Id, empresaAjena.Id], subcontrataIds: [subcontrata.Id],
+            empresaIdsParaGestion: [empresaVisible.Id]);
         var paraGestion = await new ObtenerSubcontrataPorIdQueryHandler(contexto, carteraDeGestion, PoliticaNotaInternaPruebas.Con("GestorCae"))
             .Handle(consulta, CancellationToken.None);
         paraGestion.Should().NotBeNull();
         paraGestion!.ClienteIds.Should().Equal(clienteVisible.Id);
         paraGestion.EmpresaIds.Should().Equal(empresaVisible.Id);
+        paraGestion.NombresEmpresasPropias.Keys.Should().Equal(empresaVisible.Id);
     }
 
     /// <summary>

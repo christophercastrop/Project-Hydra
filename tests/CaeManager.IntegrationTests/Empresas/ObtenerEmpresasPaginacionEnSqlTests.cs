@@ -1,10 +1,12 @@
 using CaeManager.Domain.Common;
 using CaeManager.Application.Centros;
+using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresas;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
@@ -103,8 +105,37 @@ public class ObtenerEmpresasPaginacionEnSqlTests : IAsyncLifetime
         resultado.Elementos.Should().BeEmpty();
     }
 
-    private static ObtenerEmpresasQueryHandler CrearHandler(CaeManagerDbContext contexto) =>
-        new(contexto, new AlcanceDatosServiceFalso(),
+    [Theory]
+    [InlineData(null)]
+    [InlineData(nameof(EstadoDocumento.Vencido))]
+    public async Task Las_detecciones_son_nulas_fuera_del_ambito_de_gestion_y_se_cuentan_dentro(string? estado)
+    {
+        await using var contexto = CrearContexto();
+        var empresas = await contexto.Empresas.Where(e => e.RazonSocial.StartsWith("Vencida"))
+            .OrderBy(e => e.RazonSocial).Select(e => e.Id).Take(3).ToListAsync();
+        var conDetecciones = empresas[0];
+        var sinDetecciones = empresas[1];
+        var fueraDeGestion = empresas[2];
+
+        foreach (var empresa in new[] { conDetecciones, fueraDeGestion })
+        {
+            var documento = await contexto.Documentos.SingleAsync(d => d.EmpresaId == empresa);
+            contexto.DeteccionesTrabajador.Add(DeteccionTrabajador.Nuevo(documento.Id, empresa, "Inés", "Aguilar", "12345678Z"));
+        }
+        await contexto.SaveChangesAsync();
+
+        var alcance = new AlcanceDatosServiceFalso(empresaIds: empresas, empresaIdsParaGestion: [conDetecciones, sinDetecciones]);
+        var resultado = await CrearHandler(contexto, alcance).Handle(
+            new ObtenerEmpresasQuery(null, EstadoDocumental: estado), CancellationToken.None);
+        var filas = resultado.Elementos.ToDictionary(e => e.Id);
+
+        filas[fueraDeGestion].DeteccionesPendientes.Should().BeNull();
+        filas[sinDetecciones].DeteccionesPendientes.Should().Be(0);
+        filas[conDetecciones].DeteccionesPendientes.Should().Be(1);
+    }
+
+    private static ObtenerEmpresasQueryHandler CrearHandler(CaeManagerDbContext contexto, IAlcanceDatosService? alcance = null) =>
+        new(contexto, alcance ?? new AlcanceDatosServiceFalso(),
             new CalculoEstadoDocumentalService(contexto, contexto, contexto),
             contexto, contexto, contexto, contexto,
             new CalculoEstadoCentroService(contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto), RequisitosObligatoriosDePrueba.Servicio(contexto));
