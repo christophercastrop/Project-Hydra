@@ -225,7 +225,7 @@ public class BusquedaYFiltrosDeListadosTests : IAsyncLifetime
 
         var paraPortal = (await ObtenerEmpresasAsync(consulta, portal)).Should().ContainSingle().Which;
         paraPortal.Id.Should().Be(_empresaNorteId);
-        paraPortal.DeteccionesPendientes.Should().Be(0);
+        paraPortal.DeteccionesPendientes.Should().BeNull("el recuento solo aplica a las Empresas dentro del ámbito de gestión del usuario");
 
         var paraGestion = (await ObtenerEmpresasAsync(consulta, carteraDeGestion)).Should().ContainSingle().Which;
         paraGestion.Id.Should().Be(_empresaNorteId);
