@@ -148,7 +148,7 @@ public class CompensacionWhatsAppBajoRlsTests
 
         using (AmbitoTenantExplicito.Establecer(propietario.Id))
             await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(evento, archivos, rechazo, ambitoFactory, NullLogger.Instance);
-        almacen.Borradas.Should().Equal("huerfano.pdf", "bajo la coordenada del Tenant propietario se conserva el adjunto confirmado y se elimina el huérfano");
+        almacen.Borradas.Should().Equal(new[] { "huerfano.pdf" }, "bajo la coordenada del Tenant propietario se conserva el adjunto confirmado y se elimina el huérfano");
     }
 
     [Fact]
@@ -186,7 +186,7 @@ public class CompensacionWhatsAppBajoRlsTests
         (await bdPropietario.AdjuntosMensaje.IgnoreQueryFilters().Select(a => a.ArchivoUrl).ToListAsync()).Should().Equal(confirmada);
         await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(evento, [confirmada, compartida],
             new DbUpdateConcurrencyException(), ambitoFactory, NullLogger.Instance);
-        almacen.Borradas.Should().Equal(compartida, "solo una referencia del Tenant propietario protege el archivo");
+        almacen.Borradas.Should().Equal(new[] { compartida }, "solo una referencia del Tenant propietario protege el archivo");
     }
 
     private static void ComprobarAviso(RegistroDeAvisos registro, Guid eventoId, string motivo, IReadOnlyList<string> claves)
