@@ -50,7 +50,7 @@ public class ObtenerSubcontrataPorIdQueryHandler(
 {
     string IVisibilidadFichaDeAuditoria.EntidadTipo => "Subcontrata";
 
-    // La ficha es visible exactamente cuando su Handle devuelve detalle: misma consulta, sin otra lectura del discriminador.
+    // El historial reutiliza los filtros de la ficha, sin otra lectura del discriminador.
     async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
         await Handle(new ObtenerSubcontrataPorIdQuery(entidadId), cancellationToken) is not null;
 
@@ -78,9 +78,14 @@ public class ObtenerSubcontrataPorIdQueryHandler(
 
         var veLaNota = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
 
+        // El texto persistido que el enum no reconoce se proyecta como Gestionada, el valor por defecto de ADR-005.
+        var nivelServicio = Enum.TryParse<NivelServicioSubcontrata>(subcontrata.NivelServicio, out var nivel)
+            ? nivel
+            : NivelServicioSubcontrata.Gestionada;
+
         return new SubcontrataDetalleDto(
             subcontrata.Id, subcontrata.RazonSocial, subcontrata.Cif, subcontrata.CreadoEnUtc, clienteIds, empresaIds,
-            subcontrata.Version, Enum.Parse<NivelServicioSubcontrata>(subcontrata.NivelServicio),
+            subcontrata.Version, nivelServicio,
             Notas: veLaNota ? subcontrata.Notas : null, NotaInternaVisible: veLaNota);
     }
 }

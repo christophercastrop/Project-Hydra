@@ -9,6 +9,7 @@ using CaeManager.Application.Documentos;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Gestiones;
 using CaeManager.Application.Proyectos;
+using CaeManager.Application.Subcontratas.Queries.ObtenerSubcontrataPorId;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Application.Vehiculos;
@@ -24,6 +25,7 @@ using CaeManager.Domain.Blindaje42;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Subcontratas;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Vehiculos;
 using CaeManager.Domain.Visitas;
@@ -317,6 +319,40 @@ public class AlcancePorIdTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("Estandar", NivelServicioSubcontrata.Gestionada)]
+    [InlineData(nameof(NivelServicioSubcontrata.Supervisada), NivelServicioSubcontrata.Supervisada)]
+    public async Task El_nivel_persistido_no_cambia_la_visibilidad_de_la_ficha_ni_del_historial(
+        string nivelPersistido, NivelServicioSubcontrata nivelEsperado)
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var subcontrata = Empresa.CrearComoSubcontrata("Montajes del Sur", null, nivelPersistido);
+        var registro = new RegistroAuditoria("Subcontrata", subcontrata.Id, "Creado", null, null, Guid.NewGuid(), TipoActorAuditoria.Persona);
+        _dbContext.AddRange(subcontrata, registro);
+        await _dbContext.SaveChangesAsync();
+
+        var consultaFicha = new ObtenerSubcontrataPorIdQuery(subcontrata.Id);
+        var consultaHistorial = new ObtenerAuditoriaQuery("Subcontrata", UsuarioId: null, EntidadId: subcontrata.Id);
+
+        using var serviciosFuera = CrearServiciosHistorial(new AlcanceDatosServiceFalso(subcontrataIds: []));
+        var fichaFuera = serviciosFuera.GetRequiredService<IRequestHandler<ObtenerSubcontrataPorIdQuery, SubcontrataDetalleDto?>>();
+        var historialFuera = serviciosFuera.GetRequiredService<IRequestHandler<ObtenerAuditoriaQuery, ResultadoPaginado<RegistroAuditoriaListaDto>>>();
+        (await fichaFuera.Handle(consultaFicha, default)).Should().BeNull();
+        var fuera = await historialFuera.Handle(consultaHistorial, default);
+        fuera.Elementos.Should().BeEmpty();
+        fuera.TotalElementos.Should().Be(0);
+
+        using var serviciosDentro = CrearServiciosHistorial(new AlcanceDatosServiceFalso(subcontrataIds: [subcontrata.Id]));
+        var fichaDentro = serviciosDentro.GetRequiredService<IRequestHandler<ObtenerSubcontrataPorIdQuery, SubcontrataDetalleDto?>>();
+        var historialDentro = serviciosDentro.GetRequiredService<IRequestHandler<ObtenerAuditoriaQuery, ResultadoPaginado<RegistroAuditoriaListaDto>>>();
+        var detalle = await fichaDentro.Handle(consultaFicha, default);
+        detalle.Should().NotBeNull();
+        detalle!.NivelServicio.Should().Be(nivelEsperado);
+        var dentro = await historialDentro.Handle(consultaHistorial, default);
+        dentro.Elementos.Select(r => r.Id).Should().Equal(registro.Id);
+        dentro.TotalElementos.Should().Be(1);
+    }
+
+    [Theory]
     [InlineData("Centro")]
     [InlineData("Cliente")]
     [InlineData("Empresa")]
@@ -406,7 +442,7 @@ public class AlcancePorIdTests : IAsyncLifetime
         {
             var centro = await _dbContext.Centros.SingleAsync(c => c.ClienteId == clienteEmpresarial.Id);
             var empresa = new Empresa(nombre);
-            var subcontrata = Empresa.CrearComoSubcontrata(nombre + " subcontratista", null, "Estandar");
+            var subcontrata = Empresa.CrearComoSubcontrata(nombre + " subcontratista", null, NivelServicioSubcontrata.Gestionada.ToString());
             var vehiculo = Vehiculo.DeEmpresa(empresa.Id, "Furgoneta", "Modelo", placa);
             var hoy = DiaDeNegocio.Hoy();
             var proyecto = CaeManager.Domain.Proyectos.Proyecto.Crear(clienteEmpresarial.Id, centro.Id, "Obra", hoy, null, null);
