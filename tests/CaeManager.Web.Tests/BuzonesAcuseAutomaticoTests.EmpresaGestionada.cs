@@ -4,7 +4,10 @@ using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.Queries.ObtenerConexionesIntegracion;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Web.Features.Integraciones.Pages;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace CaeManager.Web.Tests;
@@ -25,6 +28,7 @@ public partial class BuzonesAcuseAutomaticoTests
         public Guid? TenantId { get; set; } = TenantActivo;
         public List<TenantBeneficiarioDeBuzonesDto> Empresas { get; set; } = [];
         public Exception? FalloEmpresas { get; set; }
+        public Exception? FalloBuzones { get; set; }
         public Dictionary<Guid, BuzonesDeTenantBeneficiarioDto?> Buzones { get; } = [];
         public List<Guid> Consultas { get; } = [];
 
@@ -36,6 +40,7 @@ public partial class BuzonesAcuseAutomaticoTests
         public Task<BuzonesDeTenantBeneficiarioDto?> ObtenerBuzonesAsync(Guid tenantId, CancellationToken cancellationToken = default)
         {
             Consultas.Add(tenantId);
+            if (FalloBuzones is { } fallo) throw fallo;
             return Task.FromResult(Buzones.GetValueOrDefault(tenantId));
         }
     }
@@ -185,6 +190,31 @@ public partial class BuzonesAcuseAutomaticoTests
             .Should().StartWith("No pudimos cargar los buzones de Otra gestionada.");
         cut.FindAll("[data-testid=fila-buzon]").Should().BeEmpty();
         cut.FindAll("[data-testid=aviso-buzones-no-cargados]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Si_el_usuario_pasa_a_Inbound_tras_listar_las_Empresas_el_rechazo_se_registra_sin_datos_personales()
+    {
+        const string correo = "persona@ejemplo.test";
+        var registro = new RegistroQueCapturaTodo<Buzones>();
+        Services.AddSingleton<ILogger<Buzones>>(registro);
+        var empresas = DosEmpresas();
+        var cut = Renderizar(new MediadorBuzones { Conexiones = [Buzon("cae")] }, empresas: empresas);
+        Fila(cut, "cae").Should().Contain("cae@ejemplo.test");
+
+        // El puerto reproduce el rechazo del servidor al consultar con papel activo Inbound.
+        empresas.FalloBuzones = new UnauthorizedAccessException($"La vista unificada no está disponible para {correo}.");
+        Pulsar(cut, "Otra gestionada");
+
+        empresas.Consultas.Should().Equal(TenantOtro);
+        cut.FindAll("[data-testid=aviso-buzones-empresa-no-cargados]").Should().ContainSingle();
+        cut.FindAll("[data-testid=fila-buzon]").Should().BeEmpty();
+        cut.Markup.Should().NotContain(correo);
+        registro.DebeEstarLimpioDeDatosPersonales(correo, TenantOtro.ToString());
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain("Error al cargar los buzones de otra Empresa gestionada.")
+            .And.Contain($"TenantId={TenantActivo}")
+            .And.Contain("Diagnostico=UnauthorizedAccessException");
     }
 
     [Fact]

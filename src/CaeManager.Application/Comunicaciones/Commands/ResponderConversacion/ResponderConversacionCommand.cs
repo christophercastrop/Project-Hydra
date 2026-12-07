@@ -51,7 +51,7 @@ public class ResponderConversacionCommandValidator : AbstractValidator<Responder
 /// posterior falla, el mensaje YA salió de verdad hacia el cliente. Devolver
 /// un fallo aquí invitaría a reintentar — y un reintento volvería a
 /// enviarlo, esta vez sí duplicado. Por eso ese caso concreto se admite como
-/// éxito (con el fallo de registro solo en el log, para que se note y se
+/// éxito (con un diagnóstico sin datos personales en el log, para que se note y se
 /// reconcilie) en vez de arriesgar un envío real duplicado.
 /// </summary>
 public class ResponderConversacionCommandHandler(
@@ -132,9 +132,9 @@ public class ResponderConversacionCommandHandler(
         }
         catch (Exception ex) when (huboEnvioReal)
         {
-            logger.LogError(ex,
-                "El mensaje se envió por Graph pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual. Origen del contenido {OrigenContenido}, respuesta sugerida {RespuestaSugeridaId}.",
-                request.ConversacionId, mensajeCreado.OrigenContenido, mensajeCreado.RespuestaSugeridaId);
+            logger.LogError(
+                "El mensaje se envió por Graph pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
+                request.ConversacionId, DiagnosticoExcepcion.Describir(ex));
             descarteCambios.DescartarCambiosPendientes();
             return Result.Exito();
         }

@@ -5,6 +5,7 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -20,9 +21,10 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
     private readonly WhatsAppCloudApiClientFalso _whatsApp = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
 
-    private ResponderConversacionWhatsAppCommandHandler CrearHandler(IUnitOfWork? unitOfWork = null) =>
+    private ResponderConversacionWhatsAppCommandHandler CrearHandler(
+        IUnitOfWork? unitOfWork = null, ILogger<ResponderConversacionWhatsAppCommandHandler>? registro = null) =>
         new(_conversaciones, new ComunicacionesQueryContextFalso(), _conexiones, _lineas, new AlcanceDatosServiceFalso(), _whatsApp, unitOfWork ?? _unitOfWork,
-            NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance,
+            registro ?? NullLogger<ResponderConversacionWhatsAppCommandHandler>.Instance,
             new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso());
 
     private Conversacion CrearConversacionConLinea(DateTime? ultimoEntranteUtc)
@@ -117,20 +119,26 @@ public class ResponderConversacionWhatsAppCommandHandlerTests
     /// reintento reenviaría el texto de verdad, esta vez duplicado.
     /// </summary>
     [Fact]
-    public async Task Si_meta_acepto_el_envio_pero_el_guardado_local_falla_no_devuelve_fallo()
+    public async Task Si_meta_acepto_el_envio_y_el_guardado_falla_devuelve_exito_y_registra_sin_datos_personales()
     {
+        var registro = new RegistroQueCapturaTodo<ResponderConversacionWhatsAppCommandHandler>();
         var conversacion = CrearConversacionConLinea(DateTime.UtcNow.AddHours(-1));
 
-        var resultado = await CrearHandler(new UnitOfWorkQueFallaFalso()).Handle(
+        var resultado = await CrearHandler(new UnitOfWorkQueFallaFalso(), registro).Handle(
             new ResponderConversacionWhatsAppCommand(conversacion.Id, "Te lo miro ahora"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue("el mensaje ya salió de verdad por WhatsApp — un fallo aquí llevaría a reenviarlo duplicado");
         _whatsApp.EnviosRealizados.Should().ContainSingle();
+        registro.DebeEstarLimpioDeDatosPersonales("persona@ejemplo.test");
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain($"El mensaje se envió por WhatsApp pero no se pudo registrar localmente en la conversación {conversacion.Id}. Requiere reconciliación manual.")
+            .And.Contain($"ConversacionId={conversacion.Id}")
+            .And.Contain("Diagnostico=InvalidOperationException");
     }
 
     private sealed class UnitOfWorkQueFallaFalso : IUnitOfWork
     {
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("Fallo simulado de guardado.");
+            throw new InvalidOperationException("Fallo de guardado del mensaje de persona@ejemplo.test.");
     }
 }

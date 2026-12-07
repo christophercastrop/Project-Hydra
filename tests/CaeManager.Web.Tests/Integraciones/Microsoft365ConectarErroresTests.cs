@@ -9,12 +9,14 @@ using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Web.Features.Integraciones.Endpoints;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -386,6 +388,34 @@ public class Microsoft365ConectarErroresTests
         escenario.Mediador.Comandos.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true, "solicitud", LogLevel.Warning, "No se pudo consumir el \"state\" del callback de Microsoft 365 — descartado.")]
+    [InlineData(false, "autenticacion", LogLevel.Error, "Fallo inesperado al completar la conexión de Microsoft 365 tras consumir el \"state\".")]
+    public async Task Callback_registra_los_fallos_sin_datos_personales_antes_y_despues_de_consumir_el_state(
+        bool fallaElConsumo, string redireccion, LogLevel nivel, string texto)
+    {
+        const string correo = "persona@ejemplo.test";
+        const string codigoOAuth = "codigo-oauth-reservado";
+        var escenario = new Escenario();
+        var solicitud = escenario.SolicitudValida();
+        var fallo = new InvalidOperationException($"Fallo del callback para {correo}.");
+        if (fallaElConsumo)
+            escenario.Unidad.Fallo = fallo;
+        else
+            escenario.Microsoft.FalloCanje = fallo;
+
+        var contexto = await escenario.CallbackAsync($"?code={codigoOAuth}&state={solicitud.Id}");
+
+        AfirmarRedireccionCerrada(contexto).Should().Be(redireccion);
+        escenario.Unidad.Guardados.Should().Be(fallaElConsumo ? 0 : 1);
+        escenario.Mediador.Comandos.Should().BeEmpty();
+        escenario.Registro.DebeEstarLimpioDeDatosPersonales(correo, codigoOAuth, solicitud.Id.ToString());
+        var entrada = escenario.Registro.Entradas.Should().ContainSingle().Which;
+        entrada.Nivel.Should().Be(nivel);
+        entrada.Contenido.Should().Contain(texto).And.Contain($"TenantId={escenario.TenantId}")
+            .And.Contain("Diagnostico=InvalidOperationException");
+    }
+
     /// <summary>Cada fallo de la preparación del alta vuelve con su código: solo lo que no tiene otro cae en «autenticacion».</summary>
     [Theory]
     [InlineData("perfil 403", false, "permisos-microsoft")]
@@ -594,6 +624,8 @@ public class Microsoft365ConectarErroresTests
 
     private sealed class Escenario
     {
+        public Guid TenantId { get; } = Guid.NewGuid();
+        public RegistroQueCapturaTodo<Escenario> Registro { get; } = new();
         public Microsoft365GraphOptions Opciones { get; } = new() { ClientId = "cliente", ClientSecret = "secreto", UrlPublicaBase = UrlPublica };
         public MicrosoftFalso Microsoft { get; } = new();
         public SolicitudesFalsas Solicitudes { get; } = new();
@@ -615,6 +647,7 @@ public class Microsoft365ConectarErroresTests
         {
             var solicitud = new SolicitudConexionMicrosoft365(
                 usuarioId ?? Usuario.UsuarioId!.Value, clienteId, null, creadaUtc ?? DateTime.UtcNow, buzonCompartido);
+            typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(solicitud, TenantId);
             Solicitudes.Guardadas.Add(solicitud);
             return solicitud;
         }
@@ -626,6 +659,8 @@ public class Microsoft365ConectarErroresTests
         private async Task<HttpContext> InvocarAsync(string ruta, string query)
         {
             var builder = WebApplication.CreateSlimBuilder();
+            builder.Logging.AddProvider(new ProveedorRegistroCallback(Registro))
+                .AddFilter<ProveedorRegistroCallback>("Program", LogLevel.Trace);
             builder.Services.AddSingleton<IOptions<Microsoft365GraphOptions>>(Options.Create(Opciones));
             builder.Services.AddSingleton<IMicrosoft365GraphClient>(Cliente(Microsoft, Opciones));
             builder.Services.AddSingleton<ISolicitudConexionMicrosoft365Repository>(Solicitudes);
@@ -646,6 +681,14 @@ public class Microsoft365ConectarErroresTests
             await endpoint.RequestDelegate!(contexto);
             return contexto;
         }
+    }
+
+    // Program es interno al ensamblado web. La categoría permite capturar su logger desde el endpoint real.
+    private sealed class ProveedorRegistroCallback(RegistroQueCapturaTodo<Escenario> registro) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => categoryName == "Program" ? registro : NullLogger.Instance;
+
+        public void Dispose() { }
     }
 
     private sealed class SolicitudesFalsas : ISolicitudConexionMicrosoft365Repository

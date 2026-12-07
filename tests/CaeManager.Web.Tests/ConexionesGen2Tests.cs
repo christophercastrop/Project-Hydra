@@ -19,6 +19,7 @@ using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Integraciones.Pages;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components.Web;
@@ -26,6 +27,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.Reflection;
 
@@ -33,11 +35,14 @@ namespace CaeManager.Web.Tests;
 
 public class ConexionesGen2Tests : BunitContext
 {
+    private static readonly Guid TenantDePrueba = Guid.NewGuid();
+
     public ConexionesGen2Tests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization(); // el modal de línea es ModalFormulario, que localiza sus textos comunes
         Services.AddSingleton<IOptions<Microsoft365GraphOptions>>(Options.Create(Opciones));
+        Services.AddSingleton<ITenantActual>(new TenantActualFalso { TenantId = TenantDePrueba });
     }
 
     /// <summary>La configuración de Microsoft 365 de la página: con URL pública (se puede conectar) salvo que el test la vacíe.</summary>
@@ -124,7 +129,7 @@ public class ConexionesGen2Tests : BunitContext
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => Task.CompletedTask;
     }
 
-    internal sealed class TenantActualFalso : ITenantActual { public Guid? TenantId => null; }
+    internal sealed class TenantActualFalso : ITenantActual { public Guid? TenantId { get; init; } }
     internal sealed class ContextoTenantsFalso : ITenantsQueryContext
     {
         public IQueryable<Tenant> Tenants => throw new NotSupportedException();
@@ -569,9 +574,11 @@ public class ConexionesGen2Tests : BunitContext
     [Fact]
     public async Task Si_la_recarga_tras_Reparar_falla_no_quedan_la_fila_ni_su_accion()
     {
+        var registro = new RegistroQueCapturaTodo<Conexiones>();
+        Services.AddSingleton<ILogger<Conexiones>>(registro);
         var buzon = Buzon("cae") with { Estado = EstadoConexionIntegracion.Deshabilitada, HuecoSinRegistrar = true };
         var mediador = new MediadorFalso { Conexiones = [buzon] };
-        mediador.AlReparar = () => mediador.FalloConsultaConexiones = new InvalidOperationException("base caída");
+        mediador.AlReparar = () => mediador.FalloConsultaConexiones = new InvalidOperationException("Fallo de lectura de persona@ejemplo.test.");
         var cut = Renderizar(mediador);
 
         await cut.InvokeAsync(() => cut.Find("[data-testid='accion-reparar-hueco']").Click());
@@ -581,6 +588,35 @@ public class ConexionesGen2Tests : BunitContext
         cut.FindAll("[data-testid='accion-reparar-hueco']").Should().BeEmpty();
         cut.FindAll("tr").Where(f => f.TextContent.Contains(buzon.BuzonEmail)).Should().BeEmpty();
         cut.FindAll("[data-testid='aviso-listado-no-actualizado']").Should().ContainSingle();
+        registro.DebeEstarLimpioDeDatosPersonales("persona@ejemplo.test");
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain("Error al recargar las conexiones tras un fallo.")
+            .And.Contain($"TenantId={TenantDePrueba}")
+            .And.Contain("Diagnostico=InvalidOperationException");
+    }
+
+    [Fact]
+    public async Task Si_reparar_el_hueco_lanza_se_registra_la_conexion_sin_datos_personales()
+    {
+        var registro = new RegistroQueCapturaTodo<Conexiones>();
+        Services.AddSingleton<ILogger<Conexiones>>(registro);
+        var buzon = Buzon("cae") with { Estado = EstadoConexionIntegracion.Deshabilitada, HuecoSinRegistrar = true };
+        var mediador = new MediadorFalso
+        {
+            Conexiones = [buzon],
+            AlReparar = () => throw new InvalidOperationException("Falló la reparación para persona@ejemplo.test.")
+        };
+        var cut = Renderizar(mediador);
+
+        await cut.InvokeAsync(() => cut.Find("[data-testid='accion-reparar-hueco']").Click());
+
+        mediador.ComandosReparacion.Should().Be(1);
+        Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Which.Tono.Should().Be(TonoToast.Error);
+        registro.DebeEstarLimpioDeDatosPersonales("persona@ejemplo.test");
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain($"Error al reparar la marca del hueco de la conexión {buzon.Id}.")
+            .And.Contain($"ConexionId={buzon.Id}")
+            .And.Contain("Diagnostico=InvalidOperationException");
     }
 
     /// <summary>

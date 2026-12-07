@@ -7,6 +7,7 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -28,7 +29,8 @@ public class ResponderConversacionCommandHandlerTests
 
     private static ResponderConversacionCommandHandler CrearHandlerConConexion(
         ConversacionRepositorioFalso repositorio, ConexionIntegracion conexion, IUnitOfWork unitOfWork,
-        Microsoft365GraphClientFalso? graphClient = null, bool noOperativaEnBase = false)
+        Microsoft365GraphClientFalso? graphClient = null, bool noOperativaEnBase = false,
+        ILogger<ResponderConversacionCommandHandler>? registro = null)
     {
         graphClient ??= new Microsoft365GraphClientFalso();
         var conexionRepositorio = new ConexionIntegracionRepositorioFalso();
@@ -41,7 +43,7 @@ public class ResponderConversacionCommandHandlerTests
         var opciones = Options.Create(new ComunicacionesRemitenteOptions());
         return new ResponderConversacionCommandHandler(
             repositorio, new ComunicacionesQueryContextFalso(), conexionRepositorio, new AlcanceDatosServiceFalso(), graphClient, accesoGraph,
-            new FileStorageServiceFalso(), opciones, unitOfWork, NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso());
+            new FileStorageServiceFalso(), opciones, unitOfWork, registro ?? NullLogger<ResponderConversacionCommandHandler>.Instance, new RegistroExportacionFalso(), new CaeManager.Application.Tests.Clientes.DescarteCambiosPendientesFalso());
     }
 
     [Fact]
@@ -281,28 +283,34 @@ public class ResponderConversacionCommandHandlerTests
     /// Auditoría módulo 6: si Graph ya aceptó el envío y el guardado local
     /// falla después, devolver un fallo invitaría a reintentar — y un
     /// reintento volvería a enviar el mensaje de verdad, esta vez duplicado.
-    /// El handler debe admitirlo como éxito (con el fallo solo en el log).
+    /// El handler admite el envío como éxito y registra un diagnóstico sin datos personales.
     /// </summary>
     [Fact]
-    public async Task Si_el_envio_por_Graph_tuvo_exito_pero_el_guardado_local_falla_no_devuelve_fallo()
+    public async Task Si_el_envio_por_Graph_tuvo_exito_y_el_guardado_falla_devuelve_exito_y_registra_sin_datos_personales()
     {
+        var registro = new RegistroQueCapturaTodo<ResponderConversacionCommandHandler>();
         var conexion = new ConexionIntegracion("cae@cliente.com", "Buzón CAE").Verificada();
         var conversacion = new Conversacion("Duda sobre vigencia documental");
         conversacion.AsociarConexion(conexion.Id, "graph-thread-1");
         conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "cliente@ejemplo.com", "<p>hola</p>", mensajeExternoId: "graph-msg-1");
         var repositorio = new ConversacionRepositorioFalso();
         repositorio.Agregar(conversacion);
-        var handler = CrearHandlerConConexion(repositorio, conexion, new UnitOfWorkQueFallaFalso());
+        var handler = CrearHandlerConConexion(repositorio, conexion, new UnitOfWorkQueFallaFalso(), registro: registro);
 
         var resultado = await handler.Handle(
             new ResponderConversacionCommand(conversacion.Id, "<p>Respuesta real</p>"), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue("el mensaje ya salió de verdad por Graph — un fallo aquí llevaría a reenviarlo duplicado");
+        registro.DebeEstarLimpioDeDatosPersonales("persona@ejemplo.test");
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain($"El mensaje se envió por Graph pero no se pudo registrar localmente en la conversación {conversacion.Id}. Requiere reconciliación manual.")
+            .And.Contain($"ConversacionId={conversacion.Id}")
+            .And.Contain("Diagnostico=InvalidOperationException");
     }
 
     private sealed class UnitOfWorkQueFallaFalso : IUnitOfWork
     {
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("Fallo simulado de guardado.");
+            throw new InvalidOperationException("Fallo de guardado del mensaje de persona@ejemplo.test.");
     }
 }

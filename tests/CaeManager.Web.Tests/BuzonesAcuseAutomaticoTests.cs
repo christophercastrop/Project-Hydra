@@ -17,12 +17,14 @@ using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Integraciones.Pages;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -793,10 +795,13 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
     [Fact]
     public void Si_el_comando_del_acuse_guarda_y_despues_lanza_la_fila_enseña_el_estado_guardado()
     {
+        var registro = new RegistroQueCapturaTodo<Buzones>();
+        Services.AddSingleton<ILogger<Buzones>>(registro);
+        var buzon = Buzon("cae", acuse: true);
         var mediador = new MediadorBuzones
         {
-            Conexiones = [Buzon("cae", acuse: true)],
-            ExcepcionTrasAplicar = new InvalidOperationException("cae tras confirmar")
+            Conexiones = [buzon],
+            ExcepcionTrasAplicar = new InvalidOperationException("Fallo después de guardar el acuse para persona@ejemplo.test.")
         };
         var cut = Renderizar(mediador);
 
@@ -810,6 +815,11 @@ public partial class BuzonesAcuseAutomaticoTests : BunitContext
                 "el comando ya lo desactivó: la fila lo enseña tras releer, no el «Activado» de antes");
             cut.Find("[data-testid=interruptor-acuse]").GetAttribute("disabled").Should().BeNull("la fila vuelve a ser operable");
         });
+        registro.DebeEstarLimpioDeDatosPersonales("persona@ejemplo.test");
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain($"Error al cambiar el acuse automático de la conexión {buzon.Id}.")
+            .And.Contain($"ConexionId={buzon.Id}")
+            .And.Contain("Diagnostico=InvalidOperationException");
     }
 
     /// <summary>Si además la relectura cae, no se deja un listado con controles sobre un estado dudoso: se vacía y se avisa.</summary>

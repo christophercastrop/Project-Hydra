@@ -45,7 +45,7 @@ public class ResponderConversacionWhatsAppCommandValidator : AbstractValidator<R
 /// 6): si Meta acepta el envío y el SaveChangesAsync posterior falla,
 /// devolver un fallo invitaría a reintentar — y un reintento reenviaría el
 /// texto de verdad, duplicado. Ese caso concreto se admite como éxito (con
-/// el fallo de registro solo en el log) en vez de arriesgarlo.
+/// un diagnóstico sin datos personales en el log) en vez de arriesgarlo.
 /// </summary>
 public class ResponderConversacionWhatsAppCommandHandler(
     IConversacionRepository conversacionRepositorio,
@@ -118,9 +118,9 @@ public class ResponderConversacionWhatsAppCommandHandler(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex,
-                "El mensaje se envió por WhatsApp (wamid {Wamid}) pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual. Origen del contenido {OrigenContenido}, respuesta sugerida {RespuestaSugeridaId}.",
-                envio.Valor, request.ConversacionId, mensaje.OrigenContenido, mensaje.RespuestaSugeridaId);
+            logger.LogError(
+                "El mensaje se envió por WhatsApp pero no se pudo registrar localmente en la conversación {ConversacionId}. Requiere reconciliación manual. {Diagnostico}",
+                request.ConversacionId, DiagnosticoExcepcion.Describir(ex));
             descarteCambios.DescartarCambiosPendientes();
         }
 
