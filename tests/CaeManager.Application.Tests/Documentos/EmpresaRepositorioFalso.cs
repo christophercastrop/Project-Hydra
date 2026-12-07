@@ -17,6 +17,10 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
 
     public Guid TenantPropietarioId { get; set; }
 
+    public Task<IReadOnlyList<Empresa>> ListarActivasPorRazonSocialAsync(string razonSocial, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Empresa>>(Empresas.Where(e => !e.EstaEliminado && e.TenantId == TenantPropietarioId
+            && string.Equals(e.RazonSocial, razonSocial, StringComparison.OrdinalIgnoreCase)).ToList());
+
     public Task<Empresa?> ObtenerDuplicadaPorRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
         Task.FromResult(Empresas.FirstOrDefault(e => e.TenantId == TenantPropietarioId
             && e.RazonSocial == razonSocial.Trim() && e.Id != excluirId));

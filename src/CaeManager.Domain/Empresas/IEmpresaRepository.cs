@@ -14,6 +14,9 @@ public interface IEmpresaRepository
     /// <summary>Regla de los comandos de alta y edición: Empresa activa con la misma razón social sin distinguir mayúsculas.</summary>
     Task<bool> ExisteConRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default);
 
+    /// <summary>Coincidencias activas según la misma regla de razón social de las altas, en el Tenant propietario actual.</summary>
+    Task<IReadOnlyList<Empresa>> ListarActivasPorRazonSocialAsync(string razonSocial, CancellationToken cancellationToken = default);
+
     /// <summary>Busca también bajas, solo en el Tenant propietario actual, con el CIF normalizado como Empresa.</summary>
     Task<Empresa?> ObtenerDuplicadaPorCifAsync(string cif, Guid? excluirId = null, CancellationToken cancellationToken = default);
 

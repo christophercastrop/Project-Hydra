@@ -27,6 +27,62 @@ public class DuplicadosRazonSocialEmpresaTests
     };
 
     [Theory]
+    [InlineData("CrearCliente")]
+    [InlineData("CrearEmpresa")]
+    [InlineData("CrearSubcontrata")]
+    public async Task Alta_con_razon_social_duplicada_solo_da_detalle_dentro_del_ambito_efectivo(string comando)
+    {
+        var (repo, propia) = Preparar();
+        var existente = Empresa.CrearComoSubcontrata("Identidad reservada", null, "Gestionada");
+        repo.Agregar(existente);
+        var uow = new UnitOfWorkFalso();
+        var fuera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [propia.Id]);
+        var dentro = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, subcontrataIdsVisibles: [existente.Id]);
+
+        foreach (var razonSocial in new[] { "IDENTIDAD RESERVADA", " Identidad reservada " })
+        {
+            AfirmarRazonSocialDuplicada(await Ejecutar(comando, repo, propia, uow, razonSocial, fuera), Prefijo(comando));
+            var activaDentro = await Ejecutar(comando, repo, propia, uow, razonSocial, dentro);
+            AfirmarRazonSocialDuplicada(activaDentro, Prefijo(comando));
+        }
+
+        existente.MarcarComoEliminado(Guid.NewGuid());
+        var bajaFuera = await Ejecutar(comando, repo, propia, uow, " Identidad reservada ", fuera);
+        AfirmarRazonSocialDuplicada(bajaFuera, Prefijo(comando));
+        bajaFuera.Should().BeOfType<Result<Guid>>();
+        var dentroDeGestion = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, subcontrataIdsParaGestion: [existente.Id]);
+        var bajaDentro = await Ejecutar(comando, repo, propia, uow, " Identidad reservada ", dentroDeGestion);
+        bajaDentro.Error.Codigo.Should().Be("Empresa.RazonSocialDeBaja");
+        bajaDentro.Error.Mensaje.Should().Contain("Restáurala");
+        uow.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Varias_coincidencias_activas_por_razon_social_devuelven_el_mismo_duplicado_con_o_sin_visibilidad()
+    {
+        var (repo, propia) = Preparar();
+        repo.Agregar(new Empresa("IDENTIDAD RESERVADA"));
+        var visible = Empresa.CrearComoCliente("Identidad reservada", "X1234567L", false, null, null);
+        repo.Agregar(visible);
+        var uow = new UnitOfWorkFalso();
+        var fuera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [propia.Id]);
+        var dentro = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible.Id]);
+
+        AfirmarRazonSocialDuplicada(
+            await Ejecutar("CrearSubcontrata", repo, propia, uow, "Identidad Reservada", fuera), "Subcontrata");
+        AfirmarRazonSocialDuplicada(
+            await Ejecutar("CrearSubcontrata", repo, propia, uow, "Identidad Reservada", dentro), "Subcontrata");
+        uow.VecesGuardado.Should().Be(0);
+    }
+
+    private static void AfirmarRazonSocialDuplicada(Result resultado, string prefijo)
+    {
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(prefijo + ".RazonSocialDuplicada");
+        resultado.Error.Mensaje.Should().Be("Ya existe una empresa con esta razón social.");
+    }
+
+    [Theory]
     [MemberData(nameof(Comandos))]
     public async Task Razon_social_de_baja_se_rechaza_y_recorta_espacios(string comando)
     {
@@ -117,7 +173,8 @@ public class DuplicadosRazonSocialEmpresaTests
         if (baja) existente.MarcarComoEliminado(Guid.NewGuid());
         repo.Agregar(existente);
         var behavior = new DuplicadosEmpresaBehavior<CrearEmpresaCommand, Result<Guid>>(
-            new ServiceCollection().AddSingleton<IEmpresaRepository>(repo).BuildServiceProvider());
+            new ServiceCollection().AddSingleton<IEmpresaRepository>(repo)
+                .AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso()).BuildServiceProvider());
         var resultado = await behavior.Handle(new CrearEmpresaCommand("Ganadora", null, []),
             _ => throw new DatoEmpresaDuplicadoException(["Ganadora"], true, new InvalidOperationException()), default);
         resultado.Error.Codigo.Should().Be(baja ? "Empresa.RazonSocialDeBaja" : "Empresa.RazonSocialDuplicada");
@@ -248,23 +305,38 @@ public class DuplicadosRazonSocialEmpresaTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Carrera_conserva_el_codigo_de_cada_comando(bool baja)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Carrera_de_razon_social_acota_las_altas_y_conserva_el_error_de_edicion(bool baja, bool visible)
     {
         var (repo, propia) = Preparar();
-        var existente = new Empresa("Ganadora");
+        var existente = Empresa.CrearComoCliente("Ganadora", "X1234567L", false, null, null);
         if (baja) existente.MarcarComoEliminado(Guid.NewGuid());
         repo.Agregar(existente);
-        var proveedor = new ServiceCollection().AddSingleton<IEmpresaRepository>(repo).BuildServiceProvider();
+        using var proveedor = new ServiceCollection().AddSingleton<IEmpresaRepository>(repo)
+            .AddSingleton<IAlcanceDatosService>(
+                new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: visible ? [existente.Id] : [])).BuildServiceProvider();
         var carrera = new DatoEmpresaDuplicadoException(["Ganadora"], true, new InvalidOperationException());
 
-        var crear = await new DuplicadosEmpresaBehavior<CrearClienteCommand, Result<Guid>>(proveedor).Handle(
+        var cliente = await new DuplicadosEmpresaBehavior<CrearClienteCommand, Result<Guid>>(proveedor).Handle(
             new CrearClienteCommand("Ganadora", "B12345674", false, null), _ => throw carrera, default);
+        var subcontrata = await new DuplicadosEmpresaBehavior<CrearSubcontrataCommand, Result<Guid>>(proveedor).Handle(
+            new CrearSubcontrataCommand("Ganadora", "B12345674", [], []), _ => throw carrera, default);
         var editar = await new DuplicadosEmpresaBehavior<EditarSubcontrataCommand, Result>(proveedor).Handle(
             new EditarSubcontrataCommand(propia.Id, "Ganadora", "B12345674", [], [], propia.Version), _ => throw carrera, default);
 
-        crear.Error.Codigo.Should().Be(baja ? "Empresa.RazonSocialDeBaja" : "Cliente.RazonSocialDuplicada");
+        if (baja && visible)
+        {
+            cliente.Error.Codigo.Should().Be("Empresa.RazonSocialDeBaja");
+            subcontrata.Error.Codigo.Should().Be("Empresa.RazonSocialDeBaja");
+        }
+        else
+        {
+            AfirmarRazonSocialDuplicada(cliente, "Cliente");
+            AfirmarRazonSocialDuplicada(subcontrata, "Subcontrata");
+        }
         editar.Error.Codigo.Should().Be(baja ? "Empresa.RazonSocialDeBaja" : "Subcontrata.RazonSocialDuplicada");
     }
 
@@ -304,27 +376,29 @@ public class DuplicadosRazonSocialEmpresaTests
     }
 
     private static async Task<Result> Ejecutar(string comando, EmpresaRepositorioFalso repo, Empresa empresa,
-        UnitOfWorkFalso uow, string razonSocial)
+        UnitOfWorkFalso uow, string razonSocial, IAlcanceDatosService? ambito = null)
     {
         var contexto = new CaeManager.Application.Tests.Documentos.EmpresasQueryContextFalso();
-        var alcance = new AlcanceDatosServiceFalso();
+        var alcance = ambito ?? new AlcanceDatosServiceFalso();
         var relaciones = new RelacionesVacias();
         return comando switch
         {
-            "CrearCliente" => await new CrearClienteCommandHandler(repo, uow, new CurrentUserServiceFalso(),
+            "CrearCliente" => await DuplicadosCifEmpresaTests.TraducirAltaAsync(new CrearClienteCommandHandler(repo, uow, new CurrentUserServiceFalso(),
                 new TransaccionDeComandoFalsa(), new BloqueoCarteraUsuarioFalso(),
-                new DirectorioDestinosCarteraFalso(new DestinoCartera(true, "GestorCae", null, false)))
-                .Handle(new CrearClienteCommand(razonSocial, "B12345674", false, null), default),
+                new DirectorioDestinosCarteraFalso(new DestinoCartera(true, "GestorCae", null, false))),
+                new CrearClienteCommand(razonSocial, "B12345674", false, null), alcance),
             "EditarCliente" => await new EditarClienteCommandHandler(repo, alcance, uow, new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarClienteCommand(empresa.Id, razonSocial, "B12345674", false, null, empresa.Version), default),
-            "CrearEmpresa" => await new CrearEmpresaCommandHandler(repo, relaciones, contexto, alcance, uow, CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia())
-                .Handle(new CrearEmpresaCommand(razonSocial, "B12345674", []), default),
+            "CrearEmpresa" => await DuplicadosCifEmpresaTests.TraducirAltaAsync(
+                new CrearEmpresaCommandHandler(repo, relaciones, contexto, alcance, uow, LimitesDePrueba.SinEmpresaPropia()),
+                new CrearEmpresaCommand(razonSocial, "B12345674", []), alcance),
             "EditarEmpresa" => await new EditarEmpresaCommandHandler(repo, relaciones, contexto, null!, alcance, uow,
                     new Configuracion.TenantActualFijo(Guid.NewGuid()), Comercial.OutboundCerradoTenantTecFijo.Abierto(),
                     new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarEmpresaCommand(empresa.Id, razonSocial, "B12345674", [], Version: empresa.Version), default),
-            "CrearSubcontrata" => await new CrearSubcontrataCommandHandler(repo, relaciones, contexto, alcance, uow)
-                .Handle(new CrearSubcontrataCommand(razonSocial, "B12345674", [], []), default),
+            "CrearSubcontrata" => await DuplicadosCifEmpresaTests.TraducirAltaAsync(
+                new CrearSubcontrataCommandHandler(repo, relaciones, contexto, alcance, uow),
+                new CrearSubcontrataCommand(razonSocial, "B12345674", [], []), alcance),
             "EditarSubcontrata" => await new EditarSubcontrataCommandHandler(repo, relaciones, contexto, null!, alcance, uow,
                     new Configuracion.TenantActualFijo(Guid.NewGuid()), Comercial.OutboundCerradoTenantTecFijo.Abierto(), new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarSubcontrataCommand(empresa.Id, razonSocial, "B12345674", [], [], empresa.Version), default),

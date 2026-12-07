@@ -7,8 +7,8 @@ namespace CaeManager.Application.Empresas;
 /// <summary>
 /// Comprobación previa de los dos índices únicos de identidad de Empresa,
 /// <c>IX_Empresas_TenantId_Cif</c> e <c>IX_Empresas_TenantId_RazonSocial</c>. Ambos incluyen
-/// las Empresas dadas de baja del Tenant propietario: una coincidencia con una baja da un error
-/// propio que pide restaurarla, en vez del error genérico de la base.
+/// las Empresas dadas de baja del Tenant propietario. En las altas, solo se indica la baja y se
+/// ofrece restaurarla si la Empresa está en el ámbito efectivo del usuario.
 /// </summary>
 public static class DuplicadosEmpresa
 {
@@ -20,6 +20,28 @@ public static class DuplicadosEmpresa
 
     public static Error ErrorRazonSocialDuplicada(bool dadaDeBaja, string codigo = "Empresa.RazonSocialDuplicada") =>
         Crear(esRazonSocial: true, dadaDeBaja, codigo);
+
+    internal static Error ErrorIdentidadDuplicada(bool esRazonSocial, string prefijoCodigo, bool dadaDeBaja = false) =>
+        Crear(esRazonSocial, dadaDeBaja, prefijoCodigo + (esRazonSocial ? ".RazonSocialDuplicada" : ".CifDuplicado"));
+
+    /// <summary>Comprueba la unicidad en todo el Tenant propietario. El pipeline añade el detalle de una baja visible.</summary>
+    internal static async Task<Result<Guid>?> ComprobarAltaAsync(IEmpresaRepository repositorio, string razonSocial,
+        string? cif, string prefijoCodigo, CancellationToken cancellationToken)
+    {
+        var activas = await repositorio.ListarActivasPorRazonSocialAsync(razonSocial, cancellationToken);
+        if (activas.Count != 0)
+            return new ConflictoAltaEmpresa(activas, esRazonSocial: true, prefijoCodigo);
+
+        if (!string.IsNullOrWhiteSpace(razonSocial)
+            && await repositorio.ObtenerDuplicadaPorRazonSocialAsync(razonSocial, cancellationToken: cancellationToken) is { } porRazonSocial)
+            return new ConflictoAltaEmpresa([porRazonSocial], esRazonSocial: true, prefijoCodigo);
+
+        if (string.IsNullOrWhiteSpace(cif))
+            return null;
+
+        var porCif = await repositorio.ObtenerDuplicadaPorCifAsync(cif, cancellationToken: cancellationToken);
+        return porCif is null ? null : new ConflictoAltaEmpresa([porCif], esRazonSocial: false, prefijoCodigo);
+    }
 
     /// <summary>
     /// Ningún comando de edición cambia el CIF de la Empresa contratista de un contrato de acceso vinculado y no finalizado
@@ -95,4 +117,12 @@ public static class DuplicadosEmpresa
         ? Error.Crear(esRazonSocial ? "Empresa.RazonSocialDeBaja" : "Empresa.CifDeBaja",
             Textos.GetString(esRazonSocial ? "RazonSocialDeBaja" : "CifDeBaja")!)
         : Error.Crear(codigo, Textos.GetString(esRazonSocial ? "RazonSocialDuplicada" : "CifDuplicado")!);
+}
+
+/// <summary>El fallo del handler identifica el dato duplicado. Las Empresas candidatas quedan dentro del pipeline.</summary>
+internal sealed class ConflictoAltaEmpresa(IReadOnlyList<Empresa> duplicadas, bool esRazonSocial, string prefijoCodigo)
+    : Result<Guid>(default, false, DuplicadosEmpresa.ErrorIdentidadDuplicada(esRazonSocial, prefijoCodigo))
+{
+    internal IReadOnlyList<Empresa> Duplicadas { get; } = duplicadas;
+    internal bool EsRazonSocial { get; } = esRazonSocial;
 }
