@@ -1,4 +1,5 @@
 using CaeManager.Application.Comunicaciones.Matching;
+using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Comunicaciones;
 using CaeManager.Domain.Comunicaciones;
 using FluentAssertions;
@@ -9,6 +10,8 @@ namespace CaeManager.Application.Tests.Comunicaciones.Matching;
 /// <summary>Conversation Matching Engine (Project-Hydra-Negocio/tecnico/docs/COMUNICACIONES.md § 13.2) — solo Mismo Cliente y Ventana temporal calculan con datos reales hoy; ver comentario de MotorCoincidenciaConversacionesService.</summary>
 public class MotorCoincidenciaConversacionesServiceTests
 {
+    private readonly AlcanceDatosServiceFalso _alcanceDatos = new();
+
     [Fact]
     public async Task Propone_la_candidata_mas_reciente_dentro_de_la_ventana_de_72h()
     {
@@ -36,7 +39,7 @@ public class MotorCoincidenciaConversacionesServiceTests
 
         var motor = new MotorCoincidenciaConversacionesService(repositorio);
 
-        var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteId, referencia, CancellationToken.None);
+        var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteId, referencia, _alcanceDatos, CancellationToken.None);
 
         propuesta.Should().NotBeNull();
         propuesta!.ConversacionId.Should().Be(candidataReciente.Id);
@@ -66,7 +69,7 @@ public class MotorCoincidenciaConversacionesServiceTests
 
         var motor = new MotorCoincidenciaConversacionesService(repositorio);
 
-        var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteId, referencia, CancellationToken.None);
+        var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteId, referencia, _alcanceDatos, CancellationToken.None);
 
         propuesta.Should().BeNull();
     }
@@ -81,7 +84,7 @@ public class MotorCoincidenciaConversacionesServiceTests
 
         var motor = new MotorCoincidenciaConversacionesService(repositorio);
 
-        var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteId, DateTime.UtcNow, CancellationToken.None);
+        var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteId, DateTime.UtcNow, _alcanceDatos, CancellationToken.None);
 
         propuesta.Should().BeNull();
     }
@@ -101,7 +104,7 @@ public class MotorCoincidenciaConversacionesServiceTests
 
         var motor = new MotorCoincidenciaConversacionesService(repositorio);
 
-        var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteId, DateTime.UtcNow, CancellationToken.None);
+        var propuesta = await motor.ProponerVinculacionAsync(origen.Id, clienteId, DateTime.UtcNow, _alcanceDatos, CancellationToken.None);
 
         propuesta.Should().BeNull();
     }
