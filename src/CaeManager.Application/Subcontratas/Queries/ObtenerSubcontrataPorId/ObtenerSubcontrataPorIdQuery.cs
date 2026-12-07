@@ -50,9 +50,9 @@ public class ObtenerSubcontrataPorIdQueryHandler(
 {
     string IVisibilidadFichaDeAuditoria.EntidadTipo => "Subcontrata";
 
+    // La ficha es visible exactamente cuando su Handle devuelve detalle: misma consulta, sin otra lectura del discriminador.
     async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
-        await alcanceDatos.SubcontrataVisibleAsync(entidadId, cancellationToken)
-        && await empresasContext.Empresas.AnyAsync(e => e.Id == entidadId && e.NivelServicio != null, cancellationToken);
+        await Handle(new ObtenerSubcontrataPorIdQuery(entidadId), cancellationToken) is not null;
 
     public async Task<SubcontrataDetalleDto?> Handle(ObtenerSubcontrataPorIdQuery request, CancellationToken cancellationToken)
     {

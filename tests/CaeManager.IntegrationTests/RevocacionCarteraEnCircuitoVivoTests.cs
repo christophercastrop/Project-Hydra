@@ -4,6 +4,7 @@ using CaeManager.Application.Trabajadores.Queries.ObtenerTrabajadorPorId;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Trabajadores;
@@ -134,7 +135,7 @@ public class RevocacionCarteraEnCircuitoVivoTests : IAsyncLifetime
         await using var contexto = CrearContexto(_tenant);
         var centro = new Centro(clienteEmpresarial, empresaPropia, "Centro de la operación");
         var trabajador = Trabajador.DeEmpresa(empresaPropia, "Álvaro", "Sánchez Martín", "77189989B");
-        var asignacion = new Asignacion(trabajador.Id, centro.Id, DateOnly.FromDateTime(DateTime.UtcNow));
+        var asignacion = new Asignacion(trabajador.Id, centro.Id, DiaDeNegocio.Hoy());
         var registro = new RegistroAuditoria(
             "Trabajador", trabajador.Id, "Creado", null, null, gestorCae, TipoActorAuditoria.Persona);
         contexto.AddRange(centro, trabajador, asignacion, registro);
