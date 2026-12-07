@@ -165,7 +165,9 @@ public sealed class LecturaVegaAdjuntosEntrantesService(
             catch (Exception ex)
             {
                 avisosTope.RegistrarLlamada(tenantId, dia);
-                logger.LogWarning(ex, "Vega no pudo leer el adjunto {AdjuntoId}; se guarda como lectura fallida.", adjunto.Id);
+                logger.LogWarning(
+                    "Vega no pudo leer el adjunto {AdjuntoId}; se guarda como lectura fallida. {Diagnostico}",
+                    adjunto.Id, DiagnosticoExcepcion.Describir(ex));
                 lectura = LecturaVegaAdjunto.Fallida(adjunto.Id, MotivoExcepcion, reloj.GetUtcNow().UtcDateTime);
             }
 

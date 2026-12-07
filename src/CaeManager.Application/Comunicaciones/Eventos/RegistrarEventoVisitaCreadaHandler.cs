@@ -28,7 +28,9 @@ public class RegistrarEventoVisitaCreadaHandler(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "No se pudo registrar el evento de Visita creada en la conversación {ConversacionId}.", notification.ConversacionId);
+            logger.LogWarning(
+                "No se pudo registrar el evento de Visita creada en la conversación {ConversacionId}. {Diagnostico}",
+                notification.ConversacionId, DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

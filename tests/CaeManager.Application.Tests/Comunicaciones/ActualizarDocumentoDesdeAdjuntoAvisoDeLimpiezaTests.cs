@@ -63,8 +63,10 @@ public class ActualizarDocumentoDesdeAdjuntoAvisoDeLimpiezaTests
         almacenamiento.ArchivosGuardados.Should().Be(valido ? 2 : 1);
     }
 
-    [Fact]
-    public async Task El_timeline_recibe_la_conversacion_y_el_Documento_que_queda_en_uso()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_timeline_recibe_la_conversacion_y_el_Documento_y_el_fallo_se_registra_sin_datos_personales(bool fallaPublicacion)
     {
         var contexto = new ComunicacionesQueryContextFalso();
         var conversacion = new Conversacion("Documentación", empresaId: Guid.NewGuid());
@@ -75,31 +77,50 @@ public class ActualizarDocumentoDesdeAdjuntoAvisoDeLimpiezaTests
         contexto.ListaConversaciones.Add(conversacion);
         contexto.ListaMensajes.Add(mensaje);
         contexto.ListaAdjuntosMensaje.Add(adjunto);
-        var mediador = new MediadorFalso();
-        var handler = Handler(contexto, mediador, almacenamiento);
+        const string correoPersonal = "persona@ejemplo.test";
+        var registro = new RegistroQueCapturaTodo<ActualizarDocumentoDesdeAdjuntoCommandHandler>();
+        var mediador = new MediadorFalso
+        {
+            ExcepcionAlPublicar = fallaPublicacion ? new InvalidOperationException(correoPersonal) : null,
+        };
+        var handler = Handler(contexto, mediador, almacenamiento, registro);
 
         var resultado = await handler.Handle(new ActualizarDocumentoDesdeAdjuntoCommand(adjunto.Id, Guid.NewGuid(), Guid.NewGuid(), null,
             DateOnly.FromDateTime(DateTime.UtcNow), null, null), CancellationToken.None);
 
+        resultado.EsExitoso.Should().BeTrue();
         mediador.Publicados.Should().ContainSingle().Which.Should().Be(new DocumentoActualizadoEvent(conversacion.Id, resultado.Valor));
+        if (fallaPublicacion)
+        {
+            registro.DebeEstarLimpioDeDatosPersonales(correoPersonal);
+            registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+                .Contain($"No se pudo registrar el evento de timeline para el documento {resultado.Valor}.")
+                .And.Contain($"DocumentoId={resultado.Valor}").And.Contain("Diagnostico=InvalidOperationException");
+        }
+        else
+        {
+            registro.Entradas.Should().BeEmpty();
+        }
     }
 
     private static ActualizarDocumentoDesdeAdjuntoCommandHandler Handler(
-        ComunicacionesQueryContextFalso contexto, MediadorFalso mediador, FileStorageServiceFalso almacenamiento) =>
+        ComunicacionesQueryContextFalso contexto, MediadorFalso mediador, FileStorageServiceFalso almacenamiento,
+        ILogger<ActualizarDocumentoDesdeAdjuntoCommandHandler>? registro = null) =>
         new(contexto, new RepartoAdjuntosTests.AdjuntoRepositorioFalso(contexto), new AlcanceDatosServiceFalso(), new DocumentosQueryContextFalso(),
             mediador, mediador, almacenamiento, new CurrentUserServiceFalso(Guid.NewGuid()), new TenantActualFijo(Guid.NewGuid()),
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<ActualizarDocumentoDesdeAdjuntoCommandHandler>.Instance);
+            registro ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<ActualizarDocumentoDesdeAdjuntoCommandHandler>.Instance);
 
     private sealed class MediadorFalso : IMediator
     {
         public List<object> Publicados { get; } = [];
+        public Exception? ExcepcionAlPublicar { get; init; }
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
             Task.FromResult((TResponse)(object)Result.Exito(Guid.NewGuid()));
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification
         {
             Publicados.Add(notification);
-            return Task.CompletedTask;
+            return ExcepcionAlPublicar is { } excepcion ? Task.FromException(excepcion) : Task.CompletedTask;
         }
         public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest => throw new NotSupportedException();

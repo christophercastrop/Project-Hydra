@@ -5,12 +5,15 @@ using CaeManager.Application.Tests.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaeManager.Application.Tests.Comunicaciones;
 
 public class SlaConversacionTests
 {
+    private const string CorreoPersonal = "persona@ejemplo.test";
+
     [Theory]
     [InlineData(PrioridadConversacion.Critica, "2026-10-22T09:30:00+02:00", "2026-10-22T11:00:00+02:00")]
     [InlineData(PrioridadConversacion.Urgente, "2026-10-22T14:00:00+02:00", "2026-10-23T10:00:00+02:00")]
@@ -83,11 +86,17 @@ public class SlaConversacionTests
         var repositorio = new ConversacionRepositorioFalso();
         repositorio.Agregar(conversacion);
         var contexto = new ContextoFalso { Fallar = true };
+        var registro = new RegistroQueCapturaTodo<CambiarPrioridadConversacionCommandHandler>();
         var handler = new CambiarPrioridadConversacionCommandHandler(repositorio, new AlcanceDatosServiceFalso(), contexto,
-            new UnitOfWorkFalso(), NullLogger<CambiarPrioridadConversacionCommandHandler>.Instance);
+            new UnitOfWorkFalso(), registro);
         (await handler.Handle(new(conversacion.Id, PrioridadConversacion.Critica), CancellationToken.None)).EsExitoso.Should().BeTrue();
         conversacion.Prioridad.Should().Be(PrioridadConversacion.Critica);
         conversacion.AvisoCriticaPendienteId.Should().NotBeNull();
+        var eventoId = conversacion.AvisoCriticaPendienteId;
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"El aviso de prioridad Crítica {eventoId} queda pendiente de reintento.")
+            .And.Contain($"EventoId={eventoId}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
     private sealed class ContextoFalso : IContextoOperativoConversacionService
@@ -98,7 +107,7 @@ public class SlaConversacionTests
             Task.FromResult<OperacionDeConversacion?>(new(Guid.NewGuid(), Guid.NewGuid()));
         public Task AvisarCriticaAsync(OperacionDeConversacion operacion, Guid eventoId, CancellationToken cancellationToken)
         {
-            if (Fallar) throw new InvalidOperationException("Fallo simulado");
+            if (Fallar) throw new InvalidOperationException(CorreoPersonal);
             Avisos++;
             return Task.CompletedTask;
         }

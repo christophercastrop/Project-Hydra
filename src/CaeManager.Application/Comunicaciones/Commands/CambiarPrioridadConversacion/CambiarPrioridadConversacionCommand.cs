@@ -51,7 +51,9 @@ public class CambiarPrioridadConversacionCommandHandler(IConversacionRepository 
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // La prioridad ya está guardada. El proceso de fondo reintenta el evento pendiente sin duplicar avisos.
-                logger.LogWarning(ex, "El aviso de prioridad Crítica {EventoId} queda pendiente de reintento.", eventoId);
+                logger.LogWarning(
+                    "El aviso de prioridad Crítica {EventoId} queda pendiente de reintento. {Diagnostico}",
+                    eventoId, DiagnosticoExcepcion.Describir(ex));
             }
         }
         return Result.Exito();

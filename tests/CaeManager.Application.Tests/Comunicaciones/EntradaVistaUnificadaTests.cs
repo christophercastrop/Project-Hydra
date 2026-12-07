@@ -1,11 +1,16 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Comunicaciones.Queries.ObtenerConversaciones;
 using CaeManager.Application.Comunicaciones.VistaUnificada;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Comercial;
+using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Usuarios;
+using CaeManager.Domain.Comunicaciones;
+using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Tenants;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -18,6 +23,8 @@ namespace CaeManager.Application.Tests.Comunicaciones;
 /// </summary>
 public class EntradaVistaUnificadaTests
 {
+    private const string CorreoPersonal = "persona@ejemplo.test";
+
     private static readonly Guid Origen = Guid.NewGuid();
     private static readonly Guid Dentro = Guid.NewGuid();
     private static readonly Guid OtroDentro = Guid.NewGuid();
@@ -119,6 +126,78 @@ public class EntradaVistaUnificadaTests
 
         await accion.Should().ThrowAsync<ArgumentOutOfRangeException>(
             "un grupo desconocido no puede llegar al recorrido, donde cada Tenant acabaría como «no consultado»");
+    }
+
+    [Fact]
+    public async Task La_lista_excluye_el_Tenant_beneficiario_sin_cartera_y_registra_limpio_el_fallo_del_Tenant_de_origen()
+    {
+        var (usuario, origen, fuera, tenants, operaciones) = PrepararCartera();
+        var comunicaciones = new LecturaQueFalla();
+        var registro = new RegistroQueCapturaTodo<ObtenerConversacionesUnificadasQueryHandler>();
+        var handler = new ObtenerConversacionesUnificadasQueryHandler(
+            comunicaciones, null!, operaciones, tenants, null!, usuario, null!, new Coordenada(false), registro);
+
+        var resultado = await handler.Handle(new(TenantIds: [fuera.Id, origen.Id]), CancellationToken.None);
+
+        resultado.Filas.Should().BeEmpty();
+        resultado.NoConsultados.Select(t => t.TenantId).Should().Equal(origen.Id);
+        comunicaciones.TenantsLeidos.Should().Equal(origen.Id);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal, fuera.Id.ToString());
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain($"Vista unificada de Comunicaciones: no se pudo leer el Tenant {origen.Id}; se devuelve el resto.")
+            .And.Contain($"TenantId={origen.Id}").And.Contain("Diagnostico=IOException");
+    }
+
+    [Fact]
+    public async Task El_selector_registra_el_fallo_de_recuento_solo_para_el_Tenant_autorizado_y_sin_datos_personales()
+    {
+        var (usuario, origen, fuera, tenants, operaciones) = PrepararCartera();
+        var comunicaciones = new LecturaQueFalla();
+        var registro = new RegistroQueCapturaTodo<ObtenerTenantsBeneficiariosVistaUnificadaQueryHandler>();
+        var handler = new ObtenerTenantsBeneficiariosVistaUnificadaQueryHandler(
+            comunicaciones, null!, operaciones, tenants, null!, usuario, null!, new Coordenada(false), registro);
+
+        var resultado = await handler.Handle(new(), CancellationToken.None);
+
+        resultado.Tenants.Should().BeEmpty();
+        resultado.NoConsultados.Select(t => t.TenantId).Should().Equal(origen.Id);
+        comunicaciones.TenantsLeidos.Should().Equal(origen.Id);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal, fuera.Id.ToString());
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain($"Vista unificada de Comunicaciones: no se pudo contar el Tenant {origen.Id}; se devuelve el resto.")
+            .And.Contain($"TenantId={origen.Id}").And.Contain("Diagnostico=IOException");
+    }
+
+    private static (UsuarioDeLaVista Usuario, Tenant Origen, Tenant Fuera, TenantsQueryContextFalso Tenants,
+        OperacionesEnMemoria Operaciones) PrepararCartera()
+    {
+        var usuarioId = Guid.NewGuid();
+        var origen = new Tenant("Tenant de origen");
+        var fuera = new Tenant("Tenant beneficiario sin Asignación de Cartera");
+        var tenants = new TenantsQueryContextFalso();
+        tenants.ListaTenants.AddRange([origen, fuera]);
+        var ahora = DateTime.UtcNow;
+        var desde = ahora.AddDays(-1);
+        var raiz = AsignacionOperacion.Raiz(origen.Id, ServicioCae.Outbound, desde, ahora);
+        var externa = AsignacionOperacion.Externa(
+            fuera.Id, origen.Id, ServicioCae.Outbound, AmbitoAsignacion.Universal, desde, null, ahora);
+        var cartera = AsignacionCartera.Interna(raiz, usuarioId, AmbitoAsignacion.Universal, desde, null, ahora);
+        return (new UsuarioDeLaVista(usuarioId, origen.Id, "GestorCae"), origen, fuera, tenants,
+            new OperacionesEnMemoria([raiz, externa], [cartera]));
+    }
+
+    private sealed class LecturaQueFalla : ComunicacionesQueryContextFalso, IComunicacionesQueryContext
+    {
+        public List<Guid?> TenantsLeidos { get; } = [];
+
+        IQueryable<Conversacion> IComunicacionesQueryContext.Conversaciones
+        {
+            get
+            {
+                TenantsLeidos.Add(AmbitoTenantExplicito.TenantIdActual);
+                throw new IOException(CorreoPersonal);
+            }
+        }
     }
 
     /// <summary>

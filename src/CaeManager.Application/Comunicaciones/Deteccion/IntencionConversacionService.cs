@@ -38,13 +38,16 @@ public class IntencionConversacionService(
     ITiposDocumentoQueryContext tiposDocumento,
     ILogger<IntencionConversacionService> logger) : IIntencionConversacionService
 {
-    // Nunca rompe la ingesta: un fallo de la detección se registra y el mensaje entra igual.
+    // Nunca rompe la ingesta: un fallo de la detección se registra con un diagnóstico sin texto libre.
+    // La ingesta del mensaje continúa.
     public async Task ProcesarAsync(Conversacion conversacion, CancellationToken cancellationToken = default)
     {
         try { await ProcesarSinAislarAsync(conversacion, cancellationToken); }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "La detección de intención CAE de la conversación {ConversacionId} falló; la ingesta sigue.", conversacion.Id);
+            logger.LogWarning(
+                "La detección de intención CAE de la conversación {ConversacionId} falló; la ingesta sigue. {Diagnostico}",
+                conversacion.Id, DiagnosticoExcepcion.Describir(ex));
         }
     }
 

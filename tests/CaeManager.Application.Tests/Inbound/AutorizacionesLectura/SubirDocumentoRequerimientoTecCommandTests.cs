@@ -18,6 +18,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -152,7 +153,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     private (SubirDocumentoRequerimientoTecCommandHandler Handler, MediadorDePrueba Mediador, LectorFalso Lector) Montar(
-        IAutorizacionInbound? puerta = null, string? rol = Administrador, ICurrentUserService? usuarioActual = null)
+        IAutorizacionInbound? puerta = null, string? rol = Administrador, ICurrentUserService? usuarioActual = null,
+        ILogger<SubirDocumentoRequerimientoTecCommandHandler>? registro = null)
     {
         var lector = new LectorFalso(_requisitos);
         var usuario = usuarioActual ?? new CurrentUserServiceFalso(Guid.NewGuid(), rol);
@@ -162,10 +164,11 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
             puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, mediador, _senalizador,
-            NullLogger<SubirDocumentoRequerimientoTecCommandHandler>.Instance);
+            registro ?? NullLogger<SubirDocumentoRequerimientoTecCommandHandler>.Instance);
         return (handler, mediador, lector);
     }
 
+    private const string CorreoPersonal = "persona@ejemplo.test";
     private readonly SenalizadorFalso _senalizador = new();
 
     /// <summary>Anota las señales pedidas; con <see cref="Falla"/>, lanza como lo haría la función sin contexto firmado.</summary>
@@ -182,7 +185,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         {
             Senaladas.Add(documentoId);
             Tokens.Add(cancellationToken);
-            return Falla ? throw new InvalidOperationException("La base rechazó la señal.") : Task.CompletedTask;
+            return Falla ? throw new InvalidOperationException(CorreoPersonal) : Task.CompletedTask;
         }
     }
 
@@ -426,7 +429,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
-        var (handler, mediador, _) = Montar();
+        var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
+        var (handler, mediador, _) = Montar(registro: registro);
         _senalizador.Falla = true;
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
@@ -435,6 +439,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _senalizador.Senaladas.Should().ContainSingle("control: la señal se intentó");
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(mediador.IdDevuelto);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"No se pudo emitir la señal Inbound del Documento {resultado.Valor}; la subida queda hecha.")
+            .And.Contain($"DocumentoId={resultado.Valor}").And.Contain("Diagnostico=InvalidOperationException");
     }
 
     [Fact]

@@ -46,13 +46,16 @@ public class AlertaCriticaService(
     CaeManager.Application.Cumplimiento.IInstruccionTratamientoIaService instruccionTratamientoIa,
     ILogger<AlertaCriticaService> logger) : IAlertaCriticaService
 {
-    // Nunca rompe la ingesta: un fallo del detector, del directorio o del repositorio se registra y el mensaje entra igual.
+    // Nunca rompe la ingesta: un fallo del detector, del directorio o del repositorio se registra con un diagnóstico sin texto libre.
+    // La ingesta del mensaje continúa.
     public async Task ProcesarAsync(Mensaje mensaje, CancellationToken cancellationToken)
     {
         try { await ProcesarSinAislarAsync(mensaje, cancellationToken); }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "La detección de alerta crítica del mensaje {MensajeId} falló; la ingesta sigue.", mensaje.Id);
+            logger.LogWarning(
+                "La detección de alerta crítica del mensaje {MensajeId} falló; la ingesta sigue. {Diagnostico}",
+                mensaje.Id, DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -77,7 +80,9 @@ public class AlertaCriticaService(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Segunda opinión de alerta crítica no disponible.");
+            logger.LogWarning(
+                "Segunda opinión de alerta crítica no disponible para el mensaje {MensajeId}. {Diagnostico}",
+                mensaje.Id, DiagnosticoExcepcion.Describir(ex));
         }
 
         repositorio.Agregar(alerta);

@@ -4,12 +4,15 @@ using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaeManager.Application.Tests.Comunicaciones;
 
 public class IntencionConversacionServiceTests
 {
+    private const string CorreoPersonal = "persona@ejemplo.test";
+
     [Theory]
     [InlineData(false, false, 0)]
     [InlineData(true, false, 1)]
@@ -63,9 +66,15 @@ public class IntencionConversacionServiceTests
     {
         var ia = new DeteccionFalsa(true) { Lanza = true };
         var repositorio = new RepositorioFalso();
-        var servicio = Crear(ia, repositorio, true);
-        await servicio.Invoking(s => s.ProcesarAsync(ConversacionConEntrante("Acceso"))).Should().NotThrowAsync();
+        var registro = new RegistroQueCapturaTodo<IntencionConversacionService>();
+        var servicio = Crear(ia, repositorio, true, registro);
+        var conversacion = ConversacionConEntrante("Acceso");
+        await servicio.Invoking(s => s.ProcesarAsync(conversacion)).Should().NotThrowAsync();
         repositorio.Intenciones.Should().BeEmpty();
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"La detección de intención CAE de la conversación {conversacion.Id} falló; la ingesta sigue.")
+            .And.Contain($"ConversacionId={conversacion.Id}").And.Contain("Diagnostico=HttpRequestException");
 
         using var cancelado = new CancellationTokenSource();
         await cancelado.CancelAsync();
@@ -118,11 +127,13 @@ public class IntencionConversacionServiceTests
         repositorio.Intenciones.Should().ContainSingle().Which.IntencionActual.Should().Be(IntencionCae.DocumentacionMensual);
     }
 
-    private static IntencionConversacionService Crear(DeteccionFalsa ia, RepositorioFalso repositorio, bool instruccion) =>
+    private static IntencionConversacionService Crear(
+        DeteccionFalsa ia, RepositorioFalso repositorio, bool instruccion,
+        ILogger<IntencionConversacionService>? registro = null) =>
         new(ia, repositorio, new InstruccionFalsa(instruccion), new TenantActualFijo(Guid.NewGuid()),
             new Plantillas.TrabajadoresQueryContextFalso(), new Documentos.EmpresasQueryContextFalso(),
             new Plantillas.CentrosQueryContextFalso(), new TiposDocumento.TiposDocumentoQueryContextFalso(),
-            NullLogger<IntencionConversacionService>.Instance);
+            registro ?? NullLogger<IntencionConversacionService>.Instance);
 
     private sealed class InstruccionFalsa(bool habilitada) : IInstruccionTratamientoIaService
     {
@@ -137,7 +148,7 @@ public class IntencionConversacionServiceTests
         public Task<Result<PropuestaIntencionCae>> DetectarAsync(string texto, CancellationToken cancellationToken = default)
         {
             Llamadas++;
-            if (Lanza) throw new HttpRequestException("Proveedor caído");
+            if (Lanza) throw new HttpRequestException(CorreoPersonal);
             if (Cancela) cancellationToken.ThrowIfCancellationRequested();
             return Task.FromResult(disponible
                 ? Result.Exito(new PropuestaIntencionCae(IntencionCae.UrgenciaAcceso, ConfianzaIntencion.Media))
