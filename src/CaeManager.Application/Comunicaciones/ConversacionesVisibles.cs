@@ -10,9 +10,8 @@ namespace CaeManager.Application.Comunicaciones;
 /// (<see cref="AlcanceDatosServiceExtensions.ConversacionVisibleAsync"/>, y con ella
 /// <see cref="AlcanceDeMensajesDeConversacion.MensajeVisibleAsync"/>), traducida a SQL (D-6 b, R-3a). La usa la bandeja de
 /// Comunicaciones (<c>ObtenerConversacionesQuery</c>), para que el listado no muestre lo que la acción rechaza ni al revés.
-/// Las sugerencias de visita de Mi trabajo y de la Bandeja del Gestor CAE todavía no la usan: listan por Centro, y su
-/// alineación con la acción va en un incremento propio, con su presupuesto de SQL. Son las dos mitades de
-/// <c>ConversacionVisibleAsync</c>:
+/// Mi trabajo, la Bandeja del Gestor CAE y el prellenado de Visitas comprueban la conversación de origen de cada
+/// sugerencia con <c>ConversacionVisibleAsync</c> y aplican su filtro de Centros. La regla de conversación tiene dos partes:
 /// <list type="number">
 /// <item>La regla por anclas de <see cref="VisibilidadConversacion"/> (<see cref="VisibilidadConversacion.Predicado{T}"/>),
 /// la misma expresión que el detalle evalúa en memoria: cartera del Cliente empresarial, alcance de gestión de la Empresa

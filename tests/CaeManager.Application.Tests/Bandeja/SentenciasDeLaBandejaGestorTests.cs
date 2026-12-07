@@ -73,6 +73,7 @@ public class SentenciasDeLaBandejaGestorTests
         var s = new EscenarioSugerencias(this);
 
         var resultado = await s.Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_clienteVisible.Id],
             centroIdsVisibles: [_enCartera.Id, _conClienteOculto.Id])).Handle(new(), CancellationToken.None);
 
         resultado.Should().BeEquivalentTo(new[]
@@ -126,7 +127,7 @@ public class SentenciasDeLaBandejaGestorTests
 
         private SugerenciaVisitaCorreo Sembrar(Guid? centroId)
         {
-            var conversacion = new Conversacion("Pide visita el lunes");
+            var conversacion = new Conversacion("Pide visita el lunes", clienteId: _t._clienteVisible.Id);
             var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.Correo, "obra@contraparte.es", "<p>El lunes.</p>");
             var sugerencia = new SugerenciaVisitaCorreo(mensaje.Id, centroId, DiaDeNegocio.Hoy().AddDays(1), null, "Pide visita", 90, 90, 90);
             _comunicaciones.ListaConversaciones.Add(conversacion);

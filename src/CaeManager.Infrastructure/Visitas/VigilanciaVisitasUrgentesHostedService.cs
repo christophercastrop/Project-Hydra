@@ -179,10 +179,10 @@ public class VigilanciaVisitasUrgentesHostedService(
     }
 
     /// <summary>
-    /// Cuántas gestiones urgentes hay en el Tenant entero. Lee todas las candidatas, como /bandeja y Mi
-    /// trabajo (<see cref="ObtenerVisitasUrgentesQuery"/>): el aviso enlaza allí y no puede contar una que
-    /// la cola no enseñe. Un cero aquí retira el aviso (ver <see cref="SincronizarAvisos"/>), de ahí que
-    /// <c>LeerTodasAsync</c> no pueda saltarse una fila aunque otras cambien durante la lectura.
+    /// Cuántas gestiones urgentes hay en el Tenant entero. El aviso enlaza a /bandeja y Mi trabajo,
+    /// donde las sugerencias se filtran por la conversación visible y la cartera de Centros del usuario.
+    /// Un cero aquí retira el aviso (ver <see cref="SincronizarAvisos"/>), de ahí que <c>LeerTodasAsync</c>
+    /// deba leer todas las candidatas aunque otras cambien durante la lectura.
     /// </summary>
     protected virtual async Task<int> ContarGestionesUrgentesAsync(IServiceScope ambito, CancellationToken stoppingToken)
     {
