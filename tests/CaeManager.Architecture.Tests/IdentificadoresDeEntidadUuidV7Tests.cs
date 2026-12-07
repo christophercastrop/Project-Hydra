@@ -138,6 +138,8 @@ public class IdentificadoresDeEntidadUuidV7Tests
         ["src/CaeManager.Web/Features/Documentos/Components/FirmaEnCampoTab.razor.cs"] = 1,
         ["src/CaeManager.Web/Features/Plantillas/Pages/ConfigurarPlantilla.razor.cs"] = 1,
         ["src/CaeManager.Web/Features/Usuarios/Pages/MiFirma.razor.cs"] = 1,
+        // Clave del objeto testigo de la sonda S3 de Data Protection: única por arranque para que las réplicas no se pisen; no es Id de entidad.
+        ["src/CaeManager.Infrastructure/DataProtection/VerificacionDataProtectionS3HostedService.cs"] = 1,
     };
 
     private const string FuenteUnicaV7 = "src/CaeManager.Domain/Common/IdentificadorEntidad.cs";
