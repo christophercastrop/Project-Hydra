@@ -301,7 +301,8 @@ public class CatalogoIncorporacionCartera(
     /// <see cref="Servicio"/>, <b>esté como esté esa operación</b>. Es la mirada de gestión y de
     /// retirada de Asignaciones de Cartera: encender la marca, retirar la Asignación de Cartera de
     /// un Gestor CAE aunque su Asignación de Operación haya caducado o esté suspendida, listar y
-    /// retirar los apoyos (la marca de quien retira lo que concedió se usa para autorizar).
+    /// retirar los apoyos, salvo la marca de quien retira lo que concedió, que autoriza y sale de
+    /// <see cref="CarterasQueAutorizanDelOperador"/>.
     /// Para revocar una incorporación mediante <c>RevocarIncorporacionCarteraCommand</c>, el
     /// Coordinador CAE necesita que la Asignación de Cartera vinculada siga vigente.
     /// Nada que <b>autorice</b> sale de aquí: eso es <see cref="CarterasQueAutorizanDelOperador"/>.
