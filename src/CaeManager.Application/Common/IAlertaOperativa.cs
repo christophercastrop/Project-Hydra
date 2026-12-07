@@ -19,38 +19,27 @@ public interface IAlertaOperativa
 
     /// <summary>
     /// Reporta una excepción real (con su stack trace) a Sentry — distinto
-    /// de <see cref="Emitir"/>, que manda un mensaje agregado sin excepción
-    /// asociada (tasas, cola estancada). Pensado para el "mejor esfuerzo"
-    /// que ya tenían los trabajos de la cola de análisis IA
-    /// (<c>ProcesadorAnalisisDocumentoHostedService</c>, Infrastructure):
-    /// antes de esto, un fallo de proveedor o de lectura de archivo solo
-    /// quedaba en el log local (Seq si está configurado) y no llegaba nunca
-    /// a Sentry — ver D3, "un fallo de la IA deja de anunciarse como éxito".
-    ///
-    /// Para un fallo REINTENTABLE, no se llama en cada intento — eso
-    /// generaría un evento por intento y ahogaría el canal. Se llama solo
-    /// cuando el reintento se agota (o de inmediato para un fallo que
-    /// <see cref="CaeManager.Domain.DocumentosIa.TrabajoAnalisisDocumento.RegistrarFalloDefinitivo"/>
-    /// ya marcó como no reintentable), con el historial de los intentos
-    /// previos adjunto vía <see cref="DejarMigaDePan"/> dentro del mismo
-    /// <see cref="IniciarAmbitoDeCaptura"/>.
+    /// de <see cref="Emitir"/>, que manda un mensaje sin excepción asociada.
+    /// Si la excepción puede llevar datos personales o texto libre, se usa <see cref="CapturarExcepcionSinMensaje"/>.
     /// </summary>
     void CapturarExcepcion(Exception excepcion);
 
     /// <summary>
+    /// Reporta el tipo y la pila con un código fijo. Las implementaciones que solo admiten mensajes emiten el código.
+    /// </summary>
+    void CapturarExcepcionSinMensaje(Exception excepcion, string codigo) => Emitir(codigo, NivelAlertaOperativa.Critica);
+
+    /// <summary>
     /// Deja constancia de un intento fallido SIN generar un evento propio —
-    /// queda adjunto como historial al próximo <see cref="CapturarExcepcion"/>
-    /// que ocurra dentro del mismo <see cref="IniciarAmbitoDeCaptura"/>. Así
-    /// tres intentos fallidos de un mismo trabajo generan una única alerta
-    /// (la del tercero, ya agotado) con el detalle de los tres dentro, en vez
-    /// de tres alertas idénticas.
+    /// queda adjunto como historial al próximo evento emitido dentro del mismo <see cref="IniciarAmbitoDeCaptura"/>.
+    /// El mensaje se compone con códigos, tipos e identificadores de correlación permitidos.
     /// </summary>
     void DejarMigaDePan(string mensaje);
 
     /// <summary>
     /// Abre un ámbito de captura aislado — los <see cref="DejarMigaDePan"/>
     /// emitidos mientras esté vivo solo se adjuntan a un
-    /// <see cref="CapturarExcepcion"/> hecho dentro de ESTE mismo ámbito, no
+    /// evento emitido dentro de ESTE mismo ámbito, no
     /// a los de otro trabajo procesado antes o después. Sin esto, todos los
     /// breadcrumbs compartirían un único ámbito global y el historial
     /// adjunto a la alerta de un documento incluiría intentos de otros

@@ -1,9 +1,11 @@
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using CaeManager.Application.Common;
 using CaeManager.Application.Comunicaciones;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Comunicaciones;
@@ -169,18 +171,18 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al pedir un token de aplicación a Microsoft Entra ID.");
+            logger.LogError("Fallo de red al pedir un token de aplicación a Microsoft Entra ID. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokenAplicacionGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Entra ID no respondió a tiempo al pedir un token de aplicación.");
+            logger.LogError("Microsoft Entra ID no respondió a tiempo al pedir un token de aplicación. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokenAplicacionGraphDto>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
             // Un 200 ilegible no es un rechazo de Entra: se reintenta.
-            logger.LogError(ex, "Microsoft Entra ID devolvió una respuesta ilegible al pedir un token de aplicación.");
+            logger.LogError("Microsoft Entra ID devolvió una respuesta ilegible al pedir un token de aplicación. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokenAplicacionGraphDto>(ErrorTransitorio);
         }
     }
@@ -267,18 +269,18 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al canjear tokens con Microsoft Entra ID.");
+            logger.LogError("Fallo de red al canjear tokens con Microsoft Entra ID. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokensGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Entra ID no respondió a tiempo al canjear tokens.");
+            logger.LogError("Microsoft Entra ID no respondió a tiempo al canjear tokens. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokensGraphDto>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
             // Un 200 con un cuerpo ilegible (JSON roto o charset inválido) no es un rechazo de Entra: se reintenta.
-            logger.LogError(ex, "Microsoft Entra ID devolvió una respuesta de tokens ilegible.");
+            logger.LogError("Microsoft Entra ID devolvió una respuesta de tokens ilegible. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<TokensGraphDto>(ErrorTransitorio);
         }
     }
@@ -289,7 +291,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
             if (!respuesta.IsSuccessStatusCode)
             {
                 // 401/403 con el token delegado: Microsoft no concedió los permisos que pide TALVEG. El alta lo explica aparte
@@ -322,7 +324,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
             if (respuesta.IsSuccessStatusCode)
             {
                 var carpeta = await respuesta.Content.ReadFromJsonAsync<CarpetaIdGraph>(cancellationToken);
@@ -357,12 +359,12 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al comprobar el acceso a un buzón vía Microsoft Graph.");
+            logger.LogError("Fallo de red al comprobar el acceso a un buzón vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Graph no respondió a tiempo al comprobar el acceso a un buzón.");
+            logger.LogError("Microsoft Graph no respondió a tiempo al comprobar el acceso a un buzón. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
@@ -442,7 +444,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
             // /reply responde 202 sin cuerpo: no hay Id del correo que salió.
             if (respuesta.IsSuccessStatusCode)
                 return Result.Exito<string?>(null);
@@ -480,7 +482,7 @@ public class Microsoft365GraphClient(
             peticionBorrador.Content = JsonContent.Create(new SolicitudRespuestaGraph(
                 cuerpoHtml, ConstruirMensajeDeRespuesta(adjuntos, contenidoIaRevisada: true)));
 
-            using var respuestaBorrador = await httpClient.SendAsync(peticionBorrador, cancellationToken);
+            using var respuestaBorrador = await EnviarPeticionGraphAsync(peticionBorrador, cancellationToken);
             if (!respuestaBorrador.IsSuccessStatusCode)
             {
                 var cuerpoError = await respuestaBorrador.Content.ReadAsStringAsync(cancellationToken);
@@ -539,7 +541,7 @@ public class Microsoft365GraphClient(
             using var peticionEnvio = NuevaPeticionGraph(
                 HttpMethod.Post, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(borradorId)}/send", accessToken);
             peticionEnvio.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
-            using var respuestaEnvio = await httpClient.SendAsync(peticionEnvio, cancellationToken);
+            using var respuestaEnvio = await EnviarPeticionGraphAsync(peticionEnvio, cancellationToken);
             // El Id inmutable sobrevive al paso de Borradores a Elementos enviados: identifica el correo que salió.
             if (respuestaEnvio.IsSuccessStatusCode)
                 return Result.Exito<string?>(borradorId);
@@ -570,7 +572,7 @@ public class Microsoft365GraphClient(
             using var peticion = NuevaPeticionGraph(
                 HttpMethod.Get, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(borradorId)}?$select=internetMessageHeaders", accessToken);
             peticion.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
             if (!respuesta.IsSuccessStatusCode)
                 return false;
 
@@ -620,7 +622,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuestaBorrador = await httpClient.SendAsync(peticionBorrador, cancellationToken);
+            using var respuestaBorrador = await EnviarPeticionGraphAsync(peticionBorrador, cancellationToken);
             if (!respuestaBorrador.IsSuccessStatusCode)
             {
                 var cuerpoError = await respuestaBorrador.Content.ReadAsStringAsync(cancellationToken);
@@ -664,7 +666,7 @@ public class Microsoft365GraphClient(
             // inmutable en la URL si la petición la declara. Sin esto, un Id
             // inmutable se leería como Id normal y la llamada fallaría.
             peticionEnvio.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
-            using var respuestaEnvio = await httpClient.SendAsync(peticionEnvio, cancellationToken);
+            using var respuestaEnvio = await EnviarPeticionGraphAsync(peticionEnvio, cancellationToken);
 
             if (!respuestaEnvio.IsSuccessStatusCode)
             {
@@ -715,7 +717,7 @@ public class Microsoft365GraphClient(
             using var peticionEliminar = NuevaPeticionGraph(
                 HttpMethod.Delete, $"{RutaBuzon(buzon)}/messages/{Uri.EscapeDataString(mensajeExternoId)}", accessToken);
             peticionEliminar.Headers.TryAddWithoutValidation("Prefer", "IdType=\"ImmutableId\"");
-            using var respuesta = await httpClient.SendAsync(peticionEliminar, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticionEliminar, cancellationToken);
             if (!respuesta.IsSuccessStatusCode)
                 logger.LogWarning(
                     "Microsoft Graph devolvió {StatusCode} al eliminar el borrador sin enviar {MensajeId}.", (int)respuesta.StatusCode, mensajeExternoId);
@@ -854,19 +856,19 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al leer el mensaje {MensajeId} vía Microsoft Graph.", mensajeId);
+            logger.LogError("Fallo de red al leer el mensaje {MensajeId} vía Microsoft Graph. {Diagnostico}", mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MensajeGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Graph no respondió a tiempo al leer el mensaje {MensajeId}.", mensajeId);
+            logger.LogError("Microsoft Graph no respondió a tiempo al leer el mensaje {MensajeId}. {Diagnostico}", mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MensajeGraphDto>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
             // Un 200 con un cuerpo ilegible es un fallo de Graph como otro cualquiera: se devuelve, para que la ingesta
             // siga con los demás mensajes del lote y reintente este.
-            logger.LogError(ex, "Microsoft Graph devolvió un mensaje {MensajeId} ilegible.", mensajeId);
+            logger.LogError("Microsoft Graph devolvió un mensaje {MensajeId} ilegible. {Diagnostico}", mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MensajeGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorApi", "No pudimos leer el mensaje."));
         }
     }
@@ -893,7 +895,7 @@ public class Microsoft365GraphClient(
         for (var nivel = 0; ; nivel++)
         {
             using var peticion = NuevaPeticionGraph(HttpMethod.Get, urlSinAdjuntos + SelectsAdjuntos[nivel] + ")", accessToken);
-            var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
             if (respuesta.StatusCode != System.Net.HttpStatusCode.BadRequest || nivel == SelectsAdjuntos.Length - 1)
                 return respuesta;
 
@@ -945,7 +947,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken, HttpCompletionOption.ResponseHeadersRead);
             if (!respuesta.IsSuccessStatusCode)
                 return Result.Fallo<byte[]>(Error.Crear("Integraciones.Microsoft365.ErrorApi", "No pudimos descargar este adjunto."));
 
@@ -968,7 +970,8 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al descargar el adjunto {AdjuntoId} del mensaje {MensajeId} vía Microsoft Graph.", adjuntoExternoId, mensajeId);
+            logger.LogError("Fallo de red al descargar el adjunto {AdjuntoId} del mensaje {MensajeId} vía Microsoft Graph. {Diagnostico}",
+                adjuntoExternoId, mensajeId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<byte[]>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
     }
@@ -1020,7 +1023,7 @@ public class Microsoft365GraphClient(
     private async Task<Result<IReadOnlyList<CarpetaGraphDto>>> ObtenerPaginaCarpetasAsync(string accessToken, string url, CancellationToken cancellationToken)
     {
         using var peticion = NuevaPeticionGraph(HttpMethod.Get, url, accessToken);
-        using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+        using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
 
         if (!respuesta.IsSuccessStatusCode)
             return Result.Fallo<IReadOnlyList<CarpetaGraphDto>>(Error.Crear("Integraciones.Microsoft365.ErrorApi", "No pudimos leer las carpetas del buzón."));
@@ -1044,7 +1047,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
             if (!respuesta.IsSuccessStatusCode)
                 return Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(Error.Crear("Integraciones.Microsoft365.ErrorApi", "No pudimos leer el historial de esta carpeta."));
 
@@ -1094,7 +1097,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
             if (!respuesta.IsSuccessStatusCode)
             {
                 var cuerpoError = await respuesta.Content.ReadAsStringAsync(cancellationToken);
@@ -1116,18 +1119,18 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al crear la suscripción del buzón vía Microsoft Graph.");
+            logger.LogError("Fallo de red al crear la suscripción del buzón vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(Error.Crear(CodigosErrorMicrosoft365.ErrorRed, "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Graph no respondió a tiempo al crear la suscripción del buzón.");
+            logger.LogError("Microsoft Graph no respondió a tiempo al crear la suscripción del buzón. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException)
         {
             // Un 200 ilegible no dice si la suscripción existe: transitorio, para no dejar la conexión en ConError.
-            logger.LogError(ex, "Microsoft Graph devolvió una suscripción ilegible.");
+            logger.LogError("Microsoft Graph devolvió una suscripción ilegible. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(ErrorTransitorio);
         }
     }
@@ -1147,7 +1150,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
             if (!respuesta.IsSuccessStatusCode)
             {
                 var cuerpoError = await respuesta.Content.ReadAsStringAsync(cancellationToken);
@@ -1163,12 +1166,14 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al renovar la suscripción {SubscriptionId} vía Microsoft Graph.", graphSubscriptionId);
+            logger.LogError("Fallo de red al renovar la suscripción {SubscriptionId} vía Microsoft Graph. {Diagnostico}",
+                graphSubscriptionId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Graph no respondió a tiempo al renovar la suscripción {SubscriptionId}.", graphSubscriptionId);
+            logger.LogError("Microsoft Graph no respondió a tiempo al renovar la suscripción {SubscriptionId}. {Diagnostico}",
+                graphSubscriptionId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionGraphDto>(ErrorTiempoAgotado);
         }
     }
@@ -1180,7 +1185,7 @@ public class Microsoft365GraphClient(
 
         try
         {
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
             if (respuesta.IsSuccessStatusCode || respuesta.StatusCode == System.Net.HttpStatusCode.NotFound)
                 return Result.Exito(); // ya no existe también cuenta como "eliminada"
 
@@ -1260,7 +1265,7 @@ public class Microsoft365GraphClient(
         try
         {
             using var peticion = NuevaPeticionGraph(HttpMethod.Get, url, accessToken);
-            using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
+            using var respuesta = await EnviarPeticionGraphAsync(peticion, cancellationToken);
             if (!respuesta.IsSuccessStatusCode)
             {
                 var error = EsRespuestaTransitoria(respuesta.StatusCode)
@@ -1276,12 +1281,13 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al listar la carpeta Inbox para recuperar el hueco de correo.");
+            logger.LogError("Fallo de red al listar la carpeta Inbox para recuperar el hueco de correo. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<PaginaMensajesRecibidosGraphDto>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "Microsoft Graph no respondió a tiempo al listar la carpeta Inbox para recuperar el hueco.");
+            logger.LogError("Microsoft Graph no respondió a tiempo al listar la carpeta Inbox para recuperar el hueco. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<PaginaMensajesRecibidosGraphDto>(ErrorTiempoAgotado);
         }
     }
@@ -1382,7 +1388,8 @@ public class Microsoft365GraphClient(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Payload de notificación de webhook de Microsoft Graph no es JSON válido.");
+            logger.LogWarning("El cuerpo de la notificación de webhook de Microsoft Graph no es JSON válido. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             return [];
         }
     }
@@ -1416,8 +1423,41 @@ public class Microsoft365GraphClient(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Payload de notificación de webhook de Microsoft Graph no es JSON válido.");
+            logger.LogWarning("El cuerpo de la notificación de webhook de Microsoft Graph no es JSON válido. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             return null;
+        }
+    }
+
+    private async Task<HttpResponseMessage> EnviarPeticionGraphAsync(
+        HttpRequestMessage peticion, CancellationToken cancellationToken,
+        HttpCompletionOption fin = HttpCompletionOption.ResponseContentRead)
+    {
+        if (peticion.RequestUri?.AbsolutePath.StartsWith("/v1.0/users/", StringComparison.OrdinalIgnoreCase) != true)
+            return await httpClient.SendAsync(peticion, fin, cancellationToken);
+
+        // Graph necesita la dirección en la URI de transporte. La traza usa una plantilla fija y el filtro
+        // excluye la instrumentación automática de la petición original, antes de que entre al pipeline HTTP.
+        PeticionConIdentificadoresEnLaRuta.Marcar(peticion);
+        using var envioMarcado = PeticionConIdentificadoresEnLaRuta.Enviando();
+        using var actividad = Observabilidad.ActivitySource.StartActivity("Microsoft Graph buzón compartido", ActivityKind.Client);
+        actividad?.SetTag("url.template", "/v1.0/users/{buzon}");
+        actividad?.SetTag("server.address", "graph.microsoft.com");
+        actividad?.SetTag("http.request.method", peticion.Method.Method);
+
+        try
+        {
+            var respuesta = await httpClient.SendAsync(peticion, fin, cancellationToken);
+            actividad?.SetTag("http.response.status_code", (int)respuesta.StatusCode);
+            if ((int)respuesta.StatusCode >= 400)
+                actividad?.SetStatus(ActivityStatusCode.Error);
+            return respuesta;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            actividad?.SetTag("error.type", ex.GetType().Name);
+            actividad?.SetStatus(ActivityStatusCode.Error);
+            throw;
         }
     }
 

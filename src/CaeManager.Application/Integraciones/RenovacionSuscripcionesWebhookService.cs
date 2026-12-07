@@ -65,7 +65,8 @@ public class RenovacionSuscripcionesWebhookService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(ex, "No se pudo renovar la suscripción de la conexión {ConexionId}; se sigue con las demás.", conexionId);
+            logger.LogError("No se pudo renovar la suscripción de la conexión {ConexionId}; se sigue con las demás. {Diagnostico}",
+                conexionId, DiagnosticoExcepcion.Describir(ex));
 
             // Sin esto, el guardado de la conexión siguiente arrastraría (o volvería a fallar por) la mutación ajena.
             descarteCambios.DescartarCambiosPendientes();
@@ -96,8 +97,8 @@ public class RenovacionSuscripcionesWebhookService(
         if (token.EsFallido)
         {
             logger.LogWarning(
-                "No se pudo renovar la suscripción {SubscriptionId} (conexión {ConexionId}): {Error}",
-                suscripcion.GraphSubscriptionId, conexion.Id, token.Error.Mensaje);
+                "No se pudo renovar la suscripción {SubscriptionId} (conexión {ConexionId}, código {CodigoError}).",
+                suscripcion.GraphSubscriptionId, conexion.Id, token.Error.Codigo);
             observacion = new Observacion(suscripcion.GraphSubscriptionId, suscripcion.FechaExpiracionUtc, DateTime.UtcNow, token.Error, null);
         }
         else
@@ -197,8 +198,8 @@ public class RenovacionSuscripcionesWebhookService(
         if (renovacion.EsFallido)
         {
             logger.LogWarning(
-                "No se pudo renovar la suscripción {SubscriptionId} (conexión {ConexionId}): {Error}",
-                suscripcion.GraphSubscriptionId, conexion.Id, renovacion.Error.Mensaje);
+                "No se pudo renovar la suscripción {SubscriptionId} (conexión {ConexionId}, código {CodigoError}).",
+                suscripcion.GraphSubscriptionId, conexion.Id, renovacion.Error.Codigo);
             return new Observacion(suscripcion.GraphSubscriptionId, suscripcion.FechaExpiracionUtc, observadaUtc, renovacion.Error, null);
         }
 

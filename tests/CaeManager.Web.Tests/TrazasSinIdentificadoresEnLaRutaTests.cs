@@ -4,11 +4,20 @@ using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using CaeManager.Application.Common;
+using CaeManager.Application.Integraciones;
 using CaeManager.Application.Integraciones.ConectoresPlataformaCae;
 using CaeManager.Domain.Integraciones;
+using CaeManager.Infrastructure.DependencyInjection;
+using CaeManager.Infrastructure.Integraciones;
 using CaeManager.Infrastructure.Integraciones.ConectoresPlataformaCae.Dokify;
 using CaeManager.Web.Services;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using OpenTelemetry;
@@ -121,6 +130,131 @@ public class TrazasSinIdentificadoresEnLaRutaTests
             .SelectMany(m => m.Data!.Values).Should().NotContain(v => v.Contains(Nif));
     }
 
+    [Theory]
+    [InlineData(true, HttpStatusCode.Forbidden, false)]
+    [InlineData(true, HttpStatusCode.OK, false)]
+    [InlineData(false, HttpStatusCode.OK, false)]
+    [InlineData(true, HttpStatusCode.OK, true)]
+    public async Task Graph_normaliza_la_traza_del_buzon_compartido_incluso_si_Exchange_deniega_el_acceso(
+        bool compartido, HttpStatusCode estadoHttp, bool reintentar)
+    {
+        const string direccion = "cartera+privada@empresa.example";
+        const string bandeja = """{"id":"bandeja-inmutable"}""";
+        const string denegacion = """{"error":{"code":"ErrorAccessDenied","message":"cartera+privada@empresa.example"}}""";
+        using var servidor = new ServidorHttpLocal(estadoHttp, estadoHttp == HttpStatusCode.OK ? bandeja : denegacion,
+            estadoInicial: reintentar ? HttpStatusCode.ServiceUnavailable : null);
+        var trazadas = new ConcurrentQueue<Activity>();
+        using var proveedor = Sdk.CreateTracerProviderBuilder()
+            .AddSource(CaeManager.Application.Common.Observabilidad.NombreOrigen)
+            .AddHttpClientInstrumentation(TrazasSinIdentificadoresEnLaRuta.ConfigurarInstrumentacionHttp)
+            .AddProcessor(new Recolector(trazadas))
+            .Build();
+
+        var logs = new RegistroDeFactoria();
+        var servicios = new ServiceCollection();
+        servicios.AddLogging(b => b.AddProvider(logs).SetMinimumLevel(LogLevel.Trace));
+        servicios.AddInfrastructure(new ConfigurationBuilder().Build(), new EntornoFalso());
+        var redireccion = new GraphContraServidorLocal(servidor.UrlBase);
+        servicios.AddHttpClient(nameof(Microsoft365GraphClient)).ConfigurePrimaryHttpMessageHandler(() => redireccion);
+        using var ambito = servicios.BuildServiceProvider();
+        var cliente = ambito.GetRequiredService<Microsoft365GraphClient>();
+
+        var resultado = await cliente.ObtenerIdentidadBuzonAsync(
+            "token-de-prueba", new BuzonGraph(direccion, compartido), CancellationToken.None);
+        proveedor.ForceFlush();
+
+        if (estadoHttp == HttpStatusCode.OK)
+            resultado.Valor.Should().Be("bandeja-inmutable");
+        else
+            resultado.Error.Codigo.Should().Be("Integraciones.Microsoft365.SinAccesoBuzon");
+        servidor.Peticiones.Should().Be(reintentar ? 2 : 1);
+
+        var direccionEscapada = Uri.EscapeDataString(direccion);
+        var ruta = compartido ? $"/v1.0/users/{direccionEscapada}/" : "/v1.0/me/";
+        redireccion.RutaEnviada.Should().StartWith(ruta);
+
+        var traza = trazadas.Should().ContainSingle().Which;
+        if (compartido)
+        {
+            traza.GetTagItem("url.template").Should().Be("/v1.0/users/{buzon}");
+            traza.GetTagItem("http.response.status_code").Should().Be((int)estadoHttp);
+            traza.GetTagItem("url.full").Should().BeNull();
+        }
+        else
+        {
+            traza.GetTagItem("url.full").Should().BeOfType<string>().Which.Should().Contain(ruta);
+        }
+
+        string.Join(" ", traza.TagObjects.Select(t => t.Value)).Should().NotContainAny(direccion, direccionEscapada);
+        logs.Mensajes.Should().BeEmpty("los registradores de la factoría usan la URI original");
+    }
+
+    [Fact]
+    public async Task Sentry_descarta_el_5xx_del_buzon_compartido_y_conserva_el_del_buzon_propio()
+    {
+        var eventos = new ConcurrentQueue<SentryEvent>();
+        using (SentrySdk.Init(opciones =>
+               {
+                   opciones.Dsn = "https://clave@sentry.invalid/1";
+                   opciones.CaptureFailedRequests = true;
+                   opciones.AutoSessionTracking = false;
+                   opciones.SendClientReports = false;
+                   opciones.ShutdownTimeout = TimeSpan.Zero;
+                   opciones.SetBeforeSend((evento, pista) =>
+                   {
+                       if (TrazasSinIdentificadoresEnLaRuta.FiltrarEvento(evento, pista) is { } filtrado)
+                           eventos.Enqueue(filtrado);
+                       return null;
+                   });
+               }))
+        {
+            using var http = new HttpClient(new SentryHttpMessageHandler(new Responde500()));
+            var cliente = new Microsoft365GraphClient(
+                http, Options.Create(new Microsoft365GraphOptions()), NullLogger<Microsoft365GraphClient>.Instance);
+            (await cliente.ObtenerIdentidadBuzonAsync("token-de-prueba",
+                new BuzonGraph("cartera+privada@example.test", true), CancellationToken.None)).EsFallido.Should().BeTrue();
+            (await cliente.ObtenerIdentidadBuzonAsync("token-de-prueba",
+                new BuzonGraph("persona@example.test", false), CancellationToken.None)).EsFallido.Should().BeTrue();
+        }
+
+        eventos.Should().ContainSingle().Which.Request!.Url.Should().Contain("/v1.0/me/");
+    }
+
+    private sealed class GraphContraServidorLocal(string urlLocal) : DelegatingHandler(new SocketsHttpHandler { UseProxy = false })
+    {
+        public string? RutaEnviada { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var ruta = request.RequestUri!.PathAndQuery;
+            RutaEnviada = ruta;
+            request.RequestUri = new Uri(new Uri(urlLocal), ruta);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+
+    private sealed class RegistroDeFactoria : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<string> Mensajes { get; } = new();
+        public ILogger CreateLogger(string categoryName) =>
+            categoryName.StartsWith("System.Net.Http.HttpClient.Microsoft365GraphClient.", StringComparison.Ordinal)
+                ? this
+                : NullLogger.Instance;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Mensajes.Enqueue(formatter(state, exception));
+        public void Dispose() { }
+    }
+
+    private sealed class EntornoFalso : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = "Testing";
+        public string ApplicationName { get; set; } = "CaeManager";
+        public string ContentRootPath { get; set; } = Path.GetTempPath();
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+    }
+
     private static void Anotar(ConcurrentQueue<string> cola, ReadOnlySpan<KeyValuePair<string, object?>> etiquetas)
     {
         foreach (var etiqueta in etiquetas)
@@ -143,21 +277,23 @@ public class TrazasSinIdentificadoresEnLaRutaTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { RequestMessage = request });
     }
 
-    /// <summary>Un servidor HTTP/1.1 mínimo en el bucle local que contesta <c>200 {}</c> a todo y cierra la conexión.</summary>
+    /// <summary>Servidor HTTP/1.1 local con una respuesta inicial opcional para probar reintentos.</summary>
     private sealed class ServidorHttpLocal : IDisposable
     {
         private readonly TcpListener _escucha = new(IPAddress.Loopback, 0);
         private readonly CancellationTokenSource _fin = new();
+        private int _peticiones;
 
-        public ServidorHttpLocal()
+        public ServidorHttpLocal(HttpStatusCode estado = HttpStatusCode.OK, string cuerpo = "{}", HttpStatusCode? estadoInicial = null)
         {
             _escucha.Start();
-            _ = AtenderAsync();
+            _ = AtenderAsync(estado, cuerpo, estadoInicial);
         }
 
         public string UrlBase => $"http://127.0.0.1:{((IPEndPoint)_escucha.LocalEndpoint).Port}/app/";
+        public int Peticiones => Volatile.Read(ref _peticiones);
 
-        private async Task AtenderAsync()
+        private async Task AtenderAsync(HttpStatusCode estado, string cuerpo, HttpStatusCode? estadoInicial)
         {
             while (!_fin.IsCancellationRequested)
             {
@@ -171,11 +307,12 @@ public class TrazasSinIdentificadoresEnLaRutaTests
                     return;
                 }
 
-                _ = Task.Run(() => ContestarAsync(conexion));
+                var respuesta = Interlocked.Increment(ref _peticiones) == 1 ? estadoInicial ?? estado : estado;
+                _ = Task.Run(() => ContestarAsync(conexion, respuesta, cuerpo));
             }
         }
 
-        private static async Task ContestarAsync(TcpClient conexion)
+        private static async Task ContestarAsync(TcpClient conexion, HttpStatusCode estado, string cuerpo)
         {
             using (conexion)
             {
@@ -190,8 +327,9 @@ public class TrazasSinIdentificadoresEnLaRutaTests
                     leido.Append(Encoding.ASCII.GetString(buffer, 0, n));
                 }
 
-                await flujo.WriteAsync(Encoding.ASCII.GetBytes(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"));
+                await flujo.WriteAsync(Encoding.UTF8.GetBytes(
+                    $"HTTP/1.1 {(int)estado} {estado}\r\nContent-Type: application/json\r\n" +
+                    $"Content-Length: {Encoding.UTF8.GetByteCount(cuerpo)}\r\nConnection: close\r\n\r\n{cuerpo}"));
             }
         }
 

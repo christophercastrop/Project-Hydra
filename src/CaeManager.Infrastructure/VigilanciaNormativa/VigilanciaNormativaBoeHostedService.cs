@@ -64,9 +64,11 @@ public class VigilanciaNormativaBoeHostedService(
         }
         catch (Exception ex)
         {
+            // ASVS 4.0.3 V7.1.1: tipos, pila y SQLSTATE sin los mensajes de la excepción. El estado por Tenant
+            // propietario lo registra cada ciclo de Tenant; aquí solo falla la coordinación o la publicación.
             logger.LogError(
-                "Falló la coordinación o la publicación del estado de la vigilancia normativa del BOE ({TipoError}).",
-                ex.GetType().Name);
+                "Falló la coordinación o la publicación del estado de la vigilancia normativa del BOE. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 

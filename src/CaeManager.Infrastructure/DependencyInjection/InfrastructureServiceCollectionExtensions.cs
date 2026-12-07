@@ -316,6 +316,8 @@ public static class InfrastructureServiceCollectionExtensions
         // El contrato se entrega siempre detrás de la guarda de envío (C-04, ver EnvioCorreoOptions).
         services.AddHttpClient<Microsoft365GraphClient>(
                 cliente => cliente.Timeout = Timeout.InfiniteTimeSpan)
+            // Los registradores de la factoría usan la URI de transporte, con el correo del buzón compartido.
+            .RemoveAllLoggers()
             .AplicarResilienciaHttp(TimeSpan.FromSeconds(30));
         services.AddTransient<CaeManager.Application.Integraciones.IMicrosoft365GraphClient>(sp =>
             ActivatorUtilities.CreateInstance<GuardaEnvioMicrosoft365GraphClient>(sp, sp.GetRequiredService<Microsoft365GraphClient>()));

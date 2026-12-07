@@ -130,7 +130,7 @@ public class VigilanciaVisitasUrgentesHostedServiceTests
 
         servicio.Consultados.Should().Equal(TenantQueFalla, TenantSiguiente);
         registros.Ejecuciones.Should().ContainSingle(e => e.TenantId == TenantQueFalla)
-            .Which.Should().Match<Ejecucion>(e => !e.Exitosa && e.MensajeError == "Sin parámetros del sistema.");
+            .Which.Should().Match<Ejecucion>(e => !e.Exitosa && e.MensajeError == "No se pudo completar la vigilancia de gestiones urgentes de visita.");
         registros.Ejecuciones.Should().ContainSingle(e => e.TenantId == TenantSiguiente)
             .Which.Should().Match<Ejecucion>(e => e.Exitosa && e.Evaluados == 0);
     }

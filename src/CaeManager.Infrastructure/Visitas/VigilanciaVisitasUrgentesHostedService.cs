@@ -80,10 +80,8 @@ public class VigilanciaVisitasUrgentesHostedService(
         }
         catch (Exception ex)
         {
-            // ASVS 4.0.3 V7.1.1: sin la excepción entera (su mensaje y el de su causa pueden citar datos
-            // personales); se registra solo el tipo.
-            logger.LogError("Falló un ciclo de vigilancia de gestiones urgentes de visita ({TipoExcepcion}).",
-                ex.GetType().Name);
+            logger.LogError("Falló un ciclo de vigilancia de gestiones urgentes de visita. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -121,10 +119,9 @@ public class VigilanciaVisitasUrgentesHostedService(
             }
             catch (Exception ex)
             {
-                // ASVS 4.0.3 V7.1.1: solo el tipo de la excepción, sin mensaje ni traza.
                 logger.LogError(
-                    "Falló la vigilancia de gestiones urgentes de visita del tenant {TenantId} ({TipoExcepcion}); se continúa con el resto de tenants en este ciclo.",
-                    tenantId, ex.GetType().Name);
+                    "Falló la vigilancia de gestiones urgentes de visita del Tenant propietario {TenantId}. El ciclo continúa con los demás. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }
@@ -153,11 +150,10 @@ public class VigilanciaVisitasUrgentesHostedService(
         catch (Exception ex)
         {
             // No se relanza: el fallo queda registrado y este Tenant ya ha terminado su ciclo.
-            // ASVS 4.0.3 V7.1.1: al registro de la aplicación solo el tipo de la excepción. El mensaje
-            // completo sí se conserva en el estado de la automatización (BD, visible al propio Tenant).
-            logger.LogError("Falló la vigilancia de gestiones urgentes de visita del tenant {TenantId} ({TipoExcepcion}).",
-                tenantId, ex.GetType().Name);
-            await RegistrarFalloAsync(ex.Message, stoppingToken);
+            // ASVS 4.0.3 V7.1.1: el diagnóstico va al registro. El estado guarda un texto fijo de producto.
+            logger.LogError("Falló la vigilancia de gestiones urgentes de visita del Tenant propietario {TenantId}. {Diagnostico}",
+                tenantId, DiagnosticoExcepcion.Describir(ex));
+            await RegistrarFalloAsync(stoppingToken);
         }
     }
 
@@ -165,11 +161,12 @@ public class VigilanciaVisitasUrgentesHostedService(
     /// En un ámbito nuevo, no en el que ha fallado: su DbContext conserva las notificaciones que no
     /// se pudieron guardar, y registrar con él reintentaría ese guardado y perdería el fallo real.
     /// </summary>
-    private async Task RegistrarFalloAsync(string mensajeError, CancellationToken stoppingToken)
+    private async Task RegistrarFalloAsync(CancellationToken stoppingToken)
     {
         using var ambito = ambitoFactory.CreateScope();
         await ambito.ServiceProvider.GetRequiredService<IRegistroAutomatizacionesService>().RegistrarEjecucionAsync(
-            CatalogoAutomatizaciones.VigilanciaVisitasUrgentes, exitosa: false, stoppingToken, mensajeError: mensajeError);
+            CatalogoAutomatizaciones.VigilanciaVisitasUrgentes, exitosa: false, stoppingToken,
+            mensajeError: "No se pudo completar la vigilancia de gestiones urgentes de visita.");
     }
 
     /// <summary>

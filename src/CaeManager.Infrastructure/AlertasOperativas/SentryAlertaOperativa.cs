@@ -24,6 +24,10 @@ public class SentryAlertaOperativa : IAlertaOperativa
 
     public void CapturarExcepcion(Exception excepcion) => SentrySdk.CaptureException(excepcion);
 
+    public void CapturarExcepcionSinMensaje(Exception excepcion, string codigo) =>
+        CapturaDeExcepcionSinMensaje.Ejecutar(() => SentrySdk.CaptureException(excepcion,
+            ambito => ambito.SetExtra(CapturaDeExcepcionSinMensaje.ClaveCapturaSinMensaje, codigo)));
+
     public void DejarMigaDePan(string mensaje) => SentrySdk.AddBreadcrumb(mensaje, level: BreadcrumbLevel.Error);
 
     public IDisposable IniciarAmbitoDeCaptura() => SentrySdk.PushScope();

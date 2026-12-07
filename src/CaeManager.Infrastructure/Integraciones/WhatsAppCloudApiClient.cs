@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using Microsoft.Extensions.Logging;
@@ -72,7 +73,8 @@ public class WhatsAppCloudApiClient(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Payload de webhook de WhatsApp no es JSON válido — se descarta.");
+            logger.LogWarning("El cuerpo del webhook de WhatsApp no es JSON válido y se descarta. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
         }
 
         return resultado;
@@ -89,7 +91,8 @@ public class WhatsAppCloudApiClient(
         }
         catch (JsonException ex)
         {
-            logger.LogWarning(ex, "Payload de webhook de WhatsApp no es JSON válido — se descarta.");
+            logger.LogWarning("El cuerpo del webhook de WhatsApp no es JSON válido y se descarta. {Diagnostico}",
+                DiagnosticoExcepcion.Describir(ex));
             return fragmentos;
         }
 
@@ -230,17 +233,17 @@ public class WhatsAppCloudApiClient(
         try
         {
             using var respuesta = await httpClient.SendAsync(peticion, cancellationToken);
-            var cuerpo = await respuesta.Content.ReadAsStringAsync(cancellationToken);
-
             if (!respuesta.IsSuccessStatusCode)
             {
-                logger.LogError("Meta devolvió {StatusCode} al enviar WhatsApp por la línea {PhoneNumberId}: {Cuerpo}",
-                    (int)respuesta.StatusCode, phoneNumberId, cuerpo);
+                var (codigo, subcodigo, tipo, idTraza) = await DiagnosticoErrorMetaAsync(respuesta.Content, cancellationToken);
+                logger.LogError(
+                    "Meta devolvió {StatusCode} al enviar WhatsApp por la línea {PhoneNumberId} (código {CodigoMeta}, subcódigo {SubcodigoMeta}, tipo {TipoMeta}, fbtrace_id {FbtraceId}).",
+                    (int)respuesta.StatusCode, phoneNumberId, codigo, subcodigo, tipo, idTraza);
                 return Result.Fallo<string>(Error.Crear(
                     "Integraciones.WhatsApp.ErrorEnvio", "No pudimos enviar el mensaje de WhatsApp."));
             }
 
-            using var documento = JsonDocument.Parse(cuerpo);
+            using var documento = JsonDocument.Parse(await respuesta.Content.ReadAsStringAsync(cancellationToken));
             var wamid = documento.RootElement.TryGetProperty("messages", out var mensajes) &&
                         mensajes.ValueKind == JsonValueKind.Array &&
                         mensajes.GetArrayLength() > 0 &&
@@ -255,10 +258,44 @@ public class WhatsAppCloudApiClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al enviar WhatsApp por la línea {PhoneNumberId}.", phoneNumberId);
+            logger.LogError("Fallo de red al enviar WhatsApp por la línea {PhoneNumberId}. {Diagnostico}",
+                phoneNumberId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string>(Error.Crear("Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta."));
         }
     }
+
+    // Los mensajes de Meta pueden repetir el número o el texto del envío. Solo se leen códigos y tokens de diagnóstico.
+    private static async Task<(int? Codigo, int? Subcodigo, string? Tipo, string? IdTraza)> DiagnosticoErrorMetaAsync(
+        HttpContent contenido, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var flujo = await contenido.ReadAsStreamAsync(cancellationToken);
+            using var documento = await JsonDocument.ParseAsync(flujo, cancellationToken: cancellationToken);
+            if (documento.RootElement.ValueKind == JsonValueKind.Object
+                && documento.RootElement.TryGetProperty("error", out var error)
+                && error.ValueKind == JsonValueKind.Object)
+                return (CodigoMeta(error, "code"), CodigoMeta(error, "error_subcode"),
+                    TokenMeta(error, "type"), TokenMeta(error, "fbtrace_id"));
+        }
+        catch (JsonException)
+        {
+            // Una respuesta de un proxy puede no ser JSON. En ese caso basta con el estado HTTP.
+        }
+
+        return (null, null, null, null);
+    }
+
+    private static int? CodigoMeta(JsonElement error, string campo) =>
+        error.TryGetProperty(campo, out var valor) && valor.ValueKind == JsonValueKind.Number
+        && valor.TryGetInt32(out var codigo) ? codigo : null;
+
+    private static string? TokenMeta(JsonElement error, string campo) =>
+        error.TryGetProperty(campo, out var valor) && valor.ValueKind == JsonValueKind.String
+        && valor.GetString() is { Length: > 0 and <= 128 } token && char.IsAsciiLetter(token[0])
+        && token.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
+            ? token
+            : null;
 
     public async Task<Result<MediaDescargadoWhatsAppDto>> DescargarMediaAsync(
         string tokenAcceso, string mediaId, CancellationToken cancellationToken)
@@ -341,7 +378,8 @@ public class WhatsAppCloudApiClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError(ex, "Fallo de red al descargar el media {MediaId} de Meta.", mediaId);
+            logger.LogError("Fallo de red al descargar el adjunto {MediaId} de Meta. {Diagnostico}",
+                mediaId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<MediaDescargadoWhatsAppDto>(Error.Crear(
                 "Integraciones.WhatsApp.ErrorRed", "No pudimos conectar con Meta."));
         }

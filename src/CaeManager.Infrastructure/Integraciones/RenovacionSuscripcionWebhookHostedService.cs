@@ -65,7 +65,7 @@ public class RenovacionSuscripcionWebhookHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo de renovación de suscripciones de webhook.");
+            logger.LogError("Falló un ciclo de renovación de suscripciones de webhook. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -142,9 +142,9 @@ public class RenovacionSuscripcionWebhookHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló el ciclo de suscripciones de webhook del tenant {TenantId} (activo: {Activo}); se continúa con el resto de tenants en este ciclo.",
-                    tenant.TenantId, tenant.Activo);
+                logger.LogError(
+                    "Falló el ciclo de suscripciones de webhook del Tenant propietario {TenantId} (activo: {Activo}). El ciclo continúa con los demás. {Diagnostico}",
+                    tenant.TenantId, tenant.Activo, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }
@@ -182,7 +182,8 @@ public class RenovacionSuscripcionWebhookHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló la comprobación de identidad de los buzones del tenant {TenantId}; se renueva sin rehabilitar ninguno.", tenantId);
+            logger.LogError("Falló la comprobación de identidad de los buzones del Tenant propietario {TenantId}. Las suscripciones se renuevan sin rehabilitar buzones. {Diagnostico}",
+                tenantId, DiagnosticoExcepcion.Describir(ex));
         }
 
         // Cada conexión se guarda por separado y aislada, y una colisión de concurrencia se resuelve recargando y
@@ -206,7 +207,8 @@ public class RenovacionSuscripcionWebhookHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló la reparación de marcas de hueco del tenant {TenantId}; se renueva igualmente.", tenantId);
+            logger.LogError("Falló la reparación de marcas de hueco del Tenant propietario {TenantId}. Las suscripciones se renuevan igualmente. {Diagnostico}",
+                tenantId, DiagnosticoExcepcion.Describir(ex));
             ambito.ServiceProvider.GetRequiredService<IDescarteCambiosPendientes>().DescartarCambiosPendientes();
         }
 
