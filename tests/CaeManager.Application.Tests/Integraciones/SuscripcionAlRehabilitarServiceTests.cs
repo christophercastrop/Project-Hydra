@@ -37,6 +37,32 @@ public class SuscripcionAlRehabilitarServiceTests
             .And.Contain("Diagnostico=InvalidOperationException");
     }
 
+    [Fact]
+    public async Task Una_renovacion_rechazada_registra_el_codigo_del_error_y_crea_una_suscripcion()
+    {
+        const string suscripcionId = "sub-anterior";
+        const string codigo = "Integraciones.Microsoft365.ErrorRenovacion";
+        var registro = new RegistroQueCapturaTodo<SuscripcionAlRehabilitarService>();
+        var graph = new Microsoft365GraphClientFalso();
+        graph.ErroresRenovacion[suscripcionId] = Error.Crear(codigo, $"Falló la renovación de {Correo}.");
+        var suscripciones = new SuscripcionWebhookRepositorioFalso();
+        var conexion = ConexionIntegracion.CrearBuzonCompartido("cae@tenant.test", "Buzón CAE", Guid.NewGuid().ToString(), Guid.NewGuid());
+        suscripciones.Agregar(new SuscripcionWebhook(conexion.Id, suscripcionId, "estado", DateTime.UtcNow.AddDays(1)));
+        var servicio = new SuscripcionAlRehabilitarService(suscripciones, graph, new UnitOfWorkFalso(), new DescarteContado(), registro);
+
+        var resultado = await servicio.AsegurarAsync(conexion, "token", CancellationToken.None);
+
+        resultado.Valor.Creada.Should().BeTrue();
+        graph.SuscripcionesRenovadas.Should().Equal([suscripcionId]);
+        graph.VecesSuscrito.Should().Be(1);
+        registro.DebeEstarLimpioDeDatosPersonales(Correo);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido
+            .Should().Contain("ya no se puede renovar")
+            .And.Contain($"SubscriptionId={suscripcionId}")
+            .And.Contain($"ConexionId={conexion.Id}")
+            .And.Contain($"CodigoError={codigo}");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

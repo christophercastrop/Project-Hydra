@@ -457,7 +457,8 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError("Fallo de red al responder al mensaje vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            logger.LogError("Fallo de red al responder al mensaje {MensajeId} vía Microsoft Graph. {Diagnostico}",
+                mensajeExternoIdOrigen, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string?>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
     }
@@ -555,7 +556,8 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError("Fallo de red al responder al mensaje vía Microsoft Graph. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            logger.LogError("Fallo de red al responder al mensaje {MensajeId} vía Microsoft Graph. {Diagnostico}",
+                mensajeExternoIdOrigen, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<string?>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
     }
@@ -586,7 +588,8 @@ public class Microsoft365GraphClient(
         catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException ||
                                    (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
         {
-            logger.LogWarning("No se pudieron leer las cabeceras del borrador de respuesta. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            logger.LogWarning("No se pudieron leer las cabeceras del borrador de respuesta {MensajeId}. {Diagnostico}",
+                borradorId, DiagnosticoExcepcion.Describir(ex));
             return false;
         }
     }
@@ -725,7 +728,8 @@ public class Microsoft365GraphClient(
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogWarning("No se pudo eliminar el borrador huérfano. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            logger.LogWarning("No se pudo eliminar el borrador huérfano {MensajeId}. {Diagnostico}",
+                mensajeExternoId, DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -1068,19 +1072,20 @@ public class Microsoft365GraphClient(
         }
         catch (HttpRequestException ex)
         {
-            logger.LogError("Fallo de red al listar mensajes de la carpeta vía Microsoft Graph. {Diagnostico}",
-                DiagnosticoExcepcion.Describir(ex));
+            logger.LogError("Fallo de red al listar mensajes de la carpeta {CarpetaId} vía Microsoft Graph. {Diagnostico}",
+                carpetaExternoId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(Error.Crear("Integraciones.Microsoft365.ErrorRed", "No pudimos conectar con Microsoft."));
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            logger.LogError("Microsoft Graph no respondió a tiempo al listar mensajes de la carpeta. {Diagnostico}",
-                DiagnosticoExcepcion.Describir(ex));
+            logger.LogError("Microsoft Graph no respondió a tiempo al listar mensajes de la carpeta {CarpetaId}. {Diagnostico}",
+                carpetaExternoId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(ErrorTiempoAgotado);
         }
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
         {
-            logger.LogError("Microsoft Graph devolvió un historial ilegible de la carpeta. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
+            logger.LogError("Microsoft Graph devolvió un historial ilegible de la carpeta {CarpetaId}. {Diagnostico}",
+                carpetaExternoId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<IReadOnlyList<MensajeResumenGraphDto>>(Error.Crear("Integraciones.Microsoft365.ErrorApi", "No pudimos leer el historial de esta carpeta."));
         }
     }

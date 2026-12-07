@@ -563,18 +563,27 @@ public class RecuperacionHuecoCorreoServiceTests
     [InlineData(CodigosErrorMicrosoft365.ErrorRed, false)]
     public async Task Un_fallo_del_recorrido_por_id_que_no_es_pasajero_atasca_y_uno_pasajero_interrumpe(string codigo, bool atasca)
     {
+        const string correo = "persona@ejemplo.test";
         var escenario = new Escenario(TimeSpan.FromHours(3));
         var segundo = ConexionIntegracion.SegundoDe(escenario.Marca.AddMinutes(10));
         var delSegundo = DelSegundo(segundo, 2);
         escenario.Pagina(hayMas: true, delSegundo);
         escenario.Pagina(hayMas: true, delSegundo);
-        escenario.Graph.PaginasEnSegundo.Add(Result.Fallo<PaginaMensajesRecibidosGraphDto>(Error.Crear(codigo, "fallo simulado")));
+        escenario.Graph.PaginasEnSegundo.Add(Result.Fallo<PaginaMensajesRecibidosGraphDto>(
+            Error.Crear(codigo, $"No se pudo recorrer el correo de {correo}.")));
+        var registro = new RegistroQueCapturaTodo<RecuperacionHuecoCorreoService>();
 
-        (await escenario.PasadaAsync()).Should().Be(atasca ? ResultadoRecuperacionHueco.Atascada : ResultadoRecuperacionHueco.Interrumpida);
+        var resultado = await escenario.Servicio(registro).RecuperarConexionAsync(escenario.Conexion.Id, CancellationToken.None);
 
+        resultado.Should().Be(atasca ? ResultadoRecuperacionHueco.Atascada : ResultadoRecuperacionHueco.Interrumpida);
         escenario.Conexion.RecuperacionHuecoAtascadaEnUtc.Should().Be(atasca ? segundo : null);
         escenario.Conexion.RecuperacionHuecoCursorUtc.Should().Be(segundo);
         escenario.Conexion.HuecoPendienteDesdeUtc.Should().Be(escenario.Marca);
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido
+            .Should().Contain(atasca ? "el recorrido por Id de ese segundo falló" : "Falló la página")
+            .And.Contain($"ConexionId={escenario.Conexion.Id}")
+            .And.Contain($"CodigoError={codigo}");
     }
 
     [Fact]
@@ -937,6 +946,52 @@ public class RecuperacionHuecoCorreoServiceTests
         registro.DebeEstarLimpioDeDatosPersonales(correo);
         registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido
             .Should().Contain("Falló la página")
+            .And.Contain($"ConexionId={escenario.Conexion.Id}")
+            .And.Contain($"CodigoError={CodigosErrorMicrosoft365.Transitorio}");
+    }
+
+    [Fact]
+    public async Task El_fallo_del_token_para_recuperar_un_hueco_registra_el_codigo_del_error()
+    {
+        var escenario = new Escenario(TimeSpan.FromHours(3));
+        escenario.Graph.FallaTokenAplicacion = true;
+        var registro = new RegistroQueCapturaTodo<RecuperacionHuecoCorreoService>();
+
+        var resultado = await escenario.Servicio(registro).RecuperarConexionAsync(escenario.Conexion.Id, CancellationToken.None);
+
+        resultado.Should().Be(ResultadoRecuperacionHueco.Interrumpida);
+        escenario.Graph.DirectoriosConTokenDeAplicacion.Should().ContainSingle();
+        escenario.Graph.ListadosRecibidosPedidos.Should().BeEmpty();
+        registro.DebeEstarLimpioDeDatosPersonales(escenario.Conexion.BuzonEmail, "fallo simulado");
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido
+            .Should().Contain("Sin token para recuperar el hueco")
+            .And.Contain($"ConexionId={escenario.Conexion.Id}")
+            .And.Contain("CodigoError=Integraciones.Microsoft365.PermisoSinAcotar");
+    }
+
+    [Fact]
+    public async Task El_fallo_de_la_comprobacion_por_fecha_al_retomar_por_id_registra_el_codigo_del_error()
+    {
+        const string correo = "persona@ejemplo.test";
+        var escenario = new Escenario(TimeSpan.FromHours(3));
+        escenario.Conexion.IniciarRecuperacionHueco(DateTime.UtcNow);
+        escenario.Conexion.AvanzarRecuperacionHuecoEnSegundo("s00", hayMas: true);
+        var segundo = ConexionIntegracion.SegundoDe(escenario.Marca);
+        escenario.Graph.PaginasEnSegundo.Add(Result.Exito(new PaginaMensajesRecibidosGraphDto([new("s01", segundo)], HayMas: false)));
+        escenario.Graph.PaginasRecibidos.Add(Result.Fallo<PaginaMensajesRecibidosGraphDto>(
+            Error.Crear(CodigosErrorMicrosoft365.Transitorio, $"No se pudo comprobar el correo de {correo}.")));
+        var registro = new RegistroQueCapturaTodo<RecuperacionHuecoCorreoService>();
+
+        var resultado = await escenario.Servicio(registro).RecuperarConexionAsync(escenario.Conexion.Id, CancellationToken.None);
+
+        resultado.Should().Be(ResultadoRecuperacionHueco.Interrumpida);
+        escenario.Graph.ListadosEnSegundoPedidos.Should().ContainSingle().Which.DespuesDeId.Should().Be("s00");
+        escenario.Graph.ListadosRecibidosPedidos.Should().ContainSingle().Which.DesdeUtc.Should().Be(segundo);
+        escenario.Conexion.RecuperacionHuecoCursorId.Should().Be("s00");
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido
+            .Should().Contain("Falló la página")
+            .And.Contain("Pagina=2")
             .And.Contain($"ConexionId={escenario.Conexion.Id}")
             .And.Contain($"CodigoError={CodigosErrorMicrosoft365.Transitorio}");
     }

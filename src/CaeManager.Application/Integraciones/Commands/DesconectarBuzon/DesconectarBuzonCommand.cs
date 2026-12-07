@@ -323,7 +323,7 @@ public class DesconectarBuzonCommandHandler(
         if (motivoFallo is not null)
         {
             logger.LogWarning(
-                "No se pudo eliminar la suscripción {SubscriptionId} de Graph al desconectar {ConexionId}: {Error}",
+                "No se pudo eliminar la suscripción {SubscriptionId} de Graph al desconectar {ConexionId}: {CodigoError}",
                 graphSubscriptionId, conexion.Id, motivoFallo);
 
             // La marca se guarda en cualquier camino del fallo (error de Graph, sin token, excepción o borrado cancelado),
@@ -407,7 +407,7 @@ public class DesconectarBuzonCommandHandler(
         return null;
     }
 
-    /// <returns>null si Graph confirmó el borrado; si no, un motivo fijo o el código de error para el registro.</returns>
+    /// <returns>null si Graph confirmó el borrado; si no, un motivo fijo o el código de error para <c>CodigoError</c>.</returns>
     private async Task<string?> EliminarEnGraphAsync(
         Result<string>? accessTokenResultado, string graphSubscriptionId, CancellationToken cancellationToken)
     {

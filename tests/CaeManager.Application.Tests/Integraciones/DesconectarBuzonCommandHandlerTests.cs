@@ -639,6 +639,7 @@ public class DesconectarBuzonCommandHandlerTests
     [Fact]
     public async Task Si_fallan_la_marca_tras_confirmar_y_la_recarga_aunque_el_DELETE_tenga_exito_devuelve_un_fallo()
     {
+        const string correo = "persona@ejemplo.test";
         var reloj = new RelojFalso(DateTime.UtcNow);
         var expiracion = reloj.AhoraUtc.AddMinutes(1);
         var (conexion, conexiones, suscripciones) = BuzonCompartidoQueExpiraEn(expiracion, reloj.AhoraUtc.AddHours(-1));
@@ -653,14 +654,14 @@ public class DesconectarBuzonCommandHandlerTests
         conexiones.AlLeerActual = _ =>
         {
             if (recargaRota)
-                throw new InvalidOperationException("base caída");
+                throw new InvalidOperationException($"No se pudo recargar la conexión de {correo}.");
         };
         var descarte = new DescarteContado(() => recargaRota = true);
-        var logger = new LoggerCaptura();
+        var registro = new RegistroQueCapturaTodo<DesconectarBuzonCommandHandler>();
         var handler = CrearHandler(conexiones, suscripciones, new ReclamacionBuzonIntegracionRepositorioFalso(), new AlcanceDatosServiceFalso(),
             graph, new CredencialIntegracionRepositorioFalso(),
-            new UnitOfWorkQueFallaEn(interno, 2, new InvalidOperationException("base caída")), descarte: descarte, reloj: reloj,
-            logger: logger);
+            new UnitOfWorkQueFallaEn(interno, 2, new InvalidOperationException($"No se pudo guardar la marca de {correo}.")),
+            descarte: descarte, reloj: reloj, logger: registro);
 
         var resultado = await handler.Handle(new DesconectarBuzonCommand(conexion.Id), CancellationToken.None);
 
@@ -668,8 +669,13 @@ public class DesconectarBuzonCommandHandlerTests
         resultado.Error.Codigo.Should().Be(DesconectarBuzonCommandHandler.CodigoMarcaHuecoNoGuardada);
         graph.SuscripcionesEliminadas.Should().Equal(["sub-1"], "control: el DELETE tuvo éxito");
         interno.VecesGuardado.Should().Be(1, "solo la desconexión");
-        logger.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Critical)
-            .Which.Mensaje.Should().Contain(conexion.Id.ToString());
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().Contain(e => e.Nivel == LogLevel.Error
+            && e.Contenido.Contains("tras desconectar.")
+            && e.Contenido.Contains($"ConexionId={conexion.Id}")
+            && e.Contenido.Contains("Diagnostico=InvalidOperationException"));
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Critical)
+            .Which.Contenido.Should().Contain(conexion.Id.ToString());
     }
 
     /// <summary>
@@ -831,6 +837,7 @@ public class DesconectarBuzonCommandHandlerTests
     [Fact]
     public async Task Si_el_guardado_previo_agota_las_colisiones_no_se_llama_a_Graph_ni_se_deshabilita()
     {
+        const string correo = "persona@ejemplo.test";
         var expiracion = DateTime.UtcNow.AddHours(-3);
         var (conexion, conexiones, suscripciones) = ConSuscripcion();
         suscripciones.Suscripciones.Clear();
@@ -838,9 +845,11 @@ public class DesconectarBuzonCommandHandlerTests
         var graph = new Microsoft365GraphClientFalso();
         var interno = new UnitOfWorkFalso();
         var descarte = new DescarteContado(() => conexiones.Conexiones[0] = Copia(conexion, deshabilitada: false));
+        var registro = new RegistroQueCapturaTodo<DesconectarBuzonCommandHandler>();
+        var colision = new DbUpdateConcurrencyException($"Otra operación cambió la conexión de {correo}.");
         var handler = CrearHandler(conexiones, suscripciones, new ReclamacionBuzonIntegracionRepositorioFalso(), new AlcanceDatosServiceFalso(),
             graph, new CredencialIntegracionRepositorioFalso { CredencialParaCualquierConexion = true },
-            new UnitOfWorkConColisiones(interno, 1, 2, 3), descarte: descarte);
+            new UnitOfWorkQueFallaDesde(interno, 1, colision), descarte: descarte, logger: registro);
 
         var desconectar = () => handler.Handle(new DesconectarBuzonCommand(conexion.Id), CancellationToken.None);
 
@@ -850,6 +859,11 @@ public class DesconectarBuzonCommandHandlerTests
         conexiones.Conexiones[0].Estado.Should().Be(EstadoConexionIntegracion.Habilitada);
         interno.VecesGuardado.Should().Be(0);
         descarte.Veces.Should().Be(DesconectarBuzonCommandHandler.IntentosGuardadoMarca);
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido
+            .Should().Contain($"ConexionId={conexion.Id}")
+            .And.Contain($"Intentos={DesconectarBuzonCommandHandler.IntentosGuardadoMarca}")
+            .And.Contain($"Diagnostico={nameof(DbUpdateConcurrencyException)}");
     }
 
     /// <summary>
@@ -937,6 +951,7 @@ public class DesconectarBuzonCommandHandlerTests
         var rechazado = await fueraDelAmbitoVisible.Handle(comando, CancellationToken.None);
 
         rechazado.Error.Codigo.Should().Be("ConexionIntegracion.NoEncontrada");
+        graph.CancelacionesDeToken.Should().BeEmpty();
         graph.SuscripcionesEliminadas.Should().BeEmpty();
         unitOfWork.VecesGuardado.Should().Be(0);
         registro.Entradas.Should().BeEmpty();
@@ -952,7 +967,7 @@ public class DesconectarBuzonCommandHandlerTests
         registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Contenido.Contains(aviso)).Which.Contenido
             .Should().Contain("SubscriptionId=sub-1")
             .And.Contain($"ConexionId={conexion.Id}")
-            .And.Contain(lanza ? "Diagnostico=InvalidOperationException" : CodigosErrorMicrosoft365.Transitorio);
+            .And.Contain(lanza ? "Diagnostico=InvalidOperationException" : $"CodigoError={CodigosErrorMicrosoft365.Transitorio}");
     }
 
     [Fact]
