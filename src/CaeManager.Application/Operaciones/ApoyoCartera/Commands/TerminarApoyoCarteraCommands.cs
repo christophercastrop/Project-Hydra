@@ -201,10 +201,10 @@ public class TerminarApoyoCarteraCommandHandler(
         catch (DbUpdateException ex)
         {
             // La transacción ya se deshizo y el contexto quedó vacío (ITransaccionDeComando).
-            // Se registra siempre: un fallo determinista llegaría aquí con el mismo aspecto.
-            logger.LogWarning(ex,
-                "El apoyo de cartera de la propuesta {PropuestaId} no se pudo terminar: la base de datos rechazó la escritura.",
-                propuestaId);
+            // Se registra el diagnóstico seguro: un fallo determinista llegaría aquí con el mismo aspecto.
+            logger.LogWarning(
+                "El apoyo de cartera de la propuesta {PropuestaId} no se pudo terminar: la base de datos rechazó la escritura. {Diagnostico}",
+                propuestaId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo(ErroresPropuestaApoyo.CambioMientrasDecidias);
         }
 

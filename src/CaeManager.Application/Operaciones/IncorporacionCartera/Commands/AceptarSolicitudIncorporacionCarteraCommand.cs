@@ -179,9 +179,9 @@ public class AceptarSolicitudIncorporacionCarteraCommandHandler(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             catalogo.DescartarPendientes();
-            logger.LogWarning(ex,
-                "La solicitud de incorporación a cartera {SolicitudId} se aceptó, pero no se pudo notificar al solicitante.",
-                solicitud.Id);
+            logger.LogWarning(
+                "La solicitud de incorporación a cartera {SolicitudId} se aceptó, pero no se pudo notificar al solicitante. {Diagnostico}",
+                solicitud.Id, DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

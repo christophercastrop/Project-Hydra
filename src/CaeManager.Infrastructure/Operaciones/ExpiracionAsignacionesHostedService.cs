@@ -78,7 +78,9 @@ public class ExpiracionAsignacionesHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo de expiración de asignaciones operativas.");
+            logger.LogError(
+                "Falló un ciclo de expiración de asignaciones operativas. {CodigoError} {Diagnostico}",
+                "ExpiracionAsignaciones.CicloFallido", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -117,9 +119,9 @@ public class ExpiracionAsignacionesHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló la expiración de asignaciones del Tenant propietario {TenantId}; se continúa con el resto.",
-                    tenantId);
+                logger.LogError(
+                    "Falló la expiración de asignaciones del Tenant propietario {TenantId}; se continúa con el resto. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

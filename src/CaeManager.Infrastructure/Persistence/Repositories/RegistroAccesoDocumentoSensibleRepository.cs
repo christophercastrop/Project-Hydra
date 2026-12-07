@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Domain.Auditoria;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -43,10 +44,10 @@ public class RegistroAccesoDocumentoSensibleRepository(
             // reintentaría en el próximo SaveChanges de este mismo DbContext.
             dbContext.ChangeTracker.Clear();
 
-            logger.LogError(ex,
+            logger.LogError(
                 "No se pudo registrar el acceso a {RecursoId}: la conexión no tiene privilegio de escritura. " +
-                "El documento no se sirve.",
-                registro.DocumentoId);
+                "El documento no se sirve. {Diagnostico}",
+                registro.DocumentoId, DiagnosticoExcepcion.Describir(ex));
 
             return false;
         }
@@ -76,9 +77,9 @@ public class RegistroAccesoDocumentoSensibleRepository(
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InsufficientPrivilege)
         {
             // Contexto RLS firmado inválido o conexión sin el rol de soporte (sin EXECUTE).
-            logger.LogError(ex,
-                "No se pudo registrar el acceso a {RecursoId} en la Sesión Privilegiada {SesionId}. El documento no se sirve.",
-                registro.DocumentoId, sesionId);
+            logger.LogError(
+                "No se pudo registrar el acceso a {RecursoId} en la Sesión Privilegiada {SesionId}. El documento no se sirve. {Diagnostico}",
+                registro.DocumentoId, sesionId, DiagnosticoExcepcion.Describir(ex));
             return false;
         }
 

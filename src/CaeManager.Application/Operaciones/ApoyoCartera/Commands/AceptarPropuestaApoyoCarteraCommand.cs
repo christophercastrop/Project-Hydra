@@ -146,10 +146,10 @@ public class AceptarPropuestaApoyoCarteraCommandHandler(
             // La transacción ya se deshizo y el contexto quedó vacío (ITransaccionDeComando).
             // A quien acepta se le dice que algo cambió, que es lo habitual; pero un fallo
             // determinista (una clave ajena, un tipo) llegaría aquí con el mismo aspecto, así
-            // que la excepción se registra siempre: sin rastro no se distinguirían.
-            logger.LogWarning(ex,
-                "La propuesta de apoyo de cartera {PropuestaId} no se pudo aceptar: la base de datos rechazó la escritura.",
-                request.PropuestaId);
+            // que el diagnóstico seguro se registra siempre: sin rastro no se distinguirían.
+            logger.LogWarning(
+                "La propuesta de apoyo de cartera {PropuestaId} no se pudo aceptar: la base de datos rechazó la escritura. {Diagnostico}",
+                request.PropuestaId, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo(ErroresPropuestaApoyo.CambioMientrasDecidias);
         }
 

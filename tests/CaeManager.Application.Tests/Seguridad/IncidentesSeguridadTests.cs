@@ -2,6 +2,7 @@ using System.Text.Json;
 using CaeManager.Application.Seguridad.Incidentes;
 using CaeManager.Domain.Plataforma;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -115,8 +116,8 @@ public class SenalesIncidenteSeguridadTests
     private readonly RelojFijo _reloj = new(new DateTimeOffset(2026, 10, 26, 12, 0, 0, TimeSpan.Zero));
     private readonly OpcionesIncidentesSeguridad _opciones = new();
 
-    private SenalesIncidenteSeguridad Crear() => new(
-        _registro, _alerta, Options.Create(_opciones), _reloj, NullLogger<SenalesIncidenteSeguridad>.Instance);
+    private SenalesIncidenteSeguridad Crear(ILogger<SenalesIncidenteSeguridad>? registro = null) => new(
+        _registro, _alerta, Options.Create(_opciones), _reloj, registro ?? NullLogger<SenalesIncidenteSeguridad>.Instance);
 
     [Fact]
     public async Task No_he_sido_yo_abre_un_incidente_al_momento_y_encola_la_alerta()
@@ -263,10 +264,16 @@ public class SenalesIncidenteSeguridadTests
     public async Task Un_fallo_al_registrar_no_llega_a_la_operacion_que_disparo_la_senal()
     {
         _registro.Fallar = true;
+        var usuarioId = Guid.NewGuid();
+        var registro = new RegistroQueCapturaTodo<SenalesIncidenteSeguridad>();
 
-        await FluentActions.Awaiting(() => Crear().InicioSesionNoReconocidoAsync(Guid.NewGuid(), Guid.NewGuid(), true))
+        await FluentActions.Awaiting(() => Crear(registro).InicioSesionNoReconocidoAsync(usuarioId, Guid.NewGuid(), true))
             .Should().NotThrowAsync();
         _alerta.Encolados.Should().BeEmpty();
+        registro.DebeEstarLimpioDeDatosPersonales("persona@ejemplo.test", usuarioId.ToString());
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error).Which.Contenido.Should()
+            .Contain("No se pudo registrar el incidente de seguridad de la señal InicioSesionNoReconocido.")
+            .And.Contain("Senal=InicioSesionNoReconocido").And.Contain("Diagnostico=InvalidOperationException");
     }
 
     [Fact]
@@ -305,7 +312,7 @@ public class SenalesIncidenteSeguridadTests
         {
             Llamadas.Add(new Llamada(senal, sujetoClave, tenantsAfectados, evidencia.ComoJson(), ventanaDeduplicacion, ct.IsCancellationRequested));
             if (Fallar)
-                throw new InvalidOperationException("base caída");
+                throw new InvalidOperationException("Registro fallido para persona@ejemplo.test");
             UltimoId = Guid.NewGuid();
             return Task.FromResult(new IncidenteRegistrado(UltimoId, SiguienteEsNuevo));
         }

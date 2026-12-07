@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Domain.Auditoria;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -51,9 +52,9 @@ public class RegistroAccesoDatoSensibleRepository(
             // log, con el comando ya rechazado. Que el fallo tampoco deje el registro Added
             // para el próximo SaveChanges de otro handler.
             dbContext.Entry(registro).State = EntityState.Detached;
-            logger.LogWarning(ex,
-                "No se pudo registrar el acceso a dato sensible {EntidadTipo} {EntidadId}; el dato no se entrega.",
-                registro.EntidadTipo, registro.EntidadId);
+            logger.LogWarning(
+                "No se pudo registrar el acceso a dato sensible {EntidadTipo} {EntidadId}; el dato no se entrega. {Diagnostico}",
+                registro.EntidadTipo, registro.EntidadId, DiagnosticoExcepcion.Describir(ex));
             throw;
         }
     }

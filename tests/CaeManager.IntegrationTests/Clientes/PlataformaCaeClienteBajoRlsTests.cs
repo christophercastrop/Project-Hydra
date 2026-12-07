@@ -16,6 +16,7 @@ using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Xunit;
@@ -189,6 +190,43 @@ public class PlataformaCaeClienteBajoRlsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Rls_rechaza_la_auditoria_del_Tenant_ajeno_y_el_aviso_conserva_el_tipo_y_el_Id()
+    {
+        var registro = new RegistroDeAuditoriaCapturado();
+        const string tipo = nameof(AccesoPlataformaCaeEmpresa);
+
+        await using (var runtime = CrearRuntime(Roles.Administrador, tenantDelSellado: _tenantAjeno))
+        {
+            var servicio = new RegistroAccesoDatoSensibleService(
+                _actor, new RegistroAccesoDatoSensibleRepository(runtime, registro));
+
+            var accion = () => servicio.RegistrarAsync(tipo, _ajeno.AccesoId);
+            var fallo = (await accion.Should().ThrowAsync<DbUpdateException>()).Which;
+            var rechazo = fallo.InnerException.Should().BeOfType<PostgresException>().Which;
+            rechazo.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+            runtime.RegistrosAuditoria.Local.Should().BeEmpty();
+
+            var aviso = registro.Entradas.Should().ContainSingle().Which;
+            aviso.Nivel.Should().Be(LogLevel.Warning);
+            aviso.Excepcion.Should().BeNull();
+            aviso.Texto.Should().Contain($"{tipo} {_ajeno.AccesoId}").And.NotContain(rechazo.Message);
+        }
+
+        await using (var runtime = CrearRuntime(Roles.Administrador))
+        {
+            var servicio = new RegistroAccesoDatoSensibleService(
+                _actor, new RegistroAccesoDatoSensibleRepository(runtime, registro));
+            await servicio.RegistrarAsync(tipo, _propio.AccesoId);
+        }
+
+        var filas = await _propietario.RegistrosAuditoria.IgnoreQueryFilters()
+            .Where(r => r.Accion == RegistroAuditoria.AccionAccesoDatoSensible &&
+                (r.EntidadId == _ajeno.AccesoId || r.EntidadId == _propio.AccesoId))
+            .ToListAsync();
+        filas.Should().ContainSingle().Which.EntidadId.Should().Be(_propio.AccesoId);
+    }
+
+    [Fact]
     public async Task El_rol_de_soporte_no_tiene_SELECT_sobre_los_accesos_y_si_sobre_la_plataforma()
     {
         var sobreAccesos = await _propietario.Database
@@ -299,14 +337,16 @@ public class PlataformaCaeClienteBajoRlsTests : IAsyncLifetime
         runtime.ChangeTracker.Entries().Should().NotContain(e => e.State == EntityState.Added);
     }
 
-    private CaeManagerDbContext CrearRuntime(string rol, Guid? tenantDelFiltroDeEf = null)
+    private CaeManagerDbContext CrearRuntime(string rol, Guid? tenantDelFiltroDeEf = null, Guid? tenantDelSellado = null)
     {
         var usuario = new CurrentUserServiceFalso(Guid.NewGuid(), rol, tenantOrigenId: _tenantSesion);
+        // El sellado puede apuntar al Tenant propietario ajeno para comprobar el rechazo de RLS al escribir.
+        var sellado = tenantDelSellado is { } tenant ? new TenantActualDeLaPeticion(tenant) : _tenantDeLaPeticion;
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
             .AddInterceptors(
                 new AuditoriaInterceptor(_actor),
-                new TenantSelladoInterceptor(_tenantDeLaPeticion),
+                new TenantSelladoInterceptor(sellado),
                 new TenantRlsConnectionInterceptor(_tenantDeLaPeticion, new SinClienteActivo(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls))
             .Options;
         // El filtro global de EF puede apuntar a otro Tenant que la sesión RLS de la conexión, para medir RLS a solas.
@@ -317,6 +357,16 @@ public class PlataformaCaeClienteBajoRlsTests : IAsyncLifetime
     private sealed record Sembrado(Guid ClienteEmpresarialId, Guid EmpresaId, Guid AccesoId);
 
     private sealed record ColumnasCifradas(string? Usuario, string? Contrasena);
+
+    private sealed class RegistroDeAuditoriaCapturado : ILogger<RegistroAccesoDatoSensibleRepository>
+    {
+        public List<(LogLevel Nivel, string Texto, Exception? Excepcion)> Entradas { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Entradas.Add((logLevel, formatter(state, exception), exception));
+    }
 
     private sealed class ActorAuditoriaFalso(ActorAuditoria actor) : IActorAuditoria
     {

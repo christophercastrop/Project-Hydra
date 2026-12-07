@@ -58,7 +58,9 @@ public class PurgaIniciosSesionHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló la purga de inicios de sesión fuera de retención.");
+            logger.LogError(
+                "Falló la purga de inicios de sesión fuera de retención. {CodigoError} {Diagnostico}",
+                "PurgaIniciosSesion.CicloFallido", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
