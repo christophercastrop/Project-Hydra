@@ -563,6 +563,32 @@ public class AsignarCarteraGestorCaeCommandTests
             Task.FromResult<DestinoCartera?>(new(Activa: ++_lecturas == 1, "GestorCae", null, false));
     }
 
+    [Theory]
+    [InlineData("GestorCae")]
+    [InlineData("Consulta")]
+    public async Task El_resolutor_oculta_una_cuenta_fuera_del_equipo_antes_de_validar_su_rol(string rolDestino)
+    {
+        var e = new Escenario().ActorConRol("CoordinadorCae");
+        var usuario = new CurrentUserServicePorAmbito(Actor, Operador, e.RolDeSesion);
+        var destinos = new DirectorioDestinosPorUsuario();
+        var fueraDelEquipo = Guid.NewGuid();
+        destinos.Cuentas[fueraDelEquipo] = new DestinoCartera(true, rolDestino, Guid.NewGuid(), false);
+        destinos.Cuentas[Gestor] = new DestinoCartera(true, "GestorCae", Actor, false);
+
+        var inexistente = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
+            Guid.NewGuid(), usuario, e.Directorio, destinos, default);
+        var fuera = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
+            fueraDelEquipo, usuario, e.Directorio, destinos, default);
+        var dentro = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
+            Gestor, usuario, e.Directorio, destinos, default);
+
+        inexistente.Error.Should().Be(AutoridadSobreCarteraDeGestorCae.GestorNoAlcanzable);
+        fuera.Error.Should().Be(inexistente.Error);
+        fuera.Error.Mensaje.Should().Be(inexistente.Error.Mensaje);
+        dentro.EsExitoso.Should().BeTrue();
+        dentro.Valor.GestorUsuarioId.Should().Be(Gestor);
+    }
+
     // --- La lista del diálogo ---
 
     [Fact]
@@ -588,13 +614,18 @@ public class AsignarCarteraGestorCaeCommandTests
     }
 
     [Fact]
-    public async Task La_lista_va_vacia_sin_autoridad_o_fuera_del_equipo()
+    public async Task La_lista_va_vacia_sin_autoridad_o_fuera_del_equipo_y_devuelve_los_Tenants_beneficiarios_dentro_del_equipo()
     {
+        var consulta = new ObtenerCarteraDeGestorCaeQuery(Gestor);
         var sinAutoridad = new Escenario { RolDeSesion = "GestorCae" }.ActorConRol("GestorCae");
-        (await Consulta(sinAutoridad).Handle(new ObtenerCarteraDeGestorCaeQuery(Gestor), default)).Should().BeEmpty();
+        (await Consulta(sinAutoridad).Handle(consulta, default)).Should().BeEmpty();
 
         var fueraDeEquipo = new Escenario { Destino = new(true, "GestorCae", Guid.NewGuid(), false) }.ActorConRol("CoordinadorCae");
-        (await Consulta(fueraDeEquipo).Handle(new ObtenerCarteraDeGestorCaeQuery(Gestor), default)).Should().BeEmpty();
+        (await Consulta(fueraDeEquipo).Handle(consulta, default)).Should().BeEmpty();
+
+        var dentroDelEquipo = new Escenario { Destino = new(true, "GestorCae", Actor, false) }.ActorConRol("CoordinadorCae");
+        (await Consulta(dentroDelEquipo).Handle(consulta, default)).Select(t => t.TenantId)
+            .Should().BeEquivalentTo([Beneficiario1, Beneficiario2]);
     }
 
     private static ObtenerCarteraDeGestorCaeQueryHandler Consulta(Escenario e) => new(

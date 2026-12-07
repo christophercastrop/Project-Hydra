@@ -27,7 +27,8 @@ namespace CaeManager.Application.Usuarios.Commands.AsignarCarteraGestorCae;
 /// <para>
 /// <b>Atomicidad y candado</b>: una transacción con el candado compartido de cartera del Gestor CAE
 /// (<see cref="IBloqueoCarteraUsuario"/>), como asignar una cartera Outbound: espera a una desactivación en curso y, si la
-/// cuenta quedó desactivada, no le asigna nada. La autoridad se repite dentro, ya con el candado.
+/// cuenta quedó desactivada, no le asigna nada. Bajo el candado se vuelve a resolver la autoridad,
+/// con el mismo error de cuenta inexistente si la cuenta ha salido del equipo del Coordinador CAE.
 /// </para>
 /// </summary>
 [AreaDelEncargo("Usuarios")]
@@ -82,8 +83,7 @@ public static class ResponsabilidadInboundGestorCae
                 await bloqueoCartera.BloquearCompartidoAsync([ctx.GestorUsuarioId], ct);
 
                 var vigente = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
-                    ctx.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, ct,
-                    ocultarDestinoFueraDelEquipo: true);
+                    ctx.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, ct);
                 if (vigente.EsFallido)
                     return Result.Fallo(vigente.Error);
                 if (vigente.Valor.OperadorTenantId != ctx.OperadorTenantId || vigente.Valor.ActorUsuarioId != ctx.ActorUsuarioId)
@@ -120,8 +120,7 @@ public class AsignarResponsabilidadInboundCommandHandler(
     public async Task<Result> Handle(AsignarResponsabilidadInboundCommand request, CancellationToken cancellationToken)
     {
         var contexto = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
-            request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, cancellationToken,
-            ocultarDestinoFueraDelEquipo: true);
+            request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, cancellationToken);
         if (contexto.EsFallido)
             return Result.Fallo(contexto.Error);
         var ctx = contexto.Valor;
@@ -158,8 +157,7 @@ public class RetirarResponsabilidadInboundCommandHandler(
     public async Task<Result> Handle(RetirarResponsabilidadInboundCommand request, CancellationToken cancellationToken)
     {
         var contexto = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
-            request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, cancellationToken,
-            ocultarDestinoFueraDelEquipo: true);
+            request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, cancellationToken);
         if (contexto.EsFallido)
             return Result.Fallo(contexto.Error);
         var ctx = contexto.Valor;

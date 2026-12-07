@@ -286,16 +286,28 @@ public class DesignarGestorCaePrincipalCommandTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Con_principal_de_otro_equipo_un_Coordinador_CAE_recibe_el_error_de_destino_inexistente(bool activa)
+    public async Task Con_destino_de_su_equipo_y_con_cartera_se_valida_su_actividad_antes_del_equipo_del_principal_actual(bool activa)
     {
         // GestorC le reporta a Coordinador2, pero el principal actual (GestorA) es del equipo de Coordinador1.
         var e = new Escenario { ActorId = Coordinador2, RolDeSesion = "CoordinadorCae" };
         e.Cuenta(GestorC, "GestorCae", Coordinador2, activa);
 
-        var inexistente = await e.Designar(Guid.NewGuid());
-        inexistente.Error.Should().Be(DesignarGestorCaePrincipalCommandHandler.DestinoSinCartera);
-        (await e.Designar(GestorC)).Error.Should().Be(inexistente.Error);
+        (await e.Designar(GestorC)).Error.Should().Be(activa
+            ? DesignarGestorCaePrincipalCommandHandler.PrincipalActualFueraDelEquipo
+            : DesignarGestorCaePrincipalCommandHandler.DestinoDesactivado);
         e.NadaCambio();
+        e.Transaccion.Ejecutadas.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_cartera_del_destino_en_la_operacion_no_se_revela_el_equipo_del_principal_actual()
+    {
+        var e = new Escenario { ActorId = Coordinador2, RolDeSesion = "CoordinadorCae" };
+        e.Catalogo.CarterasVivas.RemoveAll(c => c.Cartera.UsuarioId == GestorC);
+
+        (await e.Designar(GestorC)).Error.Should().Be(DesignarGestorCaePrincipalCommandHandler.DestinoSinCartera);
+        e.NadaCambio();
+        e.Transaccion.Ejecutadas.Should().Be(0);
     }
 
     [Fact]

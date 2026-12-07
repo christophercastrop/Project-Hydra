@@ -92,8 +92,7 @@ public class AsignarCarteraGestorCaeCommandHandler(
     public async Task<Result> Handle(AsignarCarteraGestorCaeCommand request, CancellationToken cancellationToken)
     {
         var contexto = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
-            request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, cancellationToken,
-            ocultarDestinoFueraDelEquipo: true);
+            request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, cancellationToken);
         if (contexto.EsFallido)
             return Result.Fallo(contexto.Error);
         var ctx = contexto.Valor;
@@ -149,8 +148,7 @@ public class AsignarCarteraGestorCaeCommandHandler(
                 // transacción, y otro circuito pudo mover al Gestor CAE a otro equipo, cambiarle el
                 // rol, desactivarlo o quitarle el rol al actor (Codex, #996, pasada 1).
                 var vigente = await AutoridadSobreCarteraDeGestorCae.ResolverAsync(
-                    request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, ct,
-                    ocultarDestinoFueraDelEquipo: true);
+                    request.GestorUsuarioId, currentUserService, directorioUsuarios, directorioDestinos, ct);
                 if (vigente.EsFallido)
                     return Result.Fallo(vigente.Error);
                 if (vigente.Valor.OperadorTenantId != ctx.OperadorTenantId || vigente.Valor.ActorUsuarioId != ctx.ActorUsuarioId)
