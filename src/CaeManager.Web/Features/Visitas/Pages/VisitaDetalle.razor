@@ -204,9 +204,8 @@
                                     </EstadoVacio>
                                 </Tarjeta>
                             }
-                            else if (_documentacion is not null && visita.TotalTrabajadores == 0)
+                            else if (_documentacion is { Trabajadores.Count: 0 })
                             {
-                                @* El total de vínculos D-7 determina el estado vacío. *@
                                 <Tarjeta>
                                     <EstadoVacio Titulo="@Textos["VacioTrabajadoresTitulo"]" Descripcion="@Textos["VacioTrabajadoresDescripcion"]">
                                         <Accion>
