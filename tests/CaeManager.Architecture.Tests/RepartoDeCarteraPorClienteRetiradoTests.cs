@@ -26,8 +26,8 @@ public class RepartoDeCarteraPorClienteRetiradoTests
     /// <c>AsignacionOperacion</c> acotada por Cliente empresarial tampoco tiene productor).
     ///
     /// <para>
-    /// La fila, el detalle y el panel de técnicos de Proyecto, las Empresas y los Vehículos derivados,
-    /// los participantes de Eventos en Centro 360 y la baja de técnico cruzan con
+    /// La fila, el detalle y el panel de técnicos de Proyecto, las Empresas y los Vehículos derivados
+    /// y la baja de técnico cruzan con
     /// <c>ObtenerTrabajadorIdsVisiblesAsync</c>. Bajo una Asignación de Operación acotada, un Gestor CAE
     /// puede ver el Proyecto y solo recibe a los técnicos de su ámbito efectivo
     /// (<c>TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests</c>).
@@ -53,7 +53,7 @@ public class RepartoDeCarteraPorClienteRetiradoTests
             "CAE, es la cartera del Tenant entero por un acto explícito (IAsignacionesOperativasWriter." +
             "AsegurarCarteraTenantEnteroAsync, CatalogoIncorporacionCartera), no una cartera por Cliente " +
             "empresarial. La fila, el detalle y el panel de técnicos de Proyecto, las Empresas y los Vehículos " +
-            "derivados, los participantes de Eventos en Centro 360 y la baja de técnico ya cruzan con " +
+            "derivados y la baja de técnico ya cruzan con " +
             "ObtenerTrabajadorIdsVisiblesAsync. " +
             "Control positivo incluido: la definición tiene que aparecer, o el escaneo no mira");
     }

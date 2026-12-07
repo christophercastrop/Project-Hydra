@@ -13,9 +13,9 @@ namespace CaeManager.Application.Centros.Queries.ObtenerTrabajadoresAsignadosDeC
 
 /// <summary>
 /// Respalda la pestaña "Trabajadores" del Context Workspace de Centro y el filtro «relacionados» de Visitas.
-/// Son dos orígenes: las Asignaciones activas al Centro (FechaBaja null) y los Trabajadores visibles con
-/// participación activa en un Evento de ese Centro que sigue sin terminar. Quien solo entró por Eventos
-/// ya terminados no aparece: el Centro no acumula a los voluntarios que pasaron por él. Un
+/// Son dos orígenes: las Asignaciones activas al Centro (FechaBaja null) y quien participa (ProyectoTecnico
+/// activo) en un evento de ese Centro que no ha terminado (ni cerrado ni pasada su fecha de fin). Quien solo
+/// entró por eventos ya terminados no aparece: el Centro no acumula a los voluntarios que pasaron por él. Un
 /// Trabajador con Asignación activa aparece una sola vez, como asignado.
 /// </summary>
 [AreaDelEncargo("Centros")]
@@ -51,13 +51,11 @@ public class ObtenerTrabajadoresAsignadosDeCentroQueryHandler(
 
         // Eventos sin terminar (vigentes o futuros): el mismo criterio que Proyecto.EventoTerminadoEn, negado y traducible a SQL.
         var hoy = DiaDeNegocio.Hoy();
-        var trabajadorIdsVisibles = await alcanceDatos.ObtenerTrabajadorIdsVisiblesAsync(cancellationToken);
         var porEventos = await (
             from proyecto in proyectosContext.Proyectos.Where(VigenciaEvento.SinTerminarEn(hoy))
             where proyecto.CentroId == request.CentroId
             join participante in proyectosContext.ProyectosTecnicos on proyecto.Id equals participante.ProyectoId
             where participante.FechaBaja == null
-                && (trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(participante.TrabajadorId))
             orderby proyecto.FechaInicio
             select new { participante.TrabajadorId, participante.FechaAlta, EventoNombre = (string?)proyecto.Nombre })
             .ToListAsync(cancellationToken);

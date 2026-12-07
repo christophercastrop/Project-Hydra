@@ -289,7 +289,15 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
 
         await using var contexto = ContextoRuntime(_administrador, Roles.Administrador, _propietario.Id);
         (await contexto.ProyectosTecnicos.AnyAsync(pt => pt.Id == asignacionOculta && pt.FechaBaja == null)).Should().BeTrue();
-        (await new ProyectoTecnicoRepository(contexto).ObtenerPorIdAsync(asignacionOculta)).Should().BeNull();
+        var repositorio = new ProyectoTecnicoRepository(contexto);
+        (await repositorio.ObtenerPorIdAsync(asignacionOculta)).Should().BeNull();
+
+        var asignacionVisible = await contexto.ProyectosTecnicos
+            .Where(pt => pt.ProyectoId == _proyectoA && pt.TrabajadorId == _tecnicoDeLaEmpresaPropia)
+            .Select(pt => pt.Id).SingleAsync();
+        var tecnicoVisible = await repositorio.ObtenerPorIdAsync(asignacionVisible);
+        tecnicoVisible.Should().NotBeNull();
+        tecnicoVisible!.Id.Should().Be(asignacionVisible);
     }
 
     [Fact]
@@ -327,7 +335,7 @@ public class TecnicosDeProyectoDentroDelAlcanceBajoRuntimeTests : IAsyncLifetime
         var panel = await new ObtenerTecnicosProyectoQueryHandler(contexto, contexto, alcance)
             .Handle(new ObtenerTecnicosProyectoQuery(_proyectoA), CancellationToken.None);
         var detalle = await new ObtenerProyectoPorIdQueryHandler(
-                contexto, contexto, contexto, contexto, alcance, PoliticaNotaInternaPruebas.Con(rol))
+                contexto, contexto, contexto, contexto, contexto, alcance, PoliticaNotaInternaPruebas.Con(rol))
             .Handle(new ObtenerProyectoPorIdQuery(_proyectoA), CancellationToken.None);
 
         return new Lectura(

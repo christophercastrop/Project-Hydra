@@ -25,27 +25,22 @@ public class ObtenerProyectosQueryTecnicosActivosTests
     private static readonly Guid EmpresaId = Guid.NewGuid();
     private static readonly DateOnly Inicio = new(2026, 3, 12);
 
-    private sealed class ProyectosContextoAsincrono(TrabajadoresQueryContextFalso trabajadores) : IDetalleProyectoQueryContext
+    private sealed class ProyectosContextoAsincrono : IProyectosQueryContext
     {
         public List<Proyecto> ListaProyectos { get; } = [];
         public List<ProyectoTecnico> ListaProyectosTecnicos { get; } = [];
 
         public IQueryable<Proyecto> Proyectos => new TestAsyncQueryable<Proyecto>(ListaProyectos.AsQueryable());
         public IQueryable<ProyectoTecnico> ProyectosTecnicos => new TestAsyncQueryable<ProyectoTecnico>(ListaProyectosTecnicos.AsQueryable());
-        public IQueryable<ProyectoTecnico> ProyectosTecnicosConTrabajador =>
-            from tecnico in ProyectosTecnicos
-            join trabajador in trabajadores.Trabajadores on tecnico.TrabajadorId equals trabajador.Id
-            select tecnico;
     }
 
     private readonly CentrosQueryContextFalso _centros = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
-    private readonly ProyectosContextoAsincrono _proyectos;
+    private readonly ProyectosContextoAsincrono _proyectos = new();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
 
     public ObtenerProyectosQueryTecnicosActivosTests()
     {
-        _proyectos = new(_trabajadores);
         _empresas.ListaEmpresas.Add(ClienteEmpresarial);
     }
 
@@ -115,7 +110,8 @@ public class ObtenerProyectosQueryTecnicosActivosTests
 
         var lista = await Handler(alcance).Handle(new ObtenerProyectosQuery(ClienteId), CancellationToken.None);
         var detalle = await new ObtenerProyectoPorIdQueryHandler(
-                _centros, _empresas, new DocumentosQueryContextFalso(), _proyectos, alcance, PoliticaNotaInternaPruebas.Con("GestorCae"))
+                _centros, _empresas, new DocumentosQueryContextFalso(), _proyectos, _trabajadores, alcance,
+                PoliticaNotaInternaPruebas.Con("GestorCae"))
             .Handle(new ObtenerProyectoPorIdQuery(proyecto.Id), CancellationToken.None);
 
         var fila = lista.Elementos.Should().ContainSingle().Which;

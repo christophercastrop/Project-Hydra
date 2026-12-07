@@ -266,7 +266,8 @@ public class EventosBajoRlsTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task El_Centro_solo_muestra_por_Evento_al_Trabajador_visible(bool participanteVisible)
+    public async Task El_Centro_visible_muestra_al_participante_del_Evento_dentro_o_fuera_del_ambito_de_Trabajadores(
+        bool participanteVisible)
     {
         IReadOnlyList<Guid> trabajadorIds = participanteVisible
             ? [_asignadoYVoluntario, _voluntarioProximo]
@@ -275,10 +276,9 @@ public class EventosBajoRlsTests : IAsyncLifetime
         var filas = await new ObtenerTrabajadoresAsignadosDeCentroQueryHandler(_runtime, _runtime, _runtime, _runtime, alcance, _runtime)
             .Handle(new ObtenerTrabajadoresAsignadosDeCentroQuery(_estadio), CancellationToken.None);
 
-        filas.Select(f => f.TrabajadorId).Should().BeEquivalentTo(trabajadorIds);
+        filas.Select(f => f.TrabajadorId).Should().BeEquivalentTo([_asignadoYVoluntario, _voluntarioProximo]);
         filas.Single(f => f.TrabajadorId == _asignadoYVoluntario).EventoNombre.Should().BeNull();
-        if (participanteVisible)
-            filas.Single(f => f.TrabajadorId == _voluntarioProximo).EventoNombre.Should().Be("Jornada 3");
+        filas.Single(f => f.TrabajadorId == _voluntarioProximo).EventoNombre.Should().Be("Jornada 3");
     }
 
     /// <summary>El último día del evento todavía es vigente: quien entra por él figura en el Centro hasta ese día incluido.</summary>
