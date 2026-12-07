@@ -357,13 +357,23 @@ public class EjecutarImportacionCombinadaCommandHandler(
                 .Select(a => a.Id)
                 .ToHashSet();
 
-            // Una referencia ausente o fuera del ámbito efectivo omite la fila entera antes de resolver homónimos
-            // visibles o modificar Relaciones Empresariales. Reemplazar solo calcula las bajas de una fila resuelta.
+            var clienteEmpresarialAusente = asociadosBuscados
+                .FirstOrDefault(a => a.Busqueda == ResultadoBusquedaPorNombre.NoExiste).Nombre;
+
+            // Una referencia ausente omite la fila entera antes de resolver homónimos o modificar Relaciones Empresariales.
+            // Si el ámbito de Clientes empresariales recorta, la omisión usa el mismo motivo que una referencia fuera de él.
             if (recortaClientes && (!clientesDeLaFila.All(ambito.Cliente)
-                || asociadosBuscados.Any(a => a.Busqueda == ResultadoBusquedaPorNombre.NoExiste)))
+                || clienteEmpresarialAusente is not null))
             {
                 omitidosEnEscritura.Add(new ItemImportacionDto(
                     "Empresas", fila.Fila, fila.RazonSocial, AmbitoCargaMasiva.Motivo(EmpresaOClientesAsociados)));
+                continue;
+            }
+
+            if (clienteEmpresarialAusente is not null)
+            {
+                omitidosEnEscritura.Add(new ItemImportacionDto(
+                    "Empresas", fila.Fila, fila.RazonSocial, MotivoClienteEmpresarialNoEncontrado(clienteEmpresarialAusente)));
                 continue;
             }
 
@@ -492,7 +502,7 @@ public class EjecutarImportacionCombinadaCommandHandler(
                         ResultadoBusquedaPorNombre.Ambiguo => MotivoVariosClientes([fila.RazonSocialCliente]),
                         ResultadoBusquedaPorNombre.NoExiste => ambito.MotivoSinDistinguirExistencia(
                             ClienteOEmpresaDelCentro, EntidadDelAmbito.Cliente,
-                            $"No se encontró el Cliente \"{fila.RazonSocialCliente}\" (ni en el sistema ni en la hoja Clientes de este archivo)."),
+                            MotivoClienteEmpresarialNoEncontrado(fila.RazonSocialCliente)),
                         _ => AmbitoCargaMasiva.Motivo(ClienteOEmpresaDelCentro),
                     }));
                 continue;
@@ -733,6 +743,9 @@ public class EjecutarImportacionCombinadaCommandHandler(
             centrosCreados, centrosActualizados, trabajadoresCreados, trabajadoresActualizados,
             [.. plan.Advertencias, .. advertenciasEnEscritura], [.. plan.Omitidos, .. omitidosEnEscritura]);
     }
+
+    private static string MotivoClienteEmpresarialNoEncontrado(string razonSocial) =>
+        $"No se encontró el Cliente \"{razonSocial}\" (ni en el sistema ni en la hoja Clientes de este archivo).";
 
     private static string MotivoVariasEmpresas(string razonSocial) =>
         $"Hay varias empresas con la razón social \"{razonSocial}\" en el sistema (el nombre solo cambia en mayúsculas); la importación no puede saber a cuál se refiere esta fila. Unifica o renombra las empresas duplicadas y vuelve a importar.";

@@ -575,17 +575,31 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
     [InlineData(AutoridadCargaMasiva.Acotada)]
     public async Task Con_acceso_total_o_cartera_universal_se_conserva_la_causal_de_referencia_ausente(AutoridadCargaMasiva autoridad)
     {
-        var escenario = new EscenarioImportacionCombinada();
+        const string clienteAusente = "Cliente Ausente S.A.";
+        const string empresaAusente = "Empresa Ausente S.L.";
+        var (escenario, dentro, fuera, proveedora) = Escenario();
+        escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(proveedora.Id, dentro.Id, DateTime.UtcNow));
+        escenario.Relaciones.Permitir = true;
         var plan = EscenarioImportacionCombinada.Plan(
-            centros: [new CentroImportadoDto("Planta Nueva", ClienteFuera, Proveedora, null, null, null, null, YaExiste: false, Fila: 2)],
-            trabajadores: [Trabajador()]);
+            empresas: [new EmpresaCombinadaImportadaDto(Proveedora, [ClienteFuera, clienteAusente], YaExiste: true, Fila: 2)],
+            centros:
+            [
+                new CentroImportadoDto("Planta Nueva", clienteAusente, Proveedora, null, null, null, null, YaExiste: false, Fila: 2),
+                new CentroImportadoDto("Planta Sur", ClienteDentro, empresaAusente, null, null, null, null, YaExiste: false, Fila: 3),
+            ],
+            trabajadores: [Trabajador() with { RazonSocialEmpresa = empresaAusente }]);
 
-        var resultado = await escenario.EjecutarAsync(plan,
-            alcance: new CarteraUniversalConListaExplicita([]), autoridad: autoridad);
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true,
+            alcance: new CarteraUniversalConListaExplicita([dentro.Id, fuera.Id]), autoridad: autoridad);
 
         resultado.Omitidos.Should().Equal(
-            new ItemImportacionDto("Centros", 2, "Planta Nueva", $"No se encontró el Cliente \"{ClienteFuera}\" (ni en el sistema ni en la hoja Clientes de este archivo)."),
-            new ItemImportacionDto("Trabajadores", 2, "Lucía Fernández (99999999R)", $"No se encontró la empresa \"{Proveedora}\" (ni en el sistema ni en la hoja Empresas de este archivo)."));
+            new ItemImportacionDto("Empresas", 2, Proveedora, $"No se encontró el Cliente \"{clienteAusente}\" (ni en el sistema ni en la hoja Clientes de este archivo)."),
+            new ItemImportacionDto("Centros", 2, "Planta Nueva", $"No se encontró el Cliente \"{clienteAusente}\" (ni en el sistema ni en la hoja Clientes de este archivo)."),
+            new ItemImportacionDto("Centros", 3, "Planta Sur", $"No se encontró la empresa \"{empresaAusente}\" (ni en el sistema ni en la hoja Empresas de este archivo)."),
+            new ItemImportacionDto("Trabajadores", 2, "Lucía Fernández (99999999R)", $"No se encontró la empresa \"{empresaAusente}\" (ni en el sistema ni en la hoja Empresas de este archivo)."));
+        resultado.EmpresasActualizadas.Should().Be(0);
+        escenario.Relaciones.Cerradas.Should().BeEmpty();
+        escenario.Relaciones.Agregadas.Should().BeEmpty();
     }
 
     [Fact]
