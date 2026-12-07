@@ -101,8 +101,6 @@ public class EditarSubcontrataCommandHandler(
         // las contrapartes vigentes pudo desmarcar el usuario.
         var contrapartes = await relacionEmpresarialRepositorio.ObtenerContrapartesVigentesAsync(subcontrata.Id, cancellationToken);
 
-        // El candidato a enmarcadaEn de una nueva Relación Empresarial con un Cliente empresarial
-        // se busca entre todas las Empresas propias seleccionadas, incluidas las que ya estaban vinculadas.
         var empresaIdsDeseados = request.EmpresaIds.Distinct().ToHashSet();
         var empresaIdsActuales = contrapartes.EmpresaPropiaIds.ToHashSet();
 
@@ -178,16 +176,20 @@ public class EditarSubcontrataCommandHandler(
         foreach (var clienteId in bajasDeCliente)
             await relacionEmpresarialRepositorio.CerrarVigenteAsync(subcontrata.Id, clienteId, ahora, cancellationToken);
 
+        foreach (var empresaId in bajasDeEmpresa)
+            await relacionEmpresarialRepositorio.CerrarVigenteAsync(subcontrata.Id, empresaId, ahora, cancellationToken);
+
+        // El candidato a enmarcadaEn de una nueva Relación Empresarial con un Cliente empresarial
+        // se busca en el conjunto final de Empresas propias vinculadas, incluidas las que ya estaban
+        // vinculadas y se conservan aunque el formulario no las mostrara.
+        var empresaIdsFinales = empresaIdsDeseados.Union(empresaIdsActuales.Except(bajasDeEmpresa)).ToHashSet();
         foreach (var clienteId in clienteIdsNuevos)
         {
             var enmarcadaEnId = await relacionEmpresarialRepositorio.ObtenerCandidatoUnicoParaEnmarcarAsync(
-                empresaIdsDeseados, clienteId, cancellationToken);
+                empresaIdsFinales, clienteId, cancellationToken);
             await relacionEmpresarialRepositorio.AgregarSiNoVigenteAsync(
                 subcontrata.Id, clienteId, ahora, enmarcadaEnId, cancellationToken);
         }
-
-        foreach (var empresaId in bajasDeEmpresa)
-            await relacionEmpresarialRepositorio.CerrarVigenteAsync(subcontrata.Id, empresaId, ahora, cancellationToken);
 
         foreach (var empresaId in empresaIdsNuevos)
             await relacionEmpresarialRepositorio.AgregarSiNoVigenteAsync(

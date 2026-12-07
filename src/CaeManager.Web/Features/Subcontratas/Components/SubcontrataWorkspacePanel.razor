@@ -723,6 +723,7 @@ else
     private bool _abriendoEdicion;
     private string _razonSocialInfo = string.Empty;
     private string _cifInfo = string.Empty;
+    private Guid _versionInfo;
     private HashSet<Guid> _clienteIdsInfo = [];
     private HashSet<Guid> _empresaIdsInfo = [];
     private IReadOnlyList<Guid> _clientesEmpresarialesMostrados = [];
@@ -1329,11 +1330,19 @@ else
         if (_detalle is null || _abriendoEdicion) return;
 
         var generacion = _generacion;
-        var detalle = _detalle;
+        var id = _detalle.Id;
         _abriendoEdicion = true;
 
         try
         {
+            var detalle = await Mediator.Send(new ObtenerSubcontrataPorIdQuery(id), _cancelacion);
+            if (generacion != _generacion) return;
+            if (detalle is null)
+            {
+                ToastService.Mostrar(Textos["ToastErrorAbrirEdicion"], TonoToast.Error);
+                return;
+            }
+
             var clientes = await Mediator.Send(new ObtenerClientesParaSelectorQuery(), _cancelacion);
             if (generacion != _generacion) return;
             var empresas = await Mediator.Send(new ObtenerEmpresasParaSelectorQuery(), _cancelacion);
@@ -1347,7 +1356,9 @@ else
             _empresasDisponibles = empresas;
             _razonSocialInfo = detalle.RazonSocial;
             _cifInfo = detalle.Cif ?? string.Empty;
-            // Solo se puede desmarcar una contraparte vinculada que aparezca en el selector al abrir la edición.
+            _versionInfo = detalle.Version;
+            // Las contrapartes inicialmente marcadas son las vinculadas según el detalle leído
+            // al abrir la edición y que aparecen en los selectores de ese formulario.
             _clientesEmpresarialesMostrados = detalle.ClienteIds.Intersect(clientes.Select(c => c.Id)).ToList();
             _empresasPropiasMostradas = detalle.EmpresaIds.Intersect(empresas.Select(e => e.Id)).ToList();
             _clienteIdsInfo = _clientesEmpresarialesMostrados.ToHashSet();
@@ -1459,7 +1470,7 @@ else
         {
             var cif = string.IsNullOrWhiteSpace(_cifInfo) ? null : _cifInfo;
             var comando = new EditarSubcontrataCommand(
-                detalle.Id, _razonSocialInfo, cif, _clienteIdsInfo.ToList(), _empresaIdsInfo.ToList(), detalle.Version,
+                detalle.Id, _razonSocialInfo, cif, _clienteIdsInfo.ToList(), _empresaIdsInfo.ToList(), _versionInfo,
                 ClientesEmpresarialesMostrados: _clientesEmpresarialesMostrados, EmpresasPropiasMostradas: _empresasPropiasMostradas);
             new EditarSubcontrataCommandValidator().ValidateAndThrow(comando);
             var resultado = await Mediator.Send(comando);

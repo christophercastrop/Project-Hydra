@@ -463,7 +463,8 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
             contexto.RelacionesEmpresariales.AddRange(
                 RelacionEmpresarial.Crear(subcontrataId, empresaUno, ahora),
                 RelacionEmpresarial.Crear(subcontrataId, empresaNoMostrada, ahora),
-                RelacionEmpresarial.Crear(subcontrataId, clienteVinculado, ahora));
+                RelacionEmpresarial.Crear(subcontrataId, clienteVinculado, ahora),
+                RelacionEmpresarial.Crear(empresaDos, cliente, ahora));
             await contexto.SaveChangesAsync();
         }
 
@@ -490,12 +491,69 @@ public class FuenteUnicaRelacionEmpresarialTests : IAsyncLifetime
             .EstaVigente.Should().Be(!empresaMostrada);
         (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == empresaDos))
             .EstaVigente.Should().BeTrue();
-        (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == cliente))
-            .EstaVigente.Should().BeTrue();
+        var relacionNueva = await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == cliente);
+        var candidata = await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == empresaDos && r.ClienteId == cliente);
+        relacionNueva.EstaVigente.Should().BeTrue();
+        relacionNueva.EnmarcadaEnId.Should().Be(candidata.Id, "la Empresa propia vinculada en esta edición también es candidata");
         (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == clienteVinculado))
             .EstaVigente.Should().BeTrue("el llamador omitió las contrapartes mostradas del eje de Clientes empresariales");
         (await verificacion.RelacionesEmpresariales.SingleAsync(r => r.ProveedoraId == subcontrataId && r.ClienteId == empresaNoMostrada))
             .EstaVigente.Should().BeTrue("el formulario no mostró esta Empresa propia");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task EditarSubcontrataCommand_enmarca_segun_las_Empresas_propias_que_quedan_vinculadas(
+        bool hayCandidatoMostrado, bool desmarcarMostrada)
+    {
+        var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial nuevo S.A.", "B10380285", false, null, null);
+        var empresaMostrada = new Empresa("Empresa propia mostrada S.L.", "B10380293");
+        var empresaFueraDeCartera = new Empresa("Empresa propia fuera de cartera S.L.", "B10380426");
+        var subcontrata = Empresa.CrearComoSubcontrata("Subcontrata Enmarcada S.L.", "B10380319", NivelServicioSubcontrata.Gestionada.ToString());
+        var ahora = DateTime.UtcNow;
+        var relacionFueraDeCartera = RelacionEmpresarial.Crear(empresaFueraDeCartera.Id, clienteEmpresarial.Id, ahora);
+
+        await using (var siembra = CrearContexto())
+        {
+            siembra.Empresas.AddRange(clienteEmpresarial, empresaMostrada, empresaFueraDeCartera, subcontrata);
+            await siembra.SaveChangesAsync();
+            siembra.RelacionesEmpresariales.AddRange(
+                RelacionEmpresarial.Crear(subcontrata.Id, empresaMostrada.Id, ahora),
+                RelacionEmpresarial.Crear(subcontrata.Id, empresaFueraDeCartera.Id, ahora),
+                relacionFueraDeCartera);
+            if (hayCandidatoMostrado)
+                siembra.RelacionesEmpresariales.Add(RelacionEmpresarial.Crear(empresaMostrada.Id, clienteEmpresarial.Id, ahora));
+            await siembra.SaveChangesAsync();
+        }
+
+        await using (var contexto = CrearContexto())
+        {
+            var alcance = new AlcanceDatosServiceFalso(clienteIds: [clienteEmpresarial.Id],
+                empresaIds: [empresaMostrada.Id], subcontrataIds: [subcontrata.Id]);
+            var handler = new EditarSubcontrataCommandHandler(
+                new EmpresaRepository(contexto), new RelacionEmpresarialRepository(contexto), contexto,
+                new GuardDeCierreDeArista(contexto, contexto, contexto), alcance, contexto,
+                new TenantActualDeLimiteTenantTec(_tenant), OutboundTenantTecAbierto.Instancia,
+                new CaeManager.Infrastructure.Inbound.Persistence.UsoCifEmpresaContratistaEnBase(contexto));
+
+            var resultado = await handler.Handle(
+                new EditarSubcontrataCommand(subcontrata.Id, subcontrata.RazonSocial, subcontrata.Cif, [clienteEmpresarial.Id],
+                    desmarcarMostrada ? [] : [empresaMostrada.Id], subcontrata.Version,
+                    EmpresasPropiasMostradas: [empresaMostrada.Id]), CancellationToken.None);
+
+            resultado.EsExitoso.Should().BeTrue();
+        }
+
+        await using var verificacion = CrearContexto();
+        var relaciones = await verificacion.RelacionesEmpresariales.Where(r => r.ProveedoraId == subcontrata.Id)
+            .ToDictionaryAsync(r => r.ClienteId);
+        relaciones[empresaMostrada.Id].EstaVigente.Should().Be(!desmarcarMostrada);
+        relaciones[empresaFueraDeCartera.Id].EstaVigente.Should().BeTrue();
+        relaciones[clienteEmpresarial.Id].EstaVigente.Should().BeTrue();
+        Guid? enmarcadaEnEsperada = hayCandidatoMostrado && !desmarcarMostrada ? null : relacionFueraDeCartera.Id;
+        relaciones[clienteEmpresarial.Id].EnmarcadaEnId.Should().Be(enmarcadaEnEsperada);
     }
 
     [Fact]

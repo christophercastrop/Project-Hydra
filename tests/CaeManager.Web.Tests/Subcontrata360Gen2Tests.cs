@@ -1212,6 +1212,50 @@ public partial class Subcontrata360Gen2Tests : BunitContext
     }
 
     [Fact]
+    public async Task Al_abrir_la_edicion_se_marcan_y_envian_las_contrapartes_del_detalle_recien_leido()
+    {
+        var escena = PrepararEdicion(new MediatorFalso());
+        var id = escena.Original.Id;
+        var cut = Renderizar(id);
+        var detalleActual = escena.Original with
+        {
+            ClienteIds = [escena.Arrasate],
+            EmpresaIds = [escena.Montajes],
+            Version = Guid.NewGuid()
+        };
+        escena.Mediador.Detalles[id] = detalleActual;
+
+        await Boton(cut, "Editar identidad").ClickAsync(new MouseEventArgs());
+
+        Casilla(cut, "Talleres Arrasate S.Coop.").HasAttribute("checked").Should().BeTrue();
+        Casilla(cut, "Montajes Ebro S.L.").HasAttribute("checked").Should().BeTrue();
+        Casilla(cut, "Refrielectric S.A.").HasAttribute("checked").Should().BeFalse();
+
+        await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
+
+        var comando = escena.Mediador.Enviadas.OfType<EditarSubcontrataCommand>().Should().ContainSingle().Subject;
+        comando.ClienteIds.Should().Equal(escena.Arrasate);
+        comando.EmpresaIds.Should().Equal(escena.Montajes);
+        comando.ClientesEmpresarialesMostrados.Should().Equal(escena.Arrasate);
+        comando.EmpresasPropiasMostradas.Should().Equal(escena.Montajes);
+        comando.Version.Should().Be(detalleActual.Version);
+    }
+
+    [Fact]
+    public async Task Si_la_subcontrata_deja_de_ser_visible_el_detalle_anterior_no_abre_la_edicion()
+    {
+        var escena = PrepararEdicion(new MediatorFalso());
+        var id = escena.Original.Id;
+        var cut = Renderizar(id);
+        escena.Mediador.Detalles.Remove(id);
+
+        await Boton(cut, "Editar identidad").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll(".rejilla-info-subcontrata-360").Should().ContainSingle();
+        Toasts.Should().ContainSingle(m => m.Tono == TonoToast.Error);
+    }
+
+    [Fact]
     public async Task Si_guardar_la_edicion_falla_su_motivo_sale_en_el_formulario_y_se_sigue_editando_con_lo_escrito()
     {
         const string motivo = "Ya existe otra subcontrata con ese CIF.";
@@ -1220,6 +1264,7 @@ public partial class Subcontrata360Gen2Tests : BunitContext
             ResultadoEditar = Result.Fallo(Error.Crear("Subcontrata.CifDuplicado", motivo))
         });
         var cut = await AbrirEdicionAsync(escena);
+        var lecturasAlAbrir = escena.Mediador.Enviadas.OfType<ObtenerSubcontrataPorIdQuery>().Count();
         await Control(cut, "Razón social").InputAsync(new ChangeEventArgs { Value = "Pinturas Lauburu Norte S.A." });
 
         await Boton(cut, "Guardar").ClickAsync(new MouseEventArgs());
@@ -1227,7 +1272,8 @@ public partial class Subcontrata360Gen2Tests : BunitContext
         cut.FindAll(".alerta-formulario[role=alert]").Select(a => a.TextContent.Trim()).Should().Equal([motivo]);
         Boton(cut, "Guardar").HasAttribute("disabled").Should().BeFalse("el guardado terminó: el botón no se queda cargando");
         cut.FindAll(".rejilla-info-subcontrata-360").Should().BeEmpty("un rechazo no saca de la edición");
-        escena.Mediador.Enviadas.OfType<ObtenerSubcontrataPorIdQuery>().Should().ContainSingle("nada cambió: la cabecera no se vuelve a pedir");
+        escena.Mediador.Enviadas.OfType<ObtenerSubcontrataPorIdQuery>().Should().HaveCount(lecturasAlAbrir,
+            "el guardado rechazado no vuelve a pedir el detalle");
         Toasts.Should().NotContain(m => m.Tono == TonoToast.Exito);
 
         escena.Mediador.ResultadoEditar = Result.Exito();
