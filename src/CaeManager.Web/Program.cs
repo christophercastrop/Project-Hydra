@@ -1853,12 +1853,12 @@ static async Task MigrarBaseDeDatosAsync(IConfiguration configuration, IServiceP
     catch (CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseAbortadaException ex)
     {
         var esperadas = CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseCompactada.IdsHistoriaPrevia.Count;
-        loggerMigraciones.LogCritical(RegistroTransicionLineaBase.MensajeAbortada
+        loggerMigraciones.LogCritical(CaeManager.Infrastructure.Persistence.Migraciones.RegistroTransicionLineaBase.MensajeAbortada
             + " Se esperaban {Esperadas} migraciones previas, faltan {Faltan} y sobran {Sobran}."
             + " Faltan: [{IdsFaltan}]. Sobran: [{IdsSobran}]. {Diagnostico}",
             esperadas, ex.Faltan.Count, ex.Sobran.Count,
             string.Join(", ", ex.Faltan), string.Join(", ", ex.Sobran), DiagnosticoExcepcion.Describir(ex));
-        alerta.Emitir(RegistroTransicionLineaBase.ComponerAlerta(ex), NivelAlertaOperativa.Critica);
+        alerta.Emitir(CaeManager.Infrastructure.Persistence.Migraciones.RegistroTransicionLineaBase.ComponerAlerta(ex), NivelAlertaOperativa.Critica);
 
         // El proceso termina con esta excepción sin pasar por la liberación del
         // host: se vacía aquí el logger de Serilog (UseSerilog, sin
@@ -1888,21 +1888,6 @@ static async Task MigrarBaseDeDatosAsync(IConfiguration configuration, IServiceP
 
 namespace CaeManager.Web.Services
 {
-    internal static class RegistroTransicionLineaBase
-    {
-        internal const string MensajeAbortada =
-            "Transición de línea base abortada: el historial de migraciones no coincide con los estados admitidos.";
-
-        internal static string ComponerAlerta(
-            CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseAbortadaException ex)
-        {
-            var esperadas = CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseCompactada.IdsHistoriaPrevia.Count;
-            var diagnostico = DiagnosticoExcepcion.Describir(ex).TrimEnd();
-            return $"{MensajeAbortada} Se esperaban {esperadas} migraciones previas, faltan {ex.Faltan.Count} y sobran {ex.Sobran.Count}."
-                + $" Faltan: [{string.Join(", ", ex.Faltan)}]. Sobran: [{string.Join(", ", ex.Sobran)}]. Diagnostico={diagnostico}";
-        }
-    }
-
     /// <summary>
     /// D-2: filtro de eventos de Sentry (el que Program.cs pasa al
     /// <c>SetBeforeSend</c> de <c>PrivacidadDeSentry.Configurar</c>, que lo

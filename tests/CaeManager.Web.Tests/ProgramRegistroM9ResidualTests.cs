@@ -1,6 +1,4 @@
-using System.Reflection;
 using CaeManager.Infrastructure.Persistence.Migraciones;
-using CaeManager.Web.Services;
 using FluentAssertions;
 
 namespace CaeManager.Web.Tests;
@@ -27,13 +25,13 @@ public sealed class ProgramRegistroM9ResidualTests
         var bloque = programa[inicio..fin];
 
         bloque.Should().Contain("TransicionLineaBaseCompactada.IdsHistoriaPrevia.Count;")
-            .And.Contain("loggerMigraciones.LogCritical(RegistroTransicionLineaBase.MensajeAbortada")
+            .And.Contain("loggerMigraciones.LogCritical(CaeManager.Infrastructure.Persistence.Migraciones.RegistroTransicionLineaBase.MensajeAbortada")
             .And.Contain("Se esperaban {Esperadas} migraciones previas, faltan {Faltan} y sobran {Sobran}.")
             .And.Contain("Faltan: [{IdsFaltan}]. Sobran: [{IdsSobran}]. {Diagnostico}")
             .And.MatchRegex("""
                 esperadas, ex\.Faltan\.Count, ex\.Sobran\.Count,\s*string\.Join\(", ", ex\.Faltan\), string\.Join\(", ", ex\.Sobran\), DiagnosticoExcepcion\.Describir\(ex\)
                 """)
-            .And.Contain("alerta.Emitir(RegistroTransicionLineaBase.ComponerAlerta(ex), NivelAlertaOperativa.Critica);");
+            .And.Contain("alerta.Emitir(CaeManager.Infrastructure.Persistence.Migraciones.RegistroTransicionLineaBase.ComponerAlerta(ex), NivelAlertaOperativa.Critica);");
 
         // Guarda negativa: ningún otro uso de la excepción en el bloque (ex.Message, $"{ex}", una segunda alerta...).
         System.Text.RegularExpressions.Regex.Matches(bloque, @"alerta\.Emitir\(").Should().HaveCount(1);
@@ -55,12 +53,7 @@ public sealed class ProgramRegistroM9ResidualTests
         faltan[0] = "20261001000000_Primera";
         ex.Message.Should().Contain(correo);
 
-        var tipo = typeof(CortacircuitoEventosSeqCaido).Assembly
-            .GetType("CaeManager.Web.Services.RegistroTransicionLineaBase", throwOnError: true)!;
-        var componer = tipo.GetMethod("ComponerAlerta", BindingFlags.Static | BindingFlags.NonPublic)!
-            .CreateDelegate<Func<TransicionLineaBaseAbortadaException, string>>();
-
-        var alerta = componer(ex);
+        var alerta = RegistroTransicionLineaBase.ComponerAlerta(ex);
 
         alerta.Should().NotContain(correo).And.NotContain(ex.Message)
             .And.Be("Transición de línea base abortada: el historial de migraciones no coincide con los estados admitidos."
