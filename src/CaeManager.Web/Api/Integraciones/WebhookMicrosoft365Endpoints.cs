@@ -12,7 +12,8 @@ namespace CaeManager.Web.Api.Integraciones;
 /// se resuelve por el Id de <see cref="ConexionIntegracion"/> en la propia
 /// URL más el <c>clientState</c> que Graph devuelve sin cambios en cada
 /// notificación (Project-Hydra-Negocio/tecnico/docs/MULTITENANCY.md § 8, tercer modo de resolución de
-/// tenant — ver <see cref="IWebhookTenantResolver"/>).
+/// Tenant propietario — ver <see cref="IWebhookTenantResolver"/>). La notificación debe
+/// ser JSON en UTF-8 y aportar un <c>clientState</c> antes de invocar el resolver.
 ///
 /// POST atiende la validación de Graph al crear la suscripción y las
 /// notificaciones reales — solo persiste <see cref="EventoWebhook"/> y
@@ -37,6 +38,7 @@ namespace CaeManager.Web.Api.Integraciones;
 public static class WebhookMicrosoft365Endpoints
 {
     private const int MaximoCaracteresToken = 1024;
+    private static readonly UTF8Encoding Utf8Estricto = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     public static IEndpointRouteBuilder MapWebhookMicrosoft365Endpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -68,7 +70,17 @@ public static class WebhookMicrosoft365Endpoints
                 return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
             }
 
-            var payload = Encoding.UTF8.GetString(cuerpo);
+            string payload;
+            try
+            {
+                payload = Utf8Estricto.GetString(cuerpo);
+            }
+            catch (DecoderFallbackException)
+            {
+                logger.LogWarning(
+                    "Notificación de webhook de Microsoft 365 rechazada para la conexión {ConexionId}: UTF-8 inválido.", conexionId);
+                return Results.Unauthorized();
+            }
 
             var clientStateRecibido = graphClient.ExtraerClientStateDeNotificacion(payload);
             if (string.IsNullOrWhiteSpace(clientStateRecibido))

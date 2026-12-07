@@ -15,7 +15,8 @@ public class WebhookTenantResolverSeguridadTests
     [Fact]
     public async Task El_secreto_y_la_suscripcion_correctos_resuelven_el_Tenant_propietario()
     {
-        await using var contexto = await CrearContexto();
+        var consultasTenant = 0;
+        await using var contexto = await CrearContexto(alConsultarTenant: () => consultasTenant++);
         var suscripcion = await contexto.SuscripcionesWebhook.IgnoreQueryFilters().SingleAsync();
 
         var resultado = await new WebhookTenantResolver(contexto).VerificarAsync(
@@ -23,6 +24,7 @@ public class WebhookTenantResolverSeguridadTests
 
         resultado.Verificado.Should().BeTrue();
         resultado.TenantId.Should().Be(suscripcion.TenantId);
+        consultasTenant.Should().Be(1);
         contexto.ChangeTracker.HasChanges().Should().BeFalse();
     }
 
@@ -40,7 +42,8 @@ public class WebhookTenantResolverSeguridadTests
     public async Task Una_verificacion_fallida_no_revela_el_Tenant_propietario_ni_modifica_datos(
         string? secreto, string? subscriptionId, bool caducada, bool conexionAjena)
     {
-        await using var contexto = await CrearContexto(caducada);
+        var consultasTenant = 0;
+        await using var contexto = await CrearContexto(caducada, alConsultarTenant: () => consultasTenant++);
         var suscripcion = await contexto.SuscripcionesWebhook.IgnoreQueryFilters().SingleAsync();
 
         var resultado = await new WebhookTenantResolver(contexto).VerificarAsync(
@@ -49,6 +52,7 @@ public class WebhookTenantResolverSeguridadTests
 
         resultado.Verificado.Should().BeFalse();
         resultado.TenantId.Should().BeNull();
+        consultasTenant.Should().Be(string.IsNullOrWhiteSpace(secreto) ? 0 : 1);
         contexto.ChangeTracker.HasChanges().Should().BeFalse();
         (await contexto.SuscripcionesWebhook.IgnoreQueryFilters().CountAsync()).Should().Be(1);
     }
@@ -86,12 +90,13 @@ public class WebhookTenantResolverSeguridadTests
         resultado.TenantId.Should().BeNull();
     }
 
-    private static async Task<ContextoSuscripciones> CrearContexto(bool caducada = false)
+    private static async Task<ContextoSuscripciones> CrearContexto(bool caducada = false, Action? alConsultarTenant = null)
     {
         var conexion = new SqliteConnection("Data Source=:memory:");
         await conexion.OpenAsync();
         conexion.CreateFunction<string, string?>("app_tenant_de_webhook_graph", id =>
         {
+            alConsultarTenant?.Invoke();
             using var comando = conexion.CreateCommand();
             comando.CommandText = "SELECT CASE WHEN count(*) = 1 THEN min(\"TenantId\") ELSE NULL END FROM \"SuscripcionesWebhook\" WHERE \"ConexionIntegracionId\" = $id";
             comando.Parameters.AddWithValue("$id", id);

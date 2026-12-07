@@ -1,6 +1,7 @@
-using CaeManager.Application.Common;
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
+using CaeManager.Application.Common;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Infrastructure.Autenticacion;
@@ -17,11 +18,10 @@ namespace CaeManager.Web.Api.Integraciones;
 /// línea receptora se identifica por el phone_number_id del payload.
 ///
 /// Orden innegociable del POST (Project-Hydra-Negocio/tecnico/docs/MULTITENANCY.md § 8: el secreto se
-/// verifica ANTES de confiar en el tenant que implica): 1) firma
-/// X-Hub-Signature-256 (HMAC-SHA256 del cuerpo crudo con el App Secret,
-/// comparación en tiempo constante — más fuerte que el clientState de
-/// Graph, aquí Meta sí firma), 2) resolver tenant por phone_number_id,
-/// 3) persistir EventoWebhook y responder — Meta exige 200 en menos de 3 s
+/// verifica ANTES de confiar en el Tenant propietario): 1) comprobar el formato de
+/// X-Hub-Signature-256, 2) leer el cuerpo con límite y verificar su HMAC-SHA256
+/// con el App Secret en tiempo constante, 3) resolver el Tenant propietario por
+/// phone_number_id, 4) persistir EventoWebhook y responder — Meta exige 200 en menos de 3 s
 /// y reintenta agresivamente, así que aquí nunca se procesa nada ni se
 /// llama a Meta (Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 6.4); el trabajo real lo
 /// hace IngestaWebhookWhatsAppHostedService, despertado por la señal.
@@ -68,6 +68,10 @@ public static class WebhookWhatsAppEndpoints
             ILogger<Program> logger,
             CancellationToken cancellationToken) =>
         {
+            var firma = LeerFirma(request.Headers["X-Hub-Signature-256"].FirstOrDefault());
+            if (firma is null)
+                return RechazarFirma(logger);
+
             var cuerpo = await LimiteCuerpoWebhook.LeerAsync(request, cancellationToken);
             if (cuerpo is null)
             {
@@ -78,12 +82,8 @@ public static class WebhookWhatsAppEndpoints
 
             var payload = Encoding.UTF8.GetString(cuerpo);
 
-            var firma = request.Headers["X-Hub-Signature-256"].FirstOrDefault();
-            if (!FirmaValida(payload, firma, opciones.Value.AppSecret))
-            {
-                logger.LogWarning("Notificación de webhook de WhatsApp rechazada: firma X-Hub-Signature-256 inválida o ausente.");
-                return Results.Unauthorized();
-            }
+            if (!CoincideFirma(payload, firma, opciones.Value.AppSecret))
+                return RechazarFirma(logger);
 
             // Reparte el sobre firmado por línea ANTES de persistir: si Meta
             // agrupa varias líneas en una notificación, cada tenant recibe
@@ -120,24 +120,37 @@ public static class WebhookWhatsAppEndpoints
     /// <summary>Pública solo para poder testearla directamente (función pura, sin InternalsVisibleTo en CaeManager.Web).</summary>
     public static bool FirmaValida(string payload, string? cabecera, string? appSecret)
     {
+        var firma = LeerFirma(cabecera);
+        return firma is not null && CoincideFirma(payload, firma, appSecret);
+    }
+
+    private static byte[]? LeerFirma(string? cabecera)
+    {
         const string prefijo = "sha256=";
-        if (string.IsNullOrWhiteSpace(cabecera) || string.IsNullOrWhiteSpace(appSecret) ||
+        if (cabecera is null || cabecera.Length != prefijo.Length + SHA256.HashSizeInBytes * 2 ||
             !cabecera.StartsWith(prefijo, StringComparison.Ordinal))
         {
-            return false;
+            return null;
         }
 
-        byte[] recibida;
-        try
-        {
-            recibida = Convert.FromHexString(cabecera[prefijo.Length..]);
-        }
-        catch (FormatException)
-        {
+        var recibida = new byte[SHA256.HashSizeInBytes];
+        return Convert.FromHexString(cabecera.AsSpan(prefijo.Length), recibida, out _, out _) == OperationStatus.Done
+            ? recibida
+            : null;
+    }
+
+    private static bool CoincideFirma(string payload, byte[] recibida, string? appSecret)
+    {
+        if (string.IsNullOrWhiteSpace(appSecret))
             return false;
-        }
 
         var esperada = HMACSHA256.HashData(Encoding.UTF8.GetBytes(appSecret), Encoding.UTF8.GetBytes(payload));
         return CryptographicOperations.FixedTimeEquals(esperada, recibida);
+    }
+
+    private static IResult RechazarFirma(ILogger logger)
+    {
+        logger.LogWarning("Notificación de webhook de WhatsApp rechazada: firma X-Hub-Signature-256 inválida o ausente.");
+        return Results.Unauthorized();
     }
 }
