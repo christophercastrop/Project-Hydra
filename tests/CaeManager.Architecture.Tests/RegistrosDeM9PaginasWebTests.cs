@@ -5,7 +5,10 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace CaeManager.Architecture.Tests;
 
-/// <summary>Los registros operativos de estas páginas y componentes conservan solo diagnósticos depurados.</summary>
+/// <summary>
+/// Los registros operativos conservan solo diagnósticos depurados.
+/// Un tipo sin resolver en un argumento de registro o en un catch hace fallar el análisis.
+/// </summary>
 public class RegistrosDeM9PaginasWebTests
 {
     private const string UsingsImplicitos = """
@@ -16,6 +19,13 @@ public class RegistrosDeM9PaginasWebTests
         global using System.Net.Http;
         global using System.Threading;
         global using System.Threading.Tasks;
+        global using Microsoft.AspNetCore.Builder;
+        global using Microsoft.AspNetCore.Hosting;
+        global using Microsoft.AspNetCore.Http;
+        global using Microsoft.AspNetCore.Routing;
+        global using Microsoft.Extensions.Configuration;
+        global using Microsoft.Extensions.DependencyInjection;
+        global using Microsoft.Extensions.Hosting;
         global using Microsoft.Extensions.Logging;
         """;
 
@@ -62,9 +72,9 @@ public class RegistrosDeM9PaginasWebTests
         var fuente = File.ReadAllText(ruta);
         foreach (var (configuracion, opciones) in SinTransaccionesFueraDeEfTests.Configuraciones)
         {
-            var llamadas = AnalizarRegistros(fuente, opciones).ToList();
-            llamadas.Should().NotBeEmpty($"el instrumento debe ver llamadas de registro en {relativa} ({configuracion})");
-            llamadas.Where(llamada => llamada.Infractora).Select(llamada => $"{relativa}:{llamada.Linea}")
+            var registros = AnalizarRegistros(fuente, opciones).ToList();
+            registros.Should().NotBeEmpty($"el instrumento debe ver llamadas de registro en {relativa} ({configuracion})");
+            registros.Where(registro => registro.Infractora).Select(registro => $"{relativa}:{registro.Linea}")
                 .Should().BeEmpty($"los registros de M9 en {configuracion} deben usar un diagnóstico depurado");
         }
     }
@@ -75,6 +85,8 @@ public class RegistrosDeM9PaginasWebTests
     [InlineData("Logger.LogWarning(\"x {Fallo}\", new object[] { fallo });", true)]
     [InlineData("try { } catch (IOException error) { Logger.LogError(error, \"x\"); }", true)]
     [InlineData("Logger.LogError(\"x {Fallo}\", fallo.ToString());", true)]
+    [InlineData("Logger.LogError(\"x {Fallo}\", fallo?.ToString());", true)]
+    [InlineData("Logger.LogError(\"x {Fallo}\", fallo.InnerException);", true)]
     [InlineData("Logger.LogInformation($\"Fallo: {ex}\");", true)]
     [InlineData("Logger?.LogCritical(\"x {Traza}\", ex?.StackTrace);", true)]
     [InlineData("Logger.LogWarning(\"x {Mensaje}\", ex.Message);", true)]
@@ -83,11 +95,14 @@ public class RegistrosDeM9PaginasWebTests
     [InlineData("Logger.LogWarning(\"x {ArchivoUrl}\", \"ruta\");", true)]
     [InlineData("Logger.LogWarning(\"x {DocumentoId} {Diagnostico}\", documentoId, DiagnosticoExcepcion.Describir(ex));", false)]
     [InlineData("Logger.LogWarning(\"x {CodigoError}\", resultado.Codigo);", false)]
+    [InlineData("Logger.LogWarning(\"x {Limite}\", fallo.Filas ? \"filas\" : \"celdas\");", false)]
+    [InlineData("Logger.LogWarning(\"x {Filas}\", (fallo).Filas, fallo?.Filas);", false)]
+    [InlineData("try { } catch (IOException) { Logger.LogWarning(\"x {Estado}\", StatusCodes.Status400BadRequest); }", false)]
     public void El_detector_distingue_los_datos_prohibidos_del_diagnostico_depurado(string sentencia, bool infractora)
     {
         var fuente = $$"""
             using CaeManager.Application.Common;
-            class Fallo : Exception { }
+            class Fallo : Exception { public bool Filas { get; } }
             class Ejemplo(ILogger Logger)
             {
                 void Registrar(Exception ex, Fallo fallo, Guid documentoId, (string Mensaje, string ArchivoUrl, string Codigo) resultado)
@@ -98,6 +113,21 @@ public class RegistrosDeM9PaginasWebTests
             """;
 
         AnalizarRegistros(fuente).Should().ContainSingle().Which.Infractora.Should().Be(infractora);
+    }
+
+    [Theory]
+    [InlineData("TipoInexistente dato = default!; Logger.LogWarning(\"x {Dato}\", dato);")]
+    [InlineData("try { } catch (TipoInexistente) { }")]
+    public void Un_argumento_o_un_catch_con_tipo_sin_resolver_es_infractor(string sentencia)
+    {
+        var fuente = $$"""
+            class Ejemplo(ILogger Logger)
+            {
+                void Registrar() { {{sentencia}} }
+            }
+            """;
+
+        AnalizarRegistros(fuente).Should().ContainSingle().Which.Infractora.Should().BeTrue();
     }
 
     [Fact]
@@ -120,7 +150,14 @@ public class RegistrosDeM9PaginasWebTests
         var tipoDiagnostico = compilacion.GetTypeByMetadataName("CaeManager.Application.Common.DiagnosticoExcepcion")
             ?? throw new InvalidOperationException("Roslyn necesita la referencia al diagnóstico depurado de Application.");
 
-        foreach (var llamada in arbol.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+        var raiz = arbol.GetRoot();
+        foreach (var captura in raiz.DescendantNodes().OfType<CatchDeclarationSyntax>())
+        {
+            if (modelo.GetTypeInfo(captura.Type).Type is IErrorTypeSymbol)
+                yield return (arbol.GetLineSpan(captura.Span).StartLinePosition.Line + 1, true);
+        }
+
+        foreach (var llamada in raiz.DescendantNodes().OfType<InvocationExpressionSyntax>())
         {
             var nombre = llamada.Expression switch
             {
@@ -138,7 +175,11 @@ public class RegistrosDeM9PaginasWebTests
                 || argumento.Expression
                     .DescendantNodesAndSelf(nodo => !EsDiagnosticoDepurado(nodo, modelo, tipoDiagnostico))
                     .OfType<ExpressionSyntax>()
-                    .Any(expresion => EsExcepcion(modelo.GetTypeInfo(expresion).Type, tipoExcepcion)));
+                    .Any(expresion =>
+                    {
+                        var tipo = modelo.GetTypeInfo(expresion).Type;
+                        return tipo is IErrorTypeSymbol || (EsExcepcion(tipo, tipoExcepcion) && EsValorDeExcepcionRegistrado(expresion));
+                    }));
             yield return (arbol.GetLineSpan(llamada.Span).StartLinePosition.Line + 1, infractora);
         }
     }
@@ -156,6 +197,25 @@ public class RegistrosDeM9PaginasWebTests
         for (; tipo is not null; tipo = tipo.BaseType)
             if (SymbolEqualityComparer.Default.Equals(tipo, tipoExcepcion)) return true;
         return false;
+    }
+
+    private static bool EsValorDeExcepcionRegistrado(ExpressionSyntax expresion)
+    {
+        while (expresion.Parent is ParenthesizedExpressionSyntax parentesis)
+            expresion = parentesis;
+
+        // El receptor de un acceso no es el valor registrado. ToString sí vuelca la excepción.
+        return expresion.Parent switch
+        {
+            MemberAccessExpressionSyntax acceso when acceso.Expression == expresion =>
+                acceso.Name.Identifier.ValueText == "ToString",
+            ConditionalAccessExpressionSyntax acceso when acceso.Expression == expresion =>
+                acceso.WhenNotNull is InvocationExpressionSyntax
+                {
+                    Expression: MemberBindingExpressionSyntax { Name.Identifier.ValueText: "ToString" },
+                },
+            _ => true,
+        };
     }
 
     // shortcut: los datos sensibles se buscan en los argumentos, añadir análisis de flujo si se guardan en variables intermedias.

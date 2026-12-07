@@ -355,7 +355,7 @@ public class RetencionTests : BunitContext
             .And.NotContain("No se ha dado por hecha", "tras una excepción no se sabe si hubo efectos parciales");
 
         _logger.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Error);
-        _logger.ComprobarDiagnostico(LogLevel.Error, $"Error al ejecutar la purga {SolicitudId}: resultado sin confirmar.",
+        _logger.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), $"Error al ejecutar la purga {SolicitudId}: resultado sin confirmar.",
             $"SolicitudId={SolicitudId}");
 
         mediator.Enviados.OfType<ObtenerSolicitudesPurgaQuery>().Should().HaveCount(2,

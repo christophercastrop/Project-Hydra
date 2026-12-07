@@ -745,19 +745,25 @@ public class ImportacionEstructuraTests : BunitContext
         Primario(cut).HasAttribute("disabled").Should().BeFalse();
     }
 
-    [Fact]
-    public async Task Analisis_ElLimitePorHojaSeMuestraSinNombreDeArchivo()
+    [Theory]
+    [InlineData(true, "filas", "El archivo supera el máximo de filas permitido por hoja.")]
+    [InlineData(false, "celdas", "El archivo supera el máximo de celdas permitido.")]
+    public async Task Analisis_ElLimitePorHojaSeMuestraYSeRegistraSinNombreDeArchivo(bool filas, string limite, string aviso)
     {
-        var servidor = new Servidor { FalloDeAnalisis = new LimiteHojaImportacionException(filas: true) };
+        var registro = Services.CapturarRegistroM9<ImportacionEstructura>();
+        var servidor = new Servidor { FalloDeAnalisis = new LimiteHojaImportacionException(filas) };
         var (cut, _) = Renderizar(servidor);
         await Subir(cut, "nomina-de-alguien.xlsx");
 
         await Pulsar(Primario(cut));
 
         Fase(cut).Should().Be("Subir");
-        Texto(cut.Find(".alerta-formulario")).Should().Be("El archivo supera el máximo de filas permitido por hoja.");
+        Texto(cut.Find(".alerta-formulario")).Should().Be(aviso);
         cut.FindAll("[data-testid='est-archivo-listo']").Should().BeEmpty("un archivo fuera de límite se suelta");
         cut.Markup.Should().NotContain("nomina-de-alguien");
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(LimiteHojaImportacionException),
+            "Archivo de importación rechazado:", $"Limite={limite}");
+        registro.DebeEstarLimpioDeDatosPersonales("nomina-de-alguien");
     }
 
     [Fact]
@@ -925,7 +931,7 @@ public class ImportacionEstructuraTests : BunitContext
         Texto(cut.Find("[data-testid='est-error-previa']")).Should().Be("No pudimos calcular la vista previa. Inténtalo de nuevo.");
         Primario(cut).HasAttribute("disabled").Should().BeTrue("sin vista previa no se confirma");
 
-        registro.ComprobarDiagnostico(LogLevel.Error, "Error al calcular la vista previa de la plantilla maestra.");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al calcular la vista previa de la plantilla maestra.");
 
         await Pulsar(Boton(cut, "Reintentar"));
 

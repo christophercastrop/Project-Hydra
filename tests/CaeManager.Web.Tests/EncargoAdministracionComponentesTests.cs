@@ -82,7 +82,7 @@ public class EncargoAdministracionComponentesTests : BunitContext
         await cut.Find("[data-testid=encargo-retirar]").ClickAsync(new());
         await cut.InvokeAsync(() => cut.FindComponent<DialogoConfirmacion>().Instance.OnConfirmar.InvokeAsync());
 
-        registro.ComprobarDiagnostico(LogLevel.Error, "Error al retirar el Encargo de administración",
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al retirar el Encargo de administración",
             $"EncargoId={encargo.Id}");
     }
 

@@ -693,7 +693,7 @@ public class VisionCarteraGen2Tests : BunitContext
         Texto(cut.Find(".estado-vacio h3")).Should().Be("No pudimos cargar la visión de cartera");
         cut.FindAll(".tarjeta-metrica").Should().BeEmpty();
         logger.Entradas.Should().ContainSingle(entrada => entrada.Nivel >= LogLevel.Error);
-        logger.ComprobarDiagnostico(LogLevel.Error, "Error al cargar los KPIs globales de la visión de cartera.");
+        logger.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar los KPIs globales de la visión de cartera.");
 
         await cut.FindAll("button").Single(b => Texto(b) == "Reintentar").ClickAsync(new MouseEventArgs());
 

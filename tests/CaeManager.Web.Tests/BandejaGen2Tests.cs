@@ -81,7 +81,7 @@ public class BandejaGen2Tests : BunitContext
 
         await cut.InvokeAsync(() => carga.SetException(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba)));
 
-        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Error, "La cola de trabajo no pudo cargarse."));
+        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "La cola de trabajo no pudo cargarse."));
     }
 
     [Fact]

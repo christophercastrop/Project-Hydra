@@ -682,7 +682,7 @@ public class SelectorClienteActivoTests : BunitContext
 
         NombresDeLaLista(cut).Should().Equal("Empresa Norte", "Empresa Sur");
         cut.FindAll(".selector-tenant-contador").Should().BeEmpty();
-        cut.WaitForAssertion(() => _registro.ComprobarDiagnostico(LogLevel.Warning,
+        cut.WaitForAssertion(() => _registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException),
             "SelectorClienteActivo descartó el contador de pendientes."));
     }
 

@@ -65,7 +65,7 @@ public partial class CuadroDireccionTests
 
         Render<FacturacionOperador>(p => p.Add(c => c.Anyo, 2026).Add(c => c.Mes, 12).Add(c => c.NombreMes, "diciembre"));
 
-        registro.ComprobarDiagnostico(LogLevel.Error, "Error al cargar la facturación del Operador CAE.");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar la facturación del Operador CAE.");
     }
 
     [Fact]

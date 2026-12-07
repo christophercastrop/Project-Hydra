@@ -236,7 +236,7 @@ public partial class DocumentosGen2Tests : BunitContext
                 : null,
         }, logger: registro);
 
-        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Warning,
+        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException),
             "No se pudieron cargar las opciones del filtro «Tipo de documento» del listado de documentos."));
     }
 

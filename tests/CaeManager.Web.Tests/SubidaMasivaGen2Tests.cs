@@ -59,41 +59,66 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     private PresupuestoMemoriaDocumentos? _presupuestoMemoria;
 
     [Fact]
-    public async Task Si_el_alta_lanza_registra_la_clave_local_del_elemento_y_el_diagnostico()
+    public async Task Si_el_alta_lanza_registra_la_clave_local_la_extension_y_el_diagnostico()
     {
         var registro = Services.CapturarRegistroM9<SubidaMasiva>();
         PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
         _mediador.CrearPendiente = new(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.CrearPendiente.SetException(new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
         var cut = Render<SubidaMasiva>();
-        await ProcesarAsync(cut, "nombre-privado.pdf");
+        await ProcesarAsync(cut, "nombre-privado.PDF");
         var item = ((System.Collections.IList)Campo<object>(cut.Instance, "_items"))[0]!;
         var claveLocal = (Guid)item.GetType().GetProperty("ClaveLocal")!.GetValue(item)!;
 
         await GestionarYConfirmarAsync(cut);
 
-        registro.ComprobarDiagnostico(LogLevel.Error, "Fallo al crear el Documento del elemento", $"ClaveLocal={claveLocal}");
-        registro.DebeEstarLimpioDeDatosPersonales("nombre-privado.pdf");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException),
+            "Fallo al crear el Documento del elemento", $"ClaveLocal={claveLocal}", "Extension=.pdf");
+        registro.DebeEstarLimpioDeDatosPersonales("nombre-privado.PDF", "nombre-privado.pdf");
         await DisposeComponentsAsync();
     }
 
     [Fact]
-    public async Task Si_falla_la_limpieza_tras_un_alta_fuera_de_cartera_registra_sin_la_url_del_archivo()
+    public async Task Si_falla_la_limpieza_tras_un_alta_fuera_de_cartera_se_registra_la_huella()
     {
+        var tenantPropietarioId = Guid.NewGuid();
         var registro = Services.CapturarRegistroM9<SubidaMasiva>();
         PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
         _mediador.CrearResultado = Result.Fallo<Guid>(Error.Crear("Documento.PropietarioNoEncontrado", "El trabajador no existe."));
-        _almacenamiento.ArchivoGuardado = "almacen/ruta-privada.pdf";
+        _almacenamiento.ArchivoGuardado = $"{tenantPropietarioId:N}/ruta-privada.pdf";
         _almacenamiento.FalloAlBorrar = new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba);
         var cut = Render<SubidaMasiva>();
         await ProcesarAsync(cut, "ajeno.pdf");
+        var item = ((System.Collections.IList)Campo<object>(cut.Instance, "_items"))[0]!;
+        var claveLocal = (Guid)item.GetType().GetProperty("ClaveLocal")!.GetValue(item)!;
 
         await GestionarYConfirmarAsync(cut);
 
         FilaDe(cut, "ajeno.pdf").QuerySelector(".item-subida-masiva-error")!.TextContent.Should().Be("El trabajador no existe.");
         cut.Find(".progreso-subida-masiva").TextContent.Should().Contain("0 creados");
-        registro.ComprobarDiagnostico(LogLevel.Error, "Quedó un archivo huérfano en almacenamiento tras un alta fallida.");
-        registro.DebeEstarLimpioDeDatosPersonales(_almacenamiento.ArchivoGuardado);
+        _almacenamiento.Eliminados.Should().Be(1);
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException),
+            "Quedó un archivo huérfano en almacenamiento tras un alta fallida.",
+            $"TenantId={tenantPropietarioId}", "HuellaArchivo=b5371bc2f24c", $"ClaveLocal={claveLocal}", "Extension=.pdf");
+        registro.DebeEstarLimpioDeDatosPersonales(_almacenamiento.ArchivoGuardado, "ruta-privada.pdf", "ajeno.pdf");
+        await DisposeComponentsAsync();
+    }
+
+    [Theory]
+    [InlineData("nombre-privado.PDF", ".pdf")]
+    [InlineData("nombre-privado.sufijo-privado", "otra")]
+    public async Task Si_falla_la_lectura_solo_se_registra_una_extension_admitida_o_la_categoria_otra(string nombre, string extension)
+    {
+        var registro = Services.CapturarRegistroM9<SubidaMasiva>();
+        var cut = Render<SubidaMasiva>();
+        var manejador = typeof(SubidaMasiva).GetMethod("ManejarArchivosSeleccionadosAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var archivos = new InputFileChangeEventArgs([new ArchivoFalso(nombre)]);
+
+        await cut.InvokeAsync(() => (Task)manejador.Invoke(cut.Instance, [archivos])!).WaitAsync(TimeSpan.FromSeconds(10));
+
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(NotSupportedException),
+            "No se pudo leer el elemento", $"Extension={extension}");
+        registro.DebeEstarLimpioDeDatosPersonales("nombre-privado", "sufijo-privado");
         await DisposeComponentsAsync();
     }
 
@@ -267,6 +292,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
     [Fact]
     public async Task Tras_confirmar_existe_el_Documento_con_las_fechas_leidas_del_archivo()
     {
+        var registro = Services.CapturarRegistroM9<SubidaMasiva>();
         var (trabajadorId, tipoId) = PrepararPropuesta(confianza: 100, emision: new DateOnly(2026, 3, 1));
         var cut = Render<SubidaMasiva>();
         await ProcesarAsync(cut, "propuesta.pdf");
@@ -281,6 +307,8 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         comando.Propuesta.Should().Be(new PropuestaIaDocumento(trabajadorId, tipoId, new DateOnly(2026, 3, 1), null, 100));
         _mediador.Recibidas.Select(r => r.Peticion).OfType<CrearDocumentoCommand>().Should().BeEmpty("la página no crea Documentos por su cuenta");
         _almacenamiento.Guardados.Should().Be(1);
+        _almacenamiento.Eliminados.Should().Be(0);
+        registro.Entradas.Should().NotContain(entrada => entrada.Contenido.Contains("HuellaArchivo=", StringComparison.Ordinal));
         cut.Find(".item-subida-masiva-badges").TextContent.Should().Contain("Creado tras confirmar");
         await DisposeComponentsAsync();
     }
@@ -704,7 +732,7 @@ public sealed class SubidaMasivaGen2Tests : BunitContext
         cut.Find("h3").TextContent.Should().Be("No pudimos cargar la subida");
         cut.FindAll(".zona-subida-masiva").Should().BeEmpty();
 
-        registro.ComprobarDiagnostico(LogLevel.Warning, "No se pudieron cargar los datos de la subida múltiple.");
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException), "No se pudieron cargar los datos de la subida múltiple.");
 
         _mediador.FallarCarga = false;
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());

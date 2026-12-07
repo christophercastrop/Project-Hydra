@@ -297,7 +297,7 @@ public class MiFirmaTests : BunitContext
         Llamadas("limpiar").Should().Be(0, "sin guardado confirmado no se borra el trazo");
         BotonGuardar(cut).HasAttribute("disabled").Should().BeFalse("el trazo sigue ahí: se puede reintentar sin redibujar");
         cut.Find("img").GetAttribute("src").Should().Be(UrlEsperada(antes));
-        registro.ComprobarDiagnostico(LogLevel.Error, "Fallo al guardar la firma del usuario en Mi firma.");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Fallo al guardar la firma del usuario en Mi firma.");
     }
 
     /// <summary>

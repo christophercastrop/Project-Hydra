@@ -682,8 +682,8 @@ public partial class Importacion : CaeManager.Web.Components.PaginaIntegrableCon
         catch (LimiteHojaImportacionException ex)
         {
             if (version != _versionAnalisis) return;
-            Logger.LogWarning("Archivo de importación rechazado por superar el límite de filas o celdas por hoja. {Diagnostico}",
-                DiagnosticoExcepcion.Describir(ex));
+            Logger.LogWarning("Archivo de importación rechazado: límite de {Limite} por hoja. {Diagnostico}",
+                ex.Filas ? "filas" : "celdas", DiagnosticoExcepcion.Describir(ex));
             _mensajeError = Textos[ex.Filas ? "ErrorLimiteFilas" : "ErrorLimiteCeldas"];
         }
         catch (ArchivoRechazadoException)

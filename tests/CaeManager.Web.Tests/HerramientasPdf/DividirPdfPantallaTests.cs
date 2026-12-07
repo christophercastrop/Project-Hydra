@@ -314,7 +314,7 @@ public sealed class DividirPdfPantallaTests : BunitContext
         await cut.InvokeAsync(() => descarga.SetException(
             new Microsoft.JSInterop.JSException(ComprobacionDeRegistroM9.CorreoDePrueba)));
 
-        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Warning,
+        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Warning, typeof(Microsoft.JSInterop.JSException),
             "Dividir PDF no pudo iniciar la descarga de un tramo"));
     }
 

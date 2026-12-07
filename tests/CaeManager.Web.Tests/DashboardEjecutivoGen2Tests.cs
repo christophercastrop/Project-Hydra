@@ -1,5 +1,5 @@
-using CaeManager.Web.Tests.Email;
-﻿using System.Globalization;
+﻿using CaeManager.Web.Tests.Email;
+using System.Globalization;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Common;
@@ -1013,7 +1013,7 @@ public class DashboardEjecutivoGen2Tests : BunitContext
         Texto(cut.Find(".estado-vacio h3")).Should().Be("No pudimos cargar los Indicadores de IA y BPO");
         cut.FindAll(".tarjeta-metrica").Should().BeEmpty();
         logger.Entradas.Should().ContainSingle(entrada => entrada.Nivel >= LogLevel.Error);
-        logger.ComprobarDiagnostico(LogLevel.Error, "Error al cargar el Dashboard Ejecutivo.");
+        logger.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar el Dashboard Ejecutivo.");
 
         await Pulsar(cut, "Reintentar");
 

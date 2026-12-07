@@ -68,7 +68,7 @@ public class ClavesApiOrganizacionTests : BunitContext
         await cut.FindComponent<DialogoConfirmacion>().FindAll("button")
             .Single(b => b.TextContent.Trim() == "Revocar").ClickAsync(new MouseEventArgs());
 
-        registro.ComprobarDiagnostico(LogLevel.Error, "Error al revocar la clave API", $"ClaveApiId={clave.Id}");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al revocar la clave API", $"ClaveApiId={clave.Id}");
     }
 
     [Fact]

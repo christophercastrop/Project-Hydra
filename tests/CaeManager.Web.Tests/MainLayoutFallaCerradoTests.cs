@@ -287,7 +287,7 @@ public class MainLayoutFallaCerradoTests : BunitContext
         var (ruta, consulta) = SepararRutaYConsulta(_navegacion.Destinos.Should().ContainSingle().Subject);
         ruta.Should().Be("/Error");
         Guid.Parse(consulta["ref"]!).Should().NotBeEmpty();
-        registro.ComprobarDiagnostico(LogLevel.Error, "El guard de seguridad de MainLayout no se pudo evaluar con el circuito vivo",
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "El guard de seguridad de MainLayout no se pudo evaluar con el circuito vivo",
             $"Referencia={consulta["ref"]}");
     }
 

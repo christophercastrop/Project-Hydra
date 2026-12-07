@@ -392,7 +392,7 @@ public class VistaRecordadaDeListadoTests : BunitContext
 
         _aplicadas.Should().BeEmpty();
         Toasts.Mensajes.Should().BeEmpty("que no se pueda recordar la vista no se le cuenta al usuario");
-        registro.ComprobarDiagnostico(LogLevel.Warning, "No se pudo leer la vista recordada de la pantalla Vehiculos", "Pantalla=Vehiculos");
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException), "No se pudo leer la vista recordada de la pantalla Vehiculos", "Pantalla=Vehiculos");
     }
 
     [Fact]

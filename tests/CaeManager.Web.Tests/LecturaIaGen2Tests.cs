@@ -209,7 +209,7 @@ public class LecturaIaGen2Tests : BunitContext
         alerta.QuerySelector(".estado-vacio h3")!.TextContent.Trim().Should().Be("No pudimos cargar los Clientes");
         Filas(cut).Should().BeEmpty();
 
-        _registro.ComprobarDiagnostico(LogLevel.Error, "Error al cargar los Clientes para la lectura IA.");
+        _registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar los Clientes para la lectura IA.");
 
         await BotonReintentar(cut).ClickAsync(new MouseEventArgs());
 

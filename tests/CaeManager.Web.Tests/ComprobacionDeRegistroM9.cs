@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,12 +18,13 @@ internal static class ComprobacionDeRegistroM9
     }
 
     internal static void ComprobarDiagnostico<T>(
-        this RegistroQueCapturaTodo<T> registro, LogLevel nivel, string textoFijo, params string[] campos)
+        this RegistroQueCapturaTodo<T> registro, LogLevel nivel, Type tipoExcepcion, string textoFijo, params string[] campos)
     {
         registro.DebeEstarLimpioDeDatosPersonales(CorreoDePrueba, "ArchivoUrl=");
+        var diagnosticoEsperado = $@"\bDiagnostico={Regex.Escape(tipoExcepcion.Name)}(?=\s|$)";
         registro.Entradas.Should().Contain(entrada => entrada.Nivel == nivel
             && entrada.Contenido.StartsWith(textoFijo, StringComparison.Ordinal)
-            && entrada.Contenido.Contains("Diagnostico=", StringComparison.Ordinal)
+            && Regex.IsMatch(entrada.Contenido, diagnosticoEsperado)
             && campos.All(campo => entrada.Contenido.Contains(campo, StringComparison.Ordinal)));
     }
 }

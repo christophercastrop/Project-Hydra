@@ -333,8 +333,8 @@ public partial class ImportacionEstructura : ComponentBase, IDisposable
         }
         catch (LimiteHojaImportacionException ex)
         {
-            Logger.LogWarning("Archivo de importación rechazado por superar el límite de filas o celdas por hoja. {Diagnostico}",
-                DiagnosticoExcepcion.Describir(ex));
+            Logger.LogWarning("Archivo de importación rechazado: límite de {Limite} por hoja. {Diagnostico}",
+                ex.Filas ? "filas" : "celdas", DiagnosticoExcepcion.Describir(ex));
             Volver(version, Textos[ex.Filas ? "ErrorLimiteFilas" : "ErrorLimiteCeldas"].Value, delArchivo: true);
         }
         catch (ArchivoRechazadoException)

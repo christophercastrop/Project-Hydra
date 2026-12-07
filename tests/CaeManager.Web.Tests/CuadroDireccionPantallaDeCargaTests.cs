@@ -105,7 +105,7 @@ public partial class CuadroDireccionTests
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("No pudimos cargar el cuadro"), EsperaLarga);
         cut.WaitForAssertion(() => cut.FindAll(".progreso-simulado").Should().BeEmpty("fallar no deja la barra avanzando para siempre"), EsperaLarga);
         cut.FindAll("[data-carga=cuadro]").Should().BeEmpty();
-        registro.ComprobarDiagnostico(LogLevel.Error, "Error al cargar el Cuadro de dirección.");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar el Cuadro de dirección.");
     }
 
     [Fact]

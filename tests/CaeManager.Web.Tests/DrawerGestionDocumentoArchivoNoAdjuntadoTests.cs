@@ -183,9 +183,10 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
     private IReadOnlyList<ToastMensaje> Toasts => Services.GetRequiredService<ToastService>().Mensajes;
 
     [Fact]
-    public async Task Si_falla_el_borrado_de_una_subida_descartada_registra_sin_la_url_de_almacenamiento()
+    public async Task Si_falla_el_borrado_de_una_subida_descartada_registra_la_huella_y_el_Tenant_propietario()
     {
-        const string archivoUrl = "almacen/ruta-privada.pdf";
+        var tenantPropietarioId = Guid.NewGuid();
+        var archivoUrl = $"{tenantPropietarioId:N}/ruta-privada.pdf";
         var registro = Services.CapturarRegistroM9<DrawerGestionDocumento>();
         var cut = await AbrirAltaListaParaGuardarAsync();
         _almacen.Respuestas.Enqueue(archivoUrl);
@@ -196,8 +197,10 @@ public class DrawerGestionDocumentoArchivoNoAdjuntadoTests : BunitContext
         await cut.Find(".zona-soltar-archivo-quitar").ClickAsync(new MouseEventArgs());
 
         _almacen.Borrados.Should().Equal(archivoUrl);
-        registro.ComprobarDiagnostico(LogLevel.Error, "Quedó un archivo huérfano en almacenamiento al descartar una subida.");
-        registro.DebeEstarLimpioDeDatosPersonales(archivoUrl);
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException),
+            "Quedó un archivo huérfano en almacenamiento al descartar una subida.",
+            $"TenantId={tenantPropietarioId}", "HuellaArchivo=b5371bc2f24c");
+        registro.DebeEstarLimpioDeDatosPersonales(archivoUrl, "ruta-privada.pdf");
     }
 
     [Fact]

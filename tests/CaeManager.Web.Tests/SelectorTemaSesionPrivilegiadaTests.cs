@@ -40,7 +40,7 @@ public sealed class SelectorTemaSesionPrivilegiadaTests : BunitContext
         var cut = Render<SelectorTema>();
 
         cut.WaitForAssertion(() => cut.Find("button.selector-tema").GetAttribute("role").Should().Be("switch"));
-        registro.ComprobarDiagnostico(LogLevel.Warning, "SelectorTema descartó una excepción de desconexión de circuito.");
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(ObjectDisposedException), "SelectorTema descartó una excepción de desconexión de circuito.");
     }
 
     [Fact]

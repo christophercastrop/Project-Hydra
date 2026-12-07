@@ -265,7 +265,7 @@ public partial class DelegacionesGen2Tests : BunitContext
         await cut.Find(".accesos-soporte-talveg").QuerySelectorAll("button")
             .Single(b => b.TextContent.Trim() == "Ver actividad registrada").ClickAsync(new MouseEventArgs());
 
-        registro.ComprobarDiagnostico(LogLevel.Error, "Error al cargar la actividad de la Sesión Privilegiada",
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar la actividad de la Sesión Privilegiada",
             $"SesionId={sesion}");
     }
 
@@ -279,7 +279,7 @@ public partial class DelegacionesGen2Tests : BunitContext
         var (cut, _, _) = Renderizar(esAdministradorPlataforma: true);
 
         cut.FindComponents<OperadoresCaeExternosPanel>().Should().ContainSingle();
-        registro.ComprobarDiagnostico(LogLevel.Error, "Error al cargar los Operadores CAE externos.");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar los Operadores CAE externos.");
     }
 
     [Fact]

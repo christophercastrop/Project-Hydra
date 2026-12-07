@@ -559,7 +559,7 @@ public sealed class UnirPdfPantallaTests : BunitContext
         cut.WaitForAssertion(() => descarga.Invocations.Should().ContainSingle());
         await cut.InvokeAsync(() => descarga.SetException(new Microsoft.JSInterop.JSException(ComprobacionDeRegistroM9.CorreoDePrueba)));
 
-        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Warning, "Unir PDF no pudo iniciar la descarga"));
+        cut.WaitForAssertion(() => registro.ComprobarDiagnostico(LogLevel.Warning, typeof(Microsoft.JSInterop.JSException), "Unir PDF no pudo iniciar la descarga"));
 
         cut.WaitForAssertion(() => reserva.Desechada.Should().Be(1));
         cut.FindAll("h1").Should().NotContain(h => h.TextContent.Contains("PDF unido"));

@@ -80,7 +80,7 @@ public class ImportarDocumentosGen2Tests : BunitContext
         var registro = Services.CapturarRegistroM9<PaginaImportacion>();
         RenderizarAsistenteDocumentos(falloHistorial: new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
 
-        registro.ComprobarDiagnostico(LogLevel.Warning, "Importación no pudo leer el historial de importaciones.");
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException), "Importación no pudo leer el historial de importaciones.");
     }
 
     [Fact]

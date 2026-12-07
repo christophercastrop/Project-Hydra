@@ -224,7 +224,7 @@ public class CapasCalendarioTests : BunitContext
 
         cut.FindAll(".capas-calendario").Should().BeEmpty();
         marcas().TieneMarcas(Difuntos).Should().BeFalse();
-        registro.ComprobarDiagnostico(LogLevel.Warning, "No se pudieron cargar las capas del calendario de 2026-11.", "Anio=2026", "Mes=11");
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException), "No se pudieron cargar las capas del calendario de 2026-11.", "Anio=2026", "Mes=11");
     }
 
     [Fact]

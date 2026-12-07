@@ -780,7 +780,7 @@ public partial class ProyectosGen2Tests : BunitContext
 
         cut.Find(".estado-vacio h3").TextContent.Should().Be("No pudimos cargar los proyectos");
         cut.Markup.Should().NotContain("Sin proyectos", "un error de carga no es una lista vacía");
-        registro.ComprobarDiagnostico(LogLevel.Error, "No se pudieron cargar los proyectos", $"ClienteId={ClienteId}");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "No se pudieron cargar los proyectos", $"ClienteId={ClienteId}");
 
         _mediator.FallarAlCargarProyectos = false;
         await BotonConTexto(cut, ".estado-vacio button", "Reintentar").ClickAsync(new MouseEventArgs());

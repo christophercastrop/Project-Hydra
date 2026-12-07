@@ -915,7 +915,7 @@ public partial class MiTrabajoGen2Tests : BunitContext
         var cut = Renderizar(() => throw new InvalidOperationException(ComprobacionDeRegistroM9.CorreoDePrueba));
 
         cut.Markup.Should().Contain("No pudimos cargar tu trabajo");
-        registro.ComprobarDiagnostico(LogLevel.Error, "Mi trabajo no pudo cargar la vista agregada.");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Mi trabajo no pudo cargar la vista agregada.");
     }
 
     [Fact]

@@ -82,7 +82,7 @@ public class ClavesApiGen2Tests : BunitContext
 
         await Seleccionar(cut, mediador.DelegacionId);
 
-        registro.ComprobarDiagnostico(LogLevel.Error, "Error al cargar las claves API de la delegación",
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar las claves API de la delegación",
             $"DelegacionId={mediador.DelegacionId}");
     }
 

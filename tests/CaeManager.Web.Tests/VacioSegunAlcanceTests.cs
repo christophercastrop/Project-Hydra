@@ -97,7 +97,7 @@ public class VacioSegunAlcanceTests : BunitContext
 
         cut.Find("[data-estado=sin-asignacion-cartera]").TextContent.Should().Contain("No tienes empresas asignadas");
         cut.Markup.Should().NotContain("Todo al día").And.NotContain(ComprobacionDeRegistroM9.CorreoDePrueba);
-        registro.ComprobarDiagnostico(LogLevel.Warning,
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException),
             "El aviso de alcance cero no pudo consultar los candidatos de incorporación a cartera.");
     }
 
@@ -181,7 +181,7 @@ public class VacioSegunAlcanceTests : BunitContext
         var cut = Render<VacioSegunAlcance>(p => p.AddChildContent(VacioPositivo));
 
         cut.Find(".vacio-positivo").TextContent.Should().Be("Todo al día");
-        registro.ComprobarDiagnostico(LogLevel.Warning, "No se pudo comprobar el alcance cero; se muestra el estado vacío de la pantalla.");
+        registro.ComprobarDiagnostico(LogLevel.Warning, typeof(InvalidOperationException), "No se pudo comprobar el alcance cero; se muestra el estado vacío de la pantalla.");
     }
 
     [Fact]

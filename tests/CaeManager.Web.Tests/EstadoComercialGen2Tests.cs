@@ -349,7 +349,7 @@ public partial class EstadoComercialGen2Tests : BunitContext
         cut.FindAll("tbody tr").Should().BeEmpty();
         Toasts().Should().BeEmpty("el fallo se cuenta en la propia pantalla, no en un aviso que desaparece");
         logger.Entradas.Should().ContainSingle(entrada => entrada.Nivel >= LogLevel.Error);
-        logger.ComprobarDiagnostico(LogLevel.Error, "Error al cargar el estado comercial de los tenants.");
+        logger.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cargar el estado comercial de los tenants.");
 
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
 
@@ -599,7 +599,7 @@ public partial class EstadoComercialGen2Tests : BunitContext
         await BotonAccesoDeFila(cut, TenantArbeko).ClickAsync(new MouseEventArgs());
         await BotonDe(Dialogo(cut, "¿Suspender esta organización?")!, "Suspender").ClickAsync(new MouseEventArgs());
 
-        registro.ComprobarDiagnostico(LogLevel.Error, "Error al cambiar la suspensión del tenant", $"TenantId={TenantArbeko}");
+        registro.ComprobarDiagnostico(LogLevel.Error, typeof(InvalidOperationException), "Error al cambiar la suspensión del tenant", $"TenantId={TenantArbeko}");
         Celda(cut, TenantArbeko, 2).Should().Be("Activo");
     }
 
