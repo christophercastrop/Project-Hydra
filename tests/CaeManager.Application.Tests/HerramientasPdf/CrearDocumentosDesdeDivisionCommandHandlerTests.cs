@@ -26,6 +26,7 @@ public class CrearDocumentosDesdeDivisionCommandHandlerTests
     private readonly MediatorDeDivision _mediator = new();
     private readonly AlmacenEnMemoria _almacen = new();
     private readonly DivisorFalso _divisor = new();
+    private readonly RegistroQueCapturaTodo<CrearDocumentosDesdeDivisionCommandHandler> _registro = new();
 
     private CrearDocumentosDesdeDivisionCommandHandler Handler(
         Guid? tenant = null, bool disponible = true, AlcanceDatosServiceFalso? alcance = null, ITenantActual? tenantActual = null)
@@ -41,8 +42,7 @@ public class CrearDocumentosDesdeDivisionCommandHandlerTests
 
         return new CrearDocumentosDesdeDivisionCommandHandler(
             new Disponibilidad(disponible), tenantDelHandler, _mediator, _divisor, _almacen,
-            alcance ?? new AlcanceDatosServiceFalso(),
-            NullLogger<CrearDocumentosDesdeDivisionCommandHandler>.Instance);
+            alcance ?? new AlcanceDatosServiceFalso(), _registro);
     }
 
     private CrearDocumentosDesdeDivisionCommand Comando(params TramoACrear[] tramos) =>
@@ -466,6 +466,21 @@ public class CrearDocumentosDesdeDivisionCommandHandlerTests
     }
 
     [Fact]
+    public async Task El_fallo_al_retirar_el_archivo_de_un_tramo_rechazado_se_registra_sin_datos_personales()
+    {
+        _mediator.RechazarAlta = _ => Error.Crear("Documento.DestinoInvalido", "Rechazado por el alta");
+        _almacen.FalloAlEliminar = new IOException("persona@ejemplo.test");
+
+        var resultado = await Handler().Handle(Comando(Tramo(1, 1, ClaseTitular.EmpresaGestionada, _empresaId)),
+            CancellationToken.None);
+
+        resultado.Valor.Should().ContainSingle().Which.Estado.Should().Be(EstadoTramoCreado.Rechazado);
+        _almacen.Eliminaciones.Should().ContainSingle();
+        _registro.DebeRegistrarDiagnostico("No se pudo retirar el archivo de un tramo de Dividir", nameof(IOException));
+        _registro.DebeEstarLimpioDeDatosPersonales("paquete-pag-1-1.pdf");
+    }
+
+    [Fact]
     public async Task Una_excepcion_del_alta_conserva_el_archivo_y_no_pierde_lo_ya_creado()
     {
         _mediator.LanzarEnAlta = n => n == 2 ? new InvalidOperationException("fallo tras guardar") : null;
@@ -856,6 +871,7 @@ public class CrearDocumentosDesdeDivisionCommandHandlerTests
         public Dictionary<string, Guid?> TenantDeCadaGuardado { get; } = [];
         public List<(string Archivo, Guid? Tenant)> Eliminaciones { get; } = [];
         public string? FallarEn { get; set; }
+        public Exception? FalloAlEliminar { get; set; }
         public ITenantActual? Tenant { get; set; }
 
         /// <summary>Lo que pasa durante la espera del guardado de ese archivo, ya escrito.</summary>
@@ -878,6 +894,8 @@ public class CrearDocumentosDesdeDivisionCommandHandlerTests
         public Task EliminarAsync(string archivoUrl, CancellationToken cancellationToken = default)
         {
             Eliminaciones.Add((archivoUrl, Tenant?.TenantId));
+            if (FalloAlEliminar is { } fallo)
+                throw fallo;
             if (TenantDeCadaGuardado.GetValueOrDefault(archivoUrl) == Tenant?.TenantId)
                 Guardados.Remove(archivoUrl);
             return Task.CompletedTask;

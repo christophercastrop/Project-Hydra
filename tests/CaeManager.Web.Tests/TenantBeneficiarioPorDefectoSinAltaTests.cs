@@ -4,11 +4,11 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants;
 using CaeManager.Web.Services;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Net.Http.Headers;
 
 namespace CaeManager.Web.Tests;
@@ -20,6 +20,8 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class TenantBeneficiarioPorDefectoSinAltaTests
 {
+    private readonly RegistroQueCapturaTodo<TenantBeneficiarioPorDefectoMiddleware> _registro = new();
+
     public class Delator : DispatchProxy
     {
         public int Llamadas;
@@ -27,7 +29,7 @@ public class TenantBeneficiarioPorDefectoSinAltaTests
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
             Interlocked.Increment(ref Llamadas);
-            throw new InvalidOperationException($"No debía consultarse: {targetMethod?.Name}");
+            throw new InvalidOperationException("persona@ejemplo.test");
         }
     }
 
@@ -44,7 +46,7 @@ public class TenantBeneficiarioPorDefectoSinAltaTests
         return contexto;
     }
 
-    private static async Task<(DefaultHttpContext Contexto, bool SiguienteLlamado, int Consultas)> InvocarAsync(string ruta, string consulta)
+    private async Task<(DefaultHttpContext Contexto, bool SiguienteLlamado, int Consultas)> InvocarAsync(string ruta, string consulta)
     {
         var contexto = NavegacionConSesion(ruta, consulta);
         var siguienteLlamado = false;
@@ -57,7 +59,7 @@ public class TenantBeneficiarioPorDefectoSinAltaTests
         var protector = DispatchProxy.Create<IDataProtectionProvider, Delator>();
 
         await middleware.InvokeAsync(contexto, mediator, usuario, operaciones, tenants, protector,
-            NullLogger<TenantBeneficiarioPorDefectoMiddleware>.Instance);
+            _registro);
 
         var consultas = new object[] { mediator, usuario, operaciones, tenants, protector }.Sum(p => ((Delator)p).Llamadas);
         return (contexto, siguienteLlamado, consultas);
@@ -81,6 +83,7 @@ public class TenantBeneficiarioPorDefectoSinAltaTests
 
         siguienteLlamado.Should().BeTrue("la página de verificación se sirve tal cual");
         consultas.Should().Be(0, "ni siquiera busca un Tenant beneficiario por defecto");
+        _registro.Entradas.Should().BeEmpty();
         contexto.Response.Headers.ContainsKey(HeaderNames.Location).Should().BeFalse();
         contexto.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
     }
@@ -125,5 +128,6 @@ public class TenantBeneficiarioPorDefectoSinAltaTests
 
         consultas.Should().BeGreaterThan(0, "con la misma sesión, fuera del alta, el middleware sí consulta");
         siguienteLlamado.Should().BeTrue("un fallo de la consulta deja la petición en el Tenant de origen");
+        _registro.DebeRegistrarDiagnostico("No se pudo evaluar el Tenant beneficiario por defecto", nameof(InvalidOperationException));
     }
 }

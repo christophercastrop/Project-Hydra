@@ -421,7 +421,7 @@ public class CrearDocumentosDesdeDivisionCommandHandler(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // El fallo que importa es el del alta; un archivo huérfano se registra sin taparlo.
-            logger.LogWarning(ex, "No se pudo retirar el archivo de un tramo de Dividir que no llegó a ser Documento.");
+            logger.LogWarning("No se pudo retirar el archivo de un tramo de Dividir que no llegó a ser Documento. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

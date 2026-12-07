@@ -94,7 +94,7 @@ public class RegistroCambioContextoService(
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            logger.LogError(ex, "No se pudo registrar el rechazo por pestaña obsoleta de {Comando} ({Motivo}).", comando, motivo);
+            logger.LogError("No se pudo registrar el rechazo por pestaña obsoleta de {Comando} ({Motivo}). {Diagnostico}", comando, motivo, DiagnosticoExcepcion.Describir(ex));
         }
     }
 }

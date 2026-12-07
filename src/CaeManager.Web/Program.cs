@@ -873,7 +873,7 @@ if (args.Contains(CaeManager.Infrastructure.FileStorage.ReparacionAdjuntosTempor
     }
     catch (Exception ex)
     {
-        app.Logger.LogError(ex, "Reparación de adjuntos temporales fallida");
+        app.Logger.LogError("Reparación de adjuntos temporales fallida. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         Environment.ExitCode = 1;
     }
     finally
@@ -1852,8 +1852,13 @@ static async Task MigrarBaseDeDatosAsync(IConfiguration configuration, IServiceP
     }
     catch (CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseAbortadaException ex)
     {
-        loggerMigraciones.LogCritical(ex, "{Mensaje}", ex.Message);
-        alerta.Emitir(ex.Message, NivelAlertaOperativa.Critica);
+        var esperadas = CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseCompactada.IdsHistoriaPrevia.Count;
+        loggerMigraciones.LogCritical(CaeManager.Infrastructure.Persistence.Migraciones.RegistroTransicionLineaBase.MensajeAbortada
+            + " Se esperaban {Esperadas} migraciones previas, faltan {Faltan} y sobran {Sobran}."
+            + " Faltan: [{IdsFaltan}]. Sobran: [{IdsSobran}]. {Diagnostico}",
+            esperadas, ex.Faltan.Count, ex.Sobran.Count,
+            string.Join(", ", ex.Faltan), string.Join(", ", ex.Sobran), DiagnosticoExcepcion.Describir(ex));
+        alerta.Emitir(CaeManager.Infrastructure.Persistence.Migraciones.RegistroTransicionLineaBase.ComponerAlerta(ex), NivelAlertaOperativa.Critica);
 
         // El proceso termina con esta excepción sin pasar por la liberación del
         // host: se vacía aquí el logger de Serilog (UseSerilog, sin

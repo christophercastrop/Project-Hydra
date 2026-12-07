@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using CaeManager.Application.Common;
 using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.EstadoMaterializado.Frescura;
@@ -47,7 +48,7 @@ public sealed class NotificadorEstadoTenant(ILogger<NotificadorEstadoTenant>? lo
             }
             catch (Exception ex)
             {
-                logger?.LogDebug(ex, "Un suscriptor del estado materializado falló al recibir el aviso (circuito probablemente cerrado).");
+                logger?.LogDebug("Un suscriptor del estado materializado falló al recibir el aviso (circuito probablemente cerrado). {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

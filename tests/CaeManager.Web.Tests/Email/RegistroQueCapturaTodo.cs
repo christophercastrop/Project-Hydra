@@ -32,6 +32,17 @@ public sealed class RegistroQueCapturaTodo<T> : ILogger<T>
             _entradas.Add(new EntradaDeRegistro(logLevel, formatter(state, exception) + " " + estructurados + " " + exception, exception));
     }
 
+
+    public EntradaDeRegistro DebeRegistrarDiagnostico(string textoFijo, string tipo, params string[] correlacion)
+    {
+        DebeEstarLimpioDeDatosPersonales("persona@ejemplo.test");
+        var entrada = Entradas.Should().ContainSingle(e => e.Contenido.StartsWith(textoFijo, StringComparison.Ordinal)).Which;
+        entrada.Contenido.Should().Contain($"Diagnostico={tipo}{Environment.NewLine}");
+        foreach (var campo in correlacion)
+            entrada.Contenido.Should().Contain(campo);
+        return entrada;
+    }
+
     /// <summary>
     /// Falla si alguna entrada, de cualquier nivel, lleva una excepción o contiene alguno de los textos
     /// prohibidos. Exige al menos una entrada: un registro vacío no demuestra nada.

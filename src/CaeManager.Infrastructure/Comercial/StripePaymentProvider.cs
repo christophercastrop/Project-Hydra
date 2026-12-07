@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CaeManager.Application.Comercial.Common;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -114,7 +115,7 @@ public class StripePaymentProvider(IOptions<StripeOptions> opciones, ILogger<Str
         }
         catch (StripeException ex)
         {
-            logger.LogError(ex, "Error consultando la suscripción {IdSuscripcion} en Stripe.", idSuscripcion);
+            logger.LogError("Error consultando la suscripción {IdSuscripcion} en Stripe. {Diagnostico}", idSuscripcion, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionProveedorDto>(Error.Crear(
                 "PaymentProvider.ErrorApi", "No pudimos consultar esa suscripción en Stripe. Comprueba el Id e inténtalo de nuevo."));
         }
@@ -122,7 +123,7 @@ public class StripePaymentProvider(IOptions<StripeOptions> opciones, ILogger<Str
         {
             // El SDK relanza el fallo de transporte tras agotar sus reintentos. Es un fallo
             // controlado del proveedor, no un error del servidor: el webhook pide reintento (503).
-            logger.LogError(ex, "Stripe no respondió al consultar la suscripción {IdSuscripcion}.", idSuscripcion);
+            logger.LogError("Stripe no respondió al consultar la suscripción {IdSuscripcion}. {Diagnostico}", idSuscripcion, DiagnosticoExcepcion.Describir(ex));
             return Result.Fallo<SuscripcionProveedorDto>(Error.Crear(
                 "PaymentProvider.NoDisponible", "Stripe no responde ahora mismo. Inténtalo de nuevo en unos minutos."));
         }

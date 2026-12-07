@@ -6,7 +6,6 @@ using CaeManager.Application.Tests.Operaciones.IncorporacionCartera;
 using CaeManager.Application.Usuarios.Commands.CambiarActivacionUsuario;
 using CaeManager.Domain.Notificaciones;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Usuarios;
@@ -42,7 +41,7 @@ public class AvisoDeCarteraSinGestorCaeTests
         directorio.Asignar(AdministradorAjeno, OtroOperador, "Administrador");
         directorio.Asignar(Direccion, Operador, "DireccionCae");
         return new AvisoDeCarteraSinGestorCae(
-            directorio, _notificaciones, _unitOfWork, _catalogo, NullLogger<AvisoDeCarteraSinGestorCae>.Instance);
+            directorio, _notificaciones, _unitOfWork, _catalogo, _registro);
     }
 
     [Fact]
@@ -96,14 +95,18 @@ public class AvisoDeCarteraSinGestorCaeTests
             delPrimero.Count(n => n.Mensaje.Contains($"«{tenant.Nombre}»")).Should().Be(1, $"«{tenant.Nombre}» aparece una sola vez");
     }
 
+    private readonly RegistroQueCapturaTodo<AvisoDeCarteraSinGestorCae> _registro = new();
+
     [Fact]
     public async Task Un_aviso_que_no_se_puede_guardar_no_hace_fallar_a_quien_lo_pide()
     {
-        _unitOfWork.ExcepcionAlGuardar = new InvalidOperationException("caída");
+        _unitOfWork.ExcepcionAlGuardar = new InvalidOperationException("persona@ejemplo.test");
 
         var avisar = () => Aviso().AvisarAsync(Operador, "Ana Pérez", DosTenantsBeneficiarios, default);
 
         await avisar.Should().NotThrowAsync("la cuenta ya está desactivada y la cartera retirada");
+        _registro.DebeRegistrarDiagnostico("Se desactivó a un Gestor CAE", nameof(InvalidOperationException),
+            $"TenantId={Operador}", "Cuantos=2");
         _catalogo.VecesDescartado.Should().Be(1, "lo pendiente se descarta para no arrastrarlo al siguiente guardado");
     }
 }

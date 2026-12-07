@@ -99,7 +99,7 @@ public class VerificadorFirmaPdfService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "No se pudo leer el PDF para verificar firmas ({Bytes} bytes).", contenidoPdf.Length);
+            logger.LogError("No se pudo leer el PDF para verificar firmas ({Bytes} bytes). {Diagnostico}", contenidoPdf.Length, DiagnosticoExcepcion.Describir(ex));
             return Task.FromResult(Result.Fallo<ResultadoVerificacionFirmasPdf>(Error.Crear(
                 "VerificadorFirmaPdf.ArchivoInvalido", "No pudimos leer este archivo como PDF.")));
         }
@@ -172,7 +172,8 @@ public class VerificadorFirmaPdfService(
         catch (CryptographicException ex)
         {
             logger.LogInformation(
-                "Firma {Indice} inválida en verificación criptográfica: {Motivo}", indice, ex.Message);
+                "Firma {Indice} inválida en verificación criptográfica. {Diagnostico}",
+                indice, DiagnosticoExcepcion.Describir(ex));
             return new FirmaPdfVerificada(
                 indice, EstadoFirmaPdf.Invalida, CadenaConfiable: false, ComprobacionRevocacion.NoDisponible,
                 EmisorCertificado: string.Empty, NumeroSerieCertificado: string.Empty, EsSelloDeOrgano: false,

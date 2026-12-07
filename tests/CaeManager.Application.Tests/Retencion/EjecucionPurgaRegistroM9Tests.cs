@@ -1,0 +1,88 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Retencion;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Configuracion;
+using CaeManager.Application.Tests.Documentos;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Application.Tests.Reportes;
+using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Retencion;
+using FluentAssertions;
+
+namespace CaeManager.Application.Tests.Retencion;
+
+public sealed class EjecucionPurgaRegistroM9Tests
+{
+    [Fact]
+    public async Task Si_falla_el_borrado_la_incidencia_conserva_el_Documento_y_el_registro_omite_la_clave_del_archivo()
+    {
+        const string archivo = "tenant/documento-ficticio.pdf";
+        var tenantPropietarioId = Guid.NewGuid();
+        var hoy = new DateOnly(2031, 6, 10);
+        var tipo = new TipoDocumento("Certificado", 12, false, 1, AmbitoAplicacion.Cliente);
+        var documento = Documento.DeCliente(Guid.NewGuid(), tipo.Id, hoy.AddYears(-7),
+            VigenciaDocumento.VenceEl(hoy.AddYears(-6)), archivoUrl: archivo);
+        var (solicitud, propuestos) = SolicitudPurga.DeDocumentos([documento.Id], hoy.AddYears(-5));
+        solicitud.Programar(hoy, Guid.NewGuid(), hoy);
+        foreach (var entidad in new EntidadConTenant[] { documento, tipo, solicitud, propuestos.Single() })
+            typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(entidad, tenantPropietarioId);
+
+        var retencion = new RetencionEnMemoria(solicitud, propuestos);
+        var documentos = new DocumentosQueryContextFalso { ListaDocumentos = { documento } };
+        var tipos = new TiposDocumentoQueryContextFalso { ListaTiposDocumento = { tipo } };
+        var registro = new RegistroQueCapturaTodo<EjecucionPurgaService>();
+        var servicio = new EjecucionPurgaService(
+            asignacionesContext: null!, documentosContext: documentos, trabajadoresContext: null!, visitasContext: null!,
+            retencionContext: retencion, configuracionContext: new ConfiguracionQueryContextFalso(), tiposDocumentoContext: tipos,
+            solicitudRepositorio: retencion, extraccionIaCacheRepositorio: null!, almacenamiento: new AlmacenQueNoBorra(),
+            tenantActual: new TenantActualFijo(tenantPropietarioId), unitOfWork: new UnitOfWorkFalso(),
+            transaccion: new TransaccionDeComandoFalsa(), enmascaradoAuditoria: null!,
+            alertaOperativa: new AlertaOperativaInerte(), logger: registro);
+
+        (await servicio.EjecutarAsync(solicitud.Id, hoy)).Should().Be(0);
+
+        documento.ArchivoUrl.Should().Be(archivo);
+        documento.EstaAnonimizado.Should().BeFalse();
+        retencion.Incidencias.Should().ContainSingle()
+            .Which.ObjetivoId.Should().Be(documento.Id);
+        registro.DebeRegistrarDiagnostico("No se pudo borrar el archivo del documento",
+            nameof(IOException), $"DocumentoId={documento.Id}");
+        registro.DebeEstarLimpioDeDatosPersonales(archivo);
+    }
+
+    private sealed class RetencionEnMemoria(SolicitudPurga solicitud, IReadOnlyList<DocumentoPropuestoPurga> propuestos)
+        : IRetencionQueryContext, ISolicitudPurgaRepository
+    {
+        public List<IncidenciaPurga> Incidencias { get; } = [];
+        public IQueryable<SolicitudPurga> SolicitudesPurga => new[] { solicitud }.AsQueryable();
+        public IQueryable<DocumentoPropuestoPurga> DocumentosPropuestosPurga =>
+            new TestAsyncQueryable<DocumentoPropuestoPurga>(propuestos.AsQueryable());
+
+        public Task<SolicitudPurga?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult<SolicitudPurga?>(id == solicitud.Id ? solicitud : null);
+
+        public void AgregarIncidencia(IncidenciaPurga incidencia) => Incidencias.Add(incidencia);
+        public Task<bool> ExisteAbiertaAsync(TipoDatoPurgable tipoDato, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyList<SolicitudPurga>> ObtenerPendientesAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<IReadOnlyList<SolicitudPurga>> ObtenerEjecutablesAsync(DateOnly hoy, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public void Agregar(SolicitudPurga nueva) => throw new NotSupportedException();
+        public void AgregarDocumentosPropuestos(IEnumerable<DocumentoPropuestoPurga> nuevos) => throw new NotSupportedException();
+    }
+
+    private sealed class AlmacenQueNoBorra : IFileStorageService
+    {
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default) =>
+            Task.FromException(new IOException("persona@ejemplo.test"));
+
+        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+}

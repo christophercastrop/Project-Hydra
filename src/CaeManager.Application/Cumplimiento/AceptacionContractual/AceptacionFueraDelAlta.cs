@@ -298,7 +298,7 @@ public class AceptarDocumentosContractualesCommandHandler(
             // siguiente Command las guardaría o fallaría por ellas. Se descarta todo el rastreo, no solo lo del acuse:
             // la aceptación ya está confirmada en la base y lo demás se relee en el siguiente Command.
             descarteCambios.DescartarCambiosPendientes();
-            logger.LogWarning(ex, "Aceptación contractual registrada; el acuse no se pudo preparar en el Tenant {TenantId}.", tenantActual.TenantId);
+            logger.LogWarning("Aceptación contractual registrada; el acuse no se pudo preparar en el Tenant {TenantId}. {Diagnostico}", tenantActual.TenantId, DiagnosticoExcepcion.Describir(ex));
         }
 
         return Result.Exito();

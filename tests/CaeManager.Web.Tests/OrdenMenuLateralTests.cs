@@ -12,11 +12,11 @@ using CaeManager.Infrastructure.Comunicaciones;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Configuracion.Pages;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 namespace CaeManager.Web.Tests;
@@ -41,8 +41,10 @@ public class OrdenMenuLateralTests : BunitContext
         Services.AddLocalization();
         Services.AddScoped<IMediator>(_ => _mediador);
         Services.AddSingleton(Options.Create(new ComunicacionesOptions { Activo = true }));
-        Services.AddSingleton<ILogger<OrdenMenuLateral>>(NullLogger<OrdenMenuLateral>.Instance);
+        Services.AddSingleton<ILogger<OrdenMenuLateral>>(_registro);
     }
+
+    private readonly RegistroQueCapturaTodo<OrdenMenuLateral> _registro = new();
 
     // ---------------------------------------------------------------- dobles
 
@@ -164,13 +166,27 @@ public class OrdenMenuLateralTests : BunitContext
     [Fact]
     public void Si_la_carga_falla_la_pagina_muestra_un_error_y_no_tumba_el_circuito()
     {
-        _mediador.FalloAlLeer = new InvalidOperationException("base caída");
+        _mediador.FalloAlLeer = new InvalidOperationException("persona@ejemplo.test");
 
         var cut = Renderizar();
 
         cut.Markup.Should().Contain("No se pudo cargar el orden del menú");
         cut.FindAll("[data-fila]").Should().BeEmpty();
         cut.FindAll("[data-accion='guardar']").Should().BeEmpty();
+        _registro.DebeRegistrarDiagnostico("Error al cargar el orden del menú lateral", nameof(InvalidOperationException));
+    }
+
+    [Fact]
+    public void Si_guardar_lanza_se_registra_el_diagnostico_depurado()
+    {
+        _mediador.AlGuardar = _ => throw new InvalidOperationException("persona@ejemplo.test");
+        var cut = Renderizar();
+        cut.Find(Fila(TipoDeFila.Grupo, "", GruposPorDefecto[0]) + " [data-flecha='abajo']").Click();
+
+        cut.Find("[data-accion='guardar']").Click();
+
+        _mediador.Guardados.Should().ContainSingle();
+        _registro.DebeRegistrarDiagnostico("Error al guardar el orden del menú lateral", nameof(InvalidOperationException));
     }
 
     // ---------------------------------------------------------------- carga y reconciliación

@@ -16,6 +16,7 @@ using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Domain.Configuracion;
 using FluentAssertions;
 using MediatR;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -35,14 +36,15 @@ public class MiTrabajoDegradaPorTenantTests
     private static readonly Guid TenantRoto = Guid.NewGuid();
 
     private static ObtenerMiTrabajoAgregadoQueryHandler Handler(
-        IMediator mediator, bool sesionPrivilegiada = false, Guid? tenantObjetivo = null)
+        IMediator mediator, bool sesionPrivilegiada = false, Guid? tenantObjetivo = null,
+        ILogger<ObtenerMiTrabajoAgregadoQueryHandler>? registro = null)
     {
         var configuracion = new ConfiguracionQueryContextFalso();
         configuracion.ListaParametrosSistema.Add(new ParametroSistema(30, 7));
 
         return new ObtenerMiTrabajoAgregadoQueryHandler(
             mediator, configuracion, new EmpresasQueryContextFalso(), new CalculoEstadoCentroSinUso(),
-            new AlcanceDatosServiceFalso(), NullLogger<ObtenerMiTrabajoAgregadoQueryHandler>.Instance,
+            new AlcanceDatosServiceFalso(), registro ?? NullLogger<ObtenerMiTrabajoAgregadoQueryHandler>.Instance,
             new Coordenada(sesionPrivilegiada), new TenantActualDeMiTrabajo(tenantObjetivo));
     }
 
@@ -107,15 +109,19 @@ public class MiTrabajoDegradaPorTenantTests
     }
 
     [Fact]
-    public async Task Si_falla_un_Tenant_los_demas_se_devuelven_y_el_que_fallo_se_nombra()
+    public async Task Si_al_Gestor_Cae_se_le_deniega_un_Tenant_se_conservan_las_colas_autorizadas_y_el_diagnostico()
     {
-        var resultado = await Handler(new MediatorQueFallaEn(TenantRoto))
+        var registro = new RegistroQueCapturaTodo<ObtenerMiTrabajoAgregadoQueryHandler>();
+        var mediator = new MediatorQueFallaEn(TenantRoto, new UnauthorizedAccessException("persona@ejemplo.test"));
+        var resultado = await Handler(mediator, registro: registro)
             .Handle(new ObtenerMiTrabajoAgregadoQuery(), CancellationToken.None);
 
         resultado.Tenants.Select(t => t.TenantId).Should().Equal(
             [TenantOrigen, TenantRefri], "el fallo de un Tenant no puede llevarse por delante la cola de los demás");
         resultado.NoConsultados.Should().ContainSingle()
             .Which.Should().Be(new TenantNoConsultadoDto(TenantRoto, "Roto SL", EsOrigen: false));
+        registro.DebeRegistrarDiagnostico("Mi trabajo: no se pudo construir la cola",
+            nameof(UnauthorizedAccessException), $"TenantId={TenantRoto}");
     }
 
     [Fact]

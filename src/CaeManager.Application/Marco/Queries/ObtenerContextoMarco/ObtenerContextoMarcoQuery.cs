@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones.IncorporacionCartera.Queries;
 using CaeManager.Application.Plataforma.OrdenMenu;
 using CaeManager.Application.Tenants.Encargo;
@@ -98,7 +99,7 @@ public class ObtenerContextoMarcoQueryHandler(ISender mediador, ILogger<ObtenerC
             catch (Exception excepcion) when (excepcion is not OperationCanceledException)
             {
                 degradado = true;
-                logger?.LogWarning(excepcion, "No se pudo leer {Parte} del marco; se pinta sin ofrecerlo", parte);
+                logger?.LogWarning("No se pudo leer {Parte} del marco; se pinta sin ofrecerlo. {Diagnostico}", parte, DiagnosticoExcepcion.Describir(excepcion));
                 return sinOferta;
             }
         }

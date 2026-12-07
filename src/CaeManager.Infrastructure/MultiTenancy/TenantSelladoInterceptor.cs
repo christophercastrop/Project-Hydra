@@ -532,7 +532,7 @@ public class TenantSelladoInterceptor(
             // conexión rota (en el cliente), y su ROLLBACK devuelve el valor del
             // BEGIN, anterior al lote. Fuera, se cierra la conexión física.
             _restauracion = null;
-            log?.LogError(ex, "No se pudo devolver a la conexión el contexto de sesión anterior al lote.");
+            log?.LogError("No se pudo devolver a la conexión el contexto de sesión anterior al lote. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             if (context.Database.CurrentTransaction is null)
             {
                 try
@@ -542,7 +542,7 @@ public class TenantSelladoInterceptor(
                 catch (Exception exDescarte) when (!propagarFallo)
                 {
                     // En un final con error no se sustituye su excepción.
-                    log?.LogError(exDescarte, "No se pudo cerrar la conexión física tras fallar la devolución del contexto.");
+                    log?.LogError("No se pudo cerrar la conexión física tras fallar la devolución del contexto. {Diagnostico}", DiagnosticoExcepcion.Describir(exDescarte));
                 }
             }
 

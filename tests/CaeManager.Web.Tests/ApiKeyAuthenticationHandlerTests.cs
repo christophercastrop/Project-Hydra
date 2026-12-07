@@ -2,6 +2,7 @@
 using CaeManager.Domain.ApiKeys;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autenticacion;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
@@ -22,6 +23,8 @@ public class ApiKeyAuthenticationHandlerTests
     // reabierta, la clave ya no vale. El Tenant propietario se comprueba en ClaveApiRepository.
     [Theory]
     [InlineData("legitima", true)]
+    [InlineData("legitima con fallo de registro", true)]
+    [InlineData("soporte hacia otro Tenant con fallo de registro", false)]
     [InlineData("caducada", false)]
     [InlineData("revocada", false)]
     [InlineData("soporte con ventana cerrada", false)]
@@ -36,6 +39,8 @@ public class ApiKeyAuthenticationHandlerTests
     [InlineData("cuenta emisora desactivada", false)]
     public async Task Autentica_una_clave_vigente_si_sigue_abierta_la_ventana_de_soporte_en_que_se_emitio(string caso, bool acepta)
     {
+        var falloDeRegistro = caso.EndsWith(" con fallo de registro", StringComparison.Ordinal);
+        caso = caso.Replace(" con fallo de registro", "", StringComparison.Ordinal);
         const string secreto = "hydra_clave-ficticia-de-prueba";
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secreto))).ToLowerInvariant();
         var tenant = Guid.NewGuid();
@@ -52,9 +57,10 @@ public class ApiKeyAuthenticationHandlerTests
         if (caso == "revocada") clave.Revocar();
         var repositorio = new Repositorio(clave, tenant, delegaciones,
             cuentaRespalda: caso is not ("cuenta emisora desactivada" or "cuenta emisora eliminada"));
-        var guardado = new Guardado();
+        var guardado = new Guardado(falloDeRegistro ? new InvalidOperationException("persona@ejemplo.test") : null);
+        var registro = new RegistroQueCapturaTodo<ApiKeyAuthenticationHandler>();
         using var servicios = new ServiceCollection().AddLogging().BuildServiceProvider();
-        using var logger = LoggerFactory.Create(_ => { });
+        using var logger = new FabricaDeRegistro(registro);
         var contexto = new DefaultHttpContext { RequestServices = servicios };
         contexto.Request.Headers.Authorization = $"ApiKey {secreto}";
         var handler = new ApiKeyAuthenticationHandler(new Opciones(), logger, UrlEncoder.Default, repositorio, guardado);
@@ -73,6 +79,11 @@ public class ApiKeyAuthenticationHandlerTests
                 "el respaldo se mira en el Tenant propietario, en la cuenta emisora y contra la fecha de emisión");
         }
         AmbitoTenantExplicito.TenantIdActual.Should().BeNull();
+        if (falloDeRegistro && acepta)
+            registro.DebeRegistrarDiagnostico("No se pudo registrar el último uso de la clave",
+                nameof(InvalidOperationException), $"ClaveApiId={clave.Id}");
+        else
+            registro.Entradas.Should().NotContain(e => e.Contenido.Contains("ClaveApiId=", StringComparison.Ordinal));
     }
 
     private static List<DelegacionTenant> Delegaciones(string caso, Guid origen, Guid tenant, DateTime ahora)
@@ -125,10 +136,22 @@ public class ApiKeyAuthenticationHandlerTests
         public IDisposable? OnChange(Action<ApiKeyAuthenticationSchemeOptions, string?> listener) => null;
     }
 
-    private sealed class Guardado : IUnitOfWork
+    private sealed class Guardado(Exception? fallo) : IUnitOfWork
     {
         public int Veces { get; private set; }
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) { Veces++; return Task.FromResult(1); }
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            Veces++;
+            return fallo is null ? Task.FromResult(1) : Task.FromException<int>(fallo);
+        }
+    }
+
+    private sealed class FabricaDeRegistro(ILogger registro) : ILoggerFactory
+    {
+        public ILogger CreateLogger(string categoryName) => registro;
+        public void AddProvider(ILoggerProvider provider) { }
+        public void Dispose() { }
     }
 
     // Doble del repositorio que aplica el mismo criterio que ClaveApiRepository sobre una lista en

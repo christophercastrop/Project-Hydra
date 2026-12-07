@@ -3,7 +3,6 @@ using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Auditoria;
 using FluentAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Auditoria;
@@ -22,6 +21,7 @@ public class RegistroCambioContextoServiceTests
     private static readonly Guid Operacion = Guid.NewGuid();
 
     private readonly RepositorioFalso _repositorio = new();
+    private readonly RegistroQueCapturaTodo<RegistroCambioContextoService> _registro = new();
 
     [Fact]
     public async Task El_cambio_se_guarda_en_el_ambito_del_Tenant_de_destino_con_la_operacion_de_la_seleccion_nueva()
@@ -111,13 +111,15 @@ public class RegistroCambioContextoServiceTests
             .RegistrarRechazoAsync("CrearVisitaCommand", SeleccionNoVigente.RetiradaTrasPintar, default);
 
         await registrar.Should().NotThrowAsync();
+        _registro.DebeRegistrarDiagnostico("No se pudo registrar el rechazo por pestaña obsoleta",
+            nameof(InvalidOperationException), "Comando=CrearVisitaCommand", "Motivo=RetiradaTrasPintar");
     }
 
     private Guid? _ambitoAlResolverActor = Guid.Empty;
 
     private RegistroCambioContextoService Servicio(ActorAuditoria actor) =>
         new(new ActorFijo(actor, ambito => _ambitoAlResolverActor = ambito), _repositorio,
-            NullLogger<RegistroCambioContextoService>.Instance);
+            _registro);
 
     private sealed class ActorFijo(ActorAuditoria actor, Action<Guid?> alResolver) : IActorAuditoria
     {
@@ -138,7 +140,7 @@ public class RegistroCambioContextoServiceTests
 
         public Task GuardarAsync(RegistroAuditoria registro, CancellationToken cancellationToken = default)
         {
-            if (Lanzar) throw new InvalidOperationException("Guardado fallido de prueba.");
+            if (Lanzar) throw new InvalidOperationException("persona@ejemplo.test");
             Guardados.Add((registro, AmbitoTenantExplicito.TenantIdActual));
             return Task.CompletedTask;
         }

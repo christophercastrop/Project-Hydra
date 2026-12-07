@@ -75,7 +75,7 @@ public class TenantBeneficiarioPorDefectoMiddleware(RequestDelegate siguiente)
         {
             // Fallar aquí no puede conceder nada: la petición sigue en el Tenant
             // de origen. Se registra y se sirve la página.
-            logger.LogWarning(ex, "No se pudo evaluar el Tenant beneficiario por defecto; la petición sigue en el Tenant de origen");
+            logger.LogWarning("No se pudo evaluar el Tenant beneficiario por defecto; la petición sigue en el Tenant de origen. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
 
         if (destino is not null)
