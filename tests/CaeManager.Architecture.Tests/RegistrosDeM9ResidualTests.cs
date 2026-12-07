@@ -5,7 +5,11 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace CaeManager.Architecture.Tests;
 
-/// <summary>Los registros operativos de M9 conservan el diagnóstico depurado de cada fallo.</summary>
+/// <summary>
+/// Los registros operativos de M9 admiten el diagnóstico depurado, el nombre del tipo, los miembros
+/// booleanos, numéricos, enum o Guid y SqlState de PostgresException. Los IDs de migración de
+/// TransicionLineaBaseAbortadaException se pueden contar o unir con string.Join.
+/// </summary>
 public class RegistrosDeM9ResidualTests
 {
     private const string UsingsImplicitos = """
@@ -117,6 +121,13 @@ public class RegistrosDeM9ResidualTests
     [InlineData("Logger.LogWarning(\"x {Detalle}\", fallo.StackTrace);", true)]
     [InlineData("Logger.LogWarning(\"x {Detalle}\", fallo.InnerException?.GetType().Name);", true)]
     [InlineData("Logger?.LogWarning(\"x {Mensaje}\", fallo?.Message);", true)]
+    [InlineData("if (!usuarioTieneAsignacionDeCartera) Logger.LogWarning(\"Usuario fuera de cartera {Detalle}\", fallo.Detalle);", true)]
+    [InlineData("Logger.LogWarning(\"x {Detalle}\", fallo?.Detalle);", true)]
+    [InlineData("Logger.LogWarning(\"x {Datos}\", fallo.Data);", true)]
+    [InlineData("Logger.LogWarning(\"x {Detalle}\", pg.Detail);", true)]
+    [InlineData("Logger.LogWarning(\"x {Estado}\", fallo.SqlState);", true)]
+    [InlineData("var detalle = fallo.Message; Logger.LogWarning(\"x {D}\", detalle);", true)]
+    [InlineData("var detalle = fallo.Message; var alias = detalle; Logger.LogWarning(\"x {D}\", alias);", true)]
     [InlineData("Logger.LogWarning(\"x {Mensaje}\", resultado.Mensaje);", true)]
     [InlineData("Logger.LogWarning(\"x {ArchivoUrl}\", resultado.ArchivoUrl);", true)]
     [InlineData("Logger.LogWarning(\"x {Detalle}\", new TipoInexistente());", true)]
@@ -126,21 +137,39 @@ public class RegistrosDeM9ResidualTests
     [InlineData("try { } catch { Logger.LogError(\"x\"); }", false)]
     [InlineData("Logger.LogWarning(\"x {Filas}\", fallo.Filas);", false)]
     [InlineData("Logger.LogWarning(\"x {Filas}\", (fallo)?.Filas);", false)]
+    [InlineData("Logger.LogWarning(\"x {Recuperable} {Dia} {Id}\", fallo.Recuperable, fallo.Dia, fallo.Id);", false)]
+    [InlineData("if (!usuarioTieneAsignacionDeCartera) Logger.LogWarning(\"Usuario fuera de cartera {Estado}\", pg.SqlState);", false)]
+    [InlineData("Logger.LogWarning(\"x {Ids}\", migracion.Faltan);", true)]
+    [InlineData("Logger.LogWarning(\"x {Ids}\", string.Join(\", \", fallo.Faltan));", true)]
+    [InlineData("Logger.LogWarning(\"x {Faltan} {Sobran} {IdsFaltan} {IdsSobran}\", migracion.Faltan.Count, migracion.Sobran.Count, string.Join(\", \", migracion.Faltan), string.Join(\", \", migracion.Sobran));", false)]
     [InlineData("Logger.LogWarning(\"x {Tipo}\", typeof(InvalidOperationException).Name);", false)]
     [InlineData("Logger.LogWarning(\"x {Tipo}\", fallo.GetType().Name);", false)]
     [InlineData("Logger.LogWarning(\"x {Diagnostico}\", DiagnosticoExcepcion.Describir(fallo));", false)]
     [InlineData("Logger.LogWarning(\"x {Diagnostico}\", DiagnosticoExcepcion.Describir((fallo)));", false)]
+    [InlineData("var diagnostico = DiagnosticoExcepcion.Describir(fallo); Logger.LogWarning(\"x {D}\", diagnostico);", false)]
     [InlineData("Logger.LogWarning(\"x {Diagnostico}\", DiagnosticoExcepcion.Describir(fallo.InnerException!));", true)]
     public void El_detector_distingue_los_argumentos_prohibidos_y_falla_ante_tipos_desconocidos(
         string sentencia, bool infractora)
     {
         var fuente = $$"""
             using CaeManager.Application.Common;
+            using CaeManager.Infrastructure.Persistence.Migraciones;
             using Microsoft.Extensions.Logging;
-            class Fallo : Exception { public int Filas => 0; }
+            using Npgsql;
+            class Fallo : Exception
+            {
+                public int Filas => 0;
+                public bool Recuperable => true;
+                public DayOfWeek Dia => DayOfWeek.Monday;
+                public Guid Id => Guid.Empty;
+                public string Detalle => "persona@ejemplo.test";
+                public string SqlState => "42501";
+                public IReadOnlyList<string> Faltan => [];
+            }
             class Ejemplo(ILogger Logger)
             {
-                void Registrar(Fallo fallo, (string Mensaje, string ArchivoUrl) resultado)
+                void Registrar(Fallo fallo, (string Mensaje, string ArchivoUrl) resultado, PostgresException pg,
+                    TransicionLineaBaseAbortadaException migracion, bool usuarioTieneAsignacionDeCartera)
                 {
                     {{sentencia}}
                 }
@@ -206,7 +235,8 @@ public class RegistrosDeM9ResidualTests
             foreach (var argumento in llamada.ArgumentList.Arguments)
             {
                 if (argumento.NameColon?.Name.Identifier.ValueText == "exception"
-                    || ContieneDatoSensible(argumento.Expression, modelo, tipoExcepcion, tipoDiagnostico))
+                    || ContieneDatoSensible(argumento.Expression, modelo, tipoExcepcion, tipoDiagnostico,
+                        new(SymbolEqualityComparer.Default)))
                     infracciones.Add($"{Linea(argumento)} (argumento sensible o sin resolver en {Nombre(llamada.Expression)})");
             }
         }
@@ -243,9 +273,8 @@ public class RegistrosDeM9ResidualTests
         _ => false,
     };
 
-    // shortcut: los datos sensibles se buscan en la expresión de cada argumento, añadir análisis de flujo si aparecen variables intermedias con datos crudos.
     private static bool ContieneDatoSensible(ExpressionSyntax argumento, SemanticModel modelo,
-        INamedTypeSymbol tipoExcepcion, INamedTypeSymbol tipoDiagnostico)
+        INamedTypeSymbol tipoExcepcion, INamedTypeSymbol tipoDiagnostico, HashSet<ILocalSymbol> localesAnalizados)
     {
         var tipoFinal = modelo.GetTypeInfo(argumento);
         if (tipoFinal.Type is null && tipoFinal.ConvertedType is null
@@ -264,45 +293,107 @@ public class RegistrosDeM9ResidualTests
             if (miembro is "Message" or "MessageText" or "Mensaje" or "ArchivoUrl" or "StackTrace"
                 or "InnerException" or "InnerExceptions")
                 return true;
-            if (miembro == "ToString" && Receptor(expresion) is { } receptor
-                && EsExcepcion(modelo.GetTypeInfo(receptor).Type, tipoExcepcion))
-                return true;
-
             var tipos = modelo.GetTypeInfo(expresion);
             if (TipoSinResolver(tipos.Type) || TipoSinResolver(tipos.ConvertedType))
                 return true;
-            if (EsExcepcion(tipos.Type ?? tipos.ConvertedType, tipoExcepcion)
-                && modelo.GetSymbolInfo(expresion).Symbol is not ITypeSymbol
-                && !EsUsoPermitidoDeLaExcepcion(expresion, modelo, tipoDiagnostico))
+
+            if (EsExcepcion(tipos.Type ?? tipos.ConvertedType, tipoExcepcion))
+            {
+                if (modelo.GetSymbolInfo(expresion).Symbol is not ITypeSymbol
+                    && !EsUsoPermitidoDeLaExcepcion(expresion, modelo, tipoExcepcion, tipoDiagnostico))
+                    return true;
+            }
+            else if (expresion is IdentifierNameSyntax
+                && modelo.GetSymbolInfo(expresion).Symbol is ILocalSymbol local
+                && localesAnalizados.Add(local)
+                && local.DeclaringSyntaxReferences.SingleOrDefault()?.GetSyntax()
+                    is VariableDeclaratorSyntax { Initializer.Value: { } inicializador }
+                && ContieneDatoSensible(inicializador, modelo, tipoExcepcion, tipoDiagnostico, localesAnalizados))
                 return true;
         }
 
         return false;
     }
 
-    private static ExpressionSyntax? Receptor(ExpressionSyntax miembro) => miembro switch
-    {
-        MemberAccessExpressionSyntax acceso => acceso.Expression,
-        MemberBindingExpressionSyntax enlace => enlace.Ancestors().OfType<ConditionalAccessExpressionSyntax>()
-            .FirstOrDefault()?.Expression,
-        _ => null,
-    };
-
     private static bool EsUsoPermitidoDeLaExcepcion(
-        ExpressionSyntax expresion, SemanticModel modelo, INamedTypeSymbol tipoDiagnostico)
+        ExpressionSyntax expresion, SemanticModel modelo, INamedTypeSymbol tipoExcepcion, INamedTypeSymbol tipoDiagnostico)
     {
         while (expresion.Parent is ExpressionSyntax envoltura
             && (envoltura.IsKind(SyntaxKind.ParenthesizedExpression)
                 || envoltura.IsKind(SyntaxKind.SuppressNullableWarningExpression)))
             expresion = envoltura;
 
-        return expresion.Parent switch
+        var miembro = expresion.Parent switch
         {
-            MemberAccessExpressionSyntax acceso => acceso.Expression == expresion,
-            ConditionalAccessExpressionSyntax condicional => condicional.Expression == expresion,
-            ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax llamada } =>
-                modelo.GetSymbolInfo(llamada).Symbol is IMethodSymbol { Name: "Describir" } metodo
-                && SymbolEqualityComparer.Default.Equals(metodo.ContainingType, tipoDiagnostico),
+            MemberAccessExpressionSyntax acceso when acceso.Expression == expresion => (ExpressionSyntax)acceso,
+            ConditionalAccessExpressionSyntax condicional when condicional.Expression == expresion =>
+                condicional.WhenNotNull.DescendantNodesAndSelf().OfType<MemberBindingExpressionSyntax>()
+                    .FirstOrDefault(enlace => enlace.SpanStart == condicional.WhenNotNull.SpanStart),
+            _ => null,
+        };
+        if (miembro is not null)
+            return EsMiembroPermitidoDeLaExcepcion(miembro, modelo, tipoExcepcion);
+
+        return expresion.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax llamada }
+            && modelo.GetSymbolInfo(llamada).Symbol is IMethodSymbol { Name: "Describir" } metodo
+            && SymbolEqualityComparer.Default.Equals(metodo.ContainingType, tipoDiagnostico);
+    }
+
+    private static bool EsMiembroPermitidoDeLaExcepcion(
+        ExpressionSyntax miembro, SemanticModel modelo, INamedTypeSymbol tipoExcepcion)
+    {
+        var simbolo = modelo.GetSymbolInfo(miembro).Symbol;
+        if (simbolo is IMethodSymbol { Name: "GetType" } metodo
+            && (metodo.ContainingType.SpecialType == SpecialType.System_Object
+                || SymbolEqualityComparer.Default.Equals(metodo.ContainingType, tipoExcepcion))
+            && miembro.Parent is InvocationExpressionSyntax { Parent: MemberAccessExpressionSyntax acceso } llamada
+            && acceso.Expression == llamada && acceso.Name.Identifier.ValueText == "Name")
+            return true;
+
+        if (simbolo is IPropertySymbol propiedad)
+        {
+            var clase = propiedad.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            if (clase == "global::Npgsql.PostgresException"
+                && propiedad is { Name: "SqlState", Type.SpecialType: SpecialType.System_String })
+                return true;
+            if (clase == "global::CaeManager.Infrastructure.Persistence.Migraciones.TransicionLineaBaseAbortadaException"
+                && propiedad.Name is "Faltan" or "Sobran"
+                && propiedad.Type is INamedTypeSymbol
+                    { Name: "IReadOnlyList", TypeArguments: [{ SpecialType: SpecialType.System_String }] } lista
+                && lista.ContainingNamespace.ToDisplayString() == "System.Collections.Generic")
+                return EsUsoPermitidoDeIdsDeMigracion(miembro, modelo);
+        }
+
+        var tipo = simbolo switch
+        {
+            IPropertySymbol propiedadAccedida => propiedadAccedida.Type,
+            IFieldSymbol campo => campo.Type,
+            _ => null,
+        };
+        return tipo?.TypeKind == TypeKind.Enum
+            || tipo?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) == "global::System.Guid"
+            || tipo?.SpecialType is SpecialType.System_Boolean
+                or SpecialType.System_SByte or SpecialType.System_Byte
+                or SpecialType.System_Int16 or SpecialType.System_UInt16
+                or SpecialType.System_Int32 or SpecialType.System_UInt32
+                or SpecialType.System_Int64 or SpecialType.System_UInt64
+                or SpecialType.System_IntPtr or SpecialType.System_UIntPtr
+                or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal;
+    }
+
+    private static bool EsUsoPermitidoDeIdsDeMigracion(ExpressionSyntax miembro, SemanticModel modelo)
+    {
+        while (miembro.Parent is ParenthesizedExpressionSyntax parentesis)
+            miembro = parentesis;
+
+        return miembro.Parent switch
+        {
+            MemberAccessExpressionSyntax acceso when acceso.Expression == miembro =>
+                modelo.GetSymbolInfo(acceso).Symbol is IPropertySymbol { Name: "Count", Type.SpecialType: SpecialType.System_Int32 },
+            ArgumentSyntax { Parent: ArgumentListSyntax argumentos }
+                when argumentos.Arguments.Count == 2 && argumentos.Arguments[1].Expression == miembro
+                    && argumentos.Parent is InvocationExpressionSyntax llamada =>
+                modelo.GetSymbolInfo(llamada).Symbol is IMethodSymbol { Name: "Join", ContainingType.SpecialType: SpecialType.System_String },
             _ => false,
         };
     }
