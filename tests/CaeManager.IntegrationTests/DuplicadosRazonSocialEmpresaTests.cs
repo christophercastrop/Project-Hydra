@@ -87,6 +87,9 @@ public class DuplicadosRazonSocialEmpresaTests : IAsyncLifetime
             contexto.Empresas.Add(activa);
             await contexto.SaveChangesAsync();
             (await repo.ListarActivasPorRazonSocialAsync("Reservada")).Select(e => e.Id).Should().Equal(activa.Id);
+            (await repo.ListarActivasPorRazonSocialAsync("  rEsErVaDa  ")).Select(e => e.Id).Should().Equal(activa.Id);
+            (await repo.ExisteConRazonSocialAsync("  rEsErVaDa  ")).Should().BeTrue();
+            (await repo.ExisteConRazonSocialAsync("  rEsErVaDa  ", activa.Id)).Should().BeFalse();
         }
         await using var sinTenant = CrearContexto(null);
         (await new EmpresaRepository(sinTenant).ObtenerDuplicadaPorRazonSocialAsync("Reservada")).Should().BeNull();

@@ -20,7 +20,7 @@ public class EmpresaRepository(CaeManagerDbContext dbContext) : IEmpresaReposito
         await ActivasPorRazonSocial(razonSocial).AsNoTracking().ToListAsync(cancellationToken);
 
     private IQueryable<Empresa> ActivasPorRazonSocial(string razonSocial) =>
-        dbContext.Empresas.Where(e => e.RazonSocial.ToUpper() == razonSocial.ToUpper());
+        dbContext.Empresas.Where(e => e.RazonSocial.ToUpper() == razonSocial.Trim().ToUpper());
 
     public Task<Empresa?> ObtenerDuplicadaPorRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default)
     {

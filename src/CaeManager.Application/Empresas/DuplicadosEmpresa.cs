@@ -1,4 +1,5 @@
 using System.Resources;
+using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 
@@ -7,8 +8,8 @@ namespace CaeManager.Application.Empresas;
 /// <summary>
 /// Comprobación previa de los dos índices únicos de identidad de Empresa,
 /// <c>IX_Empresas_TenantId_Cif</c> e <c>IX_Empresas_TenantId_RazonSocial</c>. Ambos incluyen
-/// las Empresas dadas de baja del Tenant propietario. En las altas, solo se indica la baja y se
-/// ofrece restaurarla si la Empresa está en el ámbito efectivo del usuario.
+/// las Empresas dadas de baja del Tenant propietario. En altas y ediciones, el detalle de la baja
+/// se muestra con ámbito del Tenant entero o si la Empresa está dentro del ámbito efectivo del usuario.
 /// </summary>
 public static class DuplicadosEmpresa
 {
@@ -41,6 +42,40 @@ public static class DuplicadosEmpresa
 
         var porCif = await repositorio.ObtenerDuplicadaPorCifAsync(cif, cancellationToken: cancellationToken);
         return porCif is null ? null : new ConflictoAltaEmpresa([porCif], esRazonSocial: false, prefijoCodigo);
+    }
+
+    internal static async Task<Error?> ComprobarEdicionAsync(IEmpresaRepository repositorio, IAlcanceDatosService alcance,
+        string razonSocial, string? cif, Guid excluirId, string prefijoCodigo, CancellationToken cancellationToken)
+    {
+        if (await repositorio.ExisteConRazonSocialAsync(razonSocial, excluirId, cancellationToken))
+            return ErrorIdentidadDuplicada(esRazonSocial: true, prefijoCodigo);
+
+        if (!string.IsNullOrWhiteSpace(razonSocial)
+            && await repositorio.ObtenerDuplicadaPorRazonSocialAsync(razonSocial, excluirId, cancellationToken) is { } porRazonSocial)
+            return ErrorIdentidadDuplicada(esRazonSocial: true, prefijoCodigo,
+                porRazonSocial.EstaEliminado && await PuedeDetallarBajaAsync(alcance, porRazonSocial, cancellationToken));
+
+        if (!string.IsNullOrWhiteSpace(cif)
+            && await repositorio.ObtenerDuplicadaPorCifAsync(cif, excluirId, cancellationToken) is { } porCif)
+            return ErrorIdentidadDuplicada(esRazonSocial: false, prefijoCodigo,
+                porCif.EstaEliminado && await PuedeDetallarBajaAsync(alcance, porCif, cancellationToken));
+
+        return null;
+    }
+
+    internal static async Task<bool> PuedeDetallarBajaAsync(IAlcanceDatosService alcance, Empresa baja, CancellationToken cancellationToken)
+    {
+        // Las listas del ámbito del Tenant entero pueden omitir las Empresas dadas de baja.
+        if (await alcance.AlcanzaElTenantEnteroAsync(cancellationToken))
+            return true;
+
+        // En un ámbito acotado, el detalle de baja usa la misma comprobación por fila que la restauración.
+        return baja switch
+        {
+            { NivelServicio: not null } => await alcance.SubcontrataEliminadaParaGestionVisibleAsync(baja.Id, cancellationToken),
+            { EsCritico: not null } => await alcance.ClienteVisibleAsync(baja.Id, cancellationToken),
+            _ => await alcance.EmpresaParaGestionVisibleAsync(baja.Id, cancellationToken)
+        };
     }
 
     /// <summary>

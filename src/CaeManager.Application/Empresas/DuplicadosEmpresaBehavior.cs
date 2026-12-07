@@ -14,8 +14,8 @@ namespace CaeManager.Application.Empresas;
 /// <summary>
 /// Traduce las violaciones de los índices únicos de CIF y razón social de Empresa en carrera
 /// (<see cref="DatoEmpresaDuplicadoException"/>) al mismo error de dominio que da
-/// la comprobación previa de cada comando. En las altas de Cliente empresarial, Empresa y
-/// Subcontrata, identifica el dato duplicado y solo detalla el estado de una Empresa dentro del ámbito efectivo del usuario.
+/// la comprobación previa de cada comando. En altas y ediciones de Cliente empresarial, Empresa y
+/// Subcontrata, el detalle de una baja se limita al ámbito efectivo del usuario, incluido el Tenant entero.
 /// </summary>
 /// <remarks>
 /// MediatR construye todos los behaviors para cualquier petición, Queries incluidas,
@@ -32,7 +32,8 @@ public class DuplicadosEmpresaBehavior<TRequest, TResponse>(IServiceProvider pro
         {
             var respuesta = await next(cancellationToken);
             return respuesta is ConflictoAltaEmpresa conflicto
-                ? (TResponse)(object)Result.Fallo<Guid>(await ResolverAltaAsync(request, conflicto.Duplicadas, conflicto.EsRazonSocial, cancellationToken))
+                ? (TResponse)(object)Result.Fallo<Guid>(await ResolverConflictoAsync(
+                    request, conflicto.Duplicadas, conflicto.EsRazonSocial, esAlta: true, cancellationToken))
                 : respuesta;
         }
         catch (DatoEmpresaDuplicadoException ex)
@@ -41,21 +42,13 @@ public class DuplicadosEmpresaBehavior<TRequest, TResponse>(IServiceProvider pro
                 && (!typeof(TResponse).IsGenericType || typeof(TResponse).GetGenericTypeDefinition() != typeof(Result<>)))
                 throw;
 
-            if (request is CrearClienteCommand or CrearEmpresaCommand or CrearSubcontrataCommand)
-                return (TResponse)(object)Result.Fallo<Guid>(await TraducirCarreraDeAltaAsync(request, ex, cancellationToken));
-
-            // El handler ya salió de su transacción. Se consulta únicamente el Tenant propietario actual.
-            var repositorio = proveedor.GetRequiredService<IEmpresaRepository>();
-            var dadaDeBaja = false;
-            foreach (var valor in ex.Valores)
-            {
-                var duplicada = ex.EsRazonSocial
-                    ? await repositorio.ObtenerDuplicadaPorRazonSocialAsync(valor, cancellationToken: cancellationToken)
-                    : await repositorio.ObtenerDuplicadaPorCifAsync(valor, cancellationToken: cancellationToken);
-                if (duplicada is { EstaEliminado: true })
-                    dadaDeBaja = true;
-            }
-            var error = DuplicadosEmpresa.ErrorIdentidadDuplicada(ex.EsRazonSocial, PrefijoCodigo(request), dadaDeBaja);
+            var duplicadas = await LeerDuplicadasAsync(ex, cancellationToken);
+            var esAlta = request is CrearClienteCommand or CrearEmpresaCommand or CrearSubcontrataCommand;
+            var error = esAlta || request is EditarClienteCommand or EditarEmpresaCommand or EditarSubcontrataCommand
+                ? await ResolverConflictoAsync(request, duplicadas, ex.EsRazonSocial, esAlta, cancellationToken, releerAmbito: true)
+                : DuplicadosEmpresa.ErrorIdentidadDuplicada(ex.EsRazonSocial, PrefijoCodigo(request), duplicadas.Any(e => e.EstaEliminado));
+            if (esAlta)
+                return (TResponse)(object)Result.Fallo<Guid>(error);
             if (typeof(TResponse) == typeof(Result))
                 return (TResponse)(object)Result.Fallo(error);
             var metodo = typeof(Result).GetMethod(nameof(Result.Fallo), 1, [typeof(Error)])!
@@ -64,13 +57,13 @@ public class DuplicadosEmpresaBehavior<TRequest, TResponse>(IServiceProvider pro
         }
     }
 
-    private async Task<Error> TraducirCarreraDeAltaAsync(TRequest request, DatoEmpresaDuplicadoException choque,
+    private async Task<IReadOnlyList<Empresa>> LeerDuplicadasAsync(DatoEmpresaDuplicadoException choque,
         CancellationToken cancellationToken)
     {
         if (choque.Valores.Count == 0)
-            return DuplicadosEmpresa.ErrorIdentidadDuplicada(choque.EsRazonSocial, PrefijoCodigo(request));
+            return [];
 
-        // En un lote, la excepción puede enumerar varias candidatas del Tenant propietario actual.
+        // El handler ya salió de su transacción. Se consultan las candidatas del Tenant propietario actual.
         var repositorio = proveedor.GetRequiredService<IEmpresaRepository>();
         var duplicadas = new List<Empresa>();
         foreach (var valor in choque.Valores)
@@ -82,37 +75,35 @@ public class DuplicadosEmpresaBehavior<TRequest, TResponse>(IServiceProvider pro
                 duplicadas.Add(duplicada);
         }
 
-        // La colisión pudo esperar a otra transacción después de memoizar el ámbito en el handler.
-        if (duplicadas.Count != 0)
-            proveedor.GetService<IInvalidadorAlcance>()?.Invalidar();
-        return await ResolverAltaAsync(request, duplicadas, choque.EsRazonSocial, cancellationToken);
+        return duplicadas;
     }
 
-    private async Task<Error> ResolverAltaAsync(TRequest request, IReadOnlyList<Empresa> duplicadas, bool esRazonSocial,
-        CancellationToken cancellationToken)
+    private async Task<Error> ResolverConflictoAsync(TRequest request, IReadOnlyList<Empresa> duplicadas, bool esRazonSocial,
+        bool esAlta, CancellationToken cancellationToken, bool releerAmbito = false)
     {
         var prefijoCodigo = PrefijoCodigo(request);
-        if (duplicadas.Count == 0 || proveedor.GetService<IAlcanceDatosService>() is not { } alcance)
+        if (!duplicadas.Any(e => e.EstaEliminado) || proveedor.GetService<IAlcanceDatosService>() is not { } alcance)
             return DuplicadosEmpresa.ErrorIdentidadDuplicada(esRazonSocial, prefijoCodigo);
 
-        // Una coincidencia visible determina el detalle. Sin ella, solo se informa del dato duplicado.
+        // La colisión pudo esperar a otra transacción después de memoizar el ámbito en el handler.
+        if (releerAmbito)
+            proveedor.GetService<IInvalidadorAlcance>()?.Invalidar();
+
+        // En un alta con varias candidatas, la primera coincidencia visible determina el detalle.
         foreach (var duplicada in duplicadas)
         {
-            if (await PuedeMostrarDetalleAsync(alcance, duplicada, cancellationToken))
-                return DuplicadosEmpresa.ErrorIdentidadDuplicada(esRazonSocial, prefijoCodigo, duplicada.EstaEliminado);
+            if (duplicada.EstaEliminado)
+            {
+                if (await DuplicadosEmpresa.PuedeDetallarBajaAsync(alcance, duplicada, cancellationToken))
+                    return DuplicadosEmpresa.ErrorIdentidadDuplicada(esRazonSocial, prefijoCodigo, dadaDeBaja: true);
+            }
+            else if (esAlta && await alcance.EmpresaEnAlgunAlcanceDeCarteraAsync(duplicada.Id, cancellationToken))
+            {
+                break;
+            }
         }
         return DuplicadosEmpresa.ErrorIdentidadDuplicada(esRazonSocial, prefijoCodigo);
     }
-
-    private static Task<bool> PuedeMostrarDetalleAsync(IAlcanceDatosService alcance, Empresa duplicada, CancellationToken cancellationToken) =>
-        // El detalle de baja invita a restaurar: se usa la misma comprobación por fila que para restaurarla.
-        duplicada switch
-        {
-            { EstaEliminado: false } => alcance.EmpresaEnAlgunAlcanceDeCarteraAsync(duplicada.Id, cancellationToken),
-            { NivelServicio: not null } => alcance.SubcontrataEliminadaParaGestionVisibleAsync(duplicada.Id, cancellationToken),
-            { EsCritico: not null } => alcance.ClienteVisibleAsync(duplicada.Id, cancellationToken),
-            _ => alcance.EmpresaParaGestionVisibleAsync(duplicada.Id, cancellationToken)
-        };
 
     // El mismo código que devuelve la comprobación previa de cada comando.
     private static string PrefijoCodigo(TRequest request) => request switch
