@@ -54,7 +54,8 @@ public class PersistenciaRegistroSinDatosPersonalesTests
         var pendiente = await firmante.FirmarAsync(conexion, new ContextoSesionRls(null, null, null, "prueba"), default);
 
         pendiente.Token.Should().BeEmpty();
-        var baseDeDatos = $"localhost:5432/{nombreBase}";
+        // Misma composición que FirmanteContextoRls: sin abrir, Npgsql no rellena Host ni Port.
+        var baseDeDatos = $"{conexion.Host}:{conexion.Port}/{conexion.Database}";
         Comprobar(registro, LogLevel.Error, $"Contexto RLS sin firmar en {baseDeDatos}: no se pudo leer ni registrar la clave.",
             "CodigoError=ContextoRls.PreparacionClaveFallida", nameof(IOException))
             .Should().Contain($"BaseDeDatos={baseDeDatos}");
