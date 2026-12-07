@@ -5,6 +5,7 @@ using CaeManager.Web.Components.Account;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
@@ -867,6 +868,19 @@ public class InicioSesionMicrosoftTests
 
     // ── Redirección a Microsoft ─────────────────────────────────────────────
 
+    [Fact]
+    public async Task La_peticion_anonima_con_SSO_deshabilitado_vuelve_al_inicio_de_sesion()
+    {
+        await using var app = CrearAplicacionParaDesafioMicrosoft(new AzureAdOptions());
+        await app.StartAsync();
+
+        using var cliente = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false });
+        using var respuesta = await cliente.GetAsync($"{app.Urls.Single()}/cuenta/iniciar-sesion-microsoft");
+
+        respuesta.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        (respuesta.Headers.Location?.OriginalString).Should().Be("/cuenta/iniciar-sesion?errorSso=fallo");
+    }
+
     // Con reautenticar=true (reservado para la opción B, ASVS V3.7.1) Microsoft debe volver a pedir las
     // credenciales: prompt=login. Sin él, el inicio normal no fuerza nada.
     [Theory]
@@ -877,32 +891,7 @@ public class InicioSesionMicrosoftTests
         var opciones = OpcionesCompletas();
         var autorizacion = $"https://login.microsoftonline.com/{opciones.TenantId}/oauth2/v2.0/authorize";
 
-        var builder = WebApplication.CreateSlimBuilder();
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Logging.ClearProviders();
-        builder.Services
-            .AddAuthentication(o =>
-            {
-                o.DefaultScheme = IdentityConstants.ApplicationScheme;
-                o.DefaultSignInScheme = IdentityConstants.ExternalScheme;
-            })
-            .AddCookie(IdentityConstants.ApplicationScheme)
-            .AddCookie(IdentityConstants.ExternalScheme)
-            .AddOpenIdConnect(IdentityEndpointsExtensions.EsquemaMicrosoft, o =>
-            {
-                InicioSesionMicrosoft.Configurar(o, opciones);
-                // Metadatos estáticos: el manejador no consulta Microsoft.
-                o.Configuration = new OpenIdConnectConfiguration
-                {
-                    Issuer = $"https://login.microsoftonline.com/{opciones.TenantId}/v2.0",
-                    AuthorizationEndpoint = autorizacion,
-                    TokenEndpoint = $"https://login.microsoftonline.com/{opciones.TenantId}/oauth2/v2.0/token",
-                };
-            });
-
-        await using var app = builder.Build();
-        app.UseAuthentication();
-        app.MapGet("/cuenta/iniciar-sesion-microsoft", (string? returnUrl, bool? reautenticar) => InicioSesionMicrosoft.Desafiar(returnUrl, reautenticar == true));
+        await using var app = CrearAplicacionParaDesafioMicrosoft(opciones);
         await app.StartAsync();
 
         var origen = app.Urls.Single();
@@ -912,6 +901,7 @@ public class InicioSesionMicrosoftTests
 
         respuesta.StatusCode.Should().Be(HttpStatusCode.Redirect);
         var destino = respuesta.Headers.Location!;
+        destino.IsAbsoluteUri.Should().BeTrue();
         destino.GetLeftPart(UriPartial.Path).Should().Be(autorizacion);
 
         var parametros = QueryHelpers.ParseQuery(destino.Query);
@@ -936,6 +926,46 @@ public class InicioSesionMicrosoftTests
         cookies.Should().Contain(c => c.StartsWith(".AspNetCore.Correlation.", StringComparison.Ordinal) && c.Contains("httponly", StringComparison.OrdinalIgnoreCase));
 
         await app.StopAsync();
+    }
+
+    private static WebApplication CrearAplicacionParaDesafioMicrosoft(AzureAdOptions opciones)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        var autenticacion = builder.Services
+            .AddAuthentication(o =>
+            {
+                o.DefaultScheme = IdentityConstants.ApplicationScheme;
+                o.DefaultSignInScheme = IdentityConstants.ExternalScheme;
+            })
+            .AddCookie(IdentityConstants.ApplicationScheme)
+            .AddCookie(IdentityConstants.ExternalScheme);
+
+        if (opciones.EstaConfigurado)
+        {
+            autenticacion.AddOpenIdConnect(IdentityEndpointsExtensions.EsquemaMicrosoft, o =>
+            {
+                InicioSesionMicrosoft.Configurar(o, opciones);
+                // Metadatos estáticos: el manejador no consulta Microsoft.
+                o.Configuration = new OpenIdConnectConfiguration
+                {
+                    Issuer = $"https://login.microsoftonline.com/{opciones.TenantId}/v2.0",
+                    AuthorizationEndpoint = $"https://login.microsoftonline.com/{opciones.TenantId}/oauth2/v2.0/authorize",
+                    TokenEndpoint = $"https://login.microsoftonline.com/{opciones.TenantId}/oauth2/v2.0/token",
+                };
+            });
+        }
+
+        builder.Services.AddAuthorization(o =>
+            o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
+        builder.Services.AddIdentityCore<ApplicationUser>().AddUserStore<AlmacenSinUso>().AddSignInManager();
+
+        var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapIdentityEndpoints();
+        return app;
     }
 
     [Fact]
