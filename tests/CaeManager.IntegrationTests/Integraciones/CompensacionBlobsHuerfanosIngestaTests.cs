@@ -8,9 +8,8 @@ namespace CaeManager.IntegrationTests.Integraciones;
 
 /// <summary>
 /// Los logs de aplicación no son un canal protegido: el aviso de la compensación best-effort de la ingesta
-/// de webhooks identifica el evento y el tipo de la excepción, nunca la clave del fichero ni el mensaje de
-/// la excepción (suele repetirla). El helper es <c>internal</c> de Infrastructure y solo lo ve este proyecto,
-/// de ahí que el test viva aquí; no usa base de datos.
+/// de webhooks identifica el evento y el tipo de la excepción al fallar un borrado, nunca la clave del fichero
+/// ni el mensaje de la excepción (suele repetirla). Estas pruebas del helper no usan base de datos.
 /// </summary>
 public class CompensacionBlobsHuerfanosIngestaTests
 {
@@ -60,16 +59,21 @@ public class CompensacionBlobsHuerfanosIngestaTests
             throw new NotSupportedException();
     }
 
-    /// <summary>Conserva cada entrada con lo que un sumidero real escribiría: mensaje formateado y excepción entera.</summary>
-    private sealed class RegistroDeAvisos : ILogger
+    /// <summary>Conserva los campos estructurados y el texto que puede escribir el sumidero.</summary>
+    internal sealed class RegistroDeAvisos : ILogger<IngestaWebhookWhatsAppHostedService>
     {
-        public List<(LogLevel Nivel, string Texto)> Entradas { get; } = [];
+        public List<(LogLevel Nivel, string Texto, IReadOnlyDictionary<string, object?> Campos)> Entradas { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => true;
 
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entradas.Add((logLevel, formatter(state, exception) + (exception is null ? string.Empty : " " + exception)));
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var campos = state is IEnumerable<KeyValuePair<string, object?>> valores
+                ? valores.ToDictionary(par => par.Key, par => par.Value)
+                : new Dictionary<string, object?>();
+            Entradas.Add((logLevel, formatter(state, exception) + (exception is null ? string.Empty : " " + exception), campos));
+        }
     }
 }
