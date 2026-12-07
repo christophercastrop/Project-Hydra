@@ -39,7 +39,7 @@ namespace CaeManager.Web.Services;
 /// <item>los datos de toda miga de pan que no sea HTTP: sale con su mensaje saneado y sin <c>Data</c>.</item>
 /// <item>el texto libre, los datos de excepción y las rutas de archivos en los eventos marcados con
 /// <see cref="CapturaDeExcepcionSinMensaje.ClaveCapturaSinMensaje"/>:
-/// se conservan la cadena de tipos, los métodos de la pila y el código SQLSTATE.</item>
+/// se conservan la cadena de tipos, los métodos de la pila, el código SQLSTATE y los contextos ajenos a la excepción.</item>
 /// <item>las transacciones de rendimiento, los perfiles y los logs de Sentry, que no pasan por <c>SetBeforeSend</c>:
 /// quedan apagados aunque la configuración los encienda, y una transacción que llegue a cerrarse igualmente (la de
 /// una petición entrante con <c>sentry-trace</c> muestreada) se descarta en <c>SetBeforeSendTransaction</c>.</item>
@@ -258,18 +258,30 @@ public static partial class PrivacidadDeSentry
         evento.Message = null;
         if (evento.Exception is { } excepcion)
         {
-            // El SDK también copia entradas «sentry:tag:…» de Exception.Data a etiquetas del evento.
-            const string prefijo = "sentry:tag:";
+            // Sentry 6.7 copia «sentry:tag:…» y «sentry:context:…» a etiquetas y contextos con el sufijo como clave.
+            const string prefijoEtiqueta = "sentry:tag:";
+            const string prefijoContexto = "sentry:context:";
             foreach (var causa in DiagnosticoExcepcion.EnumerarCausas(excepcion))
-                foreach (var clave in causa.Data.Keys.OfType<string>().Where(c => c.StartsWith(prefijo, StringComparison.OrdinalIgnoreCase)))
-                    evento.UnsetTag(clave[prefijo.Length..]);
+                foreach (var clave in causa.Data.Keys.OfType<string>())
+                {
+                    if (clave.StartsWith(prefijoEtiqueta, StringComparison.OrdinalIgnoreCase))
+                        evento.UnsetTag(clave[prefijoEtiqueta.Length..]);
+                    else if (clave.Length > prefijoContexto.Length
+                        && clave.StartsWith(prefijoContexto, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var claveContexto = clave[prefijoContexto.Length..];
+                        evento.Contexts.Remove(claveContexto);
+                        if (evento.Contexts.ContainsKey(claveContexto))
+                            throw new InvalidOperationException();
+                    }
+                }
 
             if (DiagnosticoExcepcion.PrimerEstadoSql(excepcion) is { } estadoSql)
                 evento.SetTag("sql_state", estadoSql);
         }
 
-        // Sentry 6.7 copia «sentry:context:…» a Extra bajo «Exception[índice][clave]».
-        // Si el SDK deja de exponer el diccionario editable, el filtro descarta el evento.
+        // Las demás entradas «sentry:…» que el SDK extrae de Exception.Data van a Extra como «Exception[índice][clave]».
+        // Si el SDK impide retirar un dato de excepción de Extra o Contexts, el filtro descarta el evento.
         var clavesDeExcepcion = evento.Extra.Keys.Where(c => c.StartsWith("Exception[", StringComparison.Ordinal)).ToArray();
         if (clavesDeExcepcion.Length > 0 && evento.Extra is IDictionary<string, object?> extras)
             foreach (var clave in clavesDeExcepcion)

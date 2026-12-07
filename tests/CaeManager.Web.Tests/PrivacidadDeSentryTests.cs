@@ -39,7 +39,9 @@ public class PrivacidadDeSentryTests
         const string mensajePrivado = "Documento de Persona Sintética persona@example.test";
         const string causaPrivada = "Teléfono +34900000001";
         const string rutaPrivada = "/archivos/nomina-persona.pdf";
+        const string claveContextoDeCausa = "datos-del-documento-en-la-causa";
         const string mensajeControl = "Mensaje de una captura ordinaria";
+        const string contextoControl = "Contexto de una captura ordinaria";
         var transporte = new TransporteQueAnota();
         var registroSdk = new DiagnosticoSdkQueAnota();
         using (IniciarSdk(opciones =>
@@ -57,10 +59,13 @@ public class PrivacidadDeSentryTests
             {
                 excepcion.Data["sentry:tag:dato-privado"] = causaPrivada;
                 excepcion.Data["sentry:context:" + rutaPrivada] = mensajePrivado;
+                excepcion.InnerException!.Data["SENTRY:CONTEXT:" + claveContextoDeCausa] = causaPrivada;
                 new SentryAlertaOperativa().CapturarExcepcionSinMensaje(excepcion, codigo);
             }
 
-            SentrySdk.CaptureException(new InvalidOperationException(mensajeControl));
+            var excepcionOrdinaria = new InvalidOperationException(mensajeControl);
+            excepcionOrdinaria.Data["sentry:context:" + rutaPrivada] = contextoControl;
+            SentrySdk.CaptureException(excepcionOrdinaria);
             await SentrySdk.FlushAsync(TimeSpan.FromSeconds(10));
         }
 
@@ -78,10 +83,14 @@ public class PrivacidadDeSentryTests
 
         var ordinario = eventos.Should().ContainSingle(e => e.Contains(mensajeControl)).Which;
         ordinario.Should().NotContain(codigo);
+        using var documentoOrdinario = JsonDocument.Parse(ordinario.Split('\n').Single(l => l.Contains("\"exception\":")));
+        documentoOrdinario.RootElement.GetProperty("contexts").GetProperty(rutaPrivada).GetString().Should().Be(contextoControl);
         var operativo = eventos.Should().ContainSingle(e => e.Contains(codigo)).Which;
-        operativo.Should().NotContainAny("persona@example.test", "+34900000001", rutaPrivada, "dato-privado");
+        operativo.Should().NotContainAny("persona@example.test", "+34900000001", rutaPrivada, claveContextoDeCausa, "dato-privado");
         using var documento = JsonDocument.Parse(operativo.Split('\n').Single(l => l.Contains("\"exception\":")));
         var evento = documento.RootElement;
+        evento.GetProperty("contexts").EnumerateObject().Select(p => p.Name).Should()
+            .Contain(["app", "device", "os", "runtime", "trace", "Current Culture", "Memory Info", "ThreadPool Info", "Dynamic Code"]);
         evento.GetProperty("tags").GetProperty("sql_state").GetString().Should().Be("23505");
         var excepciones = evento.GetProperty("exception").GetProperty("values").EnumerateArray().ToArray();
         excepciones.Select(e => e.GetProperty("type").GetString())
