@@ -98,15 +98,18 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
     public async Task Coordinador_no_toca_una_Empresa_existente_fuera_de_su_ambito()
     {
         var (escenario, dentro, _, _) = Escenario();
+        var homonimoVisible = Cliente(ClienteDentro.ToUpperInvariant(), "P1234567D");
+        escenario.EmpresaRepositorio.Empresas.Add(homonimoVisible);
         escenario.Relaciones.Permitir = true;
         var plan = EscenarioImportacionCombinada.Plan(empresas:
             [new EmpresaCombinadaImportadaDto(Proveedora, [ClienteDentro], YaExiste: true, Fila: 2)]);
 
         var resultado = await escenario.EjecutarAsync(plan,
-            alcance: Cartera(clientes: [dentro.Id], empresas: []), autoridad: AutoridadCargaMasiva.Acotada);
+            alcance: Cartera(clientes: [dentro.Id, homonimoVisible.Id]), autoridad: AutoridadCargaMasiva.Acotada);
 
         escenario.Relaciones.Agregadas.Should().BeEmpty();
-        resultado.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("fuera de tu ámbito");
+        resultado.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("fuera de tu ámbito",
+            "la Empresa se autoriza antes de evaluar los Clientes empresariales que cita la fila");
     }
 
     [Fact]
@@ -125,6 +128,40 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         resultado.EmpresasCreadas.Should().Be(0);
         escenario.Relaciones.Agregadas.Should().BeEmpty();
         resultado.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("fuera de tu ámbito");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Reemplazar_exige_que_el_Cliente_empresarial_citado_este_en_cartera(bool clienteExiste, bool clienteEnCartera)
+    {
+        var (escenario, dentro, fuera, proveedora) = Escenario();
+        if (!clienteExiste)
+            escenario.EmpresaRepositorio.Empresas.Remove(fuera);
+        escenario.RelacionesExistentes.Add(RelacionEmpresarial.Crear(proveedora.Id, dentro.Id, DateTime.UtcNow));
+        escenario.Relaciones.Permitir = true;
+        var plan = EscenarioImportacionCombinada.Plan(empresas:
+            [new EmpresaCombinadaImportadaDto(Proveedora, [ClienteFuera], YaExiste: true, Fila: 2)]);
+        var cartera = Cartera(clientes: clienteEnCartera ? [dentro.Id, fuera.Id] : [dentro.Id], empresas: [proveedora.Id]);
+
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true,
+            alcance: cartera, autoridad: AutoridadCargaMasiva.Acotada);
+
+        if (clienteEnCartera)
+        {
+            resultado.Omitidos.Should().BeEmpty();
+            resultado.EmpresasActualizadas.Should().Be(1);
+            escenario.Relaciones.Cerradas.Should().ContainSingle().Which.Should().Be((proveedora.Id, dentro.Id));
+            escenario.Relaciones.Agregadas.Should().ContainSingle().Which.Should().Be((proveedora.Id, fuera.Id));
+            return;
+        }
+
+        resultado.Omitidos.Should().ContainSingle().Which.Should().Be(new ItemImportacionDto(
+            "Empresas", 2, Proveedora, AmbitoCargaMasiva.Motivo("Esta empresa o alguno de sus Clientes empresariales asociados")));
+        resultado.EmpresasActualizadas.Should().Be(0);
+        escenario.Relaciones.Cerradas.Should().BeEmpty();
+        escenario.Relaciones.Agregadas.Should().BeEmpty();
     }
 
     [Fact]
@@ -241,6 +278,40 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         resultado.CentrosCreados.Should().Be(0);
         escenario.CentroRepositorio.Centros.Should().BeEmpty();
         resultado.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("fuera de tu ámbito");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Centro_con_referencias_ausentes_o_fuera_de_cartera_se_omite_con_el_mismo_motivo(bool existenReferencias)
+    {
+        var (escenario, dentro, fuera, proveedora) = Escenario();
+        var empresaVisible = new Empresa("Empresa Homónima S.L.");
+        var homonimaVisible = new Empresa("EMPRESA HOMÓNIMA S.L.");
+        escenario.EmpresaRepositorio.Empresas.AddRange([empresaVisible, homonimaVisible]);
+        if (!existenReferencias)
+        {
+            escenario.EmpresaRepositorio.Empresas.Remove(fuera);
+            escenario.EmpresaRepositorio.Empresas.Remove(proveedora);
+        }
+
+        var centro = new Centro(dentro.Id, empresaVisible.Id, "Planta Vieja", codigoCentro: "OLD");
+        escenario.CentrosContexto.ListaCentros.Add(centro);
+        var plan = EscenarioImportacionCombinada.Plan(centros:
+        [
+            new CentroImportadoDto("Planta Nueva", ClienteFuera, empresaVisible.RazonSocial, null, null, null, null, YaExiste: false, Fila: 2),
+            new CentroImportadoDto(centro.Nombre, ClienteDentro, Proveedora, "NUEVO", null, null, null, YaExiste: true, Fila: 3),
+        ]);
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true, autoridad: AutoridadCargaMasiva.Acotada,
+            alcance: Cartera(clientes: [dentro.Id], empresas: [empresaVisible.Id, homonimaVisible.Id], centros: [centro.Id]));
+
+        var motivo = AmbitoCargaMasiva.Motivo("El Cliente empresarial o la empresa de este centro");
+        resultado.Omitidos.Should().Equal(
+            new ItemImportacionDto("Centros", 2, "Planta Nueva", motivo),
+            new ItemImportacionDto("Centros", 3, centro.Nombre, motivo));
+        resultado.CentrosCreados.Should().Be(0);
+        resultado.CentrosActualizados.Should().Be(0);
+        centro.CodigoCentro.Should().Be("OLD");
     }
 
     [Fact]
@@ -476,27 +547,45 @@ public class EjecutarImportacionCombinadaAmbitoCargaMasivaTests
         sinExistente.TrabajadoresCreados.Should().Be(1);
     }
 
-    /// <summary>
-    /// Gemelo del anterior para la Empresa del trabajador, mismo RIESGO DECLARADO (Chris, 2026-11-02, reafirmado el
-    /// 2026-11-03 para esta rama): la confirmación de la combinada dice «no se encontró la empresa» si no existe y «fuera de tu
-    /// ámbito» si existe fuera de él. Fija el comportamiento medido; si se decide otro diseño, se cambia a propósito.
-    /// </summary>
-    [Fact]
-    public async Task La_confirmacion_distingue_la_Empresa_inexistente_de_un_Trabajador_de_una_fuera_de_ambito_riesgo_declarado()
+    /// <summary>La Empresa citada se autoriza antes de actualizar un Trabajador con un DNI conocido.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Trabajador_con_Empresa_ausente_o_fuera_de_cartera_se_omite_con_el_mismo_motivo(bool existeEmpresaCitada)
     {
-        var (fueraDeAmbito, _, _, _) = Escenario();
-        var (inexistente, _, _, _) = Escenario();
-        var conEmpresaInexistente = new TrabajadorImportadoDto("Empresa Inexistente S.L.", "Lucía", "Fernández", "99999999R", null, null, YaExiste: false, Fila: 2);
+        var (escenario, dentro, _, proveedora) = Escenario();
+        if (!existeEmpresaCitada)
+            escenario.EmpresaRepositorio.Empresas.Remove(proveedora);
+        var trabajador = CaeManager.Domain.Trabajadores.Trabajador.DeEmpresa(dentro.Id, "Lucía", "Fernández", "99999999R", email: "viejo@x.es");
+        escenario.TrabajadoresContexto.ListaTrabajadores.Add(trabajador);
+        var plan = EscenarioImportacionCombinada.Plan(trabajadores:
+            [new TrabajadorImportadoDto(Proveedora, "Lucía", "Fernández", "99999999R", null, "nuevo@x.es", YaExiste: true, Fila: 2)]);
 
-        var conFuera = await fueraDeAmbito.EjecutarAsync(EscenarioImportacionCombinada.Plan(trabajadores: [Trabajador()]),
-            alcance: Cartera(empresas: []), autoridad: AutoridadCargaMasiva.Acotada);
-        var conInexistente = await inexistente.EjecutarAsync(EscenarioImportacionCombinada.Plan(trabajadores: [conEmpresaInexistente]),
-            alcance: Cartera(empresas: []), autoridad: AutoridadCargaMasiva.Acotada);
+        var resultado = await escenario.EjecutarAsync(plan, reemplazar: true, autoridad: AutoridadCargaMasiva.Acotada,
+            alcance: Cartera(trabajadores: [trabajador.Id]));
 
-        conFuera.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("fuera de tu ámbito");
-        conInexistente.Omitidos.Should().ContainSingle().Which.Motivo.Should().Contain("No se encontró la empresa");
-        fueraDeAmbito.TrabajadorRepositorio.Trabajadores.Should().BeEmpty();
-        inexistente.TrabajadorRepositorio.Trabajadores.Should().BeEmpty();
+        resultado.Omitidos.Should().ContainSingle().Which.Should().Be(new ItemImportacionDto(
+            "Trabajadores", 2, "Lucía Fernández (99999999R)", AmbitoCargaMasiva.Motivo("La empresa de este trabajador")));
+        resultado.TrabajadoresActualizados.Should().Be(0);
+        trabajador.Email.Should().Be("viejo@x.es");
+    }
+
+    [Theory]
+    [InlineData(AutoridadCargaMasiva.Total)]
+    [InlineData(AutoridadCargaMasiva.Acotada)]
+    public async Task Con_acceso_total_o_cartera_universal_se_conserva_la_causal_de_referencia_ausente(AutoridadCargaMasiva autoridad)
+    {
+        var escenario = new EscenarioImportacionCombinada();
+        var plan = EscenarioImportacionCombinada.Plan(
+            centros: [new CentroImportadoDto("Planta Nueva", ClienteFuera, Proveedora, null, null, null, null, YaExiste: false, Fila: 2)],
+            trabajadores: [Trabajador()]);
+
+        var resultado = await escenario.EjecutarAsync(plan,
+            alcance: new CarteraUniversalConListaExplicita([]), autoridad: autoridad);
+
+        resultado.Omitidos.Should().Equal(
+            new ItemImportacionDto("Centros", 2, "Planta Nueva", $"No se encontró el Cliente \"{ClienteFuera}\" (ni en el sistema ni en la hoja Clientes de este archivo)."),
+            new ItemImportacionDto("Trabajadores", 2, "Lucía Fernández (99999999R)", $"No se encontró la empresa \"{Proveedora}\" (ni en el sistema ni en la hoja Empresas de este archivo)."));
     }
 
     [Fact]
