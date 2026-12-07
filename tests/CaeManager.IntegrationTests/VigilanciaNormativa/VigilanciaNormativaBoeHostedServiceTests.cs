@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Configuracion;
 using CaeManager.Application.Configuracion.Queries.ObtenerEstadoAutomatizaciones;
 using CaeManager.Application.VigilanciaNormativa;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.VigilanciaNormativa;
 using CaeManager.Infrastructure.Configuracion;
@@ -54,12 +55,52 @@ public class VigilanciaNormativaBoeHostedServiceTests : IAsyncLifetime
         await using var ambito = _arnes.Servicios.CreateAsyncScope();
         await using var bootstrap = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
         _tenantSuspendido.Suspender();
-        bootstrap.Tenants.AddRange(_tenantsActivos);
-        bootstrap.Tenants.Add(_tenantSuspendido);
-        await bootstrap.SaveChangesAsync();
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        // El contexto de bootstrap conserva la auditoría y sella cada alta con su Tenant propietario.
+        foreach (var tenant in _tenantsActivos.Append(_tenantSuspendido))
+        {
+            using var ambitoTenant = AmbitoTenantExplicito.Establecer(tenant.Id);
+            bootstrap.Tenants.Add(tenant);
+            await bootstrap.SaveChangesAsync();
+        }
     }
 
     public Task DisposeAsync() => _arnes.DisposeAsync().AsTask();
+
+    [Fact]
+    public async Task Cada_usuario_solo_ve_el_alta_auditada_de_su_Tenant_propietario()
+    {
+        var idsSembrados = _tenantsActivos.Append(_tenantSuspendido).Select(tenant => tenant.Id).ToArray();
+        try
+        {
+            foreach (var tenant in _tenantsActivos)
+            {
+                _sesion.TenantDeLaSesion = tenant.Id;
+                _usuario.UsuarioId = Guid.NewGuid();
+                _usuario.TenantOrigenId = tenant.Id;
+                _usuario.Rol = Roles.Administrador;
+
+                await using var ambito = _arnes.Servicios.CreateAsyncScope();
+                var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+                var altasVisibles = await db.RegistrosAuditoria.IgnoreQueryFilters()
+                    .Where(registro => registro.EntidadTipo == nameof(Tenant) && idsSembrados.Contains(registro.EntidadId))
+                    .ToListAsync();
+
+                var altaPropia = altasVisibles.Should().ContainSingle().Which;
+                altaPropia.EntidadId.Should().Be(tenant.Id);
+                altaPropia.TenantId.Should().Be(tenant.Id);
+                altaPropia.Accion.Should().Be("Creado");
+                altaPropia.TipoActor.Should().Be(TipoActorAuditoria.Sistema);
+            }
+        }
+        finally
+        {
+            _usuario.UsuarioId = null;
+            _usuario.TenantOrigenId = null;
+            _usuario.Rol = null;
+            _sesion.TenantDeLaSesion = null;
+        }
+    }
 
     [Fact]
     public async Task El_usuario_de_otro_Tenant_propietario_ve_su_sondeo_exitoso_tras_un_fallo_de_guardado_ajeno()
