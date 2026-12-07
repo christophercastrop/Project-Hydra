@@ -1,3 +1,4 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Proyectos;
 using CaeManager.Application.Centros;
@@ -35,16 +36,17 @@ public record ProyectoDetalleDto(
 public class ObtenerProyectoPorIdQueryHandler(
     ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IDocumentosQueryContext documentosContext, IProyectosQueryContext proyectosContext, IAlcanceDatosService alcanceDatos,
     IPoliticaNotaInterna politicaNotaInterna)
-    : IRequestHandler<ObtenerProyectoPorIdQuery, ProyectoDetalleDto?>
+    : IRequestHandler<ObtenerProyectoPorIdQuery, ProyectoDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Proyecto";
+
+    async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
+        await ObtenerProyectoVisibleAsync(entidadId, cancellationToken) is not null;
+
     public async Task<ProyectoDetalleDto?> Handle(ObtenerProyectoPorIdQuery request, CancellationToken cancellationToken)
     {
-        var proyecto = await proyectosContext.Proyectos.FirstOrDefaultAsync(p => p.Id == request.Id, cancellationToken);
+        var proyecto = await ObtenerProyectoVisibleAsync(request.Id, cancellationToken);
         if (proyecto is null) return null;
-
-        var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
-        if (clienteIdsVisibles is not null && !clienteIdsVisibles.Contains(proyecto.ClienteId))
-            return null;
 
         var clienteRazonSocial = await empresasContext.Empresas
             .Where(c => c.Id == proyecto.ClienteId).Select(c => c.RazonSocial).FirstAsync(cancellationToken);
@@ -63,5 +65,14 @@ public class ObtenerProyectoPorIdQueryHandler(
             proyecto.FechaInicio, proyecto.FechaFinPrevista, proyecto.FechaCierreReal, proyecto.FechaCierreReal == null,
             conNotaInterna ? proyecto.Notas : null, tecnicosActivos, documentosGestionados, proyecto.Version, conNotaInterna,
             proyecto.Tipo);
+    }
+
+    private async Task<Proyecto?> ObtenerProyectoVisibleAsync(Guid proyectoId, CancellationToken cancellationToken)
+    {
+        var proyecto = await proyectosContext.Proyectos.FirstOrDefaultAsync(p => p.Id == proyectoId, cancellationToken);
+        if (proyecto is null) return null;
+
+        var clienteIdsVisibles = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
+        return clienteIdsVisibles is null || clienteIdsVisibles.Contains(proyecto.ClienteId) ? proyecto : null;
     }
 }

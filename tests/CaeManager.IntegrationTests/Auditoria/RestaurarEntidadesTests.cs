@@ -917,7 +917,8 @@ public class RestaurarEntidadesTests : IAsyncLifetime
         await using var contexto = CrearContexto(_tenant);
         var handler = new ObtenerAuditoriaQueryHandler(
             contexto, contexto, contexto, contexto, contexto, contexto, contexto, contexto,
-            new TenantActualAmbiental { TenantId = _tenant });
+            new TenantActualAmbiental { TenantId = _tenant },
+            new CurrentUserServiceFalso(rol: "Administrador"), new InvalidadorAlcanceInerte(), []);
 
         var pagina = await handler.Handle(new ObtenerAuditoriaQuery(EntidadTipo: null, UsuarioId: null, Pagina: 1, TamanoPagina: 200), CancellationToken.None);
 

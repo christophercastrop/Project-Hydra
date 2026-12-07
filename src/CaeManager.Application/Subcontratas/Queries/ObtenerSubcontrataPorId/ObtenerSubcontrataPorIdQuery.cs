@@ -1,3 +1,4 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
@@ -45,8 +46,14 @@ public record SubcontrataDetalleDto(
 /// </summary>
 public class ObtenerSubcontrataPorIdQueryHandler(
     IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna)
-    : IRequestHandler<ObtenerSubcontrataPorIdQuery, SubcontrataDetalleDto?>
+    : IRequestHandler<ObtenerSubcontrataPorIdQuery, SubcontrataDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Subcontrata";
+
+    async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
+        await alcanceDatos.SubcontrataVisibleAsync(entidadId, cancellationToken)
+        && await empresasContext.Empresas.AnyAsync(e => e.Id == entidadId && e.NivelServicio != null, cancellationToken);
+
     public async Task<SubcontrataDetalleDto?> Handle(ObtenerSubcontrataPorIdQuery request, CancellationToken cancellationToken)
     {
         if (!await alcanceDatos.SubcontrataVisibleAsync(request.Id, cancellationToken)) return null;

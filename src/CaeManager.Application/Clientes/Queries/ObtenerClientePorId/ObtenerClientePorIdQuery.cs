@@ -1,3 +1,4 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
@@ -39,8 +40,14 @@ public record ClienteDetalleDto(
 /// </summary>
 public class ObtenerClientePorIdQueryHandler(
     IEmpresasQueryContext dbContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna)
-    : IRequestHandler<ObtenerClientePorIdQuery, ClienteDetalleDto?>
+    : IRequestHandler<ObtenerClientePorIdQuery, ClienteDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Cliente";
+
+    async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
+        await alcanceDatos.ClienteVisibleAsync(entidadId, cancellationToken)
+        && await dbContext.Empresas.AnyAsync(e => e.Id == entidadId, cancellationToken);
+
     public async Task<ClienteDetalleDto?> Handle(ObtenerClientePorIdQuery request, CancellationToken cancellationToken)
     {
         if (!await alcanceDatos.ClienteVisibleAsync(request.Id, cancellationToken)) return null;

@@ -1,3 +1,4 @@
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
@@ -29,8 +30,20 @@ public record VisitaDetalleDto(
 public class ObtenerVisitaPorIdQueryHandler(
     ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IVisitasQueryContext visitasContext, IAlcanceDatosService alcanceDatos,
     IPoliticaNotaInterna politicaNotaInterna)
-    : IRequestHandler<ObtenerVisitaPorIdQuery, VisitaDetalleDto?>
+    : IRequestHandler<ObtenerVisitaPorIdQuery, VisitaDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Visita";
+
+    async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken)
+    {
+        var centroId = await visitasContext.Visitas
+            .Where(v => v.Id == entidadId)
+            .Select(v => (Guid?)v.CentroId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return centroId is { } id && await alcanceDatos.CentroVisibleAsync(id, cancellationToken);
+    }
+
     public async Task<VisitaDetalleDto?> Handle(ObtenerVisitaPorIdQuery request, CancellationToken cancellationToken)
     {
         var visita = await (

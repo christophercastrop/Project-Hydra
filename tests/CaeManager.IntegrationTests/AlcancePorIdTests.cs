@@ -1,22 +1,41 @@
 ﻿using CaeManager.Application.Clientes.Queries.ObtenerClientePorId;
 using CaeManager.Application.Blindaje42.Commands.RegistrarRespuestaCertificacionTgss;
+using CaeManager.Application.Auditoria;
+using CaeManager.Application.Auditoria.Queries;
+using CaeManager.Application.Centros;
+using CaeManager.Application.Common;
+using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Documentos;
+using CaeManager.Application.Empresas;
+using CaeManager.Application.Gestiones;
+using CaeManager.Application.Proyectos;
+using CaeManager.Application.TiposDocumento;
+using CaeManager.Application.Trabajadores;
+using CaeManager.Application.Vehiculos;
+using CaeManager.Application.Visitas;
 using CaeManager.Domain.Common;
 using CaeManager.Application.Documentos.DocumentacionBase;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentacionBaseTrabajadores;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
 using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Blindaje42;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Domain.Vehiculos;
+using CaeManager.Domain.Visitas;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Repositories;
 using CaeManager.Infrastructure.Persistence.Seed;
 using FluentAssertions;
+using FluentAssertions.Execution;
+using MediatR;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace CaeManager.IntegrationTests;
@@ -25,10 +44,8 @@ namespace CaeManager.IntegrationTests;
 /// Verifica el fix del Issue #18 (IDOR): las consultas `*PorId*` deben
 /// respetar el alcance por cartera de <see cref="IAlcanceDatosService"/> —
 /// un Id fuera de la cartera del usuario actual debe comportarse
-/// exactamente igual que "no existe" (null), nunca devolver el dato ni un
-/// error explícito que confirme que la fila existe. Usa SQLite real (no
-/// in-memory) porque las consultas afectadas usan LINQ contra
-/// IApplicationDbContext, igual criterio que MigracionesTests.
+/// exactamente igual que una ficha inexistente, sin confirmar que la fila existe.
+/// PostgreSQL ejecuta las consultas de detalle y la proyección paginada del historial.
 /// </summary>
 public class AlcancePorIdTests : IAsyncLifetime
 {
@@ -250,6 +267,106 @@ public class AlcancePorIdTests : IAsyncLifetime
             new ObtenerDocumentoPorIdQuery(_documentoDeTrabajadorVisible.Id), CancellationToken.None);
 
         resultado.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_historial_solo_devuelve_y_cuenta_registros_de_fichas_visibles()
+    {
+        using var reloj = RelojDePrueba.FijarEn(_instante);
+        var (visibles, ajenas) = await PrepararFichasHistorialAsync();
+        var alcance = new AlcanceDatosServiceFalso(
+            clienteIds: [visibles["Cliente"]], centroIds: [visibles["Centro"]],
+            empresaIds: [visibles["Empresa"]], subcontrataIds: [visibles["Subcontrata"]],
+            trabajadorIds: [visibles["Trabajador"]], vehiculoIds: [visibles["Vehiculo"]]);
+        using var servicios = CrearServiciosHistorial(alcance);
+        var handler = servicios.GetRequiredService<IRequestHandler<ObtenerAuditoriaQuery, ResultadoPaginado<RegistroAuditoriaListaDto>>>();
+        using var serviciosTotales = CrearServiciosHistorial(new AlcanceDatosServiceFalso(), rol: "Consulta");
+        var handlerTotal = serviciosTotales.GetRequiredService<IRequestHandler<ObtenerAuditoriaQuery, ResultadoPaginado<RegistroAuditoriaListaDto>>>();
+        var autor = Guid.NewGuid();
+
+        using var comprobaciones = new AssertionScope();
+        foreach (var (tipo, idVisible) in visibles)
+        {
+            var registro = new RegistroAuditoria(tipo, idVisible, "Creado", null, null, autor, TipoActorAuditoria.Persona);
+            _dbContext.RegistrosAuditoria.AddRange(
+                registro,
+                new RegistroAuditoria(tipo, ajenas[tipo], "Creado", null, null, autor, TipoActorAuditoria.Persona),
+                new RegistroAuditoria("TipoNoRegistrado", idVisible, "Creado", null, null, autor, TipoActorAuditoria.Persona));
+            await _dbContext.SaveChangesAsync();
+
+            var consulta = new ObtenerAuditoriaQuery(tipo, UsuarioId: null, EntidadId: idVisible);
+            var consultaAjena = consulta with { EntidadId = ajenas[tipo] };
+            var dentro = await handler.Handle(consulta, default);
+            var fuera = await handler.Handle(consultaAjena, default);
+            var conAccesoTotal = await handlerTotal.Handle(consultaAjena, default);
+            var inexistente = await handler.Handle(consulta with { EntidadId = Guid.NewGuid() }, default);
+            var tipoNoRegistrado = await handler.Handle(consulta with { EntidadTipo = "TipoNoRegistrado" }, default);
+            var sinTipo = await handler.Handle(consulta with { EntidadTipo = null }, default);
+
+            dentro.TotalElementos.Should().Be(1, "el historial visible de {0} solo cuenta el tipo y el Id pedidos", tipo);
+            dentro.Elementos.Select(r => r.Id).Should().Equal(new[] { registro.Id }, "el historial visible de {0} conserva su registro", tipo);
+            inexistente.TotalElementos.Should().Be(0);
+            inexistente.Elementos.Should().BeEmpty();
+            fuera.Should().BeEquivalentTo(inexistente, "una ficha de {0} fuera del ámbito efectivo responde como una inexistente", tipo);
+            conAccesoTotal.TotalElementos.Should().Be(1, "el rol Consulta tiene acceso total a la ficha de {0}", tipo);
+            conAccesoTotal.Elementos.Select(r => r.EntidadId).Should().Equal(new[] { ajenas[tipo] });
+            tipoNoRegistrado.Should().BeEquivalentTo(inexistente);
+            sinTipo.Should().BeEquivalentTo(inexistente);
+        }
+    }
+
+    private async Task<(Dictionary<string, Guid> Visibles, Dictionary<string, Guid> Ajenas)> PrepararFichasHistorialAsync()
+    {
+        async Task<Dictionary<string, Guid>> PrepararAsync(Empresa clienteEmpresarial, Documento documento, string nombre, string placa)
+        {
+            var centro = await _dbContext.Centros.SingleAsync(c => c.ClienteId == clienteEmpresarial.Id);
+            var empresa = new Empresa(nombre);
+            var subcontrata = Empresa.CrearComoSubcontrata(nombre + " subcontratista", null, "Estandar");
+            var vehiculo = Vehiculo.DeEmpresa(empresa.Id, "Furgoneta", "Modelo", placa);
+            var hoy = DiaDeNegocio.Hoy();
+            var proyecto = CaeManager.Domain.Proyectos.Proyecto.Crear(clienteEmpresarial.Id, centro.Id, "Obra", hoy, null, null);
+            var visita = new Visita(centro.Id, hoy, hoy, notas: null);
+            _dbContext.AddRange(empresa, subcontrata, vehiculo, proyecto, visita);
+            await _dbContext.SaveChangesAsync();
+
+            return new()
+            {
+                ["Centro"] = centro.Id,
+                ["Cliente"] = clienteEmpresarial.Id,
+                ["Documento"] = documento.Id,
+                ["Empresa"] = empresa.Id,
+                ["Proyecto"] = proyecto.Id,
+                ["Subcontrata"] = subcontrata.Id,
+                ["Trabajador"] = documento.TrabajadorId!.Value,
+                ["Vehiculo"] = vehiculo.Id,
+                ["Visita"] = visita.Id,
+            };
+        }
+
+        var visibles = await PrepararAsync(_clienteVisible, _documentoDeTrabajadorVisible, "Montajes del Sur", "1234BBB");
+        var ajenas = await PrepararAsync(_clienteAjeno, _documentoDeTrabajadorAjeno, "Montajes del Norte", "5678BBB");
+        return (visibles, ajenas);
+    }
+
+    private ServiceProvider CrearServiciosHistorial(IAlcanceDatosService alcance, string rol = "GestorCae")
+    {
+        var servicios = new ServiceCollection();
+        servicios.AddApplication();
+        servicios.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = TenantSeedData.IdPorDefecto });
+        servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(Guid.NewGuid(), rol: rol));
+        servicios.AddSingleton<IPoliticaNotaInterna>(PoliticaNotaInternaPruebas.Con(rol));
+        servicios.AddSingleton(alcance);
+        servicios.AddSingleton<IAuditoriaQueryContext>(_dbContext);
+        servicios.AddSingleton<ICentrosQueryContext>(_dbContext);
+        servicios.AddSingleton<IDocumentosQueryContext>(_dbContext);
+        servicios.AddSingleton<IEmpresasQueryContext>(_dbContext);
+        servicios.AddSingleton<IGestionesQueryContext>(_dbContext);
+        servicios.AddSingleton<IProyectosQueryContext>(_dbContext);
+        servicios.AddSingleton<ITiposDocumentoQueryContext>(_dbContext);
+        servicios.AddSingleton<ITrabajadoresQueryContext>(_dbContext);
+        servicios.AddSingleton<IVehiculosQueryContext>(_dbContext);
+        servicios.AddSingleton<IVisitasQueryContext>(_dbContext);
+        return servicios.BuildServiceProvider();
     }
 
     [Fact]

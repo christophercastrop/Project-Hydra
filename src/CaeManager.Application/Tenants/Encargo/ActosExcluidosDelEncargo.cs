@@ -202,9 +202,9 @@ public static class ActosExcluidosDelEncargo
     /// <summary>
     /// La petición está fuera del encargo. Recibe la petición y no solo su tipo
     /// por el registro de auditoría: <see cref="ObtenerAuditoriaQuery"/> acotada
-    /// a una entidad es la pestaña de historial de una ficha, que cualquier rol
-    /// de cartera ya veía; sin entidad es el registro de auditoría del Tenant
-    /// propietario entero, que era solo del Administrador.
+    /// a una entidad es la pestaña de historial de una ficha, cuya lectura se
+    /// comprueba en el ámbito efectivo del usuario; sin entidad es el registro
+    /// de auditoría del Tenant propietario entero, reservado al rol efectivo Administrador.
     ///
     /// <para>
     /// <b>Falla cerrado</b> (ADR-013, M0c): una petición sin área resuelta

@@ -2,6 +2,7 @@ using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Plataforma;
 using CaeManager.Application.Centros;
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using MediatR;
@@ -41,8 +42,14 @@ public record CentroDetalleDto(
     PapelDeEntradaDto? PapelDeEntrada = null);
 
 public class ObtenerCentroPorIdQueryHandler(ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos, IPoliticaNotaInterna politicaNotaInterna)
-    : IRequestHandler<ObtenerCentroPorIdQuery, CentroDetalleDto?>
+    : IRequestHandler<ObtenerCentroPorIdQuery, CentroDetalleDto?>, IVisibilidadFichaDeAuditoria
 {
+    string IVisibilidadFichaDeAuditoria.EntidadTipo => "Centro";
+
+    async Task<bool> IVisibilidadFichaDeAuditoria.EsVisibleAsync(Guid entidadId, CancellationToken cancellationToken) =>
+        await alcanceDatos.CentroVisibleAsync(entidadId, cancellationToken)
+        && await centrosContext.Centros.AnyAsync(c => c.Id == entidadId, cancellationToken);
+
     public async Task<CentroDetalleDto?> Handle(ObtenerCentroPorIdQuery request, CancellationToken cancellationToken)
     {
         if (!await alcanceDatos.CentroVisibleAsync(request.Id, cancellationToken)) return null;
