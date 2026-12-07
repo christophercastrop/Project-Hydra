@@ -36,10 +36,12 @@ public class PrivacidadDeSentryTests
     public async Task La_captura_operativa_envia_tipos_pilas_y_estado_sql_y_sanea_solo_su_evento()
     {
         const string codigo = "DocumentosIa.AnalisisFallido";
+        const string codigoAgregado = "Prueba.FalloAgregado";
         const string mensajePrivado = "Documento de Persona Sintética persona@example.test";
         const string causaPrivada = "Teléfono +34900000001";
         const string rutaPrivada = "/archivos/nomina-persona.pdf";
         const string claveContextoDeCausa = "datos-del-documento-en-la-causa";
+        const string datoDeSegundaCausa = "<dato>";
         const string mensajeControl = "Mensaje de una captura ordinaria";
         const string contextoControl = "Contexto de una captura ordinaria";
         var transporte = new TransporteQueAnota();
@@ -63,7 +65,9 @@ public class PrivacidadDeSentryTests
                 new SentryAlertaOperativa().CapturarExcepcionSinMensaje(excepcion, codigo);
             }
 
-            var excepcionOrdinaria = new InvalidOperationException(mensajeControl);
+            new SentryAlertaOperativa().CapturarExcepcionSinMensaje(CrearFalloAgregado("Fallo operativo agrupado"), codigoAgregado);
+
+            var excepcionOrdinaria = CrearFalloAgregado(mensajeControl);
             excepcionOrdinaria.Data["sentry:context:" + rutaPrivada] = contextoControl;
             SentrySdk.CaptureException(excepcionOrdinaria);
             await SentrySdk.FlushAsync(TimeSpan.FromSeconds(10));
@@ -72,7 +76,7 @@ public class PrivacidadDeSentryTests
         registroSdk.Mensajes.Should().Contain(m => m.Contains(mensajeControl));
         registroSdk.Mensajes.Should().NotContain(m =>
             m.Contains(mensajePrivado) || m.Contains(causaPrivada) || m.Contains(rutaPrivada));
-        transporte.Sobres.Should().HaveCount(2);
+        transporte.Sobres.Should().HaveCount(3);
         var eventos = new List<string>();
         foreach (var sobre in transporte.Sobres)
         {
@@ -82,9 +86,20 @@ public class PrivacidadDeSentryTests
         }
 
         var ordinario = eventos.Should().ContainSingle(e => e.Contains(mensajeControl)).Which;
-        ordinario.Should().NotContain(codigo);
+        ordinario.Should().NotContainAny(codigo, codigoAgregado);
         using var documentoOrdinario = JsonDocument.Parse(ordinario.Split('\n').Single(l => l.Contains("\"exception\":")));
-        documentoOrdinario.RootElement.GetProperty("contexts").GetProperty(rutaPrivada).GetString().Should().Be(contextoControl);
+        var eventoOrdinario = documentoOrdinario.RootElement;
+        eventoOrdinario.GetProperty("contexts").GetProperty(rutaPrivada).GetString().Should().Be(contextoControl);
+        eventoOrdinario.GetProperty("contexts").GetProperty("x").GetString().Should().Be(datoDeSegundaCausa);
+        eventoOrdinario.GetProperty("tags").GetProperty("y").GetString().Should().Be(datoDeSegundaCausa);
+
+        var agregado = eventos.Should().ContainSingle(e => e.Contains(codigoAgregado)).Which;
+        using var documentoAgregado = JsonDocument.Parse(agregado.Split('\n').Single(l => l.Contains("\"exception\":")));
+        var eventoAgregado = documentoAgregado.RootElement;
+        eventoAgregado.GetProperty("contexts").TryGetProperty("x", out _).Should().BeFalse();
+        (eventoAgregado.TryGetProperty("tags", out var etiquetas) && etiquetas.TryGetProperty("y", out _)).Should().BeFalse();
+        agregado.Should().NotContain(datoDeSegundaCausa).And.NotContain(JsonEncodedText.Encode(datoDeSegundaCausa).ToString());
+
         var operativo = eventos.Should().ContainSingle(e => e.Contains(codigo)).Which;
         operativo.Should().NotContainAny("persona@example.test", "+34900000001", rutaPrivada, claveContextoDeCausa, "dato-privado");
         using var documento = JsonDocument.Parse(operativo.Split('\n').Single(l => l.Contains("\"exception\":")));
@@ -104,6 +119,14 @@ public class PrivacidadDeSentryTests
             marcos.SelectMany(m => m.EnumerateObject()).Select(p => p.Name).Should().NotContain("filename").And.NotContain("abs_path");
         }
         operativo.Should().Contain(nameof(LanzarFalloDeArchivo)).And.Contain(nameof(LanzarFalloPostgres));
+
+        AggregateException CrearFalloAgregado(string mensaje)
+        {
+            var segundaCausa = new InvalidOperationException();
+            segundaCausa.Data["sentry:context:x"] = datoDeSegundaCausa;
+            segundaCausa.Data["sentry:tag:y"] = datoDeSegundaCausa;
+            return new AggregateException(mensaje, new ArgumentException(), segundaCausa);
+        }
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

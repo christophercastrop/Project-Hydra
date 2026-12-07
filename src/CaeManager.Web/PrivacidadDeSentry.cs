@@ -258,7 +258,9 @@ public static partial class PrivacidadDeSentry
         evento.Message = null;
         if (evento.Exception is { } excepcion)
         {
-            // Sentry 6.7 copia «sentry:tag:…» y «sentry:context:…» a etiquetas y contextos con el sufijo como clave.
+            // Sentry 6.7 usa el sufijo de «sentry:tag:…» y «sentry:context:…» como nombre de la etiqueta o del contexto.
+            // Retiramos esa entrada por nombre aunque el SDK no la haya copiado (valor nulo o etiqueta no textual).
+            // Es deliberado: ante una coincidencia, se sacrifica el diagnóstico para impedir que salga un dato de la excepción.
             const string prefijoEtiqueta = "sentry:tag:";
             const string prefijoContexto = "sentry:context:";
             foreach (var causa in DiagnosticoExcepcion.EnumerarCausas(excepcion))
