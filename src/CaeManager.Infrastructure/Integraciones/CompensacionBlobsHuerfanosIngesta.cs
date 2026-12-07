@@ -12,7 +12,8 @@ namespace CaeManager.Infrastructure.Integraciones;
 /// e <see cref="IngestaWebhookWhatsAppHostedService"/> (auditoría módulo 6).
 /// En WhatsApp, el guardado previo a la respuesta automática puede confirmar adjuntos
 /// antes del guardado final del evento. La compensación comprueba las referencias
-/// confirmadas bajo la coordenada del Tenant propietario y conserva los archivos ante la duda.
+/// confirmadas bajo la coordenada del Tenant propietario. Si no puede decidir el borrado,
+/// conserva los archivos y avisa con el motivo y la cantidad, sin registrar las claves.
 /// </summary>
 internal static class CompensacionBlobsHuerfanosIngesta
 {
@@ -23,9 +24,15 @@ internal static class CompensacionBlobsHuerfanosIngesta
         EventoWebhook evento, IReadOnlyList<string> archivosGuardados, Exception falloGuardado,
         IServiceScopeFactory ambitoFactory, ILogger logger)
     {
-        // Un fallo de ingesta puede venir del guardado intermedio.
-        if (archivosGuardados.Count == 0 || evento.Estado != EstadoEventoWebhook.Completado)
+        if (archivosGuardados.Count == 0)
             return;
+
+        // Un fallo de ingesta puede venir del guardado intermedio.
+        if (evento.Estado != EstadoEventoWebhook.Completado)
+        {
+            AvisarConservacion(logger, evento.Id, "EventoNoCompletado", archivosGuardados.Count);
+            return;
+        }
 
         // La clase 23 de SQLSTATE identifica un rechazo por integridad.
         // Una desconexión o cancelación puede dejar un commit en curso.
@@ -33,11 +40,17 @@ internal static class CompensacionBlobsHuerfanosIngesta
             || (falloGuardado is DbUpdateException { InnerException: PostgresException postgres }
                 && postgres.SqlState.StartsWith("23", StringComparison.Ordinal));
         if (!guardadoRechazado)
+        {
+            AvisarConservacion(logger, evento.Id, "ResultadoGuardadoIncierto", archivosGuardados.Count);
             return;
+        }
 
         var tenantPropietarioId = evento.TenantId;
         if (tenantPropietarioId == Guid.Empty || AmbitoTenantExplicito.TenantIdActual != tenantPropietarioId)
+        {
+            AvisarConservacion(logger, evento.Id, "CoordenadaTenantPropietarioNoValida", archivosGuardados.Count);
             return;
+        }
 
         try
         {
@@ -45,21 +58,29 @@ internal static class CompensacionBlobsHuerfanosIngesta
             await using var ambitoVerificacion = ambitoFactory.CreateAsyncScope();
             var servicios = ambitoVerificacion.ServiceProvider;
             if (servicios.GetRequiredService<ITenantActual>().TenantId != tenantPropietarioId)
+            {
+                AvisarConservacion(logger, evento.Id, "TenantEfectivoDistintoDelPropietario", archivosGuardados.Count);
                 return;
+            }
 
             var consultar = servicios.GetRequiredService<ConsultarClavesConfirmadas>();
             var confirmadas = (await consultar(tenantPropietarioId, archivosGuardados, CancellationToken.None))
                 .ToHashSet(StringComparer.Ordinal);
+            // Cada subida devuelve una clave nueva. Si otra réplica reingiere el media
+            // durante la compensación, sus adjuntos nunca apuntan a las claves de este intento.
             var huerfanas = archivosGuardados.Where(clave => !confirmadas.Contains(clave)).ToArray();
             await EliminarSiOrfanosAsync(evento.Id, huerfanas, servicios.GetRequiredService<IFileStorageService>(), logger);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            logger.LogWarning(
-                "Falló la comprobación de adjuntos para compensar la ingesta de WhatsApp del evento {EventoWebhookId} ({TipoExcepcion}).",
-                evento.Id, ex.GetType().Name);
+            AvisarConservacion(logger, evento.Id, "VerificacionAdjuntosFallida", archivosGuardados.Count);
         }
     }
+
+    private static void AvisarConservacion(ILogger logger, Guid eventoId, string motivo, int cantidadClaves) =>
+        logger.LogWarning(
+            "La compensación de WhatsApp conservó {CantidadClavesConservadas} archivos del evento {EventoWebhookId} por {Motivo}.",
+            cantidadClaves, eventoId, motivo);
 
     public static async Task EliminarSiOrfanosAsync(
         Guid eventoId, IReadOnlyList<string> archivosGuardados, IFileStorageService almacenamiento, ILogger logger)

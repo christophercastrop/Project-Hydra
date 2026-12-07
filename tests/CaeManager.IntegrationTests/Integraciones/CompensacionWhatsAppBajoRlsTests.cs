@@ -17,43 +17,49 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using RegistroDeAvisos = CaeManager.IntegrationTests.Integraciones.CompensacionBlobsHuerfanosIngestaTests.RegistroDeAvisos;
 
 namespace CaeManager.IntegrationTests.Integraciones;
 
 public class CompensacionWhatsAppBajoRlsTests
 {
-    public enum FalloFinal { Concurrencia, Integridad, Consulta, ConfirmacionIncierta }
+    public enum FalloGuardado { Concurrencia, Integridad, Consulta, ConfirmacionIncierta, Intermedio }
 
     [Theory]
-    [InlineData(FalloFinal.Concurrencia, true)]
-    [InlineData(FalloFinal.Integridad, true)]
-    [InlineData(FalloFinal.Consulta, false)]
-    [InlineData(FalloFinal.ConfirmacionIncierta, false)]
-    public async Task Ante_un_fallo_final_solo_borra_el_blob_huerfano_si_puede_confirmarlo(FalloFinal caso, bool borraHuerfano)
+    [InlineData(FalloGuardado.Concurrencia, null)]
+    [InlineData(FalloGuardado.Integridad, null)]
+    [InlineData(FalloGuardado.Consulta, "VerificacionAdjuntosFallida")]
+    [InlineData(FalloGuardado.ConfirmacionIncierta, "ResultadoGuardadoIncierto")]
+    [InlineData(FalloGuardado.Intermedio, "EventoNoCompletado")]
+    public async Task Ante_un_fallo_de_guardado_solo_borra_el_blob_huerfano_si_puede_confirmarlo(FalloGuardado caso, string? motivoConservacion)
     {
         var propietario = new Tenant("Tenant propietario de la línea");
         var almacen = new AlmacenamientoFalso();
         var automatizaciones = new RegistroDeFallos();
         var whatsApp = new WhatsAppFalso();
         var deteccion = new DeteccionInactiva();
+        var registro = new RegistroDeAvisos();
+        var falloIntermedio = caso == FalloGuardado.Intermedio;
         Exception fallo = caso switch
         {
-            FalloFinal.ConfirmacionIncierta => new TimeoutException("Resultado del guardado final incierto."),
-            FalloFinal.Integridad => new DbUpdateException("Guardado final rechazado por integridad.",
+            FalloGuardado.ConfirmacionIncierta => new TimeoutException("Resultado del guardado final incierto tras subir huerfano.pdf."),
+            FalloGuardado.Integridad => new DbUpdateException("Guardado final rechazado por integridad.",
                 new PostgresException("Restricción de prueba.", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation)),
+            FalloGuardado.Intermedio => new DbUpdateConcurrencyException("Guardado intermedio rechazado tras subir confirmado.pdf."),
             _ => new DbUpdateConcurrencyException("Guardado final rechazado por concurrencia."),
         };
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: servicios =>
         {
-            RegistrarConsulta(servicios, caso == FalloFinal.Consulta);
+            RegistrarConsulta(servicios, caso == FalloGuardado.Consulta);
             servicios.AddSingleton<IFileStorageService>(almacen);
             servicios.AddSingleton<IWhatsAppCloudApiClient>(whatsApp);
             servicios.AddSingleton<IRegistroAutomatizacionesService>(automatizaciones);
             servicios.AddSingleton<IAlertaCriticaService>(deteccion);
             servicios.AddSingleton<IIntencionConversacionService>(deteccion);
-            servicios.AddScoped<IUnitOfWork>(sp => new RechazoDelGuardadoFinal(sp.GetRequiredService<CaeManagerDbContext>(), fallo));
+            servicios.AddScoped<IUnitOfWork>(sp => new RechazoDelGuardado(sp.GetRequiredService<CaeManagerDbContext>(), fallo, falloIntermedio));
             servicios.AddScoped<IEventoWebhookRepository, EventoWebhookRepository>();
             servicios.AddScoped<IConexionIntegracionRepository, ConexionIntegracionRepository>();
             servicios.AddScoped<ILineaWhatsAppRepository, LineaWhatsAppRepository>();
@@ -68,7 +74,7 @@ public class CompensacionWhatsAppBajoRlsTests
         var ambitoFactory = arnes.Servicios.GetRequiredService<IServiceScopeFactory>();
         var lider = new LiderDeUnCiclo();
         using var servicio = new IngestaWebhookWhatsAppHostedService(ambitoFactory, lider,
-            new SenalIngestaWhatsApp(), TimeProvider.System, NullLogger<IngestaWebhookWhatsAppHostedService>.Instance);
+            new SenalIngestaWhatsApp(), TimeProvider.System, registro);
         await servicio.StartAsync(CancellationToken.None);
         try
         {
@@ -80,15 +86,20 @@ public class CompensacionWhatsAppBajoRlsTests
         }
 
         automatizaciones.Fallo.Should().Be(fallo.Message, "se alcanzó el guardado final y su error sobrevivió a la compensación");
-        almacen.Subidas.Should().Equal("confirmado.pdf", "huerfano.pdf");
-        whatsApp.Envios.Should().Be(1);
+        almacen.Subidas.Should().Equal(falloIntermedio ? new[] { "confirmado.pdf" } : new[] { "confirmado.pdf", "huerfano.pdf" });
+        whatsApp.Envios.Should().Be(falloIntermedio ? 0 : 1);
         using var coordenada = AmbitoTenantExplicito.Establecer(propietario.Id);
         await using var verificacion = ambitoFactory.CreateAsyncScope();
         var bd = verificacion.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         (await bd.EventosWebhook.Where(e => e.Id == evento.Id).Select(e => e.Estado).SingleAsync())
             .Should().Be(EstadoEventoWebhook.Procesando);
-        (await bd.AdjuntosMensaje.Select(a => a.ArchivoUrl).ToListAsync()).Should().Equal("confirmado.pdf");
-        almacen.Borradas.Should().Equal(borraHuerfano ? new[] { "huerfano.pdf" } : Array.Empty<string>());
+        (await bd.AdjuntosMensaje.Select(a => a.ArchivoUrl).ToListAsync()).Should()
+            .Equal(falloIntermedio ? Array.Empty<string>() : new[] { "confirmado.pdf" });
+        almacen.Borradas.Should().Equal(motivoConservacion is null ? new[] { "huerfano.pdf" } : Array.Empty<string>());
+        if (motivoConservacion is null)
+            registro.Entradas.Where(e => e.Campos.ContainsKey("Motivo")).Should().BeEmpty();
+        else
+            ComprobarAviso(registro, evento.Id, motivoConservacion, almacen.Subidas);
     }
 
     [Fact]
@@ -111,35 +122,106 @@ public class CompensacionWhatsAppBajoRlsTests
         var ambitoFactory = arnes.Servicios.GetRequiredService<IServiceScopeFactory>();
         var rechazo = new DbUpdateConcurrencyException();
         string[] archivos = ["confirmado.pdf", "huerfano.pdf"];
+        await CrearAdjuntoAsync(ambitoFactory, propietario.Id, evento.ConexionIntegracionId, archivos[0]);
 
-        using (AmbitoTenantExplicito.Establecer(propietario.Id))
-        {
-            await using var ambito = ambitoFactory.CreateAsyncScope();
-            var bd = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-            var conversacion = Conversacion.CrearWhatsApp("+34600000002", evento.ConexionIntegracionId, null, null);
-            var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600000002", "Documento");
-            mensaje.AgregarAdjunto(archivos[0], "application/pdf", 1, archivos[0]);
-            bd.Conversaciones.Add(conversacion);
-            await bd.SaveChangesAsync();
-        }
-
+        var registroSinCoordenada = new RegistroDeAvisos();
         await using (var ambitoAjeno = ambitoFactory.CreateAsyncScope())
         {
             var bd = ambitoAjeno.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-            (await bd.AdjuntosMensaje.AnyAsync()).Should().BeFalse("el usuario de otro Tenant propietario no ve el adjunto confirmado");
-            await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(evento, archivos, rechazo, ambitoFactory, NullLogger.Instance);
+            (await bd.AdjuntosMensaje.IgnoreQueryFilters().AnyAsync()).Should().BeFalse("RLS oculta al usuario el adjunto del otro Tenant propietario");
+            await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(evento, archivos, rechazo, ambitoFactory, registroSinCoordenada);
         }
         almacen.Borradas.Should().BeEmpty();
+        ComprobarAviso(registroSinCoordenada, evento.Id, "CoordenadaTenantPropietarioNoValida", archivos);
+
+        var registroConTenantAjeno = new RegistroDeAvisos();
+        await using var serviciosConTenantAjeno = new ServiceCollection()
+            .AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = otro.Id })
+            .AddSingleton<CompensacionBlobsHuerfanosIngesta.ConsultarClavesConfirmadas>((_, _, _) => Task.FromResult(new List<string>()))
+            .AddSingleton<IFileStorageService>(almacen)
+            .BuildServiceProvider();
+        using (AmbitoTenantExplicito.Establecer(propietario.Id))
+            await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(evento, archivos, rechazo,
+                serviciosConTenantAjeno.GetRequiredService<IServiceScopeFactory>(), registroConTenantAjeno);
+        almacen.Borradas.Should().BeEmpty("la coordenada explícita sola no autoriza a compensar");
+        ComprobarAviso(registroConTenantAjeno, evento.Id, "TenantEfectivoDistintoDelPropietario", archivos);
 
         using (AmbitoTenantExplicito.Establecer(propietario.Id))
             await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(evento, archivos, rechazo, ambitoFactory, NullLogger.Instance);
         almacen.Borradas.Should().Equal("huerfano.pdf", "bajo la coordenada del Tenant propietario se conserva el adjunto confirmado y se elimina el huérfano");
     }
 
+    [Fact]
+    public async Task Un_adjunto_de_otro_Tenant_propietario_con_la_misma_clave_no_protege_el_archivo_huerfano()
+    {
+        var propietario = new Tenant("Tenant propietario de la línea");
+        var otro = new Tenant("Otro Tenant propietario con la misma clave");
+        var almacen = new AlmacenamientoFalso();
+        await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: servicios =>
+        {
+            RegistrarConsulta(servicios);
+            servicios.AddSingleton<IFileStorageService>(almacen);
+        });
+        await CrearTenantsAsync(arnes, propietario, otro);
+        var evento = await CrearEventoAsync(arnes, propietario.Id);
+        evento.MarcarProcesado();
+        var ambitoFactory = arnes.Servicios.GetRequiredService<IServiceScopeFactory>();
+        var confirmada = await almacen.GuardarAsync(Stream.Null, "confirmado.pdf");
+        var compartida = await almacen.GuardarAsync(Stream.Null, "misma-clave.pdf");
+        await CrearAdjuntoAsync(ambitoFactory, propietario.Id, evento.ConexionIntegracionId, confirmada);
+        await CrearAdjuntoAsync(ambitoFactory, otro.Id, null, compartida);
+
+        using (AmbitoTenantExplicito.Establecer(otro.Id))
+        {
+            await using var ambito = ambitoFactory.CreateAsyncScope();
+            var bd = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            (await bd.AdjuntosMensaje.IgnoreQueryFilters().Select(a => a.ArchivoUrl).ToListAsync()).Should().Equal(compartida);
+            (await bd.ObtenerClavesAdjuntosConfirmadosAsync(propietario.Id, [compartida], CancellationToken.None))
+                .Should().BeEmpty("la consulta debe acotar también por el Tenant propietario del evento");
+        }
+
+        using var coordenada = AmbitoTenantExplicito.Establecer(propietario.Id);
+        await using var verificacion = ambitoFactory.CreateAsyncScope();
+        var bdPropietario = verificacion.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        (await bdPropietario.AdjuntosMensaje.IgnoreQueryFilters().Select(a => a.ArchivoUrl).ToListAsync()).Should().Equal(confirmada);
+        await CompensacionBlobsHuerfanosIngesta.CompensarWhatsAppAsync(evento, [confirmada, compartida],
+            new DbUpdateConcurrencyException(), ambitoFactory, NullLogger.Instance);
+        almacen.Borradas.Should().Equal(compartida, "solo una referencia del Tenant propietario protege el archivo");
+    }
+
+    private static void ComprobarAviso(RegistroDeAvisos registro, Guid eventoId, string motivo, IReadOnlyList<string> claves)
+    {
+        var aviso = registro.Entradas.Where(e => e.Campos.ContainsKey("Motivo")).Should().ContainSingle().Subject;
+        aviso.Nivel.Should().Be(LogLevel.Warning);
+        aviso.Campos["EventoWebhookId"].Should().Be(eventoId);
+        aviso.Campos["Motivo"].Should().Be(motivo);
+        aviso.Campos["CantidadClavesConservadas"].Should().Be(claves.Count);
+        foreach (var clave in claves)
+            aviso.Texto.Should().NotContain(clave);
+    }
+
+    private static async Task CrearAdjuntoAsync(IServiceScopeFactory ambitoFactory, Guid tenantPropietarioId, Guid? conexionId, string clave)
+    {
+        using var coordenada = AmbitoTenantExplicito.Establecer(tenantPropietarioId);
+        await using var ambito = ambitoFactory.CreateAsyncScope();
+        var bd = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        if (conexionId is null)
+        {
+            var conexion = new ConexionIntegracion("+34600000003", "Línea de otro Tenant propietario", proveedor: ProveedorIntegracion.WhatsApp);
+            bd.ConexionesIntegracion.Add(conexion);
+            conexionId = conexion.Id;
+        }
+        var conversacion = Conversacion.CrearWhatsApp("+34600000002", conexionId.Value, null, null);
+        var mensaje = conversacion.AgregarMensaje(DireccionMensaje.Entrante, CanalConversacion.WhatsApp, "+34600000002", "Documento");
+        mensaje.AgregarAdjunto(clave, "application/pdf", 1, clave);
+        bd.Conversaciones.Add(conversacion);
+        await bd.SaveChangesAsync();
+    }
+
     private static void RegistrarConsulta(IServiceCollection servicios, bool fallar = false)
     {
         servicios.AddScoped<CompensacionBlobsHuerfanosIngesta.ConsultarClavesConfirmadas>(sp => fallar
-            ? (_, _, _) => throw new TimeoutException("No se pudo leer la base de datos.")
+            ? (_, _, _) => throw new TimeoutException("No se pudo comprobar la clave huerfano.pdf.")
             : sp.GetRequiredService<CaeManagerDbContext>().ObtenerClavesAdjuntosConfirmadosAsync);
     }
 
@@ -172,10 +254,11 @@ public class CompensacionWhatsAppBajoRlsTests
         public Guid? TenantId => AmbitoTenantExplicito.TenantIdActual ?? tenantUsuarioId;
     }
 
-    private sealed class RechazoDelGuardadoFinal(CaeManagerDbContext bd, Exception fallo) : IUnitOfWork
+    private sealed class RechazoDelGuardado(CaeManagerDbContext bd, Exception fallo, bool falloIntermedio) : IUnitOfWork
     {
+        // En el caso intermedio también falla el guardado final del estado Pendiente y se alcanza la compensación.
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
-            bd.EventosWebhook.Local.Any(e => e.Estado == EstadoEventoWebhook.Completado)
+            bd.EventosWebhook.Local.Any(e => falloIntermedio || e.Estado == EstadoEventoWebhook.Completado)
                 ? Task.FromException<int>(fallo)
                 : bd.SaveChangesAsync(cancellationToken);
     }
