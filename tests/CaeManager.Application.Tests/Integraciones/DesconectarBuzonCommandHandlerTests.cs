@@ -912,6 +912,49 @@ public class DesconectarBuzonCommandHandlerTests
         unitOfWork.VecesGuardado.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_conexion_fuera_del_ambito_visible_no_llega_a_Graph_y_el_borrado_autorizado_registra_sin_datos_personales(
+        bool lanza)
+    {
+        const string correo = "persona@ejemplo.test";
+        var (conexion, conexiones, suscripciones) = ConSuscripcion();
+        var graph = new Microsoft365GraphClientFalso();
+        if (lanza)
+            graph.ExcepcionEliminacion = new InvalidOperationException($"Fallo al borrar la suscripción de {correo}.");
+        else
+            graph.ErrorEliminacion = Error.Crear(CodigosErrorMicrosoft365.Transitorio, $"Fallo al borrar la suscripción de {correo}.");
+
+        var registro = new RegistroQueCapturaTodo<DesconectarBuzonCommandHandler>();
+        var reclamaciones = new ReclamacionBuzonIntegracionRepositorioFalso();
+        var credenciales = new CredencialIntegracionRepositorioFalso { CredencialParaCualquierConexion = true };
+        var unitOfWork = new UnitOfWorkFalso();
+        var comando = new DesconectarBuzonCommand(conexion.Id);
+        var fueraDelAmbitoVisible = CrearHandler(conexiones, suscripciones, reclamaciones,
+            new AlcanceQueRetiraLaConexion(consultasVisibles: 0), graph, credenciales, unitOfWork, logger: registro);
+
+        var rechazado = await fueraDelAmbitoVisible.Handle(comando, CancellationToken.None);
+
+        rechazado.Error.Codigo.Should().Be("ConexionIntegracion.NoEncontrada");
+        graph.SuscripcionesEliminadas.Should().BeEmpty();
+        unitOfWork.VecesGuardado.Should().Be(0);
+        registro.Entradas.Should().BeEmpty();
+
+        var dentroDelAmbitoVisible = CrearHandler(conexiones, suscripciones, reclamaciones,
+            new AlcanceDatosServiceFalso(), graph, credenciales, unitOfWork, logger: registro);
+        var resultado = await dentroDelAmbitoVisible.Handle(comando, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        graph.SuscripcionesEliminadas.Should().Equal(["sub-1"]);
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        var aviso = lanza ? "El borrado de la suscripción" : "No se pudo eliminar la suscripción";
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning && e.Contenido.Contains(aviso)).Which.Contenido
+            .Should().Contain("SubscriptionId=sub-1")
+            .And.Contain($"ConexionId={conexion.Id}")
+            .And.Contain(lanza ? "Diagnostico=InvalidOperationException" : CodigosErrorMicrosoft365.Transitorio);
+    }
+
     [Fact]
     public async Task La_cancelacion_pedida_durante_el_borrado_se_propaga_y_deja_la_marca_guardada()
     {

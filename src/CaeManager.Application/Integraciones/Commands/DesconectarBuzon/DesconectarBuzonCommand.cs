@@ -315,7 +315,8 @@ public class DesconectarBuzonCommandHandler(
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "El borrado de la suscripción {SubscriptionId} de {ConexionId} lanzó.", graphSubscriptionId, conexion.Id);
+            logger.LogWarning("El borrado de la suscripción {SubscriptionId} de {ConexionId} lanzó. {Diagnostico}",
+                graphSubscriptionId, conexion.Id, DiagnosticoExcepcion.Describir(ex));
             motivoFallo = ex.GetType().Name;
         }
 
@@ -398,22 +399,23 @@ public class DesconectarBuzonCommandHandler(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "No se pudo guardar la marca de hueco de {ConexionId} tras desconectar.", conexionId);
+            logger.LogError("No se pudo guardar la marca de hueco de {ConexionId} tras desconectar. {Diagnostico}",
+                conexionId, DiagnosticoExcepcion.Describir(ex));
             descarteCambios.DescartarCambiosPendientes();
         }
 
         return null;
     }
 
-    /// <returns>null si Graph confirmó el borrado; si no, el motivo.</returns>
+    /// <returns>null si Graph confirmó el borrado; si no, un motivo fijo o el código de error para el registro.</returns>
     private async Task<string?> EliminarEnGraphAsync(
         Result<string>? accessTokenResultado, string graphSubscriptionId, CancellationToken cancellationToken)
     {
         if (accessTokenResultado is not { EsExitoso: true })
-            return accessTokenResultado?.Error.Mensaje ?? "sin token";
+            return accessTokenResultado?.Error.Codigo ?? "sin token";
 
         var eliminarResultado = await graphClient.EliminarSuscripcionAsync(accessTokenResultado.Valor, graphSubscriptionId, cancellationToken);
-        return eliminarResultado.EsFallido ? eliminarResultado.Error.Mensaje : null;
+        return eliminarResultado.EsFallido ? eliminarResultado.Error.Codigo : null;
     }
 
     /// <summary>
@@ -457,8 +459,8 @@ public class DesconectarBuzonCommandHandler(
                 if (intento >= IntentosGuardadoMarca)
                 {
                     logger.LogError(
-                        ex, "No se pudo guardar la marca de hueco de {ConexionId} al desconectar: {Intentos} colisiones seguidas.",
-                        conexion.Id, intento);
+                        "No se pudo guardar la marca de hueco de {ConexionId} al desconectar: {Intentos} colisiones seguidas. {Diagnostico}",
+                        conexion.Id, intento, DiagnosticoExcepcion.Describir(ex));
                     if (lanzarSiSeAgota)
                         throw;
 

@@ -225,9 +225,9 @@ public class ConectarBuzonMicrosoft365CommandHandler(
             }
             catch (Exception exCompensacion)
             {
-                logger.LogWarning(exCompensacion,
-                    "No se pudo eliminar la suscripción huérfana {SubscriptionId} tras un fallo al conectar el buzón.",
-                    graphSubscriptionId);
+                logger.LogWarning(
+                    "No se pudo eliminar la suscripción huérfana {SubscriptionId} tras un fallo al conectar el buzón. {Diagnostico}",
+                    graphSubscriptionId, DiagnosticoExcepcion.Describir(exCompensacion));
             }
         }
     }

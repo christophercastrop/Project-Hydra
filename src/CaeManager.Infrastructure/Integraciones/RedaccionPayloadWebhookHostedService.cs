@@ -61,7 +61,7 @@ public class RedaccionPayloadWebhookHostedService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Falló un ciclo de redacción de payload de webhook.");
+            logger.LogError("Falló un ciclo de redacción de payload de webhook. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
         }
     }
 
@@ -93,9 +93,9 @@ public class RedaccionPayloadWebhookHostedService(
             }
             catch (Exception ex)
             {
-                logger.LogError(ex,
-                    "Falló la redacción de payload de webhook del tenant {TenantId}; se continúa con el resto de tenants en este ciclo.",
-                    tenantId);
+                logger.LogError(
+                    "Falló la redacción de payload de webhook del Tenant propietario {TenantId}; se continúa con el resto de Tenants en este ciclo. {Diagnostico}",
+                    tenantId, DiagnosticoExcepcion.Describir(ex));
             }
         }
     }

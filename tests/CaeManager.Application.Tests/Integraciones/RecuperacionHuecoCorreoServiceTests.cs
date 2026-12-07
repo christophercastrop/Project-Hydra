@@ -6,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Comunicaciones;
 using CaeManager.Domain.Integraciones;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -48,9 +49,10 @@ public class RecuperacionHuecoCorreoServiceTests
             Suscripciones.Agregar(new SuscripcionWebhook(Conexion.Id, "sub-1", "estado", DateTime.UtcNow.AddDays(2)));
         }
 
-        public RecuperacionHuecoCorreoService Servicio() =>
+        public RecuperacionHuecoCorreoService Servicio(ILogger<RecuperacionHuecoCorreoService>? logger = null) =>
             new(Conexiones, Eventos, Conversaciones, Suscripciones, Graph,
-                new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), Graph), UnitOfWork, Cerrojo, Descarte, NullLogger<RecuperacionHuecoCorreoService>.Instance);
+                new AccesoGraphService(new CredencialIntegracionRepositorioFalso(), Graph), UnitOfWork, Cerrojo, Descarte,
+                logger ?? NullLogger<RecuperacionHuecoCorreoService>.Instance);
 
         public Task<ResultadoRecuperacionHueco> PasadaAsync(CancellationToken cancellationToken = default) =>
             Servicio().RecuperarConexionAsync(Conexion.Id, cancellationToken);
@@ -902,5 +904,40 @@ public class RecuperacionHuecoCorreoServiceTests
 
         escenario.Descarte.Veces.Should().Be(1);
         escenario.Graph.ListadosRecibidosPedidos.Should().BeEmpty("el inicio no llegó a guardarse");
+    }
+
+    [Fact]
+    public async Task El_registro_del_fallo_al_recuperar_un_hueco_excluye_el_correo_y_la_excepcion()
+    {
+        const string correo = "persona@ejemplo.test";
+        var escenario = new Escenario(TimeSpan.FromHours(3));
+        escenario.UnitOfWork.ExcepcionAlGuardar = new InvalidOperationException($"No se pudo guardar el hueco de {correo}.");
+        var registro = new RegistroQueCapturaTodo<RecuperacionHuecoCorreoService>();
+
+        await escenario.Servicio(registro).RecuperarDelTenantActualAsync(CancellationToken.None);
+
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido
+            .Should().Contain("Falló la recuperación del hueco de correo")
+            .And.Contain($"ConexionId={escenario.Conexion.Id}")
+            .And.Contain("Diagnostico=InvalidOperationException");
+    }
+
+    [Fact]
+    public async Task El_registro_de_una_pagina_fallida_usa_el_codigo_del_error()
+    {
+        const string correo = "persona@ejemplo.test";
+        var escenario = new Escenario(TimeSpan.FromHours(3));
+        escenario.Graph.PaginasRecibidos.Add(Result.Fallo<PaginaMensajesRecibidosGraphDto>(
+            Error.Crear(CodigosErrorMicrosoft365.Transitorio, $"No se pudo listar el correo de {correo}.")));
+        var registro = new RegistroQueCapturaTodo<RecuperacionHuecoCorreoService>();
+
+        await escenario.Servicio(registro).RecuperarDelTenantActualAsync(CancellationToken.None);
+
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido
+            .Should().Contain("Falló la página")
+            .And.Contain($"ConexionId={escenario.Conexion.Id}")
+            .And.Contain($"CodigoError={CodigosErrorMicrosoft365.Transitorio}");
     }
 }

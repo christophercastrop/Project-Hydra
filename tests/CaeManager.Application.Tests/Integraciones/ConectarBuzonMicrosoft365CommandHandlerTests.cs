@@ -5,6 +5,7 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Integraciones;
 using FluentAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -23,12 +24,13 @@ public class ConectarBuzonMicrosoft365CommandHandlerTests
         AlcanceDatosServiceFalso alcanceDatos,
         Microsoft365GraphClientFalso graphClient,
         DirectorioUsuariosServiceFalso? directorioUsuarios = null,
-        IntegracionesQueryContextFalso? queryContext = null, string? rol = "Administrador") =>
+        IntegracionesQueryContextFalso? queryContext = null, string? rol = "Administrador",
+        ILogger<ConectarBuzonMicrosoft365CommandHandler>? logger = null) =>
         new(conexionRepositorio, credencialRepositorio, suscripcionRepositorio, reclamacionRepositorio,
             queryContext ?? new IntegracionesQueryContextFalso(), clienteRepositorio, alcanceDatos,
             new CurrentUserServiceFalso(Guid.NewGuid(), rol),
             directorioUsuarios ?? new DirectorioUsuariosServiceFalso(), graphClient, new TenantActualFalso(TenantId),
-            NullLogger<ConectarBuzonMicrosoft365CommandHandler>.Instance);
+            logger ?? NullLogger<ConectarBuzonMicrosoft365CommandHandler>.Instance);
 
     [Fact]
     public async Task Conecta_un_buzon_del_propio_tenant_y_persiste_conexion_credencial_y_suscripcion()
@@ -507,6 +509,34 @@ public class ConectarBuzonMicrosoft365CommandHandlerTests
         resultado.Error.Codigo.Should().Be("Integraciones.Microsoft365.BuzonYaConectado");
         reclamacionRepositorio.VecesGuardado.Should().Be(0);
         graphClient.SuscripcionesEliminadas.Should().ContainSingle("la suscripción creada en Graph no debe quedar huérfana");
+    }
+
+    [Fact]
+    public async Task El_fallo_al_compensar_un_alta_registra_la_suscripcion_sin_datos_personales()
+    {
+        const string correo = "persona@ejemplo.test";
+        var graph = new Microsoft365GraphClientFalso
+        {
+            ExcepcionEliminacion = new InvalidOperationException($"No se pudo eliminar la suscripción de {correo}.")
+        };
+        var registro = new RegistroQueCapturaTodo<ConectarBuzonMicrosoft365CommandHandler>();
+        var handler = CrearHandler(
+            new ConexionIntegracionRepositorioFalso(), new CredencialIntegracionRepositorioFalso(), new SuscripcionWebhookRepositorioFalso(),
+            new ReclamacionBuzonIntegracionRepositorioFalso { BuzonYaReclamado = true },
+            new EmpresaRepositorioFalso(), new AlcanceDatosServiceFalso(), graph, logger: registro);
+
+        var resultado = await handler.Handle(
+            new ConectarBuzonMicrosoft365Command(
+                "cae@tenant.test", "Buzón CAE", ClienteId: null, "access-token", "refresh-token", "https://hydra.local", "inbox-x"),
+            CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConectarBuzonMicrosoft365CommandHandler.CodigoBuzonYaConectado);
+        var suscripcion = graph.SuscripcionesEliminadas.Should().ContainSingle().Which;
+        registro.DebeEstarLimpioDeDatosPersonales(correo);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido
+            .Should().Contain("No se pudo eliminar la suscripción huérfana")
+            .And.Contain($"SubscriptionId={suscripcion}")
+            .And.Contain("Diagnostico=InvalidOperationException");
     }
 
     private sealed class TenantActualFalso(Guid? tenantId) : ITenantActual
