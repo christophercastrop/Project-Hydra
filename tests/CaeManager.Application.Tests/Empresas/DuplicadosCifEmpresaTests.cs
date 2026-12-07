@@ -10,11 +10,13 @@ using CaeManager.Application.Importacion.Commands.EjecutarImportacionCombinada;
 using CaeManager.Application.Subcontratas.Commands.CrearSubcontrata;
 using CaeManager.Application.Subcontratas.Commands.EditarSubcontrata;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Operaciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.RelacionesEmpresariales;
 using FluentAssertions;
+using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Application.Tests.Empresas;
@@ -25,6 +27,35 @@ public class DuplicadosCifEmpresaTests
     {
         "CrearCliente", "EditarCliente", "CrearEmpresa", "EditarEmpresa", "CrearSubcontrata", "EditarSubcontrata"
     };
+
+    [Theory]
+    [InlineData("CrearCliente")]
+    [InlineData("CrearEmpresa")]
+    [InlineData("CrearSubcontrata")]
+    public async Task Alta_con_Cif_duplicado_solo_distingue_la_baja_dentro_del_ambito_efectivo(string comando)
+    {
+        var (repo, propia) = Preparar();
+        var existente = new Empresa("Organización reservada", "B12345674");
+        repo.Agregar(existente);
+        var uow = new UnitOfWorkFalso();
+        var fuera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [propia.Id]);
+        var dentro = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [existente.Id]);
+
+        var activaFuera = await Ejecutar(comando, repo, propia, uow, " b12345674 ", fuera);
+        var activaDentro = await Ejecutar(comando, repo, propia, uow, " b12345674 ", dentro);
+        existente.MarcarComoEliminado(Guid.NewGuid());
+        var bajaFuera = await Ejecutar(comando, repo, propia, uow, " b12345674 ", fuera);
+        var bajaDentro = await Ejecutar(comando, repo, propia, uow, " b12345674 ", dentro);
+
+        var prefijo = comando["Crear".Length..];
+        AfirmarCifDuplicado(activaFuera, prefijo);
+        AfirmarCifDuplicado(bajaFuera, prefijo);
+        AfirmarCifDuplicado(activaDentro, prefijo);
+        bajaFuera.Should().BeOfType<Result<Guid>>();
+        bajaDentro.Error.Codigo.Should().Be("Empresa.CifDeBaja");
+        bajaDentro.Error.Mensaje.Should().Contain("Restáurala");
+        uow.VecesGuardado.Should().Be(0);
+    }
 
     [Theory]
     [MemberData(nameof(Comandos))]
@@ -96,32 +127,48 @@ public class DuplicadosCifEmpresaTests
     }
 
     private static async Task<Result> Ejecutar(string comando, EmpresaRepositorioFalso repo, Empresa empresa,
-        UnitOfWorkFalso uow, string cif)
+        UnitOfWorkFalso uow, string cif, IAlcanceDatosService? ambito = null)
     {
         var contexto = new CaeManager.Application.Tests.Documentos.EmpresasQueryContextFalso();
-        var alcance = new AlcanceDatosServiceFalso();
+        var alcance = ambito ?? new AlcanceDatosServiceFalso();
         var relaciones = new RelacionesVacias();
         return comando switch
         {
-            "CrearCliente" => await new CrearClienteCommandHandler(repo, uow, new CurrentUserServiceFalso(),
+            "CrearCliente" => await TraducirAltaAsync(new CrearClienteCommandHandler(repo, uow, new CurrentUserServiceFalso(),
                 new TransaccionDeComandoFalsa(), new BloqueoCarteraUsuarioFalso(),
-                new DirectorioDestinosCarteraFalso(new DestinoCartera(true, "GestorCae", null, false)))
-                .Handle(new CrearClienteCommand("Nueva identidad", cif, false, null), default),
+                new DirectorioDestinosCarteraFalso(new DestinoCartera(true, "GestorCae", null, false))),
+                new CrearClienteCommand("Nueva identidad", cif, false, null), alcance),
             "EditarCliente" => await new EditarClienteCommandHandler(repo, alcance, uow, new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarClienteCommand(empresa.Id, "Nueva identidad", cif, false, null, empresa.Version), default),
-            "CrearEmpresa" => await new CrearEmpresaCommandHandler(repo, relaciones, contexto, alcance, uow, CaeManager.Application.Tests.Empresas.LimitesDePrueba.SinEmpresaPropia())
-                .Handle(new CrearEmpresaCommand("Nueva identidad", cif, []), default),
+            "CrearEmpresa" => await TraducirAltaAsync(
+                new CrearEmpresaCommandHandler(repo, relaciones, contexto, alcance, uow, LimitesDePrueba.SinEmpresaPropia()),
+                new CrearEmpresaCommand("Nueva identidad", cif, []), alcance),
             "EditarEmpresa" => await new EditarEmpresaCommandHandler(repo, relaciones, contexto, null!, alcance, uow,
                     new Configuracion.TenantActualFijo(Guid.NewGuid()), Comercial.OutboundCerradoTenantTecFijo.Abierto(),
                     new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarEmpresaCommand(empresa.Id, "Nueva identidad", cif, [], Version: empresa.Version), default),
-            "CrearSubcontrata" => await new CrearSubcontrataCommandHandler(repo, relaciones, contexto, alcance, uow)
-                .Handle(new CrearSubcontrataCommand("Nueva identidad", cif, [], []), default),
+            "CrearSubcontrata" => await TraducirAltaAsync(new CrearSubcontrataCommandHandler(repo, relaciones, contexto, alcance, uow),
+                new CrearSubcontrataCommand("Nueva identidad", cif, [], []), alcance),
             "EditarSubcontrata" => await new EditarSubcontrataCommandHandler(repo, relaciones, contexto, null!, alcance, uow,
                     new Configuracion.TenantActualFijo(Guid.NewGuid()), Comercial.OutboundCerradoTenantTecFijo.Abierto(), new UsoCifEmpresaContratistaEnMemoria())
                 .Handle(new EditarSubcontrataCommand(empresa.Id, "Nueva identidad", cif, [], [], empresa.Version), default),
             _ => throw new ArgumentOutOfRangeException(nameof(comando))
         };
+    }
+
+    internal static async Task<Result<Guid>> TraducirAltaAsync<TComando>(IRequestHandler<TComando, Result<Guid>> handler,
+        TComando comando, IAlcanceDatosService alcance) where TComando : IRequest<Result<Guid>>
+    {
+        using var proveedor = new ServiceCollection().AddSingleton(alcance).BuildServiceProvider();
+        return await new DuplicadosEmpresaBehavior<TComando, Result<Guid>>(proveedor)
+            .Handle(comando, ct => handler.Handle(comando, ct), default);
+    }
+
+    private static void AfirmarCifDuplicado(Result resultado, string prefijo)
+    {
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(prefijo + ".CifDuplicado");
+        resultado.Error.Mensaje.Should().Be("Ya existe una empresa con este CIF.");
     }
 
     [Theory]
@@ -178,30 +225,97 @@ public class DuplicadosCifEmpresaTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Carrera_se_traduce_al_mismo_error_de_dominio(bool baja)
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Carrera_relee_el_ambito_efectivo_antes_de_detallar_el_Cif(bool baja, bool revocar)
     {
         var repo = new EmpresaRepositorioFalso();
         var existente = new Empresa("Ganadora", "B12345674");
         if (baja)
             existente.MarcarComoEliminado(Guid.NewGuid());
         repo.Agregar(existente);
-        var behavior = new DuplicadosEmpresaBehavior<CrearEmpresaCommand, Result<Guid>>(Proveedor(repo));
+        var alcance = new AlcanceMemoizadoRevocableFalso(
+            new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: [existente.Id]));
+        using var proveedor = new ServiceCollection().AddSingleton<IEmpresaRepository>(repo)
+            .AddSingleton<IAlcanceDatosService>(alcance).AddSingleton<IInvalidadorAlcance>(alcance).BuildServiceProvider();
+        var behavior = new DuplicadosEmpresaBehavior<CrearEmpresaCommand, Result<Guid>>(proveedor);
         var resultado = await behavior.Handle(new CrearEmpresaCommand("Nueva", "B12345674", []),
-            _ => throw new CifEmpresaDuplicadoException("B12345674", new InvalidOperationException()), default);
-        resultado.Error.Codigo.Should().Be(baja ? "Empresa.CifDeBaja" : "Empresa.CifDuplicado");
+            async ct =>
+            {
+                (await alcance.ObtenerEmpresaIdsVisiblesAsync(ct)).Should().Contain(existente.Id);
+                if (revocar)
+                    alcance.Revocar();
+                throw new CifEmpresaDuplicadoException("B12345674", new InvalidOperationException());
+            }, default);
+        if (baja && !revocar)
+            resultado.Error.Codigo.Should().Be("Empresa.CifDeBaja");
+        else
+            AfirmarCifDuplicado(resultado, "Empresa");
     }
 
-    [Fact]
-    public async Task Carrera_en_un_comando_de_Cliente_devuelve_el_mismo_codigo_que_su_comprobacion_previa()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Carrera_de_Cif_en_Cliente_empresarial_y_Subcontrata_respeta_el_ambito_efectivo(bool baja, bool visible)
     {
         var repo = new EmpresaRepositorioFalso();
-        repo.Agregar(new Empresa("Ganadora", "B12345674"));
-        var behavior = new DuplicadosEmpresaBehavior<CrearClienteCommand, Result<Guid>>(Proveedor(repo));
-        var resultado = await behavior.Handle(new CrearClienteCommand("Nueva", "B12345674", false, null),
-            _ => throw new CifEmpresaDuplicadoException("B12345674", new InvalidOperationException()), default);
-        resultado.Error.Codigo.Should().Be("Cliente.CifDuplicado");
+        var ganadora = new Empresa("Ganadora", "B12345674");
+        if (baja)
+            ganadora.MarcarComoEliminado(Guid.NewGuid());
+        repo.Agregar(ganadora);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: visible ? [ganadora.Id] : []);
+        using var proveedor = new ServiceCollection().AddSingleton<IEmpresaRepository>(repo)
+            .AddSingleton<IAlcanceDatosService>(alcance).BuildServiceProvider();
+        var carrera = new CifEmpresaDuplicadoException("B12345674", new InvalidOperationException());
+
+        var cliente = await new DuplicadosEmpresaBehavior<CrearClienteCommand, Result<Guid>>(proveedor)
+            .Handle(new CrearClienteCommand("Nueva", "B12345674", false, null), _ => throw carrera, default);
+        var subcontrata = await new DuplicadosEmpresaBehavior<CrearSubcontrataCommand, Result<Guid>>(proveedor)
+            .Handle(new CrearSubcontrataCommand("Nueva", "B12345674", [], []), _ => throw carrera, default);
+
+        if (baja && visible)
+        {
+            cliente.Error.Codigo.Should().Be("Empresa.CifDeBaja");
+            subcontrata.Error.Codigo.Should().Be("Empresa.CifDeBaja");
+        }
+        else
+        {
+            AfirmarCifDuplicado(cliente, "Cliente");
+            AfirmarCifDuplicado(subcontrata, "Subcontrata");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Carrera_con_varias_candidatas_solo_detalla_una_baja_visible(bool segundaVisible)
+    {
+        var repo = new EmpresaRepositorioFalso();
+        var primera = new Empresa("Primera candidata", "B12345674");
+        var segunda = new Empresa("Segunda candidata", "P1234567D");
+        primera.MarcarComoEliminado(Guid.NewGuid());
+        segunda.MarcarComoEliminado(Guid.NewGuid());
+        repo.Agregar(primera);
+        repo.Agregar(segunda);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: segundaVisible ? [segunda.Id] : []);
+        using var proveedor = new ServiceCollection().AddSingleton<IEmpresaRepository>(repo)
+            .AddSingleton<IAlcanceDatosService>(alcance).BuildServiceProvider();
+        var behavior = new DuplicadosEmpresaBehavior<CrearSubcontrataCommand, Result<Guid>>(proveedor);
+
+        var resultado = await behavior.Handle(new CrearSubcontrataCommand("Nueva", "B12345674", [], []),
+            _ => throw new CifEmpresaDuplicadoException(["B12345674", "P1234567D"], new InvalidOperationException()), default);
+
+        if (segundaVisible)
+        {
+            resultado.Error.Codigo.Should().Be("Empresa.CifDeBaja");
+            resultado.Error.Mensaje.Should().Contain("Restáurala");
+        }
+        else
+            AfirmarCifDuplicado(resultado, "Subcontrata");
     }
 
     [Fact]
@@ -215,9 +329,6 @@ public class DuplicadosCifEmpresaTests
             _ => Task.FromResult(Result.Exito(Guid.Empty)), default);
         resultado.EsExitoso.Should().BeTrue();
     }
-
-    private static IServiceProvider Proveedor(IEmpresaRepository repo) =>
-        new ServiceCollection().AddSingleton(repo).BuildServiceProvider();
 
     private sealed class AdministracionPermitida : IAutorizacionEscrituraEfectiva
     {

@@ -90,6 +90,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
     private string _fechaFin = string.Empty;
     private string _horaEstimadaAcceso = string.Empty;
     private HashSet<Guid> _trabajadorIdsSeleccionados = [];
+    private IReadOnlyList<Guid> _trabajadorIdsAlAbrirEdicion = [];
     private bool _notificadoCliente;
     private string _notas = string.Empty;
     // P1-E2: el formulario tal como quedó al abrir el drawer (ya prellenado). Es la
@@ -837,6 +838,7 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
         _fechaInicio = visita.FechaInicio.ToString("yyyy-MM-dd");
         _fechaFin = visita.FechaFin.ToString("yyyy-MM-dd");
         _horaEstimadaAcceso = visita.HoraEstimadaAcceso?.ToString("HH:mm") ?? string.Empty;
+        _trabajadorIdsAlAbrirEdicion = visita.TrabajadorIds;
         _trabajadorIdsSeleccionados = visita.TrabajadorIds.ToHashSet();
         ReiniciarRelacionados();
         _notificadoCliente = visita.NotificadoCliente;
@@ -1694,6 +1696,15 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
         _soloRelacionados = relacionados.Count > 0;
     }
 
+    // El aviso también va junto al selector y en un toast por si el formulario está desplazado (D-20).
+    private async Task AvisarSinTrabajadorAsync()
+    {
+        _erroresCampo["TrabajadorIds"] = Textos["ErrorSeleccionaTrabajador"];
+        ToastService.Mostrar(Textos["ErrorSeleccionaTrabajador"], TonoToast.Error);
+        if (_selectorTrabajadores is not null)
+            await _selectorTrabajadores.EnfocarAsync();
+    }
+
     private async Task GuardarAsync()
     {
         _guardando = true;
@@ -1703,15 +1714,11 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
 
         try
         {
-            // Sin trabajadores el comando se rechazaría igualmente: se avisa en línea junto a
-            // la lista y con un toast, porque con el cuerpo del drawer desplazado el banner de
-            // arriba no se ve (D-20).
-            if (_trabajadorIdsSeleccionados.Count == 0)
+            // En edición puede haber vínculos que el selector no muestra. El comando comprueba
+            // el mínimo sobre los vínculos persistidos después de aplicar los cambios visibles.
+            if (_editandoId is null && _trabajadorIdsSeleccionados.Count == 0)
             {
-                _erroresCampo["TrabajadorIds"] = Textos["ErrorSeleccionaTrabajador"];
-                ToastService.Mostrar(Textos["ErrorSeleccionaTrabajador"], TonoToast.Error);
-                if (_selectorTrabajadores is not null)
-                    await _selectorTrabajadores.EnfocarAsync();
+                await AvisarSinTrabajadorAsync();
                 return;
             }
 
@@ -1754,7 +1761,14 @@ public partial class Visitas : CaeManager.Web.Components.PaginaInteractiva
             }
             else
             {
-                var resultado = await Mediator.Send(new EditarVisitaCommand(editandoId.Value, fechaInicio, fechaFin, trabajadorIds, notas, _versionEditando, horaEstimada));
+                var resultado = await Mediator.Send(new EditarVisitaCommand(
+                    editandoId.Value, fechaInicio, fechaFin, trabajadorIds, notas, _versionEditando, horaEstimada, _trabajadorIdsAlAbrirEdicion));
+                if (resultado.EsFallido && resultado.Error.Codigo == QuitarTrabajadorDeVisitaCommandHandler.CodigoUltimoTrabajador)
+                {
+                    await AvisarSinTrabajadorAsync();
+                    return;
+                }
+
                 mensajeError = resultado.EsFallido ? resultado.Error.Mensaje : null;
             }
 

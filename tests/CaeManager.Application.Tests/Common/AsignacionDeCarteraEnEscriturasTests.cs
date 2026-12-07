@@ -1,5 +1,6 @@
 using CaeManager.Application.Centros.Commands.EliminarDocumentacionRequeridaCentro;
 using CaeManager.Application.Centros.Commands.EstablecerDocumentacionRequeridaCentro;
+using CaeManager.Application.Centros.Commands.RestaurarCentro;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.RestaurarDocumento;
 using CaeManager.Application.Empresas.Commands.CrearEmpresa;
@@ -207,6 +208,70 @@ public class AsignacionDeCarteraEnEscriturasTests
         centro.EstaEliminado.Should().BeTrue();
         unitOfWork.VecesGuardado.Should().Be(0);
         altas.Recibidas.Should().BeEmpty();
+    }
+
+    // ---- RestaurarCentro
+
+    [Fact]
+    public async Task Restaurar_un_centro_desde_el_portal_del_cliente_empresarial_titular_responde_como_inexistente()
+    {
+        var empresaTitularId = Guid.NewGuid();
+        var alcancePortal = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [empresaTitularId], ladoDeGestion: false);
+        var (handler, centro, unitOfWork) = CrearRestauradorDeCentro(empresaTitularId, alcancePortal);
+        (await alcancePortal.ClienteVisibleAsync(empresaTitularId)).Should().BeTrue();
+
+        var inexistente = await handler.Handle(new RestaurarCentroCommand(Guid.NewGuid()), default);
+        var denegado = await handler.Handle(new RestaurarCentroCommand(centro.Id), default);
+
+        denegado.EsFallido.Should().BeTrue();
+        inexistente.Error.Codigo.Should().Be("Centro.NoEncontrado");
+        denegado.Error.Codigo.Should().Be(inexistente.Error.Codigo);
+        denegado.Error.Mensaje.Should().Be(inexistente.Error.Mensaje);
+        centro.EstaEliminado.Should().BeTrue();
+        unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Restaurar_un_centro_en_comunicaciones_solo_inbound_responde_como_inexistente_con_el_tenant_entero()
+    {
+        IAlcanceDatosService alcance = AccesoTotal();
+        var (handler, centro, unitOfWork) = CrearRestauradorDeCentro(Guid.NewGuid(), alcance);
+
+        using (AmbitoComunicacionesSoloInbound.Fijar(acotada: true))
+        {
+            (await alcance.AlcanzaElTenantEnteroAsync()).Should().BeTrue();
+            var inexistente = await handler.Handle(new RestaurarCentroCommand(Guid.NewGuid()), default);
+            var denegado = await handler.Handle(new RestaurarCentroCommand(centro.Id), default);
+
+            denegado.EsFallido.Should().BeTrue();
+            inexistente.Error.Codigo.Should().Be("Centro.NoEncontrado");
+            denegado.Error.Codigo.Should().Be(inexistente.Error.Codigo);
+            denegado.Error.Mensaje.Should().Be(inexistente.Error.Mensaje);
+            centro.EstaEliminado.Should().BeTrue();
+            unitOfWork.VecesGuardado.Should().Be(0);
+        }
+
+        var permitido = await handler.Handle(new RestaurarCentroCommand(centro.Id), default);
+
+        permitido.EsExitoso.Should().BeTrue();
+        centro.EstaEliminado.Should().BeFalse();
+        unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    private static (RestaurarCentroCommandHandler, Centro, UnitOfWorkFalso) CrearRestauradorDeCentro(
+        Guid empresaTitularId, IAlcanceDatosService alcance)
+    {
+        var centro = new Centro(empresaTitularId, Guid.NewGuid(), "Planta Norte");
+        centro.MarcarComoEliminado(Guid.NewGuid());
+        var centros = new CaeManager.Application.Tests.Centros.CentroRepositorioFalso();
+        centros.Centros.Add(centro);
+        var unitOfWork = new UnitOfWorkFalso();
+        var handler = new RestaurarCentroCommandHandler(
+            new CentrosQueryContextFalso(), new TenantActualFijo(centro.TenantId), alcance, unitOfWork,
+            new AltaAcreditacionesPlataformaServiceFalso(), new SerializacionAltasAcreditacionEmpresaFalsa(),
+            centros, new InvalidadorAlcanceInerte());
+        return (handler, centro, unitOfWork);
     }
 
     // ---- CrearVehiculo

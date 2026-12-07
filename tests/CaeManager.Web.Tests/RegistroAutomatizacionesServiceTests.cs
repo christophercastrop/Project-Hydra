@@ -131,8 +131,10 @@ public class RegistroAutomatizacionesServiceTests
         (primero.Envios + segundo.Envios + siguiente.Envios).Should().Be(enviosEsperados);
     }
 
-    [Fact]
-    public async Task Un_envio_fallido_del_mismo_dia_permite_reintentar()
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(DetalleFalloResumenVencimientos.CodigoSinDestinatarios, false)]
+    public async Task Un_envio_fallido_del_mismo_dia_permite_reintentar_y_registra_el_resultado(string? mensajeError, bool exitosa)
     {
         var repositorio = new EstadoAutomatizacionRepositorioFalso();
         var estado = new EstadoAutomatizacion(CatalogoAutomatizaciones.AlertasVencimientoDiarias);
@@ -142,12 +144,45 @@ public class RegistroAutomatizacionesServiceTests
             .AddSingleton<IEstadoAutomatizacionRepository>(repositorio)
             .AddSingleton<IRegistroAutomatizacionesService>(new RegistroAutomatizacionesService(repositorio, new UnitOfWorkFalso()))
             .BuildServiceProvider();
-        var servicio = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>());
+        var servicio = new EnvioFalso(servicios.GetRequiredService<IServiceScopeFactory>(), mensajeError: mensajeError);
 
         await ProcesarAsync(servicio, Guid.NewGuid());
 
         servicio.Envios.Should().Be(1);
+        estado.UltimoResultadoExitoso.Should().Be(exitosa);
+        estado.UltimoMensajeError.Should().Be(mensajeError);
+    }
+
+    [Fact]
+    public async Task La_excepcion_del_resumen_persiste_codigo_correlacion_y_recuento_sin_datos_personales()
+    {
+        const string direccion = "persona@example.test";
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(DateTimeOffset.UtcNow));
+        var repositorio = new EstadoAutomatizacionRepositorioFalso();
+        using var servicios = new ServiceCollection()
+            .AddSingleton<IEstadoAutomatizacionRepository>(repositorio)
+            .AddSingleton<IRegistroAutomatizacionesService>(new RegistroAutomatizacionesService(repositorio, new UnitOfWorkFalso()))
+            .BuildServiceProvider();
+        var ambitos = servicios.GetRequiredService<IServiceScopeFactory>();
+        var tenantId = Guid.NewGuid();
+
+        var excepcion = await Record.ExceptionAsync(() =>
+            ProcesarAsync(new EnvioFalso(ambitos, new IOException($"Fallo para {direccion}")), tenantId));
+
+        var estado = (await repositorio.ObtenerPorTrabajoAsync(CatalogoAutomatizaciones.AlertasVencimientoDiarias))!;
+        estado.UltimoResultadoExitoso.Should().BeFalse();
+        estado.UltimoMensajeError.Should().NotContain(direccion);
+        var campos = estado.UltimoMensajeError!.Split(" | ");
+        campos.Should().HaveCount(3);
+        campos[0].Should().Be(DetalleFalloResumenVencimientos.CodigoCiclo);
+        Guid.TryParseExact(campos[1], "N", out _).Should().BeTrue();
+        campos[2].Should().Be("1");
+        excepcion.Should().BeNull();
+
+        await ProcesarAsync(new EnvioFalso(ambitos), tenantId);
+
         estado.UltimoResultadoExitoso.Should().BeTrue();
+        estado.UltimoMensajeError.Should().BeNull();
     }
 
     private static Task ProcesarAsync(EnvioAlertasVencimientoHostedService servicio, Guid tenantId) =>
@@ -162,7 +197,8 @@ public class RegistroAutomatizacionesServiceTests
     }
 
     // Doble de la frontera de envío: jamás resuelve IEmailService ni abre conexiones.
-    private sealed class EnvioFalso(IServiceScopeFactory ambitos) : EnvioAlertasVencimientoHostedService(
+    private sealed class EnvioFalso(IServiceScopeFactory ambitos, Exception? fallo = null, string? mensajeError = null)
+        : EnvioAlertasVencimientoHostedService(
         ambitos, new LiderFalso(), Options.Create(new AlertasPorCorreoOptions()),
         NullLogger<EnvioAlertasVencimientoHostedService>.Instance)
     {
@@ -172,7 +208,9 @@ public class RegistroAutomatizacionesServiceTests
             IServiceScope ambito, Guid tenantId, CancellationToken stoppingToken)
         {
             Envios++;
-            return Task.FromResult<(string?, int)>((null, 1));
+            return fallo is null
+                ? Task.FromResult<(string?, int)>((mensajeError, 1))
+                : Task.FromException<(string?, int)>(fallo);
         }
     }
 

@@ -9,10 +9,15 @@ using CaeManager.Application.Visitas.Commands.MarcarDocumentacionGestionada;
 using CaeManager.Application.Visitas.Commands.QuitarMarcaDocumentacionGestionada;
 using CaeManager.Application.Visitas.Commands.QuitarTrabajadorDeVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerCandidatosTrabajadorVisita;
+using CaeManager.Application.Visitas.Queries.ObtenerDetalleVisita;
+using CaeManager.Application.Visitas.Queries.ObtenerVisitaPorId;
+using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Application.Visitas.Commands.CancelarVisita;
 using CaeManager.Application.Visitas.Commands.CancelarVisitas;
 using CaeManager.Application.Visitas.Commands.ReactivarVisita;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Asignaciones;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Subcontratas;
@@ -189,6 +194,113 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
         (await TrabajadoresDeAsync(_visitaDentro)).Should().BeEquivalentTo([_trabajadorDentro, _trabajadorLibre]);
     }
 
+    [Theory]
+    [InlineData("GestorCae", false)]
+    [InlineData("Administrador", true)]
+    public async Task El_listado_proyecta_nombres_visibles_y_cuenta_todos_los_vinculos(string rol, bool veElVinculoHistorico)
+    {
+        await SembrarParametrosSistemaAsync();
+        await SembrarVinculoHistoricoAsync();
+        var usuario = new CurrentUserServiceFalso(_gestor, rol, tenantOrigenId: _tenant);
+        await using var runtime = CrearContextoRuntime(usuario);
+        var handler = new ObtenerVisitasQueryHandler(runtime, runtime, runtime, runtime, runtime, runtime,
+            CrearAlcance(runtime, usuario), runtime);
+
+        var listado = await handler.Handle(
+            new ObtenerVisitasQuery(null, false, null, VisitaId: _visitaDentro), CancellationToken.None);
+
+        var visita = listado.Elementos.Should().ContainSingle().Which;
+        visita.Trabajadores.Should().BeEquivalentTo(veElVinculoHistorico
+            ? new[] { "Nora Dentro", "Iker Fuera" }
+            : new[] { "Nora Dentro" });
+        visita.TotalTrabajadores.Should().Be(2);
+        visita.DocumentacionCompleta.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("GestorCae", false)]
+    [InlineData("Administrador", true)]
+    public async Task El_detalle_proyecta_Ids_y_nombres_visibles_y_cuenta_todos_los_vinculos(string rol, bool veElVinculoHistorico)
+    {
+        await SembrarParametrosSistemaAsync();
+        await SembrarVinculoHistoricoAsync();
+        var usuario = new CurrentUserServiceFalso(_gestor, rol, tenantOrigenId: _tenant);
+        await using var runtime = CrearContextoRuntime(usuario);
+        var handler = new ObtenerDetalleVisitaQueryHandler(runtime, runtime, runtime, runtime,
+            CrearAlcance(runtime, usuario), runtime, PoliticaNotaInternaPruebas.Con(rol));
+
+        var detalle = await handler.Handle(new ObtenerDetalleVisitaQuery(_visitaDentro), CancellationToken.None);
+
+        detalle.Should().NotBeNull();
+        var dentro = new TrabajadorVisitaDto(_trabajadorDentro, "Nora Dentro");
+        var fuera = new TrabajadorVisitaDto(_trabajadorFuera, "Iker Fuera");
+        detalle!.Trabajadores.Should().BeEquivalentTo(veElVinculoHistorico ? new[] { dentro, fuera } : new[] { dentro });
+        detalle.TotalTrabajadores.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("GestorCae", false)]
+    [InlineData("Administrador", true)]
+    public async Task La_lectura_para_editar_solo_proyecta_Ids_de_Trabajadores_visibles(string rol, bool veElVinculoHistorico)
+    {
+        await SembrarVinculoHistoricoAsync();
+        var usuario = new CurrentUserServiceFalso(_gestor, rol, tenantOrigenId: _tenant);
+        await using var runtime = CrearContextoRuntime(usuario);
+        var handler = new ObtenerVisitaPorIdQueryHandler(runtime, runtime, runtime, CrearAlcance(runtime, usuario),
+            PoliticaNotaInternaPruebas.Con(rol));
+
+        var visita = await handler.Handle(new ObtenerVisitaPorIdQuery(_visitaDentro), CancellationToken.None);
+
+        visita.Should().NotBeNull();
+        visita!.TrabajadorIds.Should().BeEquivalentTo(veElVinculoHistorico
+            ? new[] { _trabajadorDentro, _trabajadorFuera }
+            : new[] { _trabajadorDentro });
+    }
+
+    [Theory]
+    [InlineData("GestorCae", false)]
+    [InlineData("Administrador", true)]
+    public async Task Editar_preserva_el_vinculo_omitido_si_el_Trabajador_no_es_visible(string rol, bool veElVinculoHistorico)
+    {
+        await SembrarVinculoHistoricoAsync();
+
+        var resultado = await EditarAsync(_gestor, rol, _visitaDentro, [_trabajadorDentro]);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? resultado.Error.Codigo : "");
+        (await FechaInicioAsync(_visitaDentro)).Should().Be(FechaOriginal.AddDays(7));
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().BeEquivalentTo(veElVinculoHistorico
+            ? new[] { _trabajadorDentro }
+            : new[] { _trabajadorDentro, _trabajadorFuera });
+    }
+
+    [Fact]
+    public async Task Editar_rechaza_el_mismo_Trabajador_oculto_con_y_sin_vinculo()
+    {
+        var seleccion = new[] { _trabajadorDentro, _trabajadorFuera };
+        var version = await VersionAsync(_visitaDentro);
+        var sinVinculo = await EditarAsync(_gestor, "GestorCae", _visitaDentro, seleccion);
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().Equal(_trabajadorDentro);
+
+        await SembrarVinculoHistoricoAsync();
+        var conVinculo = await EditarAsync(_gestor, "GestorCae", _visitaDentro, seleccion);
+
+        sinVinculo.EsFallido.Should().BeTrue();
+        conVinculo.EsFallido.Should().BeTrue();
+        sinVinculo.Error.Codigo.Should().Be(TrabajadoresAdmisiblesEnVisita.CodigoNoAdmisible);
+        sinVinculo.Error.Mensaje.Should().Be(TrabajadoresAdmisiblesEnVisita.NoAdmisible(varios: true).Mensaje);
+        conVinculo.Error.Codigo.Should().Be(sinVinculo.Error.Codigo);
+        conVinculo.Error.Mensaje.Should().Be(sinVinculo.Error.Mensaje);
+        (await VersionAsync(_visitaDentro)).Should().Be(version);
+        (await FechaInicioAsync(_visitaDentro)).Should().Be(FechaOriginal);
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().BeEquivalentTo([_trabajadorDentro, _trabajadorFuera]);
+
+        var soloVisible = await EditarAsync(_gestor, "GestorCae", _visitaDentro, [_trabajadorDentro]);
+
+        soloVisible.EsExitoso.Should().BeTrue(soloVisible.EsFallido ? soloVisible.Error.Codigo : "");
+        (await FechaInicioAsync(_visitaDentro)).Should().Be(FechaOriginal.AddDays(7));
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().BeEquivalentTo([_trabajadorDentro, _trabajadorFuera]);
+    }
+
     /// <summary>
     /// S-B-1 (decisión del propietario, 2026-10-28): ni editando ni desde el panel entra en la Visita
     /// un Trabajador fuera de la cartera y de una Subcontrata que no es proveedora de la Empresa del
@@ -289,6 +401,33 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
 
         baja.EsExitoso.Should().BeTrue(baja.EsFallido ? baja.Error.Codigo : "");
         (await TrabajadoresDeAsync(_visitaDentro)).Should().BeEquivalentTo([_trabajadorLibre]);
+    }
+
+    [Fact]
+    public async Task Quitar_trata_el_vinculo_oculto_como_ausente_y_permite_la_baja_del_visible()
+    {
+        await SembrarVinculoHistoricoAsync();
+        var version = await VersionAsync(_visitaDentro);
+        var noVinculado = await QuitarTrabajadorAsync(_gestor, "GestorCae", _visitaDentro, _trabajadorLibre);
+        var oculto = await QuitarTrabajadorAsync(_gestor, "GestorCae", _visitaDentro, _trabajadorFuera);
+
+        oculto.EsFallido.Should().BeTrue();
+        noVinculado.EsFallido.Should().BeTrue();
+        noVinculado.Error.Codigo.Should().Be("Visita.TrabajadorNoEncontrado");
+        noVinculado.Error.Mensaje.Should().Be("No encontramos este trabajador en la visita.");
+        oculto.Error.Codigo.Should().Be(noVinculado.Error.Codigo);
+        oculto.Error.Mensaje.Should().Be(noVinculado.Error.Mensaje);
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().BeEquivalentTo([_trabajadorDentro, _trabajadorFuera]);
+        (await VersionAsync(_visitaDentro)).Should().Be(version);
+
+        var visible = await QuitarTrabajadorAsync(_gestor, "GestorCae", _visitaDentro, _trabajadorDentro);
+
+        visible.EsExitoso.Should().BeTrue();
+        var ultimoOculto = await QuitarTrabajadorAsync(_gestor, "GestorCae", _visitaDentro, _trabajadorFuera);
+        ultimoOculto.EsFallido.Should().BeTrue();
+        ultimoOculto.Error.Codigo.Should().Be(noVinculado.Error.Codigo);
+        ultimoOculto.Error.Mensaje.Should().Be(noVinculado.Error.Mensaje);
+        (await TrabajadoresDeAsync(_visitaDentro)).Should().Equal(_trabajadorFuera);
     }
 
     /// <summary>
@@ -582,6 +721,24 @@ public class EditarCancelarVisitaAlcanceCarteraBajoRlsTests : IAsyncLifetime
     }
 
     // ── Composición ───────────────────────────────────────────────────────
+
+    private async Task SembrarParametrosSistemaAsync()
+    {
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        _propietario.ParametrosSistema.Add(new ParametroSistema(umbralAmbarDias: 30, umbralRojoDias: 15));
+        await _propietario.SaveChangesAsync();
+    }
+
+    private async Task SembrarVinculoHistoricoAsync()
+    {
+        using var tenant = AmbitoTenantExplicito.Establecer(_tenant);
+        var centroId = await _propietario.Visitas.Where(v => v.Id == _visitaDentro).Select(v => v.CentroId).SingleAsync();
+        var asignacion = new Asignacion(_trabajadorFuera, centroId, FechaOriginal.AddDays(-1));
+        asignacion.DarDeBaja(FechaOriginal.AddDays(2));
+        _propietario.Asignaciones.Add(asignacion);
+        _propietario.VisitasTrabajadores.Add(new VisitaTrabajador(_visitaDentro, _trabajadorFuera));
+        await _propietario.SaveChangesAsync();
+    }
 
     private async Task<Result> EditarAsync(Guid usuarioId, string rol, Guid visitaId, IReadOnlyList<Guid> trabajadorIds)
     {

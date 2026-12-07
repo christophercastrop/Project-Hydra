@@ -29,30 +29,38 @@ public class DuplicadosCifEmpresaTests : IAsyncLifetime
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_conexion);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Carrera_del_indice_de_Cif_devuelve_error_y_no_reintenta_la_escritura(bool baja)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Carrera_del_indice_de_Cif_devuelve_error_y_no_reintenta_la_escritura(bool baja, bool visible)
     {
         await using var perdedora = CrearContexto(_tenant);
         var repo = new EmpresaRepository(perdedora);
         (await repo.ExisteConCifAsync(" b12345674 ")).Should().BeFalse();
+        var existente = new Empresa("Ganadora", "B12345674");
         await using (var ganadora = CrearContexto(_tenant))
         {
-            var existente = new Empresa("Ganadora", "B12345674");
             if (baja)
                 existente.MarcarComoEliminado(Guid.NewGuid());
             ganadora.Empresas.Add(existente);
             await ganadora.SaveChangesAsync();
         }
         perdedora.Empresas.Add(new Empresa("Perdedora", "b12345674"));
-        var behavior = new DuplicadosEmpresaBehavior<CrearEmpresaCommand, Result<Guid>>(
-            new ServiceCollection().AddSingleton<IEmpresaRepository>(repo).BuildServiceProvider());
+        var alcance = new AlcanceDatosServiceFalso(clienteIds: [], empresaIds: visible ? [existente.Id] : [], subcontrataIds: []);
+        using var proveedor = new ServiceCollection().AddSingleton<IEmpresaRepository>(repo)
+            .AddSingleton<IAlcanceDatosService>(alcance).BuildServiceProvider();
+        var behavior = new DuplicadosEmpresaBehavior<CrearEmpresaCommand, Result<Guid>>(proveedor);
         var resultado = await behavior.Handle(new CrearEmpresaCommand("Perdedora", "b12345674", []), async ct =>
         {
             await perdedora.SaveChangesAsync(ct);
             return Result.Exito(Guid.NewGuid());
         }, default);
-        resultado.Error.Codigo.Should().Be(baja ? "Empresa.CifDeBaja" : "Empresa.CifDuplicado");
+        resultado.Error.Codigo.Should().Be(baja && visible ? "Empresa.CifDeBaja" : "Empresa.CifDuplicado");
+        if (baja && visible)
+            resultado.Error.Mensaje.Should().Contain("Restáurala");
+        else
+            resultado.Error.Mensaje.Should().Be("Ya existe una empresa con este CIF.");
         (await perdedora.SaveChangesAsync()).Should().Be(0);
         (await perdedora.Empresas.CountAsync(e => e.RazonSocial == "Perdedora")).Should().Be(0);
     }

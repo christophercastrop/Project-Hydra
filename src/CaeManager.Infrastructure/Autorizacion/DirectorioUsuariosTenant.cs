@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Operaciones;
 using CaeManager.Application.Tenants;
@@ -440,10 +441,8 @@ public class DirectorioUsuariosTenant(
     /// pintar su rol de origen alarmaría sin motivo a quien lo ve.
     ///
     /// <para>
-    /// Es una etiqueta, no autoridad: ninguna puerta de acceso lee este diccionario, y la visibilidad
-    /// de las cuentas sigue saliendo de <see cref="OperadoresDelegadosVigentes"/> sin mirar el rol. Su
-    /// único otro lector es <c>VigilanciaVisitasUrgentesHostedService</c>, que lo usa para estrechar a
-    /// quién avisa: cambiar la etiqueta cambia también esos destinatarios.
+    /// La etiqueta sirve para presentar el rol. La visibilidad de las cuentas sigue saliendo de
+    /// <see cref="OperadoresDelegadosVigentes"/> sin mirar el rol.
     /// </para>
     /// </summary>
     public Task<IReadOnlyDictionary<Guid, string>> ObtenerRolesDeOperadoresDelegadosAsync(CancellationToken cancellationToken = default) =>
@@ -512,6 +511,81 @@ public class DirectorioUsuariosTenant(
 
             return enRol.OrderBy(u => u.NombreCompleto).ToList();
         }, cancellationToken);
+
+    /// <summary>
+    /// Correos del resumen del Tenant propietario. Antes de ceder cada dirección se comprueban
+    /// de nuevo la elegibilidad y el estado de la cuenta con el mismo criterio que para Visitas urgentes.
+    /// </summary>
+    internal async IAsyncEnumerable<string> ObtenerCorreosParaResumenVencimientosAsync(
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        if (tenantActual.TenantId is not { } tenantId) yield break;
+
+        var candidatas = await ObtenerIdsDestinatariosAvisosTenantEnteroAsync(cancellationToken);
+        foreach (var id in candidatas.OrderBy(id => id))
+        {
+            var cuenta = await puertaAccesoDatos.EjecutarAsync(
+                () => CuentasDestinatariasAvisosTenantEntero(tenantId).SingleOrDefaultAsync(c => c.Id == id, cancellationToken),
+                cancellationToken);
+            if (cuenta is not null
+                && !ApplicationUser.BloqueoDesactivaLaCuenta(cuenta.FinBloqueo, DateTimeOffset.UtcNow)
+                && !string.IsNullOrWhiteSpace(cuenta.Email))
+                yield return cuenta.Email;
+        }
+    }
+
+    /// <summary>Depura los destinatarios del recuento de Visitas justo antes de escribir el aviso.</summary>
+    internal Task<IReadOnlyList<Guid>> ObtenerDestinatariosAvisoVisitasUrgentesAsync(CancellationToken cancellationToken) =>
+        ObtenerIdsDestinatariosAvisosTenantEnteroAsync(cancellationToken);
+
+    private Task<IReadOnlyList<Guid>> ObtenerIdsDestinatariosAvisosTenantEnteroAsync(CancellationToken cancellationToken) =>
+        puertaAccesoDatos.EjecutarAsync<IReadOnlyList<Guid>>(async () =>
+        {
+            if (tenantActual.TenantId is not { } tenantId) return [];
+
+            var cuentas = await CuentasDestinatariasAvisosTenantEntero(tenantId)
+                .Select(c => new { c.Id, c.FinBloqueo })
+                .ToListAsync(cancellationToken);
+
+            var ahora = DateTimeOffset.UtcNow;
+            return cuentas.Where(c => !ApplicationUser.BloqueoDesactivaLaCuenta(c.FinBloqueo, ahora)).Select(c => c.Id).ToList();
+        }, cancellationToken);
+
+    /// <summary>
+    /// Para avisos sobre el Tenant propietario entero, el rol único de origen debe ser Administrador o Dirección CAE.
+    /// Las cuentas externas requieren una Asignación de Operador Delegado vigente de un Operador CAE externo
+    /// con una Asignación de Operación Outbound del Tenant entero vigente y amparada, y ambos Tenants sin suspensión.
+    /// </summary>
+    private IQueryable<CuentaConRol> CuentasDestinatariasAvisosTenantEntero(Guid tenantId)
+    {
+        var suspendidos = ((IOperacionesQueryContext)identidad).TenantsSuspendidosIds;
+        var operaciones = TenantsBeneficiariosAutorizados.OperacionesDelTenantEntero(identidad, identidad, DateTime.UtcNow)
+            .Where(o => o.PropietarioTenantId == tenantId && !suspendidos.Contains(o.PropietarioTenantId)
+                        && !suspendidos.Contains(o.OperadorTenantId));
+        var externos = OperadoresDelegadosVigentes(tenantId).Where(d => !d.EsSoporte);
+        var cuentasVisibles = identidad.Users.AsNoTracking().Where(u => u.TenantId == tenantId
+            || (externos.Any(d => d.UsuarioId == u.Id && d.OperadorTenantId == u.TenantId)
+                && operaciones.Any(o => o.OperadorTenantId == u.TenantId)));
+        return CuentasConRolUnico(cuentasVisibles)
+            .Where(c => c.Rol == Roles.Administrador || c.Rol == Roles.DireccionCae);
+    }
+
+    // Una cuenta con más de un rol de Identity no tiene un rol de origen inequívoco.
+    private IQueryable<CuentaConRol> CuentasConRolUnico(IQueryable<ApplicationUser> cuentas) =>
+        from cuenta in cuentas
+        join usuarioRol in identidad.UserRoles on cuenta.Id equals usuarioRol.UserId
+        join rol in identidad.Roles on usuarioRol.RoleId equals rol.Id
+        where !identidad.UserRoles.Any(otro => otro.UserId == cuenta.Id && otro.RoleId != usuarioRol.RoleId)
+        select new CuentaConRol { Id = cuenta.Id, Rol = rol.Name, FinBloqueo = cuenta.LockoutEnd, Email = cuenta.Email };
+
+    private sealed class CuentaConRol
+    {
+        public Guid Id { get; init; }
+        public string? Rol { get; init; }
+        // Copia de solo lectura de ApplicationUser.LockoutEnd; otro nombre para no parecer un escritor del bloqueo.
+        public DateTimeOffset? FinBloqueo { get; init; }
+        public string? Email { get; init; }
+    }
 
     /// <summary>
     /// Todas las cuentas visibles en el tenant activo, sea cual sea su rol, proyectadas como

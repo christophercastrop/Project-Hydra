@@ -3,8 +3,10 @@ using Bunit;
 using CaeManager.Application.Visitas.Commands.EditarVisita;
 using CaeManager.Application.Visitas.Queries.ObtenerVisitas;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Visitas.Components;
 using CaeManager.Web.Features.Visitas.Pages;
 using FluentAssertions;
+using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -85,6 +87,45 @@ public partial class VisitasGen2Tests
         ultima.SoloUrgentes.Should().BeFalse();
         mediator.ConsultasDeLista.Should().HaveCount(listaAntes + 1, "la consulta por id y ninguna de página detrás");
         ConsultasDePagina(mediator).Should().Be(paginaAntes, "ninguna consulta de página nueva");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_editor_del_listado_envia_la_seleccion_visible_aunque_este_vacia(bool hayTrabajadorVisible)
+    {
+        var visita = Visita("Centro Norte");
+        var mediator = MediadorQueEdita(UnaSemanaMas, visita);
+        mediator.TrabajadoresAlEditar = hayTrabajadorVisible ? [Guid.NewGuid()] : [];
+        var cut = Renderizar(mediator);
+        cut.WaitForAssertion(() => CentrosDeLasFilas(cut).Should().ContainSingle());
+        await AtajoAsync(cut, "j");
+
+        await EditarLaFilaEnfocadaYGuardarAsync(cut);
+
+        var comando = mediator.Comandos.OfType<EditarVisitaCommand>().Should().ContainSingle().Which;
+        comando.TrabajadorIds.Should().Equal(mediator.TrabajadoresAlEditar);
+        comando.TrabajadorIdsAlAbrir.Should().Equal(mediator.TrabajadoresAlEditar);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_editor_de_Visita_360_envia_la_seleccion_visible_aunque_este_vacia(bool hayTrabajadorVisible)
+    {
+        var visita = Visita("Centro Norte");
+        var mediator = MediadorQueEdita(UnaSemanaMas, visita);
+        mediator.TrabajadoresAlEditar = hayTrabajadorVisible ? [Guid.NewGuid()] : [];
+        Services.AddScoped<IMediator>(_ => mediator);
+        Services.AddScoped<ToastService>();
+        var cut = Render<EditarVisitaDrawer>(p => p.Add(c => c.VisitaId, visita.Id).Add(c => c.Visible, true));
+
+        cut.WaitForAssertion(() => cut.FindAll(".drawer-panel button").Should().Contain(b => b.TextContent.Trim() == "Guardar"));
+        await cut.FindAll(".drawer-panel button").Single(b => b.TextContent.Trim() == "Guardar").ClickAsync(new MouseEventArgs());
+
+        var comando = mediator.Comandos.OfType<EditarVisitaCommand>().Should().ContainSingle().Which;
+        comando.TrabajadorIds.Should().Equal(mediator.TrabajadoresAlEditar);
+        comando.TrabajadorIdsAlAbrir.Should().Equal(mediator.TrabajadoresAlEditar);
     }
 
     [Fact]
