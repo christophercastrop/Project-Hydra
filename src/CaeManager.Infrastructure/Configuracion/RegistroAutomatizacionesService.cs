@@ -18,8 +18,8 @@ public interface IRegistroAutomatizacionesService
     Task<bool> EstaActivoAsync(string trabajoId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// REC-126: <paramref name="mensajeError"/> es lo que permite al panel de
-    /// Automatizaciones mostrar POR QUÉ falló, no solo que falló.
+    /// REC-126: <paramref name="mensajeError"/> conserva el detalle del fallo.
+    /// El panel de Automatizaciones presenta los fallos del BOE solo con el estado localizado.
     /// <paramref name="elementosEvaluados"/>/<paramref name="elementosAfectados"/>
     /// son de uso libre por cada trabajo (p. ej. el barrido de retención
     /// reporta documentos+trabajadores evaluados, o solicitudes creadas) —

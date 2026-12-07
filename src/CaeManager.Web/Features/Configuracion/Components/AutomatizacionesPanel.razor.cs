@@ -102,11 +102,14 @@ public partial class AutomatizacionesPanel : ComponentBase
         _ => trabajo.ProximoCicloUtc!.Value.EnHoraPeninsular().ToString("dd/MM HH:mm")
     };
 
-    /// <summary>REC-126: detalle bajo el badge de resultado — el mensaje de error si falló, o el recuento de evaluados/afectados si tuvo éxito.</summary>
+    /// <summary>
+    /// REC-126: detalle bajo el resultado. Los fallos del BOE se muestran solo con el
+    /// estado localizado. Las ejecuciones exitosas pueden mostrar sus recuentos.
+    /// </summary>
     private string? FormatearDetalleResultado(AutomatizacionDto trabajo)
     {
         if (trabajo.UltimoResultadoExitoso == false)
-            return trabajo.UltimoMensajeError;
+            return trabajo.Id == CatalogoAutomatizaciones.VigilanciaNormativaBoe ? null : trabajo.UltimoMensajeError;
 
         if (trabajo.UltimoResultadoExitoso != true)
             return null;

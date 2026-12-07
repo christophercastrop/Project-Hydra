@@ -98,9 +98,9 @@ public class AutomatizacionesPanelTests : BunitContext
         }
     }
 
-    /// <summary>REC-126: el mensaje de error de la última ejecución fallida debe llegar al panel, no solo el badge "Fallida".</summary>
+    /// <summary>REC-126: el fallo de ingesta de Microsoft 365 conserva su detalle en el panel.</summary>
     [Fact]
-    public void Muestra_el_mensaje_de_error_de_una_ejecucion_fallida()
+    public void Muestra_el_mensaje_de_error_de_una_ejecucion_fallida_de_M365()
     {
         Services.AddScoped<IMediator>(_ => new MediatorFalso
         {

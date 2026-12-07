@@ -24,7 +24,7 @@ public class EstadoAutomatizacion : EntidadConTenant
     public DateTime? UltimaEjecucionUtc { get; private set; }
     public bool? UltimoResultadoExitoso { get; private set; }
 
-    /// <summary>Solo tiene valor cuando <see cref="UltimoResultadoExitoso"/> es false — REC-126: antes del panel solo mostraba "Fallida" sin decir por qué.</summary>
+    /// <summary>Detalle de diagnóstico de la última ejecución fallida. Puede contener un código técnico.</summary>
     public string? UltimoMensajeError { get; private set; }
 
     /// <summary>Cuántos elementos evaluó la última ejecución (p. ej. documentos y trabajadores mirados en un diagnóstico de retención). Null cuando el trabajo no reporta este dato.</summary>

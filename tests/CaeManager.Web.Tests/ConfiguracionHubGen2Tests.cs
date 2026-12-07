@@ -2,8 +2,11 @@ using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Clientes.Queries.ObtenerClientesParaSelector;
+using CaeManager.Application.Configuracion;
 using CaeManager.Application.Configuracion.Queries;
+using CaeManager.Application.Configuracion.Queries.ObtenerEstadoAutomatizaciones;
 using CaeManager.Application.Tenants.Queries.EsAdministradorPlataforma;
+using CaeManager.Infrastructure.VigilanciaNormativa;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Configuracion.Pages;
 using FluentAssertions;
@@ -20,21 +23,22 @@ namespace CaeManager.Web.Tests;
 /// Gen 2 («Configuracion TALVEG.dc.html»).
 ///
 /// <para>
-/// <b>Qué observa.</b> El marco del hub, no las páginas que embebe: una sola
+/// <b>Qué observa.</b> El marco del hub: una sola
 /// cabecera con un solo h1; la navegación agrupada tal como la declara el
 /// catálogo (diecisiete entradas, cinco listas nombradas por su grupo, sin
 /// Delegaciones ni Estado comercial); qué entrada lleva
 /// <c>aria-current="page"</c> y que se mueve con la ruta; el nombre accesible
 /// de cada entrada y de las migas (lo que queda fuera de <c>aria-hidden</c>);
 /// que el hub pone título solo a los paneles que no traen el suyo; y el
-/// destino del enlace de salida («plataforma») por ruta y por query.
+/// destino del enlace de salida («plataforma») por ruta y por query. También
+/// comprueba el resultado del BOE que ve un Administrador de Tenant en Automatizaciones.
 /// </para>
 ///
 /// <para>
 /// <b>Qué NO observa.</b> El aspecto (bUnit no evalúa CSS), la política
 /// <c>[Authorize(Roles = Administrador)]</c> del hub ni la de las páginas
-/// embebidas (bUnit no la aplica), ni el comportamiento interno de esas
-/// páginas, que tiene sus propios tests Gen 2.
+/// embebidas (bUnit no la aplica), ni el resto del comportamiento interno
+/// de los paneles, que tiene sus propios tests.
 /// </para>
 /// </summary>
 public class ConfiguracionHubGen2Tests : BunitContext
@@ -82,9 +86,9 @@ public class ConfiguracionHubGen2Tests : BunitContext
     // ---------------------------------------------------------------- dobles
 
     /// <summary>
-    /// Responde al selector de Lectura IA; cualquier otra lectura (la de
-    /// Parámetros del sistema) se queda pendiente a propósito: el panel sigue
-    /// cargando y lo que se ve del contenido es solo lo que pone el hub.
+    /// Responde al selector de Lectura IA, a la comprobación de Actor de Plataforma TALVEG
+    /// y a Automatizaciones. Las demás lecturas quedan pendientes a propósito para
+    /// que el panel conserve el estado de carga.
     /// </summary>
     private sealed class MediadorDelHub : IMediator
     {
@@ -93,6 +97,8 @@ public class ConfiguracionHubGen2Tests : BunitContext
         /// <summary>Respuesta a <see cref="EsAdministradorPlataformaQuery"/>: si quien mira es Actor de Plataforma TALVEG.</summary>
         public bool EsAdministradorPlataforma { get; init; }
 
+        public IReadOnlyList<AutomatizacionDto> Automatizaciones { get; set; } = [];
+
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviados.Add(request);
@@ -100,6 +106,7 @@ public class ConfiguracionHubGen2Tests : BunitContext
             {
                 ObtenerClientesParaSelectorQuery => Task.FromResult((TResponse)(object)ClientesEmpresariales.ToList()),
                 EsAdministradorPlataformaQuery => Task.FromResult((TResponse)(object)EsAdministradorPlataforma),
+                ObtenerEstadoAutomatizacionesQuery => Task.FromResult((TResponse)(object)Automatizaciones),
                 _ => new TaskCompletionSource<TResponse>().Task
             };
         }
@@ -522,6 +529,26 @@ public class ConfiguracionHubGen2Tests : BunitContext
         Navegacion(cut).QuerySelectorAll("a").Should().HaveCount(17);
         PlataformaYConexiones(cut).Select(e => e.Ruta).Should().NotContain("/configuracion/orden-menu",
             "un Administrador de Tenant no ordena el menú global: la entrada ni existe para él");
+    }
+
+    [Theory]
+    [InlineData("fallo-procesamiento-boe")]
+    [InlineData("La consulta del sumario lanzó una excepción.")]
+    public void Un_Administrador_de_Tenant_ve_el_fallo_del_BOE_sin_el_diagnostico_de_plataforma(string diagnostico)
+    {
+        var mediador = Registrar(esAdministradorPlataforma: false);
+        Services.Configure<VigilanciaNormativaBoeOptions>(opciones => opciones.Activa = true);
+        mediador.Automatizaciones =
+        [
+            new(CatalogoAutomatizaciones.VigilanciaNormativaBoe, "Vigilancia normativa BOE", "desc",
+                Conmutable: false, Activo: true, UltimaEjecucionUtc: DateTime.UtcNow,
+                UltimoResultadoExitoso: false, UltimoMensajeError: diagnostico)
+        ];
+
+        var cut = Render<Configuracion>(p => p.Add(x => x.EntradaRuta, "automatizaciones"));
+
+        cut.Markup.Should().NotContain(diagnostico);
+        cut.Find(".celda-resultado").TextContent.Trim().Should().Be("Fallida");
     }
 
     [Fact]
