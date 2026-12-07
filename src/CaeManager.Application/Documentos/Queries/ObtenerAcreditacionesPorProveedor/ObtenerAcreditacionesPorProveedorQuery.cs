@@ -27,8 +27,9 @@ namespace CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProv
 ///
 /// Segundo consumidor (Incremento 2 del MVP1 de extensión de navegador, ver
 /// Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 14 en el repositorio de negocio):
-/// <c>AcreditacionesPendientesEndpoints</c> expone esta misma query sin
-/// duplicar el filtro de cartera. Solo necesita el canal de gestión documental.
+/// <c>AcreditacionesPendientesEndpoints</c> reutiliza esta misma query sin
+/// duplicar el filtro de cartera, pero proyecta un DTO propio con solo los campos que lee la extensión: no recibe
+/// el canal de gestión documental, la URL de acceso, la vigencia ni el motivo de rechazo.
 ///
 /// <see cref="ProveedorAcreditacionesDto.ProveedorActivo"/> (MVP2, § 14.5): el
 /// *kill switch* remoto de la extensión. Deliberadamente NO se filtran aquí

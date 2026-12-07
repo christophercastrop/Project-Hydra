@@ -1,4 +1,5 @@
 using CaeManager.Application.Documentos.Queries.ObtenerAcreditacionesPorProveedor;
+using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Services.Autorizacion;
 using MediatR;
@@ -12,11 +13,10 @@ namespace CaeManager.Web.Features.Extension;
 /// Incremento 1).
 ///
 /// <para>
-/// No es una query nueva: reexpone <see cref="ObtenerAcreditacionesPorProveedorQuery"/>
-/// — ya construida para el drill-down de <c>PlataformaTab.razor</c> y para la
-/// Bandeja del gestor — sin duplicar su alcance por cartera
-/// (<c>IAlcanceDatosService</c>) ni su agrupación Proveedor → Cliente →
-/// Documento. Excluye los rechazos vigentes solo para la extensión y no envía el DNI.
+/// Reutiliza el ámbito de gestión y la agrupación de <see cref="ObtenerAcreditacionesPorProveedorQuery"/>
+/// y pide excluir los rechazos vigentes. La respuesta HTTP contiene solo los datos que la extensión
+/// usa para mostrar el listado, distinguir la Plataforma CAE y tramitar la entrega del PDF.
+/// El motivo interno de rechazo y la URL de acceso al canal quedan fuera del contrato HTTP.
 /// </para>
 /// </summary>
 public static class AcreditacionesPendientesEndpoints
@@ -27,7 +27,7 @@ public static class AcreditacionesPendientesEndpoints
             IMediator mediator, CancellationToken cancellationToken) =>
         {
             var proveedores = await mediator.Send(new ObtenerAcreditacionesPorProveedorQuery(SoloSubiblesExtension: true, IncluirDominios: true), cancellationToken);
-            return Results.Ok(proveedores);
+            return Results.Ok(proveedores.Select(ProyectarProveedor).ToArray());
         })
         // Sesión interactiva o token de extensión, nunca clave de API de tenant. No
         // relaja nada — el alcance por cartera lo sigue imponiendo
@@ -41,4 +41,27 @@ public static class AcreditacionesPendientesEndpoints
 
         return endpoints;
     }
+
+    private static ProveedorAcreditacionesExtensionDto ProyectarProveedor(ProveedorAcreditacionesDto proveedor) => new(
+        proveedor.ProveedorPlataformaCaeId, proveedor.ProveedorNombre, proveedor.ProveedorActivo, proveedor.Dominios,
+        proveedor.ProveedoresSolapados?.Select(otro => new ProveedorSolapadoExtensionDto(
+            otro.ProveedorPlataformaCaeId, otro.Nombre, otro.Dominios)).ToArray(),
+        proveedor.Clientes.Select(cliente => new ClienteEmpresarialAcreditacionesExtensionDto(
+            cliente.ClienteNombre,
+            cliente.Documentos.Select(documento => new AcreditacionPendienteExtensionDto(
+                documento.AcreditacionId, documento.DocumentoId, documento.PropietarioNombre,
+                documento.TipoDocumentoNombre, documento.Estado)).ToArray())).ToArray());
+
+    private sealed record ProveedorAcreditacionesExtensionDto(
+        Guid ProveedorPlataformaCaeId, string ProveedorNombre, bool ProveedorActivo, IReadOnlyList<string>? Dominios,
+        IReadOnlyList<ProveedorSolapadoExtensionDto>? ProveedoresSolapados,
+        IReadOnlyList<ClienteEmpresarialAcreditacionesExtensionDto> Clientes);
+
+    private sealed record ProveedorSolapadoExtensionDto(Guid ProveedorPlataformaCaeId, string Nombre, IReadOnlyList<string> Dominios);
+
+    private sealed record ClienteEmpresarialAcreditacionesExtensionDto(
+        string ClienteNombre, IReadOnlyList<AcreditacionPendienteExtensionDto> Documentos);
+
+    private sealed record AcreditacionPendienteExtensionDto(
+        Guid AcreditacionId, Guid DocumentoId, string PropietarioNombre, string TipoDocumentoNombre, EstadoAcreditacion Estado);
 }
