@@ -29,8 +29,8 @@ public static class DiagnosticoExcepcion
             _ => [],
         };
         foreach (var interna in internas)
-        foreach (var causa in EnumerarCausas(interna))
-            yield return causa;
+            foreach (var causa in EnumerarCausas(interna))
+                yield return causa;
     }
 
     private static string? EstadoSql(Exception excepcion) =>

@@ -260,8 +260,8 @@ public static partial class PrivacidadDeSentry
             // El SDK también copia entradas «sentry:tag:…» de Exception.Data a etiquetas del evento.
             const string prefijo = "sentry:tag:";
             foreach (var causa in DiagnosticoExcepcion.EnumerarCausas(excepcion))
-            foreach (var clave in causa.Data.Keys.OfType<string>().Where(c => c.StartsWith(prefijo, StringComparison.OrdinalIgnoreCase)))
-                evento.UnsetTag(clave[prefijo.Length..]);
+                foreach (var clave in causa.Data.Keys.OfType<string>().Where(c => c.StartsWith(prefijo, StringComparison.OrdinalIgnoreCase)))
+                    evento.UnsetTag(clave[prefijo.Length..]);
 
             if (DiagnosticoExcepcion.PrimerEstadoSql(excepcion) is { } estadoSql)
                 evento.SetTag("sql_state", estadoSql);
