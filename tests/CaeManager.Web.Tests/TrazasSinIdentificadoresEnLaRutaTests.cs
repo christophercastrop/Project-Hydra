@@ -145,7 +145,7 @@ public class TrazasSinIdentificadoresEnLaRutaTests
             estadoInicial: reintentar ? HttpStatusCode.ServiceUnavailable : null);
         var trazadas = new ConcurrentQueue<Activity>();
         using var proveedor = Sdk.CreateTracerProviderBuilder()
-            .AddSource(Observabilidad.NombreOrigen)
+            .AddSource(CaeManager.Application.Common.Observabilidad.NombreOrigen)
             .AddHttpClientInstrumentation(TrazasSinIdentificadoresEnLaRuta.ConfigurarInstrumentacionHttp)
             .AddProcessor(new Recolector(trazadas))
             .Build();
