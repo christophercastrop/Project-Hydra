@@ -57,8 +57,11 @@ public class WebhookTenantResolverSeguridadTests
         (await contexto.SuscripcionesWebhook.IgnoreQueryFilters().CountAsync()).Should().Be(1);
     }
 
+    // Con un clientState recibido vacío, el resolver sale antes de consultar (retorno anticipado), así que este
+    // test ya no llega a la guarda sobre la fila guardada (string.IsNullOrWhiteSpace(fila.ClientState)). Esa guarda
+    // es redundante hoy: FixedTimeEquals con longitudes distintas también rechaza. Se mantiene como defensa en profundidad.
     [Fact]
-    public async Task Un_ClientState_vacio_guardado_no_se_acepta_con_un_clientState_vacio_recibido()
+    public async Task Un_ClientState_vacio_recibido_se_rechaza_aunque_el_guardado_tambien_este_vacio()
     {
         await using var contexto = await CrearContexto();
         var suscripcion = await contexto.SuscripcionesWebhook.IgnoreQueryFilters().SingleAsync();

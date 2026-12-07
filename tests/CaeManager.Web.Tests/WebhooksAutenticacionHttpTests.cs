@@ -123,12 +123,14 @@ public class WebhooksAutenticacionHttpTests
     [InlineData("whatsapp", "md5=0123")]
     [InlineData("whatsapp", "sha256=0123")]
     [InlineData("whatsapp", "sha256=" + HexInvalido)]
+    [InlineData("whatsapp", "sha512=" + HexValido)]
     [InlineData("stripe", "t=1,v0=0123")]
     [InlineData("stripe", "t=1,v1=0123")]
     [InlineData("stripe", "t=1,v1=" + HexInvalido)]
     [InlineData("stripe", "t=invalido,v1=" + HexValido)]
     [InlineData("stripe", "v1=" + HexValido)]
     [InlineData("stripe", "t=1,v1=" + HexValido + ",sin-valor")]
+    [InlineData("stripe", "t=1,v0=" + HexValido)]
     public async Task Firma_malformada_rechaza_antes_de_leer_o_consultar(string proveedor, string firma)
     {
         var resultado = await EnviarAsync(proveedor, "ausente", firmaForzada: firma);
