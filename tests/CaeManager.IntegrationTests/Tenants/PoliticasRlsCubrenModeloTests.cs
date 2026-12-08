@@ -25,6 +25,10 @@ namespace CaeManager.IntegrationTests.Tenants;
 /// contra el modelo de EF vigente (toda entidad asignable a
 /// <see cref="EntidadConTenant"/>) para que ese hueco falle en CI la próxima
 /// vez que pase, en vez de esperar a que alguien lo note por revisión manual.
+///
+/// Solo alcanza a <see cref="EntidadConTenant"/>. Las tablas con Tenant fuera de esa jerarquía
+/// (columna equivalente, cuenta, raíz o FK a una tabla con Tenant) las inventaría desde el modelo
+/// entero <c>CoberturaRlsDelModeloTests</c>.
 /// </summary>
 public class PoliticasRlsCubrenModeloTests : IAsyncLifetime
 {
