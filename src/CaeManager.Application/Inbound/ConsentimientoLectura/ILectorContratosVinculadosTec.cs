@@ -28,11 +28,9 @@ public interface ILectorContratosVinculadosTec
     Task<IReadOnlyList<ContratoVinculadoTecDto>> ContratosVinculadosAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// De los contratos de <see cref="ContratosVinculadosAsync"/>, los que hoy dan lectura al Tenant TEC activo por una
-    /// Participación vigente vinculada a él: el predicado de la lectura efectiva del Tenant TCE
-    /// (<c>app_inbound_tenant_contratista_del_contrato</c>), que la función <c>SECURITY DEFINER</c>
-    /// <c>app_inbound_tec_participacion_vigente()</c> llama y no copia. Incluye el gate D10 del contrato. Las Participaciones
-    /// son del Tenant TCE y RLS las oculta a la conexión del Tenant TEC; de ellas solo sale este dato.
+    /// Identificadores de los contratos vinculados que cuentan hoy para la lectura del Tenant TCE por una Participación
+    /// vigente vinculada al Tenant TEC activo. <c>app_inbound_tec_participacion_vigente()</c> usa el criterio de
+    /// <c>app_inbound_tenant_contratista_del_contrato</c>, incluida la vigencia del contrato (D10).
     /// </summary>
     Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default);
 }

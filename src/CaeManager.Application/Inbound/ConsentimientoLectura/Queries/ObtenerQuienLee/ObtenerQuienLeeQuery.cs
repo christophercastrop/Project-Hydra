@@ -3,7 +3,6 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
-using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -21,9 +20,9 @@ public enum EstadoConfirmacionPar
 /// <summary>
 /// Si un Tenant TCE lee hoy los Documentos del Tenant TEC y, si no, el primer motivo, en este orden de precedencia: primero
 /// las decisiones del Tenant TEC sobre ese par (revocación y confirmación), que puede cambiar desde la pantalla; después
-/// el contrato; y al final el consentimiento único, que es el mismo para todos y la pantalla ya enseña en su cabecera.
-/// Replica en C# la regla de <c>app_inbound_lectura_del_contrato</c> (C1 a C3 y contrato en vigor); que el contrato dé hoy
-/// lectura por una Participación vigente no se replica: lo da la base (<see cref="ILectorContratosVinculadosTec.ContratosConParticipacionVigenteAsync"/>).
+/// el contrato con Participación vigente; y al final el consentimiento único, que es el mismo para todos y la pantalla ya
+/// enseña en su cabecera. La base evalúa la vigencia del contrato y de la Participación
+/// (<see cref="ILectorContratosVinculadosTec.ContratosConParticipacionVigenteAsync"/>).
 /// </summary>
 public enum EstadoLecturaTenantTce
 {
@@ -52,8 +51,8 @@ public sealed record ConsentimientoVigenteDto(DateTime OtorgadoEnUtc, string Ver
 
 /// <param name="Estado">El estado del contrato tal y como lo guarda la base, salvo que un Activo o un Suspendido con cierre
 /// real llega como «Finalizado» (<see cref="ObtenerQuienLeeQueryHandler.EstadoMostrado"/>); la pantalla no lo muestra en crudo.</param>
-/// <param name="EnVigor">Si el contrato cuenta hoy para la lectura: en vigor (<see cref="ObtenerQuienLeeQueryHandler.EstaEnVigor"/>) y
-/// con una Participación vigente vinculada al Tenant TEC (<see cref="ILectorContratosVinculadosTec.ContratosConParticipacionVigenteAsync"/>).
+/// <param name="EnVigor">Si el contrato en vigor cuenta hoy para la lectura por una Participación vigente vinculada al Tenant TEC
+/// (<see cref="ILectorContratosVinculadosTec.ContratosConParticipacionVigenteAsync"/>).
 /// Un contrato vinculado que ya no da lectura sigue en la lista, con false.</param>
 public sealed record ContratoQuienLeeDto(
     Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, string Estado, DateOnly FechaInicio, DateOnly? FechaFin, bool EnVigor);
@@ -112,18 +111,16 @@ public class ObtenerQuienLeeQueryHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
             return null;
 
-        var hoy = DiaDeNegocio.Hoy();
-
         var consentimiento = await contexto.ConsentimientosLecturaDocumental
             .Where(c => c.RevocadoEnUtc == null)
             .Select(c => new { c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
             .FirstOrDefaultAsync(cancellationToken);
 
-        // El vínculo histórico (todos los contratos, también los que ya no dan lectura) sale de la primera lista; si cuentan
-        // hoy, del contrato y de la Participación vigente, como en la lectura efectiva.
+        // El vínculo histórico y la vigencia para la lectura se consultan por separado. La base aplica el mismo
+        // criterio de contrato y Participación que en la lectura efectiva del Tenant TCE.
         var contratos = await contratosVinculados.ContratosVinculadosAsync(cancellationToken);
         var conParticipacionVigente = await contratosVinculados.ContratosConParticipacionVigenteAsync(cancellationToken);
-        bool CuentaHoy(ContratoVinculadoTecDto c) => EstaEnVigor(c, hoy) && conParticipacionVigente.Contains(c.ContratoAccesoId);
+        bool CuentaHoy(ContratoVinculadoTecDto c) => conParticipacionVigente.Contains(c.ContratoAccesoId);
         var contratosEnVigor = contratos
             .Where(CuentaHoy)
             .Select(c => (c.TenantTceId, c.ContratoAccesoId, c.CentroId))
@@ -227,18 +224,4 @@ public class ObtenerQuienLeeQueryHandler(
         : !algunContratoEnVigor ? EstadoLecturaTenantTce.SinContratoEnVigor
         : !hayConsentimiento ? EstadoLecturaTenantTce.SinConsentimiento
         : EstadoLecturaTenantTce.Lee;
-
-    /// <summary>
-    /// Un contrato vinculado está en vigor hoy si está Activo o Finalizado, ya ha empezado y hoy no pasa de su fin
-    /// ni de su cierre real (el día de fin y el de cierre cuentan): el mismo criterio que el gate D10 de la base
-    /// (<c>app_inbound_tenant_contratista_del_contrato</c>) y que <c>ContratoAcceso.VigenteEn</c>. Cerrar un contrato lo
-    /// deja Finalizado con cierre real, así que sin esa fecha un contrato cerrado saldría «en vigor» mientras la base ya
-    /// no deja leer por él. Solo es la mitad del contrato: para contar hoy para la lectura hace falta además la
-    /// Participación vigente que da <see cref="ILectorContratosVinculadosTec.ContratosConParticipacionVigenteAsync"/>.
-    /// </summary>
-    internal static bool EstaEnVigor(ContratoVinculadoTecDto contrato, DateOnly hoy) =>
-        contrato.Estado is EstadoActivo or EstadoFinalizado
-        && contrato.FechaInicio <= hoy
-        && (contrato.FechaFin is null || hoy <= contrato.FechaFin)
-        && (contrato.FechaCierreReal is null || hoy <= contrato.FechaCierreReal);
 }

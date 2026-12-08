@@ -511,13 +511,29 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         (await ConParticipacionVigenteAsync(_tce.Id, _usuarioTce)).Should().BeEmpty("el Tenant TCE no es contratista de nadie");
         await LeeAsync(_tce.Id, _usuarioTce, _contrato, [_deEmpresa, _deAna]);
 
-        await EjecutarComoPropietarioAsync(
-            """
-            UPDATE public."ParticipacionesContratoAcceso"
-               SET "Estado" = 'Retirada', "FechaRetirada" = (now() AT TIME ZONE 'Europe/Madrid')::date,
-                   "RetiradaPorUsuarioId" = @usuario, "RetiradaEnUtc" = now()
-             WHERE "ContratoAccesoId" = @id AND "Estado" = 'Activa'
-            """, _contrato, ("usuario", _adminTce));
+        var otraEmpresa = Empresa.CrearComoContraparte("Otra Empresa contratista del contrato", "B10380202");
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            contexto.Empresas.Add(otraEmpresa);
+            await contexto.SaveChangesAsync();
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato);
+            contrato.AnadirParticipacion(otraEmpresa.Id, _hoy);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await ConParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().Contain(_contrato,
+            "añadir otra Empresa contratista sin vínculo conserva la lectura del Tenant TEC");
+
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato);
+            var participacion = contrato.Participaciones.Should().ContainSingle(p => p.EmpresaContratistaId == otraEmpresa.Id).Which;
+            participacion.TenantContratistaId.Should().BeNull("la otra Empresa contratista participa sin vincular su propio Tenant TEC");
+            var ahora = DateTime.UtcNow;
+            contrato.RetirarParticipacion(contrato.EmpresaContratistaId, DiaDeNegocio.De(ahora), _adminTce, ahora);
+            await contexto.SaveChangesAsync();
+            participacion.EstaActiva.Should().BeTrue();
+        }
 
         (await ConParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().BeEquivalentTo([_otroContrato, _deOtroTce],
             "el día de su retirada la Participación ya no da lectura (D3), como en la lectura del Tenant TCE");
