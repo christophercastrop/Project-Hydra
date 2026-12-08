@@ -50,7 +50,7 @@ public class ObtenerConversacionesRendimientoTests : IAsyncLifetime
                 Hilo("Entidades", "<p>Anterior</p>", "<p>Tarifa&nbsp;&amp;&lt;b&gt; 5&euro;</p>"),
                 Hilo("Largo", "<p>Anterior</p>", "<p>" + new string('a', 200) + "</p>"),
                 Hilo("Justo", "<p>Anterior</p>", "<p>" + new string('b', 140) + "</p>"),
-                Hilo("Vacio", "<p>Anterior</p>", "   "));
+                Hilo("Vacio", "<p>Anterior</p>", "<p> </p><br/>"));
             await contexto.SaveChangesAsync();
         }
 
