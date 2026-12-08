@@ -6,11 +6,32 @@ namespace CaeManager.Application.Comunicaciones;
 
 public record OperacionDeConversacion(Guid OperadorCaeTenantId, Guid AsignacionOperacionId);
 
+/// <summary>
+/// Lo que <see cref="IContextoOperativoConversacionService.ResolverAsync"/> recibe de un hilo, como clave de la resolución
+/// agrupada. Es un valor, nunca nulo, aunque el hilo no tenga Cliente empresarial ni Empresa: un <c>Guid?</c> nulo no
+/// puede ser clave de diccionario.
+/// </summary>
+public readonly record struct CoordenadasConversacion(Guid? ClienteEmpresarialId, Guid? EmpresaId);
+
 public interface IContextoOperativoConversacionService
 {
     Task<OperacionDeConversacion?> ResolverAsync(Guid propietarioTenantId, Guid? clienteEmpresarialId, Guid? empresaId,
         CancellationToken cancellationToken);
     Task AvisarCriticaAsync(OperacionDeConversacion operacion, Guid eventoId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Resuelve varios hilos del mismo Tenant propietario, con el mismo resultado que <see cref="ResolverAsync"/> para
+    /// cada uno. Por defecto, una resolución por coordenadas distintas; la implementación de Infrastructure la responde
+    /// con una sola lectura.
+    /// </summary>
+    async Task<IReadOnlyDictionary<CoordenadasConversacion, OperacionDeConversacion?>> ResolverVariasAsync(
+        Guid propietarioTenantId, IReadOnlyCollection<CoordenadasConversacion> coordenadas, CancellationToken cancellationToken)
+    {
+        var resultado = new Dictionary<CoordenadasConversacion, OperacionDeConversacion?>();
+        foreach (var hilo in coordenadas.Distinct())
+            resultado[hilo] = await ResolverAsync(propietarioTenantId, hilo.ClienteEmpresarialId, hilo.EmpresaId, cancellationToken);
+        return resultado;
+    }
 }
 
 /// <summary>Fechas de Madrid configurables por Operador CAE mediante configuración de despliegue.</summary>
@@ -24,9 +45,34 @@ public class PlazosConversacionService(IContextoOperativoConversacionService con
 {
     public async Task<CalendarioLaboralOperadorCae?> ObtenerCalendarioAsync(Conversacion conversacion, CancellationToken cancellationToken)
     {
-        var operacion = await contexto.ResolverAsync(conversacion.TenantId, conversacion.ClienteId, conversacion.EmpresaId, cancellationToken);
-        return operacion is null ? null : new CalendarioLaboralOperadorCae(opciones.Value.Festivos.GetValueOrDefault(operacion.OperadorCaeTenantId, []));
+        var hilo = Coordenadas(conversacion);
+        var operacion = await contexto.ResolverAsync(conversacion.TenantId, hilo.ClienteEmpresarialId, hilo.EmpresaId, cancellationToken);
+        return Calendario(operacion);
     }
+
+    /// <summary>
+    /// Calendario de cada conversación con el mismo criterio que <see cref="ObtenerCalendarioAsync"/>, agrupando la resolución
+    /// por Tenant propietario: un número fijo de lecturas por página, no una por conversación.
+    /// </summary>
+    public async Task<Dictionary<Guid, CalendarioLaboralOperadorCae?>> ObtenerCalendariosAsync(
+        IReadOnlyCollection<Conversacion> conversaciones, CancellationToken cancellationToken)
+    {
+        var resultado = new Dictionary<Guid, CalendarioLaboralOperadorCae?>();
+        foreach (var porTenant in conversaciones.GroupBy(c => c.TenantId))
+        {
+            var operaciones = await contexto.ResolverVariasAsync(
+                porTenant.Key, porTenant.Select(Coordenadas).Distinct().ToList(), cancellationToken);
+            foreach (var conversacion in porTenant)
+                resultado[conversacion.Id] = Calendario(operaciones.GetValueOrDefault(Coordenadas(conversacion)));
+        }
+        return resultado;
+    }
+
+    private static CoordenadasConversacion Coordenadas(Conversacion conversacion) =>
+        new(conversacion.ClienteId, conversacion.EmpresaId);
+
+    private CalendarioLaboralOperadorCae? Calendario(OperacionDeConversacion? operacion) =>
+        operacion is null ? null : new CalendarioLaboralOperadorCae(opciones.Value.Festivos.GetValueOrDefault(operacion.OperadorCaeTenantId, []));
 
     public static DateTimeOffset Vencimiento(PrioridadConversacion prioridad, DateTimeOffset primerEntrante,
         CalendarioLaboralOperadorCae calendario) => prioridad switch
