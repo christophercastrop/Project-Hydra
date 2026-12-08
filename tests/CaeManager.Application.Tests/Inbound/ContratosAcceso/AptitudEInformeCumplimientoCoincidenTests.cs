@@ -388,13 +388,16 @@ public class AptitudEInformeCumplimientoCoincidenTests
             _contrato.Id, requisito, sujeto, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
             _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
 
-    private void Dar(TipoDocumento tipo, DateOnly emision) =>
+    private void Dar(TipoDocumento tipo, DateOnly emision)
+    {
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, _pilar);
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(_pilar, "Pilar Sanjuán Aznar", "12345678Z"),
             emision, null, soloConclusionAptitud: false, null,
             new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, Ahora.UtcDateTime));
+    }
 
     private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
     {

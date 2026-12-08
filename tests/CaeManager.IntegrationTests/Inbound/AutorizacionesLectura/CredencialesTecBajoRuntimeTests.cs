@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
@@ -6,6 +7,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Tenants;
@@ -26,7 +28,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// Carné del Trabajador del Tenant TEC (AF-04): <c>app_inbound_tec_credenciales()</c> bajo <c>cae_app_runtime</c> con el
 /// contexto firmado. El Tenant TEC lee las credenciales de acceso que el Tenant TCE emitió a sus Trabajadores (origen el
 /// Tenant TEC del contexto), una por Trabajador y Tenant TCE, con los Centros de los contratos de acceso que pasan el gate
-/// D10 y en los que ese Trabajador tiene alguna evidencia. Sin ninguna identidad de persona del Tenant TCE ni motivo de
+/// D10 y en los que ese Trabajador tiene evidencia y una asignación individual confirmada y vigente. Sin identidad de persona del Tenant TCE ni motivo de
 /// revocación (P-4); un carné no disponible sale sin serie ni fecha, así que no hay con qué firmar.
 /// </summary>
 public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
@@ -54,12 +56,15 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     private Guid _reemitido;
     private Guid _sinEvidencia;
     private Guid _soloEnFinalizado;
+    private Guid _soloSinAsignacion;
     private Guid _credencialEliminada;
     private Guid _deOtroTec;
 
     private Guid _centroSinFin;
     private Guid _centroConFin;
     private Guid _centroFinalizado;
+    private Guid _contratoSinFin;
+    private Guid _contratoConFin;
     private DateOnly _finContrato;
     private Guid _credencialConCarne;
     private Guid _credencialRevocada;
@@ -89,9 +94,10 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         _centroFinalizado = centroFinalizado.Id;
         _finContrato = _hoy.AddDays(30);
 
-        var propios = await TrabajadoresAsync(_tec.Id, 6);
+        var propios = await TrabajadoresAsync(_tec.Id, 7);
         (_conCarne, _revocado, _reemitido, _sinEvidencia, _soloEnFinalizado, _credencialEliminada) =
             (propios[0], propios[1], propios[2], propios[3], propios[4], propios[5]);
+        _soloSinAsignacion = propios[6];
         _deOtroTec = (await TrabajadoresAsync(_otroTec.Id, 1))[0];
 
         ContratoAcceso Contrato(Guid centro, DateOnly? fin = null)
@@ -104,17 +110,20 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
         var sinFin = Contrato(centroSinFin.Id);
         var conFin = Contrato(centroConFin.Id, _finContrato);
+        var sinAsignacionEnElMismoCentro = Contrato(centroConFin.Id);
         var finalizado = Contrato(centroFinalizado.Id);
+        _contratoSinFin = sinFin.Id;
+        _contratoConFin = conFin.Id;
         finalizado.Finalizar(_hoy.AddDays(-1));
         contexto.ProductosContratados.Add(LineaInbound());
         await contexto.SaveChangesAsync();
 
-        // Evidencias: lo que pone a un Trabajador en un contrato (supuesto H5 de AF-02).
-        foreach (var contrato in new[] { sinFin, conFin, finalizado })
+        foreach (var contrato in new[] { sinFin, conFin, finalizado, sinAsignacionEnElMismoCentro })
             contexto.EvidenciasInbound.Add(Evidencia(contrato.Id, _tec.Id, formacion.Id, _conCarne));
         foreach (var trabajador in new[] { _revocado, _reemitido, _credencialEliminada })
             contexto.EvidenciasInbound.Add(Evidencia(sinFin.Id, _tec.Id, formacion.Id, trabajador));
         contexto.EvidenciasInbound.Add(Evidencia(finalizado.Id, _tec.Id, formacion.Id, _soloEnFinalizado));
+        contexto.EvidenciasInbound.Add(Evidencia(sinFin.Id, _tec.Id, formacion.Id, _soloSinAsignacion));
         // Una evidencia de otro Tenant TEC colgada del contrato vinculado a este.
         contexto.EvidenciasInbound.Add(Evidencia(sinFin.Id, _otroTec.Id, formacion.Id, _deOtroTec));
 
@@ -126,25 +135,81 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         var revocadaPosterior = Emitir(_tec.Id, _reemitido, Despues);
         revocadaPosterior.Revocar(MotivoRevocacionCredencial.FinDeLaRelacion, _gestorTce, Despues);
         var sinEvidencia = Emitir(_tec.Id, _sinEvidencia, Antes);
+        var soloSinAsignacion = Emitir(_tec.Id, _soloSinAsignacion, Antes);
         var soloEnFinalizado = Emitir(_tec.Id, _soloEnFinalizado, Antes);
         var eliminada = Emitir(_tec.Id, _credencialEliminada, Antes);
         eliminada.MarcarComoEliminado(_gestorTce);
         var deOtroTec = Emitir(_otroTec.Id, _deOtroTec, Antes);
-        contexto.CredencialesAcceso.AddRange(conCarne, revocada, reemitida, revocadaPosterior, sinEvidencia, soloEnFinalizado,
+        contexto.CredencialesAcceso.AddRange(conCarne, revocada, reemitida, revocadaPosterior, sinEvidencia, soloSinAsignacion, soloEnFinalizado,
             eliminada, deOtroTec);
         await contexto.SaveChangesAsync();
+
+        await using (var tec = Contexto(_tec.Id))
+        {
+            void Asignar(ContratoAcceso contrato, Guid trabajador) =>
+                tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                    _tce.Id, contrato.Id, contrato.CentroId, trabajador, _usuarioTec, Antes));
+
+            foreach (var trabajador in new[] { _conCarne, _revocado, _reemitido, _credencialEliminada, _sinEvidencia })
+                Asignar(sinFin, trabajador);
+            Asignar(conFin, _conCarne);
+            Asignar(finalizado, _conCarne);
+            Asignar(finalizado, _soloEnFinalizado);
+            await tec.SaveChangesAsync();
+        }
+        await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id);
 
         _credencialConCarne = conCarne.Id;
         _credencialRevocada = revocada.Id;
         _credencialReemitida = reemitida.Id;
         _credencialRevocadaPosterior = revocadaPosterior.Id;
         _credencialesExcluidas["sin evidencia del Trabajador en ningún contrato"] = sinEvidencia.Id;
+        _credencialesExcluidas["con evidencia y sin asignación individual"] = soloSinAsignacion.Id;
         _credencialesExcluidas["evidencia solo en un contrato Finalizado (gate D10)"] = soloEnFinalizado.Id;
         _credencialesExcluidas["credencial eliminada"] = eliminada.Id;
         _credencialesExcluidas["credencial de otro Tenant TEC"] = deOtroTec.Id;
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task La_lectura_TCE_y_el_QR_pierden_el_mismo_contrato_al_retirar_la_asignacion_individual()
+    {
+        async Task<IReadOnlyList<AsignacionIndividualConfirmada>> LeerAsignaciones(Guid tenantFirmado, Guid? centro = null)
+        {
+            await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+            await conexion.OpenAsync();
+            await using var transaccion = await conexion.BeginTransactionAsync();
+            await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenantFirmado, tenantOrigenId: tenantFirmado,
+                usuarioId: _gestorTce, local: true, transaccion: transaccion);
+            var tenant = new TenantActualAmbiental { TenantId = tenantFirmado };
+            await using var contexto = new CaeManagerDbContext(
+                new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(), tenant);
+            await contexto.Database.UseTransactionAsync(transaccion);
+            return await ((IContratosAccesoQueryContext)contexto).ListarAsignacionesConfirmadasAsync(_tec.Id, centro, _conCarne, default);
+        }
+
+        var asignacionSinFin = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
+        var asignacionConFin = new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin);
+        (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionConFin]);
+        (await LeerAsignaciones(_tce.Id, _centroConFin)).Should().Equal(asignacionConFin);
+        (await LeerAsignaciones(_otroTec.Id)).Should().BeEmpty("el Tenant TCE lo decide el contexto firmado");
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Single(f => f.TrabajadorOrigenId == _conCarne && f.CentroId == _centroConFin)
+            .VigenteHasta.Should().Be(_finContrato, "la evidencia en otro contrato sin fecha fin del mismo Centro no amplía el QR");
+
+        await using (var tec = Contexto(_tec.Id))
+        {
+            var asignacion = await tec.AsignacionesTrabajadorContratoAcceso
+                .SingleAsync(a => a.TrabajadorId == _conCarne && a.ContratoAccesoId == _contratoConFin);
+            asignacion.Retirar(_usuarioTec, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+        }
+
+        (await LeerAsignaciones(_tce.Id)).Should().Equal(asignacionSinFin);
+        var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
+        filas.Where(f => f.TrabajadorOrigenId == _conCarne).Should().ContainSingle()
+            .Which.CentroId.Should().Be(_centroSinFin);
+    }
 
     [Fact]
     public async Task El_carne_disponible_da_serie_y_los_Centros_de_los_contratos_que_pasan_el_gate()

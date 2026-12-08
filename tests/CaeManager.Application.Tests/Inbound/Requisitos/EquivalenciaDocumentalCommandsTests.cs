@@ -440,6 +440,7 @@ public class EquivalenciaDocumentalCommandsTests
         contrato.VincularTenantContratista(_tenantContratista);
         contratos.ListaContratos.Add(contrato);
         var pilar = Guid.NewGuid();
+        contratos.SembrarAsignacion(contrato, _tenantContratista, pilar);
         var evidencias = new List<EvidenciaInbound>
         {
             EvidenciaInbound.Registrar(

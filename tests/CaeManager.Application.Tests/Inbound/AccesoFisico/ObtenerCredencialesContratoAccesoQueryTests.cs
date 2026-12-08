@@ -52,13 +52,17 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     }
 
     private EvidenciaInbound Evidencia(
-        Guid contratoId, Guid? trabajador, string nombre, Guid? tipoId = null, DateOnly? emision = null, DateOnly? vencimiento = null) =>
-        EvidenciaInbound.Registrar(
+        Guid contratoId, Guid? trabajador, string nombre, Guid? tipoId = null, DateOnly? emision = null, DateOnly? vencimiento = null)
+    {
+        if (trabajador is { } trabajadorId)
+            _contratos.SembrarAsignacion(_contratos.ListaContratos.Single(c => c.Id == contratoId), _tenantContratista, trabajadorId);
+        return EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(contratoId, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()), tipoId ?? Guid.NewGuid(),
             new EvidenciaInbound.Sujeto(trabajador, nombre, trabajador is null ? null : "12345678Z"), emision ?? new DateOnly(2026, 3, 1),
             emision is null ? new DateOnly(2027, 3, 1) : vencimiento,
             soloConclusionAptitud: false, conclusion: null,
             new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), _usuario, Ahora.UtcDateTime);
+    }
 
     /// <summary>
     /// El Centro pide una formación que bloquea, de 12 meses y con 15 días de tolerancia (como en AptosHoyDelCentroTests). Desde
@@ -184,6 +188,24 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         luis.Credencial.Should().BeEquivalentTo(new CredencialResumenDto(
             revocada.Id, EstadoCredencialAcceso.Revocada, 1, Ahora.UtcDateTime, Ahora.UtcDateTime.AddHours(1),
             MotivoRevocacionCredencial.UsoIndebido, null));
+    }
+
+    [Fact]
+    public async Task La_aptitud_de_otro_contrato_del_mismo_Centro_no_acredita_la_fila_sin_asignacion_individual()
+    {
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _evidencias.Add(Evidencia(otro.Id, _ana, "Ana Pérez"));
+        _contratos.AsignacionesIndividuales.Single(a => a.ContratoAccesoId == _contrato.Id && a.TrabajadorId == _ana)
+            .Retirar(_usuario, Ahora.UtcDateTime);
+
+        var filas = (await Consultar())!.Trabajadores;
+        var ana = filas.Single(t => t.TrabajadorOrigenId == _ana);
+        ana.TieneDocumentoValidado.Should().BeTrue();
+        ana.AccesoHoy.Should().BeNull();
+        filas.Single(t => t.TrabajadorOrigenId == _luis).AccesoHoy.Should().Be(EstadoAptitudInbound.Apto);
+        (await Consultar(contratoId: otro.Id))!.Trabajadores.Single().AccesoHoy.Should().Be(EstadoAptitudInbound.Apto);
     }
 
     [Fact]
