@@ -723,6 +723,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // pg_advisory_xact_lock con la clave interpolada como parámetro; no toca filas.
         [("src/CaeManager.Infrastructure/Exportacion/CandadoExportacionCompleta.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
 
+        // AF-01, hallazgo 6 de la auditoría Inbound: candado por Tenant propietario y cuenta para que guardar una selección
+        // antigua de Centros de Control de acceso no retire lo que otra persona acaba de asignar. Solo toma
+        // pg_advisory_xact_lock con la clave interpolada como parámetro; no toca filas.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/UsuarioControlAccesoCentroRepository.cs", "return dbContext.Database.ExecuteSqlAsync(")] = 1,
+
         // #2008: el servicio de fondo reclama la solicitud pendiente del Tenant en curso con FOR UPDATE SKIP LOCKED,
         // como TrabajoAnalisisDocumentoRepository, para que dos réplicas no generen la misma exportación si la
         // elección de líder se pierde a mitad. Corre bajo cae_app_runtime con el Tenant explícito: RLS acota la fila.

@@ -18,9 +18,16 @@ namespace CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosCo
 /// <see cref="CapacidadInbound.GestionarInbound"/>. La pantalla de asignación solo la abren, hoy, quienes gestionan cuentas
 /// (Administrador y Dirección CAE) del Tenant TCE; el Operador CAE externo y el Gestor CAE no tienen pantalla desde la que
 /// asignar (hueco declarado de AF-01).
+///
+/// <see cref="CentroIdsDePartida"/> es la selección que quien asigna vio al abrir la pantalla (lo que devolvió
+/// <c>ObtenerCentrosDeControlAccesoDeUsuarioQuery</c>). Si al guardar la de ahora es otra, alguien la cambió mientras tanto y el
+/// guardado se rechaza con <see cref="ControlAccesoErrores.CambioConcurrente"/>: reemplazar la lista retiraría Centros que quien
+/// asigna no llegó a ver. El cotejo y la escritura van bajo el candado de la cuenta en el Tenant propietario
+/// (<see cref="IUsuarioControlAccesoCentroRepository.BloquearDeUsuarioAsync"/>), así que dos guardados a la vez no pasan los dos.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record AsignarCentrosControlAccesoCommand(Guid UsuarioId, IReadOnlyList<Guid> CentroIds) : ICommand, IComandoInbound;
+public record AsignarCentrosControlAccesoCommand(Guid UsuarioId, IReadOnlyList<Guid> CentroIds, IReadOnlyList<Guid> CentroIdsDePartida)
+    : ICommand, IComandoInbound;
 
 public class AsignarCentrosControlAccesoCommandValidator : AbstractValidator<AsignarCentrosControlAccesoCommand>
 {
@@ -29,6 +36,7 @@ public class AsignarCentrosControlAccesoCommandValidator : AbstractValidator<Asi
         RuleFor(c => c.UsuarioId).NotEmpty();
         RuleFor(c => c.CentroIds).NotNull();
         RuleForEach(c => c.CentroIds).NotEmpty();
+        RuleFor(c => c.CentroIdsDePartida).NotNull();
     }
 }
 
@@ -54,7 +62,8 @@ public class AsignarCentrosControlAccesoCommandHandler(
     IAlcanceDatosService alcanceDatos,
     ITenantActual tenantActual,
     IUnitOfWork unitOfWork,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ITransaccionDeComando transaccion)
     : IRequestHandler<AsignarCentrosControlAccesoCommand, Result>
 {
     public async Task<Result> Handle(AsignarCentrosControlAccesoCommand request, CancellationToken cancellationToken)
@@ -66,6 +75,16 @@ public class AsignarCentrosControlAccesoCommandHandler(
             || !await directorioUsuarios.EsCuentaActivaConRolAsync(
                 request.UsuarioId, tenantId, AutoridadSobreCuentas.RolControlAcceso, cancellationToken))
             return Result.Fallo(ControlAccesoErrores.UsuarioNoValido);
+
+        // El alcance y las asignaciones se leen dentro: ITransaccionDeComando puede repetir la operación.
+        return await transaccion.EjecutarAsync(
+            ct => AsignarBajoCandadoAsync(request, tenantId, ct), cancellationToken);
+    }
+
+    private async Task<Result> AsignarBajoCandadoAsync(
+        AsignarCentrosControlAccesoCommand request, Guid tenantId, CancellationToken cancellationToken)
+    {
+        await repositorio.BloquearDeUsuarioAsync(tenantId, request.UsuarioId, cancellationToken);
 
         var centroIds = request.CentroIds.Distinct().ToList();
 
@@ -84,6 +103,23 @@ public class AsignarCentrosControlAccesoCommandHandler(
         }
 
         var actuales = await repositorio.ObtenerDeUsuarioAsync(request.UsuarioId, cancellationToken);
+
+        // Lo que quien asigna vería ahora, con el mismo recorte que la lectura de la pantalla: dentro de su alcance y de Centros
+        // que existen en el Tenant. Si no es la selección de partida, otra persona la cambió y reemplazarla retiraría lo que no vio.
+        var asignadosEnAlcance = actuales
+            .Select(a => a.CentroId)
+            .Where(id => alcance is null || alcance.Contains(id))
+            .Distinct()
+            .ToList();
+        List<Guid> visibles = asignadosEnAlcance.Count == 0
+            ? []
+            : await centros.Centros
+                .Where(c => asignadosEnAlcance.Contains(c.Id))
+                .Select(c => c.Id)
+                .ToListAsync(cancellationToken);
+        if (!visibles.ToHashSet().SetEquals(request.CentroIdsDePartida))
+            return Result.Fallo(ControlAccesoErrores.CambioConcurrente);
+
         // Quien asigna solo retira lo que está dentro de su alcance: las asignaciones de Centros fuera de él se conservan intactas.
         var aRetirar = actuales
             .Where(a => !centroIds.Contains(a.CentroId) && (alcance is null || alcance.Contains(a.CentroId)))
@@ -105,7 +141,7 @@ public class AsignarCentrosControlAccesoCommandHandler(
         }
         catch (DbUpdateException)
         {
-            // Dos guardados a la vez sobre la misma persona: el índice único detiene al segundo. Se pide recargar, no se rompe el circuito.
+            // Red de seguridad tras el candado: si el índice único detiene el guardado, se pide recargar, no se rompe el circuito.
             return Result.Fallo(ControlAccesoErrores.CambioConcurrente);
         }
 

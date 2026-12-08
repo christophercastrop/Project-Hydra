@@ -146,8 +146,10 @@
         _error = null;
         try
         {
+            // La selección de partida (lo que se leyó al abrir): si otra persona la cambió mientras tanto, el comando devuelve el
+            // conflicto en vez de retirar lo que aquí no se vio.
             var resultado = await Mediator.Send(
-                new AsignarCentrosControlAccesoCommand(UsuarioId, _marcados.ToList()), _ciclo.Token);
+                new AsignarCentrosControlAccesoCommand(UsuarioId, _marcados.ToList(), _guardados.ToList()), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 _error = resultado.Error.Mensaje;

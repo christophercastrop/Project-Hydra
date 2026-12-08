@@ -35,8 +35,20 @@ public class ControlAccesoCentrosTests
     {
         public List<UsuarioControlAccesoCentro> Filas { get; } = [];
 
-        public Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<UsuarioControlAccesoCentro>>(Filas.Where(f => f.UsuarioId == usuarioId).ToList());
+        /// <summary>Candados y lecturas en el orden en que llegaron.</summary>
+        public List<string> Llamadas { get; } = [];
+
+        public Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default)
+        {
+            Llamadas.Add($"leer:{usuarioId}");
+            return Task.FromResult<IReadOnlyList<UsuarioControlAccesoCentro>>(Filas.Where(f => f.UsuarioId == usuarioId).ToList());
+        }
+
+        public Task BloquearDeUsuarioAsync(Guid tenantId, Guid usuarioId, CancellationToken cancellationToken = default)
+        {
+            Llamadas.Add($"bloquear:{tenantId}:{usuarioId}");
+            return Task.CompletedTask;
+        }
 
         public void Agregar(UsuarioControlAccesoCentro asignacion) => Filas.Add(asignacion);
 
@@ -85,7 +97,8 @@ public class ControlAccesoCentrosTests
         Repositorio repo, DirectorioRolesEnOrigen directorio, CentrosQueryContextFalso centros, AlcanceDatosServiceFalso alcance,
         Guardado guardado, Guid? tenant = null, bool gestiona = true) =>
         new(repo, directorio, centros, alcance, new TenantActualFijo(tenant ?? TenantId), guardado,
-            new Puerta(gestiona ? new[] { CapacidadInbound.GestionarInbound } : new[] { CapacidadInbound.ControlarAcceso }));
+            new Puerta(gestiona ? new[] { CapacidadInbound.GestionarInbound } : new[] { CapacidadInbound.ControlarAcceso }),
+            new TransaccionDeComandoFalsa());
 
     [Fact]
     public async Task Quien_tiene_el_rol_solo_ve_los_Centros_que_le_asignaron_y_en_otro_Centro_del_Tenant_recibe_vacio()
@@ -95,7 +108,7 @@ public class ControlAccesoCentrosTests
         var guardado = new Guardado();
 
         var asigna = await Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), guardado)
-            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id]), default);
+            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id], []), default);
         asigna.EsExitoso.Should().BeTrue();
 
         var mis = new ObtenerMisCentrosDeControlAccesoQueryHandler(
@@ -163,13 +176,90 @@ public class ControlAccesoCentrosTests
         var guardado = new Guardado();
         var asignador = Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), guardado);
 
-        await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id]), default);
-        await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [b.Id]), default);
+        await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id], []), default);
+        await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [b.Id], [a.Id]), default);
         repo.Filas.Select(f => f.CentroId).Should().Equal(b.Id);
 
-        var vacio = await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, []), default);
+        var vacio = await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [], [b.Id]), default);
         vacio.EsExitoso.Should().BeTrue();
         repo.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Guardar_una_seleccion_antigua_no_retira_el_Centro_que_otra_persona_acaba_de_asignar()
+    {
+        var (centros, a, b) = DosCentros();
+        var c = NuevoCentro("Planta C");
+        centros.ListaCentros.Add(c);
+        var repo = new Repositorio();
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
+        var guardado = new Guardado();
+        var asignador = Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), guardado);
+
+        // Las dos personas abrieron la pantalla con solo A marcado. La primera añade B y guarda.
+        (await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, b.Id], [a.Id]), default))
+            .EsExitoso.Should().BeTrue();
+
+        // La segunda añade C desde su pantalla, que todavía no muestra B: guardar retiraría B sin haberlo visto.
+        var antiguo = await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, c.Id], [a.Id]), default);
+
+        antiguo.EsFallido.Should().BeTrue();
+        antiguo.Error.Codigo.Should().Be(ControlAccesoErrores.CambioConcurrente.Codigo);
+        repo.Filas.Select(f => f.CentroId).Should().BeEquivalentTo([a.Id, b.Id]);
+        guardado.Guardados.Should().Be(1, "el guardado rechazado no escribe");
+    }
+
+    [Fact]
+    public async Task El_cotejo_toma_el_candado_de_la_cuenta_en_el_Tenant_antes_de_leer_las_asignaciones()
+    {
+        var (centros, a, _) = DosCentros();
+        var repo = new Repositorio();
+        var transaccion = new TransaccionDeComandoFalsa();
+        var handler = new AsignarCentrosControlAccesoCommandHandler(
+            repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), new TenantActualFijo(TenantId), new Guardado(),
+            new Puerta(CapacidadInbound.GestionarInbound), transaccion);
+
+        (await handler.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id], []), default)).EsExitoso.Should().BeTrue();
+
+        repo.Llamadas.Should().Equal($"bloquear:{TenantId}:{Portero}", $"leer:{Portero}");
+        transaccion.Ejecutadas.Should().Be(1);
+        transaccion.Confirmadas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_seleccion_de_partida_se_coteja_con_lo_que_quien_asigna_ve_y_no_con_lo_de_fuera_de_su_alcance_ni_Centros_borrados()
+    {
+        var (centros, a, b) = DosCentros();
+        var repo = new Repositorio();
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, b.Id));
+        var borrado = Guid.NewGuid(); // un Centro que ya no existe: la pantalla no lo muestra
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, borrado));
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsParaGestion: [a.Id, borrado]);
+
+        // Su pantalla mostró solo A (B queda fuera de su alcance y el borrado no existe): esa es su partida.
+        var resultado = await Asignador(repo, DirectorioConPortero(), centros, alcance, new Guardado())
+            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [], [a.Id]), default);
+
+        resultado.EsExitoso.Should().BeTrue();
+        repo.Filas.Should().ContainSingle().Which.CentroId.Should().Be(b.Id);
+    }
+
+    [Fact]
+    public async Task Una_seleccion_de_partida_con_un_Centro_que_ya_no_esta_asignado_es_un_conflicto()
+    {
+        var (centros, a, b) = DosCentros();
+        var repo = new Repositorio();
+        var guardado = new Guardado();
+
+        // La pantalla mostró A, pero otra persona ya lo retiró: reasignarlo sin saberlo deshace su cambio.
+        var resultado = await Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), guardado)
+            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, b.Id], [a.Id]), default);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(ControlAccesoErrores.CambioConcurrente.Codigo);
+        repo.Filas.Should().BeEmpty();
+        guardado.Guardados.Should().Be(0);
     }
 
     [Fact]
@@ -180,11 +270,11 @@ public class ControlAccesoCentrosTests
         var guardado = new Guardado();
         var asignador = Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), guardado);
 
-        await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, a.Id]), default);
+        await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, a.Id], []), default);
         guardado.Guardados.Should().Be(1);
         repo.Filas.Should().ContainSingle();
 
-        await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id]), default);
+        await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id], [a.Id]), default);
         guardado.Guardados.Should().Be(1, "sin cambios no hay escritura");
     }
 
@@ -196,7 +286,7 @@ public class ControlAccesoCentrosTests
         var guardado = new Guardado();
 
         var resultado = await Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), guardado)
-            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [Guid.NewGuid()]), default);
+            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [Guid.NewGuid()], []), default);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ControlAccesoErrores.CentroNoEncontrado.Codigo);
@@ -212,7 +302,7 @@ public class ControlAccesoCentrosTests
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsParaGestion: [a.Id]);
 
         var resultado = await Asignador(repo, DirectorioConPortero(), centros, alcance, new Guardado())
-            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, b.Id]), default);
+            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, b.Id], []), default);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ControlAccesoErrores.CentroNoEncontrado.Codigo);
@@ -236,7 +326,7 @@ public class ControlAccesoCentrosTests
         {
             var repo = new Repositorio();
             var resultado = await Asignador(repo, directorio, centros, new AlcanceDatosServiceFalso(), new Guardado())
-                .Handle(new AsignarCentrosControlAccesoCommand(usuario, [a.Id]), default);
+                .Handle(new AsignarCentrosControlAccesoCommand(usuario, [a.Id], []), default);
 
             resultado.EsFallido.Should().BeTrue();
             resultado.Error.Codigo.Should().Be(ControlAccesoErrores.UsuarioNoValido.Codigo);
@@ -250,9 +340,9 @@ public class ControlAccesoCentrosTests
         var (centros, a, _) = DosCentros();
         var handler = new AsignarCentrosControlAccesoCommandHandler(
             new Repositorio(), DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(),
-            new TenantActualFijo(null), new Guardado(), new Puerta(CapacidadInbound.GestionarInbound));
+            new TenantActualFijo(null), new Guardado(), new Puerta(CapacidadInbound.GestionarInbound), new TransaccionDeComandoFalsa());
 
-        var resultado = await handler.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id]), default);
+        var resultado = await handler.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id], []), default);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ControlAccesoErrores.UsuarioNoValido.Codigo);
@@ -265,7 +355,7 @@ public class ControlAccesoCentrosTests
         var repo = new Repositorio();
 
         var resultado = await Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), new Guardado(), gestiona: false)
-            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id]), default);
+            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id], []), default);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(AutorizacionInboundErrores.SinCapacidad.Codigo);
@@ -301,7 +391,7 @@ public class ControlAccesoCentrosTests
 
         // Lista vacía: solo retira lo que está en su alcance (A); la asignación a B, ajena a su cartera, sigue.
         var resultado = await Asignador(repo, DirectorioConPortero(), centros, alcance, new Guardado())
-            .Handle(new AsignarCentrosControlAccesoCommand(Portero, []), default);
+            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [], [a.Id]), default);
 
         resultado.EsExitoso.Should().BeTrue();
         repo.Filas.Should().ContainSingle().Which.CentroId.Should().Be(b.Id);
