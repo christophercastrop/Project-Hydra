@@ -454,20 +454,32 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var original = await contextoCorreccion.Documentos.SingleAsync(d => d.Id == _formacion);
         original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddYears(2)));
         var correccion = contextoCorreccion.SaveChangesAsync();
-        await pausa.Alcanzada.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        contextoCorreccion.Database.CurrentTransaction.Should().NotBeNull("el guardado suelto abrió su propia transacción");
-
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
-        var veredicto = CrearRegistro(contexto, contexto)
-            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+        Task<Result<Guid>>? veredicto = null;
+        try
+        {
+            await pausa.Alcanzada.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            contextoCorreccion.Database.CurrentTransaction.Should().NotBeNull("el guardado suelto abrió su propia transacción");
 
-        (await AlguienEsperaUnCerrojoAsync(TimeSpan.FromSeconds(30))).Should().BeTrue(
-            "el veredicto espera el cerrojo que retiene la corrección");
-        veredicto.IsCompleted.Should().BeFalse();
+            veredicto = CrearRegistro(contexto, contexto)
+                .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
 
-        pausa.Soltar.SetResult();
+            (await AlguienEsperaUnCerrojoAsync(TimeSpan.FromSeconds(30))).Should().BeTrue(
+                "el veredicto espera el cerrojo que retiene la corrección");
+            veredicto.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            // Si una aserción falla, se suelta el COMMIT y se espera a los dos guardados antes de desechar los contextos:
+            // así no queda un guardado en vuelo sobre un contexto desechado ni el cerrojo retenido tapando el fallo real.
+            pausa.Soltar.TrySetResult();
+            await ((Task)correccion).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (veredicto is not null)
+                await ((Task)veredicto).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
         (await correccion).Should().BeGreaterThan(0);
-        var resultado = await veredicto.WaitAsync(TimeSpan.FromSeconds(30));
+        var resultado = await veredicto!;
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);

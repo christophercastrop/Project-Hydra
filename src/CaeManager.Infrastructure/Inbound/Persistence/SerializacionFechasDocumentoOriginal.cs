@@ -36,8 +36,13 @@ public sealed class SerializacionFechasDocumentoOriginal(CaeManagerDbContext dbC
                 // La transacción descarta el seguimiento tras un fallo. El veredicto puede haber mutado una entidad
                 // rastreada o haber llegado al COMMIT antes de perder la respuesta, así que solo se reintenta hasta antes de
                 // escribir; si no, se propaga el fallo del primer intento, que es el que lo explica.
+                // Sin primer fallo registrado, lo que falló fue la confirmación (o el recálculo previo), fuera de esta lambda.
                 if (veredictoIntentado)
-                    throw new InvalidOperationException("El guardado del veredicto Inbound ya se intentó.", primerFallo);
+                    throw new InvalidOperationException(
+                        primerFallo is null
+                            ? "El guardado del veredicto Inbound ya se intentó y falló al confirmarse."
+                            : "El guardado del veredicto Inbound ya se intentó.",
+                        primerFallo);
 
                 try
                 {

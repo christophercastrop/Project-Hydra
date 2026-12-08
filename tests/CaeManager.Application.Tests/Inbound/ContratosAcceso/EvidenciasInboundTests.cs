@@ -617,6 +617,35 @@ public class EvidenciasInboundTests
         _repositorio.Agregadas.Should().BeEmpty();
     }
 
+    // La transacción de comando vacía el seguimiento si reintenta: la evidencia que se valida se relee dentro de la
+    // serialización y se vuelve a comprobar, no se usa la leída antes de entrar.
+    [Fact]
+    public async Task Revalidar_relee_la_evidencia_bajo_el_cerrojo_y_no_valida_la_que_ya_no_se_ve()
+    {
+        var evidencia = await RechazadaAsync();
+        _serializacionFechas.AntesDeReleer = () => _repositorio.Agregadas.Clear();
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Fact]
+    public async Task Revalidar_relee_la_evidencia_bajo_el_cerrojo_y_no_valida_la_que_ya_no_esta_rechazada()
+    {
+        var evidencia = await RechazadaAsync();
+        _serializacionFechas.AntesDeReleer = () => evidencia.Validar(Guid.NewGuid(), new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc));
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
     [Fact]
     public async Task Revalidar_sin_fechas_vistas_da_el_error_de_validacion_sin_leer_el_original()
     {
