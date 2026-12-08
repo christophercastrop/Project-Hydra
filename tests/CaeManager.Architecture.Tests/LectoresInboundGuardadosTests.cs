@@ -559,7 +559,8 @@ public class LectoresInboundGuardadosTests
             .Where(n => n.Identifier.ValueText == simbolo.Name && SymbolEqualityComparer.Default.Equals(modelo.GetSymbolInfo(n).Symbol, simbolo))
             .ToList();
         if (referencias is not
-            [{
+            [
+            {
                 Parent: InvocationExpressionSyntax
                 {
                     Parent: AwaitExpressionSyntax { Parent: ExpressionStatementSyntax { Parent: IfStatementSyntax posterior } },
