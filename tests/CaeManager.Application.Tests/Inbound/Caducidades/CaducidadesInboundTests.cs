@@ -516,6 +516,64 @@ public class CaducidadesInboundTests
         contexto.Historial.Should().NotContain(c => c.EstadoCumplimientoId == fila.Id);
     }
 
+    [Fact]
+    public async Task Un_No_aplica_de_salud_en_el_primer_recalculo_solo_materializa_el_estado_actual()
+    {
+        var aptitud = Tipo("Certificado de aptitud", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.VigilanciaDeLaSalud,
+            SensibilidadDocumental.CategoriaEspecialSalud);
+        aptitud.EstablecerSoloConclusionAptitud(true);
+        var requisito = Requisito(aptitud, ModoVigenciaRequisito.Fija, 12);
+        var trabajador = Guid.NewGuid();
+        var formacion = Tipo("Curso de manejo de equipos", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(formacion, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        Dar(formacion, venc: Hoy.AddDays(10), trabajador: trabajador);
+        _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
+            _contrato.Id, requisito, trabajador, "Lo cubre la obra principal", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
+            _usuario, vigenteDesde: Hoy, vigenteHasta: null, hoy: Hoy));
+        var contexto = new CumplimientoFalso();
+
+        await CrearSuscriptor(contexto).ProcesarAsync(new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", AhoraUtc), CancellationToken.None);
+
+        var fila = contexto.Actuales.Single(e => e.TipoDocumentoId == aptitud.Id && e.TrabajadorOrigenId == trabajador);
+        fila.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        fila.SoloEstadoActual.Should().BeTrue();
+        fila.Causa.Should().BeNull();
+        fila.Vencimiento.Should().BeNull();
+        contexto.Historial.Should().NotContain(c => c.EstadoCumplimientoId == fila.Id);
+    }
+
+    [Fact]
+    public async Task Retirar_una_participacion_solo_da_de_baja_su_proyeccion()
+    {
+        var vigente = _contrato.Participaciones.Single();
+        var retirada = _contrato.AnadirParticipacion(Guid.NewGuid(), Hoy.AddDays(-1));
+        typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
+            .SetValue(retirada, Guid.NewGuid());
+        Dar(_seguro, venc: Hoy.AddDays(10));
+        var contexto = new CumplimientoFalso();
+        var suscriptor = CrearSuscriptor(contexto);
+        var evento = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", AhoraUtc);
+        await suscriptor.ProcesarAsync(evento, CancellationToken.None);
+        var filaVigente = contexto.Actuales.Single(e => e.ParticipacionId == vigente.Id);
+        var filaRetirada = contexto.Actuales.Single(e => e.ParticipacionId == retirada.Id);
+        var revisionVigente = filaVigente.Revision;
+        filaRetirada.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+
+        _contrato.RetirarParticipacionPorId(retirada.Id, Hoy, _usuario, AhoraUtc);
+        await suscriptor.ProcesarAsync(evento with { Id = Guid.NewGuid() }, CancellationToken.None);
+
+        contexto.Actuales.Select(e => e.Id).Should().BeEquivalentTo([filaVigente.Id, filaRetirada.Id]);
+        filaVigente.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        filaVigente.Revision.Should().Be(revisionVigente);
+        contexto.Historial.Should().ContainSingle(c => c.EstadoCumplimientoId == filaVigente.Id);
+        filaRetirada.Estado.Should().BeNull();
+        var baja = contexto.Historial.Where(c => c.Estado == null).Should().ContainSingle().Which;
+        baja.EstadoCumplimientoId.Should().Be(filaRetirada.Id);
+        baja.FechaEfecto.Should().Be(Hoy);
+    }
+
     private SuscriptorCumplimientoInbound CrearSuscriptor(CumplimientoFalso contexto) =>
         new(contexto, contexto, _contratos, new EvidenciasQueryContextFalso(_evidencias),
             _plantillasConsulta, _tipos, new RelojCumplimiento());

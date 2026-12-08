@@ -280,6 +280,22 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
+    public async Task Si_la_fila_ganadora_es_de_otra_credencial_la_clave_se_rechaza()
+    {
+        EnRegla();
+        var clave = Guid.NewGuid();
+        var otraCredencial = Guid.NewGuid();
+        _registros.GanaOtraLlamada = true;
+        _registros.CredencialGanadora = otraCredencial;
+
+        var resultado = await Entrar(Token(), clave);
+
+        resultado.Error.Should().Be(RegistroAccesoErrores.ClaveYaUsada);
+        var ganadora = _registros.Filas.Should().ContainSingle().Which;
+        (ganadora.ClaveIdempotencia, ganadora.CredencialId).Should().Be((clave, otraCredencial));
+    }
+
+    [Fact]
     public async Task Si_otra_salida_con_la_misma_clave_gana_la_carrera_se_devuelve_su_fila()
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
@@ -450,6 +466,7 @@ public partial class ComprobarCredencialTests
 
         public List<RegistroAcceso> Filas { get; } = [];
         public bool GanaOtraLlamada { get; set; }
+        public Guid? CredencialGanadora { get; set; }
         public bool LaBaseRechazaLaParticipacion { get; set; }
 
         public Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default) =>
@@ -471,9 +488,9 @@ public partial class ComprobarCredencialTests
                 throw new RegistroSinParticipacionException(new InvalidOperationException("23503"));
             if (GanaOtraLlamada)
             {
-                // La fila de la otra llamada: misma clave, mismo evento, otro id.
-                var sujeto = new RegistroAcceso.Sujeto(
-                    pendiente.CredencialId, pendiente.TenantOrigenId, pendiente.TrabajadorOrigenId, pendiente.SujetoNombre);
+                // La otra llamada guarda la misma clave, con la misma credencial salvo que el test indique otra.
+                var sujeto = new RegistroAcceso.Sujeto(CredencialGanadora ?? pendiente.CredencialId,
+                    pendiente.TenantOrigenId, pendiente.TrabajadorOrigenId, pendiente.SujetoNombre);
                 Filas.Add(pendiente.Tipo == TipoRegistroAcceso.Salida
                     ? RegistroAcceso.RegistrarSalida(
                         Filas.Last(f => f.CentroId == pendiente.CentroId && f.TrabajadorOrigenId == pendiente.TrabajadorOrigenId),

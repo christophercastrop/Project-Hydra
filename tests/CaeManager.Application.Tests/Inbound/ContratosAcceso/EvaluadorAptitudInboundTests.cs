@@ -273,6 +273,69 @@ public class EvaluadorAptitudInboundTests
         }
     }
 
+    [Fact]
+    public async Task Con_tipo_de_contratacion_desconocido_se_exige_el_requisito_bloqueante_de_autonomos()
+    {
+        var formacionAutonomos = Tipo("Formación de personal autónomo", AmbitoAplicacion.Trabajador,
+            GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        Requisito(exigencias, formacionAutonomos, ModoVigenciaRequisito.Fija, 12, contratacion: TiposContratacion.Autonomo);
+        _plantillas.Plantillas.Add(exigencias);
+        var pilar = Guid.NewGuid();
+        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        var antes = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which;
+
+        antes.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        antes.Dto.Requisito.Should().Be(formacionAutonomos.Nombre);
+        antes.Dto.Causa.Should().Be(CausaNoAptitudInbound.SinDocumentoValidado);
+
+        Dar(pilar, "Pilar Sanjuán Aznar", formacionAutonomos, new DateOnly(2026, 6, 1));
+
+        var despues = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which;
+        despues.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        despues.Pendientes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_NoApto_ajeno_se_atribuye_al_contrato_que_aun_bloquea()
+    {
+        var alturas = Tipo("Certificado de aptitud para trabajos en altura", AmbitoAplicacion.Trabajador,
+            GrupoTipoDocumento.VigilanciaDeLaSalud, SensibilidadDocumental.CategoriaEspecialSalud);
+        alturas.EstablecerSoloConclusionAptitud(true);
+        var actividad = new ActividadCatalogo("trabajos-en-altura", "Trabajos en altura");
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato.Id, actividad, _usuario));
+        var plantilla = PlantillaRequisitos.ParaActividad(actividad);
+        Requisito(plantilla, alturas, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(plantilla);
+        var contratoVigente = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 2, 1), null, null);
+        var contratoConEvidenciaVencida = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        foreach (var ajeno in new[] { contratoVigente, contratoConEvidenciaVencida })
+        {
+            ajeno.VincularTenantContratista(_tenantContratista);
+            _contratos.ListaContratos.Add(ajeno);
+        }
+        var pilar = Guid.NewGuid();
+        foreach (var contrato in new[] { _contrato, contratoVigente, contratoConEvidenciaVencida })
+        {
+            Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), contrato: contrato);
+            Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, contrato);
+        }
+        Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 11, 16), ConclusionAptitud.Apto,
+            venc: new DateOnly(2027, 11, 16));
+        Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 9, 1), ConclusionAptitud.NoApto, contratoVigente,
+            venc: new DateOnly(2027, 9, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", alturas, new DateOnly(2026, 10, 1), ConclusionAptitud.NoApto, contratoConEvidenciaVencida,
+            venc: new DateOnly(2026, 11, 16));
+
+        var fila = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which;
+
+        fila.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        fila.Dto.Requisito.Should().Be(alturas.Nombre);
+        fila.ContratoOrigenAjenoId.Should().Be(contratoVigente.Id);
+    }
+
     /// <summary>
     /// Un contrato vigente en el mismo Centro, de otro Cliente empresarial y con otra Empresa contratista. Solo existe en estos
     /// dobles: la FK (TenantId, CentroId, ClienteEmpresarialId) contra (TenantId, Id, ClienteId) de Centro no deja persistirlo y
@@ -851,10 +914,11 @@ public class EvaluadorAptitudInboundTests
     }
 
     private static RequisitoPlantilla Requisito(
-        PlantillaRequisitos plantilla, TipoDocumento tipo, ModoVigenciaRequisito modo, int? meses, int? tolerancia = null) =>
+        PlantillaRequisitos plantilla, TipoDocumento tipo, ModoVigenciaRequisito modo, int? meses, int? tolerancia = null,
+        TiposContratacion contratacion = TiposContratacion.Todos) =>
         plantilla.AnadirRequisito(tipo, requisitoBase: null, new AtributosRequisito(
             plantilla.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial ? OrigenRequisito.ExigenciaN3 : OrigenRequisito.PropioTenant,
-            modo, meses, tolerancia, true, null, DestinatarioRequisito.Todos, TiposContratacion.Todos, [],
+            modo, meses, tolerancia, true, null, DestinatarioRequisito.Todos, contratacion, [],
             AmbitoDocumentoRequisito.GeneralTec));
 
     private void Dar(

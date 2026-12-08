@@ -1,18 +1,24 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerLecturaInbound;
+using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Domain.AltaAutonoma;
-using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Inbound.ConsentimientoLectura;
-using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
@@ -532,6 +538,61 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_porteria_no_registra_la_entrada_si_la_evidencia_se_rechazo_despues_de_comprobar()
+    {
+        var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
+        var portero = Guid.NewGuid();
+        var centro = _contrato.CentroId;
+        var credencial = CredencialAcceso.Emitir(new(_contratista.Id, _ana, "Ana Pérez", "12345678Z"),
+            _usuarioLector, DateTime.UtcNow, null);
+        await using (var contexto = Contexto(_lector.Id))
+        {
+            var rol = await contexto.Roles.Where(r => r.Name == Roles.ControlAcceso).Select(r => r.Id).SingleAsync();
+            Cuenta(contexto, portero, _lector.Id, rol);
+            contexto.CredencialesAcceso.Add(credencial);
+            await contexto.SaveChangesAsync();
+            contexto.UsuariosControlAccesoCentro.Add(new UsuarioControlAccesoCentro(portero, centro));
+            var formacion = await contexto.TiposDocumento.SingleAsync(t => t.Id == _tipoFormacionX);
+            var plantilla = PlantillaRequisitos.ParaCentro(centro);
+            plantilla.AnadirRequisito(formacion, requisitoBase: null, new AtributosRequisito(
+                OrigenRequisito.PropioTenant, ModoVigenciaRequisito.Fija, 12, null, true, null, DestinatarioRequisito.Todos,
+                TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+            contexto.PlantillasRequisitos.Add(plantilla);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var porteria = Contexto(_lector.Id, portero, Roles.ControlAcceso);
+        var usuario = new CurrentUserServiceFalso(portero, Roles.ControlAcceso, tenantOrigenId: _lector.Id, papel: PapelActivo.TenantDeOrigen);
+        var autorizacion = new AutorizacionInbound(usuario);
+        var firmante = new FirmanteQueAcepta(credencial, centro);
+        var credenciales = new CredencialAccesoRepository(porteria);
+        var asignaciones = new UsuarioControlAccesoCentroRepository(porteria);
+        var registros = new RegistroAccesoRepository(porteria);
+        var comprobar = new ComprobarCredencialQueryHandler(firmante, credenciales, asignaciones,
+            porteria, porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion,
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(portero)),
+            new RegistroAccesoDatoSensibleRepository(porteria, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance), registros);
+        var antes = await comprobar.Handle(new("token", centro), CancellationToken.None);
+        antes.Valor.Resultado.Should().Be(ResultadoComprobacionCredencial.Autorizado);
+
+        await using (var gestion = Contexto(_lector.Id, _usuarioLector))
+        {
+            (await new RechazarEvidenciaInboundCommandHandler(new EvidenciaInboundRepository(gestion), gestion, Alcance(), Usuario(),
+                    gestion, TimeProvider.System, new AutorizacionInboundQuePermite())
+                .Handle(new(evidencia, CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide"), CancellationToken.None))
+                .EsExitoso.Should().BeTrue();
+        }
+
+        var registrar = new RegistrarEntradaCommandHandler(firmante, credenciales, asignaciones,
+            porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion, registros, TimeProvider.System);
+        var entrada = await registrar.Handle(new("token", centro, Guid.NewGuid()), CancellationToken.None);
+
+        entrada.Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        await using var control = Contexto(_lector.Id);
+        (await control.RegistrosAcceso.CountAsync(r => r.Tipo == TipoRegistroAcceso.Entrada)).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Tras_revocar_el_consentimiento_las_evidencias_se_conservan_y_la_lectura_da_cero_filas()
     {
         // El certificado de aptitud se lee antes de revocar y se deja sin registrar: tras la revocación, intentarlo debe dar
@@ -790,9 +851,9 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae)
     {
-        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.GestorCae, tenantOrigenId: tenantId) : null;
+        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
@@ -803,6 +864,16 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
                 new ConcurrenciaOptimistaInterceptor());
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class FirmanteQueAcepta(CredencialAcceso credencial, Guid centroId) : IFirmanteCredencialAcceso
+    {
+        public IReadOnlyList<string> Firmar(CredencialParaFirmar credencialParaFirmar) => throw new NotSupportedException();
+
+        public CredencialVerificada Verificar(string? token) =>
+            new("k1", credencial.Id, credencial.Serie, [new CentroConFechaMaxima(centroId, DiaDeNegocio.Hoy().AddDays(30))]);
+
+        public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() => [];
     }
 
     private sealed class SinTenantSeleccionado : IClienteActivoSeleccionado
