@@ -124,8 +124,11 @@ public class DeclararPerfilTrabajadorCommandHandler(
     /// <summary>
     /// Con el cerrojo por Tenant propietario y Trabajador (<see cref="IPerfilTrabajadorRepository.BloquearYObtenerHoyAsync"/>),
     /// dos declaraciones del mismo Trabajador se ejecutan una tras otra: la segunda relee la última versión que confirmó la
-    /// primera y su <c>Version</c> ya no coincide. El día es el de la base tomado con el cerrojo, el reloj del disparador de
-    /// D-1, así que las dos no pueden decidir con días distintos sobre el mismo estado.
+    /// primera y, si trae la <c>Version</c> que leyó, ya no coincide y es conflicto. Con <c>Version</c> vacía (el formulario de
+    /// un Trabajador sin perfil) no hay token que comparar: la segunda se aplica sobre la primera como un cambio desde mañana,
+    /// igual que dos envíos seguidos; que eso sea conflicto es una decisión del contrato de concurrencia de la pantalla. El día
+    /// es el de la base tomado con el cerrojo, el reloj del disparador de D-1, así que las dos no pueden decidir con días
+    /// distintos sobre el mismo estado.
     /// </summary>
     private async Task<Result<Guid>> DeclararBajoCerrojoAsync(DeclararPerfilTrabajadorCommand request, CancellationToken cancellationToken)
     {
