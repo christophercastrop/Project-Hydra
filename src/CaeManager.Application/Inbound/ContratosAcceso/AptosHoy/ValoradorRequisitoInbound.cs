@@ -330,6 +330,11 @@ internal static class ValoradorRequisitoInbound
     public sealed record ContratoParaCapas(
         Guid Id, Guid ClienteEmpresarialId, IReadOnlyCollection<Guid> ActividadIds, IReadOnlyCollection<Guid> RiesgoIdsValidados);
 
+    /// <summary>
+    /// Los requisitos de las plantillas que alcanzan a cada contrato del Centro <paramref name="centroId"/>, con el único criterio
+    /// de qué plantilla alcanza a un contrato (<see cref="PlantillasQueAlcanzanContrato"/>): una sola lectura con la unión de los
+    /// contratos y, después, el reparto de cada plantilla a los contratos a los que alcanza.
+    /// </summary>
     private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>> CapasDeAsync(
         IPlantillasRequisitosQueryContext plantillasContext, Guid centroId, IReadOnlyList<ContratoParaCapas> contratos,
         CancellationToken cancellationToken)
@@ -338,13 +343,8 @@ internal static class ValoradorRequisitoInbound
         var actividadIds = contratos.SelectMany(c => c.ActividadIds).Distinct().ToList();
         var riesgoIds = contratos.SelectMany(c => c.RiesgoIdsValidados).Distinct().ToList();
 
-        var plantillas = await plantillasContext.PlantillasRequisitos
-            .Where(p => p.Activa
-                && (p.Tipo == TipoPlantillaRequisitos.DeCentro && p.CentroId == centroId
-                    || p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial
-                    && p.ClienteEmpresarialId != null && clientesEmpresariales.Contains(p.ClienteEmpresarialId.Value)
-                    || p.Tipo == TipoPlantillaRequisitos.PorActividad && p.ActividadId != null && actividadIds.Contains(p.ActividadId.Value)
-                    || p.Tipo == TipoPlantillaRequisitos.PorRiesgo && p.RiesgoId != null && riesgoIds.Contains(p.RiesgoId.Value)))
+        var plantillas = await PlantillasQueAlcanzanContrato
+            .Filtrar(plantillasContext.PlantillasRequisitos, centroId, clientesEmpresariales, actividadIds, riesgoIds)
             .Select(p => new PlantillaEnCapa(p.Id, p.Tipo, p.ClienteEmpresarialId, p.ActividadId, p.RiesgoId))
             .ToListAsync(cancellationToken);
         var requisitos = new List<RequisitoPlantilla>();
@@ -357,14 +357,8 @@ internal static class ValoradorRequisitoInbound
         }
 
         var plantillaPorId = plantillas.ToDictionary(p => p.Id);
-        bool Alcanza(PlantillaEnCapa p, ContratoParaCapas c) => p.Tipo switch
-        {
-            TipoPlantillaRequisitos.DeCentro => true,
-            TipoPlantillaRequisitos.ExigenciasClienteEmpresarial => p.ClienteEmpresarialId == c.ClienteEmpresarialId,
-            TipoPlantillaRequisitos.PorActividad => p.ActividadId is { } actividad && c.ActividadIds.Contains(actividad),
-            TipoPlantillaRequisitos.PorRiesgo => p.RiesgoId is { } riesgo && c.RiesgoIdsValidados.Contains(riesgo),
-            _ => false,
-        };
+        bool Alcanza(PlantillaEnCapa p, ContratoParaCapas c) => PlantillasQueAlcanzanContrato.Alcanza(
+            p.Tipo, p.ClienteEmpresarialId, p.ActividadId, p.RiesgoId, c.ClienteEmpresarialId, c.ActividadIds, c.RiesgoIdsValidados);
         return contratos.ToDictionary(
             c => c.Id,
             IReadOnlyList<RequisitoEnCapa> (c) => requisitos
