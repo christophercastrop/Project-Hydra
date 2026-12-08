@@ -595,14 +595,10 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
             // Lectura inversa X-2 (demo Inbound, P0a): sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_requerimientos"] = "",
-            // Lectura inversa X-2 (demo Inbound, P0b): los veredictos, también sin parámetros.
-            ["app_inbound_tec_veredictos"] = "",
             // Carné del Trabajador (AF-04): las credenciales que cada Tenant TCE emitió, también sin parámetros.
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_ingresos"] = "p_desde date, p_hasta date",
-            // Consentimiento único (B-09a): qué Tenants TEC dejan leer al Tenant TCE del contexto firmado, sin parámetros.
-            ["app_inbound_tce_tenants_tec_con_lectura"] = "",
             // Asignación y corte (B-09a2): los contratos que vinculan al Tenant TEC del contexto y su decisión sobre uno.
             ["app_inbound_tec_contratos_vinculados"] = "",
             ["app_inbound_tec_decidir_contrato"] = "p_contrato uuid, p_aceptar boolean",
@@ -619,7 +615,18 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Asignaciones confirmables, PR 2: la decisión del Tenant TCE sobre una asignación de su contrato y el cupo que lee el
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
+        };
+        // SECURITY DEFINER sin consumidor en la aplicación (EndureceFuncionesDefinerInbound): existen con el mismo contrato que
+        // las públicas, pero ningún rol de aplicación las ejecuta. Darles un consumidor es moverlas a «publicas» con la
+        // autoridad que les falta (participación vigente, consentimiento o la regla de visibilidad del cupo).
+        var sinConsumidor = new Dictionary<string, string>
+        {
+            // Consentimiento único (B-09a): qué Tenants TEC dejan leer al Tenant TCE; no exige participación vigente.
+            ["app_inbound_tce_tenants_tec_con_lectura"] = "",
+            // Asignaciones confirmables, PR 2: el cupo que leería el Tenant TEC; sin regla de visibilidad fijada.
             ["app_inbound_tec_cupo_contrato"] = "p_contrato uuid",
+            // Lectura inversa X-2 (demo Inbound, P0b): los veredictos; no filtra Trabajadores anonimizados.
+            ["app_inbound_tec_veredictos"] = "",
         };
         var auxiliares = new[]
         {
@@ -628,7 +635,19 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // La regla de elegibilidad del Tenant TEC que comparten el vínculo por CIF y el predicado del atajo.
             "app_inbound_tenant_tec_elegible",
         };
-        funciones.Keys.Should().BeEquivalentTo(publicas.Keys.Concat(auxiliares));
+        funciones.Keys.Should().BeEquivalentTo(publicas.Keys.Concat(sinConsumidor.Keys).Concat(auxiliares));
+
+        foreach (var (nombre, argumentos) in sinConsumidor)
+        {
+            var f = funciones[nombre];
+            f.Definer.Should().BeTrue($"{nombre}: SECURITY DEFINER");
+            f.Propietario.Should().NotBe("cae_app_runtime");
+            f.Config.Should().Be("search_path=pg_catalog, pg_temp", nombre);
+            f.Argumentos.Should().Be(argumentos, nombre);
+            (f.Runtime || f.Soporte || f.Aprovisionamiento || f.Public).Should().BeFalse(
+                $"{nombre}: sin consumidor, ningún rol de aplicación tiene EXECUTE");
+            f.Volatilidad.Should().Be('v', nombre);
+        }
 
         foreach (var (nombre, argumentos) in publicas)
         {
@@ -813,8 +832,10 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    // Sin consumidor y sin EXECUTE: la prueba de la confirmación la usa como testigo, con EXECUTE concedido en esta base.
     private async Task<List<Guid>> TenantsTecConLecturaAsync(Guid tenantTce, Guid usuario)
     {
+        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.TenantsTecConLectura);
         await using var contexto = Contexto(tenantTce, usuario);
         return await contexto.Database.SqlQueryRaw<Guid>(
             """SELECT "TenantTecId" AS "Value" FROM public.app_inbound_tce_tenants_tec_con_lectura()""").ToListAsync();

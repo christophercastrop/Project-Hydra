@@ -13,6 +13,12 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// <see cref="LectorDocumentosInboundEnBase"/>. No deja traza (no lee Documentos ni datos personales del Tenant TCE), así que,
 /// a diferencia de las lecturas X-1, puede ir dentro de una transacción. Un estado que no sea uno de los dos veredictos lanza
 /// en vez de leerse como otro (la función ya filtra a esos dos); una causa sin equivalente Inbound llega como nula.
+/// <para>
+/// Sin consumidor: ningún handler inyecta <see cref="ILectorVeredictosTec"/>, y <c>EndureceFuncionesDefinerInbound</c> retiró
+/// <c>EXECUTE</c> de la función a <c>cae_app_runtime</c>, así que hoy esta llamada lanza 42501. Quien le dé un consumidor
+/// tiene que volver a conceder <c>EXECUTE</c> y, antes, exigir en la función la autoridad del Tenant TEC y filtrar los
+/// veredictos de Trabajadores anonimizados.
+/// </para>
 /// </remarks>
 public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorVeredictosTec
 {

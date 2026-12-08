@@ -155,11 +155,13 @@ public class LecturaInboundPorParticipacionTests
 
         // AlineaLecturaRequerimientosTecConCapas (B-15b), LecturaRequerimientosTecConInclusionesYEquivalencias (segundo corte de
         // X-2) y RetirarConFechaAjustesYActividadesContrato (B15b-5) son posteriores y parten del filtro por participación: lo
-        // comprueba la prueba de abajo.
+        // comprueba la prueba de abajo. EndureceFuncionesDefinerInbound también es posterior: reescribe los ingresos y las
+        // credenciales desde PorParticipacion y solo retira EXECUTE de los veredictos; lo fija EndureceFuncionesDefinerInboundTests.
         definidoras.Should().BeEquivalentTo(
             nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
             nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
-            nameof(LecturaRequerimientosTecConInclusionesYEquivalencias), nameof(RetirarConFechaAjustesYActividadesContrato));
+            nameof(LecturaRequerimientosTecConInclusionesYEquivalencias), nameof(RetirarConFechaAjustesYActividadesContrato),
+            nameof(EndureceFuncionesDefinerInbound));
     }
 
     [Fact]

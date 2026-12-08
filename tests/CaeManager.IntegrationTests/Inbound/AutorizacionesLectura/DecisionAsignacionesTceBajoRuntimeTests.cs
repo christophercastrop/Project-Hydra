@@ -60,6 +60,8 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     private Guid _luis;
     private Guid _eva;
     private Guid _anaEnOtroTce;
+    private Guid _trabajadorLuis;
+    private Guid _trabajadorEva;
     private Guid _deEmpresa;
     private Guid _deAna;
     private Guid _deLuis;
@@ -127,6 +129,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             contexto.Trabajadores.AddRange(trabajadores);
             await contexto.SaveChangesAsync();
             (ana, luis, eva) = (trabajadores[0].Id, trabajadores[1].Id, trabajadores[2].Id);
+            (_trabajadorLuis, _trabajadorEva) = (luis, eva);
 
             var documentos = new[]
             {
@@ -242,8 +245,45 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Confirmar_la_asignacion_de_un_Trabajador_anonimizado_o_eliminado_responde_NoEncontrada_y_rechazarla_no_cambia()
+    {
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _trabajadorLuis)).Anonimizar(DateTime.UtcNow);
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _trabajadorEva)).MarcarComoEliminado(_adminTec);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _ana, confirmar: true)).Should().Be("Confirmada",
+            "control positivo: la asignación de un Trabajador vivo del mismo contrato sí se confirma");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("NoEncontrada",
+            "un Trabajador anonimizado responde como una asignación que no existe");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: true, superarCupo: true)).Should().Be("NoEncontrada",
+            "un Trabajador eliminado tampoco se confirma, ni con la confirmación explícita del cupo");
+        (await EstadoAsync(_luis)).Estado.Should().Be("PendienteDeConfirmar");
+        (await EstadoAsync(_eva)).Estado.Should().Be("PendienteDeConfirmar");
+
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: false)).Should().Be("Rechazada", "rechazar no cambia");
+        (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: false)).Should().Be("Rechazada");
+        (await EstadoAsync(_luis)).Estado.Should().Be("Rechazada");
+    }
+
+    [Fact]
+    public async Task Sin_consumidor_el_runtime_no_ejecuta_el_cupo_ni_con_contexto_firmado_y_con_EXECUTE_si()
+    {
+        // Sin EXECUTE desde EndureceFuncionesDefinerInbound: el mismo contexto firmado que lee abajo recibe 42501.
+        var excepcion = await Assert.ThrowsAsync<PostgresException>(() => CupoTecAsync(_tec.Id, _adminTec, _contrato, conceder: false));
+        excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        excepcion.MessageText.Should().NotContain("Sin contexto firmado", "lo niega el privilegio, no la comprobación del contexto");
+
+        (await CupoTecAsync(_tec.Id, _adminTec, _contrato)).Should().Be(new CupoLeido(null, 0),
+            "control: con EXECUTE concedido en esta base, la misma llamada lee");
+    }
+
+    [Fact]
     public async Task Sin_contexto_firmado_las_dos_funciones_responden_42501()
     {
+        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.CupoContrato);
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         foreach (var sql in new[]
@@ -531,8 +571,12 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
 
     private sealed record CupoLeido(int? Cupo, int Confirmadas);
 
-    private async Task<CupoLeido?> CupoTecAsync(Guid tenant, Guid usuario, Guid contrato)
+    // El cupo está sin consumidor y sin EXECUTE: sus reglas se fijan con EXECUTE concedido en esta base
+    // (FuncionesInboundSinConsumidorDePrueba), salvo en la prueba que fija el 42501.
+    private async Task<CupoLeido?> CupoTecAsync(Guid tenant, Guid usuario, Guid contrato, bool conceder = true)
     {
+        if (conceder)
+            await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.CupoContrato);
         await using var contexto = Contexto(tenant, usuario);
         var filas = await contexto.Database.SqlQueryRaw<FilaCupo>(
             "SELECT * FROM public.app_inbound_tec_cupo_contrato(@contrato)", new NpgsqlParameter("contrato", contrato)).ToListAsync();

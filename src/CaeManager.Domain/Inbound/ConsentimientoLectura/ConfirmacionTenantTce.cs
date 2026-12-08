@@ -6,7 +6,7 @@ public enum EstadoConfirmacionTenantTce { Confirmado, Rechazado }
 
 /// <summary>
 /// El Tenant TEC confirma o rechaza a un Tenant TCE (CA-22, D-5; B-09a). Vive en el Tenant TEC (P-1): el Tenant TCE no la ve
-/// ni la fabrica (RLS). Sin una vigente en estado Confirmado, <c>app_inbound_tce_tenants_tec_con_lectura()</c> no devuelve
+/// ni la fabrica (RLS). Sin una vigente en estado Confirmado, <c>app_inbound_lectura_del_contrato</c> no da lectura de
 /// ese Tenant TEC aunque haya un contrato Activo vinculado y consentimiento sin revocar; la vía M1
 /// (<c>AutorizacionesLecturaDocumental</c>) sigue aparte hasta su retirada (B9-4). <see cref="TenantTceId"/> es de otro
 /// Tenant: sin FK posible.

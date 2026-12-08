@@ -47,8 +47,9 @@ public enum RespuestaDecisionAsignacion
     Retirada,
 
     /// <summary>
-    /// Una sola forma para «no existe», «no es de ese contrato», «el contrato no es de este Tenant o no está vinculado» y
-    /// «es de un Centro anterior del contrato»: la función no las distingue y la aplicación tampoco.
+    /// Una sola forma para «no existe», «no es de ese contrato», «el contrato no es de este Tenant o no está vinculado»,
+    /// «es de un Centro anterior del contrato» y, solo al confirmar, «su Trabajador está eliminado o anonimizado»
+    /// (<c>EndureceFuncionesDefinerInbound</c>): la función no las distingue y la aplicación tampoco.
     /// </summary>
     NoEncontrada,
 

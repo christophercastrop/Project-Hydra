@@ -7,6 +7,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -42,10 +43,11 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
     private DateOnly Desde => _hoy.AddDays(-5);
     private DateOnly Hasta => _hoy.AddDays(-1);
 
-    // Trabajadores: identificadores de otro Tenant, sin FK.
-    private readonly Guid _luis = Guid.NewGuid();
-    private readonly Guid _deSubcontrata = Guid.NewGuid();
-    private readonly Guid _deOtroTec = Guid.NewGuid();
+    // Trabajadores de su Tenant TEC: la bitácora del Tenant TCE los nombra sin FK, y la función solo devuelve filas de un
+    // Trabajador del Tenant TEC del contexto que existe y no está eliminado ni anonimizado (EndureceFuncionesDefinerInbound).
+    private Guid _luis;
+    private Guid _deSubcontrata;
+    private Guid _deOtroTec;
 
     private Guid _centroNorte;
     private Guid _centroSur;
@@ -99,6 +101,10 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
         _centroOtroTec = delOtroTec.Id;
         _centroSalidaAjena = salidaAjena.Id;
         _centroEntradaAjena = entradaAjena.Id;
+
+        _luis = (await TrabajadoresAsync(_tec.Id, "Luis"))[0];
+        var delOtroTecTrabajadores = await TrabajadoresAsync(_otroTec.Id, "Eva", "Ana");
+        (_deSubcontrata, _deOtroTec) = (delOtroTecTrabajadores[0], delOtroTecTrabajadores[1]);
 
         ContratoAcceso Contrato(Guid centro, Empresa empresa, Guid tenantContratista)
         {
@@ -234,6 +240,36 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
         filas.Should().NotContain(f => f.CentroId == _centroFinalizado, "el contrato Finalizado no pasa el gate D10");
         (await EntradasAsync(_centroFinalizado)).Should().Be(1, "control: la entrada del contrato Finalizado existe y la quita la función");
         (await EntradasDeOrigenAsync(_otroTec.Id, _centroNorte)).Should().Be(1, "control: la entrada de la subcontrata existe");
+    }
+
+    [Fact]
+    public async Task Un_Trabajador_anonimizado_o_eliminado_no_da_ingresos_y_el_vivo_si()
+    {
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, Desde, Hasta)).Should().Contain(f => f.TrabajadorOrigenId == _luis,
+            "control de partida");
+        (await LeerComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec, Desde, Hasta)).Should().ContainSingle(
+            f => f.TrabajadorOrigenId == _deOtroTec, "control de partida");
+
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _luis)).Anonimizar(DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, Desde, Hasta)).Should().BeEmpty(
+            "el único Trabajador del Tenant TEC con ingresos está anonimizado");
+        (await LeerComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec, Desde, Hasta)).Should().ContainSingle(
+            f => f.TrabajadorOrigenId == _deOtroTec, "control: el Trabajador vivo del otro Tenant TEC sigue dando su ingreso");
+
+        await using (var contexto = Contexto(_otroTec.Id))
+        {
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _deOtroTec)).MarcarComoEliminado(_usuarioOtroTec);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await LeerComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec, Desde, Hasta)).Should().BeEmpty("un Trabajador eliminado tampoco");
+        (await EntradasDeOrigenAsync(_tec.Id, _centroNorte)).Should().BeGreaterThan(0,
+            "control: la bitácora del Tenant TCE sigue intacta; lo que quita las filas es la función");
     }
 
     [Fact]
@@ -449,6 +485,20 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
             VeredictoRegistroAcceso.Autorizado, ocurrido, ocurrido, _porteroTce, null, Guid.NewGuid());
         return RegistroAcceso.RegistrarSalida(plantilla, medio, sujeto, VeredictoRegistroAcceso.Autorizado, ocurrido, ocurrido,
             porUsuario, porPunto, Guid.NewGuid());
+    }
+
+    private static readonly string[] Dnis = ["12345678Z", "00000000T", "00000001R"];
+
+    private async Task<Guid[]> TrabajadoresAsync(Guid tenant, params string[] nombres)
+    {
+        await using var contexto = Contexto(tenant);
+        var propia = new Empresa("Empresa propia del Tenant TEC", "B10380194");
+        contexto.Empresas.Add(propia);
+        await contexto.SaveChangesAsync();
+        var trabajadores = nombres.Select((nombre, i) => Trabajador.DeEmpresa(propia.Id, nombre, "Prueba", Dnis[i])).ToArray();
+        contexto.Trabajadores.AddRange(trabajadores);
+        await contexto.SaveChangesAsync();
+        return trabajadores.Select(t => t.Id).ToArray();
     }
 
     private CredencialAcceso Emitir(Guid tenantOrigen, Guid trabajador) =>

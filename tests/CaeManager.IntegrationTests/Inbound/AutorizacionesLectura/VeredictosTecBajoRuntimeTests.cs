@@ -239,8 +239,21 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Sin_consumidor_el_runtime_no_la_ejecuta_ni_con_contexto_firmado_y_con_EXECUTE_si()
+    {
+        // Sin EXECUTE desde EndureceFuncionesDefinerInbound: el mismo contexto firmado que lee abajo recibe 42501.
+        var excepcion = await Assert.ThrowsAsync<PostgresException>(() => LeerComoRuntimeAsync(_tec.Id, _usuarioTec, conceder: false));
+        excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        excepcion.MessageText.Should().NotContain("Sin contexto firmado", "lo niega el privilegio, no la comprobación del contexto");
+
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().HaveCount(3 + _deSalud.Count,
+            "control: con EXECUTE concedido en esta base, la misma llamada lee");
+    }
+
+    [Fact]
     public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501()
     {
+        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.Veredictos);
         foreach (var firmar in new Func<NpgsqlConnection, NpgsqlTransaction, Task>[]
                  {
                      (_, _) => Task.CompletedTask,
@@ -286,7 +299,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime()
+    public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_ningun_rol_de_aplicacion_la_ejecuta()
     {
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
@@ -308,7 +321,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         lector.GetInt16(3).Should().Be(0, "ningún parámetro elige el Tenant TEC");
         lector.GetBoolean(4).Should().BeTrue("lee con el propietario de las tablas");
         lector.GetBoolean(5).Should().BeFalse("PUBLIC no la ejecuta");
-        lector.GetBoolean(6).Should().BeTrue();
+        lector.GetBoolean(6).Should().BeFalse("sin consumidor en la aplicación, sin EXECUTE (EndureceFuncionesDefinerInbound)");
         lector.GetBoolean(7).Should().BeFalse("Soporte TALVEG no lee los veredictos de un Tenant TEC");
         lector.GetBoolean(8).Should().BeFalse();
     }
@@ -316,6 +329,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_lector_de_Infrastructure_traduce_las_filas_de_la_funcion()
     {
+        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.Veredictos);
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
@@ -341,8 +355,13 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     private sealed record Fila(
         Guid ContratoAccesoId, Guid DocumentoOrigenId, string Estado, string? CausaRechazo, string? MotivoRechazo, DateTime FechaVeredictoUtc);
 
-    private async Task<List<Fila>> LeerComoRuntimeAsync(Guid tenant, Guid usuario, string? antes = null, Guid? tenantOrigen = null)
+    // La función está sin consumidor y sin EXECUTE: las reglas de abajo se fijan con EXECUTE concedido en esta base
+    // (FuncionesInboundSinConsumidorDePrueba), salvo en la prueba que fija el 42501.
+    private async Task<List<Fila>> LeerComoRuntimeAsync(
+        Guid tenant, Guid usuario, string? antes = null, Guid? tenantOrigen = null, bool conceder = true)
     {
+        if (conceder)
+            await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.Veredictos);
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
