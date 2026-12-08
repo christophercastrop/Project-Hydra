@@ -66,6 +66,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     {
         public IReadOnlyList<ContratoAccesoDto> Contratos { get; set; } = [];
         public IReadOnlyList<ContratoAccesoDto> ContratosProximosAVencer { get; init; } = [];
+        public Func<Guid, Task<ContratoAccesoDto?>>? LeerContratoAsync { get; init; }
 
         public bool FallaLaLista { get; init; }
 
@@ -121,6 +122,7 @@ public class ContratosAccesoPantallasTests : BunitContext
                 ObtenerContratosAccesoQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
                 ObtenerContratosAccesoQuery { SoloProximosAVencer: true } => (object)ContratosProximosAVencer,
                 ObtenerContratosAccesoQuery => (object)Contratos,
+                ObtenerContratoAccesoPorIdQuery q when LeerContratoAsync is { } leer => (await leer(q.Id))!,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
                 ObtenerEmpresaPorIdQuery q => new EmpresaDetalleDto(q.Id, "Montajes Moncayo S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
@@ -1503,51 +1505,89 @@ public class ContratosAccesoPantallasTests : BunitContext
             .Which.Condiciones.NivelMaxSubcontrata.Should().Be(esperado), TimeSpan.FromSeconds(5));
     }
 
-    // Auditoría de corrección, hallazgo 7: tras un conflicto de versión, otra Gestora CAE ya cambió el tipo y el cupo. Si el cajón
-    // conservara sus campos y reenviara todo con la Version nueva, el comando (que sustituye las condiciones enteras) pisaría ese cambio.
-    [Fact]
-    public async Task Tras_un_conflicto_de_version_el_cajon_recarga_las_condiciones_vigentes_antes_de_volver_a_guardar()
+    // Hallazgo 7: el comando sustituye todas las condiciones. El reintento debe incluir los cambios de la otra Gestora CAE.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tras_un_conflicto_de_version_el_cajon_recarga_las_condiciones_vigentes_antes_de_volver_a_guardar(bool recargaDisponible)
     {
         var versionNueva = Guid.Parse("eeeeeeee-0000-0000-0000-000000000002");
-        var cambiadoPorOtra = Contrato(fin: new DateOnly(2099, 12, 31)) with
+        var contratoInicial = Contrato(fin: new DateOnly(2099, 12, 31));
+        var contratoVigente = contratoInicial with
         {
             Version = versionNueva,
             Tipo = TipoContratoAcceso.Obra,
             CupoTrabajadores = 25,
         };
-        MediadorDePrueba mediador = null!;
-        mediador = Preparar(new MediadorDePrueba
+        var conflicto = Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Otra persona ha cambiado el contrato.");
+        var relectura = new TaskCompletionSource<ContratoAccesoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lectura = Task.FromResult<ContratoAccesoDto?>(contratoInicial);
+        var mediador = Preparar(new MediadorDePrueba
         {
-            Contratos = [Contrato(fin: new DateOnly(2099, 12, 31))],
+            LeerContratoAsync = id => id == ContratoId ? lectura : Task.FromResult<ContratoAccesoDto?>(null),
             RespuestaCondiciones = c =>
             {
                 if (c.Version == versionNueva)
                     return Result.Exito();
-                mediador.Contratos = [cambiadoPorOtra];
-                return Result.Fallo(Error.Crear("ContratoAcceso.Conflicto", "Otra persona ha cambiado el contrato."));
+                lectura = relectura.Task;
+                return Result.Fallo(conflicto);
             },
         });
         var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+        var plazo = TimeSpan.FromSeconds(5);
+        AngleSharp.Dom.IElement Boton(string texto) => cut.FindAll("button").First(b => b.TextContent.Trim() == texto);
+        AngleSharp.Dom.IElement Guardar() => cut.Find(".drawer-pie button.boton-primario");
 
-        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Editar").ClickAsync(new MouseEventArgs());
+        await Boton("Editar").ClickAsync(new MouseEventArgs());
         await SelectorNivel(cut).ChangeAsync(new ChangeEventArgs { Value = "4" });
-        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Guardar").ClickAsync(new MouseEventArgs());
-
-        cut.WaitForAssertion(() =>
+        var guardado = Guardar().ClickAsync(new MouseEventArgs());
+        try
         {
-            cut.Markup.Should().Contain("Otra persona ha cambiado el contrato.", "el error sigue a la vista para explicar la recarga");
-            SelectorNivel(cut).GetAttribute("value").Should().Be("1", "el campo vuelve al nivel vigente, no al que quedó a medias");
-        }, TimeSpan.FromSeconds(5));
+            await cut.WaitForAssertionAsync(() =>
+            {
+                mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2);
+                Guardar().HasAttribute("disabled").Should().BeTrue("la relectura sigue pendiente");
+            }, plazo);
+        }
+        finally
+        {
+            relectura.SetResult(recargaDisponible ? contratoVigente : null);
+            await guardado;
+        }
 
-        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Guardar").ClickAsync(new MouseEventArgs());
+        var primerEnvio = mediador.Enviadas.OfType<FijarCondicionesContratoAccesoCommand>().Should().ContainSingle().Which;
+        primerEnvio.Version.Should().Be(VersionContrato);
+        primerEnvio.Condiciones.NivelMaxSubcontrata.Should().Be(4);
 
-        cut.WaitForAssertion(() => mediador.Enviadas.OfType<FijarCondicionesContratoAccesoCommand>().Should().HaveCount(2), TimeSpan.FromSeconds(5));
-        var reintento = mediador.Enviadas.OfType<FijarCondicionesContratoAccesoCommand>().Last();
+        if (!recargaDisponible)
+        {
+            Guardar().HasAttribute("disabled").Should().BeTrue("la relectura no devolvió el contrato vigente");
+            Guardar().GetAttribute("title").Should().Be(conflicto.Mensaje);
+            await Boton("Cancelar").ClickAsync(new MouseEventArgs());
+            await Boton("Descartar cambios").ClickAsync(new MouseEventArgs());
+            lectura = Task.FromResult<ContratoAccesoDto?>(contratoVigente);
+            await Boton("Editar").ClickAsync(new MouseEventArgs());
+        }
+
+        await cut.WaitForAssertionAsync(() =>
+        {
+            cut.Markup.Should().Contain(conflicto.Mensaje);
+            SelectorNivel(cut).GetAttribute("value").Should().Be("1", "el campo vuelve al nivel vigente tras la recarga");
+            Guardar().HasAttribute("disabled").Should().BeFalse();
+        }, plazo);
+
+        await SelectorNivel(cut).ChangeAsync(new ChangeEventArgs { Value = "3" });
+        await Guardar().ClickAsync(new MouseEventArgs());
+
+        var envios = mediador.Enviadas.OfType<FijarCondicionesContratoAccesoCommand>().ToArray();
+        envios.Should().HaveCount(2);
+        var reintento = envios[1];
         reintento.Version.Should().Be(versionNueva);
         reintento.Condiciones.Tipo.Should().Be(TipoContratoAcceso.Obra, "el tipo que fijó la otra Gestora CAE no se pisa");
         reintento.Condiciones.CupoTrabajadores.Should().Be(25, "el cupo que fijó la otra Gestora CAE no se pisa");
-        reintento.Condiciones.NivelMaxSubcontrata.Should().Be(1);
+        reintento.Condiciones.NivelMaxSubcontrata.Should().Be(3);
     }
+
     // ------------------------------------------------------------ Menú
 
     private static ContextoMenuLateral ContextoMenu(bool lineaInbound, string rol = Roles.Administrador) => new(

@@ -1,6 +1,7 @@
 @* Editar las condiciones de un contrato de acceso (FijarCondicionesContratoAccesoCommand): tipo, propia actividad, nivel máximo de
    subcontrata y cupos con su motivo. El comando sustituye las condiciones enteras (lo que va vacío queda sin fijar), por eso el
    formulario parte de lo que el contrato ya tiene. *@
+@using CaeManager.Application.Common
 @using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries
@@ -13,7 +14,8 @@
 
 <DrawerFormulario Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Textos["CondicionesTitulo"]" Subtitulo="@Textos["CondicionesSubtitulo"]"
                   TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]" HayCambios="() => HayCambiosSinGuardar"
-                  Guardando="_guardando" MensajeError="@_mensajeError" HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
+                  Guardando="_guardando" MensajeError="@_mensajeError" HayErroresDeCampo="@(_errores.Count > 0)"
+                  MotivoGuardarDeshabilitado="@(_recargaPendiente ? _mensajeError : null)" OnGuardar="GuardarAsync">
     <div class="campo">
         <label>@Textos["AltaTipoContrato"]</label>
         <div class="lista-seleccion-multiple">
@@ -75,8 +77,7 @@
     [Parameter] public EventCallback OnGuardado { get; set; }
 
     /// <summary>
-    /// Se invoca cuando el comando devolvió un error: el padre vuelve a leer el contrato para tener la Version vigente. Si llega
-    /// una Version distinta, el cajón recarga sus campos con ella antes del siguiente guardado (OnParametersSet).
+    /// Solicita al padre una nueva lectura del contrato tras un error o al reabrir el cajón con una recarga pendiente.
     /// </summary>
     [Parameter] public EventCallback OnFallo { get; set; }
 
@@ -90,26 +91,28 @@
     private string? _mensajeError;
     private bool _guardando;
     private bool _eraVisible;
+    private bool _recargaPendiente;
 
-    // La Version de la lectura de la que salen los campos: el comando la lleva a ella y no la del contrato que llegue después.
+    // El comando envía la versión de la lectura que dio valor a los campos.
     private Guid _versionCargada;
 
-    protected override void OnParametersSet()
+    protected override Task OnParametersSetAsync()
     {
-        // Cada apertura parte de las condiciones que el contrato tiene ahora, no de lo que quedó a medias.
-        if (Visible && !_eraVisible)
-        {
-            _mensajeError = null;
-            CargarCondiciones();
-        }
-        // Con el cajón abierto, el padre relee el contrato tras un error (OnFallo). Si otra persona lo cambió, los campos se
-        // recargan con lo vigente: el comando sustituye las condiciones enteras y reenviar los valores antiguos con la Version
-        // nueva pisaría su cambio. El mensaje del error se conserva para que se entienda por qué cambiaron los campos.
-        else if (Visible && Contrato.Version != _versionCargada)
-        {
-            CargarCondiciones();
-        }
+        var abriendo = Visible && !_eraVisible;
         _eraVisible = Visible;
+        if (!Visible)
+            return Task.CompletedTask;
+
+        var hayNuevaVersion = Contrato.Version != _versionCargada;
+        if (abriendo && !_recargaPendiente)
+            _mensajeError = null;
+        if (abriendo || hayNuevaVersion)
+            CargarCondiciones();
+        if (hayNuevaVersion)
+            _recargaPendiente = false;
+
+        // Si el padre conservó la lectura anterior, la reapertura vuelve a solicitar la versión vigente.
+        return abriendo && _recargaPendiente ? OnFallo.InvokeAsync() : Task.CompletedTask;
     }
 
     private void CargarCondiciones()
@@ -159,6 +162,7 @@
             if (!resultado.EsExitoso)
             {
                 _mensajeError = resultado.Error.Mensaje;
+                _recargaPendiente = resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto;
                 await OnFallo.InvokeAsync();
                 return;
             }
