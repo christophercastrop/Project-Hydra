@@ -63,6 +63,9 @@ public class LectoresInboundGuardadosTests
         "Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade",
         "System.Data.Common.DbConnection",
         "System.Data.Common.DbCommand",
+        "System.Data.Common.DbDataSource",
+        "System.Data.Common.DbBatch",
+        "Microsoft.EntityFrameworkCore.DbSet<TEntity>",
     ];
 
     // Los usings implícitos del SDK que usan los dos lectores; la compilación de ejemplo no los añade.
@@ -166,7 +169,62 @@ public class LectoresInboundGuardadosTests
             "    // La traza de AccesosLecturaInbound",
             "un método nuevo, con cuerpo de expresión, que toca la base sin la guarda"
         },
+        {
+            nameof(LectorDocumentosInboundEnBase),
+            "    private void ExigirFueraDeTransaccion()",
+            "    [System.Diagnostics.Conditional(\"DEBUG\")]\n    private void ExigirFueraDeTransaccion()",
+            "una guarda que el compilador quita en Release"
+        },
+        {
+            nameof(LectorPerfilesInboundEnBase),
+            "    private sealed class FilaPerfil\n",
+            "    private sealed class Ejecutor(CaeManagerDbContext db)\n    {\n" +
+            "        public Task<int> LeerAsync() => db.Database.ExecuteSqlAsync($\"SELECT 1\");\n    }\n\n" +
+            "    private sealed class FilaPerfil\n",
+            "una clase auxiliar anidada que ejecuta SQL por cuenta del lector"
+        },
+        {
+            nameof(LectorPerfilesInboundEnBase),
+            "        return filas\n",
+            "        Func<Task<int>> diferida = () => dbContext.Database.ExecuteSqlAsync($\"SELECT 1\");\n        return filas\n",
+            "SQL en una lambda que podría ejecutarse después de la guarda"
+        },
     };
+
+    /// <summary>
+    /// La excepción sin guarda descansa en que la función no deje traza: la última migración que la define (en su Up y en su
+    /// Down) no puede escribir en <c>AccesosLecturaInbound</c>. Si una migración nueva le añade la traza, esto da rojo y el
+    /// método tiene que pasar a la guarda.
+    /// </summary>
+    [Fact]
+    public void Las_funciones_de_las_excepciones_no_dejan_traza_en_su_definicion_vigente()
+    {
+        var migraciones = Directory.EnumerateFiles(RutaEnSrc("CaeManager.Migrations.PostgreSQL/Migrations"), "*.cs")
+            .Where(f => !f.EndsWith(".Designer.cs", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        foreach (var funcion in SinGuardaPermitidos.Values)
+        {
+            var definicion = $"FUNCTION public.{funcion}(";
+            var vigente = migraciones.LastOrDefault(f => File.ReadAllText(f).Contains(definicion, StringComparison.Ordinal));
+            vigente.Should().NotBeNull($"control: alguna migración define {funcion}");
+
+            var texto = File.ReadAllText(vigente!);
+            var cuerpos = new List<string>();
+            for (var i = texto.IndexOf(definicion, StringComparison.Ordinal); i >= 0; i = texto.IndexOf(definicion, i + 1, StringComparison.Ordinal))
+            {
+                var fin = texto.IndexOf("$$;", i, StringComparison.Ordinal);
+                fin.Should().BePositive($"control: el cuerpo de {funcion} cierra con $$; en {Path.GetFileName(vigente)}");
+                cuerpos.Add(texto[i..fin]);
+            }
+
+            cuerpos.Should().NotBeEmpty().And.OnlyContain(c => c.Contains("RETURN QUERY", StringComparison.Ordinal),
+                "control: el corte llega al cuerpo de la función");
+            cuerpos.Should().NotContain(c => c.Contains("AccesosLecturaInbound", StringComparison.Ordinal) || c.Contains("INSERT", StringComparison.OrdinalIgnoreCase),
+                $"{funcion} se llama sin la guarda porque no deja traza ({Path.GetFileName(vigente)})");
+        }
+    }
 
     [Fact]
     public void Nadie_en_src_nombra_las_clases_concretas_fuera_de_su_registro()
@@ -227,6 +285,8 @@ public class LectoresInboundGuardadosTests
         Menciones($"using L = X.{nombre};\nclass C {{ }}", nombre, razor: false, esRegistro: false).Should().Equal([1]);
         Menciones($"class C {{ object T => Type.GetType(\"X.{nombre}\"); }}", nombre, razor: false, esRegistro: false).Should().Equal([1]);
         Menciones($"@code {{ object F() => new {nombre}(Db); }}", nombre, razor: true, esRegistro: false).Should().NotBeEmpty();
+        Menciones($"class C {{\n#if !DEBUG\n object F(Db db) => new {nombre}(db);\n#endif\n}}", nombre, razor: false, esRegistro: false)
+            .Should().Equal([3], "un new que solo existe en Release");
         Menciones($"/// <see cref=\"{nombre}\"/>\n// {nombre}\nclass C {{ }}", nombre, razor: false, esRegistro: false)
             .Should().BeEmpty("un comentario o un cref no crea nada");
 
@@ -246,9 +306,17 @@ public class LectoresInboundGuardadosTests
         if (razor)
             return LimpiadorDeComentarios.Quitar(texto, razor: true).Contains(nombre, StringComparison.Ordinal) ? [1] : [];
 
+        // Debug, Release y sin símbolos, como SinTransaccionesFueraDeEfTests.Cadenas: un new bajo #if !DEBUG solo existe en
+        // Release, y el IL que ven los tests es el de Debug. Cada token cuenta una vez.
         var lineas = new List<int>();
-        foreach (var token in CSharpSyntaxTree.ParseText(texto, SinTransaccionesFueraDeEfTests.Configuraciones[0].Opciones).GetRoot().DescendantTokens())
+        var vistos = new HashSet<int>();
+        var tokens = SinTransaccionesFueraDeEfTests.Configuraciones.Select(c => c.Opciones).Append(CSharpParseOptions.Default)
+            .SelectMany(o => CSharpSyntaxTree.ParseText(texto, o).GetRoot().DescendantTokens());
+        foreach (var token in tokens)
         {
+            if (!vistos.Add(token.SpanStart))
+                continue;
+
             var nombra = token.IsKind(SyntaxKind.IdentifierToken)
                 ? token.ValueText == nombre
                 : token.Parent is LiteralExpressionSyntax or InterpolatedStringTextSyntax && token.ValueText.Contains(nombre, StringComparison.Ordinal);
@@ -296,6 +364,20 @@ public class LectoresInboundGuardadosTests
 
             var simboloGuarda = modelo.GetDeclaredSymbol(guarda)!;
             fallos.AddRange(FallosDeLaGuarda(modelo, guarda).Select(f => $"{configuracion}: {f}"));
+            // [Conditional] quitaría todas las llamadas a la guarda en la configuración sin el símbolo (la imagen de producción
+            // se publica en Release) sin que cambie nada de lo que se ve en el fuente.
+            if (simboloGuarda.GetAttributes().Length > 0)
+                fallos.Add($"{configuracion}: {Guarda} lleva atributos; uno como [Conditional] la quitaría al compilar");
+
+            // Los únicos tipos del fichero son el lector y sus formas de fila, que no tocan la base: una clase auxiliar (anidada
+            // o no) podría ejecutar SQL por cuenta de un método sin guarda.
+            foreach (var otro in arbol.GetRoot().DescendantNodes().OfType<BaseTypeDeclarationSyntax>().Where(t => t != declaracion))
+            {
+                if (otro.Parent != declaracion || !otro.Identifier.ValueText.StartsWith("Fila", StringComparison.Ordinal))
+                    fallos.Add($"{configuracion}: el fichero de {clase} declara {otro.Identifier.ValueText}; solo caben formas de fila anidadas Fila*");
+                else if (otro is TypeDeclarationSyntax fila && fila.Members.Any(m => TocaLaBase(modelo, m) != false))
+                    fallos.Add($"{configuracion}: {otro.Identifier.ValueText} toca la base");
+            }
 
             foreach (var miembro in declaracion.Members)
             {
@@ -335,6 +417,14 @@ public class LectoresInboundGuardadosTests
 
                 if (!tocaLaBase.Value)
                     continue;
+
+                // Una lambda o función local que toque la base podría ejecutarse después, fuera de la guarda (devuelta o
+                // guardada); el SQL va en el cuerpo del método.
+                if (metodo.DescendantNodes().Where(n => n is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
+                    .Any(f => f.DescendantNodes().OfType<ExpressionSyntax>().Any(e => EsDeLaBase(modelo.GetTypeInfo(e).Type)
+                                                                                     && modelo.GetSymbolInfo(e).Symbol is not ITypeSymbol)))
+                    fallos.Add($"{configuracion}: {clave} toca la base dentro de una lambda o una función local");
+
                 if (empiezaPorLaGuarda)
                     guardados.Add(nombre);
                 else
@@ -394,6 +484,10 @@ public class LectoresInboundGuardadosTests
 
     private static bool EsDeLaBase(ITypeSymbol? tipo)
     {
+        if (tipo is null)
+            return false;
+        if (tipo.AllInterfaces.Append(tipo).Any(i => InterfacesDeLaBase.Contains(i.OriginalDefinition.ToDisplayString())))
+            return true;
         for (var actual = tipo; actual is not null; actual = actual.BaseType)
         {
             if (TiposDeLaBase.Contains(actual.OriginalDefinition.ToDisplayString()))
@@ -402,6 +496,8 @@ public class LectoresInboundGuardadosTests
 
         return false;
     }
+
+    private static readonly string[] InterfacesDeLaBase = ["System.Data.IDbConnection", "System.Data.IDbCommand"];
 
     private static readonly Regex FuncionSql = new(@"\bapp_\w+", RegexOptions.Compiled);
 
