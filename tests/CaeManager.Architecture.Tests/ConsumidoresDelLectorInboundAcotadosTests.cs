@@ -154,6 +154,16 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         foreach (var handler in handlers)
             handler.GetConstructors().Single().GetParameters().Select(p => p.ParameterType)
                 .Should().Contain(typeof(CaeManager.Application.Common.IAlcanceDatosService));
+
+        // La relectura construye el lector concreto con «new»: eso no nombra la interfaz en el IL y el escaneo de arriba
+        // no lo vería. Construir o nombrar la clase concreta solo es legítimo en la relectura bajo cerrojo y en el registro.
+        var lectorConcreto = typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorDocumentosInboundEnBase);
+        NombranEnIl(lectorConcreto).Select(Exterior).Where(t => t != lectorConcreto).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Infrastructure.Inbound.Persistence.SerializacionFechasDocumentoOriginal),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "el lector concreto lee otro Tenant sin la cartera; construirlo en otro sitio saltaría la lista de consumidores");
     }
 
     /// <summary>

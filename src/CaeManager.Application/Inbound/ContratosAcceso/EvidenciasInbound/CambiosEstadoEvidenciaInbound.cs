@@ -97,6 +97,14 @@ public class ValidarEvidenciaInboundCommandHandler(
 
         return await serializacionFechas.EjecutarAsync(evidencia.ContratoAccesoId, evidencia.DocumentoOrigenId, async (original, ct) =>
         {
+            // La transacción vacía el seguimiento si se reintenta: la evidencia que se guarda se lee dentro, rastreada,
+            // y se vuelve a comprobar que sigue visible y rechazada.
+            evidencia = await EvidenciaVisible.ObtenerAsync(
+                request.EvidenciaId, repositorio, contratosContext, alcanceDatos, currentUser, ct);
+            if (evidencia is null)
+                return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
+            if (evidencia.Estado != EstadoAcreditacion.Rechazada)
+                return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
             if (original is null)
                 return Result.Fallo(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar);
             if (original.SubidoPorQuienLee)

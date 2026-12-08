@@ -39,11 +39,13 @@ internal static class CerrojoFechasDocumento
         }
 
         var guardadoIntentado = false;
+        Exception? primerFallo = null;
         return await contexto.Database.CreateExecutionStrategy().ExecuteAsync(async token =>
         {
-            // SavingChanges ya pudo incorporar registros de auditoría o el COMMIT haberse aplicado.
+            // SavingChanges ya pudo incorporar registros de auditoría o el COMMIT haberse aplicado: no se reintenta y se
+            // propaga el fallo del primer intento, que es el que explica el error.
             if (guardadoIntentado)
-                throw new InvalidOperationException("El guardado de las fechas del Documento ya se intentó.");
+                throw new InvalidOperationException("El guardado de las fechas del Documento ya se intentó.", primerFallo);
 
             await using var transaccion = await contexto.Database.BeginTransactionAsync(token);
             try
@@ -59,8 +61,10 @@ internal static class CerrojoFechasDocumento
                     contexto.ChangeTracker.AcceptAllChanges();
                 return filas;
             }
-            catch
+            catch (Exception fallo)
             {
+                if (guardadoIntentado)
+                    primerFallo ??= fallo;
                 DetectorCambiosEstadoInterceptor.De(contexto)?.Descartar(contexto);
                 throw;
             }
@@ -78,20 +82,29 @@ internal static class CerrojoFechasDocumento
         }
 
         var guardadoIntentado = false;
+        Exception? primerFallo = null;
         return contexto.Database.CreateExecutionStrategy().Execute(() =>
         {
             if (guardadoIntentado)
-                throw new InvalidOperationException("El guardado de las fechas del Documento ya se intentó.");
+                throw new InvalidOperationException("El guardado de las fechas del Documento ya se intentó.", primerFallo);
 
             using var transaccion = contexto.Database.BeginTransaction();
-            foreach (var documentoId in documentos)
-                contexto.Database.ExecuteSql(Sentencia(documentoId));
-            guardadoIntentado = true;
-            var filas = guardar(false);
-            transaccion.Commit();
-            if (aceptarCambios)
-                contexto.ChangeTracker.AcceptAllChanges();
-            return filas;
+            try
+            {
+                foreach (var documentoId in documentos)
+                    contexto.Database.ExecuteSql(Sentencia(documentoId));
+                guardadoIntentado = true;
+                var filas = guardar(false);
+                transaccion.Commit();
+                if (aceptarCambios)
+                    contexto.ChangeTracker.AcceptAllChanges();
+                return filas;
+            }
+            catch (Exception fallo) when (guardadoIntentado && primerFallo is null)
+            {
+                primerFallo = fallo;
+                throw;
+            }
         });
     }
 }

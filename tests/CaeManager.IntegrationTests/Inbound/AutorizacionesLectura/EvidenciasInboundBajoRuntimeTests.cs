@@ -441,6 +441,40 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
     }
 
+    // El camino real de los escritores (RenovarDocumento en el mismo registro, CorregirRevisionIa, AplicarDeteccionIa):
+    // un SaveChangesAsync suelto, que abre su propia transacción con el cerrojo. La corrección se retiene antes del COMMIT;
+    // el veredicto con las fechas anteriores tiene que esperar al cerrojo y, al confirmarse la corrección, releer las
+    // fechas nuevas y responder conflicto. Si la corrección no tomara el cerrojo, o si el veredicto releyera antes de
+    // tomarlo, leería las fechas anteriores (la corrección aún no está confirmada) y registraría la evidencia.
+    [Fact]
+    public async Task Una_correccion_suelta_sin_confirmar_hace_esperar_al_veredicto_y_este_responde_conflicto()
+    {
+        var pausa = new PausaAntesDelCommit();
+        await using var contextoCorreccion = Contexto(_contratista.Id, _usuarioContratista, extra: pausa);
+        var original = await contextoCorreccion.Documentos.SingleAsync(d => d.Id == _formacion);
+        original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddYears(2)));
+        var correccion = contextoCorreccion.SaveChangesAsync();
+        await pausa.Alcanzada.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        contextoCorreccion.Database.CurrentTransaction.Should().NotBeNull("el guardado suelto abrió su propia transacción");
+
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var veredicto = CrearRegistro(contexto, contexto)
+            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+
+        (await AlguienEsperaUnCerrojoAsync(TimeSpan.FromSeconds(30))).Should().BeTrue(
+            "el veredicto espera el cerrojo que retiene la corrección");
+        veredicto.IsCompleted.Should().BeFalse();
+
+        pausa.Soltar.SetResult();
+        (await correccion).Should().BeGreaterThan(0);
+        var resultado = await veredicto.WaitAsync(TimeSpan.FromSeconds(30));
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Las_evidencias_de_un_Tenant_no_las_ve_otro()
     {
@@ -843,6 +877,42 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             $"SELECT pg_try_advisory_xact_lock(hashtextextended({clave}, 0)) AS \"Value\"").ToListAsync()).Single();
     }
 
+    // Si alguna sesión espera un cerrojo consultivo sin concedérsele. pg_locks se lee con la conexión administrativa.
+    private async Task<bool> AlguienEsperaUnCerrojoAsync(TimeSpan plazo)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        var limite = DateTime.UtcNow + plazo;
+        do
+        {
+            await using var consulta = new NpgsqlCommand(
+                "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_database d ON d.oid = l.database " +
+                "WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = pg_catalog.current_database())", conexion);
+            if ((bool)(await consulta.ExecuteScalarAsync())!)
+                return true;
+            await Task.Delay(100);
+        }
+        while (DateTime.UtcNow < limite);
+
+        return false;
+    }
+
+    // Retiene el COMMIT del contexto que lo lleva hasta que el test lo suelta.
+    private sealed class PausaAntesDelCommit : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
+    {
+        public TaskCompletionSource Alcanzada { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Soltar { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult> TransactionCommittingAsync(
+            System.Data.Common.DbTransaction transaction, Microsoft.EntityFrameworkCore.Diagnostics.TransactionEventData eventData,
+            Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            Alcanzada.TrySetResult();
+            await Soltar.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
+            return result;
+        }
+    }
+
     private sealed class UnidadDeTrabajoDePrueba(Func<CancellationToken, Task<int>> guardar) : IUnitOfWork
     {
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => guardar(cancellationToken);
@@ -921,7 +991,9 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae)
+    private CaeManagerDbContext Contexto(
+        Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae,
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? extra = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
@@ -933,6 +1005,8 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
                 usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
                 new ConcurrenciaOptimistaInterceptor());
+        if (extra is not null)
+            opciones.AddInterceptors(extra);
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 

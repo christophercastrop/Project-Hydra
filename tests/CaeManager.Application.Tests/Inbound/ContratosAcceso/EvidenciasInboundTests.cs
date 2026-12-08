@@ -617,6 +617,21 @@ public class EvidenciasInboundTests
         _repositorio.Agregadas.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Revalidar_sin_fechas_vistas_da_el_error_de_validacion_sin_leer_el_original()
+    {
+        var evidencia = await RechazadaAsync();
+        var comando = new ValidarEvidenciaInboundCommand(evidencia.Id, null!);
+        var validacion = new ValidarEvidenciaInboundCommandValidator().Validate(comando);
+        validacion.Errors.Should().ContainSingle().Which.PropertyName.Should().Be(nameof(comando.FechasVistas));
+
+        Func<Task> ejecutar = () => Revalidar().Handle(comando, CancellationToken.None);
+        var fallo = await ejecutar.Should().ThrowAsync<ValidationException>();
+        fallo.Which.Errors.Should().BeEquivalentTo(validacion.Errors);
+        _orden.Should().BeEmpty();
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

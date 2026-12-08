@@ -325,7 +325,11 @@ public partial class ValidacionDocumento
             return;
         }
 
-        if (_emisionNoValida || _vencimientoNoValido) return;
+        if (_emisionNoValida || _vencimientoNoValido)
+        {
+            Toast.Mostrar(TextoFechaMala!);
+            return;
+        }
 
         await Registrar(
             () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _emision, _vencimiento)),
