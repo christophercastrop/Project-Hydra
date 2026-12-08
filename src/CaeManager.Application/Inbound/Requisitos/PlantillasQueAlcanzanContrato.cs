@@ -7,11 +7,12 @@ namespace CaeManager.Application.Inbound.Requisitos;
 
 /// <summary>
 /// Las plantillas que alcanzan a un contrato de acceso: una plantilla activa, la de su Centro, la de exigencias de su Cliente
-/// empresarial, la de una de sus Actividades o la de uno de sus riesgos Validados. Una Actividad anulada no cuenta, porque no
-/// vale ningún día; una cerrada con último día o una que aún no ha empezado sí, en cualquier fecha: a diferencia de la
-/// selección de capas de la aptitud (<c>ValoradorRequisitoInbound.CapasPorContratoAsync</c> con <c>ActividadCuentaEn</c>, L3 de
-/// B15b-5), no mira si la Actividad vale hoy. Lo usan los ajustes de requisito y el «No aplica» (B-16); la resolución por capas
-/// conserva su propia copia (ver el atajo de abajo).
+/// empresarial, la de una de sus Actividades o la de uno de sus riesgos Validados. Es la única definición de ese criterio en
+/// Application: la usan los ajustes de requisito y el «No aplica» (B-16), con <see cref="FiltrarAsync"/>, y la resolución por
+/// capas de la aptitud (<c>ValoradorRequisitoInbound</c>), con <see cref="Filtrar"/> y <see cref="Alcanza"/>. Lo que cambia entre
+/// ellos no es el criterio, sino qué Actividades del contrato le pasan: <see cref="FiltrarAsync"/> descarta solo la anulada, porque
+/// no vale ningún día, y cuenta una cerrada con último día o una que aún no ha empezado en cualquier fecha; la aptitud pasa solo las
+/// que cuentan en el día valorado (<c>ValoradorRequisitoInbound.ActividadCuentaEn</c>, L3 de B15b-5).
 /// </summary>
 internal static class PlantillasQueAlcanzanContrato
 {
@@ -31,13 +32,41 @@ internal static class PlantillasQueAlcanzanContrato
             .Where(r => r.ContratoAccesoId == contrato.Id && r.Validado)
             .Select(r => r.RiesgoId)
             .ToListAsync(cancellationToken);
-        var (centroId, clienteEmpresarialId) = (contrato.CentroId, contrato.ClienteEmpresarialId);
-        // shortcut: ValoradorRequisitoInbound.CapasDeAsync conserva su propia copia de este criterio; pasa a usar esta cuando IN-43 permita tocarlo
-        return plantillas
+        return Filtrar(plantillas, contrato.CentroId, [contrato.ClienteEmpresarialId], actividadIds, riesgoIds);
+    }
+
+    /// <summary>
+    /// Filtra <paramref name="plantillas"/> a las activas que alcanzan a alguno de unos contratos del Centro
+    /// <paramref name="centroId"/>: la de ese Centro, la de exigencias de uno de sus Clientes empresariales, la de una de sus
+    /// Actividades o la de uno de sus riesgos Validados. Con un solo contrato es exactamente lo que le alcanza; con varios es la
+    /// unión, y <see cref="Alcanza"/> reparte después cada plantilla a los contratos a los que alcanza. No aplica la visibilidad.
+    /// </summary>
+    public static IQueryable<PlantillaRequisitos> Filtrar(
+        IQueryable<PlantillaRequisitos> plantillas, Guid centroId, List<Guid> clienteEmpresarialIds, List<Guid> actividadIds,
+        List<Guid> riesgoIdsValidados) =>
+        plantillas
             .Where(p => p.Activa
                 && (p.Tipo == TipoPlantillaRequisitos.DeCentro && p.CentroId == centroId
-                    || p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial && p.ClienteEmpresarialId == clienteEmpresarialId
+                    || p.Tipo == TipoPlantillaRequisitos.ExigenciasClienteEmpresarial
+                    && p.ClienteEmpresarialId != null && clienteEmpresarialIds.Contains(p.ClienteEmpresarialId.Value)
                     || p.Tipo == TipoPlantillaRequisitos.PorActividad && p.ActividadId != null && actividadIds.Contains(p.ActividadId.Value)
-                    || p.Tipo == TipoPlantillaRequisitos.PorRiesgo && p.RiesgoId != null && riesgoIds.Contains(p.RiesgoId.Value)));
-    }
+                    || p.Tipo == TipoPlantillaRequisitos.PorRiesgo && p.RiesgoId != null
+                    && riesgoIdsValidados.Contains(p.RiesgoId.Value)));
+
+    /// <summary>
+    /// De una plantilla que <see cref="Filtrar"/> ya devolvió para los contratos de un Centro, si alcanza a uno de ellos: el mismo
+    /// criterio, ya sin lo que <see cref="Filtrar"/> garantiza (que está activa y que la del Centro es la de ese Centro), con el
+    /// Cliente empresarial, las Actividades y los riesgos Validados de ese contrato.
+    /// </summary>
+    public static bool Alcanza(
+        TipoPlantillaRequisitos tipo, Guid? clienteEmpresarialId, Guid? actividadId, Guid? riesgoId,
+        Guid clienteEmpresarialDelContrato, IReadOnlyCollection<Guid> actividadIdsDelContrato,
+        IReadOnlyCollection<Guid> riesgoIdsValidadosDelContrato) => tipo switch
+        {
+            TipoPlantillaRequisitos.DeCentro => true,
+            TipoPlantillaRequisitos.ExigenciasClienteEmpresarial => clienteEmpresarialId == clienteEmpresarialDelContrato,
+            TipoPlantillaRequisitos.PorActividad => actividadId is { } actividad && actividadIdsDelContrato.Contains(actividad),
+            TipoPlantillaRequisitos.PorRiesgo => riesgoId is { } riesgo && riesgoIdsValidadosDelContrato.Contains(riesgo),
+            _ => false,
+        };
 }
