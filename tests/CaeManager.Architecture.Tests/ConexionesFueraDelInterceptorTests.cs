@@ -136,6 +136,16 @@ public class ConexionesFueraDelInterceptorTests
         // cifrada. No lee filas de ningún Tenant; por el interceptor no
         // serviría, porque comprobaría la clave usándola para firmar.
         "src/CaeManager.Infrastructure/Persistence/ContextoRls/ClaveContextoRlsHealthCheck.cs",
+
+        // Relectura Inbound bajo el cerrojo de fechas del Documento: NO abre una
+        // conexión al margen de EF. Llama a OpenConnectionAsync de la
+        // DatabaseFacade de un CaeManagerDbContext creado con las MISMAS
+        // opciones del scope (CrearContextoIndependiente), así que la apertura
+        // pasa por TenantRlsConnectionInterceptor.ConnectionOpenedAsync y lleva
+        // app.tenant_id, el contexto firmado y el SET ROLE de la sesión. La abre
+        // antes de la transacción del veredicto solo para no retener el cerrojo
+        // esperando una plaza del pool.
+        "src/CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs",
     ];
 
     [Fact]

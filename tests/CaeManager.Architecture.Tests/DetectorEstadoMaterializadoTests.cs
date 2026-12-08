@@ -161,6 +161,7 @@ public class DetectorEstadoMaterializadoTests
         {
             "TransaccionDeComando.cs",                 // envoltura: recalcula antes del COMMIT
             "TransaccionDocumentoBloqueado.cs",        // envoltura de los comandos de Documento: recalcula antes del COMMIT
+            "CerrojoFechasDocumento.cs",               // envoltura del guardado suelto que cambia fechas de un Documento (cerrojo Inbound): recalcula antes del COMMIT y descarta al deshacer; el guardado síncrono no recalcula, como cualquier SaveChanges síncrono
             "EscritorEstadoMaterializado.cs",          // escribe el propio estado
             "RecalculoEstadoEnLinea.cs",               // transacción propia del recálculo tras un guardado suelto
             "ProcesadorColaEstadoMaterializado.cs",    // una transacción por pasada de la cola; solo escribe el propio estado y la cola
