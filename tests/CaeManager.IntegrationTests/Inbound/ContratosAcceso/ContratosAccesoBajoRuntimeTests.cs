@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -273,6 +274,31 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         var porId = await new ObtenerContratoAccesoPorIdQueryHandler(contexto, alcance, new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerContratoAccesoPorIdQuery(_contratoVigente), CancellationToken.None);
         porId!.Participaciones.Select(p => p.EmpresaContratistaId).Should().Equal([_contratista]);
+    }
+
+    [Fact]
+    public async Task Los_datos_de_las_filas_se_traducen_a_SQL_y_no_cruzan_de_Tenant()
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, tenantOrigenId: _propietario.Id);
+        var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var alcance = new AlcanceDatosService(contexto, usuario, tenant, new SesionPrivilegiadaAusente());
+        var handler = new ObtenerDatosDeFilasContratoAccesoQueryHandler(
+            contexto, contexto, contexto, alcance, new AutorizacionInboundQuePermite(), tenant);
+
+        // Los tres LEFT JOIN, el Contains sobre la lista de Ids y la proyección con nulos van a PostgreSQL bajo el runtime.
+        var datos = await handler.Handle(
+            new ObtenerDatosDeFilasContratoAccesoQuery([_contratoVigente, _contratoCaducado, _contratoAjeno]), CancellationToken.None);
+
+        datos.Select(d => d.ContratoAccesoId).Should().BeEquivalentTo([_contratoVigente, _contratoCaducado],
+            "el contrato del Tenant ajeno no aporta fila aunque se pida por su Id");
+        datos.Should().AllBeEquivalentTo(new
+        {
+            EmpresaNombre = "Empresa contratista",
+            EmpresaCif = "B10380194",
+            CentroNombre = "Centro de trabajo del titular",
+            ClienteEmpresarialNombre = "Cliente empresarial titular",
+        });
     }
 
     // ── B-05: estado, condiciones e historial de vigencia ───────────────────────────────────────────────────────────
