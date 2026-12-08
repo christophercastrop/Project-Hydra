@@ -620,8 +620,14 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
             ["app_inbound_tec_cupo_contrato"] = "p_contrato uuid",
+        };
+        // Públicas por su forma (SECURITY DEFINER, contexto firmado), pero aún sin EXECUTE para ningún rol de aplicación.
+        var publicasSinGrantTodavia = new Dictionary<string, string>
+        {
             // IN-43b: puesto, Actividades y riesgos del perfil de los Trabajadores del contrato, con la condición de X-1. El
-            // Tenant lector y el usuario salen del contexto firmado; el contrato no los elige.
+            // Tenant lector y el usuario salen del contexto firmado; el contrato no los elige. El GRANT a cae_app_runtime llega
+            // en la PR 2 con su lector C# (ExigirFueraDeTransaccion): el rollback de una transacción del llamante borraría la
+            // traza (DN-c). Al darlo, la entrada pasa a «publicas».
             ["app_inbound_perfiles_del_contrato"] = "p_contrato uuid",
         };
         var auxiliares = new[]
@@ -636,16 +642,16 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // IN-43b: C4 más el perfil declarado en el Tenant TEC, el predicado único de la lectura del perfil y de su señal.
             "app_inbound_trabajadores_con_perfil_del_contrato",
         };
-        funciones.Keys.Should().BeEquivalentTo(publicas.Keys.Concat(auxiliares));
+        funciones.Keys.Should().BeEquivalentTo(publicas.Keys.Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares));
 
-        foreach (var (nombre, argumentos) in publicas)
+        foreach (var (nombre, argumentos) in publicas.Concat(publicasSinGrantTodavia))
         {
             var f = funciones[nombre];
             f.Definer.Should().BeTrue($"{nombre}: SECURITY DEFINER");
             f.Propietario.Should().NotBe("cae_app_runtime");
             f.Config.Should().Be("search_path=pg_catalog, pg_temp", nombre);
             f.Argumentos.Should().Be(argumentos, $"{nombre}: ningún parámetro elige Tenant lector ni usuario");
-            f.Runtime.Should().BeTrue(nombre);
+            f.Runtime.Should().Be(publicas.ContainsKey(nombre), nombre);
             f.Soporte.Should().BeFalse(nombre);
             f.Aprovisionamiento.Should().BeFalse(nombre);
             f.Public.Should().BeFalse($"{nombre}: REVOKE ALL ... FROM PUBLIC");
@@ -1959,13 +1965,14 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario ni usuarioActual: identidad propietaria (siembra y lectura de control). Con cualquiera de los dos:
-    // cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, ICurrentUserService? usuarioActual = null)
+    // cae_app_runtime con contexto firmado, salvo con propietarioFirmado: identidad propietaria con el mismo contexto firmado,
+    // para las funciones que aún no conceden EXECUTE a cae_app_runtime (app_inbound_perfiles_del_contrato hasta la PR 2).
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, ICurrentUserService? usuarioActual = null, bool propietarioFirmado = false)
     {
         usuarioActual ??= usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
-            usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
+            usuarioActual is null || propietarioFirmado ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)

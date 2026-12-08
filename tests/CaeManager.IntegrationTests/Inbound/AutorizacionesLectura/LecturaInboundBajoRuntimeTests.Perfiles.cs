@@ -2,10 +2,7 @@ using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using CaeManager.Domain.Inbound.Senales;
-using CaeManager.Infrastructure.MultiTenancy;
-using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
@@ -37,9 +34,13 @@ public partial class LecturaInboundBajoRuntimeTests
         return luis;
     }
 
+    // Identidad propietaria con el contexto firmado del Tenant lector: hasta la PR 2 la función no concede EXECUTE a
+    // cae_app_runtime (1b). El cuerpo corre igual como su propietario (SECURITY DEFINER) y toma Tenant y usuario del contexto
+    // firmado, así que el comportamiento que se prueba es el mismo; que el runtime no la ejecuta lo fija
+    // Bajo_cae_app_runtime_la_lectura_de_perfiles_no_se_ejecuta_hasta_la_PR_2.
     private async Task<List<FilaPerfil>> PerfilesAsync(Guid tenant, Guid usuario, Guid contrato)
     {
-        await using var contexto = Contexto(tenant, usuario);
+        await using var contexto = Contexto(tenant, usuario, propietarioFirmado: true);
         await contexto.Database.OpenConnectionAsync();
         await using var comando = contexto.Database.GetDbConnection().CreateCommand();
         comando.CommandText = "SELECT * FROM public.app_inbound_perfiles_del_contrato(@contrato)";
@@ -225,22 +226,48 @@ public partial class LecturaInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Sin_contexto_firmado_la_lectura_de_perfiles_responde_42501_y_no_deja_traza()
+    public async Task Bajo_cae_app_runtime_la_lectura_de_perfiles_no_se_ejecuta_hasta_la_PR_2()
     {
+        // 1b: con EXECUTE y sin el lector C# que rechaza toda transacción, el rollback del llamante borraría la traza (DN-c).
         await DeclararPerfilesAsync();
-        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena), n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
-            .Options;
-        await using (var contexto = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = _lector.Id }))
+        await using (var contexto = Contexto(_lector.Id, _usuarioLector))
         {
             (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+            (await contexto.Database.SqlQueryRaw<bool>("SELECT public.app_ctx_valido() AS \"Value\"").SingleAsync())
+                .Should().BeTrue("control: el runtime lleva el contexto firmado del Tenant lector; lo que falta es el permiso");
             var llamada = () => contexto.Database
                 .SqlQueryRaw<Guid>("SELECT \"TrabajadorId\" AS \"Value\" FROM public.app_inbound_perfiles_del_contrato({0})", _vigente.Id).ToListAsync();
-            (await llamada.Should().ThrowAsync<PostgresException>())
-                .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "«sin contexto» no es «sin autorización»");
+            var error = (await llamada.Should().ThrowAsync<PostgresException>()).Which;
+            error.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+            error.MessageText.Should().Contain("app_inbound_perfiles_del_contrato", "lo niega el permiso sobre la función")
+                .And.NotContain("Sin contexto firmado", "no la guardia del contexto, que está firmado");
         }
 
-        (await TrazasDePerfilesAsync()).Should().BeEmpty();
+        // Observable: con permiso, la llamada (autocommit, con contexto válido y C1 a C4 cumplidas) habría dejado su traza.
+        (await TrazasDePerfilesAsync()).Should().BeEmpty("la llamada no llegó a ejecutarse");
+        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Select(f => f.TrabajadorId)
+            .Should().Equal([_ana], "control: el mismo contexto firmado, con una identidad que la ejecuta, lee");
+        (await TrazasDePerfilesAsync()).Should().ContainSingle("control: esa lectura sí deja traza");
+    }
+
+    [Fact]
+    public async Task Sin_contexto_firmado_la_lectura_de_perfiles_responde_42501()
+    {
+        await DeclararPerfilesAsync();
+        // Identidad propietaria, que sí ejecuta la función, sin contexto firmado: el 42501 es el de la guardia del contexto,
+        // no el del permiso (que bajo cae_app_runtime lo taparía hasta la PR 2).
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await using var comando = new NpgsqlCommand("SELECT * FROM public.app_inbound_perfiles_del_contrato(@contrato)", conexion);
+            comando.Parameters.AddWithValue("contrato", _vigente.Id);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
+            error.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "«sin contexto» no es «sin autorización»");
+            error.MessageText.Should().Contain("Sin contexto firmado");
+        }
+
+        // Sin aserción de «sin traza»: el RAISE aborta la sentencia y deshace cualquier escritura suya, así que esa ausencia
+        // no distinguiría si la guardia corre antes o después del INSERT. El orden lo fija LecturaPerfilesDelContratoEsquemaTests.
         (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Select(f => f.TrabajadorId)
             .Should().Equal([_ana], "control: con el contexto firmado la misma llamada lee");
     }
@@ -248,10 +275,10 @@ public partial class LecturaInboundBajoRuntimeTests
     [Theory]
     [InlineData(System.Data.IsolationLevel.RepeatableRead)]
     [InlineData(System.Data.IsolationLevel.Serializable)]
-    public async Task Fuera_de_READ_COMMITTED_la_lectura_de_perfiles_responde_25000_y_no_deja_traza(System.Data.IsolationLevel aislamiento)
+    public async Task Fuera_de_READ_COMMITTED_la_lectura_de_perfiles_responde_25000(System.Data.IsolationLevel aislamiento)
     {
         await DeclararPerfilesAsync();
-        await using (var contexto = Contexto(_lector.Id, _usuarioLector))
+        await using (var contexto = Contexto(_lector.Id, _usuarioLector, propietarioFirmado: true))
         {
             await using var transaccion = await contexto.Database.BeginTransactionAsync(aislamiento);
             var llamada = () => contexto.Database
@@ -260,8 +287,44 @@ public partial class LecturaInboundBajoRuntimeTests
                 "con la instantánea de la transacción no vería una revocación del par ya confirmada");
         }
 
-        (await TrazasDePerfilesAsync()).Should().BeEmpty();
+        // Sin aserción de «sin traza» (revisión de la ronda 2): una traza escrita antes del RAISE la desharían igual el aborto
+        // de la sentencia y el rollback de la transacción, así que su ausencia no observaría la guardia. Que la guardia va antes
+        // de leer y de trazar lo fija LecturaPerfilesDelContratoEsquemaTests; aquí, el SQLSTATE y el control positivo.
         (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Select(f => f.TrabajadorId)
             .Should().Equal([_ana], "control: en READ COMMITTED la misma llamada lee");
+    }
+
+    [Theory]
+    [InlineData(System.Data.IsolationLevel.RepeatableRead)]
+    [InlineData(System.Data.IsolationLevel.Serializable)]
+    public async Task Fuera_de_READ_COMMITTED_la_senal_de_perfil_responde_25000_y_la_de_Documento_no_cambia(System.Data.IsolationLevel aislamiento)
+    {
+        await DeclararPerfilesAsync();
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            await using (var transaccion = await tec.Database.BeginTransactionAsync(aislamiento))
+            {
+                var perfil = () => tec.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({"PerfilTrabajadorCambiado"}, {_ana})");
+                (await perfil.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("25000",
+                    "con la instantánea de la transacción avisaría a un Tenant TCE cuyo par se revocó antes de la sentencia");
+            }
+
+            // DocumentoSubido conserva el comportamiento anterior también en este aislamiento.
+            await using (var transaccion = await tec.Database.BeginTransactionAsync(aislamiento))
+            {
+                await tec.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({"DocumentoSubido"}, {_deTrabajador})");
+                await transaccion.CommitAsync();
+            }
+        }
+
+        await using (var tce = Contexto(_lector.Id))
+        {
+            (await tce.SenalesInbound.Select(s => new { s.Tipo, s.ObjetoId }).ToListAsync()).Should().ContainSingle()
+                .Which.Should().Be(new { Tipo = TipoSenalInbound.DocumentoSubido, ObjetoId = _deTrabajador },
+                    "la de Documento se emite en este aislamiento como antes, y la de perfil no");
+        }
+
+        await SenalarPerfilAsync(_ana);
+        (await SenalesDePerfilDelLectorAsync()).Should().Equal([_ana], "control: en READ COMMITTED la misma señal de perfil avisa");
     }
 }

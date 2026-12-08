@@ -7,7 +7,7 @@ namespace CaeManager.Architecture.Tests;
 
 /// <summary>
 /// Texto de la migración IN-43b, PR 1 (<see cref="AnadeLecturaPerfilesDelContratoInbound"/>) sin base de datos. El
-/// comportamiento bajo <c>cae_app_runtime</c> (quién lee qué perfil, traza, señal y privilegios) lo prueban
+/// comportamiento en PostgreSQL (quién lee qué perfil, traza, señal y privilegios) lo prueban
 /// <c>LecturaInboundBajoRuntimeTests</c> y <c>RequerimientosTecBajoRuntimeTests</c> en CI.
 /// </summary>
 public class LecturaPerfilesDelContratoEsquemaTests
@@ -25,9 +25,10 @@ public class LecturaPerfilesDelContratoEsquemaTests
         Cuerpo(AnadeLecturaPerfilesDelContratoInbound.PerfilesDelContrato, "CREATE FUNCTION public.app_inbound_perfiles_del_contrato(p_contrato uuid)");
 
     [Fact]
-    public void La_lectura_de_perfiles_falla_cerrada_es_DEFINER_y_solo_la_ejecuta_el_runtime()
+    public void La_lectura_de_perfiles_falla_cerrada_es_DEFINER_y_ningun_rol_de_aplicacion_la_ejecuta_todavia()
     {
-        // Mata: quitar o reordenar las guardias, o exponer la función a soporte, aprovisionamiento o PUBLIC.
+        // Mata: quitar o reordenar las guardias, o exponer la función a soporte, aprovisionamiento, PUBLIC o, antes de que
+        // exista su lector con ExigirFueraDeTransaccion (PR 2), a cae_app_runtime.
         var cuerpo = Perfiles;
         var inicio = cuerpo.IndexOf("BEGIN", StringComparison.Ordinal) + "BEGIN".Length;
         cuerpo[inicio..].TrimStart().Should().StartWith("IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles",
@@ -49,9 +50,9 @@ public class LecturaPerfilesDelContratoEsquemaTests
             .And.Contain("USING ERRCODE = '25000'; END IF;");
 
         var sql = Normalizar(AnadeLecturaPerfilesDelContratoInbound.PerfilesDelContrato);
-        sql.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
-            .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) TO cae_app_runtime;");
-        Regex.Matches(sql, @"GRANT\s").Should().ContainSingle();
+        sql.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;");
+        Regex.Matches(sql, @"\bGRANT\b").Should().BeEmpty(
+            "1b: el GRANT a cae_app_runtime llega con el lector C# que rechaza toda transacción del llamante (PR 2), no antes");
     }
 
     [Fact]
@@ -141,6 +142,21 @@ public class LecturaPerfilesDelContratoEsquemaTests
             .And.NotContainAny(["\"Documentos\"", "\"Trabajadores\"", "\"AsignacionesTrabajadorContratoAcceso\"", "\"ConsentimientosLecturaDocumental\""]);
         Normalizar(AnadeLecturaPerfilesDelContratoInbound.SenalarConPerfil)
             .Should().Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_senalar(text, uuid) TO cae_app_runtime;");
+    }
+
+    [Fact]
+    public void Solo_la_senal_de_perfil_exige_READ_COMMITTED_y_antes_de_escribir()
+    {
+        // Mata: quitar la guardia, extenderla a DocumentoSubido (cambiaría su comportamiento) o moverla detrás del INSERT.
+        var cuerpo = Normalizar(Cuerpo(AnadeLecturaPerfilesDelContratoInbound.SenalarConPerfil,
+            "CREATE OR REPLACE FUNCTION public.app_inbound_senalar(p_tipo text, p_id uuid)"));
+        const string guardia = "IF p_tipo = 'PerfilTrabajadorCambiado' AND pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION";
+        var posicion = cuerpo.IndexOf(guardia, StringComparison.Ordinal);
+
+        posicion.Should().BeGreaterThan(cuerpo.IndexOf("USING ERRCODE = '22023'; END IF;", StringComparison.Ordinal), "el tipo se valida antes");
+        posicion.Should().BeLessThan(cuerpo.IndexOf("INSERT INTO", StringComparison.Ordinal), "fuera de READ COMMITTED no se escribe nada");
+        Normalizar(cuerpo[posicion..]).Should().Contain("USING ERRCODE = '25000'; END IF;");
+        Regex.Matches(cuerpo, "transaction_isolation").Should().ContainSingle("DocumentoSubido no gana ninguna guardia de aislamiento");
     }
 
     [Fact]

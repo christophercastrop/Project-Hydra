@@ -11,8 +11,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// <b>Lectura.</b> <c>app_inbound_perfiles_del_contrato(p_contrato)</c>, <c>SECURITY DEFINER</c> con el patrón de
     /// <c>app_inbound_documentos_autorizados</c>: la guardia de FalloCerradoLecturaInbound justo tras el BEGIN, la del contexto
-    /// firmado (42501), el Tenant lector y el usuario del contexto y nunca de un parámetro, <c>EXECUTE</c> solo para
-    /// <c>cae_app_runtime</c>. C1 a C3 (consentimiento, sin revocación del par, contrato aceptado y confirmación vigente) los
+    /// firmado (42501), el Tenant lector y el usuario del contexto y nunca de un parámetro. <b>Sin <c>EXECUTE</c> para ningún
+    /// rol de aplicación en esta PR</b>, tampoco para <c>cae_app_runtime</c>: el <c>GRANT</c> a <c>cae_app_runtime</c> llega en
+    /// la PR 2, en la misma PR que su lector C# con <c>ExigirFueraDeTransaccion</c> y el trinquete que lo vigila, porque el SQL
+    /// no puede impedir que el rollback de una transacción del llamante borre la traza (DN-c). C1 a C3 (consentimiento, sin revocación del par, contrato aceptado y confirmación vigente) los
     /// decide <c>app_inbound_lectura_del_contrato</c>, la misma auxiliar de X-1, que se llama y no se copia; C4 (asignación
     /// vigente al contrato y a su Centro actual, Confirmada, y Trabajador no eliminado ni anonimizado) la auxiliar nueva
     /// <c>app_inbound_trabajadores_del_contrato</c>, con el texto del bloque de Trabajador de
@@ -31,8 +33,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// </para>
     /// <para>
     /// <b>Señal.</b> <c>app_inbound_senalar</c> admite <c>PerfilTrabajadorCambiado</c> con el id del Trabajador, y avisa solo a
-    /// los Tenants TCE que leerían ese perfil por el contrato (las mismas auxiliares: sin perfil declarado no hay señal). Misma firma, retorno, propietario y
-    /// privilegios (<c>CREATE OR REPLACE</c>); <c>DocumentoSubido</c> no cambia. El emisor (el Command que guarda el perfil) es
+    /// los Tenants TCE que leerían ese perfil por el contrato (las mismas auxiliares: sin perfil declarado no hay señal). Solo
+    /// para ese tipo, la señal se niega (25000) fuera de READ COMMITTED, como la lectura: con la instantánea de la transacción
+    /// avisaría a un Tenant TCE cuyo par se revocó antes de la sentencia. Misma firma, retorno, propietario y privilegios
+    /// (<c>CREATE OR REPLACE</c>); <c>DocumentoSubido</c> no cambia, tampoco en su aislamiento. El emisor (el Command que guarda el perfil) es
     /// la PR 2.
     /// </para>
     /// <para>
@@ -101,7 +105,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         // (AnadeCotejoCifInbound), la función se niega (25000) fuera de READ COMMITTED: en REPEATABLE READ o SERIALIZABLE las dos
         // comprobaciones verían la instantánea de la transacción y no una revocación confirmada después. Que la traza no la
         // deshaga el rollback de una transacción del llamante no lo garantiza el SQL: el lector de Application (PR 2) tiene que
-        // rechazar toda transacción antes de llamar, como LectorDocumentosInboundEnBase.ExigirFueraDeTransaccion.
+        // rechazar toda transacción antes de llamar, como LectorDocumentosInboundEnBase.ExigirFueraDeTransaccion. Por eso esta PR
+        // no concede EXECUTE a nadie (ni a cae_app_runtime): con el permiso y sin ese lector, cualquier código del runtime podría
+        // llamarla dentro de una transacción y deshacer la traza de una lectura ya entregada. El GRANT EXECUTE ... TO
+        // cae_app_runtime va en la PR 2, en la misma PR que el lector con ExigirFueraDeTransaccion y su trinquete.
         public static readonly string PerfilesDelContrato =
             """
             CREATE FUNCTION public.app_inbound_perfiles_del_contrato(p_contrato uuid)
@@ -155,14 +162,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                      ORDER BY p."TrabajadorId";
             END;
             $$;
-            REVOKE ALL ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
-            GRANT EXECUTE ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) TO cae_app_runtime;
+            REVOKE ALL ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
 
             """.ReplaceLineEndings("\n");
 
         // app_inbound_senalar de AnadeSenalesInbound con el tipo nuevo. La guardia del tipo sigue antes de escribir: un tipo sin
         // condición sería una señal sin X-1. Cada tipo tiene su auxiliar y no se mezclan: un id de Documento con
-        // PerfilTrabajadorCambiado (o al revés) no avisa a nadie.
+        // PerfilTrabajadorCambiado (o al revés) no avisa a nadie. Solo PerfilTrabajadorCambiado exige READ COMMITTED (25000), como
+        // la lectura de perfiles: en REPEATABLE READ o SERIALIZABLE, app_inbound_lectura_del_contrato vería la instantánea de la
+        // transacción y avisaría a un Tenant TCE cuyo par se revocó antes de la sentencia. DocumentoSubido conserva el
+        // comportamiento de AnadeSenalesInbound, también en su aislamiento; cambiarlo es otra decisión, fuera de esta PR.
         public static readonly string SenalarConPerfil =
             """
             CREATE OR REPLACE FUNCTION public.app_inbound_senalar(p_tipo text, p_id uuid)
@@ -183,6 +192,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
                 IF p_tipo IS NULL OR p_tipo NOT IN ('DocumentoSubido', 'PerfilTrabajadorCambiado') OR p_id IS NULL THEN
                     RAISE EXCEPTION 'Señal Inbound no admitida: tipo %, id %.', p_tipo, p_id USING ERRCODE = '22023';
+                END IF;
+                IF p_tipo = 'PerfilTrabajadorCambiado' AND pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+                    RAISE EXCEPTION 'La señal de perfil Inbound solo se emite en READ COMMITTED: con otra instantánea avisaría a quien ya no lee el perfil.' USING ERRCODE = '25000';
                 END IF;
                 v_tec := public.app_ctx_tenant_id();
                 v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;
