@@ -42,7 +42,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// fila en Y, amparada por el consentimiento, con el Tenant de origen del usuario, y el runtime no la escribe; el lector no
 /// llama dentro de una transacción; y la vigencia del contrato en SQL es la de <see cref="ContratoAcceso.VigenteEn"/>.
 /// </summary>
-public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
+public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
 {
     private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
     private readonly Tenant _lector = new("Tenant del Cliente empresarial");
@@ -620,6 +620,9 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
             ["app_inbound_tec_cupo_contrato"] = "p_contrato uuid",
+            // IN-43b: puesto, Actividades y riesgos del perfil de los Trabajadores del contrato, con la condición de X-1. El
+            // Tenant lector y el usuario salen del contexto firmado; el contrato no los elige.
+            ["app_inbound_perfiles_del_contrato"] = "p_contrato uuid",
         };
         var auxiliares = new[]
         {
@@ -627,6 +630,9 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             "app_inbound_nuevo_id", "app_inbound_lectura_del_contrato", "app_inbound_documentos_del_contrato",
             // La regla de elegibilidad del Tenant TEC que comparten el vínculo por CIF y el predicado del atajo.
             "app_inbound_tenant_tec_elegible",
+            // IN-43b: C4 de un Trabajador (asignación vigente y Confirmada, sin baja ni anonimización), que comparten la
+            // lectura del perfil y su señal.
+            "app_inbound_trabajadores_del_contrato",
         };
         funciones.Keys.Should().BeEquivalentTo(publicas.Keys.Concat(auxiliares));
 
@@ -723,6 +729,7 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tenant_tec_elegible_para_contrato(uuid)", "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(NULL)")]
     [InlineData("app_inbound_tce_decidir_asignacion(uuid,uuid,boolean,boolean)", "SELECT public.app_inbound_tce_decidir_asignacion(NULL, NULL, true, false)")]
     [InlineData("app_inbound_tec_cupo_contrato(uuid)", "SELECT * FROM public.app_inbound_tec_cupo_contrato(NULL)")]
+    [InlineData("app_inbound_perfiles_del_contrato(uuid)", "SELECT * FROM public.app_inbound_perfiles_del_contrato(NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);

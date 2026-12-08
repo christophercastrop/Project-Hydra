@@ -9,7 +9,13 @@ public enum TipoAccesoLecturaInbound
     Listado,
 
     /// <summary>Pidió la referencia del archivo de un Documento autorizado.</summary>
-    Apertura
+    Apertura,
+
+    /// <summary>
+    /// Leyó el puesto, las Actividades y los riesgos del perfil de los Trabajadores asignados al contrato (IN-43b, DN-c), sin
+    /// referencia de Documento. Lo escribe <c>app_inbound_perfiles_del_contrato</c>.
+    /// </summary>
+    Perfiles
 }
 
 /// <summary>
@@ -50,7 +56,7 @@ public class AccesoLecturaInbound : EntidadConTenant
 
     public Guid UsuarioId { get; private set; }
 
-    /// <summary>El Documento abierto; null en un <see cref="TipoAccesoLecturaInbound.Listado"/>.</summary>
+    /// <summary>El Documento abierto; null en un <see cref="TipoAccesoLecturaInbound.Listado"/> y en una lectura de <see cref="TipoAccesoLecturaInbound.Perfiles"/>.</summary>
     public Guid? DocumentoId { get; private set; }
 
     public TipoAccesoLecturaInbound Tipo { get; private set; }

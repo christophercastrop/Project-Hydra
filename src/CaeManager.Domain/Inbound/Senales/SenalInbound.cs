@@ -10,6 +10,12 @@ public enum TipoSenalInbound
     /// Documento en el Tenant TEC.
     /// </summary>
     DocumentoSubido,
+
+    /// <summary>
+    /// El Tenant TEC ha declarado o cambiado el perfil (puesto, Actividades o riesgos) de un Trabajador asignado y confirmado
+    /// en el contrato de la señal, que el Tenant TCE puede leer por X-1 (IN-43b). El id es el del Trabajador en el Tenant TEC.
+    /// </summary>
+    PerfilTrabajadorCambiado,
 }
 
 /// <summary>
@@ -40,7 +46,10 @@ public class SenalInbound : EntidadConTenant
 
     public TipoSenalInbound Tipo { get; private set; }
 
-    /// <summary>El id del objeto en el Tenant TEC (un Documento, en <see cref="TipoSenalInbound.DocumentoSubido"/>). Sin FK.</summary>
+    /// <summary>
+    /// El id del objeto en el Tenant TEC: un Documento en <see cref="TipoSenalInbound.DocumentoSubido"/> y un Trabajador en
+    /// <see cref="TipoSenalInbound.PerfilTrabajadorCambiado"/>. Sin FK.
+    /// </summary>
     public Guid ObjetoId { get; private set; }
 
     public DateTime CreadaEnUtc { get; private set; }

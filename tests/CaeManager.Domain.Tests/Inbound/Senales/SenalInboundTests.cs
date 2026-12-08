@@ -70,9 +70,11 @@ public class SenalInboundTests
     }
 
     [Fact]
-    public void El_tipo_es_una_lista_cerrada_de_un_solo_valor()
+    public void El_tipo_es_una_lista_cerrada()
     {
         // Mata: añadir un tipo en el dominio sin su condición en app_inbound_senalar ni en CK_SenalesInbound_Tipo.
-        Enum.GetNames<TipoSenalInbound>().Should().Equal(nameof(TipoSenalInbound.DocumentoSubido));
+        // PerfilTrabajadorCambiado (IN-43b) entra con las dos en AnadeLecturaPerfilesDelContratoInbound.
+        Enum.GetNames<TipoSenalInbound>().Should().Equal(
+            nameof(TipoSenalInbound.DocumentoSubido), nameof(TipoSenalInbound.PerfilTrabajadorCambiado));
     }
 }
