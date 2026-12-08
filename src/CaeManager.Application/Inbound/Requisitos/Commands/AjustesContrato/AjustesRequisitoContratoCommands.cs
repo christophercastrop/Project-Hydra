@@ -113,16 +113,16 @@ internal static class AjustesContrato
         return tipo is null ? (null, null, PlantillaRequisitosErrores.TipoDocumentoNoEncontrado) : (requisito, tipo, null);
     }
     /// <summary>
-    /// El primer día con que se da de alta un ajuste nuevo (P-12): mañana como pronto, igual que la apertura que sustituye a uno
-    /// en vigor (D-1 a) y que el inicio de uno que aún no ha empezado (<c>ExigirEditableAntesDeEmpezar</c>). Ni el dominio ni la
-    /// base lo miran: este es el único punto.
+    /// El primer día con que se da de alta un ajuste nuevo (P-12, decisión del 2026-12-08): hoy como pronto, nunca en el pasado.
+    /// No es el de la apertura que sustituye a un ajuste en vigor, que sigue empezando mañana (D-1 a, B15b-5: se acaba hoy el
+    /// vigente y se abre otro desde mañana), ni el del inicio de uno que aún no ha empezado y se edita, que sigue después de hoy
+    /// (<c>ExigirEditableAntesDeEmpezar</c>). Ni el dominio ni la base lo miran: este es el único punto.
     /// </summary>
     public static Error? ExigirInicioDeAlta(DateOnly vigenteDesde, DateOnly hoy)
     {
-        // shortcut: depende de P-11/P-12 sin responder, cambiar cuando Chris decida
-        return vigenteDesde > hoy
+        return vigenteDesde >= hoy
             ? null
-            : AjusteRequisitoContratoErrores.Invalido("Un ajuste nuevo empieza mañana como pronto: lo ya vivido no cambia.");
+            : AjusteRequisitoContratoErrores.Invalido("Un ajuste nuevo empieza hoy como pronto: lo ya vivido no cambia.");
     }
 
     /// <summary>
@@ -158,7 +158,7 @@ internal static class AjustesContrato
 /// <summary>
 /// Da de alta un ajuste en un contrato de acceso (contrato de acceso § 4.1, capa 5): con <c>RequisitoId</c> y <c>Valores</c>
 /// modifica un requisito de plantilla visible que alcanza al contrato; con <c>TipoDocumentoId</c> y <c>Atributos</c> incluye uno que ninguna capa pide.
-/// Empieza mañana como pronto (<see cref="AjustesContrato.ExigirInicioDeAlta"/>), en un contrato abierto y sin pasar de su fin
+/// Empieza hoy como pronto (<see cref="AjustesContrato.ExigirInicioDeAlta"/>), en un contrato abierto y sin pasar de su fin
 /// contratado (<see cref="ContratoAcceso.ExigirAjustable"/>). Responde el Id del ajuste.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
