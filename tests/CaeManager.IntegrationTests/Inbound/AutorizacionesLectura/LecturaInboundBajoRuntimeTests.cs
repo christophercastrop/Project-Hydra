@@ -1649,7 +1649,11 @@ public class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // AlineaLecturaRequerimientosTecConCapas (B-15b) y LecturaRequerimientosTecConInclusionesYEquivalencias (segundo corte de
         // X-2) redefinen después app_inbound_tec_requerimientos() con más columnas, y CREATE OR REPLACE no cambia el tipo de
         // retorno: se parte de lo que deja esta migración, que es lo que restaura el Down de B-15b (borra la función, sea cual sea
-        // la definición vigente, y la vuelve a crear).
+        // la definición vigente, y la vuelve a crear). Antes, EndureceFuncionesDefinerInbound, más reciente todavía, vuelve a
+        // dejar las credenciales y los ingresos con el texto de esta migración (sin el filtro del Trabajador vivo) y devuelve
+        // EXECUTE a los veredictos: se compara con lo que deja esta migración, no con lo que dejan las posteriores.
+        foreach (var operacion in new EndureceFuncionesDefinerInbound().DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
         foreach (var operacion in new AlineaLecturaRequerimientosTecConCapas().DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
 
