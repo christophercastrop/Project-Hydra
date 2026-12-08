@@ -190,6 +190,7 @@ public class DetectorEstadoMaterializadoTests
     [Theory]
     [InlineData("CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs")]
     [InlineData("CaeManager.Infrastructure/Persistence/Repositories/TransaccionDocumentoBloqueado.cs")]
+    [InlineData("CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs")]
     public void Las_envolturas_recalculan_antes_de_confirmar_y_descartan_al_deshacer(string fichero)
     {
         var texto = File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src", fichero));
@@ -198,7 +199,7 @@ public class DetectorEstadoMaterializadoTests
 
         recalculo.Should().BePositive("la envoltura recalcula lo detectado");
         recalculo.Should().BeLessThan(commit, "el recálculo va dentro de la transacción, antes de confirmarla");
-        texto.Should().Contain(".Descartar(dbContext)", "lo detectado en una transacción deshecha no llegó a la base");
+        texto.Should().ContainAny([".Descartar(dbContext)", ".Descartar(contexto)"], "lo detectado en una transacción deshecha no llegó a la base");
     }
 
     [Fact]
