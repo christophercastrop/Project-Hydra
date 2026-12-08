@@ -38,7 +38,7 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         var deOtroTenant = CrearContrato(Guid.NewGuid(), _clienteEmpresarial.Id);
         CrearContrato(_tenant, _clienteEmpresarial.Id);
 
-        var datos = await LeerAsync(new CarteraInbound(_clienteEmpresarial.Id, [_centro.Id]),
+        var datos = await LeerAsync(PapelActivo.Inbound, new CarteraInbound(_clienteEmpresarial.Id, [_centro.Id]),
             visible.Id, fueraDeCartera.Id, deOtroTenant.Id);
 
         datos.Should().ContainSingle().Which.Should().Be(new DatosFilaContratoAccesoDto(
@@ -50,7 +50,63 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
     {
         var visible = CrearContrato(_tenant, _clienteEmpresarial.Id);
 
-        var datos = await LeerAsync(new CarteraInbound(_clienteEmpresarial.Id, []), visible.Id);
+        var datos = await LeerAsync(PapelActivo.Inbound, new CarteraInbound(_clienteEmpresarial.Id, []), visible.Id);
+
+        datos.Should().ContainSingle().Which.Should().Be(new DatosFilaContratoAccesoDto(
+            visible.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, null, null));
+    }
+
+    [Fact]
+    public async Task El_mismo_contrato_visible_proyecta_la_Empresa_contratista_segun_el_papel_activo()
+    {
+        var visible = CrearContrato(_tenant, _clienteEmpresarial.Id);
+        var sinEmpresaContratista = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_clienteEmpresarial.Id], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: []);
+        var conEmpresaContratista = new AlcanceDatosServiceFalso(tieneAccesoTotal: false,
+            clienteIdsVisibles: [_clienteEmpresarial.Id], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [_empresaContratista.Id]);
+        var filaCompleta = new DatosFilaContratoAccesoDto(
+            visible.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, _centro.Nombre, _clienteEmpresarial.RazonSocial);
+
+        var origenSinEmpresa = await LeerAsync(PapelActivo.TenantDeOrigen, sinEmpresaContratista, visible.Id);
+        var origenConEmpresa = await LeerAsync(PapelActivo.TenantDeOrigen, conEmpresaContratista, visible.Id);
+        var inbound = await LeerAsync(PapelActivo.Inbound, sinEmpresaContratista, visible.Id);
+
+        origenSinEmpresa.Should().ContainSingle().Which.Should().Be(filaCompleta with { EmpresaNombre = null, EmpresaCif = null });
+        origenConEmpresa.Should().ContainSingle().Which.Should().Be(filaCompleta);
+        inbound.Should().ContainSingle().Which.Should().Be(filaCompleta);
+    }
+
+    [Fact]
+    public async Task Una_Empresa_contratista_de_otro_Tenant_no_aporta_razon_social_ni_CIF()
+    {
+        var visible = CrearContrato(_tenant, _clienteEmpresarial.Id);
+        TenantDeEntidad.Fijar(_empresaContratista, Guid.NewGuid());
+
+        var datos = await LeerAsync(PapelActivo.Inbound, new AlcanceDatosServiceFalso(), visible.Id);
+
+        datos.Should().ContainSingle().Which.Should().Be(new DatosFilaContratoAccesoDto(
+            visible.Id, null, null, _centro.Nombre, _clienteEmpresarial.RazonSocial));
+    }
+
+    [Fact]
+    public async Task Un_Cliente_empresarial_de_otro_Tenant_no_aporta_su_razon_social()
+    {
+        var visible = CrearContrato(_tenant, _clienteEmpresarial.Id);
+        TenantDeEntidad.Fijar(_clienteEmpresarial, Guid.NewGuid());
+
+        var datos = await LeerAsync(PapelActivo.Inbound, new AlcanceDatosServiceFalso(), visible.Id);
+
+        datos.Should().ContainSingle().Which.Should().Be(new DatosFilaContratoAccesoDto(
+            visible.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, _centro.Nombre, null));
+    }
+
+    [Fact]
+    public async Task Un_Centro_de_otro_Tenant_no_aporta_su_nombre_ni_el_del_Cliente_empresarial()
+    {
+        var visible = CrearContrato(_tenant, _clienteEmpresarial.Id);
+        TenantDeEntidad.Fijar(_centro, Guid.NewGuid());
+
+        var datos = await LeerAsync(PapelActivo.Inbound, new AlcanceDatosServiceFalso(), visible.Id);
 
         datos.Should().ContainSingle().Which.Should().Be(new DatosFilaContratoAccesoDto(
             visible.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, null, null));
@@ -64,13 +120,20 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         return contrato;
     }
 
-    private Task<IReadOnlyList<DatosFilaContratoAccesoDto>> LeerAsync(IAlcanceDatosService cartera, params Guid[] contratoIds)
+    private Task<IReadOnlyList<DatosFilaContratoAccesoDto>> LeerAsync(
+        PapelActivo papel, IAlcanceDatosService cartera, params Guid[] contratoIds)
     {
         var peticion = new ObtenerDatosDeFilasContratoAccesoQuery(contratoIds);
         var handler = new ObtenerDatosDeFilasContratoAccesoQueryHandler(
-            _contratos, _centros, _empresas, cartera, new AutorizacionInboundQuePermite(), new TenantActualFijo(_tenant));
+            _contratos, _centros, _empresas, cartera, new AutorizacionInboundQuePermite(),
+            new TenantActualFijo(_tenant), new UsuarioConPapel(papel));
         return new AmbitoInboundBehavior<ObtenerDatosDeFilasContratoAccesoQuery, IReadOnlyList<DatosFilaContratoAccesoDto>>()
             .Handle(peticion, ct => handler.Handle(peticion, ct), CancellationToken.None);
+    }
+
+    private sealed class UsuarioConPapel(PapelActivo papel) : CurrentUserServiceFalso(), ICurrentUserService
+    {
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
 
     // Con papel Inbound, el ámbito de cartera solo está disponible durante la petición Inbound.

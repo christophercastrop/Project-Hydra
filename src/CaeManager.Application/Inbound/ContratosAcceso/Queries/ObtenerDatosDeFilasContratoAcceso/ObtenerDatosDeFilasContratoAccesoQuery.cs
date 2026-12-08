@@ -18,7 +18,7 @@ public record DatosFilaContratoAccesoDto(
 
 public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
     IContratosAccesoQueryContext contratosContext, ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext,
-    IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound, ITenantActual tenantActual)
+    IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound, ITenantActual tenantActual, ICurrentUserService usuario)
     : IRequestHandler<ObtenerDatosDeFilasContratoAccesoQuery, IReadOnlyList<DatosFilaContratoAccesoDto>>
 {
     public async Task<IReadOnlyList<DatosFilaContratoAccesoDto>> Handle(
@@ -30,8 +30,6 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
         if (tenantActual.TenantId is not { } tenantId || request.ContratoIds.Count == 0)
             return [];
 
-        // La autoridad sobre la Empresa contratista viene del contrato visible. La cartera Outbound de Empresas no
-        // incluye necesariamente a la contraparte local que representa a esa Empresa contratista en Inbound.
         var contratos = await ContratoAccesoAutorizacion.VisiblesAsync(
             contratosContext.ContratosAcceso.Where(c => c.TenantId == tenantId && request.ContratoIds.Contains(c.Id)),
             alcanceDatos, cancellationToken);
@@ -42,9 +40,15 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
             centros = centros.Where(c => centrosVisibles.Contains(c.Id));
 
         var empresas = empresasContext.Empresas.Where(e => e.TenantId == tenantId);
+        var empresasContratistas = empresas;
+        // Con papel Inbound basta el contrato visible (Q25). En el Tenant de origen rige el ámbito de lectura de Empresas.
+        if (await usuario.ObtenerPapelActivoAsync() != PapelActivo.Inbound
+            && await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken) is { } empresasVisibles)
+            empresasContratistas = empresasContratistas.Where(e => empresasVisibles.Contains(e.Id));
+
         return await (
             from contrato in contratos
-            join empresa in empresas on contrato.EmpresaContratistaId equals empresa.Id into empresasDelContrato
+            join empresa in empresasContratistas on contrato.EmpresaContratistaId equals empresa.Id into empresasDelContrato
             from empresa in empresasDelContrato.DefaultIfEmpty()
             join centro in centros on contrato.CentroId equals centro.Id into centrosDelContrato
             from centro in centrosDelContrato.DefaultIfEmpty()

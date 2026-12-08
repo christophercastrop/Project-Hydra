@@ -280,11 +280,12 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
     public async Task Los_datos_de_las_filas_se_traducen_a_SQL_y_no_cruzan_de_Tenant()
     {
         await using var contexto = Contexto(_propietario.Id, _administrador);
-        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, tenantOrigenId: _propietario.Id);
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, tenantOrigenId: _propietario.Id,
+            papel: PapelActivo.TenantDeOrigen);
         var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
         var alcance = new AlcanceDatosService(contexto, usuario, tenant, new SesionPrivilegiadaAusente());
         var handler = new ObtenerDatosDeFilasContratoAccesoQueryHandler(
-            contexto, contexto, contexto, alcance, new AutorizacionInboundQuePermite(), tenant);
+            contexto, contexto, contexto, alcance, new AutorizacionInboundQuePermite(), tenant, usuario);
 
         // Los tres LEFT JOIN, el Contains sobre la lista de Ids y la proyección con nulos van a PostgreSQL bajo el runtime.
         var datos = await handler.Handle(
@@ -303,7 +304,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         // Con cartera acotada, el filtro de Clientes empresariales y el de Centros también van a SQL.
         Task<IReadOnlyList<DatosFilaContratoAccesoDto>> ConCartera(IReadOnlyList<Guid> clientes, IReadOnlyList<Guid> centros) =>
             new ObtenerDatosDeFilasContratoAccesoQueryHandler(contexto, contexto, contexto,
-                    new AlcanceDatosServiceFalso(clienteIds: clientes, centroIds: centros), new AutorizacionInboundQuePermite(), tenant)
+                    new AlcanceDatosServiceFalso(clienteIds: clientes, centroIds: centros, empresaIds: [_contratista]),
+                    new AutorizacionInboundQuePermite(), tenant, usuario)
                 .Handle(new ObtenerDatosDeFilasContratoAccesoQuery([_contratoVigente, _contratoCaducado]), CancellationToken.None);
 
         (await ConCartera([_cliente], [_centro])).Should().HaveCount(2)
