@@ -1,10 +1,10 @@
 @* Alta de un contrato de acceso (tarjetas 1 a 3 de Inbound): Drawer de tres pasos, Empresa contratista, Contrato y Requisitos y
    control, con un único CrearContratoAccesoCommand. Del backend fusionado (B-05) salen el Centro, la Empresa contratista, las
    fechas y las condiciones (tipo, propia actividad, nivel, cupos y motivo). Lo demás va como aviso «Próximamente» con su B-xx. *@
-@using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector
 @using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas
 @using CaeManager.Domain.Inbound.ContratosAcceso
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
@@ -61,7 +61,7 @@
                 <option value="">@Textos["AltaCentroElegir"]</option>
                 @foreach (var centro in _centros)
                 {
-                    <option value="@centro.Id">@Textos["AltaCentroOpcion", centro.Nombre, centro.ClienteRazonSocial]</option>
+                    <option value="@centro.Id">@Textos["AltaCentroOpcion", centro.Nombre, centro.TitularRazonSocial]</option>
                 }
             </CampoSelect>
             @if (_errores.TryGetValue(nameof(CrearContratoAccesoCommand.CentroId), out var errorCentro))
@@ -175,7 +175,7 @@
     private IReadOnlyList<PasoDefinicion> _pasos = [];
     private IReadOnlyList<EmpresaContratistaOpcionDto> _empresas = [];
     private AltaEmpresaContratistaFormulario? _altaEmpresa;
-    private IReadOnlyList<CentroSelectorDto> _centros = [];
+    private IReadOnlyList<CentroParaAltaContratoAccesoDto> _centros = [];
     private readonly HashSet<string> _completados = [];
     private readonly Dictionary<string, string> _errores = [];
     private string _paso = PasoEmpresa;
@@ -248,7 +248,7 @@
             // Empresas contratistas: las Empresas contraparte del Tenant actual (B-06). Una que no esté se da de alta en el
             // mismo paso (AltaEmpresaContratistaFormulario), que coteja el CIF con las Empresas que ya usan TALVEG (B-07c).
             _empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
-            _centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
+            _centros = await Mediator.Send(new ObtenerCentrosParaAltaContratoAccesoQuery());
         }
         catch (Exception)
         {

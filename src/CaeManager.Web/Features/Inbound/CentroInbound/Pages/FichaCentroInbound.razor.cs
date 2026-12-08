@@ -1,4 +1,4 @@
-using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Components;
 namespace CaeManager.Web.Features.Inbound.CentroInbound.Pages;
 
 /// <summary>
-/// Centro de Inbound (tarjeta 14), vista del Gestor CAE del Tenant TCE. Lee la ficha con <see cref="ObtenerCentroPorIdQuery"/> (que
+/// Centro de Inbound (tarjeta 14), vista del Gestor CAE del Tenant TCE. Lee la ficha con <see cref="ObtenerCentroInboundPorIdQuery"/> (que
 /// devuelve null si el Centro no es visible) y los contratos de acceso del Centro con <see cref="ObtenerContratosAccesoQuery"/>; Aptos
 /// hoy (<c>ObtenerAptosHoyDelCentroQuery</c>) e Información del Centro van por sus puertos. La autoridad es la de las Queries; la pantalla no escribe nada.
 /// </summary>
@@ -31,7 +31,7 @@ public partial class FichaCentroInbound
     [Inject] private IInformacionDelCentro InformacionCentro { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
 
-    private CentroDetalleDto? _centro;
+    private CentroInboundDetalleDto? _centro;
     private IReadOnlyList<ContratoAccesoFila> _contratos = [];
     private IReadOnlyList<TrabajadorAptoHoy>? _aptos;
     private IReadOnlyList<DocumentoInformacionCentro>? _informacion;
@@ -75,7 +75,7 @@ public partial class FichaCentroInbound
         try
         {
             _hoy = DiaDeNegocio.Hoy();
-            _centro = await Mediator.Send(new ObtenerCentroPorIdQuery(CentroId));
+            _centro = await Mediator.Send(new ObtenerCentroInboundPorIdQuery(CentroId));
             if (_centro is null)
             {
                 _noEncontrado = true;

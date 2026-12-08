@@ -9,6 +9,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAc
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
@@ -120,6 +121,7 @@ public class ContratosAccesoPantallasTests : BunitContext
                 ObtenerContratosAccesoQuery => (object)Contratos,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
+                ObtenerCentrosParaAltaContratoAccesoQuery => new[] { new CentroParaAltaContratoAccesoDto(CentroId, "Planta Zaragoza Norte", ClienteId, "Logística Delta Sur S.A.") },
                 ObtenerEmpresaPorIdQuery q => new EmpresaDetalleDto(q.Id, "Montajes Moncayo S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 CerrarContratoAccesoCommand => Result.Exito(),
@@ -1044,7 +1046,8 @@ public class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task El_alta_va_en_tres_pasos_y_declara_lo_que_llega_mas_adelante()
     {
-        Preparar();
+        var mediador = new MediadorDePrueba();
+        Preparar(mediador);
         var cut = Cargada(Render<ContratosAccesoLista>());
 
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Dar de alta").ClickAsync(new MouseEventArgs());
@@ -1061,6 +1064,8 @@ public class ContratosAccesoPantallasTests : BunitContext
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Continuar").ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("Tipo de contrato").And.Contain("Cupo de Trabajadores");
+        mediador.Enviadas.OfType<ObtenerCentrosParaAltaContratoAccesoQuery>().Should().ContainSingle();
+        cut.Find($"select option[value='{CentroId}']").TextContent.Should().Contain("Planta Zaragoza Norte");
         cut.Find("[data-pieza=aviso-alta-agrupada]").TextContent.Should().Contain("Próximamente");
         cut.Find("[data-pieza=aviso-que-entra]").TextContent.Should().Contain("Próximamente");
         cut.Find("[data-pieza=aviso-subcontratas]").TextContent.Should().Contain("Próximamente");

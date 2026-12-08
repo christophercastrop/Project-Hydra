@@ -1,6 +1,6 @@
 @page "/inbound/centros/{CentroId:guid}"
 @* Tarjeta 14 · Centro (Inbound), vista del Gestor CAE del Tenant TCE. Sigue la línea de Centro 360: cabecera, indicadores y pestañas.
-   Cableado: ficha del Centro (ObtenerCentroPorIdQuery), Empresas contratistas con su contrato (B-05) y Aptos hoy
+   Cableado: ficha del Centro (ObtenerCentroInboundPorIdQuery), Empresas contratistas con su contrato (B-05) y Aptos hoy
    (ObtenerAptosHoyDelCentroQuery, por su puerto). Información del Centro (B-29) va tras su puerto, sin datos mientras no hay
    backend. Requisitos del Centro depende de B-15. Las pestañas
    Concurrencia, Coordinación e Incidencias no entran en esta pantalla. *@
@@ -46,7 +46,7 @@
                         <span>@_centro.Direccion</span>
                         <span aria-hidden="true">·</span>
                     }
-                    <span>@_centro.ClienteRazonSocial</span>
+                    <span>@_centro.TitularRazonSocial</span>
                     <span aria-hidden="true">·</span>
                     <span>Hoy: @MascaraFecha.Formatear(_hoy)</span>
                 </div>
