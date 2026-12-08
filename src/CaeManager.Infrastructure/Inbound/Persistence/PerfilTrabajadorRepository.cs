@@ -34,6 +34,29 @@ public class PerfilTrabajadorRepository(CaeManagerDbContext dbContext) : IPerfil
         return activos.ToHashSet(StringComparer.Ordinal).IsSupersetOf(codigosRiesgos);
     }
 
+    /// <summary>Espacio de clave del cerrojo; la clave lleva el Tenant propietario del Trabajador, que sale de su fila.</summary>
+    public const string Espacio = "app.perfil_trabajador:";
+
+    public async Task<DateOnly> BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El cerrojo del perfil del Trabajador solo vale dentro de una transacción.");
+
+        // pg_advisory_xact_lock se suelta con el COMMIT o el ROLLBACK. La fila del Trabajador la filtra la RLS del Tenant en
+        // curso: un Trabajador ajeno no toma cerrojo, y su guardado lo rechazan la RLS y la FK compuesta.
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            SELECT pg_advisory_xact_lock(hashtextextended({Espacio} || t."TenantId"::text || ':' || t."Id"::text, 0))
+              FROM "Trabajadores" t
+             WHERE t."Id" = {trabajadorId}
+            """, cancellationToken);
+
+        // clock_timestamp(), no now(): el día de después de esperar al cerrojo, con el reloj del disparador de D-1.
+        return await dbContext.Database
+            .SqlQuery<DateOnly>($"""SELECT (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date AS "Value" """)
+            .SingleAsync(cancellationToken);
+    }
+
     public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
         dbContext.ObtenerActualAsync(
             dbContext.PerfilesTrabajador.Where(p => p.TrabajadorId == trabajadorId).OrderByDescending(p => p.VigenteDesde),

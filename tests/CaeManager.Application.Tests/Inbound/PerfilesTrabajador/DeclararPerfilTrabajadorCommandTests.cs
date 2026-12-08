@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -14,8 +15,11 @@ public class DeclararPerfilTrabajadorCommandTests
 {
     private readonly Guid _tenantTec = Guid.NewGuid();
     private readonly Guid _trabajador = Guid.NewGuid();
-    private readonly Repositorio _repositorio = new();
+    private readonly Repositorio _repositorio;
     private readonly UnitOfWorkFalso _guardado = new();
+    private readonly TransaccionDeComandoFalsa _transaccion = new();
+
+    public DeclararPerfilTrabajadorCommandTests() => _repositorio = new(_reloj);
 
     [Theory]
     [InlineData(false)]
@@ -194,27 +198,113 @@ public class DeclararPerfilTrabajadorCommandTests
     }
 
     [Fact]
-    public async Task El_23514_solo_es_conflicto_al_sustituir_la_version_de_manana()
+    public async Task Un_23514_que_no_es_de_un_disparador_del_perfil_se_propaga_en_el_alta_y_en_la_sustitucion()
     {
-        // A medianoche la versión de mañana ya ha empezado para la base y el disparador de D-1 la protege. En un alta, un
-        // 23514 es otra cosa (CHECK del convenio o Trabajador anonimizado) y no se disfraza de conflicto.
+        // Solo la persistencia reconoce los disparadores por su nombre (PerfilTrabajadorRechazadoPorLaBaseException); otro 23514,
+        // como el CHECK del convenio, es un error real y no se disfraza de conflicto.
         _repositorio.TrabajadorDelTenant = _trabajador;
         var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
         _guardado.ExcepcionAlGuardar = new DbUpdateException("CHECK", new ExcepcionPostgresFalsa("23514"));
         await FluentActions.Awaiting(() => handler.Handle(Solicitud(), CancellationToken.None)).Should().ThrowAsync<DbUpdateException>();
 
+        await AltaYVersionDeMananaAsync(handler);
+        _guardado.ExcepcionAlGuardar = new DbUpdateException("CHECK", new ExcepcionPostgresFalsa("23514"));
+
+        await FluentActions.Awaiting(() => handler.Handle(
+                Solicitud() with { CodigoPuesto = "electricista", Version = _repositorio.Perfil!.Version }, CancellationToken.None))
+            .Should().ThrowAsync<DbUpdateException>();
+        _senalizador.Senalados.Should().HaveCount(2, "solo las dos declaraciones guardadas");
+    }
+
+    [Fact]
+    public async Task La_version_de_manana_que_ya_empezo_para_la_base_es_conflicto_al_sustituirla()
+    {
+        // Revisión Codex de la #383, media 4: a medianoche, entre el cerrojo y el guardado, el disparador de D-1 protege la
+        // versión que se sustituía.
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+        await AltaYVersionDeMananaAsync(handler);
+        _guardado.ExcepcionAlGuardar = Rechazo(MotivoRechazoPerfilTrabajador.VersionEmpezada);
+
+        var resultado = await handler.Handle(
+            Solicitud() with { CodigoPuesto = "electricista", Version = _repositorio.Perfil!.Version }, CancellationToken.None);
+
+        resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+        _transaccion.Deshechas.Should().Be(1, "lo rechazado no se confirma");
+        _senalizador.Senalados.Should().HaveCount(2, "sin guardar no hay señal");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_Trabajador_anonimizado_antes_del_guardado_responde_no_encontrado(bool sustitucion)
+    {
+        // Revisión Codex de la #383, media 4: la anonimización confirma tras la comprobación inicial y el disparador
+        // TR_PerfilesTrabajador_TrabajadorNoAnonimizado para el INSERT (alta o versión de mañana) o el UPDATE (sustitución).
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+        var solicitud = Solicitud();
+        if (sustitucion)
+        {
+            await AltaYVersionDeMananaAsync(handler);
+            solicitud = solicitud with { CodigoPuesto = "electricista", Version = _repositorio.Perfil!.Version };
+        }
+        _guardado.ExcepcionAlGuardar = Rechazo(MotivoRechazoPerfilTrabajador.TrabajadorAnonimizado);
+
+        var resultado = await handler.Handle(solicitud, CancellationToken.None);
+
+        resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
+        _transaccion.Deshechas.Should().Be(1);
+        _senalizador.Senalados.Should().HaveCount(sustitucion ? 2 : 0, "sin guardar no hay señal");
+    }
+
+    [Fact]
+    public async Task Lee_la_ultima_version_y_decide_despues_de_tomar_el_cerrojo_dentro_de_la_transaccion()
+    {
+        // Revisión Codex de la #383, media 3. Mata: leer la última versión antes del cerrojo (dos declaraciones aceptarían el
+        // mismo token) o declarar fuera de la transacción (el cerrojo se soltaría antes del guardado).
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        _repositorio.Llamadas = [];
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+        _repositorio.AlBloquear = () => _transaccion.Ejecutadas.Should().Be(1, "el cerrojo se toma dentro de la transacción");
+        _guardado.AlGuardar = () => _transaccion.Confirmadas.Should().Be(0, "el guardado va antes del COMMIT, con el cerrojo");
+
+        (await handler.Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        _repositorio.Llamadas.Should().Equal("Bloquear", "Actividades", "Riesgos", "Ultima");
+        _transaccion.Confirmadas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_la_medianoche_cae_mientras_espera_el_cerrojo_decide_con_el_dia_de_despues()
+    {
+        // El día sale del cerrojo, no de antes de esperar: si la versión de mañana ya ha empezado, el cambio no la reescribe y
+        // abre la del día siguiente. Mata: calcular el día antes de BloquearYObtenerHoyAsync.
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+        await AltaYVersionDeMananaAsync(handler);
+        var manana = _repositorio.Perfil!;
+        _repositorio.AlBloquear = () => _reloj.Ahora = _reloj.Ahora.AddDays(1);
+
+        var resultado = await handler.Handle(Solicitud() with { CodigoPuesto = "electricista", Version = manana.Version }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _repositorio.Perfil!.VigenteDesde.Should().Be(Hoy.AddDays(2));
+        manana.CodigoPuesto.Should().Be("soldador", "D-1: ese día ya ha empezado");
+    }
+
+    private async Task AltaYVersionDeMananaAsync(DeclararPerfilTrabajadorCommandHandler handler)
+    {
         _guardado.ExcepcionAlGuardar = null;
         _repositorio.Vaciar();
         (await handler.Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await handler.Handle(Solicitud() with { CodigoPuesto = "soldador", Version = _repositorio.Perfil!.Version }, CancellationToken.None))
             .EsExitoso.Should().BeTrue();
-        _guardado.ExcepcionAlGuardar = new DbUpdateException("CHECK", new ExcepcionPostgresFalsa("23514"));
-
-        var sustitucion = await handler.Handle(
-            Solicitud() with { CodigoPuesto = "electricista", Version = _repositorio.Perfil!.Version }, CancellationToken.None);
-
-        sustitucion.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+        _repositorio.Perfil!.VigenteDesde.Should().Be(Hoy.AddDays(1), "control: la última es la de mañana");
     }
+
+    private static PerfilTrabajadorRechazadoPorLaBaseException Rechazo(MotivoRechazoPerfilTrabajador motivo) =>
+        new(motivo, new DbUpdateException("Disparador", new ExcepcionPostgresFalsa("23514")));
 
     [Theory]
     [InlineData(true, nameof(DeclararPerfilTrabajadorCommand.CodigosActividades))]
@@ -356,7 +446,7 @@ public class DeclararPerfilTrabajadorCommandTests
 
     private DeclararPerfilTrabajadorCommandHandler Handler(
         UsuarioFalso usuario, AlcanceDatosServiceFalso cartera, IAutorizacionInbound? autorizacion = null) =>
-        new(autorizacion ?? new AutorizacionInbound(usuario), usuario, cartera, _repositorio, _guardado, _senalizador, _reloj,
+        new(autorizacion ?? new AutorizacionInbound(usuario), usuario, cartera, _repositorio, _guardado, _transaccion, _senalizador,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
 
     // Mediodía en Madrid del día de negocio Hoy, lejos de la medianoche.
@@ -398,24 +488,47 @@ public class DeclararPerfilTrabajadorCommandTests
         public override string? SqlState { get; } = estadoSql;
     }
 
-    private sealed class Repositorio : IPerfilTrabajadorRepository
+    private sealed class Repositorio(TimeProvider reloj) : IPerfilTrabajadorRepository
     {
         public Guid TrabajadorDelTenant { get; set; }
         public PerfilTrabajador? Perfil { get; private set; }
         public int Altas { get; private set; }
 
+        /// <summary>Corre al tomar el cerrojo, antes de calcular el día: para simular la espera o comprobar dónde se toma.</summary>
+        public Action? AlBloquear { get; set; }
+
+        /// <summary>Si no es nula, anota el orden de las llamadas de la declaración.</summary>
+        public List<string>? Llamadas { get; set; }
+
         public Task<bool> ExisteTrabajadorDelTenantAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
             Task.FromResult(trabajadorId == TrabajadorDelTenant);
 
-        public Task<bool> ActividadesActivasAsync(IReadOnlyList<string> codigosActividades, CancellationToken cancellationToken) =>
-            Task.FromResult(codigosActividades.All(c => c == "soldadura"));
+        public Task<bool> ActividadesActivasAsync(IReadOnlyList<string> codigosActividades, CancellationToken cancellationToken)
+        {
+            Llamadas?.Add("Actividades");
+            return Task.FromResult(codigosActividades.All(c => c == "soldadura"));
+        }
 
-        public Task<bool> RiesgosActivosAsync(IReadOnlyList<string> codigosRiesgos, CancellationToken cancellationToken) =>
-            Task.FromResult(codigosRiesgos.All(c => c == "polvo"));
+        public Task<bool> RiesgosActivosAsync(IReadOnlyList<string> codigosRiesgos, CancellationToken cancellationToken)
+        {
+            Llamadas?.Add("Riesgos");
+            return Task.FromResult(codigosRiesgos.All(c => c == "polvo"));
+        }
+
+        // Como la base: el día de Madrid del reloj en el momento del cerrojo.
+        public Task<DateOnly> BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken)
+        {
+            Llamadas?.Add("Bloquear");
+            AlBloquear?.Invoke();
+            return Task.FromResult(DiaDeNegocio.Hoy(reloj));
+        }
 
         // Como la base: la de inicio más reciente. Perfil es la última dada de alta, que siempre es esa.
-        public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
-            Task.FromResult(Perfil);
+        public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken)
+        {
+            Llamadas?.Add("Ultima");
+            return Task.FromResult(Perfil);
+        }
 
         public void Vaciar() => Perfil = null;
 

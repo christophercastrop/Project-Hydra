@@ -15,10 +15,13 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -87,18 +90,7 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
     public async Task Los_privilegios_de_tabla_y_columna_son_exactos_por_rol()
     {
         await using var contexto = Contexto(_tec.Id);
-        var privilegios = await contexto.Database.SqlQueryRaw<string>("""
-                SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type
-                       || CASE WHEN a.is_grantable THEN ':GRANT' ELSE '' END AS "Value"
-                  FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
-                 WHERE c.oid = 'public."PerfilesTrabajador"'::regclass AND a.grantee <> c.relowner
-                UNION ALL
-                SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type || ':' || att.attname
-                       || CASE WHEN a.is_grantable THEN ':GRANT' ELSE '' END
-                  FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
-                       CROSS JOIN LATERAL aclexplode(att.attacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
-                 WHERE att.attrelid = 'public."PerfilesTrabajador"'::regclass AND a.grantee <> c.relowner
-                """).ToListAsync();
+        var privilegios = await contexto.Database.SqlQueryRaw<string>(ConsultaPrivilegios).ToListAsync();
 
         privilegios.Should().BeEquivalentTo(
             "cae_app_runtime:SELECT", "cae_app_runtime:INSERT", "cae_app_runtime:DELETE", "cae_app_soporte:SELECT",
@@ -344,6 +336,180 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task Dos_declaraciones_del_mismo_Trabajador_se_serializan_y_la_segunda_relee_la_ultima_version()
+    {
+        // Revisión Codex de la #383, media 3. Sin el cerrojo, la segunda no esperaría a la primera (aún no ha escrito nada): leería
+        // la versión de hoy y decidiría con ese estado. Con él, espera y relee la de mañana que confirmó la primera.
+        await GuardarPerfilAsync();
+        Guid version;
+        await using (var leer = Contexto(_tec.Id, _usuarioTec))
+            version = (await leer.PerfilesTrabajador.AsNoTracking().SingleAsync()).Version;
+
+        await using var primera = Contexto(_tec.Id, _usuarioTec);
+        await using var transaccion = await primera.Database.BeginTransactionAsync();
+        var repositorio = new PerfilTrabajadorRepository(primera);
+        var hoy = await repositorio.BloquearYObtenerHoyAsync(_trabajador, CancellationToken.None);
+        var pid = ((NpgsqlConnection)primera.Database.GetDbConnection()).ProcessID;
+
+        await using var segunda = Contexto(_tec.Id, _usuarioTec);
+        var declaracion = Handler(segunda).Handle(Solicitud() with { CodigoPuesto = "electricista", Version = version }, CancellationToken.None);
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, declaracion,
+            "la segunda declaración tiene que esperar al cerrojo de la primera antes de leer la última versión");
+
+        var ultima = (await repositorio.ObtenerUltimaAsync(_trabajador, CancellationToken.None))!;
+        repositorio.Agregar(ultima.Cambiar("soldador", ["soldadura"], ["polvo"], Convenio, hoy)!);
+        await primera.SaveChangesAsync();
+        await transaccion.CommitAsync();
+
+        (await declaracion).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto,
+            "relee con el cerrojo la versión que confirmó la primera, y su token ya no es el que se editaba");
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        (await tec.PerfilesTrabajador.AsNoTracking().OrderBy(p => p.VigenteDesde).Select(p => p.CodigoPuesto).ToListAsync())
+            .Should().Equal("montador", "soldador");
+    }
+
+    [Fact]
+    public async Task El_cerrojo_exige_una_transaccion()
+    {
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        await FluentActions.Awaiting(() => new PerfilTrabajadorRepository(tec).BloquearYObtenerHoyAsync(_trabajador, CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task La_persistencia_traduce_por_nombre_los_dos_disparadores_del_perfil()
+    {
+        // Revisión Codex de la #383, media 4: el handler responde conflicto o no encontrado a partir de este motivo.
+        await GuardarPerfilAsync();
+        await using (var cambio = Contexto(_tec.Id, _usuarioTec))
+        {
+            var vigente = await cambio.PerfilesTrabajador.AsNoTracking().SingleAsync();
+            (await Handler(cambio).Handle(Solicitud() with { CodigoPuesto = "soldador", Version = vigente.Version }, CancellationToken.None))
+                .EsExitoso.Should().BeTrue();
+        }
+
+        var deHoy = DiaDeNegocio.Hoy();
+        await using (var tec = Contexto(_tec.Id, _usuarioTec))
+        {
+            var empezada = await tec.PerfilesTrabajador.SingleAsync(p => p.VigenteDesde <= deHoy);
+            tec.Entry(empezada).Property(p => p.CodigoPuesto).CurrentValue = "gruista";
+            (await FluentActions.Awaiting(() => tec.SaveChangesAsync()).Should().ThrowAsync<PerfilTrabajadorRechazadoPorLaBaseException>())
+                .Which.Motivo.Should().Be(MotivoRechazoPerfilTrabajador.VersionEmpezada);
+        }
+
+        await using (var siembra = Contexto(_tec.Id))
+            await AnonimizarTrabajadorAsync(siembra);
+
+        await using (var tec = Contexto(_tec.Id, _usuarioTec))
+        {
+            var manana = await tec.PerfilesTrabajador.SingleAsync(p => p.VigenteDesde > deHoy);
+            tec.Entry(manana).Property(p => p.CodigoPuesto).CurrentValue = "gruista";
+            (await FluentActions.Awaiting(() => tec.SaveChangesAsync()).Should().ThrowAsync<PerfilTrabajadorRechazadoPorLaBaseException>())
+                .Which.Motivo.Should().Be(MotivoRechazoPerfilTrabajador.TrabajadorAnonimizado, "la sustitución");
+        }
+
+        await using (var tec = Contexto(_tec.Id, _usuarioTec))
+        {
+            tec.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(_trabajador, "montador", [], [], Convenio, deHoy.AddDays(5)));
+            (await FluentActions.Awaiting(() => tec.SaveChangesAsync()).Should().ThrowAsync<PerfilTrabajadorRechazadoPorLaBaseException>())
+                .Which.Motivo.Should().Be(MotivoRechazoPerfilTrabajador.TrabajadorAnonimizado, "el alta");
+        }
+    }
+
+    [Fact]
+    public async Task Up_Down_Up_conserva_un_perfil_existente()
+    {
+        // Revisión Codex de la #383, baja 6: sin el DropColumn, el segundo Up fallaría al añadir una columna que ya existe.
+        await GuardarPerfilAsync();
+        await using var propietario = Contexto(_tec.Id);
+        var migrador = propietario.GetService<IMigrator>();
+
+        await migrador.MigrateAsync(MigracionAnterior);
+        (await ColumnaVigenteDesdeAsync()).Should().BeFalse("el Down quita la columna");
+        (await PerfilesAsync()).Should().Be(1);
+
+        await migrador.MigrateAsync(MigracionVigencia);
+        (await ColumnaVigenteDesdeAsync()).Should().BeTrue();
+        (await PerfilesAsync()).Should().Be(1);
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        (await tec.PerfilesTrabajador.AsNoTracking().SingleAsync()).VigenteDesde.Should().BeOnOrAfter(DiaDeNegocio.Hoy().AddDays(-1),
+            "el perfil existente vuelve a valer desde el día de la migración");
+    }
+
+    [Fact]
+    public async Task El_Down_con_dos_versiones_falla_sin_tocar_datos_funciones_ni_privilegios()
+    {
+        await GuardarPerfilAsync();
+        await using (var cambio = Contexto(_tec.Id, _usuarioTec))
+        {
+            var vigente = await cambio.PerfilesTrabajador.AsNoTracking().SingleAsync();
+            (await Handler(cambio).Handle(Solicitud() with { CodigoPuesto = "soldador", Version = vigente.Version }, CancellationToken.None))
+                .EsExitoso.Should().BeTrue();
+        }
+        var antes = await EstadoDelEsquemaAsync();
+
+        await using var propietario = Contexto(_tec.Id);
+        (await FluentActions.Awaiting(() => propietario.GetService<IMigrator>().MigrateAsync(MigracionAnterior))
+                .Should().ThrowAsync<PostgresException>())
+            .Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+
+        (await propietario.Database.GetAppliedMigrationsAsync()).Should().Contain(MigracionVigencia);
+        (await EstadoDelEsquemaAsync()).Should().BeEquivalentTo(antes, "la transacción de la migración deshace también lo que el Down ya había hecho");
+        (await PerfilesAsync()).Should().Be(2, "el Down no borra versiones");
+    }
+
+    private const string MigracionAnterior = "20261208190000_EndureceFuncionesDefinerInbound";
+    private const string MigracionVigencia = "20261208200000_AnadeVigenciaPerfilTrabajador";
+
+    private const string ConsultaPrivilegios = """
+        SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type
+               || CASE WHEN a.is_grantable THEN ':GRANT' ELSE '' END AS "Value"
+          FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
+         WHERE c.oid = 'public."PerfilesTrabajador"'::regclass AND a.grantee <> c.relowner
+        UNION ALL
+        SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type || ':' || att.attname
+               || CASE WHEN a.is_grantable THEN ':GRANT' ELSE '' END
+          FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
+               CROSS JOIN LATERAL aclexplode(att.attacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
+         WHERE att.attrelid = 'public."PerfilesTrabajador"'::regclass AND a.grantee <> c.relowner
+        """;
+
+    private async Task<bool> ColumnaVigenteDesdeAsync()
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var orden = new NpgsqlCommand(
+            """
+            SELECT EXISTS (SELECT 1 FROM pg_attribute
+                            WHERE attrelid = 'public."PerfilesTrabajador"'::regclass AND attname = 'VigenteDesde' AND NOT attisdropped)
+            """, conexion);
+        return (bool)(await orden.ExecuteScalarAsync())!;
+    }
+
+    // Bajo el runtime del Tenant TEC, que la RLS deja ver; sin nombrar columnas, que el modelo de EF y la tabla pueden no compartir.
+    private async Task<int> PerfilesAsync()
+    {
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        return await tec.Database.SqlQueryRaw<int>("""SELECT count(*)::int AS "Value" FROM "PerfilesTrabajador" """).SingleAsync();
+    }
+
+    // Lo que el Down tocaría si no se deshiciera: las dos funciones, el disparador, las claves y los privilegios de la tabla.
+    private async Task<List<string>> EstadoDelEsquemaAsync()
+    {
+        await using var propietario = Contexto(_tec.Id);
+        var estado = await propietario.Database.SqlQueryRaw<string>("""
+            SELECT pg_get_functiondef('public.app_inbound_perfiles_del_contrato(uuid)'::regprocedure) AS "Value"
+            UNION ALL SELECT pg_get_functiondef('public.app_inbound_trabajadores_con_perfil_del_contrato(uuid, uuid, uuid, uuid)'::regprocedure)
+            UNION ALL SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger
+                       WHERE tgrelid = 'public."PerfilesTrabajador"'::regclass AND NOT tgisinternal
+            UNION ALL SELECT string_agg(indexname || ':' || indexdef, ',' ORDER BY indexname) FROM pg_indexes
+                       WHERE schemaname = 'public' AND tablename = 'PerfilesTrabajador'
+            """).ToListAsync();
+        estado.AddRange((await propietario.Database.SqlQueryRaw<string>(ConsultaPrivilegios).ToListAsync()).Order(StringComparer.Ordinal));
+        return estado;
+    }
+
     private DeclararPerfilTrabajadorCommand Solicitud() => new(_trabajador, "montador", ["soldadura"], ["polvo"], Convenio);
 
     private DeclararPerfilTrabajadorCommandHandler Handler(CaeManagerDbContext contexto)
@@ -352,8 +518,8 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         // La señal real (IN-43b). En este fixture no hay contratos de acceso y el handler registra y sigue si la señal falla,
         // así que aquí no se observa: la emisión la prueba LecturaInboundBajoRuntimeTests.Perfiles.
         return new(new AutorizacionInbound(usuario), usuario, new AlcanceDatosServiceFalso(),
-            new PerfilTrabajadorRepository(contexto), contexto,
-            new CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase(contexto), TimeProvider.System,
+            new PerfilTrabajadorRepository(contexto), contexto, new TransaccionDeComando(contexto),
+            new CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase(contexto),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
     }
 

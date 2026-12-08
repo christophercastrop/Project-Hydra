@@ -199,6 +199,34 @@ public partial class LecturaInboundBajoRuntimeTests
         (await otro.SenalesInbound.CountAsync()).Should().Be(0, "Z no leería el perfil de Ana");
     }
 
+    [Fact]
+    public async Task Con_una_sola_version_que_empieza_manana_ni_se_lee_ni_se_senala()
+    {
+        // Revisión Codex de la #383, baja 5: la señal usa el mismo corte por día que la lectura. Mata: quitar el corte de
+        // app_inbound_trabajadores_con_perfil_del_contrato (avisaría de un perfil que la lectura no da).
+        await using (var contexto = Contexto(_contratista.Id))
+        {
+            contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
+                _ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234",
+                CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(1)));
+            await contexto.SaveChangesAsync();
+        }
+
+        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Should().BeEmpty("la única versión aún no ha empezado");
+        await SenalarPerfilAsync(_ana);
+        (await SenalesDePerfilDelLectorAsync()).Should().BeEmpty("no se avisa de un perfil que la lectura no daría");
+
+        await using (var contexto = Contexto(_contratista.Id))
+        {
+            contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
+                _ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234", CaeManager.Domain.Common.DiaDeNegocio.Hoy()));
+            await contexto.SaveChangesAsync();
+        }
+
+        await SenalarPerfilAsync(_ana);
+        (await SenalesDePerfilDelLectorAsync()).Should().Equal([_ana], "control: con una versión vigente hoy, sí");
+    }
+
     private async Task SenalarPerfilAsync(Guid trabajador)
     {
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);

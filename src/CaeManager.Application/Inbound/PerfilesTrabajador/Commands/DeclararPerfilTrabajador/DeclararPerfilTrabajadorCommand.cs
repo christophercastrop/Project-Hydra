@@ -18,7 +18,9 @@ namespace CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPer
 /// <para>
 /// <b>Vigencia (IN-43b, P-6 y D-1).</b> La primera declaración vale desde hoy; un cambio guarda la versión de mañana, o
 /// sustituye la de mañana si ya la había, y nunca toca la versión vigente hoy (<see cref="PerfilTrabajador.Cambiar"/>). La
-/// <c>Version</c> que se compara es la de la última versión, la que ve quien edita.
+/// <c>Version</c> que se compara es la de la última versión, la que ve quien edita. Dos declaraciones del mismo Trabajador se
+/// serializan con un cerrojo por Tenant propietario y Trabajador, que relee la última versión y toma el día de la base; un
+/// rechazo de los disparadores (versión ya empezada o Trabajador anonimizado) se responde como conflicto o como no encontrado.
 /// </para>
 /// <para>
 /// <b>Señal (IN-43b, B-12).</b> Solo si el alta o la actualización se guardan, se emite la señal sin datos
@@ -83,8 +85,8 @@ public class DeclararPerfilTrabajadorCommandHandler(
     IAlcanceDatosService alcanceDatos,
     IPerfilTrabajadorRepository repositorio,
     IUnitOfWork unitOfWork,
+    ITransaccionDeComando transaccion,
     ISenalizadorInbound senalizador,
-    TimeProvider reloj,
     ILogger<DeclararPerfilTrabajadorCommandHandler> logger) : IRequestHandler<DeclararPerfilTrabajadorCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DeclararPerfilTrabajadorCommand request, CancellationToken cancellationToken)
@@ -100,7 +102,34 @@ public class DeclararPerfilTrabajadorCommandHandler(
             || !await alcanceDatos.TrabajadorVisibleAsync(request.TrabajadorId, cancellationToken))
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
 
-        var hoy = DiaDeNegocio.De(reloj.GetUtcNow().UtcDateTime);
+        var perfilId = Guid.Empty;
+        var resultado = await transaccion.EjecutarAsync(async ct =>
+        {
+            var guardado = await DeclararBajoCerrojoAsync(request, ct);
+            if (guardado.EsFallido)
+                return Result.Fallo(guardado.Error);
+            perfilId = guardado.Valor;
+            return Result.Exito();
+        }, cancellationToken);
+        if (resultado.EsFallido)
+            return Result.Fallo<Guid>(resultado.Error);
+
+        // shortcut: con P-6 la señal sale el día en que se guarda y el cambio vale desde mañana, así que quien la procese hoy
+        // relee la versión de hoy, y el día en que empieza la versión nueva no sale ninguna; mejorarlo en la PR 2b-2 de IN-43b,
+        // con el primer consumidor, con una señal (o un barrido diario) el día en que empieza cada versión.
+        await SenalarAsync(request.TrabajadorId, perfilId);
+        return Result.Exito(perfilId);
+    }
+
+    /// <summary>
+    /// Con el cerrojo por Tenant propietario y Trabajador (<see cref="IPerfilTrabajadorRepository.BloquearYObtenerHoyAsync"/>),
+    /// dos declaraciones del mismo Trabajador se ejecutan una tras otra: la segunda relee la última versión que confirmó la
+    /// primera y su <c>Version</c> ya no coincide. El día es el de la base tomado con el cerrojo, el reloj del disparador de
+    /// D-1, así que las dos no pueden decidir con días distintos sobre el mismo estado.
+    /// </summary>
+    private async Task<Result<Guid>> DeclararBajoCerrojoAsync(DeclararPerfilTrabajadorCommand request, CancellationToken cancellationToken)
+    {
+        var hoy = await repositorio.BloquearYObtenerHoyAsync(request.TrabajadorId, cancellationToken);
         PerfilTrabajador declaracion;
         try
         {
@@ -146,23 +175,23 @@ public class DeclararPerfilTrabajadorCommandHandler(
         }
         catch (DbUpdateException ex) when (guardada != ultima && ex.InnerException is DbException { SqlState: "23505" })
         {
-            // Otra declaración dio de alta a la vez la misma versión (la primera, o la de mañana).
+            // Otra declaración dio de alta a la vez la misma versión sin pasar por el cerrojo (la ranura anterior del relevo).
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
         }
-        catch (DbUpdateException ex) when (guardada == ultima && ex.InnerException is DbException { SqlState: "23514" })
+        catch (PerfilTrabajadorRechazadoPorLaBaseException ex) when (ex.Motivo == MotivoRechazoPerfilTrabajador.VersionEmpezada)
         {
-            // La versión de mañana que se sustituía ya ha empezado en la base (medianoche entre el reloj de la aplicación y
-            // now()), y el disparador de D-1 la protege; o el Trabajador se anonimizó entre la comprobación y el guardado. En
-            // los dos casos, lo que se editaba ya no es lo que hay: se vuelve a abrir.
+            // La versión de mañana que se sustituía ya ha empezado para la base (medianoche entre el cerrojo y el guardado), y
+            // el disparador de D-1 la protege: lo que se editaba ya no es lo que hay, se vuelve a abrir.
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
+        }
+        catch (PerfilTrabajadorRechazadoPorLaBaseException ex) when (ex.Motivo == MotivoRechazoPerfilTrabajador.TrabajadorAnonimizado)
+        {
+            // La anonimización confirmó entre la comprobación inicial y el guardado, en el alta o en la sustitución: el
+            // Trabajador ya no existe para el perfil, como si la comprobación lo hubiera visto.
+            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
         }
 
-        var perfilId = guardada.Id;
-        // shortcut: con P-6 la señal sale el día en que se guarda y el cambio vale desde mañana, así que quien la procese hoy
-        // relee la versión de hoy, y el día en que empieza la versión nueva no sale ninguna; mejorarlo en la PR 2b-2 de IN-43b,
-        // con el primer consumidor, con una señal (o un barrido diario) el día en que empieza cada versión.
-        await SenalarAsync(request.TrabajadorId, perfilId);
-        return Result.Exito(perfilId);
+        return Result.Exito(guardada.Id);
     }
 
     /// <summary>

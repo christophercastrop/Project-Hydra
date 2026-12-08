@@ -16,20 +16,23 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <item><b>Una versión ya empezada no cambia</b> (<see cref="VersionEmpezadaNoCambia"/>): un disparador rechaza todo UPDATE
     /// de una versión que empieza hoy o antes, y el cambio de su día o de su Trabajador. <c>cae_app_runtime</c> ya no tenía
     /// <c>UPDATE</c> sobre esas dos columnas, y la columna nueva no lo gana. El INSERT y el DELETE no cambian: el alta de una
-    /// versión con un día ya vivido la impide el dominio (<c>PerfilTrabajador.Cambiar</c>), no la base.</item>
+    /// versión con un día ya vivido la impide el dominio (<c>PerfilTrabajador.Cambiar</c>), no la base. El día del disparador
+    /// sale de <c>clock_timestamp()</c>, no de <c>now()</c>: una transacción empezada antes de la medianoche de Madrid y que
+    /// actualiza después ya ve empezada la versión que entró en vigor.</item>
     /// <item><b>Lectura entre Tenants.</b> <c>app_inbound_perfiles_del_contrato</c> devuelve, por Trabajador, la versión de
     /// inicio más reciente que no pasa de hoy (<see cref="PerfilesDelContratoVigente"/>). Nada más cambia: guardias,
     /// condición de X-1 y C4, traza, READ COMMITTED y la ausencia de <c>EXECUTE</c> para los roles de aplicación.
-    /// <c>app_inbound_trabajadores_con_perfil_del_contrato</c> (lectura y señal) no cambia: todo Trabajador con alguna versión
-    /// tiene una vigente hoy, porque la primera vale desde el día en que se da de alta.</item>
+    /// <c>app_inbound_trabajadores_con_perfil_del_contrato</c> (lectura y señal) aplica el mismo corte por día
+    /// (<see cref="TrabajadoresConPerfilVigente"/>): un Trabajador cuya única versión empieza mañana no entra en la señal,
+    /// porque tampoco en la lectura.</item>
     /// <item><b>RLS y purga.</b> Mismas filas, misma tabla: la política <c>aislamiento_tenant</c>, los privilegios y la purga
     /// por anonimización (que borra por Trabajador) alcanzan a todas las versiones.</item>
     /// </list>
     /// <para>
     /// <b>Ranura anterior del relevo azul/verde.</b> No se borra ni se renombra nada. Su alta, sin <c>VigenteDesde</c>, toma
     /// hoy; su cambio actualiza la fila que lee primero: si es la versión de mañana, la sustituye, como P-6; si es una ya
-    /// empezada, el disparador lo rechaza y esa declaración falla en vez de reescribir días vividos. <b>Down</b> restaura la
-    /// función anterior, quita el disparador y vuelve a la clave única por Trabajador, que falla si algún Trabajador ya tiene
+    /// empezada, el disparador lo rechaza y esa declaración falla en vez de reescribir días vividos. <b>Down</b> restaura las
+    /// dos funciones anteriores, quita el disparador y vuelve a la clave única por Trabajador, que falla si algún Trabajador ya tiene
     /// dos versiones: no borra versiones.
     /// </para>
     /// </summary>
@@ -43,7 +46,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
             BEGIN
-                IF OLD."VigenteDesde" <= (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date
+                IF OLD."VigenteDesde" <= (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date
                    OR NEW."VigenteDesde" IS DISTINCT FROM OLD."VigenteDesde"
                    OR NEW."TrabajadorId" IS DISTINCT FROM OLD."TrabajadorId" THEN
                     RAISE EXCEPTION 'Una versión del perfil ya empezada no cambia (D-1): un cambio vale desde mañana.'
@@ -85,6 +88,22 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 "ORDER BY p.\"TrabajadorId\";",
                 "ORDER BY p.\"TrabajadorId\", p.\"VigenteDesde\" DESC;");
 
+        /// <summary>La auxiliar de <see cref="AnadeLecturaPerfilesDelContratoInbound"/>, tal cual, como <c>CREATE OR REPLACE</c>.</summary>
+        public static string TrabajadoresConPerfilAnterior =>
+            UnaSolaVez(AnadeLecturaPerfilesDelContratoInbound.TrabajadoresConPerfilDelContrato,
+                "CREATE FUNCTION public.app_inbound_trabajadores_con_perfil_del_contrato(",
+                "CREATE OR REPLACE FUNCTION public.app_inbound_trabajadores_con_perfil_del_contrato(");
+
+        /// <summary>
+        /// La anterior con un corte: solo cuenta una versión que empieza hoy o antes, el mismo que la lectura. Sin él, un
+        /// Trabajador cuya única versión empieza mañana entraría en la señal y no en la lectura. El día es el de <c>now()</c>,
+        /// como el <c>v_hoy</c> de sus dos llamantes, que es el mismo en toda la transacción. Misma firma y privilegios.
+        /// </summary>
+        public static string TrabajadoresConPerfilVigente =>
+            UnaSolaVez(TrabajadoresConPerfilAnterior,
+                "WHERE p.\"TenantId\" = p_tenant\n",
+                "WHERE p.\"TenantId\" = p_tenant\n                 AND p.\"VigenteDesde\" <= (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date\n");
+
         private static string UnaSolaVez(string texto, string anterior, string nuevo)
         {
             var primera = texto.IndexOf(anterior, StringComparison.Ordinal);
@@ -114,6 +133,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 unique: true);
 
             migrationBuilder.Sql(VersionEmpezadaNoCambia);
+            migrationBuilder.Sql(TrabajadoresConPerfilVigente);
             migrationBuilder.Sql(PerfilesDelContratoVigente);
         }
 
@@ -121,6 +141,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(PerfilesDelContratoAnterior);
+            migrationBuilder.Sql(TrabajadoresConPerfilAnterior);
             migrationBuilder.Sql(QuitaVersionEmpezadaNoCambia);
 
             migrationBuilder.DropIndex(
