@@ -160,6 +160,14 @@ public class IncidentesSeguridadBajoRuntimeTests : IAsyncLifetime
         (await accion.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
     }
 
+    /// <summary>
+    /// Fija la política entera, no solo su nombre y su orden: una <c>actor_de_plataforma_lee ... FOR SELECT USING
+    /// (true)</c>, o de <c>PUBLIC</c>, pasaría un control por nombre y abriría los incidentes de todos los Tenants
+    /// afectados. Una sola política por tabla, PERMISSIVE, solo de SELECT, solo de <c>cae_app_runtime</c>, sin WITH
+    /// CHECK y con un USING que exige la concesión AdminPlataforma global del usuario del contexto firmado, sin
+    /// disyunción. La cita <c>CoberturaRlsDelModeloTests.TablasConTenantDePoliticaPropia</c>: la columna
+    /// <c>TenantsAfectados</c> es <c>uuid[]</c> y no admite <c>aislamiento_tenant</c>.
+    /// </summary>
     [Fact]
     public async Task Las_dos_tablas_tienen_RLS_forzado_y_solo_la_politica_de_lectura()
     {
@@ -167,19 +175,48 @@ public class IncidentesSeguridadBajoRuntimeTests : IAsyncLifetime
         await using var comando = conexion.CreateCommand();
         comando.CommandText = """
             SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
-                   (SELECT string_agg(p.polname::text || ':' || p.polcmd::text, ',' ORDER BY p.polname) FROM pg_policy p WHERE p.polrelid = c.oid)
+                   p.polname::text, p.polpermissive, p.polcmd,
+                   ARRAY(SELECT CASE WHEN r.rol = 0 THEN 'public' ELSE pg_get_userbyid(r.rol)::text END
+                           FROM unnest(p.polroles) AS r(rol) ORDER BY 1),
+                   pg_get_expr(p.polqual, p.polrelid),
+                   pg_get_expr(p.polwithcheck, p.polrelid)
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            LEFT JOIN pg_policy p ON p.polrelid = c.oid
             WHERE n.nspname = 'public' AND c.relname IN ('IncidentesSeguridadSospechados', 'TransicionesIncidenteSeguridad')
             """;
-        var filas = new List<(string Tabla, bool Rls, bool Force, string? Politicas)>();
+        var filas = new List<(string Tabla, bool Rls, bool Force, string? Politica, bool Permisiva, char Comando, string[] Roles, string? Using, string? WithCheck)>();
         await using (var lector = await comando.ExecuteReaderAsync())
         {
             while (await lector.ReadAsync())
-                filas.Add((lector.GetString(0), lector.GetBoolean(1), lector.GetBoolean(2), lector.IsDBNull(3) ? null : lector.GetString(3)));
+            {
+                var sinPolitica = lector.IsDBNull(3);
+                filas.Add((lector.GetString(0), lector.GetBoolean(1), lector.GetBoolean(2),
+                    sinPolitica ? null : lector.GetString(3),
+                    !sinPolitica && lector.GetBoolean(4),
+                    sinPolitica ? ' ' : lector.GetChar(5),
+                    sinPolitica ? Array.Empty<string>() : lector.GetFieldValue<string[]>(6),
+                    lector.IsDBNull(7) ? null : lector.GetString(7),
+                    lector.IsDBNull(8) ? null : lector.GetString(8)));
+            }
         }
 
-        filas.Should().HaveCount(2);
-        filas.Should().OnlyContain(f => f.Rls && f.Force && f.Politicas == "actor_de_plataforma_lee:r");
+        filas.Select(f => $"{f.Tabla}:{f.Politica}").Should().BeEquivalentTo(
+            ["IncidentesSeguridadSospechados:actor_de_plataforma_lee", "TransicionesIncidenteSeguridad:actor_de_plataforma_lee"],
+            "una política por tabla: una PERMISSIVE de más se suma con OR y abriría la lectura");
+        foreach (var f in filas)
+        {
+            f.Rls.Should().BeTrue();
+            f.Force.Should().BeTrue();
+            f.Permisiva.Should().BeTrue();
+            f.Comando.Should().Be('r', $"{f.Tabla}: solo SELECT, la escritura va por la función SECURITY DEFINER");
+            f.Roles.Should().BeEquivalentTo(["cae_app_runtime"], $"{f.Tabla}: Soporte TALVEG y Aprovisionamiento no la leen");
+            f.WithCheck.Should().BeNull();
+            f.Using.Should().NotBeNull();
+            f.Using!.Should().Contain("app_es_admin_plataforma_global(").And.Contain("app_ctx_usuario_id()")
+                .And.NotContain("current_setting(");
+            global::CaeManager.IntegrationTests.Tenants.InspeccionTextoPoliticaRls.TieneDisyuncion(f.Using)
+                .Should().BeFalse($"{f.Tabla}: una disyunción en el USING abriría la lectura a quien no tiene la concesión global");
+        }
     }
 
     [Fact]

@@ -229,6 +229,63 @@ public class AvisoIncidenteSeguridadBajoRuntimeTests : IAsyncLifetime
         lector.GetBoolean(5).Should().BeFalse();
     }
 
+    /// <summary>
+    /// RLS, FORCE y los grants no dicen qué filas ve el runtime: una <c>CREATE POLICY lectura_abierta ... FOR SELECT
+    /// USING (true)</c> los dejaría igual y abriría todos los envíos. Aquí se fija la política de la migración
+    /// <c>AnadeEnviosAvisoIncidenteSeguridad</c>: una sola, <c>actor_de_plataforma_lee</c>, PERMISSIVE, solo de
+    /// SELECT, solo de <c>cae_app_runtime</c>, sin WITH CHECK y con un USING que exige la concesión AdminPlataforma
+    /// global del usuario del contexto firmado, sin disyunción. La cita
+    /// <c>CoberturaRlsDelModeloTests.TablasConTenantDePoliticaPropia</c>.
+    /// </summary>
+    [Fact]
+    public async Task La_tabla_de_envios_solo_tiene_la_politica_de_lectura_del_Actor_de_Plataforma()
+    {
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand("""
+            SELECT p.polname::text, p.polpermissive, p.polcmd,
+                   ARRAY(SELECT CASE WHEN r.rol = 0 THEN 'public' ELSE pg_get_userbyid(r.rol)::text END
+                           FROM unnest(p.polroles) AS r(rol) ORDER BY 1),
+                   pg_get_expr(p.polqual, p.polrelid),
+                   pg_get_expr(p.polwithcheck, p.polrelid)
+            FROM pg_policy p WHERE p.polrelid = 'public."EnviosAvisoIncidenteSeguridad"'::regclass;
+            """, conexion);
+        var politicas = new List<(string Nombre, bool Permisiva, char Comando, string[] Roles, string? Using, string? WithCheck)>();
+        await using (var lector = await comando.ExecuteReaderAsync())
+        {
+            while (await lector.ReadAsync())
+                politicas.Add((lector.GetString(0), lector.GetBoolean(1), lector.GetChar(2), lector.GetFieldValue<string[]>(3),
+                    lector.IsDBNull(4) ? null : lector.GetString(4), lector.IsDBNull(5) ? null : lector.GetString(5)));
+        }
+
+        politicas.Select(p => p.Nombre).Should().BeEquivalentTo(["actor_de_plataforma_lee"],
+            "una PERMISSIVE de más se suma con OR y abriría los envíos de todos los Tenants afectados");
+        var lectura = politicas.Single();
+        lectura.Permisiva.Should().BeTrue();
+        lectura.Comando.Should().Be('r', "solo SELECT: la escritura va por las funciones SECURITY DEFINER");
+        lectura.Roles.Should().BeEquivalentTo(["cae_app_runtime"],
+            "Soporte TALVEG y Aprovisionamiento no leen nombre, correo ni cuerpo del aviso");
+        lectura.WithCheck.Should().BeNull();
+        lectura.Using.Should().NotBeNull();
+        lectura.Using!.Should().Contain("app_es_admin_plataforma_global(").And.Contain("app_ctx_usuario_id()")
+            .And.NotContain("current_setting(");
+        global::CaeManager.IntegrationTests.Tenants.InspeccionTextoPoliticaRls.TieneDisyuncion(lectura.Using)
+            .Should().BeFalse("una disyunción en el USING abriría la lectura a quien no tiene la concesión global");
+
+        // Los fragmentos no bastan: un USING negado, NOT (SELECT app_es_admin_plataforma_global(...)), los conserva
+        // y abriría los envíos a todo el que no tenga la concesión. Ningún test lee esta tabla bajo runtime, así que se
+        // exige el mismo USING que el de IncidentesSeguridadSospechados, cuyo comportamiento sí prueban
+        // IncidentesSeguridadBajoRuntimeTests. Las dos migraciones crean la política con el mismo texto.
+        await using var referencia = new NpgsqlCommand("""
+            SELECT pg_get_expr(p.polqual, p.polrelid) FROM pg_policy p
+            WHERE p.polrelid = 'public."IncidentesSeguridadSospechados"'::regclass AND p.polname = 'actor_de_plataforma_lee';
+            """, conexion);
+        var usingDeReferencia = (string?)await referencia.ExecuteScalarAsync();
+        usingDeReferencia.Should().NotBeNullOrEmpty();
+        lectura.Using.Should().Be(usingDeReferencia,
+            "el USING de los envíos debe ser idéntico al de los incidentes, cuya lectura bajo runtime está probada");
+    }
+
     // ── Decidir ───────────────────────────────────────────────────────────────
 
     [Fact]

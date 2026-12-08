@@ -231,14 +231,25 @@ public class ObtenerClientesQueryHandler(
         // el orden que haya elegido el usuario.
         ordenada = ordenada.ThenBy(c => c.Id);
 
-        // El estado documental es un agregado calculado (no una columna): sale de las alertas
-        // de vigencia, que se resuelven una vez por petición.
-        var (estadoPorCliente, alertasPorCliente) = await ObtenerEstadoDocumentalPorClienteAsync(cancellationToken);
         var ordenarPorEstado = request.OrdenarPor == nameof(ClienteListaDto.EstadoDocumentalPeor);
 
         var estadosPedidos = (request.EstadosDocumentales ?? []).ToHashSet();
         if (request.EstadoDocumental is { } unEstado)
             estadosPedidos.Add(unEstado);
+
+        // El estado documental es un agregado calculado (no una columna): sale de las alertas, que se resuelven una vez
+        // por petición. Filtrar por estado, ordenar por estado y contar por estado deciden QUÉ Clientes empresariales hay
+        // y en qué página caen, así que necesitan las alertas de todo el alcance. Sin ellos (la lista ordenada por otra
+        // columna, la API, los recorridos masivos, el refresco de una fila) el estado solo se pinta en las filas de la
+        // página, y las alertas se piden solo para sus Ids (más abajo).
+        // shortcut: la rejilla de Clientes empresariales (Clientes.razor.cs) nace ordenada por estado documental y siempre pide
+        // recuentos por estado, así que sigue calculando las alertas de todo el alcance; el camino solo de la página lo usan la
+        // API v1, la exportación, el refresco de una fila por Id y PilotoOutboundAutoverificacion. Mejorarlo para la rejilla
+        // exige otra fuente para los recuentos y el orden por estado (un agregado por Cliente empresarial que no pase por
+        // calcular todas las alertas), cuando la lista de Clientes empresariales de un Tenant pese en la carga de la pantalla.
+        var necesitaAlertasDeTodos = estadosPedidos.Count > 0 || ordenarPorEstado || request.ConRecuentosPorEstado;
+        var (estadoPorCliente, alertasPorCliente) = await ObtenerEstadoDocumentalPorClienteAsync(
+            necesitaAlertasDeTodos ? null : Array.Empty<Guid>(), cancellationToken);
 
         IReadOnlyDictionary<string, int>? recuentosPorEstado = request.ConRecuentosPorEstado
             ? await ContarPorEstadoAsync(consulta, estadoPorCliente, totalSinEstado, cancellationToken)
@@ -248,11 +259,17 @@ public class ObtenerClientesQueryHandler(
         int total;
         if (estadosPedidos.Count == 0 && !ordenarPorEstado)
         {
-            // Sin filtro ni orden por Estado documental: paginación normal en SQL.
-            elementos = ConEstado(await Proyectar(ordenada
+            // Sin filtro ni orden por Estado documental: paginación normal en SQL, y las alertas solo de la página
+            // (mismo cálculo y mismo alcance que las de todos, restringido por ClienteId). Si los recuentos por estado ya
+            // obligaron a calcular las de todo el alcance, se reutilizan: pedirlas otra vez sería pagar dos veces.
+            elementos = await Proyectar(ordenada
                 .Skip((request.Pagina - 1) * request.TamanoPagina)
                 .Take(request.TamanoPagina))
-                .ToListAsync(cancellationToken), estadoPorCliente);
+                .ToListAsync(cancellationToken);
+            if (!necesitaAlertasDeTodos)
+                (estadoPorCliente, alertasPorCliente) = await ObtenerEstadoDocumentalPorClienteAsync(
+                    elementos.Select(c => c.Id).ToList(), cancellationToken);
+            elementos = ConEstado(elementos, estadoPorCliente);
             total = totalSinEstado;
         }
         else if (estadosPedidos.Count == 0)
@@ -512,13 +529,19 @@ public class ObtenerClientesQueryHandler(
     ///
     /// Devuelve además las alertas de cada Cliente empresarial, del mismo agrupado: el desglose de la fila
     /// (<see cref="ConDesglose"/>) no puede contar otra cosa que la pastilla.
+    ///
+    /// <paramref name="idsDeClientesEmpresariales"/> <c>null</c> pide las de todo el alcance; una lista, solo las de esos Clientes
+    /// empresariales (<see cref="ObtenerAlertasQuery.IdsDeClientesEmpresariales"/>); vacía no pregunta a nadie.
     /// </summary>
     private async Task<(
         Dictionary<Guid, (EstadoDocumento Peor, int Cantidad, HashSet<EstadoDocumento> EstadosPresentes)> Estados,
         Dictionary<Guid, List<AlertaDto>> Alertas)> ObtenerEstadoDocumentalPorClienteAsync(
-        CancellationToken cancellationToken)
+        IReadOnlyList<Guid>? idsDeClientesEmpresariales, CancellationToken cancellationToken)
     {
-        var alertas = await mediator.Send(new ObtenerAlertasQuery(), cancellationToken);
+        if (idsDeClientesEmpresariales is { Count: 0 })
+            return ([], []);
+
+        var alertas = await mediator.Send(new ObtenerAlertasQuery(idsDeClientesEmpresariales), cancellationToken);
 
         var grupos = alertas
             .Where(a => a.ClienteId is not null)
