@@ -12,6 +12,8 @@
         (.github/workflows/gobernanza-pr-tests.yml, donde hay bash y pwsh). Sin bash en el PATH, -ContraSh sale
         con codigo 2 en vez de dar una paridad falsa; sin -ContraSh solo comprueba el espejo.
       - La guarda Assert-ProyectoDeTestPermitido rechaza Integration y E2E y solo admite los cuatro proyectos unitarios.
+      - Test-CambiosSeguidos (salto a la Dell), contra un repositorio git desechable: un fichero sin seguimiento no
+        impide el salto; uno seguido modificado, en el indice o borrado, si.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\preflight-pr.tests.ps1
@@ -314,6 +316,59 @@ if ($conOrigin.Count -gt 0) {
     $fallos++
 }
 else { Write-Host 'OK: ninguna linea del script con una orden git nombra origin' }
+
+Write-Host '=== Salto a la Dell: solo los cambios en ficheros seguidos lo impiden ==='
+# Repositorio git real y desechable: un fichero sin seguimiento (como un preflight.log) no cuenta; un
+# fichero seguido modificado, uno nuevo en el indice o uno borrado si (la Dell compila lo empujado).
+function Test-Cambios([string]$Descripcion, [scriptblock]$Preparar, [bool]$Esperado) {
+    $script:pruebas++
+    $repo = Join-Path $tmp ('repo-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $repo | Out-Null
+    $ErrorActionPreference = 'Continue'   # avisos de git por stderr (CRLF, hints) no deben abortar la prueba
+    git -C $repo -c init.defaultBranch=main init -q 2>$null | Out-Null
+    [IO.File]::WriteAllText((Join-Path $repo 'seguido.txt'), 'a', $utf8)
+    git -C $repo -c core.autocrlf=false add seguido.txt 2>$null | Out-Null
+    git -C $repo -c user.name=pruebas -c user.email=pruebas@example.invalid -c commit.gpgsign=false commit -q -m inicial 2>$null | Out-Null
+    & $Preparar $repo
+    $r = Test-CambiosSeguidos $repo
+    if ($r -ne $Esperado) {
+        Write-Host "FALLO: $Descripcion -> $r (se esperaba $Esperado)" -ForegroundColor Red
+        $script:fallos++
+    }
+    else { Write-Host "OK: $Descripcion" }
+}
+Test-Cambios 'arbol limpio -> sin cambios' { param($r) } $false
+Test-Cambios 'solo un fichero sin seguimiento (preflight.log) -> no impide el salto' { param($r) [IO.File]::WriteAllText((Join-Path $r 'preflight.log'), 'x', $utf8) } $false
+Test-Cambios 'fichero seguido modificado -> impide el salto' { param($r) [IO.File]::WriteAllText((Join-Path $r 'seguido.txt'), 'b', $utf8) } $true
+Test-Cambios 'fichero seguido modificado y otro sin seguimiento -> impide el salto' { param($r) [IO.File]::WriteAllText((Join-Path $r 'seguido.txt'), 'b', $utf8); [IO.File]::WriteAllText((Join-Path $r 'preflight.log'), 'x', $utf8) } $true
+Test-Cambios 'fichero nuevo en el indice -> impide el salto' { param($r) [IO.File]::WriteAllText((Join-Path $r 'nuevo.txt'), 'n', $utf8); git -C $r -c core.autocrlf=false add nuevo.txt 2>$null | Out-Null } $true
+Test-Cambios 'fichero seguido borrado -> impide el salto' { param($r) Remove-Item -LiteralPath (Join-Path $r 'seguido.txt') } $true
+function Test-CambiosGitFalla {
+    # Ruta inexistente: git sale con codigo distinto de 0 sin depender de si hay un repositorio por encima de $tmp.
+    $script:pruebas++
+    $ErrorActionPreference = 'Continue'
+    $r = Test-CambiosSeguidos (Join-Path $tmp 'no-existe')
+    if ($r -ne $true) {
+        Write-Host "FALLO: git falla -> $r (se esperaba True: sin certeza no se salta)" -ForegroundColor Red
+        $script:fallos++
+    }
+    else { Write-Host 'OK: git falla -> se trata como sucio' }
+}
+Test-CambiosGitFalla
+
+# Las dos decisiones de la Dell (el salto y la validez del veredicto tras la espera) usan esa regla y no
+# vuelven a `git status --porcelain` a secas, que contaba los ficheros sin seguimiento.
+$pruebas++
+$cuerposDell = @('Start-CompilacionEnDell', 'Get-ResultadoDell') | ForEach-Object {
+    $m = [regex]::Match($fuente, "(?ms)^function $_\b.*?^\}")
+    [pscustomobject]@{ Nombre = $_; Cuerpo = $m.Value }
+}
+$malos = @($cuerposDell | Where-Object { $_.Cuerpo -eq '' -or $_.Cuerpo -notmatch 'Test-CambiosSeguidos' -or $_.Cuerpo -match 'status --porcelain' })
+if ($malos.Count -gt 0) {
+    Write-Host "FALLO: no usan Test-CambiosSeguidos (o usan git status --porcelain a secas): $(($malos | ForEach-Object { $_.Nombre }) -join ', ')" -ForegroundColor Red
+    $fallos++
+}
+else { Write-Host 'OK: el salto a la Dell y la validez de su veredicto usan Test-CambiosSeguidos' }
 
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
