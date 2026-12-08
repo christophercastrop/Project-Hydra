@@ -24,6 +24,7 @@ namespace CaeManager.Infrastructure.Inbound.Senales;
 public class SenalizadorInboundEnBase(CaeManagerDbContext dbContext) : ISenalizadorInbound
 {
     private const string DocumentoSubido = "DocumentoSubido";
+    private const string PerfilTrabajadorCambiado = "PerfilTrabajadorCambiado";
     private const string PuntoDeLaSenal = "senal_inbound";
 
     public async Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default)
@@ -31,6 +32,21 @@ public class SenalizadorInboundEnBase(CaeManagerDbContext dbContext) : ISenaliza
         if (documentoId == Guid.Empty)
             throw new ArgumentException("La señal necesita el id del Documento.", nameof(documentoId));
 
+        await EmitirAsync(DocumentoSubido, documentoId, cancellationToken);
+    }
+
+    // La función solo emite este tipo en READ COMMITTED (25000 si no): dentro de una transacción de EF en otro aislamiento, el
+    // fallo queda en el SAVEPOINT y se propaga, como cualquier otro.
+    public async Task SenalarPerfilTrabajadorCambiadoAsync(Guid trabajadorId, CancellationToken cancellationToken = default)
+    {
+        if (trabajadorId == Guid.Empty)
+            throw new ArgumentException("La señal necesita el id del Trabajador.", nameof(trabajadorId));
+
+        await EmitirAsync(PerfilTrabajadorCambiado, trabajadorId, cancellationToken);
+    }
+
+    private async Task EmitirAsync(string tipo, Guid objetoId, CancellationToken cancellationToken)
+    {
         if (System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException(
                 "La señal Inbound no puede ir en una transacción ambiental: un fallo abortaría la transacción del llamante " +
@@ -38,14 +54,14 @@ public class SenalizadorInboundEnBase(CaeManagerDbContext dbContext) : ISenaliza
 
         if (dbContext.Database.CurrentTransaction is not { } transaccion)
         {
-            await SenalarAsync(documentoId, cancellationToken);
+            await SenalarAsync(tipo, objetoId, cancellationToken);
             return;
         }
 
         await transaccion.CreateSavepointAsync(PuntoDeLaSenal, cancellationToken);
         try
         {
-            await SenalarAsync(documentoId, cancellationToken);
+            await SenalarAsync(tipo, objetoId, cancellationToken);
         }
         catch
         {
@@ -56,6 +72,7 @@ public class SenalizadorInboundEnBase(CaeManagerDbContext dbContext) : ISenaliza
         await transaccion.ReleaseSavepointAsync(PuntoDeLaSenal, cancellationToken);
     }
 
-    private Task SenalarAsync(Guid documentoId, CancellationToken cancellationToken) =>
-        dbContext.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({DocumentoSubido}, {documentoId})", cancellationToken);
+    // El tipo es una de las dos constantes de arriba; va parametrizado por EF igual que el id.
+    private Task SenalarAsync(string tipo, Guid objetoId, CancellationToken cancellationToken) =>
+        dbContext.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({tipo}, {objetoId})", cancellationToken);
 }

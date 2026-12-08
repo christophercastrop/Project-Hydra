@@ -1,7 +1,9 @@
+using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using CaeManager.Domain.Inbound.Senales;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -34,10 +36,10 @@ public partial class LecturaInboundBajoRuntimeTests
         return luis;
     }
 
-    // Identidad propietaria con el contexto firmado del Tenant lector: hasta la PR 2 la función no concede EXECUTE a
-    // cae_app_runtime (1b). El cuerpo corre igual como su propietario (SECURITY DEFINER) y toma Tenant y usuario del contexto
-    // firmado, así que el comportamiento que se prueba es el mismo; que el runtime no la ejecuta lo fija
-    // Bajo_cae_app_runtime_la_lectura_de_perfiles_no_se_ejecuta_hasta_la_PR_2.
+    // Identidad propietaria con el contexto firmado del Tenant lector, por SQL directo: así se ven los nombres de las columnas
+    // (D-7) y se llama a la función sin pasar por la guarda de transacción del lector C#. El cuerpo corre igual como su
+    // propietario (SECURITY DEFINER) y toma Tenant y usuario del contexto firmado, así que el comportamiento que se prueba es
+    // el mismo; bajo cae_app_runtime y por el lector lo prueban los tests de LectorPerfilesInboundEnBase de abajo.
     private async Task<List<FilaPerfil>> PerfilesAsync(Guid tenant, Guid usuario, Guid contrato)
     {
         await using var contexto = Contexto(tenant, usuario, propietarioFirmado: true);
@@ -226,28 +228,57 @@ public partial class LecturaInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Bajo_cae_app_runtime_la_lectura_de_perfiles_no_se_ejecuta_hasta_la_PR_2()
+    public async Task Bajo_cae_app_runtime_el_lector_devuelve_los_perfiles_legibles_y_deja_traza()
     {
-        // 1b: con EXECUTE y sin el lector C# que rechaza toda transacción, el rollback del llamante borraría la traza (DN-c).
+        // PR 2a: ConcedeLecturaPerfilesDelContratoAlRuntime da EXECUTE a cae_app_runtime; el lector C# es su único llamante.
         await DeclararPerfilesAsync();
+        IReadOnlyList<PerfilInboundDto> perfiles;
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
         {
             (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
-            (await contexto.Database.SqlQueryRaw<bool>("SELECT public.app_ctx_valido() AS \"Value\"").SingleAsync())
-                .Should().BeTrue("control: el runtime lleva el contexto firmado del Tenant lector; lo que falta es el permiso");
-            var llamada = () => contexto.Database
-                .SqlQueryRaw<Guid>("SELECT \"TrabajadorId\" AS \"Value\" FROM public.app_inbound_perfiles_del_contrato({0})", _vigente.Id).ToListAsync();
-            var error = (await llamada.Should().ThrowAsync<PostgresException>()).Which;
-            error.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
-            error.MessageText.Should().Contain("app_inbound_perfiles_del_contrato", "lo niega el permiso sobre la función")
-                .And.NotContain("Sin contexto firmado", "no la guardia del contexto, que está firmado");
+            perfiles = await new LectorPerfilesInboundEnBase(contexto).PerfilesDelContratoAsync(_vigente.Id);
         }
 
-        // Observable: con permiso, la llamada (autocommit, con contexto válido y C1 a C4 cumplidas) habría dejado su traza.
-        (await TrazasDePerfilesAsync()).Should().BeEmpty("la llamada no llegó a ejecutarse");
-        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Select(f => f.TrabajadorId)
-            .Should().Equal([_ana], "control: el mismo contexto firmado, con una identidad que la ejecuta, lee");
-        (await TrazasDePerfilesAsync()).Should().ContainSingle("control: esa lectura sí deja traza");
+        perfiles.Should().ContainSingle("Eva está eliminada, Iker anonimizado y sin perfil, y Luis no está asignado")
+            .Which.Should().BeEquivalentTo(new PerfilInboundDto(_ana, Puesto, ["trabajos-en-altura"], ["caida-a-distinto-nivel", "riesgo-electrico"]));
+        var traza = (await TrazasDePerfilesAsync()).Should().ContainSingle("la lectura por el lector deja su traza, confirmada").Subject;
+        (traza.TenantId, traza.ContratoAccesoId, traza.TenantLectorId, traza.UsuarioId)
+            .Should().Be((_contratista.Id, _vigente.Id, _lector.Id, _usuarioLector));
+
+        await using (var otro = Contexto(_otroLector.Id, _usuarioOtroLector))
+            (await new LectorPerfilesInboundEnBase(otro).PerfilesDelContratoAsync(_vigente.Id))
+                .Should().BeEmpty("control: el contrato es de X; el lector no deja que Z lo elija");
+        (await TrazasDePerfilesAsync()).Should().ContainSingle("una lectura que no se dio no deja traza");
+    }
+
+    [Fact]
+    public async Task El_lector_de_perfiles_rechaza_la_transaccion_de_EF_y_la_ambiental_antes_de_llamar()
+    {
+        // DN-c: el rollback del llamante borraría la traza de una lectura ya entregada. La guarda va antes de la llamada: si el
+        // lector llamara, devolvería el perfil de Ana en vez de lanzar.
+        await DeclararPerfilesAsync();
+        await using (var contexto = Contexto(_lector.Id, _usuarioLector))
+        {
+            await using (var transaccion = await contexto.Database.BeginTransactionAsync())
+            {
+                var enEf = () => new LectorPerfilesInboundEnBase(contexto).PerfilesDelContratoAsync(_vigente.Id);
+                await enEf.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no puede ir dentro de una transacción*");
+                await transaccion.CommitAsync();
+            }
+
+            using (new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled))
+            {
+                var ambiental = () => new LectorPerfilesInboundEnBase(contexto).PerfilesDelContratoAsync(_vigente.Id);
+                await ambiental.Should().ThrowAsync<InvalidOperationException>().WithMessage("*no puede ir dentro de una transacción*");
+            }
+        }
+
+        (await TrazasDePerfilesAsync()).Should().BeEmpty("la transacción de EF se confirmó, y aun así no hay traza: no se llamó");
+
+        await using (var fuera = Contexto(_lector.Id, _usuarioLector))
+            (await new LectorPerfilesInboundEnBase(fuera).PerfilesDelContratoAsync(_vigente.Id)).Select(p => p.TrabajadorId)
+                .Should().Equal([_ana], "control: fuera de la transacción, el mismo lector lee");
+        (await TrazasDePerfilesAsync()).Should().ContainSingle("control: y deja traza");
     }
 
     [Fact]
@@ -255,7 +286,7 @@ public partial class LecturaInboundBajoRuntimeTests
     {
         await DeclararPerfilesAsync();
         // Identidad propietaria, que sí ejecuta la función, sin contexto firmado: el 42501 es el de la guardia del contexto,
-        // no el del permiso (que bajo cae_app_runtime lo taparía hasta la PR 2).
+        // no el de un permiso sobre la función.
         await using (var conexion = new NpgsqlConnection(_cadena))
         {
             await conexion.OpenAsync();

@@ -220,6 +220,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaArchivo>($"SELECT * FROM app_inbound_archivo_autorizado({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);""")] = 1,
 
+        // IN-43b: app_inbound_perfiles_del_contrato de la migración AnadeLecturaPerfilesDelContratoInbound. El perfil es del
+        // Tenant TEC y RLS lo oculta, como debe, a la conexión del Tenant TCE; la función toma el Tenant lector y el usuario del
+        // contexto firmado, exige la condición de X-1 y deja la traza. Solo el identificador del contrato, parametrizado por EF.
+        // Fuera de toda transacción del llamante: LectorPerfilesInboundFueraDeTransaccionTests.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaPerfil>($"SELECT * FROM app_inbound_perfiles_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
+
         // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif(p_cif) de la migración
         // AnadeCotejoCifInbound. La Empresa propia del Tenant TEC es de otro Tenant y RLS la oculta, como debe, a la conexión
         // del Tenant TCE; la función toma el Tenant TCE y el Usuario del contexto firmado, exige la línea Inbound vigente,
@@ -248,9 +255,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
 
         // Señal sin datos X-3 (B-12): app_inbound_senalar(p_tipo, p_id) de la migración AnadeSenalesInbound. La señal es del
         // Tenant TCE y el runtime no tiene INSERT sobre SenalesInbound; la función SECURITY DEFINER toma el Tenant TEC del
-        // contexto firmado y calcula los Tenants TCE con la condición de X-1. El tipo y el id del Documento, parametrizados por EF.
+        // contexto firmado y calcula los Tenants TCE con la condición de X-1. El tipo (una constante: DocumentoSubido o, desde
+        // IN-43b, PerfilTrabajadorCambiado) y el id del Documento o del Trabajador, parametrizados por EF.
         [("src/CaeManager.Infrastructure/Inbound/Senales/SenalizadorInboundEnBase.cs",
-            """dbContext.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({DocumentoSubido}, {documentoId})", cancellationToken);""")] = 1,
+            """dbContext.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({tipo}, {objetoId})", cancellationToken);""")] = 1,
 
         // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos() de la migración AnadeLecturaVeredictosTec.
         // Las evidencias son del Tenant TCE y RLS las oculta, como debe, a la conexión del Tenant TEC; la función toma el Tenant

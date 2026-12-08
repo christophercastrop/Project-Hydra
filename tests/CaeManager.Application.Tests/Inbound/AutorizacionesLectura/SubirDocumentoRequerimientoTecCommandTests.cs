@@ -187,6 +187,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
             Tokens.Add(cancellationToken);
             return Falla ? throw new InvalidOperationException(CorreoPersonal) : Task.CompletedTask;
         }
+
+        // La subida no emite la señal del perfil: si la pidiera, este test fallaría aquí.
+        public Task SenalarPerfilTrabajadorCambiadoAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("La subida a un requerimiento no señala perfiles.");
     }
 
     private SubirDocumentoRequerimientoTecCommand Subida(
