@@ -238,21 +238,41 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     }
 
     /// <summary>
-    /// La señal X-3 (B-12, <c>app_inbound_senalar</c>) escribe en Tenants TCE. Hoy solo la emite la subida a un requerimiento,
-    /// después de crear o renovar el Documento. Un emisor nuevo es un punto de entrada que el inventario de B-12 tiene que
-    /// recoger (con su test) antes de entrar aquí.
+    /// La señal X-3 (B-12, <c>app_inbound_senalar</c>) escribe en Tenants TCE. Hoy la emiten la subida a un requerimiento,
+    /// después de crear o renovar el Documento (<c>DocumentoSubido</c>), y la declaración del perfil del Trabajador, después
+    /// de guardarlo (<c>PerfilTrabajadorCambiado</c>, IN-43b; es el único punto que escribe el perfil, y la purga por
+    /// anonimización lo borra sin señal porque la lectura y la señal excluyen al anonimizado). Un emisor nuevo es un punto de
+    /// entrada que el inventario de B-12 tiene que recoger (con su test) antes de entrar aquí.
     /// </summary>
     [Fact]
-    public void Solo_la_subida_a_un_requerimiento_emite_la_senal_Inbound()
+    public void Solo_la_subida_a_un_requerimiento_y_la_declaracion_del_perfil_emiten_la_senal_Inbound()
     {
         NombranEnIl(typeof(CaeManager.Application.Inbound.Senales.ISenalizadorInbound))
             .Select(Exterior).Distinct().Should().BeEquivalentTo(
             [
                 typeof(CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec.SubirDocumentoRequerimientoTecCommandHandler),
+                // IN-43b: la señal del perfil, con su fila en el inventario de B-12 y DeclararPerfilTrabajadorCommandTests.
+                typeof(CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador.DeclararPerfilTrabajadorCommandHandler),
                 typeof(CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase),
                 typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
             ],
             "un emisor nuevo de la señal entre Tenants entra con su fila en el inventario de B-12 y su test");
+    }
+
+    /// <summary>
+    /// La lectura del perfil del Trabajador (IN-43b, <c>app_inbound_perfiles_del_contrato</c>) garantiza el Tenant, el contrato
+    /// y la condición de X-1, pero no la cartera, igual que <see cref="ILectorDocumentosInbound"/>. Hasta que el cálculo de
+    /// requisitos la consuma (PR 2b), nadie la pide: el primer consumidor entra aquí con su motivo y decide antes la cartera.
+    /// </summary>
+    [Fact]
+    public void Nadie_pide_todavia_la_lectura_del_perfil_del_Trabajador()
+    {
+        NombranEnIl(typeof(ILectorPerfilesInbound)).Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorPerfilesInboundEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor leería el perfil de los Trabajadores de otro Tenant fuera de la cartera del usuario");
     }
 
     /// <summary>P-4: nada de lo que lee el Tenant TEC lleva la identidad de un Gestor CAE ni de ningún usuario.</summary>

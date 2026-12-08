@@ -181,6 +181,102 @@ public class DeclararPerfilTrabajadorCommandTests
         _guardado.VecesGuardado.Should().Be(1);
     }
 
+    [Fact]
+    public async Task Emite_la_senal_del_perfil_despues_de_guardar_el_alta_y_cada_actualizacion()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        _guardado.AlGuardar = () => _senalizador.Senalados.Should().BeEmpty("la señal sale después de guardar, nunca antes");
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+
+        (await handler.Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        _senalizador.Senalados.Should().Equal([_trabajador], "IN-43b: el alta avisa con el id del Trabajador");
+
+        _guardado.AlGuardar = () => _senalizador.Senalados.Should().HaveCount(1, "la de la actualización, después de guardarla");
+        var cambio = Solicitud() with { CodigoPuesto = "soldador", Version = _repositorio.Perfil!.Version };
+        (await handler.Handle(cambio, CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        _senalizador.Senalados.Should().Equal([_trabajador, _trabajador]);
+        _senalizador.DocumentosSenalados.Should().BeEmpty("declarar el perfil no señala Documentos");
+        _senalizador.Tokens.Should().OnlyContain(t => t == CancellationToken.None,
+            "con el perfil guardado, cancelar la petición no debe perder la señal");
+    }
+
+    [Fact]
+    public async Task Sin_guardar_no_hay_senal()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+
+        // Rechazos antes de guardar: riesgo fuera del catálogo, alta con versión, Trabajador de otro Tenant y sin capacidad.
+        (await handler.Handle(Solicitud() with { CodigosRiesgos = ["riesgo-retirado"] }, CancellationToken.None)).EsFallido.Should().BeTrue();
+        (await handler.Handle(Solicitud() with { Version = Guid.NewGuid() }, CancellationToken.None)).EsFallido.Should().BeTrue();
+        (await handler.Handle(Solicitud() with { TrabajadorId = Guid.NewGuid() }, CancellationToken.None)).EsFallido.Should().BeTrue();
+        (await Handler(Usuario(PapelActivo.TenantDeOrigen, "GestorCae"), new()).Handle(Solicitud(), CancellationToken.None))
+            .EsFallido.Should().BeTrue();
+
+        // Y un alta cuyo guardado choca con otra (23505), que se responde como conflicto.
+        _guardado.ExcepcionAlGuardar = new DbUpdateException("Duplicado", new ExcepcionPostgresFalsa("23505"));
+        (await handler.Handle(Solicitud(), CancellationToken.None)).Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+        _guardado.TokensDeGuardado.Should().ContainSingle("control: el alta llegó a intentar guardarse");
+
+        _senalizador.Senalados.Should().BeEmpty("solo se avisa de un perfil guardado");
+    }
+
+    [Fact]
+    public async Task Un_fallo_inesperado_al_guardar_se_propaga_sin_senal()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        _guardado.ExcepcionAlGuardar = new DbUpdateException("Otro fallo");
+
+        await FluentActions.Awaiting(() => Handler(Usuario(PapelActivo.TenantDeOrigen), new()).Handle(Solicitud(), CancellationToken.None))
+            .Should().ThrowAsync<DbUpdateException>();
+
+        _senalizador.Senalados.Should().BeEmpty("el perfil no se guardó");
+    }
+
+    [Fact]
+    public async Task Si_la_senal_falla_el_perfil_queda_guardado_y_se_responde_exito()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        _senalizador.Falla = true;
+
+        var resultado = await Handler(Usuario(PapelActivo.TenantDeOrigen), new()).Handle(Solicitud(), CancellationToken.None);
+
+        // Mata: dejar que la excepción de la señal salga del handler (el perfil guardado parecería no guardado).
+        _senalizador.Senalados.Should().ContainSingle("control: la señal se intentó");
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(_repositorio.Perfil!.Id);
+        _guardado.VecesGuardado.Should().Be(1);
+    }
+
+    private readonly SenalizadorFalso _senalizador = new();
+
+    /// <summary>Anota las señales de perfil pedidas; con <see cref="Falla"/>, lanza como lo haría la función sin contexto firmado.</summary>
+    private sealed class SenalizadorFalso : CaeManager.Application.Inbound.Senales.ISenalizadorInbound
+    {
+        public bool Falla { get; set; }
+
+        public List<Guid> Senalados { get; } = [];
+
+        public List<CancellationToken> Tokens { get; } = [];
+
+        // Anota en vez de lanzar: el handler se traga las excepciones de la señal, así que lanzar no se vería.
+        public List<Guid> DocumentosSenalados { get; } = [];
+
+        public Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default)
+        {
+            DocumentosSenalados.Add(documentoId);
+            return Task.CompletedTask;
+        }
+
+        public Task SenalarPerfilTrabajadorCambiadoAsync(Guid trabajadorId, CancellationToken cancellationToken = default)
+        {
+            Senalados.Add(trabajadorId);
+            Tokens.Add(cancellationToken);
+            return Falla ? throw new InvalidOperationException("Sin contexto firmado.") : Task.CompletedTask;
+        }
+    }
+
     private DeclararPerfilTrabajadorCommand Solicitud() => new(_trabajador, "montador", ["soldadura"], ["polvo"], "01234567890123");
 
     private UsuarioFalso Usuario(PapelActivo papel, string rol = "Administrador") =>
@@ -188,7 +284,8 @@ public class DeclararPerfilTrabajadorCommandTests
 
     private DeclararPerfilTrabajadorCommandHandler Handler(
         UsuarioFalso usuario, AlcanceDatosServiceFalso cartera, IAutorizacionInbound? autorizacion = null) =>
-        new(autorizacion ?? new AutorizacionInbound(usuario), usuario, cartera, _repositorio, _guardado);
+        new(autorizacion ?? new AutorizacionInbound(usuario), usuario, cartera, _repositorio, _guardado, _senalizador,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
 
     private sealed class UsuarioFalso(Guid origen, PapelActivo papel, string rol)
         : CurrentUserServiceFalso(Guid.NewGuid(), rol, origen), ICurrentUserService

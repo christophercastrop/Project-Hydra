@@ -301,8 +301,12 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
     private DeclararPerfilTrabajadorCommandHandler Handler(CaeManagerDbContext contexto)
     {
         var usuario = Usuario(_tec.Id, _usuarioTec);
+        // La señal real (IN-43b). En este fixture no hay contratos de acceso y el handler registra y sigue si la señal falla,
+        // así que aquí no se observa: la emisión la prueba LecturaInboundBajoRuntimeTests.Perfiles.
         return new(new AutorizacionInbound(usuario), usuario, new AlcanceDatosServiceFalso(),
-            new PerfilTrabajadorRepository(contexto), contexto);
+            new PerfilTrabajadorRepository(contexto), contexto,
+            new CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase(contexto),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
     }
 
     private async Task AnonimizarTrabajadorAsync(CaeManagerDbContext contexto)

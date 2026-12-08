@@ -2,16 +2,27 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.Senales;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 
-/// <summary>Da de alta o actualiza la declaración única del Trabajador en el Tenant TEC (IN-43a2).</summary>
+/// <summary>
+/// Da de alta o actualiza la declaración única del Trabajador en el Tenant TEC (IN-43a2).
+/// <para>
+/// <b>Señal (IN-43b, B-12).</b> Solo si el alta o la actualización se guardan, se emite la señal sin datos
+/// <c>PerfilTrabajadorCambiado</c> con el id del Trabajador (<see cref="ISenalizadorInbound"/>): llega a los Tenants TCE que
+/// leerían ese perfil por el contrato, que calcula la función, y nunca al Tenant TEC. Si la señal falla, el perfil guardado
+/// no se deshace. Es el único punto que escribe el perfil; la purga por anonimización lo borra sin señal, porque la lectura y
+/// la señal excluyen al Trabajador anonimizado.
+/// </para>
+/// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
 public record DeclararPerfilTrabajadorCommand(
     Guid TrabajadorId, string CodigoPuesto, IReadOnlyList<string> CodigosActividades,
@@ -66,7 +77,9 @@ public class DeclararPerfilTrabajadorCommandHandler(
     ICurrentUserService currentUserService,
     IAlcanceDatosService alcanceDatos,
     IPerfilTrabajadorRepository repositorio,
-    IUnitOfWork unitOfWork) : IRequestHandler<DeclararPerfilTrabajadorCommand, Result<Guid>>
+    IUnitOfWork unitOfWork,
+    ISenalizadorInbound senalizador,
+    ILogger<DeclararPerfilTrabajadorCommandHandler> logger) : IRequestHandler<DeclararPerfilTrabajadorCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DeclararPerfilTrabajadorCommand request, CancellationToken cancellationToken)
     {
@@ -123,6 +136,30 @@ public class DeclararPerfilTrabajadorCommandHandler(
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
         }
 
-        return Result.Exito((existente ?? declaracion).Id);
+        var perfilId = (existente ?? declaracion).Id;
+        await SenalarAsync(request.TrabajadorId, perfilId);
+        return Result.Exito(perfilId);
+    }
+
+    /// <summary>
+    /// IN-43b: con el perfil ya guardado, avisa a los Tenants TCE que lo leen (la función decide cuáles). La señal es un aviso
+    /// idempotente y no el dato, así que un fallo no deshace el perfil: se registra con el id del perfil, que no es un dato
+    /// personal, y nada más. Va sin el token de la petición, como la de <c>SubirDocumentoRequerimientoTecCommandHandler</c>: el
+    /// perfil ya está guardado y cancelar la señal la perdería.
+    /// </summary>
+    private async Task SenalarAsync(Guid trabajadorId, Guid perfilId)
+    {
+        try
+        {
+            await senalizador.SenalarPerfilTrabajadorCambiadoAsync(trabajadorId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // shortcut: una señal fallida se pierde y el Tenant TCE no se entera hasta el siguiente cambio de ese perfil;
+            // mejorarlo con el barrido de reconciliación de señales (B-12b) que reemita las que falten.
+            logger.LogWarning(
+                "No se pudo emitir la señal Inbound del perfil {PerfilId}; el perfil queda guardado. {Diagnostico}",
+                perfilId, DiagnosticoExcepcion.Describir(ex));
+        }
     }
 }
