@@ -223,7 +223,9 @@ public partial class ContratoAccesoDetalle
 
     /// <summary>
     /// Tras un error del Command (típicamente un conflicto de versión) se vuelve a leer el contrato sin tocar el esqueleto: el
-    /// siguiente intento parte de la <c>Version</c> vigente y no del valor caducado que provocó el rechazo.
+    /// siguiente intento parte de la <c>Version</c> vigente y no del valor caducado que provocó el rechazo. El cajón de condiciones,
+    /// que sigue abierto, recarga entonces sus campos con esa lectura: reenviar los valores antiguos con la Version nueva pisaría el
+    /// cambio de otra persona.
     /// </summary>
     private async Task RefrescarTrasFalloAsync()
     {

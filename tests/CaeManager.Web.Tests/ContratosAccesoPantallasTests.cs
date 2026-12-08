@@ -98,6 +98,9 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         /// <summary>Se ejecuta cuando un vínculo sale bien: el contrato que se lea después ya viene vinculado.</summary>
         public Action? AlVincular { get; set; }
+
+        /// <summary>Lo que responde FijarCondicionesContratoAccesoCommand: por defecto, fijadas.</summary>
+        public Func<FijarCondicionesContratoAccesoCommand, Result> RespuestaCondiciones { get; init; } = _ => Result.Exito();
         public ListaSegura<object> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -125,7 +128,7 @@ public class ContratosAccesoPantallasTests : BunitContext
                 CerrarContratoAccesoCommand => Result.Exito(),
                 VincularTenantContratistaCommand or VincularComoEnContratoCommand => RespuestaVinculo,
                 ObtenerContratosReferenciaVinculoQuery => Referencia!,
-                FijarCondicionesContratoAccesoCommand => Result.Exito(),
+                FijarCondicionesContratoAccesoCommand c => RespuestaCondiciones(c),
                 ObtenerEmpresasContratistasQuery => EmpresasContratistas,
                 DarDeAltaEmpresaContratistaCommand => RespuestaAltaEmpresa,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
@@ -1498,6 +1501,52 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<FijarCondicionesContratoAccesoCommand>().Should().ContainSingle()
             .Which.Condiciones.NivelMaxSubcontrata.Should().Be(esperado), TimeSpan.FromSeconds(5));
+    }
+
+    // Auditoría de corrección, hallazgo 7: tras un conflicto de versión, otra Gestora CAE ya cambió el tipo y el cupo. Si el cajón
+    // conservara sus campos y reenviara todo con la Version nueva, el comando (que sustituye las condiciones enteras) pisaría ese cambio.
+    [Fact]
+    public async Task Tras_un_conflicto_de_version_el_cajon_recarga_las_condiciones_vigentes_antes_de_volver_a_guardar()
+    {
+        var versionNueva = Guid.Parse("eeeeeeee-0000-0000-0000-000000000002");
+        var cambiadoPorOtra = Contrato(fin: new DateOnly(2099, 12, 31)) with
+        {
+            Version = versionNueva,
+            Tipo = TipoContratoAcceso.Obra,
+            CupoTrabajadores = 25,
+        };
+        MediadorDePrueba mediador = null!;
+        mediador = Preparar(new MediadorDePrueba
+        {
+            Contratos = [Contrato(fin: new DateOnly(2099, 12, 31))],
+            RespuestaCondiciones = c =>
+            {
+                if (c.Version == versionNueva)
+                    return Result.Exito();
+                mediador.Contratos = [cambiadoPorOtra];
+                return Result.Fallo(Error.Crear("ContratoAcceso.Conflicto", "Otra persona ha cambiado el contrato."));
+            },
+        });
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Editar").ClickAsync(new MouseEventArgs());
+        await SelectorNivel(cut).ChangeAsync(new ChangeEventArgs { Value = "4" });
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Guardar").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.Markup.Should().Contain("Otra persona ha cambiado el contrato.", "el error sigue a la vista para explicar la recarga");
+            SelectorNivel(cut).GetAttribute("value").Should().Be("1", "el campo vuelve al nivel vigente, no al que quedó a medias");
+        }, TimeSpan.FromSeconds(5));
+
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Guardar").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<FijarCondicionesContratoAccesoCommand>().Should().HaveCount(2), TimeSpan.FromSeconds(5));
+        var reintento = mediador.Enviadas.OfType<FijarCondicionesContratoAccesoCommand>().Last();
+        reintento.Version.Should().Be(versionNueva);
+        reintento.Condiciones.Tipo.Should().Be(TipoContratoAcceso.Obra, "el tipo que fijó la otra Gestora CAE no se pisa");
+        reintento.Condiciones.CupoTrabajadores.Should().Be(25, "el cupo que fijó la otra Gestora CAE no se pisa");
+        reintento.Condiciones.NivelMaxSubcontrata.Should().Be(1);
     }
     // ------------------------------------------------------------ Menú
 
