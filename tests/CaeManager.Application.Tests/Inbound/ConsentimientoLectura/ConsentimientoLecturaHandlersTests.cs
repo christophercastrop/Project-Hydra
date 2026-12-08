@@ -100,6 +100,7 @@ public class ConsentimientoLecturaHandlersTests
         AssertSinCambios(consentimiento);
         (await Quien(usuario, puerta).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None)).Should().BeNull();
         _lector.Llamadas.Should().Be(0, "quien no puede revocar ni ver el panorama tampoco sondea con qué Tenants hay contratos");
+        _lector.LlamadasParticipacion.Should().Be(0, "ni qué contratos dan lectura hoy");
     }
 
     [Theory]
@@ -123,6 +124,7 @@ public class ConsentimientoLecturaHandlersTests
         AssertSinCambios(consentimiento);
         (await Quien(usuario, puerta).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None)).Should().BeNull();
         _lector.Llamadas.Should().Be(0, "el rol se mira antes de leer nada");
+        _lector.LlamadasParticipacion.Should().Be(0, "el rol se mira antes de leer nada");
     }
 
     [Fact]
@@ -394,6 +396,63 @@ public class ConsentimientoLecturaHandlersTests
         var contrato = panorama!.TenantsTce.Single().Contratos.Single();
         contrato.Estado.Should().Be(mostrado);
         contrato.EnVigor.Should().Be(enVigor);
+    }
+
+    // Hallazgo 11 de la auditoría: retirada la Participación vinculada, la base deja de dar lectura por el contrato aunque
+    // siga Activo y vinculado. La pantalla tampoco dice «Lee» ni cuenta sus Trabajadores, pero conserva el contrato.
+    [Fact]
+    public async Task Un_contrato_en_vigor_sin_Participacion_vigente_no_da_lectura_ni_cuenta_Trabajadores_y_sigue_en_la_lista()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        _lector.Contratos.Clear();
+        var sinParticipacion = Contrato(_tenantTce, "Activo", hoy.AddDays(-30), null);
+        _lector.Contratos.Add(sinParticipacion);
+        _lector.SinParticipacionVigente.Add(sinParticipacion.ContratoAccesoId);
+        PrepararConsentimiento();
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        Asignar(_tenantTce, sinParticipacion, NuevoTrabajador());
+
+        var panorama = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
+
+        var tce = panorama!.TenantsTce.Single();
+        tce.Estado.Should().Be(EstadoLecturaTenantTce.SinContratoEnVigor);
+        tce.TrabajadoresAsignados.Should().Be(0);
+        var contrato = tce.Contratos.Should().ContainSingle("el vínculo histórico se conserva").Subject;
+        contrato.EnVigor.Should().BeFalse();
+        contrato.Estado.Should().Be("Activo");
+
+        // Control: con la Participación vigente, el mismo contrato da lectura y cuenta su Trabajador.
+        _lector.SinParticipacionVigente.Clear();
+        var conParticipacion = (await Quien(Admin(), new AutorizacionInboundQuePermite())
+            .Handle(new ObtenerQuienLeeQuery(), CancellationToken.None))!.TenantsTce.Single();
+        conParticipacion.Estado.Should().Be(EstadoLecturaTenantTce.Lee);
+        conParticipacion.TrabajadoresAsignados.Should().Be(1);
+        conParticipacion.Contratos.Single().EnVigor.Should().BeTrue();
+    }
+
+    // Con dos contratos del mismo par, uno que sigue dando lectura basta para «Lee», y solo cuentan sus Trabajadores.
+    [Fact]
+    public async Task Con_dos_contratos_solo_cuentan_los_Trabajadores_del_que_tiene_Participacion_vigente()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        _lector.Contratos.Clear();
+        var conParticipacion = Contrato(_tenantTce, "Activo", hoy.AddDays(-30), null);
+        var sinParticipacion = Contrato(_tenantTce, "Activo", hoy.AddDays(-20), null);
+        _lector.Contratos.AddRange([conParticipacion, sinParticipacion]);
+        _lector.SinParticipacionVigente.Add(sinParticipacion.ContratoAccesoId);
+        PrepararConsentimiento();
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        Asignar(_tenantTce, conParticipacion, NuevoTrabajador());
+        Asignar(_tenantTce, sinParticipacion, NuevoTrabajador());
+        Asignar(_tenantTce, sinParticipacion, NuevoTrabajador());
+
+        var panorama = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
+
+        var tce = panorama!.TenantsTce.Single();
+        tce.Estado.Should().Be(EstadoLecturaTenantTce.Lee);
+        tce.TrabajadoresAsignados.Should().Be(1);
+        tce.Contratos.Single(c => c.ContratoAccesoId == conParticipacion.ContratoAccesoId).EnVigor.Should().BeTrue();
+        tce.Contratos.Single(c => c.ContratoAccesoId == sinParticipacion.ContratoAccesoId).EnVigor.Should().BeFalse();
     }
 
     [Fact]
@@ -677,6 +736,18 @@ public class ConsentimientoLecturaHandlersTests
         {
             Llamadas++;
             return Task.FromResult<IReadOnlyList<ContratoVinculadoTecDto>>(Contratos);
+        }
+
+        /// <summary>Contratos vinculados sin Participación vigente vinculada al Tenant TEC; el resto la tiene, como en la siembra.</summary>
+        public HashSet<Guid> SinParticipacionVigente { get; } = [];
+
+        public int LlamadasParticipacion { get; private set; }
+
+        public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default)
+        {
+            LlamadasParticipacion++;
+            return Task.FromResult<IReadOnlySet<Guid>>(
+                Contratos.Select(c => c.ContratoAccesoId).Where(id => !SinParticipacionVigente.Contains(id)).ToHashSet());
         }
     }
 

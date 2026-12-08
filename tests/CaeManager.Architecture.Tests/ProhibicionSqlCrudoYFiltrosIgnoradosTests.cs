@@ -287,6 +287,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaContratoVinculado>($"SELECT * FROM app_inbound_tec_contratos_vinculados()").ToListAsync(cancellationToken);""")] = 1,
 
+        // Quién lee mis documentos con el criterio de la lectura efectiva (hallazgo 11): app_inbound_tec_participacion_vigente()
+        // de la migración AnadeParticipacionVigenteContratosTec. Las Participaciones son de los Tenants TCE y RLS las oculta a
+        // la conexión del Tenant TEC; la función toma el Tenant TEC del contexto firmado, exige la guardia de rol y de contexto
+        // y solo devuelve el id de cada contrato vinculado y si hoy da lectura. Sin parámetros.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaParticipacionVigente>($"SELECT * FROM app_inbound_tec_participacion_vigente()").ToListAsync(cancellationToken);""")] = 1,
+
         // Aceptar o rechazar un contrato de acceso Pendiente de confirmar (B-09b, PR 2): app_inbound_tec_decidir_contrato de
         // la misma migración. El contrato es del Tenant TCE y RLS lo oculta a la conexión del Tenant TEC; la función toma el
         // Tenant TEC y el usuario del contexto firmado, exige Administrador con cuenta del propio Tenant TEC (42501 si no) y

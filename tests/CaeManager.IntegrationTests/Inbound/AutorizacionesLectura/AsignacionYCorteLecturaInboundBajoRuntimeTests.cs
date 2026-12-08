@@ -476,13 +476,14 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Las_dos_funciones_del_Tenant_TEC_sin_contexto_firmado_responden_42501()
+    public async Task Las_funciones_del_Tenant_TEC_sin_contexto_firmado_responden_42501()
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         foreach (var sql in new[]
                  {
                      "SELECT * FROM public.app_inbound_tec_contratos_vinculados()",
+                     "SELECT * FROM public.app_inbound_tec_participacion_vigente()",
                      $"SELECT public.app_inbound_tec_decidir_contrato('{_pendiente}', true)",
                  })
         {
@@ -492,6 +493,43 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+    }
+
+    /// <summary>
+    /// Hallazgo 11 de la auditoría: «Quién lee mis documentos» toma de <c>app_inbound_tec_participacion_vigente()</c> si cada
+    /// contrato vinculado da lectura hoy, con el predicado de la lectura efectiva. Retirada la Participación vinculada, el
+    /// contrato sigue Activo y en la lista de vinculados, pero ya no da lectura, ni al Tenant TCE ni en la pantalla.
+    /// </summary>
+    [Fact]
+    public async Task Participacion_vigente_sigue_a_la_lectura_efectiva_y_la_retirada_la_quita_sin_quitar_el_vinculo()
+    {
+        (await ConParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().BeEquivalentTo(
+            [_contrato, _otroContrato, _deOtroTce],
+            "control: los contratos aceptados y en vigor con la Participación del alta; ni los Pendientes ni el Rechazado");
+        (await ConParticipacionVigenteAsync(_otroTec.Id, _usuarioOtroTec)).Should().BeEquivalentTo([_conOtroTec],
+            "cada Tenant TEC ve solo sus contratos; la Participación no depende de su consentimiento");
+        (await ConParticipacionVigenteAsync(_tce.Id, _usuarioTce)).Should().BeEmpty("el Tenant TCE no es contratista de nadie");
+        await LeeAsync(_tce.Id, _usuarioTce, _contrato, [_deEmpresa, _deAna]);
+
+        await EjecutarComoPropietarioAsync(
+            """
+            UPDATE public."ParticipacionesContratoAcceso"
+               SET "Estado" = 'Retirada', "FechaRetirada" = (now() AT TIME ZONE 'Europe/Madrid')::date,
+                   "RetiradaPorUsuarioId" = @usuario, "RetiradaEnUtc" = now()
+             WHERE "ContratoAccesoId" = @id AND "Estado" = 'Activa'
+            """, _contrato, ("usuario", _adminTce));
+
+        (await ConParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().BeEquivalentTo([_otroContrato, _deOtroTce],
+            "el día de su retirada la Participación ya no da lectura (D3), como en la lectura del Tenant TCE");
+        await NoLeeAsync(_tce.Id, _usuarioTce, _contrato, "la Participación vinculada está retirada");
+        var vinculado = (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Single(v => v.ContratoAccesoId == _contrato);
+        vinculado.Estado.Should().Be("Activo", "el vínculo histórico se conserva: el contrato sigue Activo y en la lista");
+    }
+
+    private async Task<IReadOnlySet<Guid>> ConParticipacionVigenteAsync(Guid tenant, Guid usuario)
+    {
+        await using var contexto = Contexto(tenant, usuario);
+        return await new LectorContratosVinculadosTecEnBase(contexto).ContratosConParticipacionVigenteAsync();
     }
 
     [Fact]
