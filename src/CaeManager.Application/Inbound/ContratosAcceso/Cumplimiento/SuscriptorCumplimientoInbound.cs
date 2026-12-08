@@ -70,7 +70,7 @@ public sealed class SuscriptorCumplimientoInbound(
                     var porEvidencia = avisos
                         .Select(RecalcularCumplimientoInbound.Leer)
                         .OfType<RecalcularCumplimientoInbound>()
-                        .Where(v => v.EvidenciaId.HasValue && v.Aceptada.HasValue && v.InstanteVeredictoUtc < corteUtc)
+                        .Where(v => v.EvidenciaId.HasValue && v.Aceptada.HasValue && v.InstanteVeredictoUtc.HasValue)
                         .GroupBy(v => v.EvidenciaId!.Value)
                         .ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.InstanteVeredictoUtc).ToList());
 
@@ -95,9 +95,11 @@ public sealed class SuscriptorCumplimientoInbound(
                         var exigido = exigidos[i];
                         var tipo = exigido.TipoDocumentoId;
                         var valorado = valorados[i];
-                        // Lo que se sabía al cierre del día del veredicto, valorado en un día posterior: solo cambia por tiempo.
+                        // Un día posterior se valora con los veredictos conocidos a su cierre: cada uno cuenta desde su propio
+                        // día, también los que aún no tienen cambio en el historial, y el resto de la evolución es por tiempo.
                         Func<DateOnly, ResultadoRequisito> enDia = posterior => ValoradorRequisitoInbound.Evaluar([exigido], delSujeto, posterior,
-                            SujetoDe(origen.TrabajadorOrigenId), estaAceptada: e => AceptadaAntesDe(e, corteUtc))[0].Resultado;
+                            SujetoDe(origen.TrabajadorOrigenId),
+                            estaAceptada: e => AceptadaAntesDe(e, DiaDeNegocio.InicioEnUtc(posterior.AddDays(1))))[0].Resultado;
                         var valor = Valor(valorado.Resultado);
                         if (RevelaSalud(exigencias, tipo, valorado, delSujeto)
                             || (valor == Valor(alInicioDelDia[i].Resultado) && valor == Valor(antesDelVeredicto[i].Resultado)))

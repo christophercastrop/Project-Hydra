@@ -610,6 +610,43 @@ public class CaducidadesInboundTests
     }
 
     [Fact]
+    public async Task Las_transiciones_por_tiempo_reconstruidas_cuentan_con_un_veredicto_posterior_sin_cambio_propio()
+    {
+        var lunes = Hoy.AddDays(2);
+        var martes = lunes.AddDays(1);
+        var miercoles = martes.AddDays(1);
+        var jueves = miercoles.AddDays(1);
+        var viernes = jueves.AddDays(1);
+        var vencimientoDeY = viernes.AddDays(30);
+        var contexto = new CumplimientoFalso();
+        Dar(_seguro, venc: martes);
+        _ = Aviso(contexto, _evidencias[^1], aceptada: true);
+        Dar(_seguro, venc: vencimientoDeY);
+        var y = _evidencias[^1];
+        _ = Aviso(contexto, y, aceptada: true);
+        await CrearSuscriptor(contexto).ProcesarAsync(new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", AhoraUtc), CancellationToken.None);
+        y.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario, DiaDeNegocio.InicioEnUtc(lunes).AddHours(1));
+        var rechazoDelLunes = Aviso(contexto, y, aceptada: false);
+        y.Validar(_usuario, DiaDeNegocio.InicioEnUtc(martes).AddHours(1));
+        var revalidacionDelMartes = Aviso(contexto, y, aceptada: true);
+        // El despachador estuvo parado: los dos avisos se procesan el viernes, en orden.
+        var suscriptor = CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(viernes));
+
+        await suscriptor.ProcesarAsync(rechazoDelLunes, CancellationToken.None);
+        await suscriptor.ProcesarAsync(revalidacionDelMartes, CancellationToken.None);
+
+        var lunesAlCierre = contexto.CambioAFecha(_seguro.Id, lunes)!;
+        (lunesAlCierre.Estado, lunesAlCierre.Vencimiento).Should().Be((nameof(EstadoAptitudInbound.Apto), martes));
+        foreach (var dia in new[] { martes, miercoles, jueves })
+        {
+            var cambio = contexto.CambioAFecha(_seguro.Id, dia)!;
+            (cambio.Estado, cambio.Vencimiento).Should().Be((nameof(EstadoAptitudInbound.Apto), vencimientoDeY),
+                "la revalidación del martes cuenta desde su día aunque su aviso aún no se haya procesado");
+        }
+    }
+
+    [Fact]
     public async Task Una_validacion_posterior_al_vencimiento_no_anticipa_la_tolerancia_a_antes_de_su_veredicto()
     {
         var lunes = Hoy.AddDays(2);
