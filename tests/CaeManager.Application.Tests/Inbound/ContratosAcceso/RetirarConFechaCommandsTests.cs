@@ -173,11 +173,25 @@ public class RetirarConFechaCommandsTests
         _ajustes.Lista.Should().ContainSingle(a => a.Clase == ClaseAjusteRequisito.Incluir && a.TipoDocumentoId == tipo.Id);
     }
 
-    /// <summary>P-12 sin responder: un ajuste nuevo no empieza hoy ni antes (shortcut que falla cerrado).</summary>
+    /// <summary>P-12 (2026-12-08): un ajuste nuevo puede empezar hoy.</summary>
+    [Fact]
+    public async Task Crear_un_ajuste_que_empieza_hoy_lo_guarda()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito();
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Hoy), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _ajustes.Lista.Should().ContainSingle(a => a.VigenteDesde == Hoy);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    /// <summary>P-12 (2026-12-08): un ajuste nuevo no empieza en el pasado, ni siquiera ayer.</summary>
     [Theory]
-    [InlineData(0)]
     [InlineData(-1)]
-    public async Task Crear_un_ajuste_que_empieza_hoy_o_antes_falla_sin_guardar(int dias)
+    [InlineData(-30)]
+    public async Task Crear_un_ajuste_que_empieza_antes_de_hoy_falla_sin_guardar(int dias)
     {
         var contrato = Empezado();
         var (requisito, _) = Requisito();
@@ -185,8 +199,32 @@ public class RetirarConFechaCommandsTests
         var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Hoy.AddDays(dias)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        resultado.Error.Mensaje.Should().Contain("hoy como pronto");
         _ajustes.Lista.Should().BeEmpty();
         _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>P-12 no toca D-1 / B15b-5: cambiar uno en vigor, aunque haya nacido hoy, lo acaba hoy y abre el nuevo desde mañana.</summary>
+    [Fact]
+    public async Task Cambiar_un_ajuste_dado_de_alta_hoy_lo_acaba_hoy_y_abre_el_nuevo_desde_manana()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito();
+        var alta = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Hoy), CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue(alta.Error.Mensaje);
+        var vigente = _ajustes.Lista.Single();
+
+        var hoyMismo = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", Hoy, null, vigente.Version), CancellationToken.None);
+        hoyMismo.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido", "el sustituto de uno en vigor no empieza hoy");
+        vigente.VigenteHasta.Should().BeNull();
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", null, null, vigente.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        vigente.VigenteHasta.Should().Be(Hoy);
+        _ajustes.Lista.Single(a => a.Id == resultado.Valor).VigenteDesde.Should().Be(Manana);
     }
 
     [Fact]
@@ -923,11 +961,37 @@ public class RetirarConFechaCommandsTests
             .Should().Be((resultado.Valor, contrato.Id, (DateOnly?)null, _usuario));
     }
 
-    /// <summary>P-11 sin responder: en un contrato ya empezado, sin primer día valdría desde su inicio (shortcut que falla cerrado).</summary>
+    /// <summary>P-11 (2026-12-08): en un contrato ya empezado, sin primer día la Actividad vale desde hoy, no desde su inicio.</summary>
     [Fact]
-    public async Task Anadir_sin_primer_dia_a_un_contrato_ya_empezado_falla_sin_guardar()
+    public async Task Anadir_sin_primer_dia_a_un_contrato_ya_empezado_vale_desde_hoy()
     {
         var contrato = Empezado();
+
+        var resultado = await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        var enContrato = _actividades.Lista.Should().ContainSingle().Subject;
+        (enContrato.ContratoAccesoId, enContrato.VigenteDesde).Should().Be((contrato.Id, (DateOnly?)Hoy));
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    /// <summary>P-11: un contrato que empieza hoy ya ha empezado; sin primer día vale desde hoy.</summary>
+    [Fact]
+    public async Task Anadir_sin_primer_dia_a_un_contrato_que_empieza_hoy_vale_desde_hoy()
+    {
+        var contrato = Contrato(Hoy);
+
+        var resultado = await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _actividades.Lista.Should().ContainSingle(a => a.VigenteDesde == Hoy);
+    }
+
+    /// <summary>P-11 no abre el contrato cerrado por fecha: sin primer día, hoy pasaría de su fin contratado.</summary>
+    [Fact]
+    public async Task Anadir_sin_primer_dia_a_un_contrato_cuyo_fin_ya_paso_falla_sin_guardar()
+    {
+        var contrato = Empezado(fin: Hoy.AddDays(-1));
 
         var resultado = await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None);
 
@@ -1053,7 +1117,7 @@ public class RetirarConFechaCommandsTests
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
-    /// <summary>A las 22:30 UTC del 10/6 hoy es el 11 en Madrid: el 11 ya no es «desde mañana» y el 10 ya es pasado.</summary>
+    /// <summary>A las 22:30 UTC del 10/6 hoy es el 11 en Madrid: el 11 es hoy y vale como inicio de un ajuste nuevo (P-12) y el 10 ya es pasado.</summary>
     [Fact]
     public async Task Crear_acabar_y_anadir_a_las_22_30_UTC_cuentan_el_dia_de_Madrid()
     {
@@ -1063,7 +1127,7 @@ public class RetirarConFechaCommandsTests
         var diez = new DateOnly(2026, 6, 10);
         var once = new DateOnly(2026, 6, 11);
 
-        var crear = await Crear(Acotado(), reloj: NocheUtc).Handle(Modificacion(contrato, requisito.Id, once), CancellationToken.None);
+        var crear = await Crear(Acotado(), reloj: NocheUtc).Handle(Modificacion(contrato, requisito.Id, diez), CancellationToken.None);
         var acabar = await Acabar(Acotado(), NocheUtc).Handle(new AcabarAjusteRequisitoContratoCommand(vigente.Id, diez, vigente.Version), CancellationToken.None);
         var anadir = await Anadir(Acotado(), reloj: NocheUtc).Handle(
             new AnadirActividadContratoCommand(contrato.Id, _actividad.Id, diez), CancellationToken.None);
@@ -1072,6 +1136,10 @@ public class RetirarConFechaCommandsTests
         acabar.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
         anadir.Error.Codigo.Should().Be("ActividadContrato.Invalida");
         _unitOfWork.VecesGuardado.Should().Be(0);
+
+        var hoyDeMadrid = await Crear(Acotado(), reloj: NocheUtc).Handle(Modificacion(contrato, requisito.Id, once), CancellationToken.None);
+        hoyDeMadrid.EsExitoso.Should().BeTrue(hoyDeMadrid.Error.Mensaje);
+        _ajustes.Lista.Should().Contain(a => a.VigenteDesde == once && a.RequisitoId == requisito.Id);
     }
 
     // ── El día de la base y el del dominio ───────────────────────────────────────────

@@ -29,8 +29,8 @@ public static class ActividadContratoErrores
 }
 
 /// <summary>
-/// Añade una Actividad del catálogo base a un contrato de acceso (B15b-5): sin primer día vale desde el inicio del contrato,
-/// solo si el contrato aún no ha empezado; con primer día, hoy como pronto y no antes del inicio del contrato
+/// Añade una Actividad del catálogo base a un contrato de acceso (B15b-5, P-11): sin primer día vale desde el inicio del
+/// contrato si aún no ha empezado y desde hoy si ya empezó; con primer día, hoy como pronto y no antes del inicio del contrato
 /// (<see cref="ActividadContrato.Anadir(ContratoAcceso, ActividadCatalogo, Guid, DateOnly, DateOnly)"/>). Solo en un contrato
 /// abierto y sin pasar de su fin contratado (<see cref="ContratoAcceso.ExigirAjustable"/>). Responde el Id de la Actividad del
 /// contrato.
@@ -74,10 +74,11 @@ public class AnadirActividadContratoCommandHandler(
             if (actividad is null)
                 return Result.Fallo(ActividadContratoErrores.ActividadNoEncontrada);
 
+            var hoy = DiaDeNegocio.De(reloj.GetUtcNow().UtcDateTime);
             try
             {
-                // Contrato abierto y primer día sin pasar de su fin contratado; sin primer día, vale desde su inicio.
-                contrato.ExigirAjustable(request.VigenteDesde ?? contrato.FechaInicio, null);
+                // Contrato abierto y primer día sin pasar de su fin contratado; sin primer día, el inicio del contrato o hoy.
+                contrato.ExigirAjustable(PrimerDiaDelAlta(contrato, request.VigenteDesde, hoy), null);
             }
             catch (InvalidOperationException ex)
             {
@@ -91,7 +92,7 @@ public class AnadirActividadContratoCommandHandler(
             ActividadContrato enContrato;
             try
             {
-                enContrato = AltaEnContrato(contrato, actividad, usuarioId, request.VigenteDesde, DiaDeNegocio.De(reloj.GetUtcNow().UtcDateTime));
+                enContrato = AltaEnContrato(contrato, actividad, usuarioId, request.VigenteDesde, hoy);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
@@ -116,20 +117,24 @@ public class AnadirActividadContratoCommandHandler(
     }
 
     /// <summary>
+    /// El primer día con que se da de alta una Actividad (P-11, decisión del 2026-12-08): el pedido, o, sin él, el inicio del
+    /// contrato si aún no ha empezado y hoy si ya empezó. Nunca un día vivido: en un contrato ya empezado la Actividad vale
+    /// desde hoy, no desde su inicio.
+    /// </summary>
+    internal static DateOnly PrimerDiaDelAlta(ContratoAcceso contrato, DateOnly? vigenteDesde, DateOnly hoy) =>
+        vigenteDesde ?? (contrato.FechaInicio > hoy ? contrato.FechaInicio : hoy);
+
+    /// <summary>
     /// Desde qué día vale una Actividad añadida (P-11). Con primer día, el dominio exige hoy o después y no antes del inicio del
-    /// contrato. Sin primer día valdría desde el inicio del contrato, así que solo se admite si el contrato aún no ha empezado:
-    /// en uno ya empezado reescribiría días vividos.
+    /// contrato. Sin primer día, vale desde el inicio del contrato si aún no ha empezado y desde hoy si ya empezó: nunca desde
+    /// un inicio pasado, que reescribiría días vividos.
     /// </summary>
     internal static ActividadContrato AltaEnContrato(
         ContratoAcceso contrato, ActividadCatalogo actividad, Guid usuarioId, DateOnly? vigenteDesde, DateOnly hoy)
     {
-        // shortcut: depende de P-11/P-12 sin responder, cambiar cuando Chris decida
-        if (vigenteDesde is { } desde)
-            return ActividadContrato.Anadir(contrato, actividad, usuarioId, desde, hoy);
-        if (contrato.FechaInicio <= hoy)
-            throw new InvalidOperationException(
-                "El contrato ya ha empezado: indica desde qué día vale la Actividad, hoy como pronto.");
-        return ActividadContrato.Anadir(contrato.Id, actividad, usuarioId);
+        if (vigenteDesde is null && contrato.FechaInicio > hoy)
+            return ActividadContrato.Anadir(contrato.Id, actividad, usuarioId);
+        return ActividadContrato.Anadir(contrato, actividad, usuarioId, PrimerDiaDelAlta(contrato, vigenteDesde, hoy), hoy);
     }
 }
 

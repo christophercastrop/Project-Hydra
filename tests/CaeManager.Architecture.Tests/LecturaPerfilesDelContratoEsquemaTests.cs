@@ -52,7 +52,8 @@ public class LecturaPerfilesDelContratoEsquemaTests
         var sql = Normalizar(AnadeLecturaPerfilesDelContratoInbound.PerfilesDelContrato);
         sql.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;");
         Regex.Matches(sql, @"\bGRANT\b").Should().BeEmpty(
-            "1b: el GRANT a cae_app_runtime llega con el lector C# que rechaza toda transacción del llamante (PR 2), no antes");
+            "1b: el GRANT a cae_app_runtime llega con el primer consumidor del lector C# que rechaza toda transacción " +
+            "del llamante (PR 2b), no antes");
     }
 
     [Fact]
