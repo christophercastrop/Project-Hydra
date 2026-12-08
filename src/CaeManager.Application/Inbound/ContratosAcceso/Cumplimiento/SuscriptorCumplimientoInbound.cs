@@ -6,7 +6,6 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Cumplimiento;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -76,9 +75,10 @@ public sealed class SuscriptorCumplimientoInbound(
 
                     bool AceptadaAntesDe(EvidenciaInbound e, DateTime hastaUtc)
                     {
-                        var ultimoInstante = e.Estado == EstadoAcreditacion.Aceptada ? e.ValidadaEnUtc : e.RechazadaEnUtc;
+                        var aceptadaHoy = EvidenciasInboundProyeccion.EstaAceptada(e);
+                        var ultimoInstante = aceptadaHoy ? e.ValidadaEnUtc : e.RechazadaEnUtc;
                         if (ultimoInstante < hastaUtc)
-                            return e.Estado == EstadoAcreditacion.Aceptada;
+                            return aceptadaHoy;
                         var previo = porEvidencia.GetValueOrDefault(e.Id)?.FirstOrDefault(v => v.InstanteVeredictoUtc < hastaUtc);
                         return previo?.Aceptada ?? (e.ValidadaEnUtc < hastaUtc && !(e.RechazadaEnUtc < hastaUtc));
                     }

@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CaeManager.Application.BandejaSalida;
+using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 
@@ -22,6 +25,21 @@ public sealed record RecalcularCumplimientoInbound(Guid ContratoAccesoId, [prope
     [JsonIgnore] public short VersionEsquema => EvidenciaId.HasValue ? (short)2 : (short)1;
     [JsonIgnore] public Guid AgregadoId => ContratoAccesoId;
     [JsonIgnore] public string ClaveIdempotencia => Clave;
+
+    /// <summary>Aviso del veredicto vigente de la evidencia para un contrato; el de salud solo lleva la referencia al contrato.</summary>
+    public static RecalcularCumplimientoInbound PorVeredictoDe(Guid contratoId, string clave, EvidenciaInbound evidencia)
+    {
+        var aviso = new RecalcularCumplimientoInbound(contratoId, clave, PorVeredicto: true);
+        if (evidencia.SoloConclusionAptitud)
+            return aviso;
+
+        var aceptada = EvidenciasInboundProyeccion.EstaAceptada(evidencia);
+        var instante = aceptada ? evidencia.ValidadaEnUtc : evidencia.RechazadaEnUtc!.Value;
+        return aviso with
+        {
+            EvidenciaId = evidencia.Id, InstanteVeredictoUtc = instante, FechaEfectiva = DiaDeNegocio.De(instante), Aceptada = aceptada
+        };
+    }
 
     internal static RecalcularCumplimientoInbound? Leer(string payload) =>
         JsonSerializer.Deserialize<RecalcularCumplimientoInbound>(payload);
