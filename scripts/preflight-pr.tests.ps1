@@ -357,13 +357,15 @@ function Test-CambiosGitFalla {
 Test-CambiosGitFalla
 
 # Las dos decisiones de la Dell (el salto y la validez del veredicto tras la espera) usan esa regla y no
-# vuelven a `git status --porcelain` a secas, que contaba los ficheros sin seguimiento.
+# vuelven a `git status` (en cualquier forma), que contaba los ficheros sin seguimiento. Se miran solo las
+# lineas de codigo (sin comentarios) y se exige la llamada como condicion, no una mencion suelta.
 $pruebas++
 $cuerposDell = @('Start-CompilacionEnDell', 'Get-ResultadoDell') | ForEach-Object {
     $m = [regex]::Match($fuente, "(?ms)^function $_\b.*?^\}")
-    [pscustomobject]@{ Nombre = $_; Cuerpo = $m.Value }
+    $codigo = (($m.Value -split "`n") | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
+    [pscustomobject]@{ Nombre = $_; Cuerpo = $codigo }
 }
-$malos = @($cuerposDell | Where-Object { $_.Cuerpo -eq '' -or $_.Cuerpo -notmatch 'Test-CambiosSeguidos' -or $_.Cuerpo -match 'status --porcelain' })
+$malos = @($cuerposDell | Where-Object { $_.Cuerpo.Trim() -eq '' -or $_.Cuerpo -notmatch '(\bif \(|-or \()\(?Test-CambiosSeguidos\)' -or $_.Cuerpo -match '\bgit\b[^\r\n]*\bstatus\b' })
 if ($malos.Count -gt 0) {
     Write-Host "FALLO: no usan Test-CambiosSeguidos (o usan git status --porcelain a secas): $(($malos | ForEach-Object { $_.Nombre }) -join ', ')" -ForegroundColor Red
     $fallos++
