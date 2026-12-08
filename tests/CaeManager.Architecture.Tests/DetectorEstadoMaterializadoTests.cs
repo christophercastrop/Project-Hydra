@@ -30,6 +30,9 @@ public class DetectorEstadoMaterializadoTests
         // Registro de llamadas a plataformas CAE de terceros: el cálculo no lo lee.
         "CaeManager.Domain.Integraciones.UsoConexionPlataformaCae",
 
+        // IN-20a: es el propio estado de cumplimiento materializado de Inbound (la salida del cálculo), no una entrada.
+        "CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound",
+
         // Registro de solicitudes de derechos del interesado (#2002): apunta al Trabajador solo para identificar al
         // interesado; el cálculo no la lee y ningún paso suyo cambia la acreditación del Trabajador.
         "CaeManager.Domain.DerechosInteresado.SolicitudDerechoInteresado",

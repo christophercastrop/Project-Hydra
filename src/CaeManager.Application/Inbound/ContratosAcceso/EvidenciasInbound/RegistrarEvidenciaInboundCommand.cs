@@ -178,7 +178,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 procedencia, request.TipoDocumentoId, sujeto, original.FechaEmision, original.FechaVencimiento,
                 soloConclusionAptitud: true, request.Conclusion, archivo: null, usuarioId, reloj.GetUtcNow().UtcDateTime);
             AplicarRechazo(medica, request.Rechazo, usuarioId);
-            repositorio.Agregar(medica);
+            await repositorio.AgregarAsync(medica, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return Result.Exito(medica.Id);
         }
@@ -218,7 +218,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 soloConclusionAptitud: false, conclusion: null, new EvidenciaInbound.ArchivoCopiado(copia, huella),
                 usuarioId, reloj.GetUtcNow().UtcDateTime);
             AplicarRechazo(evidencia, request.Rechazo, usuarioId);
-            repositorio.Agregar(evidencia);
+            await repositorio.AgregarAsync(evidencia, cancellationToken);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return Result.Exito(evidencia.Id);
         }

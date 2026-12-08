@@ -31,7 +31,10 @@ internal sealed record RequisitoExigido(string Nombre, Guid TipoDocumentoId, IRe
 
 /// <summary>El mejor resultado de un requisito para un sujeto. <see cref="ContratoAjenoId"/> lo rellena un «No apto» de otro contrato.</summary>
 internal sealed record ResultadoRequisito(
-    EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento, Guid? ContratoAjenoId = null);
+    EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento, Guid? ContratoAjenoId = null)
+{
+    public DateOnly? FechaEfectoPorTiempo { get; init; }
+}
 
 /// <summary>
 /// El resultado de evaluar un requisito exigido a un sujeto (la Empresa contratista o un Trabajador). Con <see cref="NoAplica"/>,
@@ -87,8 +90,9 @@ internal sealed class ExigenciasDelCentro(
                         // R-6 se decide por el tipo que acredita: la evidencia de un tipo equivalente que no admite tolerancia (o
                         // que no se encuentra) no la tiene, aunque la admita el tipo propio del requisito.
                         n.TiposQueLoCubren
-                            .Where(id => id != r.TipoDocumentoId
-                                         && (!tipos.TryGetValue(id, out var cubre) || !ReglaToleranciaRequisito.AdmiteTolerancia(cubre)))
+                            .Where(id =>
+                                id != r.TipoDocumentoId
+                                && (!tipos.TryGetValue(id, out var cubre) || !ReglaToleranciaRequisito.AdmiteTolerancia(cubre)))
                             .ToHashSet()))
                     .ToList();
                 return new RequisitoExigido(nombre, r.TipoDocumentoId, niveles);
@@ -518,8 +522,14 @@ internal static class ValoradorRequisitoInbound
         if (hoy.DayNumber <= dia.DayNumber)
             return new ResultadoRequisito(EstadoAptitudInbound.Apto, null, dia);
         if (hoy.DayNumber <= dia.DayNumber + tolerancia)
-            return new ResultadoRequisito(EstadoAptitudInbound.EnTolerancia, null, dia);
-        return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, dia);
+            return new ResultadoRequisito(EstadoAptitudInbound.EnTolerancia, null, dia)
+            {
+                FechaEfectoPorTiempo = dia.AddDays(1)
+            };
+        return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, dia)
+        {
+            FechaEfectoPorTiempo = dia.AddDays(tolerancia + 1)
+        };
     }
 
     /// <summary>

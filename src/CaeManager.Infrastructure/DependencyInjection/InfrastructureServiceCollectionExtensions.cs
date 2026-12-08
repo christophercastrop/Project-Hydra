@@ -84,6 +84,14 @@ public static class InfrastructureServiceCollectionExtensions
         return services;
     }
 
+    internal static void AgregarCumplimientoInbound(this IServiceCollection services)
+    {
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.SuscriptorCumplimientoInbound>();
+        services.AddScoped<CaeManager.Infrastructure.Inbound.Cumplimiento.PublicadorCumplimientoInbound>();
+    }
+
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services, IConfiguration configuration, IHostEnvironment entorno)
     {
@@ -1036,6 +1044,7 @@ public static class InfrastructureServiceCollectionExtensions
         // comando (mismo SaveChanges); el despachador recorre los Tenants uno a uno, por elección de líder.
         services.AddScoped<CaeManager.Application.BandejaSalida.IBandejaSalidaEventos, CaeManager.Infrastructure.BandejaSalida.BandejaSalidaEventos>();
         services.AddSingleton<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalida>();
+        services.AgregarCumplimientoInbound();
         services.AddHostedService<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalidaHostedService>();
 
         // Servicio diario de caducidades de Inbound (IN-42): emite DocumentoCaducado y DocumentoPorVencer en la bandeja de cada

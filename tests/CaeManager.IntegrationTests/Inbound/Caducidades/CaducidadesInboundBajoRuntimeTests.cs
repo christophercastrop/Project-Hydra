@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.TiposDocumento;
@@ -18,6 +19,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Inbound.Caducidades;
+using CaeManager.Infrastructure.Inbound.Cumplimiento;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.IntegrationTests.Arranque;
@@ -123,13 +125,33 @@ public class CaducidadesInboundBajoRuntimeTests
         (await servicio.ProcesarAsync(CancellationToken.None)).Should().BeEmpty("la marca del día evita repetir la pasada");
     }
 
+    [Fact]
+    public async Task Un_fallo_del_recalculo_no_invalida_las_caducidades_y_solo_se_reintenta_el_recalculo()
+    {
+        var fallar = true;
+        await using var arnes = await CrearArnesAsync(configurar: s => s.AddScoped<PublicadorCumplimientoInbound>(sp =>
+            fallar ? throw new InvalidOperationException("Fallo de publicación simulado") :
+                ActivatorUtilities.CreateInstance<PublicadorCumplimientoInbound>(sp)));
+        var servicio = Servicio(arnes);
+
+        var resultados = await servicio.ProcesarAsync(CancellationToken.None);
+        resultados.Should().ContainKey(_tenantX.Id).WhoseValue.Caducados.Should().Be(1);
+        (await ContarAsync(arnes, _tenantX.Id, RecalcularCumplimientoInbound.TipoEstable)).Should().Be(0);
+
+        fallar = false;
+        (await servicio.ProcesarAsync(CancellationToken.None)).Should().BeEmpty("la pasada de caducidades ya terminó");
+        (await ContarAsync(arnes, _tenantX.Id, RecalcularCumplimientoInbound.TipoEstable)).Should().Be(1);
+        (await ContarAsync(arnes, _tenantX.Id, DocumentoCaducado.TipoEstable)).Should().Be(1);
+    }
+
     // ── Arnés ────────────────────────────────────────────────────────────────
 
     private CaducidadesInboundHostedService Servicio(ArnesDeArranqueRuntime arnes) =>
         new(arnes.Servicios.GetRequiredService<IServiceScopeFactory>(), eleccionLider: null!, _reloj,
             NullLogger<CaducidadesInboundHostedService>.Instance);
 
-    private async Task<ArnesDeArranqueRuntime> CrearArnesAsync(bool conDocumentoQueVenceHoy = false)
+    private async Task<ArnesDeArranqueRuntime> CrearArnesAsync(bool conDocumentoQueVenceHoy = false,
+        Action<IServiceCollection>? configurar = null)
     {
         var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: s =>
         {
@@ -145,6 +167,7 @@ public class CaducidadesInboundBajoRuntimeTests
             s.AddScoped<IEvidenciasInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
             s.AddScoped<IPlantillasRequisitosQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
             s.AddScoped<ITiposDocumentoQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+            configurar?.Invoke(s);
         });
 
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(arnes.CadenaPropietario).Options;

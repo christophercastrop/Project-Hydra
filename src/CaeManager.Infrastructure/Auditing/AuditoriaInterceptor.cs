@@ -121,6 +121,10 @@ namespace CaeManager.Infrastructure.Auditing;
 /// </summary>
 public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesInterceptor
 {
+    // Estado de cumplimiento materializado Inbound (IN-20a): proyección recalculable, no se audita. Se nombra por texto
+    // para que el núcleo no dependa del módulo Inbound (Modulos-Nucleo-a-Inbound).
+    private const string EspacioCumplimientoInbound = "CaeManager.Domain.Inbound.Cumplimiento";
+
     /// <summary>
     /// Las entidades de Identity que se auditan pese a vivir fuera del
     /// namespace de dominio, y el <c>EntidadTipo</c> en castellano con el que
@@ -536,7 +540,8 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
             // Estado materializado: dato derivado que el recálculo rehace en la misma transacción que la acción. La acción
             // ya se audita; auditar además cada fila recalculada metería miles de «Creado» o «Modificado» por una sola
             // acción (una Empresa con 800 Centros) en una tabla que se conserva 5 años.
-            if (entrada.Entity.GetType().Namespace == typeof(CaeManager.Domain.EstadoMaterializado.EstadoRequisito).Namespace) continue;
+            if (entrada.Entity.GetType().Namespace == typeof(CaeManager.Domain.EstadoMaterializado.EstadoRequisito).Namespace
+                || entrada.Entity.GetType().Namespace == EspacioCumplimientoInbound) continue;
 
             // Bandeja de salida (IN-41; diseño REC-022, D-4 opción a): por el mismo motivo. El hecho lo produce una acción
             // que ya se audita en su transacción; auditar además el evento copiaría su payload a una tabla de 5 años, y cada
