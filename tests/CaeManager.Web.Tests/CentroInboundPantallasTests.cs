@@ -1,11 +1,10 @@
 using System.Reflection;
 using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
-using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
-using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Features.Inbound.CentroInbound;
@@ -67,8 +66,8 @@ public class CentroInboundPantallasTests : BunitContext
                 // se comprueba sobre PeticionesContratos, no sobre los datos devueltos.
                 ObtenerContratosAccesoQuery q => (object)Registrar(q),
                 ObtenerAptosHoyDelCentroQuery q => q.CentroId == CentroId ? (object)AptosHoy : Array.Empty<AptoHoyDto>(),
-                ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
-                ObtenerEmpresaPorIdQuery q => new EmpresaDetalleDto(q.Id, "Montajes Moncayo S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
+                ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
+                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
                 // FichaNoEncontrada lee el conjunto autorizado del usuario: sin ninguna empresa no hay selector de Tenant y pinta el
                 // estado vacío con «Ir a la lista». Antes la respuesta era la excepción de «petición no prevista», que la ficha
                 // también convierte en el estado vacío, de modo que estos tests pasaban por el camino de error.
