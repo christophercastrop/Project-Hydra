@@ -334,7 +334,8 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(apto);
         (await handler.Handle(consulta with { Fecha = diaSiguiente }, CancellationToken.None)).Should().BeNull();
 
-        // La baja deja cada fila sin estado y cierra con una fila de historial fechada el primer día fuera del contrato.
+        // La baja deja cada fila sin estado y cierra con una fila de historial fechada el día de la pasada, que aquí es el
+        // primer día fuera del contrato.
         // Las filas de solo estado actual (salud) no llevan historial.
         var retirados = await contexto.EstadosCumplimientoInbound.AsNoTracking().ToListAsync();
         retirados.Select(e => e.Id).Should().BeEquivalentTo(proyectados.Select(e => e.Id));
