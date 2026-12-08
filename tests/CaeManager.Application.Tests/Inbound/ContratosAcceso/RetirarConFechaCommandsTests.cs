@@ -204,6 +204,114 @@ public class RetirarConFechaCommandsTests
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
+    /// <summary>Decisión del 2026-12-08: un ajuste nuevo puede empezar el mismo día que su contrato de acceso.</summary>
+    [Fact]
+    public async Task Crear_un_ajuste_que_empieza_con_el_contrato_lo_guarda()
+    {
+        var contrato = SinEmpezar();
+        var (requisito, _) = Requisito();
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, contrato.FechaInicio), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _ajustes.Lista.Should().ContainSingle(a => a.VigenteDesde == contrato.FechaInicio);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    /// <summary>Decisión del 2026-12-08: un ajuste nuevo no empieza antes que su contrato de acceso, aunque sea hoy o después.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Crear_un_ajuste_que_empieza_antes_que_su_contrato_falla_sin_guardar(int diasDesdeHoy)
+    {
+        var contrato = Contrato(Hoy.AddDays(2));
+        var (requisito, _) = Requisito();
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Hoy.AddDays(diasDesdeHoy)), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        resultado.Error.Mensaje.Should().StartWith("Un ajuste no empieza antes que su contrato de acceso.");
+        _ajustes.Lista.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>Un día antes del inicio del contrato se rechaza; el mismo día, no.</summary>
+    [Fact]
+    public async Task Crear_un_ajuste_un_dia_antes_del_contrato_falla_y_el_mismo_dia_se_guarda()
+    {
+        var contrato = SinEmpezar();
+        var (requisito, _) = Requisito();
+
+        var antes = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, contrato.FechaInicio.AddDays(-1)), CancellationToken.None);
+        antes.Error.Mensaje.Should().StartWith("Un ajuste no empieza antes que su contrato de acceso.");
+        _ajustes.Lista.Should().BeEmpty();
+
+        var mismoDia = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, contrato.FechaInicio), CancellationToken.None);
+        mismoDia.EsExitoso.Should().BeTrue(mismoDia.Error.Mensaje);
+    }
+
+    /// <summary>En un contrato ya empezado, hoy no es anterior a su inicio: el ajuste se guarda.</summary>
+    [Fact]
+    public async Task Crear_un_ajuste_desde_hoy_en_un_contrato_ya_empezado_lo_guarda()
+    {
+        var contrato = Empezado();
+        var (requisito, _) = Requisito();
+
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Hoy), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        contrato.FechaInicio.Should().BeBefore(Hoy);
+    }
+
+    /// <summary>Editar uno que aún no ha empezado no lleva su inicio antes del de su contrato de acceso.</summary>
+    [Fact]
+    public async Task Cambiar_uno_que_aun_no_ha_empezado_a_un_inicio_anterior_al_contrato_falla_sin_guardar()
+    {
+        var contrato = SinEmpezar();
+        var futuro = Ajuste(contrato, contrato.FechaInicio.AddDays(3));
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(futuro.Id, NoBloquea, null, "Otro motivo",
+                contrato.FechaInicio.AddDays(-1), null, futuro.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
+        resultado.Error.Mensaje.Should().StartWith("Un ajuste no empieza antes que su contrato de acceso.");
+        futuro.VigenteDesde.Should().Be(contrato.FechaInicio.AddDays(3));
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>
+    /// La sustitución desde mañana de uno en vigor no cambia: no elige primer día y no mira el inicio del contrato, aunque
+    /// mañana sea anterior a él (un ajuste en vigor en un contrato sin empezar solo existe si se dio de alta antes de esta guarda).
+    /// </summary>
+    [Fact]
+    public async Task Cambiar_uno_en_vigor_de_un_contrato_sin_empezar_sigue_abriendo_el_sustituto_desde_manana()
+    {
+        var contrato = SinEmpezar();
+        var vigente = Ajuste(contrato, new DateOnly(2026, 5, 1));
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(vigente.Id, NoBloquea, null, "Motivo", null, null, vigente.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _ajustes.Lista.Single(a => a.Id == resultado.Valor).VigenteDesde.Should().Be(Manana);
+    }
+
+    /// <summary>Editar uno que aún no ha empezado hasta el mismo día que el inicio del contrato se permite.</summary>
+    [Fact]
+    public async Task Cambiar_uno_que_aun_no_ha_empezado_al_inicio_del_contrato_lo_edita()
+    {
+        var contrato = SinEmpezar();
+        var futuro = Ajuste(contrato, contrato.FechaInicio.AddDays(3));
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(futuro.Id, NoBloquea, null, "Otro motivo",
+                contrato.FechaInicio, null, futuro.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        futuro.VigenteDesde.Should().Be(contrato.FechaInicio);
+    }
+
     /// <summary>P-12 no toca D-1 / B15b-5: cambiar uno en vigor, aunque haya nacido hoy, lo acaba hoy y abre el nuevo desde mañana.</summary>
     [Fact]
     public async Task Cambiar_un_ajuste_dado_de_alta_hoy_lo_acaba_hoy_y_abre_el_nuevo_desde_manana()
@@ -692,7 +800,7 @@ public class RetirarConFechaCommandsTests
         anulada.Anular(contrato, "Error de alta", _usuario, new DateTime(2026, 6, 10, 8, 0, 0, DateTimeKind.Utc));
         _contratosContext.ListaActividades.Add(anulada);
 
-        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None);
+        var resultado = await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, contrato.FechaInicio), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("AjusteRequisitoContrato.RequisitoNoEncontrado");
         _unitOfWork.VecesGuardado.Should().Be(0);

@@ -612,7 +612,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// requisito, alargar su fin (a un día posterior o sin fin) y añadir una Actividad. Solo en un contrato abierto, como su
     /// edición (Pendiente de confirmar, Activo o Suspendido, sin cierre real: <see cref="ExigirEstado"/>), y con días dentro del
     /// contrato: ni el primer día ni, si lo hay, el último pasan de su fin contratado. Acortar el fin de un ajuste, anularlo y
-    /// quitar una Actividad solo reducen, y no la piden.
+    /// quitar una Actividad solo reducen, y no la piden. El primer día que se elige para un ajuste tampoco es anterior al
+    /// inicio del contrato: <see cref="ExigirAjustableDesde"/>.
     /// </summary>
     public void ExigirAjustable(DateOnly primerDia, DateOnly? ultimoDia)
     {
@@ -620,6 +621,20 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
             EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
         if (FechaFin is { } fin && (primerDia > fin || ultimoDia > fin))
             throw new ArgumentException("Las fechas no pasan del fin del contrato de acceso.", nameof(primerDia));
+    }
+
+    /// <summary>
+    /// <see cref="ExigirAjustable"/> para el primer día que se elige para un ajuste de requisito (decisión del 2026-12-08): el
+    /// del alta y el de uno que aún no ha empezado y se edita, que además no es anterior al inicio del contrato. Antes de que
+    /// empiece el contrato no vale nada en él. Queda fuera lo que no elige primer día: el sustituto desde mañana de un ajuste
+    /// en vigor y alargar el fin, que siguen con <see cref="ExigirAjustable"/>, y la Actividad, que tiene su propia guarda
+    /// (<see cref="ActividadContrato"/>).
+    /// </summary>
+    public void ExigirAjustableDesde(DateOnly primerDia, DateOnly? ultimoDia)
+    {
+        ExigirAjustable(primerDia, ultimoDia);
+        if (primerDia < FechaInicio)
+            throw new ArgumentException("Un ajuste no empieza antes que su contrato de acceso.", nameof(primerDia));
     }
 
     /// <summary>
