@@ -16,9 +16,11 @@ using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Xunit;
 
@@ -34,6 +36,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 {
     private const string Funcion = "public.app_inbound_tec_credenciales()";
+    private const string FuncionAsignacionesTce = "public.app_inbound_tce_asignaciones_confirmadas(uuid, uuid, uuid)";
     private const string HuellaFicticia = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     private static readonly DateTime Antes = new(2026, 11, 1, 9, 0, 0, DateTimeKind.Utc);
@@ -226,6 +229,25 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_lectura_TCE_incluye_la_asignacion_el_dia_del_cierre_real_y_la_excluye_al_dia_siguiente()
+    {
+        var asignacionCierraHoy = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
+        var asignacionCerroAyer = new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin);
+        (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionCierraHoy, asignacionCerroAyer]);
+
+        await using (var tce = Contexto(_tce.Id))
+        {
+            var cierraHoy = await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoSinFin);
+            var cerroAyer = await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoConFin);
+            cierraHoy.Finalizar(_hoy);
+            cerroAyer.Finalizar(_hoy.AddDays(-1));
+            await tce.SaveChangesAsync();
+        }
+
+        (await LeerAsignaciones(_tce.Id)).Should().Equal(asignacionCierraHoy);
+    }
+
+    [Fact]
     public async Task La_lectura_TCE_y_el_QR_pierden_el_mismo_contrato_al_retirar_la_asignacion_individual()
     {
         var asignacionSinFin = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
@@ -326,24 +348,30 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().NotBeEmpty("control: con su propio token, el Tenant TEC sí lee");
     }
 
-    [Fact]
-    public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501()
+    [Theory]
+    [InlineData("SELECT * FROM " + Funcion, false)]
+    [InlineData("SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, NULL, NULL)", true)]
+    public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501(string consulta, bool esLecturaTce)
     {
+        var tenant = esLecturaTce ? _tce.Id : _tec.Id;
         foreach (var firmar in new Func<NpgsqlConnection, NpgsqlTransaction, Task>[]
                  {
                      (_, _) => Task.CompletedTask,
-                     (conexion, transaccion) => ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tec.Id, local: true, transaccion: transaccion),
+                     (conexion, transaccion) => ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, local: true, transaccion: transaccion),
                  })
         {
             await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
             await conexion.OpenAsync();
             await using var transaccion = await conexion.BeginTransactionAsync();
             await firmar(conexion, transaccion);
-            await using var comando = new NpgsqlCommand($"SELECT * FROM {Funcion};", conexion, transaccion);
+            await using var comando = new NpgsqlCommand(consulta, conexion, transaccion);
+            if (esLecturaTce)
+                comando.Parameters.AddWithValue("tec", _tec.Id);
 
             var excepcion = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
 
-            excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "«sin contexto» no es «sin carnés»");
+            excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+            excepcion.MessageText.Should().StartWith("Sin contexto firmado con Tenant y usuario");
         }
     }
 
@@ -403,6 +431,66 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         lector.GetBoolean(7).Should().BeFalse("Soporte TALVEG no lee las credenciales de un Tenant TEC");
         lector.GetBoolean(8).Should().BeFalse();
     }
+
+    [Fact]
+    public async Task El_ciclo_de_migracion_restaura_definiciones_y_privilegios_en_PostgreSQL()
+    {
+        var migracion = new AnadeAsignacionConfirmadaParaTce();
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+
+        async Task EjecutarAsync(string sql)
+        {
+            await using var comando = new NpgsqlCommand(sql, conexion, transaccion);
+            await comando.ExecuteNonQueryAsync();
+        }
+
+        async Task<FuncionEnCatalogo?> CatalogoAsync(string firma)
+        {
+            await using var comando = new NpgsqlCommand(
+                """
+                SELECT pg_get_functiondef(p.oid), pg_get_userbyid(p.proowner) || ' ' || COALESCE(p.proacl::text, ''),
+                       has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE'),
+                       has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE'),
+                       has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE'),
+                       EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+                                WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')
+                  FROM pg_proc p
+                 WHERE p.oid = to_regprocedure(@firma)
+                """, conexion, transaccion);
+            comando.Parameters.AddWithValue("firma", firma);
+            await using var lector = await comando.ExecuteReaderAsync();
+            return await lector.ReadAsync()
+                ? new FuncionEnCatalogo(lector.GetString(0), lector.GetString(1),
+                    lector.GetBoolean(2), lector.GetBoolean(3), lector.GetBoolean(4), lector.GetBoolean(5))
+                : null;
+        }
+
+        // La base del fixture ya tiene aplicado el primer Up.
+        var qrAplicado = Assert.IsType<FuncionEnCatalogo>(await CatalogoAsync(Funcion));
+        var asignacionesAplicadas = Assert.IsType<FuncionEnCatalogo>(await CatalogoAsync(FuncionAsignacionesTce));
+        qrAplicado.Definicion.Should().Contain("app_inbound_trabajadores_del_contrato");
+        asignacionesAplicadas.Should().Match<FuncionEnCatalogo>(f => f.Runtime && !f.Soporte && !f.Aprovisionamiento && !f.Public);
+
+        foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(operacion.Sql);
+        (await CatalogoAsync(FuncionAsignacionesTce)).Should().BeNull();
+        var qrRevertido = Assert.IsType<FuncionEnCatalogo>(await CatalogoAsync(Funcion));
+        qrRevertido.PropietarioYPermisos.Should().Be(qrAplicado.PropietarioYPermisos);
+
+        await EjecutarAsync(EndureceFuncionesDefinerInbound.CredencialesEndurecida);
+        (await CatalogoAsync(Funcion)).Should().Be(qrRevertido, "el Down restaura la definición de la migración anterior");
+
+        foreach (var operacion in migracion.UpOperations.OfType<SqlOperation>())
+            await EjecutarAsync(operacion.Sql);
+        (await CatalogoAsync(Funcion)).Should().Be(qrAplicado);
+        (await CatalogoAsync(FuncionAsignacionesTce)).Should().Be(asignacionesAplicadas);
+        await transaccion.RollbackAsync();
+    }
+
+    private sealed record FuncionEnCatalogo(string Definicion, string PropietarioYPermisos,
+        bool Runtime, bool Soporte, bool Aprovisionamiento, bool Public);
 
     [Fact]
     public async Task El_lector_de_Infrastructure_traduce_las_filas_de_la_funcion()

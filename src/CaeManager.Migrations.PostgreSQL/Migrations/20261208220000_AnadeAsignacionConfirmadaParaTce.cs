@@ -25,7 +25,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles
                                 WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
-                    RAISE EXCEPTION 'El rol % no evita la RLS: no se pueden comprobar las asignaciones individuales', current_user;
+                    RAISE EXCEPTION 'El rol % no evita la RLS: la lectura Inbound no puede comprobar los datos del Tenant propietario', current_user;
                 END IF;
                 IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN
                     RAISE EXCEPTION 'Sin contexto firmado con Tenant y usuario: no se lee nada de otro Tenant.' USING ERRCODE = '42501';
@@ -38,7 +38,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                       CROSS JOIN LATERAL public.app_inbound_trabajadores_del_contrato(v_tec, v_tce, c."Id", c."CentroId") a(id)
                      WHERE c."TenantId" = v_tce
                        AND NOT c."EstaEliminado"
-                       AND c."Estado" = 'Activo'
+                       AND c."Estado" IN ('Activo', 'Finalizado')
                        AND c."FechaInicio" <= v_hoy
                        AND (c."FechaFin" IS NULL OR v_hoy <= c."FechaFin")
                        AND (c."FechaCierreReal" IS NULL OR v_hoy <= c."FechaCierreReal")

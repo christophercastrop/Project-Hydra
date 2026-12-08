@@ -22,7 +22,7 @@ public class AsignacionConfirmadaParaTceEsquemaTests
             // Contrato de acceso en curso, participación vigente del Tenant TEC y línea Inbound vigente del Tenant TCE: sin
             // ellas, el doble de Application no las modela y la emisión de la credencial dependería solo de la asignación.
             .And.Contain("""AND NOT c."EstaEliminado" """.TrimEnd())
-            .And.Contain("""AND c."Estado" = 'Activo'""")
+            .And.Contain("""AND c."Estado" IN ('Activo', 'Finalizado')""")
             .And.Contain("""AND c."FechaInicio" <= v_hoy""")
             .And.Contain("""AND (c."FechaFin" IS NULL OR v_hoy <= c."FechaFin")""")
             .And.Contain("""AND (c."FechaCierreReal" IS NULL OR v_hoy <= c."FechaCierreReal")""")
