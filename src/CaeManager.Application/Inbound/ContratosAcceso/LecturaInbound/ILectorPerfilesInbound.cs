@@ -26,8 +26,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 /// <para>
 /// <b>La función no sustituye a la cartera.</b> Garantiza el Tenant, el contrato y la condición de X-1, pero no sabe qué
 /// Clientes empresariales tiene asignados el Gestor CAE: quien llame decide antes la autoridad del usuario, como los
-/// consumidores de <see cref="ILectorDocumentosInbound"/>. Hoy no lo consume ningún handler; el primero llega con el cálculo
-/// de requisitos de IN-43b (PR 2b) y entra por la lista de <c>ConsumidoresDelLectorInboundAcotadosTests</c>.
+/// consumidores de <see cref="ILectorDocumentosInbound"/>. Hoy no lo consume ningún handler y <c>cae_app_runtime</c> todavía
+/// no ejecuta la función (sin consumidor, sin <c>EXECUTE</c>; decisión del 2026-12-08): bajo el runtime la base responde
+/// 42501. El primer consumidor llega con el cálculo de requisitos de IN-43b (PR 2b), junto con el <c>GRANT</c>, y entra por la
+/// lista de <c>ConsumidoresDelLectorInboundAcotadosTests</c>.
 /// </para>
 /// </summary>
 public interface ILectorPerfilesInbound

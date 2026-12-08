@@ -52,19 +52,8 @@ public class LecturaPerfilesDelContratoEsquemaTests
         var sql = Normalizar(AnadeLecturaPerfilesDelContratoInbound.PerfilesDelContrato);
         sql.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;");
         Regex.Matches(sql, @"\bGRANT\b").Should().BeEmpty(
-            "1b: el GRANT a cae_app_runtime llega con el lector C# que rechaza toda transacción del llamante " +
-            "(ConcedeLecturaPerfilesDelContratoAlRuntime, PR 2a), no antes");
-    }
-
-    [Fact]
-    public void La_PR_2a_solo_concede_EXECUTE_a_cae_app_runtime_y_el_Down_solo_lo_retira()
-    {
-        // Mata: conceder a soporte, aprovisionamiento o PUBLIC, tocar el cuerpo de la función o dejar el permiso tras el Down.
-        var migracion = new ConcedeLecturaPerfilesDelContratoAlRuntime();
-        migracion.UpOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>()
-            .Which.Sql.Should().Be("GRANT EXECUTE ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) TO cae_app_runtime;");
-        migracion.DownOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>()
-            .Which.Sql.Should().Be("REVOKE EXECUTE ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) FROM cae_app_runtime;");
+            "1b: el GRANT a cae_app_runtime llega con el primer consumidor del lector C# que rechaza toda transacción " +
+            "del llamante (PR 2b), no antes");
     }
 
     [Fact]

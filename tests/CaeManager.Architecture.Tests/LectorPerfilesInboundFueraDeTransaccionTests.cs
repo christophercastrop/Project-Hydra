@@ -6,9 +6,9 @@ namespace CaeManager.Architecture.Tests;
 
 /// <summary>
 /// IN-43b, PR 2a: <c>app_inbound_perfiles_del_contrato</c> deja su traza (DN-c) en la sentencia que da la lectura, y el SQL no
-/// puede impedir que el rollback de una transacción del llamante la borre. Por eso <c>cae_app_runtime</c> solo la ejecuta
-/// desde la migración <c>ConcedeLecturaPerfilesDelContratoAlRuntime</c>, en la misma PR que su único llamante,
-/// <c>LectorPerfilesInboundEnBase</c>, que rechaza antes de llamar toda transacción de EF o ambiental. Este trinquete lee el
+/// puede impedir que el rollback de una transacción del llamante la borre. Por eso su único llamante es
+/// <c>LectorPerfilesInboundEnBase</c>, que rechaza antes de llamar toda transacción de EF o ambiental; el <c>EXECUTE</c> para
+/// <c>cae_app_runtime</c> llega en la PR 2b, con el primer consumidor del lector, y este trinquete ya vigila. Lee el
 /// texto: que la guarda va antes de la llamada en el mismo método, que mira las dos transacciones y que ningún otro fichero
 /// de <c>src</c> fuera de las migraciones nombra la función. El rechazo real lo prueba <c>LecturaInboundBajoRuntimeTests</c>
 /// en CI.
