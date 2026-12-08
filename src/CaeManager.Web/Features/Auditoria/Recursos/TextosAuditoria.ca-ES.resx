@@ -30,6 +30,9 @@
   <data name="Entidad_RegistroAcceso" xml:space="preserve">
     <value>Registre d'accés</value>
   </data>
+  <data name="Entidad_ParticipacionContratoAcceso" xml:space="preserve">
+    <value>Participació en contracte d'accés</value>
+  </data>
   <data name="UsuarioSimulado" xml:space="preserve">
     <value>Usuari simulat</value>
   </data>

@@ -840,6 +840,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // lee también las Relaciones Empresariales para saber si tiene rol.
         ("ContratosAcceso.CrearContratoAccesoCommandHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.CrearContratoAccesoCommandHandler", "IEmpresasQueryContext"),
+        // El alta de una participación comprueba la elegibilidad de la Empresa contratista igual que el alta del contrato.
+        ("ContratosAcceso.AnadirParticipacionContratoAccesoCommandHandler", "IEmpresasQueryContext"),
         // Selector y alta mínima de la Empresa contratista del paso 1 del alta de un contrato de acceso (B-06): lee las Empresas
         // contraparte del Tenant actual y crea (o reutiliza por CIF) una Empresa contraparte sin rol en la Empresa del Núcleo,
         // sin pasar por Outbound (ADR-013 § 4.3). Solo el Tenant propietario actual, con filtro de Tenant y RLS debajo. Las

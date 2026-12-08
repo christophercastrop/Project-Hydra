@@ -65,8 +65,7 @@ public class CrearContratoAccesoCommandHandler(
         // Un único error para «no existe», «está dado de baja» y «no lo ves», sea el Cliente empresarial, el Centro o la
         // Empresa contratista: la respuesta no sirve de oráculo de qué Empresas o Centros hay en el Tenant ni fuera del
         // alcance del actor.
-        var noEncontrado = Error.Crear(
-            "ContratoAcceso.CentroNoEncontrado", "No encontramos el Centro de trabajo o la Empresa contratista seleccionados.");
+        var noEncontrado = ContratoAccesoErrores.CentroNoEncontrado;
 
         if (!await ContratoAccesoAutorizacion.VisibleAsync(request.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(noEncontrado);

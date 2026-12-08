@@ -15,11 +15,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 /// del Tenant y las proveedoras propias relacionadas con un Cliente empresarial visible. La Empresa contraparte local
 /// con la que el Tenant del Cliente empresarial representa a una contratista Inbound no está en esas listas, así que
 /// usarlas dejaría sin contratos a todo Gestor CAE con cartera acotada. La elección de la Empresa contratista se acota aparte,
-/// con <see cref="AlcanceEmpresasContratistas"/> (B-06), la misma regla en los tres caminos: el selector y el alta del contrato
-/// de acceso con <see cref="AlcanceEmpresasContratistas.Elegibles"/>, y el alta mínima de Empresa contratista con
-/// <see cref="AlcanceEmpresasContratistas.EsElegibleAsync"/> más sus propias comprobaciones de baja y de Empresa propia (quien
-/// cambie una tiene que cambiar las dos). Una vez creado el contrato, su Empresa contratista no cambia: ningún comando la
-/// reescribe.
+/// con <see cref="AlcanceEmpresasContratistas"/> (B-06). El selector, el alta del contrato de acceso y el alta adicional
+/// de participaciones comparten <see cref="AlcanceEmpresasContratistas.Elegibles"/>. El alta mínima de Empresa contratista
+/// aplica <see cref="AlcanceEmpresasContratistas.EsElegibleAsync"/> con sus propias comprobaciones de baja y de Empresa propia.
+/// La retirada y la anulación cambian el estado de una participación ya identificada.
 /// </para>
 /// </summary>
 public static class ContratoAccesoAutorizacion

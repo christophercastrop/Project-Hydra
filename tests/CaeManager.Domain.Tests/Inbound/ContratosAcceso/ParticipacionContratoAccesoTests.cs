@@ -309,7 +309,7 @@ public class ParticipacionContratoAccesoTests
     }
 
     [Fact]
-    public void Volver_exige_un_alta_no_anterior_a_la_ultima_retirada_de_esa_Empresa()
+    public void Volver_exige_un_alta_desde_el_dia_siguiente_a_la_ultima_retirada_de_esa_Empresa()
     {
         var segunda = Guid.NewGuid();
         var contrato = Contrato(Guid.NewGuid());
@@ -317,14 +317,19 @@ public class ParticipacionContratoAccesoTests
         contrato.RetirarParticipacion(segunda, Inicio.AddDays(4), Usuario, Ahora);
 
         FluentActions.Invoking(() => contrato.AnadirParticipacion(segunda, Inicio.AddDays(3)))
-            .Should().Throw<ArgumentException>().WithMessage("*día de su última retirada*", "la víspera de la retirada la participación anterior aún cuenta");
+            .Should().Throw<ArgumentException>().WithMessage("*día siguiente a su última retirada*", "la víspera de la retirada la participación anterior aún cuenta");
         FluentActions.Invoking(() => contrato.AnadirParticipacion(segunda, Inicio.AddDays(1)))
             .Should().Throw<ArgumentException>("tampoco dentro del periodo que ya cubrió");
 
-        var dia = Inicio.AddDays(4);
-        contrato.AnadirParticipacion(segunda, dia).EstaActiva.Should().BeTrue("el día de la retirada la Retirada ya no cuenta (D3)");
-        contrato.Participaciones.Count(p => p.EmpresaContratistaId == segunda && p.VigenteEn(dia))
-            .Should().Be(1, "ese día solo la participación nueva de esa Empresa está vigente: no se solapan");
+        var diaRetirada = Inicio.AddDays(4);
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(segunda, diaRetirada))
+            .Should().Throw<ArgumentException>().WithMessage("*día siguiente a su última retirada*");
+        contrato.Participaciones.Should().NotContain(p => p.EmpresaContratistaId == segunda && p.VigenteEn(diaRetirada));
+
+        var reingreso = contrato.AnadirParticipacion(segunda, diaRetirada.AddDays(1));
+        reingreso.EstaActiva.Should().BeTrue();
+        contrato.Participaciones.Count(p => p.EmpresaContratistaId == segunda && p.VigenteEn(diaRetirada.AddDays(1)))
+            .Should().Be(1);
     }
 
     [Fact]

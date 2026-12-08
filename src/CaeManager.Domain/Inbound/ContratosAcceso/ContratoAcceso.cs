@@ -115,11 +115,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     public IReadOnlyList<HistorialVigenciaContrato> HistorialVigencia => _historialVigencia.AsReadOnly();
 
     /// <summary>
-    /// Las Empresas contratistas del contrato, una <see cref="ParticipacionContratoAcceso"/> por cada una, activas y
-    /// retiradas y anuladas (IN-44). El alta crea la primera. <c>ObtenerPorIdAsync</c> todavía no las carga: hasta la parte 2
-    /// de IN-44 ningún comando llama a <see cref="AnadirParticipacion"/>, <see cref="RetirarParticipacion"/> ni
-    /// <see cref="AnularParticipacion"/>, y cualquiera que lo haga tiene que cargarlas antes, porque comprueban sus
-    /// invariantes sobre esta lista.
+    /// Las participaciones de las Empresas contratistas, activas, retiradas y anuladas (IN-44). El alta del contrato
+    /// crea la primera. Las escrituras de participaciones cargan toda la colección con
+    /// <c>ObtenerConParticipacionesPorIdAsync</c> para comprobar sus invariantes.
     /// </summary>
     public IReadOnlyList<ParticipacionContratoAcceso> Participaciones => _participaciones.AsReadOnly();
 
@@ -193,8 +191,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// (Pendiente de confirmar, Activo o Suspendido), igual que <see cref="Actualizar"/>. El alta no puede ser anterior al
     /// inicio ni posterior al fin contratado. La Empresa contratista no puede ser el Cliente empresarial, y tampoco una que ya
     /// tenga una participación activa en este contrato. Una Empresa contratista retirada sí puede volver con una participación
-    /// nueva, desde el mismo día de su última retirada: ese día la Retirada ya no cuenta (D3), así que dos participaciones de
-    /// la misma Empresa no se solapan. Una anulada no cuenta ningún día y no limita la vuelta.
+    /// nueva, a partir del día siguiente a su última retirada (DECISION_LOG 2026-11-25). Una anulada no cuenta ningún día
+    /// y no limita la vuelta.
     /// Renueva la Version del contrato para que dos cambios simultáneos de sus Empresas contratistas no se pisen.
     /// </summary>
     public ParticipacionContratoAcceso AnadirParticipacion(Guid empresaContratistaId, DateOnly fechaAlta)
@@ -209,9 +207,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         var suyas = _participaciones.Where(p => p.EmpresaContratistaId == empresaContratistaId).ToList();
         if (suyas.Any(p => p.EstaActiva))
             throw new InvalidOperationException("La Empresa contratista ya participa en este contrato de acceso.");
-        if (suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada && p.FechaRetirada > fechaAlta))
+        if (suyas.Any(p => p.Estado == EstadoParticipacionContrato.Retirada && p.FechaRetirada >= fechaAlta))
             throw new ArgumentException(
-                "La Empresa contratista no puede volver al contrato antes del día de su última retirada.", nameof(fechaAlta));
+                "La Empresa contratista no puede volver al contrato antes del día siguiente a su última retirada.", nameof(fechaAlta));
 
         var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta);
         // Lo mismo que hace la base al insertarla: la participación de la Empresa contratista del contrato lleva su Tenant TEC.
@@ -241,9 +239,25 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// activa (<see cref="AnularParticipacion"/>).
     /// </para>
     /// </summary>
-    public void RetirarParticipacion(Guid empresaContratistaId, DateOnly fechaRetirada, Guid usuarioId, DateTime ahoraUtc)
+    public void RetirarParticipacion(Guid empresaContratistaId, DateOnly fechaRetirada, Guid usuarioId, DateTime ahoraUtc) =>
+        RetirarParticipacionActiva(ParticipacionQueSale("retirar una Empresa contratista", p => p.EmpresaContratistaId == empresaContratistaId),
+            fechaRetirada, usuarioId, ahoraUtc);
+
+    /// <summary>
+    /// Retira esta participación concreta. Una fecha anterior al alta solicita su anulación, con las guardas de
+    /// <see cref="AnularParticipacion"/>. Referenciar una participación histórica nunca actúa sobre un reingreso posterior.
+    /// </summary>
+    public void RetirarParticipacionPorId(Guid participacionId, DateOnly fechaRetirada, Guid usuarioId, DateTime ahoraUtc)
     {
-        var participacion = ParticipacionQueSale("retirar una Empresa contratista", empresaContratistaId);
+        var participacion = ParticipacionQueSale("retirar una Empresa contratista", p => p.Id == participacionId);
+        if (fechaRetirada < participacion.FechaAlta && participacion.FechaAlta > DiaDeNegocio.De(ahoraUtc))
+            AnularParticipacionActiva(participacion, usuarioId, ahoraUtc);
+        else
+            RetirarParticipacionActiva(participacion, fechaRetirada, usuarioId, ahoraUtc);
+    }
+
+    private void RetirarParticipacionActiva(ParticipacionContratoAcceso participacion, DateOnly fechaRetirada, Guid usuarioId, DateTime ahoraUtc)
+    {
         if (participacion.FechaAlta > DiaDeNegocio.De(ahoraUtc))
             throw new InvalidOperationException(
                 "La Empresa contratista aún no ha empezado en el contrato de acceso: su participación se anula, no se retira.");
@@ -269,9 +283,17 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// como otra activa cualquiera, también una futura; la condición de continuidad es solo de la retirada. Renueva la
     /// Version del contrato.
     /// </summary>
-    public void AnularParticipacion(Guid empresaContratistaId, Guid usuarioId, DateTime ahoraUtc)
+    public void AnularParticipacion(Guid empresaContratistaId, Guid usuarioId, DateTime ahoraUtc) =>
+        AnularParticipacionActiva(ParticipacionQueSale("anular la participación de una Empresa contratista", p => p.EmpresaContratistaId == empresaContratistaId),
+            usuarioId, ahoraUtc);
+
+    /// <summary>Anula la participación indicada, sin actuar sobre un reingreso posterior de su Empresa contratista.</summary>
+    public void AnularParticipacionPorId(Guid participacionId, Guid usuarioId, DateTime ahoraUtc) =>
+        AnularParticipacionActiva(ParticipacionQueSale("anular la participación de una Empresa contratista", p => p.Id == participacionId),
+            usuarioId, ahoraUtc);
+
+    private void AnularParticipacionActiva(ParticipacionContratoAcceso participacion, Guid usuarioId, DateTime ahoraUtc)
     {
-        var participacion = ParticipacionQueSale("anular la participación de una Empresa contratista", empresaContratistaId);
         if (participacion.FechaAlta <= DiaDeNegocio.De(ahoraUtc))
             throw new InvalidOperationException(
                 "La Empresa contratista ya ha empezado en el contrato de acceso: su participación se retira, no se anula.");
@@ -286,10 +308,10 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// quedarse sin ninguna, el contrato se finaliza o se cancela. La retirada añade su condición de continuidad
     /// (<see cref="RetirarParticipacion"/>).
     /// </summary>
-    private ParticipacionContratoAcceso ParticipacionQueSale(string accion, Guid empresaContratistaId)
+    private ParticipacionContratoAcceso ParticipacionQueSale(string accion, Func<ParticipacionContratoAcceso, bool> coincide)
     {
         ExigirEstado(accion, EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
-        var participacion = _participaciones.SingleOrDefault(p => p.EstaActiva && p.EmpresaContratistaId == empresaContratistaId)
+        var participacion = _participaciones.SingleOrDefault(p => p.EstaActiva && coincide(p))
             ?? throw new InvalidOperationException("La Empresa contratista no participa en este contrato de acceso.");
         if (_participaciones.Count(p => p.EstaActiva) == 1)
             throw new InvalidOperationException(
@@ -299,9 +321,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 
     /// <summary>
     /// Las coordenadas (Cliente empresarial, Centro) y el inicio no cambian: otro periodo es otro contrato. Las Empresas
-    /// contratistas cambian solo con <see cref="AnadirParticipacion"/>, <see cref="RetirarParticipacion"/> y
-    /// <see cref="AnularParticipacion"/>. Solo un
-    /// contrato abierto (Pendiente de confirmar, Activo o Suspendido) se edita, y el fin
+    /// contratistas cambian solo con <see cref="AnadirParticipacion"/>, <see cref="RetirarParticipacion"/>,
+    /// <see cref="RetirarParticipacionPorId"/>, <see cref="AnularParticipacion"/> y <see cref="AnularParticipacionPorId"/>.
+    /// Solo un contrato abierto (Pendiente de confirmar, Activo o Suspendido) se edita, y el fin
     /// contratado solo lo cambia la edición de un contrato Activo: el de un Suspendido se amplía con <see cref="Renovar"/>,
     /// y el de un Pendiente de confirmar no se toca mientras el Tenant TEC no confirme las fechas que se le pidieron. Si
     /// cambia el fin, queda en <see cref="HistorialVigencia"/> como <see cref="OrigenCambioVigencia.Edicion"/>.

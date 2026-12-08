@@ -13,6 +13,9 @@ public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
     public Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Contratos.FirstOrDefault(c => c.Id == id && !c.EstaEliminado));
 
+    public Task<ContratoAcceso?> ObtenerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        ObtenerPorIdAsync(id, cancellationToken);
+
     public void Agregar(ContratoAcceso contrato) => Contratos.Add(contrato);
 }
 

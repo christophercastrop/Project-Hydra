@@ -1,13 +1,19 @@
+using System.Text.Json;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Auditing;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Inbound;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -75,6 +81,75 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
         delPorEmpezar.Count(a => a == "Modificado").Should().Be(1, "la edición de las notas tras renovar sigue siendo «Modificado»");
         filas.Where(f => f.EntidadId == empezado).Select(f => f.Accion)
             .Should().ContainSingle(a => a == RegistroAuditoria.AccionFinalizado);
+    }
+
+    [Fact]
+    public async Task Los_comandos_de_participacion_guardan_el_alta_y_las_salidas_con_su_auditoria()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var (_, contratoId) = await SembrarContratosAsync(hoy);
+        var contratistaIniciada = Empresa.CrearComoContraparte("Empresa contratista que se retira", "B10380228");
+        var contratistaFutura = Empresa.CrearComoContraparte("Empresa contratista que se anula", "B10380236");
+        var alcance = new AlcanceDatosServiceFalso();
+        var usuario = new CurrentUserServiceFalso(_usuario, papel: PapelActivo.TenantDeOrigen);
+        var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
+        var autorizacion = new AutorizacionInboundQuePermite();
+        var reloj = new RelojFijo(new DateTimeOffset(hoy.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc)));
+        Guid retiradaId;
+        Guid anuladaId;
+        await using (var contexto = CrearContexto())
+        {
+            contexto.Empresas.AddRange(contratistaIniciada, contratistaFutura);
+            await contexto.SaveChangesAsync();
+            var handler = new AnadirParticipacionContratoAccesoCommandHandler(
+                new ContratoAccesoRepository(contexto), contexto, contexto, alcance, usuario, tenantActual, contexto, autorizacion);
+
+            var iniciada = await handler.Handle(new(contratoId, contratistaIniciada.Id, hoy.AddDays(-1)), CancellationToken.None);
+            iniciada.EsExitoso.Should().BeTrue();
+            retiradaId = iniciada.Valor;
+            var futura = await handler.Handle(new(contratoId, contratistaFutura.Id, hoy.AddDays(1)), CancellationToken.None);
+            futura.EsExitoso.Should().BeTrue();
+            anuladaId = futura.Valor;
+        }
+        await using (var contexto = CrearContexto())
+        {
+            var handler = new RetirarParticipacionContratoAccesoCommandHandler(
+                new ContratoAccesoRepository(contexto), alcance, contexto, usuario, tenantActual, reloj, autorizacion);
+
+            (await handler.Handle(new(contratoId, retiradaId, hoy), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        }
+        await using (var contexto = CrearContexto())
+        {
+            var handler = new AnularParticipacionContratoAccesoCommandHandler(
+                new ContratoAccesoRepository(contexto), alcance, contexto, usuario, tenantActual, reloj, autorizacion);
+
+            (await handler.Handle(new(contratoId, anuladaId), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        }
+
+        await using var lectura = CrearContexto();
+        var filas = await lectura.RegistrosAuditoria
+            .Where(r => r.EntidadTipo == nameof(ParticipacionContratoAcceso) && (r.EntidadId == retiradaId || r.EntidadId == anuladaId))
+            .ToListAsync();
+        filas.Should().HaveCount(4).And.OnlyContain(r => r.UsuarioId == _usuario && r.ActorRealUsuarioId == _usuario);
+
+        foreach (var (id, estado) in new[]
+                 {
+                     (retiradaId, EstadoParticipacionContrato.Retirada),
+                     (anuladaId, EstadoParticipacionContrato.Anulada)
+                 })
+        {
+            filas.Should().ContainSingle(r => r.EntidadId == id && r.Accion == "Creado");
+            var cambio = filas.Should().ContainSingle(r => r.EntidadId == id && r.Accion == "Modificado").Which;
+            using var antes = JsonDocument.Parse(cambio.DatosAntes!);
+            using var despues = JsonDocument.Parse(cambio.DatosDespues!);
+            antes.RootElement.GetProperty(nameof(ParticipacionContratoAcceso.Estado)).GetInt32().Should().Be((int)EstadoParticipacionContrato.Activa);
+            despues.RootElement.GetProperty(nameof(ParticipacionContratoAcceso.Estado)).GetInt32().Should().Be((int)estado);
+        }
+    }
+
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
     }
 
     private async Task<(Guid PorEmpezar, Guid Empezado)> SembrarContratosAsync(DateOnly hoy)
