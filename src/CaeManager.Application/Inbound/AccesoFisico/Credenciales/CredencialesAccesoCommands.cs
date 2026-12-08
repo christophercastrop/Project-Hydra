@@ -17,14 +17,9 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 // GestionarInbound y la puerta IAutorizacionInbound como primera orden. No firman ni generan QR (AF-03), no registran
 // entradas (AF-06) ni tienen pantalla: solo mueven el estado de la credencial.
 //
-// SUPUESTO (H5 del plan): todavía no existe la asignación del Trabajador a un contrato de acceso, así que el sujeto
-// «acreditable» sale de las evidencias: un Trabajador con alguna evidencia en un contrato de acceso Activo y vinculado al
-// Tenant TEC, visible para el actor con su Asignación de Cartera (ContratoAccesoAutorizacion). Cuando la asignación
-// exista pasa a ser el disparador y esta búsqueda se sustituye por ella, no se suma. Quien no tiene evidencias no puede
-// tener credencial. Solo una evidencia Aceptada acredita (como en «Aptos hoy»). La credencial es una por Trabajador y Tenant TCE (M8) y no por Centro:
-// quien tiene cartera sobre el contrato que acredita al Trabajador la emite, regenera o revoca para todos los Centros donde
-// vale, también los de Clientes empresariales fuera de su cartera (consecuencia asumida de M8 con H5, a revisar con la
-// asignación). Lo que no se encuentra o no se ve responde «no encontrado», sin distinguir cuál de las dos cosas falla.
+// Emitir y regenerar requieren una asignación individual confirmada y vigente, una participación vigente y una evidencia
+// Aceptada del mismo Trabajador y Tenant TEC en un contrato de acceso activo y visible para la Asignación de Cartera del actor.
+// La credencial es una por Trabajador y Tenant TCE (M8). Lo que no se encuentra o no se ve responde «no encontrado».
 
 [AreaDelEncargo("ContratosAcceso")]
 public record EmitirCredencialCommand(Guid TenantOrigenId, Guid TrabajadorOrigenId) : ICommand<Guid>, IComandoInbound;
@@ -199,22 +194,33 @@ public class RevocarCredencialCommandHandler(
 }
 
 /// <summary>
-/// El sujeto acreditable por evidencias (supuesto H5, ver arriba). Solo lee de los contextos de consulta del Tenant TCE
-/// actual, con su RLS y su filtro de Tenant: nada del otro Tenant, cuyos ids llegan como procedencia.
+/// El sujeto acreditable por asignación individual y evidencias. La instantánea viene de las evidencias del Tenant TCE actual.
 /// </summary>
 internal static class SujetoAcreditable
 {
     private const string ViolacionDeUnicidad = "23505";
 
     /// <summary>
-    /// La instantánea del Trabajador desde su evidencia más reciente en un contrato de acceso Activo y vinculado a ese Tenant TEC
-    /// que el actor ve; null si no hay ninguna.
+    /// La instantánea de la evidencia Aceptada más reciente de un contrato de acceso activo y visible con asignación individual
+    /// confirmada y vigente para el Trabajador y el Tenant TEC indicados.
     /// </summary>
     public static async Task<CredencialAcceso.Sujeto?> LocalizarAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
     {
-        var contratoIds = await ContratosVisiblesAsync(tenantOrigenId, soloActivos: true, contratosContext, alcanceDatos, cancellationToken);
+        var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
+            tenantOrigenId, null, trabajadorOrigenId, cancellationToken);
+        var paresAsignados = asignaciones.Where(a => a.TrabajadorId == trabajadorOrigenId)
+            .Select(a => (a.ContratoAccesoId, a.CentroId)).ToHashSet();
+        if (paresAsignados.Count == 0)
+            return null;
+
+        var contratosAsignados = paresAsignados.Select(a => a.ContratoAccesoId).Distinct().ToList();
+        var activosAsignados = contratosContext.ContratosAcceso.Where(c => contratosAsignados.Contains(c.Id)
+            && c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null);
+        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(activosAsignados, alcanceDatos, cancellationToken);
+        var centrosPorContrato = await visibles.Select(c => new { c.Id, c.CentroId }).ToListAsync(cancellationToken);
+        var contratoIds = centrosPorContrato.Where(c => paresAsignados.Contains((c.Id, c.CentroId))).Select(c => c.Id).ToList();
         if (contratoIds.Count == 0)
             return null;
 
@@ -238,27 +244,14 @@ internal static class SujetoAcreditable
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
     {
-        var contratoIds = await ContratosVisiblesAsync(tenantOrigenId, soloActivos: false, contratosContext, alcanceDatos, cancellationToken);
+        var consulta = contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId == tenantOrigenId);
+        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(consulta, alcanceDatos, cancellationToken);
+        var contratoIds = await visibles.Select(c => c.Id).ToListAsync(cancellationToken);
         return contratoIds.Count > 0
                && await evidenciasContext.EvidenciasInbound.AnyAsync(
                    e => e.TenantOrigenId == tenantOrigenId && e.TrabajadorOrigenId == trabajadorOrigenId
                         && contratoIds.Contains(e.ContratoAccesoId),
                    cancellationToken);
-    }
-
-    private static async Task<List<Guid>> ContratosVisiblesAsync(
-        Guid tenantOrigenId, bool soloActivos, IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
-        CancellationToken cancellationToken)
-    {
-        var consulta = contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId == tenantOrigenId);
-        if (soloActivos)
-            // Abierto de verdad: un contrato con cierre real cuenta como Finalizado aunque su columna de estado aún diga Activo
-            // (ContratoAcceso.EstadoEfectivo, durante el relevo de la versión anterior).
-            consulta = consulta.Where(c => c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null);
-
-        // La cartera del actor, en la consulta y no contrato a contrato (H-5).
-        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(consulta, alcanceDatos, cancellationToken);
-        return await visibles.Select(c => c.Id).ToListAsync(cancellationToken);
     }
 
     // DbException y no PostgresException: Application no depende de Npgsql (FronterasDeCapaTests).

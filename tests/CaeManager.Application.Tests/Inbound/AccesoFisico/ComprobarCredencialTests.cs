@@ -605,6 +605,8 @@ public partial class ComprobarCredencialTests
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             Guid.NewGuid(), Ahora.UtcDateTime);
         _evidencias.Add(evidencia);
+        if (!deEmpresa)
+            _contratos.SembrarAsignacion(contrato ?? _contrato, _tenantContratista, _trabajador);
         return evidencia;
     }
 
