@@ -266,7 +266,7 @@ public class CaducidadesInboundBajoRuntimeTests
         await using var orden = new NpgsqlCommand(
             """
             SELECT count(*) FROM "EventosBandejaSalida"
-            WHERE "Tipo" LIKE 'Inbound.Documento%' AND (@t::uuid IS NULL OR "TenantId" = @t) AND (@tipo::text IS NULL OR "Tipo" = @tipo)
+            WHERE (@t::uuid IS NULL OR "TenantId" = @t) AND (CASE WHEN @tipo::text IS NULL THEN "Tipo" LIKE 'Inbound.Documento%' ELSE "Tipo" = @tipo END)
             """, conexion);
         orden.Parameters.AddWithValue("t", (object?)tenantId ?? DBNull.Value);
         orden.Parameters.AddWithValue("tipo", (object?)tipo ?? DBNull.Value);
