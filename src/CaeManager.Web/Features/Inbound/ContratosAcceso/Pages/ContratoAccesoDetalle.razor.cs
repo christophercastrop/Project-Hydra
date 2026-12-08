@@ -222,8 +222,8 @@ public partial class ContratoAccesoDetalle
     private Task<bool> PuedeEscribirAsync() => SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
 
     /// <summary>
-    /// Tras un error del Command (típicamente un conflicto de versión) se vuelve a leer el contrato sin tocar el esqueleto: el
-    /// siguiente intento parte de la <c>Version</c> vigente y no del valor caducado que provocó el rechazo.
+    /// Vuelve a leer el contrato sin remontar la ficha ni sus formularios. El cajón de condiciones necesita recibir esa lectura
+    /// para actualizar los campos y su versión juntos antes de habilitar otro guardado tras un conflicto.
     /// </summary>
     private async Task RefrescarTrasFalloAsync()
     {
@@ -235,7 +235,7 @@ public partial class ContratoAccesoDetalle
         }
         catch (Exception)
         {
-            // Se conserva la lectura anterior: el mensaje del error ya está en pantalla.
+            // Se conserva la lectura anterior. Si hubo un conflicto, el cajón mantiene el guardado bloqueado.
         }
     }
 

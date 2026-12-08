@@ -1271,6 +1271,31 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_consulta_de_autorizacion_puede_llamarse_sin_guarda_porque_no_deja_traza()
+    {
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await using var comando = new NpgsqlCommand(
+                "SELECT pg_get_functiondef('public.app_inbound_autorizacion_del_contrato(uuid)'::regprocedure);",
+                conexion);
+            var definicion = Assert.IsType<string>(await comando.ExecuteScalarAsync());
+            definicion.Should().Contain("RETURN QUERY", "control: el catálogo devuelve el cuerpo de la función desplegada");
+            definicion.Should().NotContain("AccesosLecturaInbound").And.NotMatchRegex(@"(?i)\bINSERT\b",
+                "el adaptador llama a esta función sin la guarda de transacción");
+        }
+
+        await using (var contexto = Contexto(_lector.Id, _usuarioLector))
+        {
+            var lector = new LectorDocumentosInboundEnBase(contexto);
+            (await lector.AutorizacionDelContratoAsync(_vigente.Id)).Should().NotBeNull("control: la llamada bajo runtime tiene éxito");
+        }
+
+        (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty(
+            "una consulta de autorización con éxito tampoco deja traza por medio de una función auxiliar");
+    }
+
+    [Fact]
     public async Task Dentro_de_una_transaccion_las_lecturas_con_traza_se_rechazan_antes_de_llamar_a_la_base()
     {
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
