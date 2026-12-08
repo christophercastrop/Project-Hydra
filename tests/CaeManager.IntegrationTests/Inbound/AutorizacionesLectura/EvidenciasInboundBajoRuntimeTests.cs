@@ -443,6 +443,24 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Un_fallo_antes_del_commit_tras_guardar_deshace_la_evidencia_y_elimina_su_copia()
+    {
+        var falloDeConfirmacion = new InvalidOperationException("Fallo de prueba antes del COMMIT.");
+        await using var contexto = Contexto(_lector.Id, _usuarioLector, extra: new FalloAntesDelCommit(falloDeConfirmacion));
+        var filasGuardadas = 0;
+        var unidad = new UnidadDeTrabajoDePrueba(async ct => filasGuardadas = await contexto.SaveChangesAsync(ct));
+        Func<Task> comando = () => CrearRegistro(contexto, unidad)
+            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+
+        (await comando.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(falloDeConfirmacion);
+
+        filasGuardadas.Should().BeGreaterThan(0, "el guardado del registro terminó antes del fallo de confirmación");
+        await using var verificacion = Contexto(_lector.Id, _usuarioLector);
+        (await verificacion.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Un_fallo_despues_del_commit_conserva_el_archivo_de_la_evidencia_confirmada()
     {
         var falloDeCierre = new InvalidOperationException("Fallo de prueba después del COMMIT.");
@@ -1036,6 +1054,12 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private sealed class UnidadDeTrabajoDePrueba(Func<CancellationToken, Task<int>> guardar) : IUnitOfWork
     {
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => guardar(cancellationToken);
+    }
+
+    private sealed class FalloAntesDelCommit(Exception fallo) : DbTransactionInterceptor
+    {
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(System.Data.Common.DbTransaction transaction,
+            TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default) => throw fallo;
     }
 
     private sealed class FalloDespuesDelCommit(Exception fallo) : DbTransactionInterceptor

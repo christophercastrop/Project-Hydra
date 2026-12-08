@@ -331,6 +331,36 @@ public class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task Un_rollback_despues_del_guardado_elimina_la_copia()
+    {
+        var fallo = new InvalidOperationException("fallo antes de confirmar");
+        _serializacionFechas.FalloAntesDeConfirmar = fallo;
+
+        var registrar = () => Registrar().Handle(Comando(), CancellationToken.None);
+
+        (await registrar.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(fallo);
+        _orden.Last().Should().Be("SaveChanges");
+        _almacen.Guardados.Should().ContainSingle();
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados[0].Referencia);
+    }
+
+    [Fact]
+    public async Task Una_confirmacion_indeterminada_conserva_la_copia_y_propaga_el_fallo()
+    {
+        var fallo = new InvalidOperationException("fallo durante la confirmación");
+        _serializacionFechas.FalloConConfirmacionPosible = fallo;
+
+        var registrar = () => Registrar().Handle(Comando(), CancellationToken.None);
+
+        (await registrar.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(fallo);
+        _orden.Last().Should().Be("SaveChanges");
+        _almacen.Guardados.Should().ContainSingle();
+        _almacen.Eliminados.Should().BeEmpty();
+        _registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning)
+            .Which.Excepcion.Should().BeSameAs(fallo);
+    }
+
+    [Fact]
     public async Task Si_tambien_falla_el_borrado_de_la_copia_se_registra_y_se_propaga_el_error_original()
     {
         _unidad.ExcepcionAlGuardar = new InvalidOperationException("fallo de guardado");
@@ -1065,17 +1095,26 @@ public class EvidenciasInboundTests
     private sealed class SerializacionFechasFalsa(ILectorDocumentosInbound lector) : ISerializacionFechasDocumentoOriginal
     {
         public Action? AntesDeReleer { get; set; }
+        public Exception? FalloAntesDeConfirmar { get; set; }
+        public Exception? FalloConConfirmacionPosible { get; set; }
 
         public async Task<TResult> EjecutarAsync<TResult>(
             Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarAntesDeLeer,
             Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion,
-            CancellationToken cancellationToken) where TResult : Result
+            CancellationToken cancellationToken, Action? confirmarOConservarEfectos = null) where TResult : Result
         {
             AntesDeReleer?.Invoke();
             if (await comprobarAntesDeLeer(cancellationToken) is { } negativa)
                 return negativa;
             var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
-            return await operacion(documentos.SingleOrDefault(d => d.DocumentoId == documentoId), cancellationToken);
+            var resultado = await operacion(documentos.SingleOrDefault(d => d.DocumentoId == documentoId), cancellationToken);
+            if (FalloAntesDeConfirmar is { } antesDeConfirmar)
+                throw antesDeConfirmar;
+            if (resultado.EsExitoso)
+                confirmarOConservarEfectos?.Invoke();
+            if (FalloConConfirmacionPosible is { } confirmacionPosible)
+                throw confirmacionPosible;
+            return resultado;
         }
     }
 

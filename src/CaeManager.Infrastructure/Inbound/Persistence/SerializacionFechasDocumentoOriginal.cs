@@ -10,12 +10,13 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 public sealed class SerializacionFechasDocumentoOriginal(
-    CaeManagerDbContext dbContext, ITransaccionDeComando transaccion, IInvalidadorAlcance invalidadorAlcance)
+    CaeManagerDbContext dbContext, TransaccionDeComando transaccion, IInvalidadorAlcance invalidadorAlcance)
     : ISerializacionFechasDocumentoOriginal
 {
     public async Task<TResult> EjecutarAsync<TResult>(
         Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarAntesDeLeer,
-        Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion, CancellationToken cancellationToken)
+        Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion, CancellationToken cancellationToken,
+        Action? confirmarOConservarEfectos = null)
         where TResult : Result
     {
         if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
@@ -41,7 +42,7 @@ public sealed class SerializacionFechasDocumentoOriginal(
                     {
                         veredictoIntentado = true;
                         return await operacion(original, dentro);
-                    }, token);
+                    }, token, confirmarOConservarEfectos);
                 }, ct);
                 return (res, null);
             }

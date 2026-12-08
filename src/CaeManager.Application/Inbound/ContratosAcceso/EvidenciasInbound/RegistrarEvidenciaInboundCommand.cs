@@ -198,7 +198,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         var procedencia = new EvidenciaInbound.Procedencia(
             request.ContratoAccesoId, tenantContratista, original.DocumentoId, autorizacion.AutorizacionId);
 
-        var guardadoListoParaConfirmar = false;
+        var conservarCopia = false;
         if (soloConclusion)
             return await GuardarConFechasVigentesAsync(archivoCopiado: null);
 
@@ -234,14 +234,14 @@ public class RegistrarEvidenciaInboundCommandHandler(
         {
             return await GuardarConFechasVigentesAsync(new EvidenciaInbound.ArchivoCopiado(copia, huella));
         }
-        catch (Exception error) when (guardadoListoParaConfirmar)
+        catch (Exception error) when (conservarCopia)
         {
             logger.LogWarning(error, "Se conserva la copia {Copia} de la evidencia Inbound porque la confirmación pudo aplicarse.", copia);
             throw;
         }
         finally
         {
-            if (!guardadoListoParaConfirmar)
+            if (!conservarCopia)
                 await BorrarCopiaSinEvidenciaAsync(copia);
         }
 
@@ -262,9 +262,8 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     AplicarRechazo(evidencia, request.Rechazo, usuarioId);
                     await repositorio.AgregarAsync(evidencia, ct);
                     await unitOfWork.SaveChangesAsync(ct);
-                    guardadoListoParaConfirmar = true;
                     return Result.Exito(evidencia.Id);
-                }, cancellationToken);
+                }, cancellationToken, archivoCopiado is null ? null : () => conservarCopia = true);
     }
 
     private async Task BorrarCopiaSinEvidenciaAsync(string copia)
