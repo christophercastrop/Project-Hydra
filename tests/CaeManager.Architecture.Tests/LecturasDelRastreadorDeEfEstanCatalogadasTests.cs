@@ -39,6 +39,8 @@ public class LecturasDelRastreadorDeEfEstanCatalogadasTests
             (1, "solo devuelve un booleano (alta pendiente del mismo par de Empresas, cuyos Ids son de un solo Tenant)"),
         ["src/CaeManager.Infrastructure/Persistence/Repositories/AceptacionContractualTenantRepository.cs"] =
             (1, "solo devuelve un booleano: si esta unidad de trabajo ya añadió las aceptaciones de la Solicitud de alta (idempotencia, #2009)"),
+        ["src/CaeManager.Infrastructure/Inbound/Persistence/EvidenciaInboundRepository.cs"] =
+            (1, "no devuelve la entidad del rastreador: la desconecta por Id y relee con la consulta filtrada por Tenant tras el cerrojo"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/PilotoOutboundSeeder.cs"] = (1, "siembra, sin circuito"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/CoberturaPantallasSeeder.cs"] = (2, "siembra, sin circuito"),
         ["src/CaeManager.Infrastructure/Persistence/Seed/ComunicacionesDatosPruebaSeeder.cs"] = (1, "no es DbSet.Local: valor de enumeración de la siembra"),
