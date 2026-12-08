@@ -329,6 +329,58 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
         (await RequisitoDelCentro()).Should().BeNull("control: sin la baja, el «No aplica» para todos quita la fila");
     }
 
+    /// <summary>
+    /// Defensa en profundidad (AnadeLecturaPerfilesDelContratoInbound, ampliación por auditoría): la función ya no devuelve el id
+    /// de un Trabajador anonimizado o dado de baja lógica en el «No aplica» de un Trabajador. Hasta ahora solo lo descartaba
+    /// <c>ObtenerRequerimientosTecQuery</c>.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_No_aplica_de_un_Trabajador_anonimizado_o_dado_de_baja_no_devuelve_su_id(bool anonimizar)
+    {
+        Guid trabajador;
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
+            contexto.Empresas.Add(propia);
+            await contexto.SaveChangesAsync();
+            var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
+            contexto.Trabajadores.Add(pilar);
+            await contexto.SaveChangesAsync();
+            trabajador = pilar.Id;
+        }
+
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var respaldo = Documento.DeEmpresa(_cliente, _tipoN3, _hoy, VigenciaDocumento.NoCaduca, "respaldo.pdf");
+            contexto.Documentos.Add(respaldo);
+            await contexto.SaveChangesAsync();
+            var requisito = await contexto.RequisitosPlantilla.SingleAsync(r => r.Id == _requisitoCentro);
+            contexto.ExcepcionesRequisito.Add(ExcepcionRequisito.Marcar(_activo, requisito, trabajador, "Visita sin trabajos", "Ana Ruiz",
+                "Directora de PRL", respaldo.Id, _usuarioTce, _hoy.AddDays(-2), null, _hoy));
+            await contexto.SaveChangesAsync();
+        }
+
+        async Task<Fila?> RequisitoDelCentro() =>
+            (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).SingleOrDefault(f => f.RequisitoId == _requisitoCentro);
+
+        (await RequisitoDelCentro())!.NoAplicaSujetoIds.Should().Equal([trabajador], "control: en activo, el Trabajador tiene su «No aplica»");
+
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            var pilar = await contexto.Trabajadores.SingleAsync(t => t.Id == trabajador);
+            if (anonimizar)
+                pilar.Anonimizar(DateTime.UtcNow);
+            else
+                pilar.MarcarComoEliminado(Guid.NewGuid());
+            await contexto.SaveChangesAsync();
+        }
+
+        (await RequisitoDelCentro())!.NoAplicaSujetoIds.Should().BeEmpty(
+            anonimizar ? "un Trabajador anonimizado no sale de la función" : "un Trabajador dado de baja no sale de la función");
+    }
+
     [Fact]
     public async Task La_lectura_sigue_a_la_participacion_del_Tenant_TEC_y_no_a_la_columna_del_contrato()
     {
