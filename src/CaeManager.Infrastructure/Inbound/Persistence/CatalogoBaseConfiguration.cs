@@ -6,16 +6,17 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 // Catálogo base de Plataforma (B-13; CA-2, CA-4, CA-7): Actividades con sus códigos oficiales, riesgos, requisitos de
-// base y reglas «riesgo → requisito». Cinco tablas globales, sin TenantId ni filtro de Tenant (sus entidades extienden
-// Entity), y sin RLS: excepción documentada en CoberturaRlsDelModeloTests.CatalogoBaseDePlataformaSinRls. La migración
-// que las crea deja a cae_app_runtime solo con SELECT y a los demás roles de la aplicación sin nada. Sin HasData: el
-// contenido espera a la revisión de un técnico habilitado (CA-7).
+// base y reglas «riesgo → requisito», más los puestos de trabajo y las reglas «puesto → requisito» (IN-43, D-5). Siete
+// tablas globales, sin TenantId ni filtro de Tenant (sus entidades extienden Entity), y sin RLS: excepción documentada
+// en CoberturaRlsDelModeloTests.CatalogoBaseDePlataformaSinRls. Las migraciones que las crean dejan a cae_app_runtime
+// solo con SELECT y a los demás roles de la aplicación sin nada. Sin HasData: el contenido espera a la revisión de un
+// técnico habilitado (CA-7).
 
 /// <summary>Actividades del catálogo base: código único, sin borrado (se retiran con <c>Activa</c>).</summary>
 public class ActividadCatalogoConfiguration : IEntityTypeConfiguration<ActividadCatalogo>
 {
     /// <summary>
-    /// CHECK del slug de código en las tres tablas que lo llevan: la base rechaza lo que el dominio rechazaría aunque
+    /// CHECK del slug de código en las cuatro tablas que lo llevan (actividades, riesgos, requisitos base y puestos): la base rechaza lo que el dominio rechazaría aunque
     /// la escritura no pase por <see cref="ReglasCatalogoBase.ValidarCodigo"/>.
     /// </summary>
     internal const string FormatoDeCodigo = "\"Codigo\" ~ '" + ReglasCatalogoBase.PatronCodigo + "'";
@@ -106,6 +107,36 @@ public class ReglaRiesgoRequisitoConfiguration : IEntityTypeConfiguration<ReglaR
         builder.HasOne<RiesgoCatalogo>().WithMany().HasForeignKey(r => r.RiesgoId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<RequisitoBase>().WithMany().HasForeignKey(r => r.RequisitoId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(r => new { r.RiesgoId, r.RequisitoId }).IsUnique();
+        builder.HasIndex(r => r.RequisitoId);
+    }
+}
+
+/// <summary>Puestos de trabajo del catálogo de Plataforma (IN-43, D-5): código único, sin borrado (se retiran con <c>Activo</c>).</summary>
+public class PuestoCatalogoConfiguration : IEntityTypeConfiguration<PuestoCatalogo>
+{
+    public void Configure(EntityTypeBuilder<PuestoCatalogo> builder)
+    {
+        builder.ToTable("CatalogoPuestos", t =>
+            t.HasCheckConstraint("CK_CatalogoPuestos_CodigoFormato", ActividadCatalogoConfiguration.FormatoDeCodigo));
+        builder.HasKey(p => p.Id);
+
+        builder.Property(p => p.Codigo).IsRequired().HasMaxLength(ReglasCatalogoBase.LongitudMaximaCodigo);
+        builder.Property(p => p.Nombre).IsRequired().HasMaxLength(ReglasCatalogoBase.LongitudMaximaNombre);
+        builder.HasIndex(p => p.Codigo).IsUnique();
+    }
+}
+
+/// <summary>Reglas «puesto → requisito de base»: de muchos a muchos, cada par una sola vez.</summary>
+public class ReglaPuestoRequisitoConfiguration : IEntityTypeConfiguration<ReglaPuestoRequisito>
+{
+    public void Configure(EntityTypeBuilder<ReglaPuestoRequisito> builder)
+    {
+        builder.ToTable("CatalogoReglasPuestoRequisito");
+        builder.HasKey(r => r.Id);
+
+        builder.HasOne<PuestoCatalogo>().WithMany().HasForeignKey(r => r.PuestoId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<RequisitoBase>().WithMany().HasForeignKey(r => r.RequisitoId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(r => new { r.PuestoId, r.RequisitoId }).IsUnique();
         builder.HasIndex(r => r.RequisitoId);
     }
 }

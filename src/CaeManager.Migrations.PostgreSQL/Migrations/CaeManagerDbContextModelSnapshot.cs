@@ -8615,6 +8615,58 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CatalogoBase.PuestoCatalogo", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Codigo")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Codigo")
+                        .IsUnique();
+
+                    b.ToTable("CatalogoPuestos", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_CatalogoPuestos_CodigoFormato", "\"Codigo\" ~ '^[a-z0-9]+(-[a-z0-9]+)*$'");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CatalogoBase.ReglaPuestoRequisito", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PuestoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequisitoId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequisitoId");
+
+                    b.HasIndex("PuestoId", "RequisitoId")
+                        .IsUnique();
+
+                    b.ToTable("CatalogoReglasPuestoRequisito", (string)null);
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.CatalogoBase.ReglaRiesgoRequisito", b =>
                 {
                     b.Property<Guid>("Id")
@@ -15361,6 +15413,21 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.HasOne("CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo", null)
                         .WithMany("CodigosOficiales")
                         .HasForeignKey("ActividadId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.CatalogoBase.ReglaPuestoRequisito", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.CatalogoBase.PuestoCatalogo", null)
+                        .WithMany()
+                        .HasForeignKey("PuestoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.CatalogoBase.RequisitoBase", null)
+                        .WithMany()
+                        .HasForeignKey("RequisitoId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

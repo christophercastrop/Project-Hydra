@@ -148,6 +148,10 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
             "requisitos de base con su fundamento y su nivel N1/N2/N3, comunes a todos los Tenants; cada Tenant TCE los liga a sus Tipos de documento",
         ["CatalogoReglasRiesgoRequisito"] =
             "reglas de base «riesgo → requisito» entre dos filas globales; lo que exige cada Tenant TCE lo decide su plantilla",
+        ["CatalogoPuestos"] =
+            "catálogo de puestos de trabajo de Plataforma (IN-43, D-5), el mismo para todos; el puesto declarado de cada Trabajador vive en el Tenant TEC",
+        ["CatalogoReglasPuestoRequisito"] =
+            "reglas de base «puesto → requisito» entre dos filas globales; suman requisitos a los del contrato (D-3) y lo que exige cada Tenant TCE lo decide su plantilla",
     };
 
     /// <summary>

@@ -18,6 +18,8 @@ public class CatalogoBaseTests
     [InlineData(typeof(RiesgoCatalogo))]
     [InlineData(typeof(RequisitoBase))]
     [InlineData(typeof(ReglaRiesgoRequisito))]
+    [InlineData(typeof(PuestoCatalogo))]
+    [InlineData(typeof(ReglaPuestoRequisito))]
     public void Es_catalogo_global_sin_Tenant(Type entidad)
     {
         entidad.IsAssignableTo(typeof(Entity)).Should().BeTrue();
@@ -205,5 +207,83 @@ public class CatalogoBaseTests
 
         regla.RiesgoId.Should().Be(riesgo.Id);
         regla.RequisitoId.Should().Be(requisito.Id);
+    }
+
+    [Fact]
+    public void Un_puesto_nace_activo_con_el_nombre_recortado()
+    {
+        var puesto = PuestoCatalogo.Nuevo("puesto-prueba", "  Puesto de prueba  ");
+
+        puesto.Codigo.Should().Be("puesto-prueba");
+        puesto.Nombre.Should().Be("Puesto de prueba");
+        puesto.Activo.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Con-Mayusculas")]
+    [InlineData("doble--guion")]
+    [InlineData("salto-de-linea-final\n")]
+    public void El_codigo_de_un_puesto_es_un_slug_estable(string codigo)
+    {
+        var crear = () => PuestoCatalogo.Nuevo(codigo, "Puesto");
+
+        crear.Should().Throw<ArgumentException>().WithParameterName("codigo");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    public void El_nombre_de_un_puesto_es_obligatorio(string? nombre)
+    {
+        var crear = () => PuestoCatalogo.Nuevo("puesto", nombre!);
+
+        crear.Should().Throw<ArgumentException>().WithParameterName("nombre");
+    }
+
+    [Fact]
+    public void El_nombre_de_un_puesto_tiene_un_tope_de_longitud()
+    {
+        var crear = () => PuestoCatalogo.Nuevo("puesto", new string('n', ReglasCatalogoBase.LongitudMaximaNombre + 1));
+
+        crear.Should().Throw<ArgumentException>().WithParameterName("nombre");
+        PuestoCatalogo.Nuevo("puesto", new string('n', ReglasCatalogoBase.LongitudMaximaNombre)).Nombre
+            .Should().HaveLength(ReglasCatalogoBase.LongitudMaximaNombre);
+    }
+
+    [Fact]
+    public void Un_puesto_se_retira_y_se_reactiva_sin_borrarse()
+    {
+        var puesto = PuestoCatalogo.Nuevo("puesto", "Puesto");
+
+        puesto.Retirar();
+        puesto.Activo.Should().BeFalse();
+        puesto.Reactivar();
+        puesto.Activo.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Una_regla_liga_un_puesto_con_un_requisito_de_base()
+    {
+        var puesto = PuestoCatalogo.Nuevo("puesto", "Puesto");
+        var requisito = new RequisitoBase("requisito", "Requisito", "Norma", NivelExigencia.N1);
+
+        var regla = new ReglaPuestoRequisito(puesto, requisito);
+
+        regla.PuestoId.Should().Be(puesto.Id);
+        regla.RequisitoId.Should().Be(requisito.Id);
+    }
+
+    [Fact]
+    public void Una_regla_de_puesto_exige_el_puesto_y_el_requisito()
+    {
+        var puesto = PuestoCatalogo.Nuevo("puesto", "Puesto");
+        var requisito = new RequisitoBase("requisito", "Requisito", "Norma", NivelExigencia.N1);
+
+        var sinPuesto = () => new ReglaPuestoRequisito(null!, requisito);
+        var sinRequisito = () => new ReglaPuestoRequisito(puesto, null!);
+
+        sinPuesto.Should().Throw<ArgumentNullException>().WithParameterName("puesto");
+        sinRequisito.Should().Throw<ArgumentNullException>().WithParameterName("requisito");
     }
 }

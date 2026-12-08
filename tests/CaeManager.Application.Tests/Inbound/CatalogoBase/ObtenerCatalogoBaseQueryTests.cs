@@ -26,6 +26,9 @@ public class ObtenerCatalogoBaseQueryTests
         public IQueryable<RiesgoCatalogo> CatalogoRiesgos => new TestAsyncQueryable<RiesgoCatalogo>(Riesgos.AsQueryable());
         public IQueryable<RequisitoBase> CatalogoRequisitosBase => new TestAsyncQueryable<RequisitoBase>(Requisitos.AsQueryable());
         public IQueryable<ReglaRiesgoRequisito> CatalogoReglasRiesgoRequisito => new TestAsyncQueryable<ReglaRiesgoRequisito>(Reglas.AsQueryable());
+        public IQueryable<PuestoCatalogo> CatalogoPuestos => new TestAsyncQueryable<PuestoCatalogo>(Enumerable.Empty<PuestoCatalogo>().AsQueryable());
+        public IQueryable<ReglaPuestoRequisito> CatalogoReglasPuestoRequisito =>
+            new TestAsyncQueryable<ReglaPuestoRequisito>(Enumerable.Empty<ReglaPuestoRequisito>().AsQueryable());
     }
 
     private static Task<CatalogoBaseDto> LeerAsync(Contexto contexto) =>

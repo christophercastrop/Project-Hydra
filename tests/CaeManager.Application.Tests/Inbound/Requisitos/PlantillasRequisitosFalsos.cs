@@ -55,4 +55,8 @@ public class CatalogoBaseQueryContextFalso : ICatalogoBaseQueryContext
     public IQueryable<RequisitoBase> CatalogoRequisitosBase => new TestAsyncQueryable<RequisitoBase>(Requisitos.AsQueryable());
     public IQueryable<ReglaRiesgoRequisito> CatalogoReglasRiesgoRequisito =>
         new TestAsyncQueryable<ReglaRiesgoRequisito>(Enumerable.Empty<ReglaRiesgoRequisito>().AsQueryable());
+    public IQueryable<PuestoCatalogo> CatalogoPuestos =>
+        new TestAsyncQueryable<PuestoCatalogo>(Enumerable.Empty<PuestoCatalogo>().AsQueryable());
+    public IQueryable<ReglaPuestoRequisito> CatalogoReglasPuestoRequisito =>
+        new TestAsyncQueryable<ReglaPuestoRequisito>(Enumerable.Empty<ReglaPuestoRequisito>().AsQueryable());
 }
