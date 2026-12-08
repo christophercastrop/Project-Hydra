@@ -1117,7 +1117,7 @@ public class RetirarConFechaCommandsTests
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
-    /// <summary>A las 22:30 UTC del 10/6 hoy es el 11 en Madrid: el 11 ya no es «desde mañana» y el 10 ya es pasado.</summary>
+    /// <summary>A las 22:30 UTC del 10/6 hoy es el 11 en Madrid: el 11 es hoy y vale como inicio de un ajuste nuevo (P-12) y el 10 ya es pasado.</summary>
     [Fact]
     public async Task Crear_acabar_y_anadir_a_las_22_30_UTC_cuentan_el_dia_de_Madrid()
     {
@@ -1127,7 +1127,7 @@ public class RetirarConFechaCommandsTests
         var diez = new DateOnly(2026, 6, 10);
         var once = new DateOnly(2026, 6, 11);
 
-        var crear = await Crear(Acotado(), reloj: NocheUtc).Handle(Modificacion(contrato, requisito.Id, once), CancellationToken.None);
+        var crear = await Crear(Acotado(), reloj: NocheUtc).Handle(Modificacion(contrato, requisito.Id, diez), CancellationToken.None);
         var acabar = await Acabar(Acotado(), NocheUtc).Handle(new AcabarAjusteRequisitoContratoCommand(vigente.Id, diez, vigente.Version), CancellationToken.None);
         var anadir = await Anadir(Acotado(), reloj: NocheUtc).Handle(
             new AnadirActividadContratoCommand(contrato.Id, _actividad.Id, diez), CancellationToken.None);
@@ -1136,6 +1136,10 @@ public class RetirarConFechaCommandsTests
         acabar.Error.Codigo.Should().Be("AjusteRequisitoContrato.Invalido");
         anadir.Error.Codigo.Should().Be("ActividadContrato.Invalida");
         _unitOfWork.VecesGuardado.Should().Be(0);
+
+        var hoyDeMadrid = await Crear(Acotado(), reloj: NocheUtc).Handle(Modificacion(contrato, requisito.Id, once), CancellationToken.None);
+        hoyDeMadrid.EsExitoso.Should().BeTrue(hoyDeMadrid.Error.Mensaje);
+        _ajustes.Lista.Should().Contain(a => a.VigenteDesde == once && a.RequisitoId == requisito.Id);
     }
 
     // ── El día de la base y el del dominio ───────────────────────────────────────────
