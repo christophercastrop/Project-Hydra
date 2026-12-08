@@ -440,7 +440,7 @@ public partial class ComprobarCredencialTests
             [
                 "IFirmanteCredencialAcceso", "ICredencialAccesoRepository", "IUsuarioControlAccesoCentroRepository",
                 "IContratosAccesoQueryContext", "IEvidenciasInboundQueryContext", "IPlantillasRequisitosQueryContext",
-                "ITiposDocumentoQueryContext", "IEmpresasQueryContext", "IAlcanceDatosService",
+                "ITiposDocumentoQueryContext", "ICentrosQueryContext", "IEmpresasQueryContext", "IAlcanceDatosService",
                 "ICurrentUserService", "IAutorizacionInbound", "IActorAuditoria", nameof(IRegistroAccesoDatoSensibleRepository),
                 nameof(ILectorUltimoRegistroAcceso),
             ],
