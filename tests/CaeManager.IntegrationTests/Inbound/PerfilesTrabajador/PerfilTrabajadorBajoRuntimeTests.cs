@@ -143,7 +143,8 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         var borrar = () => contexto.Trabajadores.Where(t => t.Id == _trabajador).ExecuteDeleteAsync();
         var excepcion = (await borrar.Should().ThrowAsync<PostgresException>()).Which;
 
-        excepcion.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+        // ON DELETE RESTRICT se comprueba al momento y PostgreSQL lo señala como restrict_violation (23001), no como 23503.
+        excepcion.SqlState.Should().Be(PostgresErrorCodes.RestrictViolation);
         excepcion.ConstraintName.Should().Be("FK_PerfilesTrabajador_Trabajadores_TenantId_TrabajadorId");
     }
 
@@ -207,7 +208,7 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
             await using (var intento = await tec.Database.BeginTransactionAsync())
             {
                 await tec.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '300ms'");
-                var espera = (await escribir.Should().ThrowAsync<PostgresException>()).Which;
+                var espera = ErrorDePostgres((await escribir.Should().ThrowAsync<Exception>()).Which);
                 espera.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
                 await intento.RollbackAsync();
             }
@@ -215,9 +216,21 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
             await anonimizar.CommitAsync();
         }
 
-        var excepcion = (await escribir.Should().ThrowAsync<PostgresException>()).Which;
+        var excepcion = ErrorDePostgres((await escribir.Should().ThrowAsync<Exception>()).Which);
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
         excepcion.ConstraintName.Should().Be("TR_PerfilesTrabajador_TrabajadorNoAnonimizado");
+    }
+
+    // ExecuteUpdateAsync envuelve el error de PostgreSQL en una InvalidOperationException; el INSERT lo lanza tal cual.
+    private static PostgresException ErrorDePostgres(Exception excepcion)
+    {
+        for (var actual = excepcion; actual is not null; actual = actual.InnerException)
+        {
+            if (actual is PostgresException postgres)
+                return postgres;
+        }
+
+        throw new InvalidOperationException("Se esperaba un error de PostgreSQL", excepcion);
     }
 
     [Fact]
