@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Caducidades;
@@ -6,7 +7,9 @@ using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.BandejaSalida;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -15,9 +18,11 @@ using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Soporte;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.BandejaSalida;
+using CaeManager.Infrastructure.Coordinacion;
 using CaeManager.Infrastructure.Inbound.Caducidades;
 using CaeManager.Infrastructure.Inbound.Cumplimiento;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -26,6 +31,7 @@ using CaeManager.IntegrationTests.Arranque;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -81,6 +87,83 @@ public class CaducidadesInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Con_la_cadena_apagada_se_publica_el_recalculo_una_vez_por_dia()
+    {
+        var publicaciones = 0;
+        await using var arnes = await CrearArnesAsync(configurar: s =>
+        {
+            s.AddScoped<PublicadorCumplimientoInbound>();
+            s.AddScoped<IClavesDeBandejaSalida>(sp => new ClavesConObservador(
+                new ClavesDeBandejaSalida(sp.GetRequiredService<CaeManagerDbContext>()), tipo =>
+                {
+                    if (tipo == RecalcularCumplimientoInbound.TipoEstable && AmbitoTenantExplicito.TenantIdActual == _tenantZ.Id)
+                        publicaciones++;
+                }));
+        });
+        var servicio = Servicio(arnes);
+        var contrato = _contratoPorTenant[_tenantZ.Id];
+
+        await servicio.ProcesarAsync(CancellationToken.None);
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        publicaciones.Should().Be(1);
+        var primerDia = await EventosAsync(arnes, _tenantZ.Id, RecalcularCumplimientoInbound.TipoEstable);
+        primerDia.Should().ContainSingle().Which.ClaveIdempotencia.Should().Be($"dia:{Hoy.DayNumber}:{contrato:N}");
+
+        var diaSiguiente = Hoy.AddDays(1);
+        _reloj.Avanzar(TimeSpan.FromDays(1));
+        await servicio.ProcesarAsync(CancellationToken.None);
+
+        publicaciones.Should().Be(2);
+        var eventos = await EventosAsync(arnes, _tenantZ.Id, RecalcularCumplimientoInbound.TipoEstable);
+        eventos.Should().OnlyContain(e => e.AgregadoId == contrato);
+        eventos.Select(e => e.ClaveIdempotencia).Should()
+            .BeEquivalentTo([$"dia:{Hoy.DayNumber}:{contrato:N}", $"dia:{diaSiguiente.DayNumber}:{contrato:N}"]);
+        (await ContarAsync(arnes, _tenantZ.Id, null)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Tras_el_fallo_del_segundo_lote_se_reintenta_solo_el_Tenant_propietario_afectado()
+    {
+        var lote = EmisorCaducidadesInbound.EventosPorGuardado;
+        var guardadosDeX = 0;
+        await using var arnes = await CrearArnesAsync(requisitosExtraDeX: lote - 1, configurar: s =>
+        {
+            s.AddScoped<ITenantsQueryContext>(sp => new CatalogoConPrimero(
+                sp.GetRequiredService<CaeManagerDbContext>(), _tenantX.Id));
+            s.AddScoped<IUnitOfWork>(sp => new UnidadConFallo(
+                sp.GetRequiredService<CaeManagerDbContext>(),
+                () => AmbitoTenantExplicito.TenantIdActual == _tenantX.Id && ++guardadosDeX == 2));
+        });
+        var servicio = Servicio(arnes);
+
+        var primeraPasada = await servicio.ProcesarAsync(CancellationToken.None);
+
+        guardadosDeX.Should().Be(2);
+        primeraPasada.Should().NotContainKey(_tenantX.Id);
+        primeraPasada.Should().ContainKey(_tenantY.Id).WhoseValue.Should().Be(new ResultadoEmisionCaducidades(false, 1, 1, 0));
+        var primerLote = await EventosAsync(arnes, _tenantX.Id);
+        primerLote.Should().HaveCount(lote);
+        (await ContarAsync(arnes, _tenantY.Id, null)).Should().Be(2);
+
+        _reloj.Avanzar(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
+        (await servicio.ProcesarAsync(CancellationToken.None)).Should().BeEmpty();
+        guardadosDeX.Should().Be(2, "todavía no se cumplieron los cinco minutos");
+        _reloj.Avanzar(TimeSpan.FromSeconds(1));
+
+        var reintento = await servicio.ProcesarAsync(CancellationToken.None);
+
+        reintento.Keys.Should().Equal(_tenantX.Id);
+        var resultado = reintento[_tenantX.Id];
+        (resultado.Caducados + resultado.PorVencer).Should().Be(1);
+        resultado.YaEmitidos.Should().Be(lote);
+        var eventos = await EventosAsync(arnes, _tenantX.Id);
+        eventos.Select(e => e.Id).Should().Contain(primerLote.Select(e => e.Id));
+        eventos.Select(e => (e.Tipo, e.ClaveIdempotencia)).Should().HaveCount(lote + 1).And.OnlyHaveUniqueItems();
+        (await ContarAsync(arnes, _tenantY.Id, null)).Should().Be(2);
+    }
+
+    [Fact]
     public async Task Repetir_la_pasada_el_mismo_dia_y_los_dias_siguientes_no_duplica_ningun_hecho()
     {
         await using var arnes = await CrearArnesAsync();
@@ -113,6 +196,68 @@ public class CaducidadesInboundBajoRuntimeTests
 
         foreach (var tenant in new[] { _tenantX, _tenantY })
             (await ContarAsync(arnes, tenant.Id, DocumentoCaducado.TipoEstable)).Should().Be(2, "el seguro y el documento que vencía el 05/12");
+    }
+
+    [Fact]
+    public async Task El_bucle_hospedado_espera_el_liderazgo_y_procesa_el_nuevo_dia_de_Madrid()
+    {
+        var consultasAlCatalogo = 0;
+        await using var arnes = await CrearArnesAsync(conDocumentoQueVenceHoy: true, configurar: s =>
+        {
+            s.AddScoped<PublicadorCumplimientoInbound>();
+            s.AddScoped<ITenantsQueryContext>(sp =>
+            {
+                consultasAlCatalogo++;
+                return sp.GetRequiredService<CaeManagerDbContext>();
+            });
+        });
+        var diaSiguiente = Hoy.AddDays(1);
+        var antesDeMedianoche = new DateTimeOffset(DiaDeNegocio.InicioEnUtc(diaSiguiente).AddSeconds(-2));
+        _reloj.Avanzar(antesDeMedianoche - _reloj.GetUtcNow());
+        var configuracion = new ConfigurationBuilder().AddInMemoryCollection(
+            [new("ConnectionStrings:CaeManagerDbRuntime", BaseDatosPostgresDePruebas.CadenaComoRuntime(arnes.CadenaPropietario))]).Build();
+        var eleccion = new EleccionLiderPostgresService(configuracion, new EntornoDePrueba("Production"));
+        using var servicio = new CaducidadesInboundHostedService(arnes.Servicios.GetRequiredService<IServiceScopeFactory>(),
+            eleccion, _reloj, NullLogger<CaducidadesInboundHostedService>.Instance);
+        var bloqueoTomado = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var liberar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var otraReplica = eleccion.IntentarEjecutarComoLiderAsync(CaducidadesInboundHostedService.ClaveDeLider, async ct =>
+        {
+            bloqueoTomado.TrySetResult();
+            await liberar.Task.WaitAsync(ct);
+        }, plazo.Token);
+
+        try
+        {
+            await bloqueoTomado.Task.WaitAsync(plazo.Token);
+            await servicio.StartAsync(plazo.Token);
+            var (espera, vencer) = await _reloj.Esperas.Reader.ReadAsync(plazo.Token);
+            espera.Should().Be(TimeSpan.FromSeconds(3), "el siguiente ciclo cae un segundo después de medianoche en Madrid");
+            consultasAlCatalogo.Should().Be(0);
+            (await ContarAsync(arnes, null, null)).Should().Be(0);
+            (await ContarAsync(arnes, null, RecalcularCumplimientoInbound.TipoEstable)).Should().Be(0);
+
+            liberar.TrySetResult();
+            (await otraReplica).Should().BeTrue();
+            _reloj.Avanzar(espera);
+            vencer();
+            await _reloj.Esperas.Reader.ReadAsync(plazo.Token);
+
+            consultasAlCatalogo.Should().Be(1);
+            foreach (var tenant in new[] { _tenantX, _tenantY })
+                (await ContarAsync(arnes, tenant.Id, DocumentoCaducado.TipoEstable)).Should().Be(2);
+            var eventos = await EventosAsync(arnes, _tenantX.Id, RecalcularCumplimientoInbound.TipoEstable);
+            eventos.Should().ContainSingle().Which.ClaveIdempotencia.Should()
+                .Be($"dia:{diaSiguiente.DayNumber}:{_contratoPorTenant[_tenantX.Id]:N}");
+            (await ContarAsync(arnes, _tenantZ.Id, null)).Should().Be(0);
+        }
+        finally
+        {
+            liberar.TrySetResult();
+            await servicio.StopAsync(CancellationToken.None);
+            await otraReplica;
+        }
     }
 
     [Fact]
@@ -151,7 +296,7 @@ public class CaducidadesInboundBajoRuntimeTests
             NullLogger<CaducidadesInboundHostedService>.Instance);
 
     private async Task<ArnesDeArranqueRuntime> CrearArnesAsync(bool conDocumentoQueVenceHoy = false,
-        Action<IServiceCollection>? configurar = null)
+        Action<IServiceCollection>? configurar = null, int requisitosExtraDeX = 0)
     {
         var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: s =>
         {
@@ -177,7 +322,7 @@ public class CaducidadesInboundBajoRuntimeTests
             await propietario.SaveChangesAsync();
         }
 
-        await SembrarAsync(arnes, _tenantX.Id, ModoCadena.Activa, conDocumentoQueVenceHoy);
+        await SembrarAsync(arnes, _tenantX.Id, ModoCadena.Activa, conDocumentoQueVenceHoy, requisitosExtraDeX);
         await SembrarAsync(arnes, _tenantY.Id, ModoCadena.SoloProponer, conDocumentoQueVenceHoy);
         await SembrarAsync(arnes, _tenantZ.Id, ModoCadena.Apagada, conDocumentoQueVenceHoy);
         return arnes;
@@ -187,7 +332,8 @@ public class CaducidadesInboundBajoRuntimeTests
     /// Un Tenant TCE con un Centro, un contrato de acceso vinculado y dos requisitos de la Empresa contratista: un seguro ya
     /// caducado y una póliza que vence dentro de 30 días. Se siembra como lo haría el Tenant, bajo su RLS.
     /// </summary>
-    private async Task SembrarAsync(ArnesDeArranqueRuntime arnes, Guid tenantId, ModoCadena modo, bool conDocumentoQueVenceHoy)
+    private async Task SembrarAsync(ArnesDeArranqueRuntime arnes, Guid tenantId, ModoCadena modo, bool conDocumentoQueVenceHoy,
+        int requisitosExtra = 0)
     {
         using var _ = AmbitoTenantExplicito.Establecer(tenantId);
         using var ambito = arnes.Servicios.CreateScope();
@@ -202,7 +348,10 @@ public class CaducidadesInboundBajoRuntimeTests
         // (falla cerrado), y un tipo que revela salud no emite ningún hecho (art. 9 RGPD, EmisorCaducidadesInbound).
         var seguro = TipoSinSalud("Seguro de responsabilidad civil", 0);
         var poliza = TipoSinSalud("Póliza de accidentes", 1);
+        var adicionales = Enumerable.Range(0, requisitosExtra)
+            .Select(i => TipoSinSalud($"Documento adicional {i + 1}", i + 3)).ToList();
         contexto.TiposDocumento.AddRange(seguro, poliza);
+        contexto.TiposDocumento.AddRange(adicionales);
         await contexto.SaveChangesAsync();
 
         var atributos = new AtributosRequisito(
@@ -211,6 +360,8 @@ public class CaducidadesInboundBajoRuntimeTests
         var plantilla = PlantillaRequisitos.ParaCentro(centro.Id);
         plantilla.AnadirRequisito(seguro, null, atributos);
         plantilla.AnadirRequisito(poliza, null, atributos);
+        foreach (var adicional in adicionales)
+            plantilla.AnadirRequisito(adicional, null, atributos);
         TipoDocumento? licencia = null;
         if (conDocumentoQueVenceHoy)
         {
@@ -234,6 +385,8 @@ public class CaducidadesInboundBajoRuntimeTests
             _usuario, Ahora.UtcDateTime));
         Dar(seguro, Hoy.AddDays(-3));
         Dar(poliza, Hoy.AddDays(30));
+        foreach (var adicional in adicionales)
+            Dar(adicional, Hoy.AddDays(-3));
         if (licencia is not null)
             Dar(licencia, Hoy);
 
@@ -287,12 +440,61 @@ public class CaducidadesInboundBajoRuntimeTests
         return agregados;
     }
 
+    private static async Task<List<EventoBandejaSalida>> EventosAsync(ArnesDeArranqueRuntime arnes, Guid tenantId, string? tipo = null)
+    {
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(arnes.CadenaPropietario).Options;
+        await using var propietario = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
+        return await propietario.EventosBandejaSalida.IgnoreQueryFilters().AsNoTracking()
+            .Where(e => e.TenantId == tenantId && (tipo == null ? e.Tipo.StartsWith("Inbound.Documento") : e.Tipo == tipo))
+            .ToListAsync();
+    }
+
+    // Hace que la pasada del Tenant propietario sano deba continuar después del fallo del primero.
+    private sealed class CatalogoConPrimero(ITenantsQueryContext contexto, Guid primero) : ITenantsQueryContext
+    {
+        public IQueryable<Tenant> Tenants => contexto.Tenants.OrderBy(t => t.Id == primero ? 0 : 1);
+        public IQueryable<DelegacionTenant> DelegacionesTenant => contexto.DelegacionesTenant;
+        public IQueryable<AsignacionOperadorDelegado> AsignacionesOperadorDelegado => contexto.AsignacionesOperadorDelegado;
+        public IQueryable<RegistroActividadSoporte> RegistrosActividadSoporte => contexto.RegistrosActividadSoporte;
+    }
+
+    private sealed class UnidadConFallo(CaeManagerDbContext contexto, Func<bool> fallar) : IUnitOfWork
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+            fallar() ? throw new InvalidOperationException("Fallo simulado en el segundo lote") : contexto.SaveChangesAsync(cancellationToken);
+    }
+
+    private sealed class ClavesConObservador(ClavesDeBandejaSalida reales, Action<string> observar) : IClavesDeBandejaSalida
+    {
+        public Task<IReadOnlySet<string>> YaRegistradasAsync(
+            string tipo, IReadOnlyCollection<string> claves, CancellationToken cancellationToken)
+        {
+            observar(tipo);
+            return reales.YaRegistradasAsync(tipo, claves, cancellationToken);
+        }
+    }
+
     private sealed class RelojFijo(DateTimeOffset inicio) : TimeProvider
     {
         private DateTimeOffset _ahora = inicio;
 
+        public Channel<(TimeSpan Espera, Action Vencer)> Esperas { get; } = Channel.CreateUnbounded<(TimeSpan, Action)>();
+
         public void Avanzar(TimeSpan intervalo) => _ahora += intervalo;
 
         public override DateTimeOffset GetUtcNow() => _ahora;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Esperas.Writer.TryWrite((dueTime, () => callback(state)));
+            return new TemporizadorManual();
+        }
+
+        private sealed class TemporizadorManual : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => false;
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 }
