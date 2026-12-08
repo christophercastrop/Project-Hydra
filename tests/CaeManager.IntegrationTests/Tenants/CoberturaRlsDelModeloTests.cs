@@ -73,6 +73,23 @@ namespace CaeManager.IntegrationTests.Tenants;
 /// entender que eso rompería el arranque el día en que el rol propietario de las
 /// tablas dejara de ser superusuario (ver <c>TablasConRlsSinForce</c>).
 ///
+/// Las categorías nombran sus tablas o parten de <see cref="EntidadConTenant"/>, así que
+/// una tabla nueva fuera de esa jerarquía no la veía ninguna. Desde la auditoría RLS del
+/// 2026-12-07 hay además un inventario que une el modelo de EF entero y el catálogo vivo de
+/// <c>public</c> (columna de Tenant con cualquier nombre, cuenta, raíz <c>Tenants</c> o FK a
+/// una tabla con Tenant), así que también ve las tablas creadas solo por SQL en una migración:
+/// toda tabla que lleve un Tenant tiene RLS y FORCE o una excepción escrita con su motivo
+/// (<c>Toda_tabla_del_modelo_que_lleva_Tenant_tiene_RLS_y_FORCE_o_una_excepcion_con_motivo</c>),
+/// y la que no tiene categoría con nombre se aísla con <c>aislamiento_tenant</c> sobre su columna
+/// de Tenant o está clasificada con su motivo
+/// (<c>Toda_tabla_con_Tenant_sin_categoria_se_aisla_por_su_columna_o_esta_clasificada_con_motivo</c>).
+/// Que la política base filtra de verdad, y no solo contiene los fragmentos que se buscan
+/// aquí, lo prueba con SQL bajo <c>cae_app_runtime</c> <c>PoliticaAislamientoTenantBajoRuntimeTests</c>,
+/// sobre una muestra de cuatro tablas. Para las demás, la equivalencia se fija por forma: toda
+/// <c>aislamiento_tenant</c> del catálogo, quitado el nombre de su columna de Tenant, dice
+/// exactamente lo mismo que la de la muestra, salvo las formas distintas escritas con su motivo
+/// (<c>Toda_politica_aislamiento_tenant_tiene_la_forma_de_la_muestra_probada_bajo_runtime</c>).
+///
 /// Vive en integración y no en arquitectura porque necesita las dos mitades a
 /// la vez: el modelo de EF y el catálogo de una base ya migrada.
 /// </summary>
@@ -479,6 +496,598 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
             "ninguna cuenta y el inicio de sesión fallaría"),
     };
 
+    /// <summary>
+    /// Tablas del inventario de <see cref="InventarioDeTablasConTenant"/> que hoy no tienen RLS, cada una con su
+    /// motivo. No son excepciones aceptadas, sino deuda conocida: todas salieron de la auditoría RLS estática del
+    /// 2026-12-07 y siguen abiertas en sus hallazgos. La lista es exacta en los dos sentidos: una tabla nueva con
+    /// Tenant y sin RLS pone en rojo <see cref="Toda_tabla_del_modelo_que_lleva_Tenant_tiene_RLS_y_FORCE_o_una_excepcion_con_motivo"/>,
+    /// y una entrada cuya tabla ya tiene RLS, o ha salido del inventario, también, para que se retire en el commit
+    /// que la arregla.
+    /// </summary>
+    private static readonly Dictionary<string, string> TablasConTenantSinRlsPendientes = new()
+    {
+        // pendiente: auditoría RLS 2026-12-07
+        ["Tenants"] =
+            "pendiente: auditoría RLS 2026-12-07 (ALTA): raíz de los Tenants propietarios, su Id es el Tenant; sin RLS y " +
+            "con CRUD de cae_app_runtime, así que una sentencia de aplicación puede leer o cambiar la fila de otro Tenant",
+        // pendiente: auditoría RLS 2026-12-07
+        ["AspNetUserClaims"] =
+            "pendiente: auditoría RLS 2026-12-07 (ALTA): hija de AspNetUsers por UserId, sin RLS y con CRUD de runtime",
+        // pendiente: auditoría RLS 2026-12-07
+        ["AspNetUserLogins"] =
+            "pendiente: auditoría RLS 2026-12-07 (ALTA): hija de AspNetUsers por UserId, sin RLS y con CRUD de runtime",
+        // pendiente: auditoría RLS 2026-12-07
+        ["AspNetUserTokens"] =
+            "pendiente: auditoría RLS 2026-12-07 (ALTA): hija de AspNetUsers por UserId, sin RLS y con CRUD de runtime",
+        // pendiente: auditoría RLS 2026-12-07
+        ["AceptacionesTerminos"] =
+            "pendiente: auditoría RLS 2026-12-07 (MEDIA): fila de una cuenta por UsuarioId, sin FK declarada ni RLS",
+        // pendiente: auditoría RLS 2026-12-07
+        ["PreferenciasDashboardUsuario"] =
+            "pendiente: auditoría RLS 2026-12-07 (MEDIA): fila de una cuenta por UsuarioId, sin FK declarada ni RLS",
+    };
+
+    /// <summary>
+    /// <b>Tablas con Tenant y política propia</b>: tablas del inventario de
+    /// <see cref="InventarioCompletoDeTablasConTenantAsync"/> que no son de <see cref="EntidadConTenant"/> ni de una
+    /// categoría con lista (<see cref="CatalogosGlobalesProtegidos"/>, <see cref="CatalogosDePrivilegio"/>,
+    /// <see cref="LecturasPartidasPorSujetoRevisadas"/>) y que no se aíslan con <c>aislamiento_tenant</c> sobre su
+    /// columna de Tenant, cada una con el test que fija su política (<c>Test</c>, con <c>nameof</c> para que un
+    /// cambio de nombre no deje la referencia colgando) y el motivo. Toda otra tabla del inventario con RLS tiene que
+    /// aislarse por su columna (<see cref="Toda_tabla_con_Tenant_sin_categoria_se_aisla_por_su_columna_o_esta_clasificada_con_motivo"/>),
+    /// y una entrada cuya tabla ya lo hace, o ha salido del inventario, pone ese test en rojo.
+    /// </summary>
+    private static readonly Dictionary<string, (string Test, string Motivo)> TablasConTenantDePoliticaPropia = new()
+    {
+        ["AspNetUsers"] = (nameof(global::CaeManager.IntegrationTests.Autenticacion.RlsAspNetUsersBajoRuntimeTests),
+            "la cuenta lleva su TenantId pero se lee y se escribe con cuentas_alta, cuentas_baja, cuentas_lectura y " +
+            "cuentas_modificacion: la lectura alcanza también a la plataforma y a Soporte TALVEG por sus concesiones"),
+        ["AspNetUserRoles"] = (nameof(Los_roles_de_cuenta_tienen_RLS_forzada_y_solo_se_escriben_en_el_Tenant_de_la_cuenta),
+            "sin columna de Tenant: sigue a la cuenta por UserId (roles_cuenta_lectura y roles_cuenta_escritura)"),
+        ["DelegacionesTenant"] = (nameof(Las_delegaciones_entre_Tenants_tienen_RLS_y_solo_las_politicas_de_sus_extremos),
+            "enlaza dos Tenants (TenantConsultoraId y TenantClienteId): se aísla por sus extremos, no por una sola columna"),
+        ["AsignacionesOperadorDelegado"] = (nameof(Las_asignaciones_de_operador_delegado_tienen_RLS_y_solo_las_politicas_de_los_extremos_de_su_delegacion),
+            "sin Tenant propio: hereda los extremos de su DelegacionesTenant"),
+        ["SolicitudesIncorporacionCartera"] = (nameof(Las_solicitudes_de_incorporacion_se_aislan_por_el_Operador_CAE_de_origen_sin_FORCE),
+            "se aísla por OperadorTenantId contra app_ctx_tenant_origen_id(): el Tenant activo es el Tenant propietario al aceptar"),
+        ["PropuestasApoyoCartera"] = (nameof(Las_propuestas_de_apoyo_se_aislan_por_el_Operador_CAE_de_origen_sin_FORCE),
+            "mismo motivo que SolicitudesIncorporacionCartera: operador_de_la_propuesta, por el Tenant de origen"),
+        ["EncargosAdministracion"] = (nameof(Los_encargos_de_administracion_se_leen_desde_las_dos_posiciones_y_no_los_escribe_el_Operador_CAE),
+            "enlaza el Tenant propietario que encarga y el Operador CAE externo que recibe: posicion_en_el_encargo lee " +
+            "desde las dos posiciones"),
+        ["RegistrosAuditoriaPlataforma"] = (nameof(La_auditoria_de_plataforma_solo_la_leen_y_la_registran_las_concesiones_globales),
+            "plano de Plataforma: TenantObjetivoId es el Tenant sobre el que actuó el Actor de Plataforma TALVEG, no un " +
+            "Tenant propietario; la leen y la registran solo las concesiones AdminPlataforma globales"),
+        ["EnviosAvisoIncidenteSeguridad"] = (nameof(global::CaeManager.IntegrationTests.Plataforma.AvisoIncidenteSeguridadBajoRuntimeTests.La_tabla_de_envios_solo_tiene_la_politica_de_lectura_del_Actor_de_Plataforma),
+            "plano de Plataforma: TenantAfectadoId es el Tenant al que se avisa de un incidente, y el envío lo lee solo " +
+            "el Actor de Plataforma TALVEG (actor_de_plataforma_lee)"),
+        ["IncidentesSeguridadSospechados"] = (nameof(global::CaeManager.IntegrationTests.Plataforma.IncidentesSeguridadBajoRuntimeTests.Las_dos_tablas_tienen_RLS_forzado_y_solo_la_politica_de_lectura),
+            "plano de Plataforma: TenantsAfectados es un uuid[] con los Tenants afectados por el incidente, que no admite " +
+            "aislamiento_tenant; el incidente lo lee solo el Actor de Plataforma TALVEG (actor_de_plataforma_lee)"),
+        ["TransicionesIncidenteSeguridad"] = (nameof(global::CaeManager.IntegrationTests.Plataforma.IncidentesSeguridadBajoRuntimeTests.Las_dos_tablas_tienen_RLS_forzado_y_solo_la_politica_de_lectura),
+            "sin columna de Tenant: cuelga de IncidentesSeguridadSospechados por FK y la lee solo el Actor de Plataforma " +
+            "TALVEG (actor_de_plataforma_lee)"),
+        ["SolicitudesAlta"] = (nameof(global::CaeManager.IntegrationTests.AltaAutonoma.SolicitudesAltaYCifPropietarioBajoRolesTests),
+            "plano de Plataforma: TenantIdCreado es el Tenant que nace al completar el alta autónoma; cerrada a los roles " +
+            "de la aplicación con RLS y FORCE sin ninguna política"),
+        ["AceptacionesSolicitudAlta"] = (nameof(global::CaeManager.IntegrationTests.AltaAutonoma.SolicitudesAltaYCifPropietarioBajoRolesTests),
+            "cuelga de SolicitudesAlta por FK y está cerrada igual: RLS y FORCE sin ninguna política"),
+        ["CifsPropietarioTenant"] = (nameof(global::CaeManager.IntegrationTests.AltaAutonoma.SolicitudesAltaYCifPropietarioBajoRolesTests),
+            "CIF del Tenant propietario fuera de Tenants: solo lo declara cae_app_aprovisionamiento " +
+            "(aprovisionamiento_declara_cif_del_tenant); ningún otro rol de la aplicación lo lee"),
+    };
+
+    /// <summary>
+    /// Políticas <c>aislamiento_tenant</c> cuya forma, quitado el nombre de la columna de Tenant, no es la de la muestra
+    /// de <see cref="PoliticaAislamientoTenantBajoRuntimeTests"/>, cada una con su motivo. Vacía hoy: las migraciones
+    /// crean todas con <c>"columna" = (SELECT app_ctx_tenant_id())</c> o con el GUC suelto que la reescritura P6
+    /// (<c>ReescrituraPoliticasContextoRls</c>) pasó a esa misma forma. Las lecturas partidas de
+    /// <see cref="LecturasPartidasPorSujetoRevisadas"/>, cuya <c>aislamiento_tenant</c> es solo de INSERT, no van aquí:
+    /// su WITH CHECK se compara con el de la muestra. Una entrada cuya política ya tiene la forma de la muestra, o ya
+    /// no existe, pone en rojo <see cref="Toda_politica_aislamiento_tenant_tiene_la_forma_de_la_muestra_probada_bajo_runtime"/>.
+    /// </summary>
+    private static readonly Dictionary<string, string> FormasDeAislamientoDistintasRevisadas = new();
+
+    /// <summary>
+    /// <b>Inventario desde el modelo de EF entero</b>, no desde <see cref="EntidadConTenant"/>: toda tabla que lleva
+    /// un Tenant, con el porqué. Una tabla entra si cumple una de estas condiciones:
+    /// <list type="bullet">
+    /// <item>es la raíz <c>Tenants</c>, cuyo <c>Id</c> es el Tenant propietario;</item>
+    /// <item>su entidad hereda de <see cref="EntidadConTenant"/>;</item>
+    /// <item>tiene una columna <c>uuid</c> cuyo nombre contiene <c>Tenant</c> (<c>TenantId</c>,
+    /// <c>TenantPropietarioId</c>, <c>PropietarioTenantId</c>, <c>OperadorTenantId</c>, <c>TenantClienteId</c>,
+    /// <c>TenantObjetivoId</c>...), que es como el modelo nombra cualquier referencia a un Tenant, o una columna
+    /// <c>uuid[]</c> con <c>Tenant</c> en el nombre (<c>TenantsAfectados</c>), que enlaza varios a la vez;</item>
+    /// <item>tiene una columna <c>uuid</c> llamada exactamente <c>UsuarioId</c>: la fila es de una cuenta, y la cuenta
+    /// es de un Tenant propietario aunque la FK no esté declarada;</item>
+    /// <item>tiene una FK a una tabla que ya está en el inventario, de forma transitiva: una hija sin columna de
+    /// Tenant hereda el Tenant de su madre.</item>
+    /// </list>
+    /// La heurística por nombre es deliberadamente amplia: un falso positivo cuesta una línea de excepción con motivo;
+    /// un falso negativo, una tabla sin RLS que nadie ve.
+    ///
+    /// <para>
+    /// El modelo de EF solo ve las tablas que tienen entidad. Las que una migración crea solo por SQL
+    /// (<c>ReservasAcuseBuzon</c>, <c>ContadoresTicketConversacion</c>) las añade
+    /// <see cref="InventarioCompletoDeTablasConTenantAsync"/> desde el catálogo vivo, con las mismas reglas.
+    /// </para>
+    /// </summary>
+    private static SortedDictionary<string, string> InventarioDeTablasConTenant(CaeManagerDbContext contexto)
+    {
+        static bool EsUuid(Microsoft.EntityFrameworkCore.Metadata.IProperty p) =>
+            p.ClrType == typeof(Guid) || p.ClrType == typeof(Guid?);
+
+        // Una colección primitiva de Guid se guarda como uuid[] (IncidentesSeguridadSospechados."TenantsAfectados").
+        static bool EsListaDeUuid(Microsoft.EntityFrameworkCore.Metadata.IProperty p) =>
+            p.ClrType != typeof(string) && typeof(IEnumerable<Guid>).IsAssignableFrom(p.ClrType);
+
+        var tipos = contexto.Model.GetEntityTypes().Where(t => t.GetTableName() is not null).ToList();
+        var inventario = new SortedDictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var tipo in tipos)
+        {
+            var tabla = tipo.GetTableName()!;
+            if (inventario.ContainsKey(tabla))
+                continue;
+
+            var columnaTenant = tipo.GetProperties()
+                .Where(p => EsUuid(p) || EsListaDeUuid(p))
+                .OrderBy(EsListaDeUuid)
+                .Select(p => (Columna: p.GetColumnName(), EsLista: EsListaDeUuid(p)))
+                .FirstOrDefault(c => c.Columna.Contains("Tenant", StringComparison.Ordinal));
+
+            if (tipo.ClrType == typeof(global::CaeManager.Domain.Tenants.Tenant))
+                inventario[tabla] = "raíz: su Id es el Tenant propietario";
+            else if (typeof(EntidadConTenant).IsAssignableFrom(tipo.ClrType))
+                inventario[tabla] = "hereda de EntidadConTenant";
+            else if (columnaTenant.Columna is not null)
+                inventario[tabla] = columnaTenant.EsLista ? $"columna {columnaTenant.Columna} (uuid[])" : $"columna {columnaTenant.Columna}";
+            else if (tipo.GetProperties().Any(p => EsUuid(p) && p.GetColumnName() == "UsuarioId"))
+                inventario[tabla] = "columna UsuarioId: la fila es de una cuenta";
+        }
+
+        // Cierre transitivo por FK: hasta que una vuelta no añada ninguna tabla.
+        bool anadida;
+        do
+        {
+            anadida = false;
+            foreach (var tipo in tipos)
+            {
+                var tabla = tipo.GetTableName()!;
+                if (inventario.ContainsKey(tabla))
+                    continue;
+
+                var madre = tipo.GetForeignKeys()
+                    .Select(fk => fk.PrincipalEntityType.GetTableName())
+                    .FirstOrDefault(principal => principal is not null && principal != tabla && inventario.ContainsKey(principal));
+                if (madre is null)
+                    continue;
+
+                inventario[tabla] = $"FK a {madre}";
+                anadida = true;
+            }
+        } while (anadida);
+
+        return inventario;
+    }
+
+    /// <summary>
+    /// <see cref="InventarioDeTablasConTenant"/> unido al <b>catálogo vivo</b> de <c>public</c>, con las mismas reglas:
+    /// la raíz <c>Tenants</c>, toda tabla con una columna <c>uuid</c> o <c>uuid[]</c> cuyo nombre contiene <c>Tenant</c>, o una <c>uuid</c> que se llama
+    /// exactamente <c>UsuarioId</c> (<c>information_schema.columns</c>), y el cierre transitivo por las FK que declara
+    /// la base (<c>pg_constraint</c>, <c>contype = 'f'</c>), que parte ya de la unión: una tabla creada por SQL que
+    /// cuelga de una entidad de EF entra igual que una que cuelga de otra tabla SQL. Las particiones quedan fuera: la
+    /// RLS que cuenta es la de su tabla madre, que sí entra, y los roles de la aplicación no tienen privilegios sobre
+    /// ellas (<c>app_particion_eventos_proteger</c>).
+    ///
+    /// <para>
+    /// <c>ColumnaTenant</c> es, por tabla, la columna de Tenant que detecta el catálogo: <c>TenantId</c> si la tiene y,
+    /// si no, la primera <c>uuid</c> cuyo nombre contiene <c>Tenant</c>. No la tienen las tablas que entran solo por
+    /// <c>UsuarioId</c>, por FK o por ser la raíz, ni las que solo tienen una columna de Tenant <c>uuid[]</c>:
+    /// <c>"col" = app_ctx_tenant_id()</c> no aísla un array, así que esas van en
+    /// <see cref="TablasConTenantDePoliticaPropia"/> con el test que fija su política.
+    /// </para>
+    /// </summary>
+    private async Task<(SortedDictionary<string, string> Inventario, Dictionary<string, string> ColumnaTenant)> InventarioCompletoDeTablasConTenantAsync(
+        CaeManagerDbContext contexto)
+    {
+        var inventario = InventarioDeTablasConTenant(contexto);
+        var columnaTenant = new Dictionary<string, string>(StringComparer.Ordinal);
+        var madres = new List<(string Hija, string Madre)>();
+
+        await using var conexion = new NpgsqlConnection(_cadenaConexion);
+        await conexion.OpenAsync();
+
+        await using (var comando = conexion.CreateCommand())
+        {
+            comando.CommandText = @"
+SELECT c.relname,
+       tenant.columna,
+       tenant.es_lista,
+       EXISTS (SELECT 1
+                 FROM information_schema.columns col
+                WHERE col.table_schema = 'public' AND col.table_name = c.relname AND col.data_type = 'uuid'
+                  AND col.column_name = 'UsuarioId')
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN LATERAL (
+    SELECT col.column_name::text AS columna, col.udt_name::text = '_uuid' AS es_lista
+      FROM information_schema.columns col
+     WHERE col.table_schema = 'public' AND col.table_name = c.relname
+       AND (col.data_type = 'uuid' OR col.udt_name::text = '_uuid')
+       AND strpos(col.column_name, 'Tenant') > 0
+     ORDER BY col.udt_name::text = '_uuid', col.column_name <> 'TenantId', col.ordinal_position
+     LIMIT 1) tenant ON true
+WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition;";
+
+            await using var lector = await comando.ExecuteReaderAsync();
+            while (await lector.ReadAsync())
+            {
+                var tabla = lector.GetString(0);
+                var columna = lector.IsDBNull(1) ? null : lector.GetString(1);
+                var esLista = !lector.IsDBNull(2) && lector.GetBoolean(2);
+
+                // Una columna uuid[] enlaza Tenants, pero "col" = app_ctx_tenant_id() no la aísla: la tabla entra en el
+                // inventario y su política la fija TablasConTenantDePoliticaPropia, no aislamiento_tenant.
+                if (columna is not null && !esLista)
+                    columnaTenant[tabla] = columna;
+
+                if (inventario.ContainsKey(tabla))
+                    continue;
+
+                if (tabla == "Tenants")
+                    inventario[tabla] = "raíz: su Id es el Tenant propietario (visto en el catálogo)";
+                else if (columna is not null)
+                    inventario[tabla] = esLista
+                        ? $"columna {columna} uuid[] (vista solo en el catálogo)"
+                        : $"columna {columna} (vista solo en el catálogo)";
+                else if (lector.GetBoolean(3))
+                    inventario[tabla] = "columna UsuarioId: la fila es de una cuenta (vista solo en el catálogo)";
+            }
+        }
+
+        await using (var comando = conexion.CreateCommand())
+        {
+            comando.CommandText = @"
+SELECT hija.relname, madre.relname
+FROM pg_constraint k
+JOIN pg_class hija ON hija.oid = k.conrelid
+JOIN pg_namespace nh ON nh.oid = hija.relnamespace
+JOIN pg_class madre ON madre.oid = k.confrelid
+JOIN pg_namespace nm ON nm.oid = madre.relnamespace
+WHERE k.contype = 'f' AND nh.nspname = 'public' AND nm.nspname = 'public'
+  AND hija.relkind IN ('r', 'p') AND NOT hija.relispartition;";
+
+            await using var lector = await comando.ExecuteReaderAsync();
+            while (await lector.ReadAsync())
+                madres.Add((lector.GetString(0), lector.GetString(1)));
+        }
+
+        // Cierre transitivo por las FK de la base: hasta que una vuelta no añada ninguna tabla.
+        bool anadida;
+        do
+        {
+            anadida = false;
+            foreach (var (hija, madre) in madres)
+            {
+                if (hija == madre || inventario.ContainsKey(hija) || !inventario.ContainsKey(madre))
+                    continue;
+
+                inventario[hija] = $"FK a {madre} (vista solo en el catálogo)";
+                anadida = true;
+            }
+        } while (anadida);
+
+        return (inventario, columnaTenant);
+    }
+
+    /// <summary>
+    /// El barrido que cierra el hueco de los dos de arriba y del de abajo: <see cref="Toda_entidad_con_TenantId_del_modelo_tiene_RLS_activo_forzado_y_con_la_politica_de_aislamiento"/>
+    /// parte de <see cref="EntidadConTenant"/>, y <see cref="Toda_tabla_con_RLS_lleva_FORCE_salvo_las_excepciones_con_su_camino"/>
+    /// parte de las tablas que ya tienen RLS, así que una tabla nueva fuera de esa jerarquía y sin RLS no la veía
+    /// ninguno. Este parte del modelo entero y del catálogo vivo (<see cref="InventarioCompletoDeTablasConTenantAsync"/>):
+    /// toda tabla que lleva un Tenant tiene RLS y FORCE, o RLS sin FORCE con su camino en <see cref="TablasConRlsSinForce"/>,
+    /// o está en <see cref="TablasConTenantSinRlsPendientes"/> con su motivo. Aquí solo se exige que exista la segunda
+    /// línea de defensa; qué política tiene cada tabla lo fijan
+    /// <see cref="Toda_tabla_con_Tenant_sin_categoria_se_aisla_por_su_columna_o_esta_clasificada_con_motivo"/> y los
+    /// tests de cada categoría.
+    /// </summary>
+    [Fact]
+    public async Task Toda_tabla_del_modelo_que_lleva_Tenant_tiene_RLS_y_FORCE_o_una_excepcion_con_motivo()
+    {
+        await using var contexto = CrearContexto();
+        var deEf = InventarioDeTablasConTenant(contexto);
+        var inventario = (await InventarioCompletoDeTablasConTenantAsync(contexto)).Inventario;
+
+        var deEntidadConTenant = contexto.Model.GetEntityTypes()
+            .Where(t => typeof(EntidadConTenant).IsAssignableFrom(t.ClrType))
+            .Select(t => t.GetTableName())
+            .Where(nombre => nombre is not null)
+            .Select(nombre => nombre!)
+            .ToList();
+
+        var estado = await LeerEstadoRlsAsync(inventario.Keys);
+
+        var sinRls = inventario.Keys
+            .Where(t => (!estado.TryGetValue(t, out var e) || !e.Habilitado) && !TablasConTenantSinRlsPendientes.ContainsKey(t))
+            .Select(t => $"{t} ({inventario[t]})")
+            .ToList();
+
+        var sinForce = inventario.Keys
+            .Where(t => estado.TryGetValue(t, out var e) && e.Habilitado && !e.Forzado && !TablasConRlsSinForce.ContainsKey(t))
+            .Select(t => $"{t} ({inventario[t]})")
+            .ToList();
+
+        var pendientesQueYaNoAplican = TablasConTenantSinRlsPendientes.Keys
+            .Where(t => !inventario.ContainsKey(t) || (estado.TryGetValue(t, out var e) && e.Habilitado))
+            .OrderBy(t => t, StringComparer.Ordinal)
+            .ToList();
+
+        using var _ = new AssertionScope();
+
+        // Control del instrumento: el inventario contiene todo lo que ya cubría el barrido por EntidadConTenant y, además,
+        // tablas que solo alcanzan la columna equivalente, la FK o la raíz. Si dejara de verlas, compararía contra menos.
+        inventario.Keys.Should().Contain(deEntidadConTenant).And.Contain(
+            ["Tenants", "AspNetUsers", "AspNetUserClaims", "ReclamacionesBuzonIntegracion", "DelegacionesTenant",
+             "AsignacionesOperadorDelegado", "TenantsAlcanzadosPorConcesion"],
+            "el inventario parte del modelo entero: raíz, columnas equivalentes a TenantId y FK a tablas con Tenant");
+        inventario.Count.Should().BeGreaterThan(deEntidadConTenant.Distinct().Count());
+        deEf.Keys.Should().Contain(["IncidentesSeguridadSospechados", "TransicionesIncidenteSeguridad"],
+            "TenantsAfectados es una columna de Tenant uuid[] y la transición cuelga de su incidente por FK: si el modelo " +
+            "dejara de verla, una tabla que enlaza Tenants por un array saldría del inventario");
+
+        // Y del catálogo: lo que ve el modelo lo ve también la unión, y además las tablas que una migración crea solo
+        // por SQL, sin entidad de EF. Si la consulta al catálogo dejara de verlas, el inventario volvería a ser solo EF.
+        inventario.Keys.Should().Contain(deEf.Keys);
+        deEf.Keys.Should().NotContain(["ReservasAcuseBuzon", "ContadoresTicketConversacion"],
+            "son tablas creadas solo por SQL: si el modelo las viera, este control dejaría de probar la mitad del catálogo");
+        inventario.Keys.Should().Contain(["ReservasAcuseBuzon", "ContadoresTicketConversacion"],
+            "tablas con TenantId creadas solo por SQL en una migración: las ve el catálogo, no el modelo");
+
+        inventario.Keys.Should().NotIntersectWith(CatalogoBaseDePlataformaSinRls.Keys,
+            "una tabla del catálogo base es global: si un día enlaza un Tenant, deja de serlo y necesita RLS");
+
+        string.Join(", ", sinRls).Should().BeEmpty(
+            "estas tablas llevan un Tenant (columna, FK o raíz) y no tienen RLS: falta su ENABLE y FORCE ROW LEVEL " +
+            "SECURITY con su política en una migración, o, si es deuda conocida, su entrada en " +
+            "TablasConTenantSinRlsPendientes con el motivo, en el mismo commit");
+
+        string.Join(", ", sinForce).Should().BeEmpty(
+            "estas tablas llevan un Tenant y tienen RLS sin FORCE: o les falta el FORCE, o tienen un camino que conecta " +
+            "como propietario y entonces van en TablasConRlsSinForce con ese camino");
+
+        string.Join(", ", pendientesQueYaNoAplican).Should().BeEmpty(
+            "estas entradas de TablasConTenantSinRlsPendientes ya no describen la base (la tabla tiene RLS o ha salido " +
+            "del inventario): retíralas en el commit que lo arregla");
+
+        TablasConTenantSinRlsPendientes.Should().NotContain(
+            e => string.IsNullOrWhiteSpace(e.Value),
+            "una tabla con Tenant sin RLS es una decisión de seguridad, y sin motivo escrito nadie podrá revisarla");
+    }
+
+    /// <summary>
+    /// El test de arriba solo exige RLS y FORCE: una tabla del inventario con RLS y una política <c>USING (true)</c>
+    /// lo pasaría. Este fija la política de las que no tienen categoría con nombre. Toda tabla del inventario que no
+    /// sea de <see cref="EntidadConTenant"/> (la fija
+    /// <see cref="Toda_entidad_con_TenantId_del_modelo_tiene_RLS_activo_forzado_y_con_la_politica_de_aislamiento"/>),
+    /// ni de <see cref="CatalogosGlobalesProtegidos"/>, <see cref="CatalogosDePrivilegio"/> o
+    /// <see cref="LecturasPartidasPorSujetoRevisadas"/>, ni esté en <see cref="TablasConTenantSinRlsPendientes"/>, tiene
+    /// <c>aislamiento_tenant</c> PERMISSIVE para todas las órdenes sobre la columna de Tenant que detecta el catálogo, con
+    /// USING y WITH CHECK sin disyunciones y que mencionan esa columna y <c>app_ctx_tenant_id()</c>, y ninguna otra
+    /// política que no esté revisada en <see cref="PoliticasRestrictivasRevisadas"/> o
+    /// <see cref="LecturasDePlataformaRevisadas"/>; o está en <see cref="TablasConTenantDePoliticaPropia"/> con el test
+    /// que fija su política y el motivo. Que la expresión dice lo mismo que la probada bajo runtime lo fija
+    /// <see cref="Toda_politica_aislamiento_tenant_tiene_la_forma_de_la_muestra_probada_bajo_runtime"/>.
+    /// </summary>
+    [Fact]
+    public async Task Toda_tabla_con_Tenant_sin_categoria_se_aisla_por_su_columna_o_esta_clasificada_con_motivo()
+    {
+        await using var contexto = CrearContexto();
+        var (inventario, columnaTenant) = await InventarioCompletoDeTablasConTenantAsync(contexto);
+
+        var deEntidadConTenant = contexto.Model.GetEntityTypes()
+            .Where(t => typeof(EntidadConTenant).IsAssignableFrom(t.ClrType))
+            .Select(t => t.GetTableName())
+            .Where(nombre => nombre is not null)
+            .Select(nombre => nombre!)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var conCategoria = CatalogosGlobalesProtegidos
+            .Concat(CatalogosDePrivilegio)
+            .Concat(LecturasPartidasPorSujetoRevisadas.Keys)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var estado = await LeerEstadoRlsAsync(inventario.Keys);
+
+        string? Discrepancia(string tabla)
+        {
+            if (!estado.TryGetValue(tabla, out var e) || !e.Habilitado)
+                return "sin RLS";
+            if (!columnaTenant.TryGetValue(tabla, out var columna))
+                return "sin columna de Tenant propia (entra por FK, por UsuarioId, por una columna uuid[] o es la raíz)";
+
+            var aislamiento = e.Politicas.FirstOrDefault(p => p.Nombre == PoliticaAislamiento);
+            if (aislamiento is null)
+                return $"sin {PoliticaAislamiento}";
+            if (!aislamiento.Permisiva || aislamiento.Comando != '*')
+                return $"{PoliticaAislamiento} {(aislamiento.Permisiva ? "PERMISSIVE" : "RESTRICTIVE")} con comando {aislamiento.Comando}";
+            if (!InspeccionTextoPoliticaRls.MencionaElAislamiento(aislamiento.Using, columna)
+                || !InspeccionTextoPoliticaRls.MencionaElAislamiento(aislamiento.WithCheck, columna)
+                || InspeccionTextoPoliticaRls.TieneDisyuncion(aislamiento.Using)
+                || InspeccionTextoPoliticaRls.TieneDisyuncion(aislamiento.WithCheck))
+                return $"{PoliticaAislamiento} no aísla por \"{columna}\" → USING {aislamiento.Using ?? "(ninguna)"} / " +
+                       $"WITH CHECK {aislamiento.WithCheck ?? "(ninguna)"}";
+
+            // Una PERMISSIVE de más se combina con OR: un USING (true) al lado de aislamiento_tenant abriría la tabla.
+            var deMas = e.Politicas
+                .Where(p => p.Nombre != PoliticaAislamiento && !EsRestrictivaRevisada(tabla, p) && !EsLecturaDePlataformaRevisada(tabla, p))
+                .Select(p => p.Permisiva ? p.Nombre : $"{p.Nombre} RESTRICTIVE")
+                .ToList();
+            return deMas.Count == 0 ? null : $"políticas sin revisar: {string.Join(", ", deMas)}";
+        }
+
+        var sinAislamiento = inventario.Keys
+            .Where(t => !deEntidadConTenant.Contains(t)
+                        && !conCategoria.Contains(t)
+                        && !TablasConTenantSinRlsPendientes.ContainsKey(t)
+                        && !TablasConTenantDePoliticaPropia.ContainsKey(t))
+            .Select(t => (Tabla: t, Discrepancia: Discrepancia(t)))
+            .Where(x => x.Discrepancia is not null)
+            .Select(x => $"{x.Tabla} ({inventario[x.Tabla]}): {x.Discrepancia}")
+            .ToList();
+
+        var clasificacionesQueYaNoAplican = TablasConTenantDePoliticaPropia.Keys
+            .Where(t => !inventario.ContainsKey(t) || Discrepancia(t) is null)
+            .OrderBy(t => t, StringComparer.Ordinal)
+            .ToList();
+
+        using var _ = new AssertionScope();
+
+        // Control del instrumento: el catálogo detecta la columna de Tenant aunque no se llame TenantId, y prefiere
+        // TenantId cuando hay varias. Si no la viera, todas las tablas caerían en «sin columna de Tenant propia».
+        columnaTenant.Should().Contain("ReclamacionesBuzonIntegracion", "TenantPropietarioId")
+            .And.Contain("ReservasAcuseBuzon", "TenantId")
+            .And.Contain("MacrosRespuesta", "TenantId");
+        inventario.Should().ContainKey("IncidentesSeguridadSospechados",
+            "el catálogo ve también la columna de Tenant uuid[] TenantsAfectados");
+        columnaTenant.Should().NotContainKey("IncidentesSeguridadSospechados",
+            "una columna uuid[] no admite \"col\" = app_ctx_tenant_id(): no es la columna por la que se exige aislamiento_tenant");
+
+        string.Join(" | ", sinAislamiento).Should().BeEmpty(
+            "estas tablas llevan un Tenant, tienen RLS y no son de ninguna categoría con nombre, pero su política no es " +
+            $"'{PoliticaAislamiento}' sobre su columna de Tenant (PERMISSIVE, todas las órdenes, USING y WITH CHECK sin " +
+            "disyunciones) o tienen otra política sin revisar: o se corrige la política en una migración, o la tabla va " +
+            "en TablasConTenantDePoliticaPropia con el test que fija su política y el motivo, en el mismo commit");
+
+        string.Join(", ", clasificacionesQueYaNoAplican).Should().BeEmpty(
+            "estas entradas de TablasConTenantDePoliticaPropia ya no describen la base (la tabla se aísla por su columna " +
+            "de Tenant o ha salido del inventario): retíralas en el commit que lo cambia");
+
+        TablasConTenantDePoliticaPropia.Keys.Should().NotIntersectWith(deEntidadConTenant,
+            "una entidad con TenantId la fija el test de EntidadConTenant, que exige aislamiento_tenant: no puede tener " +
+            "política propia a la vez");
+        TablasConTenantDePoliticaPropia.Keys.Should().NotIntersectWith(conCategoria);
+        TablasConTenantDePoliticaPropia.Keys.Should().NotIntersectWith(TablasConTenantSinRlsPendientes.Keys);
+        TablasConTenantDePoliticaPropia.Should().NotContain(
+            e => string.IsNullOrWhiteSpace(e.Value.Motivo) || string.IsNullOrWhiteSpace(e.Value.Test),
+            "una tabla con Tenant que no se aísla por su columna es una decisión de seguridad: sin el test que la fija " +
+            "y sin motivo escrito nadie podrá revisarla");
+    }
+
+    /// <summary>
+    /// <see cref="PoliticaAislamientoTenantBajoRuntimeTests"/> prueba con SQL real bajo <c>cae_app_runtime</c> que
+    /// <c>aislamiento_tenant</c> filtra, pero solo sobre su muestra de cuatro tablas; las demás solo pasaban por
+    /// <c>InspeccionTextoPoliticaRls.MencionaElAislamiento</c>, que una expresión relajada que conserve
+    /// los fragmentos también cumple (<c>COALESCE(app_ctx_tenant_id(), "TenantId")</c>, por ejemplo). Aquí se fija la
+    /// equivalencia por forma: para <b>toda</b> política <c>aislamiento_tenant</c> de <c>public</c>, con
+    /// <c>pg_get_expr</c> de su USING y su WITH CHECK y el nombre de la columna de Tenant sustituido por un marcador
+    /// (<see cref="InspeccionTextoPoliticaRls.NormalizarColumnaDeTenant"/>), el carácter permisivo, la orden, los roles y
+    /// las dos expresiones coinciden con los de una tabla de la muestra. Las lecturas partidas de
+    /// <see cref="LecturasPartidasPorSujetoRevisadas"/> tienen <c>aislamiento_tenant</c> solo de INSERT, sin USING, y su
+    /// WITH CHECK coincide con el de la muestra. Las formas distintas van en <see cref="FormasDeAislamientoDistintasRevisadas"/>.
+    /// No se compara contra un texto escrito aquí, sino contra lo que PostgreSQL devuelve para la muestra: una versión
+    /// mayor que reescriba el texto lo reescribe igual en las dos mitades.
+    /// </summary>
+    [Fact]
+    public async Task Toda_politica_aislamiento_tenant_tiene_la_forma_de_la_muestra_probada_bajo_runtime()
+    {
+        var tablasConAislamiento = new List<string>();
+        await using (var conexion = new NpgsqlConnection(_cadenaConexion))
+        {
+            await conexion.OpenAsync();
+            await using var comando = conexion.CreateCommand();
+            comando.CommandText = @"
+SELECT DISTINCT c.relname
+FROM pg_policy p
+JOIN pg_class c ON c.oid = p.polrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND p.polname = @politica;";
+            comando.Parameters.AddWithValue("politica", PoliticaAislamiento);
+            await using var lector = await comando.ExecuteReaderAsync();
+            while (await lector.ReadAsync())
+                tablasConAislamiento.Add(lector.GetString(0));
+        }
+
+        var muestra = PoliticaAislamientoTenantBajoRuntimeTests.Muestra.Keys.ToList();
+        var estado = await LeerEstadoRlsAsync(tablasConAislamiento.Union(muestra).ToList());
+
+        static (bool Permisiva, char Comando, string Roles, string? Using, string? WithCheck) Forma(PoliticaRls p) =>
+            (p.Permisiva, p.Comando, string.Join(",", p.Roles ?? []),
+             InspeccionTextoPoliticaRls.NormalizarColumnaDeTenant(p.Using),
+             InspeccionTextoPoliticaRls.NormalizarColumnaDeTenant(p.WithCheck));
+
+        PoliticaRls? AislamientoDe(string tabla) =>
+            estado.TryGetValue(tabla, out var e) ? e.Politicas.FirstOrDefault(p => p.Nombre == PoliticaAislamiento) : null;
+
+        var canonicas = muestra
+            .Select(AislamientoDe)
+            .Where(p => p is not null)
+            .Select(p => Forma(p!))
+            .ToHashSet();
+
+        bool TieneLaForma(string tabla, PoliticaRls politica)
+        {
+            var forma = Forma(politica);
+            return LecturasPartidasPorSujetoRevisadas.ContainsKey(tabla)
+                ? forma.Permisiva && forma.Comando == 'a' && forma.Using is null
+                  && canonicas.Any(c => c.Roles == forma.Roles && c.WithCheck == forma.WithCheck)
+                : canonicas.Contains(forma);
+        }
+
+        var distintas = tablasConAislamiento
+            .Where(t => !FormasDeAislamientoDistintasRevisadas.ContainsKey(t))
+            .Select(t => (Tabla: t, Politica: AislamientoDe(t)!))
+            .Where(x => !TieneLaForma(x.Tabla, x.Politica))
+            .OrderBy(x => x.Tabla, StringComparer.Ordinal)
+            .Select(x => $"{x.Tabla} → {Forma(x.Politica)}")
+            .ToList();
+
+        var revisadasQueYaNoAplican = FormasDeAislamientoDistintasRevisadas.Keys
+            .Where(t => AislamientoDe(t) is not { } p || TieneLaForma(t, p))
+            .OrderBy(t => t, StringComparer.Ordinal)
+            .ToList();
+
+        using var _ = new AssertionScope();
+
+        // Control del instrumento: la muestra tiene su política y cada forma canónica es la que la prueba de runtime da
+        // por buena — PERMISSIVE, todas las órdenes, USING y WITH CHECK sobre la columna de Tenant contra
+        // app_ctx_tenant_id(), sin disyunciones. Si la muestra se relajara, este test compararía contra la relajación;
+        // la prueba de runtime se pondría roja, y esto también.
+        muestra.Where(t => AislamientoDe(t) is null).Should().BeEmpty(
+            $"toda tabla de la muestra de runtime tiene que tener '{PoliticaAislamiento}'");
+        canonicas.Should().NotBeEmpty();
+        foreach (var canonica in canonicas)
+        {
+            canonica.Permisiva.Should().BeTrue();
+            canonica.Comando.Should().Be('*');
+            foreach (var expresion in new[] { canonica.Using, canonica.WithCheck })
+            {
+                expresion.Should().NotBeNull();
+                expresion!.Should().Contain(InspeccionTextoPoliticaRls.MarcadorColumnaTenant).And.Contain("app_ctx_tenant_id()")
+                    .And.NotContain("current_setting(");
+                InspeccionTextoPoliticaRls.TieneDisyuncion(expresion).Should().BeFalse();
+            }
+        }
+
+        tablasConAislamiento.Should().Contain(muestra).And.HaveCountGreaterThan(muestra.Count,
+            "si el barrido no encontrara más políticas que las de la muestra, compararía contra nada");
+
+        string.Join(" | ", distintas).Should().BeEmpty(
+            $"estas políticas '{PoliticaAislamiento}' no tienen la forma de la muestra probada bajo cae_app_runtime " +
+            $"(PoliticaAislamientoTenantBajoRuntimeTests), con la columna de Tenant sustituida: formas canónicas " +
+            $"[{string.Join(" ; ", canonicas)}]. O se corrige la política en una migración, o la forma distinta va en " +
+            "FormasDeAislamientoDistintasRevisadas con su motivo, en el mismo commit");
+
+        string.Join(", ", revisadasQueYaNoAplican).Should().BeEmpty(
+            "estas entradas de FormasDeAislamientoDistintasRevisadas ya no describen la base (la política tiene la forma " +
+            "de la muestra o no existe): retíralas en el commit que lo cambia");
+
+        FormasDeAislamientoDistintasRevisadas.Should().NotContain(
+            e => string.IsNullOrWhiteSpace(e.Value),
+            "una forma de aislamiento distinta de la probada bajo runtime es una decisión de seguridad, y sin motivo " +
+            "escrito nadie podrá revisarla");
+    }
+
     [Fact]
     public async Task Toda_entidad_con_TenantId_del_modelo_tiene_RLS_activo_forzado_y_con_la_politica_de_aislamiento()
     {
@@ -577,7 +1186,12 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
         // columna que discrimina y la variable de sesión que la alimenta. No se
         // compara el texto completo a propósito — Postgres lo normaliza y
         // reescribe casts, y un test que dependa de esa forma exacta se romperá
-        // con la próxima versión mayor sin que nada esté mal.
+        // con la próxima versión mayor sin que nada esté mal. Esto solo cierra
+        // la reescritura más barata: una expresión relajada que conserve los
+        // fragmentos pasaría aquí. La detecta la comparación de forma con la
+        // muestra (Toda_politica_aislamiento_tenant_tiene_la_forma_de_la_muestra_probada_bajo_runtime),
+        // y la muestra la prueba con SQL real bajo cae_app_runtime
+        // (PoliticaAislamientoTenantBajoRuntimeTests).
         var conExpresionSospechosa = conRls
             .Select(t => (Tabla: t, Politica: estado[t].Politicas.FirstOrDefault(p => p.Nombre == PoliticaAislamiento)))
             .Where(x => x.Politica is not null)
@@ -653,6 +1267,9 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
             e => string.IsNullOrWhiteSpace(e.Value),
             "una tabla global sin RLS es una decisión de seguridad, y sin motivo escrito nadie podrá revisarla");
         CatalogoBaseDePlataformaSinRls.Keys.Should().NotIntersectWith(ExcepcionesDocumentadas.Keys);
+
+        // La deuda conocida de la auditoría de 2026-12-07 no es un catálogo global: son tablas con Tenant.
+        CatalogoBaseDePlataformaSinRls.Keys.Should().NotIntersectWith(TablasConTenantSinRlsPendientes.Keys);
     }
 
     [Fact]
@@ -717,6 +1334,12 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
     /// perdido RLS o ya no existe también pone el test en rojo, para que no quede una
     /// exención escrita que nadie ejerce. Y su <c>Camino</c> tiene que seguir existiendo: si el
     /// fichero que justificaba la excepción desaparece, el motivo hay que revisarlo.
+    /// </para>
+    ///
+    /// <para>
+    /// Parte de las tablas que <b>ya</b> tienen RLS: una tabla sin RLS no la ve. Esa mitad la cubre
+    /// <see cref="Toda_tabla_del_modelo_que_lleva_Tenant_tiene_RLS_y_FORCE_o_una_excepcion_con_motivo"/>,
+    /// que parte del modelo.
     /// </para>
     /// </summary>
     [Fact]
