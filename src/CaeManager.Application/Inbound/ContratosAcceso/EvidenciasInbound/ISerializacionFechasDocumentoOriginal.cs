@@ -3,10 +3,15 @@ using CaeManager.Domain.Common;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 
-/// <summary>Relee el Documento original con traza de lectura y mantiene el cerrojo de fechas hasta confirmar el veredicto.</summary>
+/// <summary>
+/// Bajo el cerrojo de fechas, comprueba la autoridad antes de releer el Documento original. Un resultado de
+/// <c>comprobarAntesDeLeer</c> interrumpe la operación sin dar lectura. La traza se confirma antes de abrir la
+/// transacción del veredicto y el cerrojo se mantiene hasta que esta termina.
+/// </summary>
 public interface ISerializacionFechasDocumentoOriginal
 {
     Task<TResult> EjecutarAsync<TResult>(
-        Guid contratoAccesoId, Guid documentoId, Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion,
+        Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarAntesDeLeer,
+        Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion,
         CancellationToken cancellationToken) where TResult : Result;
 }

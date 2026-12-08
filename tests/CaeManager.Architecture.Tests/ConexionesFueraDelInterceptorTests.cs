@@ -137,16 +137,19 @@ public class ConexionesFueraDelInterceptorTests
         // serviría, porque comprobaría la clave usándola para firmar.
         "src/CaeManager.Infrastructure/Persistence/ContextoRls/ClaveContextoRlsHealthCheck.cs",
 
-        // Relectura Inbound bajo el cerrojo de fechas del Documento: NO abre una
-        // conexión al margen de EF. Llama a OpenConnectionAsync de la
-        // DatabaseFacade de un CaeManagerDbContext creado con las MISMAS
-        // opciones del scope (CrearContextoIndependiente), así que la apertura
-        // pasa por TenantRlsConnectionInterceptor.ConnectionOpenedAsync y lleva
-        // app.tenant_id, el contexto firmado y el SET ROLE de la sesión. La abre
-        // antes de la transacción del veredicto solo para no retener el cerrojo
-        // esperando una plaza del pool.
-        "src/CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs",
     ];
+
+    // La apertura pasa por EF y su interceptor. La referencia a su conexión sirve para descartar la sesión física
+    // si falla la liberación del cerrojo; todas las demás coincidencias del fichero se inspeccionan.
+    private const string RutaCerrojo = "src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs";
+    private const string ReferenciaDeEf = "var conexion = (NpgsqlConnection)contexto.Database.GetDbConnection();";
+    private const string AperturaDeEf = "await contexto.Database.OpenConnectionAsync(ct);";
+
+    private static bool EsInvocacionDeclarada(string ruta, string linea) =>
+        ruta == RutaCerrojo && linea.Trim() is ReferenciaDeEf or AperturaDeEf;
+
+    private static IEnumerable<string> AccesosSinDeclarar(string ruta, IEnumerable<string> lineas) =>
+        lineas.Where(l => PatronConexionCruda.IsMatch(l) && !EsInvocacionDeclarada(ruta, l));
 
     [Fact]
     public void Solo_los_puntos_autorizados_abren_conexiones_al_margen_de_EF()
@@ -175,7 +178,7 @@ public class ConexionesFueraDelInterceptorTests
                 var rutaRelativa = Path.GetRelativePath(raiz, archivo).Replace(Path.DirectorySeparatorChar, '/');
                 if (ArchivosAutorizados.Contains(rutaRelativa)) continue;
 
-                if (File.ReadLines(archivo).Any(linea => PatronConexionCruda.IsMatch(linea)))
+                if (AccesosSinDeclarar(rutaRelativa, File.ReadLines(archivo)).Any())
                     infractores.Add(rutaRelativa);
             }
         }
@@ -205,6 +208,20 @@ public class ConexionesFueraDelInterceptorTests
         encontrados.Should().Be(ArchivosAutorizados.Count,
             "cada archivo de la lista tiene que seguir abriendo una conexión cruda; si ya no lo hace, sobra de la " +
             "lista y dejarlo ahí solo relaja el ratchet");
+
+        File.ReadLines(Path.Combine(raiz, RutaCerrojo)).Where(l => EsInvocacionDeclarada(RutaCerrojo, l))
+            .Select(l => l.Trim()).Should().BeEquivalentTo([ReferenciaDeEf, AperturaDeEf],
+                "cada invocación declarada aparece exactamente una vez");
+    }
+
+    [Fact]
+    public void La_apertura_por_EF_no_exime_otras_coincidencias_del_mismo_fichero()
+    {
+        const string otraApertura = "await origen.OpenConnectionAsync(ct);";
+        const string dosAccesos = AperturaDeEf + " origen.CreateConnection();";
+        AccesosSinDeclarar(RutaCerrojo, [ReferenciaDeEf, AperturaDeEf, otraApertura, dosAccesos])
+            .Should().Equal(otraApertura, dosAccesos);
+        AccesosSinDeclarar("Otro.cs", [AperturaDeEf]).Should().ContainSingle();
     }
 
     private static string RaizDelRepositorio()

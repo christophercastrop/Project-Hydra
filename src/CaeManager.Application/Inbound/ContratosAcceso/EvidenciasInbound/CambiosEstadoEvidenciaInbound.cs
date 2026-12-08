@@ -81,9 +81,10 @@ public class ValidarEvidenciaInboundCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var evidencia = await EvidenciaVisible.ObtenerAsync(
-            request.EvidenciaId, repositorio, contratosContext, alcanceDatos, currentUser, cancellationToken);
-        if (evidencia is null || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+        var evidencia = await repositorio.ObtenerVigentePorIdAsync(request.EvidenciaId, cancellationToken);
+        if (evidencia is null || !await LecturaInboundAutoridad.PuedeLeerAsync(
+                evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
+            || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
         if (evidencia.Estado != EstadoAcreditacion.Rechazada)
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
@@ -95,29 +96,30 @@ public class ValidarEvidenciaInboundCommandHandler(
         if (request.FechasVistas is null)
             new ValidarEvidenciaInboundCommandValidator().ValidateAndThrow(request);
 
-        return await serializacionFechas.EjecutarAsync(evidencia.ContratoAccesoId, evidencia.DocumentoOrigenId, async (original, ct) =>
-        {
-            // La transacción vacía el seguimiento si se reintenta: la evidencia que se guarda se lee dentro, rastreada,
-            // y se vuelve a comprobar que sigue visible y rechazada.
-            evidencia = await EvidenciaVisible.ObtenerAsync(
-                request.EvidenciaId, repositorio, contratosContext, alcanceDatos, currentUser, ct);
-            if (evidencia is null)
-                return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
-            if (evidencia.Estado != EstadoAcreditacion.Rechazada)
-                return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
-            if (original is null)
-                return Result.Fallo(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar);
-            if (original.SubidoPorQuienLee)
-                return Result.Fallo(EvidenciaInboundErrores.ValidaLoQueSubio);
-            if (!request.FechasVistas!.CoincidenCon(original.FechaEmision, original.FechaVencimiento)
-                || !request.FechasVistas.CoincidenCon(evidencia.FechaEmision, evidencia.FechaVencimiento))
-                return Result.Fallo(ConcurrenciaOptimista.Conflicto("el Documento original"));
+        return await serializacionFechas.EjecutarAsync<Result>(evidencia.ContratoAccesoId, evidencia.DocumentoOrigenId,
+            async ct => await LecturaInboundAutoridad.PuedeLeerAsync(evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
+                ? null : Result.Fallo(EvidenciaInboundErrores.NoEncontrada),
+            async (original, ct) =>
+            {
+                var vigente = await repositorio.ObtenerVigentePorIdAsync(request.EvidenciaId, ct);
+                if (vigente is null || !await LecturaInboundAutoridad.PuedeLeerAsync(
+                        vigente.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct))
+                    return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
+                if (vigente.Estado != EstadoAcreditacion.Rechazada)
+                    return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
+                if (original is null)
+                    return Result.Fallo(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar);
+                if (original.SubidoPorQuienLee)
+                    return Result.Fallo(EvidenciaInboundErrores.ValidaLoQueSubio);
+                if (!request.FechasVistas!.CoincidenCon(original.FechaEmision, original.FechaVencimiento)
+                    || !request.FechasVistas.CoincidenCon(vigente.FechaEmision, vigente.FechaVencimiento))
+                    return Result.Fallo(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
-            evidencia.Validar(usuarioId, reloj.GetUtcNow().UtcDateTime);
-            await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, ct);
-            await unitOfWork.SaveChangesAsync(ct);
-            return Result.Exito();
-        }, cancellationToken);
+                vigente.Validar(usuarioId, reloj.GetUtcNow().UtcDateTime);
+                await repositorio.RegistrarCambioDeVeredictoAsync(vigente, ct);
+                await unitOfWork.SaveChangesAsync(ct);
+                return Result.Exito();
+            }, cancellationToken);
     }
 }
 

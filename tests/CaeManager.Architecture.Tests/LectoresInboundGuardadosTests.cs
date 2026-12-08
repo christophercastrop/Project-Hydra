@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using CaeManager.Architecture.Tests.Soporte;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Plataforma;
 using FluentAssertions;
 using Microsoft.CodeAnalysis;
@@ -25,10 +26,10 @@ namespace CaeManager.Architecture.Tests;
 /// </para>
 ///
 /// <para>
-/// Además fija que nadie en <c>src</c> instancia los dos lectores entre Tenants fuera de su registro en la inyección de dependencias:
-/// por el fuente (nombre de la clase en código o en una cadena, en .cs y .razor) y por el IL de los ensamblados de
-/// <c>src</c>. Quien las instanciara por su cuenta se saltaría la lista de consumidores de
-/// <see cref="ConsumidoresDelLectorInboundAcotadosTests"/>, que mira las interfaces.
+/// Además fija las referencias concretas de los lectores entre Tenants y del adaptador de relectura, por el fuente
+/// (.cs y .razor) y por el IL de los ensamblados de <c>src</c>. Se admite el registro de dependencias y la invocación
+/// concreta del lector de Documentos bajo el cerrojo. El resto de consumidores usa los puertos acotados por
+/// <see cref="ConsumidoresDelLectorInboundAcotadosTests"/>.
 /// </para>
 ///
 /// <para>
@@ -279,50 +280,41 @@ public class LectoresInboundGuardadosTests
             .ToList();
         ficheros.Should().HaveCountGreaterThan(500, "el instrumento tiene que recorrer src entero");
 
+        (Type Tipo, string Ruta)[] concretos = [.. Lectores, (typeof(SerializacionFechasDocumentoOriginal), RutaRelectura)];
         var infractoras = new List<string>();
         var enElRegistro = 0;
-        var enCreadoresDeclarados = new Dictionary<string, int>();
+        var enLaRelectura = 0;
         foreach (var fichero in ficheros)
         {
             var relativa = Path.GetRelativePath(src, fichero).Replace('\\', '/');
             var texto = File.ReadAllText(fichero);
-            foreach (var (tipo, ruta) in Lectores.Where(l => relativa != l.Ruta))
+            foreach (var (tipo, _) in concretos.Where(l => relativa != l.Ruta))
             {
-                var menciones = Menciones(texto, tipo.Name, razor: fichero.EndsWith(".razor", StringComparison.Ordinal), relativa == RegistroDi);
-                if (relativa == CreadorDeclarado.Ruta && tipo == CreadorDeclarado.Tipo)
-                {
-                    enCreadoresDeclarados[relativa] = menciones.Count;
-                    continue;
-                }
+                var menciones = Menciones(texto, tipo.Name, razor: fichero.EndsWith(".razor", StringComparison.Ordinal),
+                    relativa == RegistroDi, relativa == RutaRelectura && tipo == typeof(LectorDocumentosInboundEnBase));
 
                 foreach (var linea in menciones)
                 {
                     if (linea > 0)
                         infractoras.Add($"{relativa}:{linea} {tipo.Name}");
-                    else
+                    else if (linea == 0)
                         enElRegistro++;
+                    else
+                        enLaRelectura++;
                 }
             }
         }
 
         infractoras.Should().BeEmpty("solo el registro de dependencias crea los lectores; otro sitio se saltaría a sus consumidores acotados");
-        enElRegistro.Should().Be(Lectores.Length, "control: el registro nombra cada lector una vez, como implementación de su interfaz");
-        enCreadoresDeclarados.Should().Equal(
-            new Dictionary<string, int> { [CreadorDeclarado.Ruta] = CreadorDeclarado.Menciones },
-            "la relectura bajo cerrojo crea el lector de Documentos una sola vez, y nada más en ese fichero lo nombra");
+        enElRegistro.Should().Be(concretos.Length, "control: el registro nombra cada implementación concreta una vez");
+        enLaRelectura.Should().Be(1, "la única construcción fuera del registro sirve al listado en autocommit bajo el cerrojo");
     }
 
-    /// <summary>
-    /// La única excepción al registro: la relectura Inbound bajo el cerrojo de fechas del Documento necesita el lector de
-    /// Documentos sobre otra conexión con la misma identidad firmada (un <c>CaeManagerDbContext</c> con las opciones del
-    /// scope), para que la traza de la lectura sobreviva al rollback del veredicto; la inyección no puede dárselo porque el
-    /// lector del scope va sobre el contexto que tiene abierta la transacción. La guarda <c>ExigirFueraDeTransaccion</c>
-    /// sigue mirando ese otro contexto, que no tiene transacción. Quién puede pedir esa relectura lo acota
-    /// <c>ConsumidoresDelLectorInboundAcotadosTests.Solo_los_handlers_de_veredicto_piden_la_relectura_Inbound_bajo_cerrojo</c>:
-    /// los dos handlers de veredicto, que deciden antes la cartera.
-    /// </summary>
-    private static readonly (string Ruta, Type Tipo, int Menciones) CreadorDeclarado =
-        ("CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs", typeof(LectorDocumentosInboundEnBase), 1);
+    // La construcción y el listado forman una sola expresión. La guarda del lector sigue comprobando que se llama
+    // fuera de la transacción y el trinquete de consumidores acota quién puede pedir ese listado.
+    private const string RutaRelectura = "CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs";
+    private const string InvocacionRelectura =
+        "new LectorDocumentosInboundEnBase(dbContext).DocumentosAutorizadosAsync(contratoAccesoId, token)";
 
     // Un método asíncrono nombra el tipo desde su máquina de estados, un tipo anidado generado por el compilador.
     private static Type Exterior(Type tipo)
@@ -338,9 +330,9 @@ public class LectoresInboundGuardadosTests
         string[] ensamblados =
             ["CaeManager.Domain", "CaeManager.Application", "CaeManager.Infrastructure", "CaeManager.Web", "CaeManager.Migrations.PostgreSQL"];
 
-        foreach (var (tipo, _) in Lectores)
+        foreach (var tipo in Lectores.Select(l => l.Tipo).Append(typeof(SerializacionFechasDocumentoOriginal)))
         {
-            Type[] esperados = tipo == CreadorDeclarado.Tipo
+            Type[] esperados = tipo == typeof(LectorDocumentosInboundEnBase)
                 ? [typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
                     typeof(CaeManager.Infrastructure.Inbound.Persistence.SerializacionFechasDocumentoOriginal)]
                 : [typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions)];
@@ -353,6 +345,20 @@ public class LectoresInboundGuardadosTests
                     esperados,
                     $"{tipo.Name}: un new, un ActivatorUtilities o un typeof fuera del registro crearía el lector sin pasar por él");
         }
+    }
+
+    [Fact]
+    public void La_relectura_solo_admite_la_construccion_unida_a_su_listado()
+    {
+        const string nombre = nameof(LectorDocumentosInboundEnBase);
+        Menciones($"class C {{ object F() => {InvocacionRelectura}; }}", nombre, razor: false, esRegistro: false, esRelectura: true)
+            .Should().Equal([-1]);
+        var otraConsulta = InvocacionRelectura.Replace("DocumentosAutorizadosAsync", "AutorizacionDelContratoAsync", StringComparison.Ordinal);
+        Menciones($"class C {{ object F() => {otraConsulta}; }}", nombre, razor: false, esRegistro: false, esRelectura: true)
+            .Should().Equal([1]);
+        var otroContexto = InvocacionRelectura.Replace("(dbContext)", "(contextoAjeno)", StringComparison.Ordinal);
+        Menciones($"class C {{ object F() => {otroContexto}; }}", nombre, razor: false, esRegistro: false, esRelectura: true)
+            .Should().Equal([1]);
     }
 
     [Fact]
@@ -376,10 +382,10 @@ public class LectoresInboundGuardadosTests
 
     /// <summary>
     /// Las líneas (desde 1) donde el fuente nombra la clase en código o en una cadena; en el registro de dependencias, la
-    /// mención como argumento de tipo de un <c>Add…</c> sale como 0 (permitida). En un .razor, cualquier mención fuera de
-    /// comentarios cuenta, con línea 1.
+    /// mención como argumento de tipo de un <c>Add…</c> sale como 0. La invocación declarada de la relectura sale
+    /// como -1. En un .razor, cualquier mención fuera de comentarios cuenta, con línea 1.
     /// </summary>
-    private static List<int> Menciones(string texto, string nombre, bool razor, bool esRegistro)
+    private static List<int> Menciones(string texto, string nombre, bool razor, bool esRegistro, bool esRelectura = false)
     {
         if (razor)
             return LimpiadorDeComentarios.Quitar(texto, razor: true).Contains(nombre, StringComparison.Ordinal) ? [1] : [];
@@ -400,6 +406,17 @@ public class LectoresInboundGuardadosTests
                 : token.Parent is LiteralExpressionSyntax or InterpolatedStringTextSyntax && token.ValueText.Contains(nombre, StringComparison.Ordinal);
             if (!nombra)
                 continue;
+
+            if (esRelectura
+                && token.Parent is IdentifierNameSyntax
+                {
+                    Parent: ObjectCreationExpressionSyntax { Parent: MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax llamada } }
+                }
+                && llamada.ToString() == InvocacionRelectura)
+            {
+                lineas.Add(-1);
+                continue;
+            }
 
             var permitida = esRegistro
                             && token.Parent is IdentifierNameSyntax { Parent: TypeArgumentListSyntax { Parent: GenericNameSyntax g } }

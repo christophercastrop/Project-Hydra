@@ -1067,10 +1067,13 @@ public class EvidenciasInboundTests
         public Action? AntesDeReleer { get; set; }
 
         public async Task<TResult> EjecutarAsync<TResult>(
-            Guid contratoAccesoId, Guid documentoId, Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion,
+            Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarAntesDeLeer,
+            Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion,
             CancellationToken cancellationToken) where TResult : Result
         {
             AntesDeReleer?.Invoke();
+            if (await comprobarAntesDeLeer(cancellationToken) is { } negativa)
+                return negativa;
             var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
             return await operacion(documentos.SingleOrDefault(d => d.DocumentoId == documentoId), cancellationToken);
         }
@@ -1186,6 +1189,9 @@ public class EvidenciasInboundTests
 
         public Task<EvidenciaInbound?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Agregadas.FirstOrDefault(e => e.Id == id));
+
+        public Task<EvidenciaInbound?> ObtenerVigentePorIdAsync(Guid id, CancellationToken cancellationToken) =>
+            ObtenerPorIdAsync(id, cancellationToken);
 
         public Task AgregarAsync(EvidenciaInbound evidencia, CancellationToken cancellationToken)
         {

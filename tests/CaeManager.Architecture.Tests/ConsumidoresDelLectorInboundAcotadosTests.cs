@@ -143,13 +143,18 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     public void Solo_los_handlers_de_veredicto_piden_la_relectura_Inbound_bajo_cerrojo()
     {
         Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler)];
+        var adaptador = typeof(CaeManager.Infrastructure.Inbound.Persistence.SerializacionFechasDocumentoOriginal);
+        var registroDi = typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions);
         NombranEnIl(typeof(ISerializacionFechasDocumentoOriginal)).Select(Exterior).Distinct().Should().BeEquivalentTo(
             [
                 .. handlers,
-                typeof(CaeManager.Infrastructure.Inbound.Persistence.SerializacionFechasDocumentoOriginal),
-                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+                adaptador,
+                registroDi,
             ],
             "la relectura deja traza en el Tenant propietario y solo se pide después de decidir la cartera");
+
+        NombranEnIl(adaptador).Select(Exterior).Where(t => t != adaptador).Distinct().Should().BeEquivalentTo([registroDi],
+            "una dependencia del adaptador concreto también debe pasar por el puerto reservado a los handlers de veredicto");
 
         foreach (var handler in handlers)
             handler.GetConstructors().Single().GetParameters().Select(p => p.ParameterType)
@@ -160,8 +165,8 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         var lectorConcreto = typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorDocumentosInboundEnBase);
         NombranEnIl(lectorConcreto).Select(Exterior).Where(t => t != lectorConcreto).Distinct().Should().BeEquivalentTo(
             [
-                typeof(CaeManager.Infrastructure.Inbound.Persistence.SerializacionFechasDocumentoOriginal),
-                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+                adaptador,
+                registroDi,
             ],
             "el lector concreto lee otro Tenant sin la cartera; construirlo en otro sitio saltaría la lista de consumidores");
     }

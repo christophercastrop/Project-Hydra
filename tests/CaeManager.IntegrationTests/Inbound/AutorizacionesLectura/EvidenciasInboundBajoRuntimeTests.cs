@@ -36,6 +36,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -403,7 +404,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Correccion_y_veredicto_retienen_el_mismo_cerrojo_y_un_guardado_fallido_conserva_la_traza()
+    public async Task Con_una_plaza_de_pool_el_veredicto_retiene_el_cerrojo_y_el_rollback_conserva_la_traza()
     {
         await using (var contextoCorreccion = Contexto(_contratista.Id, _usuarioContratista))
         {
@@ -418,7 +419,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         (await CerrojoDeFormacionDisponibleAsync()).Should().BeTrue("control positivo tras deshacer la corrección");
 
-        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        await using var contexto = Contexto(_lector.Id, _usuarioLector, plazasPool: 1, conReintentos: true);
         var falloDeGuardado = new InvalidOperationException("Fallo de prueba después de guardar y antes de confirmar.");
         var unidad = new UnidadDeTrabajoDePrueba(async ct =>
         {
@@ -439,6 +440,75 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             "la lectura inicial y la final se confirmaron incluso al deshacer el veredicto");
         trazas.Should().ContainSingle(a => a.Tipo == TipoAccesoLecturaInbound.Apertura && a.DocumentoId == _formacion);
         Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Un_fallo_despues_del_commit_conserva_el_archivo_de_la_evidencia_confirmada()
+    {
+        var falloDeCierre = new InvalidOperationException("Fallo de prueba después del COMMIT.");
+        await using var contexto = Contexto(_lector.Id, _usuarioLector, extra: new FalloDespuesDelCommit(falloDeCierre));
+        Func<Task> comando = () => CrearRegistro(contexto, contexto)
+            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+
+        (await comando.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(falloDeCierre);
+
+        await using var verificacion = Contexto(_lector.Id, _usuarioLector);
+        var evidencia = await verificacion.EvidenciasInbound.SingleAsync();
+        await using var archivo = await Almacen(_lector.Id).AbrirAsync(evidencia.ArchivoUrl!);
+        using var contenido = new MemoryStream();
+        await archivo.CopyToAsync(contenido);
+        contenido.ToArray().Should().Equal(ContenidoOriginal);
+        (await CerrojoDeFormacionDisponibleAsync()).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Registrar_y_revalidar_deniegan_antes_de_releer_si_la_cartera_se_revoca_durante_la_espera(bool revalidar)
+    {
+        var evidenciaId = revalidar ? await RegistrarRechazadaAsync() : (Guid?)null;
+        var listadosPrevios = (await AccesosEnElTenantPropietarioAsync()).Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado);
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var alcance = new CarteraMemoizada(_cliente);
+        var resultado = await CambiarMientrasEsperaElCerrojoAsync<Result>(
+            async () => evidenciaId is { } id
+                ? await CrearRevalidacion(contexto, contexto, alcance, alcance).Handle(new(id, Vistas(_formacion)), CancellationToken.None)
+                : await CrearRegistro(contexto, contexto, alcance, alcance)
+                    .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None),
+            () =>
+            {
+                alcance.Revocar();
+                return Task.CompletedTask;
+            });
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
+        (await AccesosEnElTenantPropietarioAsync()).Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado)
+            .Should().Be(listadosPrevios + (revalidar ? 0 : 1), "solo Registrar da su lectura inicial antes de la revocación");
+        var evidencias = await contexto.EvidenciasInbound.AsNoTracking().ToListAsync();
+        if (revalidar)
+            evidencias.Should().ContainSingle().Which.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        else
+            evidencias.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Revalidar_usa_el_estado_confirmado_mientras_esperaba_y_no_intenta_guardar()
+    {
+        var evidenciaId = await RegistrarRechazadaAsync();
+        var unidad = new UnidadDeTrabajoDePrueba(_ => throw new InvalidOperationException("No se debe intentar guardar."));
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+
+        var resultado = await CambiarMientrasEsperaElCerrojoAsync(
+            () => CrearRevalidacion(contexto, unidad).Handle(new(evidenciaId, Vistas(_formacion)), CancellationToken.None),
+            async () =>
+            {
+                await using var otroContexto = Contexto(_lector.Id, _usuarioLector);
+                var vigente = await otroContexto.EvidenciasInbound.SingleAsync(e => e.Id == evidenciaId);
+                vigente.Validar(_usuarioLector, DateTime.UtcNow);
+                await otroContexto.SaveChangesAsync();
+            });
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
     }
 
     // El camino real de los escritores (RenovarDocumento en el mismo registro, CorregirRevisionIa, AplicarDeteccionIa):
@@ -869,19 +939,55 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         return resultado.Valor;
     }
 
-    private RegistrarEvidenciaInboundCommandHandler CrearRegistro(CaeManagerDbContext contexto, IUnitOfWork unidad)
+    private async Task<Guid> RegistrarRechazadaAsync()
+    {
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var resultado = await CrearRegistro(contexto, contexto).Handle(
+            new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion),
+                new(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos")), CancellationToken.None);
+        resultado.EsExitoso.Should().BeTrue();
+        return resultado.Valor;
+    }
+
+    private RegistrarEvidenciaInboundCommandHandler CrearRegistro(CaeManagerDbContext contexto, IUnitOfWork unidad,
+        IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null)
     {
         var almacen = Almacen(_lector.Id);
-        return new(contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
+        return new(contexto, contexto, contexto, alcance ?? Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
             new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
             new EvidenciaInboundRepository(contexto), unidad, TimeProvider.System, contexto,
             NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
-            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto));
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto, invalidador));
     }
 
-    private static SerializacionFechasDocumentoOriginal SerializarFechas(CaeManagerDbContext contexto) =>
-        new(contexto, new TransaccionDeComando(contexto));
+    private ValidarEvidenciaInboundCommandHandler CrearRevalidacion(CaeManagerDbContext contexto, IUnitOfWork unidad,
+        IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null) =>
+        new(new EvidenciaInboundRepository(contexto), contexto, alcance ?? Alcance(), Usuario(), unidad, TimeProvider.System,
+            new AutorizacionInboundQuePermite(), SerializarFechas(contexto, invalidador), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)));
+
+    private static SerializacionFechasDocumentoOriginal SerializarFechas(CaeManagerDbContext contexto, IInvalidadorAlcance? invalidador = null) =>
+        new(contexto, new TransaccionDeComando(contexto, invalidador), invalidador ?? new InvalidadorAlcanceInerte());
+
+    private async Task<T> CambiarMientrasEsperaElCerrojoAsync<T>(Func<Task<T>> comando, Func<Task> cambiar)
+    {
+        await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
+        await using var transaccion = await contexto.Database.BeginTransactionAsync();
+        var clave = "app.fechas_documento:" + _formacion;
+        await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))");
+        var veredicto = comando();
+        try
+        {
+            (await AlguienEsperaUnCerrojoAsync(TimeSpan.FromSeconds(15))).Should().BeTrue();
+            await cambiar();
+        }
+        finally
+        {
+            await transaccion.RollbackAsync();
+            await ((Task)veredicto).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        }
+        return await veredicto;
+    }
 
     private async Task<bool> CerrojoDeFormacionDisponibleAsync()
     {
@@ -930,6 +1036,25 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private sealed class UnidadDeTrabajoDePrueba(Func<CancellationToken, Task<int>> guardar) : IUnitOfWork
     {
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => guardar(cancellationToken);
+    }
+
+    private sealed class FalloDespuesDelCommit(Exception fallo) : DbTransactionInterceptor
+    {
+        public override Task TransactionCommittedAsync(System.Data.Common.DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default) => throw fallo;
+    }
+
+    private sealed class CarteraMemoizada(Guid clienteEmpresarialId) : AlcanceDatosServiceFalso(clienteIds: []),
+        IAlcanceDatosService, IInvalidadorAlcance
+    {
+        private IReadOnlyList<Guid>? _memo;
+        private volatile bool _revocada;
+
+        Task<IReadOnlyList<Guid>?> IAlcanceDatosService.ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>?>(_memo ??= _revocada ? [] : [clienteEmpresarialId]);
+
+        public void Revocar() => _revocada = true;
+        public void Invalidar() => _memo = null;
     }
 
     // Las fechas con las que se sembró cada original: las que el Gestor CAE vería en la cola.
@@ -1007,13 +1132,19 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
     private CaeManagerDbContext Contexto(
         Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae,
-        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? extra = null)
+        IInterceptor? extra = null, int? plazasPool = null, bool conReintentos = false)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
-        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
-            usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
-            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        var cadena = usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena);
+        if (plazasPool is { } plazas)
+            cadena = new NpgsqlConnectionStringBuilder(cadena) { Pooling = true, MaxPoolSize = plazas, Timeout = 5 }.ConnectionString;
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(cadena, n =>
+        {
+            n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+            if (conReintentos)
+                n.EnableRetryOnFailure(maxRetryCount: 1);
+        });
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

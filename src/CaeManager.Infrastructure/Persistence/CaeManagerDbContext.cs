@@ -66,7 +66,6 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace CaeManager.Infrastructure.Persistence;
@@ -653,10 +652,6 @@ public partial class CaeManagerDbContext(
 
 
     internal Guid? TenantPropietarioId => tenantActual.TenantId;
-
-    internal CaeManagerDbContext CrearContextoIndependiente() => new(
-        (DbContextOptions<CaeManagerDbContext>)this.GetService<IDbContextOptions>(),
-        dataProtectionProvider, tenantActual);
 
     // Z5-7: se sobrescribe la sobrecarga con acceptAllChangesOnSuccess porque es la que
     // invocan todas las demás (SaveChangesAsync(ct) incluida): así ningún camino de guardado

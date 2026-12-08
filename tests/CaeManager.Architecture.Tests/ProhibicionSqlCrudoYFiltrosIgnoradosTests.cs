@@ -709,6 +709,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Cerrojo transaccional por Documento para las fechas vistas en Inbound. No consulta ninguna tabla.
         [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", "contexto.Database.ExecuteSqlAsync(Sentencia(documentoId), ct);")] = 1,
         [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", "contexto.Database.ExecuteSql(Sentencia(documentoId));")] = 2,
+        // El veredicto conserva la misma clave entre el autocommit de la traza y su transacción.
+        [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", """await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock(hashtextextended({Espacio + documentoId}, 0))", ct);""")] = 1,
+        [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", """await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock(hashtextextended({Espacio + documentoId}, 0))", CancellationToken.None);""")] = 1,
 
         // #2010, D-7 (revisión Codex P2 de la PR #2274): la activación de un subencargado cierra las altas de Tenant
         // propietario con LOCK TABLE en modo SHARE y lock_timeout local. Texto constante, sin parámetros; no lee ni escribe filas.

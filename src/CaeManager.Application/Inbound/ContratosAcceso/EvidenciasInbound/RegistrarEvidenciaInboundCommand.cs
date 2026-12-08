@@ -82,8 +82,8 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// Trabajador. Un Documento de Empresa no la admite.</item>
 /// <item>Si no: se pide la apertura, y si su marca no coincide con la del listado o viene marcada, se aborta sin copiar.
 /// Si coincide, se lee el binario del original con la clave de su Tenant propietario, se calcula su SHA-256, se copia al
-/// almacenamiento del Tenant del Cliente empresarial y solo entonces se guarda la entidad. Si algo falla después de
-/// copiar, se elimina la copia antes de propagar el error: no queda un binario huérfano.</item>
+/// almacenamiento del Tenant del Cliente empresarial y solo entonces se guarda la entidad. La copia se elimina si
+/// el guardado queda descartado. Si el resultado de la confirmación es incierto, se conserva para proteger la evidencia.</item>
 /// </list>
 /// </summary>
 public class RegistrarEvidenciaInboundCommandHandler(
@@ -198,6 +198,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         var procedencia = new EvidenciaInbound.Procedencia(
             request.ContratoAccesoId, tenantContratista, original.DocumentoId, autorizacion.AutorizacionId);
 
+        var guardadoListoParaConfirmar = false;
         if (soloConclusion)
             return await GuardarConFechasVigentesAsync(archivoCopiado: null);
 
@@ -229,35 +230,41 @@ public class RegistrarEvidenciaInboundCommandHandler(
         using (var flujo = new MemoryStream(contenido, writable: false))
             copia = await almacen.GuardarAsync(flujo, Path.GetFileName(archivo.ArchivoUrl!), cancellationToken);
 
-        var confirmado = false;
         try
         {
-            var resultado = await GuardarConFechasVigentesAsync(new EvidenciaInbound.ArchivoCopiado(copia, huella));
-            confirmado = resultado.EsExitoso;
-            return resultado;
+            return await GuardarConFechasVigentesAsync(new EvidenciaInbound.ArchivoCopiado(copia, huella));
+        }
+        catch (Exception error) when (guardadoListoParaConfirmar)
+        {
+            logger.LogWarning(error, "Se conserva la copia {Copia} de la evidencia Inbound porque la confirmación pudo aplicarse.", copia);
+            throw;
         }
         finally
         {
-            if (!confirmado)
+            if (!guardadoListoParaConfirmar)
                 await BorrarCopiaSinEvidenciaAsync(copia);
         }
 
         Task<Result<Guid>> GuardarConFechasVigentesAsync(EvidenciaInbound.ArchivoCopiado? archivoCopiado) =>
-            serializacionFechas.EjecutarAsync(request.ContratoAccesoId, request.DocumentoOrigenId, async (vigente, ct) =>
-            {
-                if (vigente is null)
-                    return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
-                if (!request.FechasVistas!.CoincidenCon(vigente.FechaEmision, vigente.FechaVencimiento))
-                    return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+            serializacionFechas.EjecutarAsync<Result<Guid>>(request.ContratoAccesoId, request.DocumentoOrigenId,
+                async ct => await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
+                    ? null : Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada),
+                async (vigente, ct) =>
+                {
+                    if (vigente is null)
+                        return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+                    if (!request.FechasVistas!.CoincidenCon(vigente.FechaEmision, vigente.FechaVencimiento))
+                        return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
-                var evidencia = EvidenciaInbound.Registrar(
-                    procedencia, request.TipoDocumentoId, sujeto, vigente.FechaEmision, vigente.FechaVencimiento,
-                    soloConclusion, request.Conclusion, archivoCopiado, usuarioId, reloj.GetUtcNow().UtcDateTime);
-                AplicarRechazo(evidencia, request.Rechazo, usuarioId);
-                await repositorio.AgregarAsync(evidencia, ct);
-                await unitOfWork.SaveChangesAsync(ct);
-                return Result.Exito(evidencia.Id);
-            }, cancellationToken);
+                    var evidencia = EvidenciaInbound.Registrar(
+                        procedencia, request.TipoDocumentoId, sujeto, vigente.FechaEmision, vigente.FechaVencimiento,
+                        soloConclusion, request.Conclusion, archivoCopiado, usuarioId, reloj.GetUtcNow().UtcDateTime);
+                    AplicarRechazo(evidencia, request.Rechazo, usuarioId);
+                    await repositorio.AgregarAsync(evidencia, ct);
+                    await unitOfWork.SaveChangesAsync(ct);
+                    guardadoListoParaConfirmar = true;
+                    return Result.Exito(evidencia.Id);
+                }, cancellationToken);
     }
 
     private async Task BorrarCopiaSinEvidenciaAsync(string copia)

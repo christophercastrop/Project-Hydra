@@ -1,11 +1,13 @@
+using System.Data;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.EstadoMaterializado;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace CaeManager.Infrastructure.Persistence;
 
-/// <summary>El veredicto Inbound y las escrituras de fechas comparten un candado transaccional por Documento.</summary>
+/// <summary>El veredicto Inbound y las escrituras de fechas comparten la clave del cerrojo por Documento.</summary>
 internal static class CerrojoFechasDocumento
 {
     private const string Espacio = "app.fechas_documento:";
@@ -15,6 +17,41 @@ internal static class CerrojoFechasDocumento
 
     internal static Task TomarAsync(CaeManagerDbContext contexto, Guid documentoId, CancellationToken ct) =>
         contexto.Database.ExecuteSqlAsync(Sentencia(documentoId), ct);
+
+    // El cerrojo de sesión usa la misma clave que el transaccional. En la misma conexión se confirma la traza de
+    // lectura en autocommit y se abre la transacción del veredicto sin soltar el cerrojo entre ambas.
+    internal static async Task<T> EjecutarEnSesionAsync<T>(
+        CaeManagerDbContext contexto, Guid documentoId, Func<CancellationToken, Task<T>> operacion, CancellationToken ct)
+    {
+        var conexion = (NpgsqlConnection)contexto.Database.GetDbConnection();
+        await contexto.Database.OpenConnectionAsync(ct);
+        try
+        {
+            await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock(hashtextextended({Espacio + documentoId}, 0))", ct);
+            return await operacion(ct);
+        }
+        finally
+        {
+            try
+            {
+                // Incluso si la adquisición se canceló, PostgreSQL pudo concederla antes de que llegara la respuesta.
+                if (conexion.State == ConnectionState.Open)
+                    await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock(hashtextextended({Espacio + documentoId}, 0))", CancellationToken.None);
+            }
+            catch
+            {
+                // Descarta la sesión física aunque la puerta retenga su apertura lógica o el pool esté sin reset.
+                // PostgreSQL libera el cerrojo al terminar la sesión.
+                NpgsqlConnection.ClearPool(conexion);
+                await conexion.CloseAsync();
+                throw;
+            }
+            finally
+            {
+                await contexto.Database.CloseConnectionAsync();
+            }
+        }
+    }
 
     internal static Guid[] DocumentosConFechasModificadas(CaeManagerDbContext contexto) =>
         contexto.Database.IsNpgsql()

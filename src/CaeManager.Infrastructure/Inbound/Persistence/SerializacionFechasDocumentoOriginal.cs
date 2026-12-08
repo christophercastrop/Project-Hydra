@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
@@ -8,62 +9,51 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
-public sealed class SerializacionFechasDocumentoOriginal(CaeManagerDbContext dbContext, ITransaccionDeComando transaccion)
+public sealed class SerializacionFechasDocumentoOriginal(
+    CaeManagerDbContext dbContext, ITransaccionDeComando transaccion, IInvalidadorAlcance invalidadorAlcance)
     : ISerializacionFechasDocumentoOriginal
 {
     public async Task<TResult> EjecutarAsync<TResult>(
-        Guid contratoAccesoId, Guid documentoId, Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion,
-        CancellationToken cancellationToken) where TResult : Result
+        Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarAntesDeLeer,
+        Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion, CancellationToken cancellationToken)
+        where TResult : Result
     {
         if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException("El veredicto Inbound necesita su propia transacción.");
 
-        // Misma identidad firmada del Tenant lector, en otra conexión. La función de lectura confirma su traza aunque la
-        // comprobación devuelva conflicto o falle el guardado del veredicto. La conexión se abre antes de empezar la
-        // transacción y de tomar el cerrojo: así el cerrojo nunca se retiene esperando una plaza del pool. Cuesta dos
-        // conexiones por veredicto mientras dura.
-        await using var contextoLectura = dbContext.CrearContextoIndependiente();
-        await contextoLectura.Database.OpenConnectionAsync(cancellationToken);
-        var lector = new LectorDocumentosInboundEnBase(contextoLectura);
-
-        TResult? resultado = null;
-        Exception? primerFallo = null;
-        var veredictoIntentado = false;
-        try
+        // Una sola estrategia engloba toda la sesión. Si se pierde, ningún paso interior se puede reintentar en
+        // otra conexión sin volver a tomar el cerrojo y reevaluar la lectura.
+        var estrategia = dbContext.Database.CreateExecutionStrategy();
+        var (resultado, fallo) = await estrategia.ExecuteAsync<(TResult?, ExceptionDispatchInfo?)>(async ct =>
         {
-            await transaccion.EjecutarAsync(async ct =>
+            var veredictoIntentado = false;
+            try
             {
-                // La transacción descarta el seguimiento tras un fallo. El veredicto puede haber mutado una entidad
-                // rastreada o haber llegado al COMMIT antes de perder la respuesta, así que solo se reintenta hasta antes de
-                // escribir; si no, se propaga el fallo del primer intento, que es el que lo explica.
-                // Sin primer fallo registrado, lo que falló fue la confirmación (o el recálculo previo), fuera de esta lambda.
-                if (veredictoIntentado)
-                    throw new InvalidOperationException(
-                        primerFallo is null
-                            ? "El guardado del veredicto Inbound ya se intentó y falló al confirmarse."
-                            : "El guardado del veredicto Inbound ya se intentó.",
-                        primerFallo);
-
-                try
+                var res = await CerrojoFechasDocumento.EjecutarEnSesionAsync(dbContext, documentoId, async token =>
                 {
-                    await CerrojoFechasDocumento.TomarAsync(dbContext, documentoId, ct);
-                    var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, ct);
-                    veredictoIntentado = true;
-                    resultado = await operacion(documentos.FirstOrDefault(d => d.DocumentoId == documentoId), ct);
-                    return resultado;
-                }
-                catch (Exception fallo) when (veredictoIntentado && primerFallo is null)
-                {
-                    primerFallo = fallo;
-                    throw;
-                }
-            }, cancellationToken);
-        }
-        finally
-        {
-            await contextoLectura.Database.CloseConnectionAsync();
-        }
+                    invalidadorAlcance.Invalidar();
+                    if (await comprobarAntesDeLeer(token) is { } negativa)
+                        return negativa;
 
+                    var documentos = await new LectorDocumentosInboundEnBase(dbContext).DocumentosAutorizadosAsync(contratoAccesoId, token);
+                    var original = documentos.FirstOrDefault(d => d.DocumentoId == documentoId);
+                    return (TResult)await transaccion.EjecutarAsync(async dentro =>
+                    {
+                        veredictoIntentado = true;
+                        return await operacion(original, dentro);
+                    }, token);
+                }, ct);
+                return (res, null);
+            }
+            catch (Exception error) when (veredictoIntentado)
+            {
+                // El COMMIT pudo aplicarse o fallar el cierre posterior. Se propaga fuera de la estrategia para que
+                // tampoco se repita un veredicto confirmado cuya respuesta se perdió.
+                return (null, ExceptionDispatchInfo.Capture(error));
+            }
+        }, cancellationToken);
+
+        fallo?.Throw();
         return resultado!;
     }
 }
