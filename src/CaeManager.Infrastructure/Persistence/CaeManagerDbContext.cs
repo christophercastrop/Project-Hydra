@@ -139,11 +139,15 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.CatalogoBase.RiesgoCatalogo> CatalogoRiesgos => Set<CaeManager.Domain.Inbound.CatalogoBase.RiesgoCatalogo>();
     public DbSet<CaeManager.Domain.Inbound.CatalogoBase.RequisitoBase> CatalogoRequisitosBase => Set<CaeManager.Domain.Inbound.CatalogoBase.RequisitoBase>();
     public DbSet<CaeManager.Domain.Inbound.CatalogoBase.ReglaRiesgoRequisito> CatalogoReglasRiesgoRequisito => Set<CaeManager.Domain.Inbound.CatalogoBase.ReglaRiesgoRequisito>();
+    public DbSet<CaeManager.Domain.Inbound.CatalogoBase.PuestoCatalogo> CatalogoPuestos => Set<CaeManager.Domain.Inbound.CatalogoBase.PuestoCatalogo>();
+    public DbSet<CaeManager.Domain.Inbound.CatalogoBase.ReglaPuestoRequisito> CatalogoReglasPuestoRequisito => Set<CaeManager.Domain.Inbound.CatalogoBase.ReglaPuestoRequisito>();
     IQueryable<CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo> CaeManager.Application.Inbound.CatalogoBase.ICatalogoBaseQueryContext.CatalogoActividades => CatalogoActividades.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.CatalogoBase.CodigoOficialActividad> CaeManager.Application.Inbound.CatalogoBase.ICatalogoBaseQueryContext.CatalogoActividadesCodigosOficiales => CatalogoActividadesCodigosOficiales.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.CatalogoBase.RiesgoCatalogo> CaeManager.Application.Inbound.CatalogoBase.ICatalogoBaseQueryContext.CatalogoRiesgos => CatalogoRiesgos.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.CatalogoBase.RequisitoBase> CaeManager.Application.Inbound.CatalogoBase.ICatalogoBaseQueryContext.CatalogoRequisitosBase => CatalogoRequisitosBase.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.CatalogoBase.ReglaRiesgoRequisito> CaeManager.Application.Inbound.CatalogoBase.ICatalogoBaseQueryContext.CatalogoReglasRiesgoRequisito => CatalogoReglasRiesgoRequisito.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.CatalogoBase.PuestoCatalogo> CaeManager.Application.Inbound.CatalogoBase.ICatalogoBaseQueryContext.CatalogoPuestos => CatalogoPuestos.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.CatalogoBase.ReglaPuestoRequisito> CaeManager.Application.Inbound.CatalogoBase.ICatalogoBaseQueryContext.CatalogoReglasPuestoRequisito => CatalogoReglasPuestoRequisito.AsNoTracking();
 
     public DbSet<CaeManager.Domain.CalendarioLaboral.FestivoOficial> FestivosOficiales => Set<CaeManager.Domain.CalendarioLaboral.FestivoOficial>();
     IQueryable<CaeManager.Domain.CalendarioLaboral.FestivoOficial> CaeManager.Application.Calendario.ICalendarioLaboralQueryContext.FestivosOficiales => FestivosOficiales.AsNoTracking();

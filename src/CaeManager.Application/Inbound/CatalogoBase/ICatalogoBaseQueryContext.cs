@@ -13,4 +13,6 @@ public interface ICatalogoBaseQueryContext
     IQueryable<RiesgoCatalogo> CatalogoRiesgos { get; }
     IQueryable<RequisitoBase> CatalogoRequisitosBase { get; }
     IQueryable<ReglaRiesgoRequisito> CatalogoReglasRiesgoRequisito { get; }
+    IQueryable<PuestoCatalogo> CatalogoPuestos { get; }
+    IQueryable<ReglaPuestoRequisito> CatalogoReglasPuestoRequisito { get; }
 }

@@ -11,7 +11,7 @@ using Xunit;
 namespace CaeManager.IntegrationTests.Inbound.CatalogoBase;
 
 /// <summary>
-/// El catálogo base de Plataforma (B-13) bajo los roles reales. Sus cinco tablas son globales, sin <c>TenantId</c> ni
+/// El catálogo base de Plataforma (B-13), con los puestos de IN-43 (D-5), bajo los roles reales. Sus tablas son globales, sin <c>TenantId</c> ni
 /// RLS (excepción documentada en <c>CoberturaRlsDelModeloTests.CatalogoBaseDePlataformaSinRls</c>): lo que las
 /// protege es el privilegio. <c>cae_app_runtime</c> las lee enteras desde cualquier Tenant, también sin Tenant, y no
 /// las escribe; soporte, aprovisionamiento y PUBLIC no tienen nada. La siembra es inventada y solo vive en esta base
@@ -73,6 +73,9 @@ public class CatalogoBaseBajoRuntimeTests : IAsyncLifetime
         contexto.CatalogoRiesgos.AddRange(_riesgo, otro);
         contexto.CatalogoRequisitosBase.Add(_requisito);
         contexto.CatalogoReglasRiesgoRequisito.Add(new ReglaRiesgoRequisito(_riesgo, _requisito));
+        var puesto = PuestoCatalogo.Nuevo("puesto-prueba", "Puesto de prueba");
+        contexto.CatalogoPuestos.Add(puesto);
+        contexto.CatalogoReglasPuestoRequisito.Add(new ReglaPuestoRequisito(puesto, _requisito));
         await contexto.SaveChangesAsync();
     }
 
@@ -118,6 +121,7 @@ public class CatalogoBaseBajoRuntimeTests : IAsyncLifetime
                  {
                      ("CatalogoActividades", 2L), ("CatalogoActividadesCodigosOficiales", 2L), ("CatalogoRiesgos", 2L),
                      ("CatalogoRequisitosBase", 3L), ("CatalogoReglasRiesgoRequisito", 1L),
+                     ("CatalogoPuestos", 1L), ("CatalogoReglasPuestoRequisito", 1L),
                  })
         {
             (await ContarAsync(desdeA, tabla)).Should().Be(filas, tabla);
@@ -156,6 +160,8 @@ public class CatalogoBaseBajoRuntimeTests : IAsyncLifetime
         datos.Add("""INSERT INTO "CatalogoRequisitosBase" ("Id", "Codigo", "Nombre", "Fundamento", "Nivel", "Activo") VALUES (gen_random_uuid(), 'inventado', 'Inventado', 'Norma', 'N1', true);""");
         datos.Add("""INSERT INTO "CatalogoActividadesCodigosOficiales" ("Id", "ActividadId", "Sistema", "Codigo") SELECT gen_random_uuid(), "Id", 'Regcon', '0002' FROM "CatalogoActividades";""");
         datos.Add("""INSERT INTO "CatalogoReglasRiesgoRequisito" ("Id", "RiesgoId", "RequisitoId") SELECT gen_random_uuid(), r."Id", q."Id" FROM "CatalogoRiesgos" r CROSS JOIN "CatalogoRequisitosBase" q WHERE r."EsOtro";""");
+        datos.Add("""INSERT INTO "CatalogoPuestos" ("Id", "Codigo", "Nombre", "Activo") VALUES (gen_random_uuid(), 'inventado', 'Inventado', true);""");
+        datos.Add("""INSERT INTO "CatalogoReglasPuestoRequisito" ("Id", "PuestoId", "RequisitoId") SELECT gen_random_uuid(), p."Id", q."Id" FROM "CatalogoPuestos" p CROSS JOIN "CatalogoRequisitosBase" q WHERE NOT q."Activo";""");
         return datos;
     }
 
@@ -181,7 +187,7 @@ public class CatalogoBaseBajoRuntimeTests : IAsyncLifetime
 
     /// <summary>
     /// El catálogo de privilegios, no solo los intentos: lo que cada rol de la aplicación (y PUBLIC) tiene concedido
-    /// sobre las cinco tablas, por tabla y por columna. Un privilegio de más aparece aquí aunque ningún test lo intente.
+    /// sobre las tablas del catálogo, por tabla y por columna. Un privilegio de más aparece aquí aunque ningún test lo intente.
     /// </summary>
     [Fact]
     public async Task Cada_rol_tiene_exactamente_los_privilegios_que_concede_la_migracion()
@@ -254,6 +260,7 @@ public class CatalogoBaseBajoRuntimeTests : IAsyncLifetime
     [InlineData("""INSERT INTO "CatalogoActividades" ("Id", "Codigo", "Nombre", "Activa") VALUES (gen_random_uuid(), E'salto-final\n', 'Mal formada', true);""")]
     [InlineData("""INSERT INTO "CatalogoRiesgos" ("Id", "Codigo", "Nombre", "EsOtro", "Activo") VALUES (gen_random_uuid(), 'doble--guion', 'Mal formado', false, true);""")]
     [InlineData("""INSERT INTO "CatalogoRequisitosBase" ("Id", "Codigo", "Nombre", "Fundamento", "Nivel", "Activo") VALUES (gen_random_uuid(), 'con espacio', 'Mal formado', 'Norma', 'N1', true);""")]
+    [InlineData("""INSERT INTO "CatalogoPuestos" ("Id", "Codigo", "Nombre", "Activo") VALUES (gen_random_uuid(), 'Con-Mayusculas', 'Mal formado', true);""")]
     public async Task La_base_rechaza_valores_fuera_del_catalogo(string sql)
     {
         await using var propietario = new NpgsqlConnection(_cadenaConexion);

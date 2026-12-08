@@ -68,6 +68,7 @@ public class ColumnasSensiblesDeSoporteClasificadasTests
         ["UsosApiDiarios.TipoClave"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea la tabla; no es un secreto, es un discriminador."),
         ["CatalogoActividades.Codigo"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea el catálogo base de Plataforma (B-13); no es un secreto, es el slug de la Actividad."),
         ["CatalogoActividadesCodigosOficiales.Codigo"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea el catálogo base de Plataforma (B-13); no es un secreto, es un código CNAE, REGCON o CNO."),
+        ["CatalogoPuestos.Codigo"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea el catálogo de puestos de Plataforma (IN-43, D-5); no es un secreto, es el slug del puesto."),
         ["CatalogoRequisitosBase.Codigo"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea el catálogo base de Plataforma (B-13); no es un secreto, es el slug del requisito."),
         ["CatalogoRiesgos.Codigo"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG desde la migración que crea el catálogo base de Plataforma (B-13); no es un secreto, es el slug del riesgo."),
         ["ClavesIntegracionTenant.SucedeAClaveId"] = new(Decision.ConcedidaJustificada, "Identificador de la clave antecesora, no un secreto: Soporte TALVEG diagnostica con él una rotación."),

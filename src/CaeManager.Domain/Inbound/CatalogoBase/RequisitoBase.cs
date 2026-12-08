@@ -82,3 +82,28 @@ public sealed class ReglaRiesgoRequisito : Entity
         RequisitoId = requisito.Id;
     }
 }
+
+/// <summary>
+/// Regla de base «puesto → requisito» (IN-43, D-5): el puesto declarado en el perfil del Trabajador propone este
+/// requisito de base, que se suma a los del contrato de acceso (D-3). Como <see cref="ReglaRiesgoRequisito"/>, es de
+/// muchos a muchos con cada par una sola vez, y la regla de base sola no exige nada: lo que se pide lo decide la
+/// plantilla del Tenant TCE.
+/// </summary>
+public sealed class ReglaPuestoRequisito : Entity
+{
+    public Guid PuestoId { get; private set; }
+
+    public Guid RequisitoId { get; private set; }
+
+    private ReglaPuestoRequisito()
+    {
+    }
+
+    public ReglaPuestoRequisito(PuestoCatalogo puesto, RequisitoBase requisito)
+    {
+        ArgumentNullException.ThrowIfNull(puesto);
+        ArgumentNullException.ThrowIfNull(requisito);
+        PuestoId = puesto.Id;
+        RequisitoId = requisito.Id;
+    }
+}
