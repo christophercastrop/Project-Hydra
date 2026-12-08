@@ -196,6 +196,7 @@ public class DeclararPerfilTrabajadorCommandTests
         (await handler.Handle(cambio, CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         _senalizador.Senalados.Should().Equal([_trabajador, _trabajador]);
+        _senalizador.DocumentosSenalados.Should().BeEmpty("declarar el perfil no señala Documentos");
         _senalizador.Tokens.Should().OnlyContain(t => t == CancellationToken.None,
             "con el perfil guardado, cancelar la petición no debe perder la señal");
     }
@@ -259,8 +260,14 @@ public class DeclararPerfilTrabajadorCommandTests
 
         public List<CancellationToken> Tokens { get; } = [];
 
-        public Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("Declarar el perfil no señala Documentos.");
+        // Anota en vez de lanzar: el handler se traga las excepciones de la señal, así que lanzar no se vería.
+        public List<Guid> DocumentosSenalados { get; } = [];
+
+        public Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default)
+        {
+            DocumentosSenalados.Add(documentoId);
+            return Task.CompletedTask;
+        }
 
         public Task SenalarPerfilTrabajadorCambiadoAsync(Guid trabajadorId, CancellationToken cancellationToken = default)
         {

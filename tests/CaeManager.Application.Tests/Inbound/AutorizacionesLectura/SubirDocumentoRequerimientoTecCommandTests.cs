@@ -188,9 +188,14 @@ public class SubirDocumentoRequerimientoTecCommandTests
             return Falla ? throw new InvalidOperationException(CorreoPersonal) : Task.CompletedTask;
         }
 
-        // La subida no emite la señal del perfil: si la pidiera, este test fallaría aquí.
-        public Task SenalarPerfilTrabajadorCambiadoAsync(Guid trabajadorId, CancellationToken cancellationToken = default) =>
-            throw new InvalidOperationException("La subida a un requerimiento no señala perfiles.");
+        // Anota en vez de lanzar: el handler se traga las excepciones de la señal, así que lanzar no se vería.
+        public List<Guid> PerfilesSenalados { get; } = [];
+
+        public Task SenalarPerfilTrabajadorCambiadoAsync(Guid trabajadorId, CancellationToken cancellationToken = default)
+        {
+            PerfilesSenalados.Add(trabajadorId);
+            return Task.CompletedTask;
+        }
     }
 
     private SubirDocumentoRequerimientoTecCommand Subida(
@@ -355,6 +360,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         // Mata: no llamar al senalizador, o pasarle el id del tipo o del sujeto en vez del Documento creado.
         resultado.EsExitoso.Should().BeTrue();
         _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto]);
+        _senalizador.PerfilesSenalados.Should().BeEmpty("la subida a un requerimiento no señala perfiles");
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.RegularExpressions;
 using FluentAssertions;
 
@@ -18,7 +19,9 @@ public class LectorPerfilesInboundFueraDeTransaccionTests
     private const string Lector = "src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs";
     private const string LlamadaALaGuarda = "ExigirFueraDeTransaccion();";
 
-    private static readonly Regex Comentario = new(@"//.*$", RegexOptions.Multiline);
+    // Solo comentarios de línea entera: un «//» dentro de un literal no esconde lo que va detrás. Un comentario al final de una
+    // línea de código que nombrara la función daría rojo, que es el lado seguro.
+    private static readonly Regex Comentario = new(@"^\s*//.*$", RegexOptions.Multiline);
 
     [Fact]
     public void El_lector_exige_estar_fuera_de_transaccion_antes_de_llamar_a_la_funcion()
@@ -60,20 +63,33 @@ public class LectorPerfilesInboundFueraDeTransaccionTests
         quienes.Should().Equal([Lector], "otro llamante podría ejecutar la función dentro de una transacción y deshacer la traza");
     }
 
+    [Fact]
+    public void El_lector_solo_tiene_el_metodo_que_guarda_y_la_guarda()
+    {
+        // Mata: un segundo método (público o un auxiliar privado) que llegue a la función por otro camino que el guardado.
+        const BindingFlags declarados = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorPerfilesInboundEnBase).GetMethods(declarados)
+            .Where(m => !m.Name.Contains('<', StringComparison.Ordinal))
+            .Select(m => m.Name)
+            .Should().BeEquivalentTo(["PerfilesDelContratoAsync", "ExigirFueraDeTransaccion"]);
+    }
+
     private static List<string> Fallos(string codigo)
     {
         var fallos = new List<string>();
-        var llamadas = Regex.Matches(codigo, Regex.Escape(Funcion)).Select(m => m.Index).ToList();
-        if (llamadas.Count == 0)
-            fallos.Add("el lector no nombra la función");
+        var normalizado = Regex.Replace(codigo, @"\s+", " ");
 
-        foreach (var llamada in llamadas)
-        {
-            var metodo = codigo.LastIndexOf("public async Task", llamada, StringComparison.Ordinal);
-            var guarda = metodo < 0 ? -1 : codigo.IndexOf(LlamadaALaGuarda, metodo, StringComparison.Ordinal);
-            if (metodo < 0 || guarda < 0 || guarda > llamada)
-                fallos.Add($"la llamada de la posición {llamada} no va precedida de {LlamadaALaGuarda} en su método");
-        }
+        if (Regex.Matches(codigo, Regex.Escape(Funcion)).Count != 1)
+            fallos.Add("el lector nombra la función una sola vez, en el método guardado");
+        if (Regex.Matches(codigo, Regex.Escape("dbContext.Database.")).Count != 2)
+            fallos.Add("el lector solo toca la base en la guarda y en la llamada");
+
+        // La guarda es la primera sentencia del método y la llamada, la siguiente: sin try, sin rama y sin otro método entre ellas.
+        const string metodoGuardado =
+            "public async Task<IReadOnlyList<PerfilInboundDto>> PerfilesDelContratoAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) " +
+            "{ " + LlamadaALaGuarda + " var filas = await dbContext.Database.SqlQuery<FilaPerfil>($\"SELECT * FROM " + Funcion + "({contratoAccesoId})\")";
+        if (!normalizado.Contains(metodoGuardado, StringComparison.Ordinal))
+            fallos.Add($"la llamada no va justo después de {LlamadaALaGuarda} al principio de PerfilesDelContratoAsync");
 
         var declaracion = codigo.IndexOf("private void ExigirFueraDeTransaccion()", StringComparison.Ordinal);
         if (declaracion < 0)

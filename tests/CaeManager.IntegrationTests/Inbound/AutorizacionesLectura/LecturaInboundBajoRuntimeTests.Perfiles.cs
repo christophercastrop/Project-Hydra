@@ -4,6 +4,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using CaeManager.Domain.Inbound.Senales;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Senales;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -180,6 +181,24 @@ public partial class LecturaInboundBajoRuntimeTests
     {
         await using var tce = Contexto(_lector.Id);
         return await tce.SenalesInbound.Where(s => s.Tipo == TipoSenalInbound.PerfilTrabajadorCambiado).Select(s => s.ObjetoId).ToListAsync();
+    }
+
+    [Fact]
+    public async Task El_senalizador_de_la_aplicacion_emite_la_senal_de_perfil_bajo_runtime()
+    {
+        // PR 2a: el SenalizadorInboundEnBase que usa DeclararPerfilTrabajadorCommandHandler (fuera de transacción, como él), no
+        // el literal en SQL. Mata: enrutar el método de perfil al tipo DocumentoSubido (no avisaría a nadie, sin error) o una
+        // errata en el tipo (22023, que aquí sí se ve porque no hay handler que lo trague).
+        await DeclararPerfilesAsync();
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            (await tec.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+            await new SenalizadorInboundEnBase(tec).SenalarPerfilTrabajadorCambiadoAsync(_ana);
+        }
+
+        await using var tce = Contexto(_lector.Id);
+        (await tce.SenalesInbound.Select(s => new { s.Tipo, s.ObjetoId, s.ContratoAccesoId, s.TenantOrigenId }).ToListAsync()).Should().ContainSingle()
+            .Which.Should().Be(new { Tipo = TipoSenalInbound.PerfilTrabajadorCambiado, ObjetoId = _ana, ContratoAccesoId = _vigente.Id, TenantOrigenId = _contratista.Id });
     }
 
     [Fact]
