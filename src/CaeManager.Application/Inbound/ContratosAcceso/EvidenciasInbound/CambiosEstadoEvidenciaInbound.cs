@@ -51,6 +51,7 @@ public class RechazarEvidenciaInboundCommandHandler(
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
 
         evidencia.Rechazar(request.Causa, request.Motivo, usuarioId, reloj.GetUtcNow().UtcDateTime);
+        await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }
@@ -94,6 +95,7 @@ public class ValidarEvidenciaInboundCommandHandler(
             return Result.Fallo(EvidenciaInboundErrores.ValidaLoQueSubio);
 
         evidencia.Validar(usuarioId, reloj.GetUtcNow().UtcDateTime);
+        await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }

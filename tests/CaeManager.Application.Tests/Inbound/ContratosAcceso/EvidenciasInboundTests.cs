@@ -391,6 +391,7 @@ public class EvidenciasInboundTests
         (await Rechazar("GestorCae", Guid.NewGuid()).Handle(rechazo, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
         (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
 
         (await Rechazar("GestorCae", _cliente).Handle(rechazo, CancellationToken.None)).EsExitoso.Should().BeTrue();
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
@@ -398,6 +399,9 @@ public class EvidenciasInboundTests
 
         (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        _repositorio.EventosDeVeredicto.Should().Equal(
+            (evidencia.ContratoAccesoId, evidencia.Id, EstadoAcreditacion.Rechazada),
+            (evidencia.ContratoAccesoId, evidencia.Id, EstadoAcreditacion.Aceptada));
         _lector.Llamadas.Should().Equal(["Autorizacion", "Documentos", "Archivo", "Documentos"],
             "Rechazar no lee el otro Tenant; volver a validar solo lista sus Documentos, para D-12, y no abre ningún archivo");
     }
@@ -966,17 +970,25 @@ public class EvidenciasInboundTests
 
     private sealed class RepositorioFalso : IEvidenciaInboundRepository
     {
+        public List<(Guid ContratoId, Guid EvidenciaId, EstadoAcreditacion Estado)> EventosDeVeredicto { get; } = [];
         public List<EvidenciaInbound> Agregadas { get; } = [];
+
+        public Task RegistrarCambioDeVeredictoAsync(EvidenciaInbound evidencia, CancellationToken cancellationToken)
+        {
+            EventosDeVeredicto.Add((evidencia.ContratoAccesoId, evidencia.Id, evidencia.Estado));
+            return Task.CompletedTask;
+        }
 
         public List<EstadoAcreditacion> EstadosAlAgregar { get; } = [];
 
         public Task<EvidenciaInbound?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Agregadas.FirstOrDefault(e => e.Id == id));
 
-        public void Agregar(EvidenciaInbound evidencia)
+        public Task AgregarAsync(EvidenciaInbound evidencia, CancellationToken cancellationToken)
         {
             EstadosAlAgregar.Add(evidencia.Estado);
             Agregadas.Add(evidencia);
+            return Task.CompletedTask;
         }
     }
 

@@ -8,7 +8,7 @@ namespace CaeManager.Application.Inbound.Caducidades;
 /// <summary>
 /// <c>Inbound.DocumentoCaducado</c> v1 (IN-42): el documento con el que un sujeto (la Empresa contratista o un Trabajador)
 /// acredita un requisito obligatorio de un contrato de acceso ya venció, en el día de negocio en que lo detectó el servicio
-/// diario de caducidades. Es el disparador de la cadena C-1 del plan Inbound § 3.2; todavía no tiene suscriptores.
+/// diario de caducidades. Es el disparador de la cadena C-1 del plan Inbound § 3.2.
 ///
 /// <para>
 /// Payload v1, solo referencias: el contrato, el Centro, el tipo de documento (el del requisito), el sujeto, el vencimiento y si

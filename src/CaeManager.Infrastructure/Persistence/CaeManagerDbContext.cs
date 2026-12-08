@@ -87,6 +87,8 @@ public partial class CaeManagerDbContext(
         IOperacionesQueryContext, CaeManager.Application.Tenants.IEncargosAdministracionQueryContext,
         CaeManager.Application.Plataforma.IPlataformaQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext,
+        CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext,
+        CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion.IPendientesValidacionInboundQueryContext,
         CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext,
@@ -332,6 +334,22 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ContratosAcceso => ContratosAcceso;
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.HistorialVigenciaContrato> HistorialVigenciaContratos => Set<CaeManager.Domain.Inbound.ContratosAcceso.HistorialVigenciaContrato>();
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso> ParticipacionesContratoAcceso => Set<CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso>();
+
+    public DbSet<CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound> EstadosCumplimientoInbound => Set<CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound>();
+    public DbSet<CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound> CambiosCumplimientoInbound => Set<CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound>();
+
+    IQueryable<CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound> CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext.EstadosCumplimientoInbound => EstadosCumplimientoInbound;
+    IQueryable<CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound> CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext.CambiosCumplimientoInbound => CambiosCumplimientoInbound;
+    void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound estado) => EstadosCumplimientoInbound.Add(estado);
+    void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound cambio) => CambiosCumplimientoInbound.Add(cambio);
+
+    Task CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.SerializarRecalculoAsync(Guid contratoId)
+    {
+        if (Database.CurrentTransaction is null || TenantPropietarioId is not { } tenantId)
+            throw new InvalidOperationException("El recálculo de cumplimiento Inbound requiere una transacción del Tenant TCE.");
+
+        return EstadoMaterializado.CerrojosEstadoMaterializado.BloquearAsync(this, [$"cumplimiento_inbound:{tenantId}:{contratoId}"], compartido: false);
+    }
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental> AutorizacionesLecturaDocumental => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental>();
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaDocumental => AutorizacionesLecturaDocumental;
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> AutorizacionesLecturaTrabajadores => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador>();

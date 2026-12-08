@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Tests.BandejaSalida;
@@ -16,6 +17,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Cumplimiento;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
@@ -434,6 +436,104 @@ public class CaducidadesInboundTests
         _contrato.Suspender();
 
         (await Emitir()).Should().Be(new ResultadoEmisionCaducidades(false, 0, 0, 0));
+    }
+
+    [Fact]
+    public async Task El_suscriptor_materializa_el_caducado_y_repetir_el_mismo_evento_no_duplica_el_historial()
+    {
+        Encender(ModoCadena.Activa);
+        Dar(_seguro, venc: Hoy.AddDays(-1));
+        await Emitir(Hoy);
+        var hecho = _bandeja.Registrados.Should().ContainSingle().Subject.Evento;
+        var evento = new EventoBandejaSalidaLeido(Guid.NewGuid(), hecho.Tipo, hecho.VersionEsquema, hecho.AgregadoId, "{}", AhoraUtc);
+        var contexto = new CumplimientoFalso();
+        var suscriptor = CrearSuscriptor(contexto);
+
+        foreach (var entrega in new[] { evento, evento })
+        {
+            if (suscriptor.Atiende(entrega.Tipo))
+                await suscriptor.ProcesarAsync(entrega, CancellationToken.None);
+        }
+
+        contexto.Actuales.Should().ContainSingle().Which.Estado.Should().Be(nameof(EstadoAptitudInbound.NoApto));
+        var cambio = contexto.Historial.Should().ContainSingle().Which;
+        cambio.Causa.Should().Be(nameof(CausaNoAptitudInbound.Vencido));
+        cambio.FechaEfecto.Should().Be(DiaDeNegocio.Hoy(new RelojCumplimiento()));
+    }
+
+    [Fact]
+    public async Task Dos_participaciones_TEC_materializan_los_mismos_requisitos_que_la_valoracion_del_contrato_completo()
+    {
+        var segunda = _contrato.AnadirParticipacion(Guid.NewGuid(), Hoy);
+        // Prepara en memoria otro vínculo TEC. La guarda de la base todavía reserva su alta a un incremento posterior.
+        typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
+            .SetValue(segunda, Guid.NewGuid());
+        Dar(_seguro, venc: Hoy.AddDays(10));
+        var formacion = Tipo("Curso de manejo de equipos", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(formacion, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        Dar(formacion, venc: Hoy.AddDays(10), trabajador: Guid.NewGuid());
+
+        var contexto = new CumplimientoFalso();
+        await CrearSuscriptor(contexto).ProcesarAsync(new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", AhoraUtc), CancellationToken.None);
+
+        var alVuelo = (await ValoracionCumplimientoInbound.ValorarCentroAsync(_contratos, new EvidenciasQueryContextFalso(_evidencias),
+            _plantillasConsulta, _tipos, new AlcanceDatosServiceFalso(), _contrato.CentroId, Hoy, CancellationToken.None))
+            .Single().Requisitos;
+        alVuelo.Should().HaveCount(2).And.OnlyContain(r => r.Valorado.Resultado.Estado == EstadoAptitudInbound.Apto);
+        contexto.Actuales.Should().HaveCount(4);
+        foreach (var participacion in _contrato.Participaciones)
+        {
+            contexto.Actuales.Where(e => e.ParticipacionId == participacion.Id)
+                .Select(e => (e.TipoDocumentoId, e.TrabajadorOrigenId, e.Estado, e.Causa, e.Vencimiento))
+                .Should().BeEquivalentTo(alVuelo.Select(r => (r.TipoDocumentoId, r.TrabajadorOrigenId ?? Guid.Empty,
+                    r.Valorado.Resultado.Estado.ToString(), r.Valorado.Resultado.Causa?.ToString(), r.Valorado.Resultado.Vencimiento)));
+        }
+    }
+
+    [Fact]
+    public async Task Una_conclusion_transcrita_solo_mantiene_el_estado_actual_tambien_al_retirar_el_requisito()
+    {
+        var tipo = Tipo("Certificado transcrito", AmbitoAplicacion.Trabajador, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(tipo, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        Dar(tipo, venc: Hoy.AddDays(10), conclusion: ConclusionAptitud.Apto, trabajador: Guid.NewGuid());
+        var contexto = new CumplimientoFalso();
+        var suscriptor = CrearSuscriptor(contexto);
+        var evento = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", AhoraUtc);
+
+        await suscriptor.ProcesarAsync(evento, CancellationToken.None);
+
+        var fila = contexto.Actuales.Single(e => e.TipoDocumentoId == tipo.Id);
+        fila.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        fila.Vencimiento.Should().BeNull();
+        contexto.Historial.Should().NotContain(c => c.EstadoCumplimientoId == fila.Id);
+
+        _contrato.Suspender();
+        await suscriptor.ProcesarAsync(evento with { Id = Guid.NewGuid() }, CancellationToken.None);
+
+        fila.Estado.Should().BeNull();
+        contexto.Historial.Should().NotContain(c => c.EstadoCumplimientoId == fila.Id);
+    }
+
+    private SuscriptorCumplimientoInbound CrearSuscriptor(CumplimientoFalso contexto) =>
+        new(contexto, contexto, _contratos, new EvidenciasQueryContextFalso(_evidencias),
+            _plantillasConsulta, _tipos, new RelojCumplimiento());
+
+    private sealed class RelojCumplimiento : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(AhoraUtc);
+    }
+
+    private sealed class CumplimientoFalso : IEstadoCumplimientoInboundContext, IEstadoCumplimientoInboundQueryContext
+    {
+        public List<EstadoCumplimientoInbound> Actuales { get; } = [];
+        public List<CambioCumplimientoInbound> Historial { get; } = [];
+        public IQueryable<EstadoCumplimientoInbound> EstadosCumplimientoInbound => new TestAsyncQueryable<EstadoCumplimientoInbound>(Actuales.AsQueryable());
+        public IQueryable<CambioCumplimientoInbound> CambiosCumplimientoInbound => new TestAsyncQueryable<CambioCumplimientoInbound>(Historial.AsQueryable());
+        public Task SerializarRecalculoAsync(Guid contratoId) => Task.CompletedTask;
+        public void Agregar(EstadoCumplimientoInbound estado) => Actuales.Add(estado);
+        public void Agregar(CambioCumplimientoInbound cambio) => Historial.Add(cambio);
     }
 
     // ── Preparación ─────────────────────────────────────────────────────────────

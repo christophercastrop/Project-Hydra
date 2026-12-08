@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Coordinacion;
+using CaeManager.Infrastructure.Inbound.Cumplimiento;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -25,7 +26,9 @@ namespace CaeManager.Infrastructure.Inbound.Caducidades;
 /// <b>Identidad y aislamiento.</b> La misma que la cola y el despachador de la bandeja: el actor Sistema de la plataforma
 /// (<see cref="AmbitoActorAuditoria.EstablecerSistema"/>) y, por cada Tenant, un <see cref="AmbitoTenantExplicito"/> con su
 /// <c>CreateScope()</c>, con la conexión <c>cae_app_runtime</c> bajo la RLS forzada. Ninguna identidad salta la RLS, y un fallo de
-/// un Tenant no deja sin pasada al resto. Los Tenants sin la cadena C-1 encendida (IN-40) no leen ni emiten nada.
+/// un Tenant no deja sin pasada al resto. Los Tenants con la cadena C-1 apagada (IN-40) no emiten hechos de caducidad.
+/// La publicación del recálculo de cumplimiento tiene su propio registro diario de éxito y se reintenta en el siguiente ciclo
+/// si falla.
 /// </para>
 ///
 /// <para>
@@ -59,6 +62,7 @@ public sealed class CaducidadesInboundHostedService(
 
     // Último día de negocio con pasada correcta, por Tenant (memoria de esta ranura: si cambia el líder, la otra repite una vez).
     private readonly Dictionary<Guid, DateOnly> _ultimoDiaHecho = [];
+    private readonly Dictionary<Guid, DateOnly> _ultimoDiaDeRecalculoPublicado = [];
 
     // Fallos seguidos por Tenant y antes de cuándo no se reintenta (misma memoria de ranura que arriba).
     private readonly Dictionary<Guid, (int Fallos, DateTimeOffset NoAntesDe)> _fallos = [];
@@ -134,6 +138,9 @@ public sealed class CaducidadesInboundHostedService(
         foreach (var tenantId in tenants)
         {
             stoppingToken.ThrowIfCancellationRequested();
+            using var tenant = AmbitoTenantExplicito.Establecer(tenantId);
+            await PublicarRecalculoAsync(tenantId, hoy, stoppingToken);
+
             if (_ultimoDiaHecho.TryGetValue(tenantId, out var hecho) && hecho >= hoy)
                 continue;
 
@@ -144,7 +151,6 @@ public sealed class CaducidadesInboundHostedService(
 
             try
             {
-                using var _ = AmbitoTenantExplicito.Establecer(tenantId);
                 using var ambito = ambitoFactory.CreateScope();
                 var resultado = await ambito.ServiceProvider.GetRequiredService<EmisorCaducidadesInbound>()
                     .EmitirAsync(hoy, stoppingToken);
@@ -173,5 +179,29 @@ public sealed class CaducidadesInboundHostedService(
         }
 
         return resultados;
+    }
+
+    private async Task PublicarRecalculoAsync(Guid tenantId, DateOnly hoy, CancellationToken stoppingToken)
+    {
+        if (_ultimoDiaDeRecalculoPublicado.TryGetValue(tenantId, out var publicado) && publicado >= hoy)
+            return;
+
+        try
+        {
+            using var ambito = ambitoFactory.CreateScope();
+            if (ambito.ServiceProvider.GetService<PublicadorCumplimientoInbound>() is { } publicador)
+                await publicador.PublicarAsync(hoy, stoppingToken);
+            _ultimoDiaDeRecalculoPublicado[tenantId] = hoy;
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(
+                "Falló la publicación del recálculo de cumplimiento Inbound del Tenant propietario {TenantId}. {Diagnostico}",
+                tenantId, DiagnosticoExcepcion.Describir(ex));
+        }
     }
 }

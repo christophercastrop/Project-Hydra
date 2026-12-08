@@ -1,0 +1,78 @@
+﻿using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Cumplimiento;
+using FluentAssertions;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
+
+public sealed class ObtenerCumplimientoInboundAFechaTests
+{
+    [Theory]
+    [InlineData(CapacidadInbound.ValidarInbound, true, false, false, true, true, true, true)]
+    [InlineData(CapacidadInbound.ValidarInbound, true, false, false, true, true, false, false)]
+    [InlineData(CapacidadInbound.LeerInbound, true, false, false, true, true, true, false)]
+    [InlineData(CapacidadInbound.ValidarInbound, false, false, false, true, true, true, false)]
+    [InlineData(CapacidadInbound.ValidarInbound, true, true, false, true, true, true, false)]
+    [InlineData(CapacidadInbound.ValidarInbound, true, false, true, true, true, true, false)]
+    [InlineData(CapacidadInbound.ValidarInbound, true, false, false, false, true, true, false)]
+    [InlineData(CapacidadInbound.ValidarInbound, true, false, false, true, false, true, false)]
+    public async Task Lee_el_historial_del_contrato_visible_solo_desde_gestion_con_ambito_del_Tenant_entero(
+        CapacidadInbound concedida, bool ladoGestion, bool fechaFutura, bool idVacio,
+        bool centroVisible, bool enCartera, bool tenantEntero, bool devuelveEstado)
+    {
+        var reloj = new RelojFijo(DiaDeNegocio.Hoy());
+        var hoy = DiaDeNegocio.Hoy(reloj);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), hoy.AddDays(-1), null, null);
+        var participacion = contrato.Participaciones.Single();
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, Guid.NewGuid());
+        var cambio = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, hoy, hoy)!;
+        var contratos = new ContratosAccesoQueryContextFalso();
+        contratos.ListaContratos.Add(contrato);
+        var alcance = new AlcancePorAsignacionDeCartera(tenantEntero, ladoGestion,
+            enCartera ? contrato.ClienteEmpresarialId : Guid.NewGuid(),
+            centroVisible ? contrato.CentroId : Guid.NewGuid());
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(
+            new Historial(estado, cambio), contratos, alcance, new Autorizacion(concedida), reloj);
+
+        var resultado = await handler.Handle(new(contrato.Id, participacion.Id, idVacio ? Guid.Empty : null,
+            estado.TipoDocumentoId, fechaFutura ? hoy.AddDays(1) : hoy), CancellationToken.None);
+
+        resultado.Should().Be(devuelveEstado ? new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy) : null);
+    }
+
+    private sealed class AlcancePorAsignacionDeCartera(bool tenantEntero, bool ladoGestion, Guid clienteEmpresarialId, Guid centroId)
+        : AlcanceDatosServiceFalso(tieneAccesoTotal: false, ladoDeGestion: ladoGestion,
+            clienteIdsVisibles: [clienteEmpresarialId], centroIdsVisibles: [centroId]), IAlcanceDatosService
+    {
+        public Task<bool> AlcanzaElTenantEnteroAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(tenantEntero);
+    }
+
+    private sealed class Historial(EstadoCumplimientoInbound estado, CambioCumplimientoInbound cambio)
+        : IEstadoCumplimientoInboundQueryContext
+    {
+        public IQueryable<EstadoCumplimientoInbound> EstadosCumplimientoInbound =>
+            new TestAsyncQueryable<EstadoCumplimientoInbound>(new[] { estado }.AsQueryable());
+        public IQueryable<CambioCumplimientoInbound> CambiosCumplimientoInbound =>
+            new TestAsyncQueryable<CambioCumplimientoInbound>(new[] { cambio }.AsQueryable());
+    }
+
+    private sealed class Autorizacion(CapacidadInbound concedida) : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad == concedida);
+    }
+
+    private sealed class RelojFijo(DateOnly hoy) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(DiaDeNegocio.InicioEnUtc(hoy));
+    }
+}
