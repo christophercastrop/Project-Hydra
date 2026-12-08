@@ -25,9 +25,10 @@ public record ObtenerColaValidacionInboundQuery : IRequest<IReadOnlyList<Documen
 
 /// <summary>Un Documento original pendiente de veredicto en un contrato de acceso, sin referencia de archivo.</summary>
 /// <param name="TipoDocumentoId">
-/// El tipo del catálogo del Tenant TCE con el mismo nombre que el del original (sin espacios de los bordes ni distinguir
-/// mayúsculas; con dos así, el de Id menor), el que lleva su evidencia. Null si el catálogo
-/// no tiene ninguno: la correspondencia completa de tipos es de B-21, y sin tipo no hay veredicto.
+/// El único tipo no archivado del catálogo del Tenant TCE con el mismo nombre que el del original (sin espacios de los
+/// bordes ni distinguir mayúsculas) y del ámbito de su sujeto (Trabajador o Empresa), el que lleva su evidencia. Null si
+/// el catálogo no tiene ninguno o tiene más de uno: la correspondencia completa de tipos es de B-21, y sin tipo no hay
+/// veredicto.
 /// </param>
 /// <param name="TrabajadorId">Null en un Documento de la Empresa propia del Tenant de la Empresa contratista.</param>
 /// <param name="SubidoPorQuienValida">
@@ -81,12 +82,16 @@ public class ObtenerColaValidacionInboundQueryHandler(
         if (contratos.Count == 0)
             return [];
 
+        // Por nombre y ámbito: un Documento de Trabajador nunca se empareja con un tipo de Empresa del mismo nombre. Con dos
+        // candidatos no hay coincidencia única y la fila va sin tipo, como si el catálogo no tuviera ninguno.
         var tipos = (await tiposContext.TiposDocumento
-                .Where(t => !t.Archivado)
-                .Select(t => new { t.Id, t.Nombre, t.SoloConclusionAptitud })
+                .Where(t => !t.Archivado
+                            && (t.AmbitoAplicacion == AmbitoAplicacion.Trabajador || t.AmbitoAplicacion == AmbitoAplicacion.Empresa))
+                .Select(t => new { t.Id, t.Nombre, t.AmbitoAplicacion, t.SoloConclusionAptitud })
                 .ToListAsync(cancellationToken))
-            .GroupBy(t => t.Nombre.Trim(), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.MinBy(t => t.Id)!, StringComparer.OrdinalIgnoreCase);
+            .GroupBy(t => (Nombre: t.Nombre.Trim().ToUpperInvariant(), t.AmbitoAplicacion))
+            .Where(g => g.Count() == 1)
+            .ToDictionary(g => g.Key, g => g.Single());
 
         // Lo del Tenant actual se lee una vez para todos los contratos legibles (H-5): las evidencias ya registradas, las
         // Empresas contratistas y los Centros. Solo la lectura del otro Tenant (autorización y Documentos) sigue contrato a
@@ -128,7 +133,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
             foreach (var documento in documentos.Where(d => !conVeredicto.Contains(d.DocumentoId)))
             {
                 var deTrabajador = documento.TrabajadorId is not null;
-                var tipo = tipos.GetValueOrDefault(documento.TipoDocumentoNombre.Trim());
+                var tipo = tipos.GetValueOrDefault((documento.TipoDocumentoNombre.Trim().ToUpperInvariant(),
+                    deTrabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa));
                 cola.Add(new DocumentoPendienteInboundDto(
                     contrato.Id,
                     documento.DocumentoId,

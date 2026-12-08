@@ -20,6 +20,11 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 /// La conclusión transcrita del certificado de aptitud. Obligatoria si el tipo elegido o el del original es de «solo
 /// conclusión de aptitud»; prohibida en cualquier otro caso.
 /// </param>
+/// <param name="FechasVistas">
+/// Las fechas del Documento original que vio el Gestor CAE al dar el veredicto. La evidencia guarda las del original tal
+/// como las lee el Command; si ya no son estas (el Tenant de la Empresa contratista las corrigió sin cambiar el
+/// Documento), el veredicto no se registra y responde el conflicto de <see cref="ConcurrenciaOptimista"/>.
+/// </param>
 /// <param name="Rechazo">
 /// El veredicto del Gestor CAE es Rechazar: la evidencia se registra y se rechaza en el mismo guardado, con su causa
 /// tipificada y su motivo literal, y nunca queda Aceptada entre medias. Es la vía de la demo mínima (DECISION_LOG
@@ -29,7 +34,10 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarEvidenciaInboundCommand(
     Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, ConclusionAptitud? Conclusion,
-    RechazoInicialEvidenciaInbound? Rechazo = null) : ICommand<Guid>, IComandoInbound;
+    FechasDocumentoVistas FechasVistas, RechazoInicialEvidenciaInbound? Rechazo = null) : ICommand<Guid>, IComandoInbound;
+
+/// <summary>Emisión y vencimiento del Documento original tal como se mostraron al Gestor CAE.</summary>
+public record FechasDocumentoVistas(DateOnly Emision, DateOnly? Vencimiento);
 
 /// <summary>Causa tipificada y motivo literal de un rechazo, los dos obligatorios, como en <see cref="RechazarEvidenciaInboundCommand"/>.</summary>
 public record RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound Causa, string Motivo);
@@ -63,6 +71,9 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>D-12: si el veredicto es Validar y la lectura marca la versión como subida por quien lee
 /// (<see cref="DocumentoInboundDto.SubidoPorQuienLee"/>), <see cref="EvidenciaInboundErrores.ValidaLoQueSubio"/> sin abrir
 /// ni copiar nada. Rechazar sigue permitido.</item>
+/// <item>Si las fechas del original ya no son las vistas (<see cref="RegistrarEvidenciaInboundCommand.FechasVistas"/>), el
+/// conflicto de <see cref="ConcurrenciaOptimista"/>; si el tipo elegido no es del ámbito del sujeto del original (Trabajador o
+/// Empresa), <see cref="EvidenciaInboundErrores.TipoNoEncontrado"/>. En los dos casos, sin abrir ni copiar nada.</item>
 /// <item>Si la evidencia es de «solo conclusión de aptitud» (el tipo elegido o el del original lleva la marca): no se
 /// abre ni se copia ningún binario; se guardan la conclusión transcrita, el nombre y el documento de identidad del
 /// Trabajador. Un Documento de Empresa no la admite.</item>
@@ -116,7 +127,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         var tipo = await tiposContext.TiposDocumento
             .Where(t => t.Id == request.TipoDocumentoId && !t.Archivado)
-            .Select(t => new { t.SoloConclusionAptitud })
+            .Select(t => new { t.SoloConclusionAptitud, t.AmbitoAplicacion })
             .FirstOrDefaultAsync(cancellationToken);
         if (tipo is null)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.TipoNoEncontrado);
@@ -136,6 +147,10 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (request.Rechazo is null && original.SubidoPorQuienLee)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.ValidaLoQueSubio);
 
+        // La evidencia copia las fechas del original: solo se registran si son las que vio quien da el veredicto.
+        if (request.FechasVistas.Emision != original.FechaEmision || request.FechasVistas.Vencimiento != original.FechaVencimiento)
+            return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+
         var soloConclusion = tipo.SoloConclusionAptitud || original.SoloConclusionAptitud;
         if (soloConclusion != (request.Conclusion is not null))
             return Result.Fallo<Guid>(soloConclusion ? EvidenciaInboundErrores.FaltaConclusion : EvidenciaInboundErrores.ConclusionSobra);
@@ -144,6 +159,11 @@ public class RegistrarEvidenciaInboundCommandHandler(
         // documento de identidad.
         if (soloConclusion && original.TrabajadorId is null)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.SoloConclusionNoAdmitida);
+
+        // El tipo elegido tiene que admitir el sujeto del original: la lectura Inbound solo devuelve Documentos de un
+        // Trabajador o de la Empresa propia, y un tipo de otro ámbito no acreditaría el requisito que se espera.
+        if (tipo.AmbitoAplicacion != (original.TrabajadorId is null ? AmbitoAplicacion.Empresa : AmbitoAplicacion.Trabajador))
+            return Result.Fallo<Guid>(EvidenciaInboundErrores.TipoNoEncontrado);
 
         EvidenciaInbound.Sujeto sujeto;
         if (original.TrabajadorId is { } trabajadorId)

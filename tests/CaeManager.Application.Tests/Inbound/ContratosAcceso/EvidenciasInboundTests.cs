@@ -50,6 +50,7 @@ public class EvidenciasInboundTests
     private readonly Centro _centro;
     private readonly TipoDocumento _tipoFormacion;
     private readonly TipoDocumento _tipoAptitud;
+    private readonly TipoDocumento _tipoEmpresa;
     private readonly Guid _documento = Guid.NewGuid();
     private readonly string _referenciaOriginal;
 
@@ -74,7 +75,9 @@ public class EvidenciasInboundTests
         _tipoAptitud = new TipoDocumento("Certificado de aptitud", 12, aplicaVencimientoAutomatico: true, orden: 2,
             AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
         _tipoAptitud.EstablecerSoloConclusionAptitud(true);
-        _tipos.ListaTiposDocumento.AddRange([_tipoFormacion, _tipoAptitud]);
+        _tipoEmpresa = new TipoDocumento("Seguro de responsabilidad civil", 12, aplicaVencimientoAutomatico: true, orden: 3,
+            AmbitoAplicacion.Empresa, sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        _tipos.ListaTiposDocumento.AddRange([_tipoFormacion, _tipoAptitud, _tipoEmpresa]);
 
         _referenciaOriginal = $"{_tenantContratista:N}/original.pdf";
         _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = Contenido;
@@ -83,9 +86,11 @@ public class EvidenciasInboundTests
         _lector.Documentos.Add(Documento(_documento, soloConclusion: false));
     }
 
+    private static readonly FechasDocumentoVistas FechasDelOriginal = new(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1));
+
     private static DocumentoInboundDto Documento(Guid id, bool soloConclusion, string? dni = "12345678Z", bool deTrabajador = true) =>
         new(id, deTrabajador ? Guid.NewGuid() : null, deTrabajador ? "Ana" : null, deTrabajador ? "Pérez" : null,
-            deTrabajador ? dni : null, "Tipo del original", new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1),
+            deTrabajador ? dni : null, "Tipo del original", FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento,
             EstadoVigenciaDocumento.VenceEnFecha, soloConclusion, SubidoPorQuienLee: false);
 
     private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null) =>
@@ -112,7 +117,7 @@ public class EvidenciasInboundTests
         new(tieneAccesoTotal: false, clienteIdsVisibles: [clienteVisible]);
 
     private RegistrarEvidenciaInboundCommand Comando(TipoDocumento? tipo = null, ConclusionAptitud? conclusion = null, Guid? documento = null) =>
-        new(_contrato.Id, documento ?? _documento, (tipo ?? _tipoFormacion).Id, conclusion);
+        new(_contrato.Id, documento ?? _documento, (tipo ?? _tipoFormacion).Id, conclusion, FechasDelOriginal);
 
     [Fact]
     public async Task Una_evidencia_no_medica_copia_el_original_al_almacenamiento_del_Tenant_del_Cliente_empresarial_con_su_huella()
@@ -210,11 +215,56 @@ public class EvidenciasInboundTests
         var documento = Guid.NewGuid();
         _lector.Documentos.Add(Documento(documento, soloConclusion: false, deTrabajador: false));
 
-        (await Registrar().Handle(Comando(documento: documento), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Registrar().Handle(Comando(_tipoEmpresa, documento: documento), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         var evidencia = _repositorio.Agregadas.Should().ContainSingle().Subject;
         (evidencia.TrabajadorOrigenId, evidencia.SujetoNombre, evidencia.SujetoDocumentoIdentidad)
             .Should().Be(((Guid?)null, "Contratista de prueba", "B12345674"));
+    }
+
+    [Fact]
+    public async Task Un_tipo_de_otro_ambito_que_el_sujeto_del_original_no_se_admite_y_no_copia_nada()
+    {
+        var deEmpresa = Guid.NewGuid();
+        _lector.Documentos.Add(Documento(deEmpresa, soloConclusion: false, deTrabajador: false));
+
+        var trabajadorConTipoDeEmpresa = await Registrar().Handle(Comando(_tipoEmpresa), CancellationToken.None);
+        var empresaConTipoDeTrabajador = await Registrar().Handle(Comando(_tipoFormacion, documento: deEmpresa), CancellationToken.None);
+        var rechazoConTipoDeEmpresa = await Registrar().Handle(Comando(_tipoEmpresa) with
+            { Rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") }, CancellationToken.None);
+
+        trabajadorConTipoDeEmpresa.Error.Should().Be(EvidenciaInboundErrores.TipoNoEncontrado);
+        empresaConTipoDeTrabajador.Error.Should().Be(EvidenciaInboundErrores.TipoNoEncontrado);
+        rechazoConTipoDeEmpresa.Error.Should().Be(EvidenciaInboundErrores.TipoNoEncontrado,
+            "un rechazo también deja evidencia bajo su tipo");
+        _repositorio.Agregadas.Should().BeEmpty();
+        _lector.Llamadas.Should().NotContain("Archivo");
+        _almacen.Guardados.Should().BeEmpty();
+    }
+
+    public static TheoryData<DateOnly, DateOnly?> FechasDistintasDelOriginal() => new()
+    {
+        { new DateOnly(2026, 3, 2), new DateOnly(2027, 3, 1) },
+        { new DateOnly(2026, 3, 1), new DateOnly(2027, 6, 1) },
+        { new DateOnly(2026, 3, 1), null },
+    };
+
+    [Theory]
+    [MemberData(nameof(FechasDistintasDelOriginal))]
+    public async Task Si_las_fechas_del_original_no_son_las_vistas_el_veredicto_es_un_conflicto_sin_copiar_nada(
+        DateOnly emisionVista, DateOnly? vencimientoVisto)
+    {
+        var vistas = new FechasDocumentoVistas(emisionVista, vencimientoVisto);
+
+        var validar = await Registrar().Handle(Comando() with { FechasVistas = vistas }, CancellationToken.None);
+        var rechazar = await Registrar().Handle(ComandoRechazo() with { FechasVistas = vistas }, CancellationToken.None);
+
+        validar.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        rechazar.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto,
+            "el rechazo también guarda las fechas del original en su evidencia");
+        _repositorio.Agregadas.Should().BeEmpty();
+        _lector.Llamadas.Should().NotContain("Archivo");
+        _almacen.Guardados.Should().BeEmpty();
     }
 
     [Theory]
@@ -668,7 +718,9 @@ public class EvidenciasInboundTests
             c => c.TipoDocumentoId == _tipoFormacion.Id && c.Titular == "Ana Pérez" && c.Identificador == "12345678Z");
         cola.Single(c => c.DocumentoOrigenId == sinTipo.DocumentoId).TipoDocumentoId.Should().BeNull();
         cola.Single(c => c.DocumentoOrigenId == deEmpresa.DocumentoId).Should().Match<DocumentoPendienteInboundDto>(
-            c => c.TrabajadorId == null && c.Titular == "Contratista de prueba" && c.Identificador == "B12345674");
+            c => c.TrabajadorId == null && c.Titular == "Contratista de prueba" && c.Identificador == "B12345674"
+                 && c.TipoDocumentoId == null,
+            "«Formación PRL» es un tipo de Trabajador en el Tenant TCE: no lleva un Documento de Empresa");
     }
 
     [Fact]
@@ -687,25 +739,39 @@ public class EvidenciasInboundTests
     }
 
     [Fact]
-    public async Task La_cola_empareja_con_el_tipo_no_archivado_de_Id_menor_entre_los_del_mismo_nombre()
+    public async Task La_cola_empareja_por_nombre_y_ambito_e_ignora_los_tipos_archivados()
     {
-        static TipoDocumento Formacion() => new("Formación PRL", 12, aplicaVencimientoAutomatico: true, orden: 1,
+        // Un tipo de Empresa y uno archivado con el mismo nombre: ninguno de los dos es candidato para un Documento de
+        // Trabajador, así que la coincidencia sigue siendo única.
+        var deEmpresa = new TipoDocumento("Formación PRL", 12, aplicaVencimientoAutomatico: true, orden: 4,
+            AmbitoAplicacion.Empresa, sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        var archivado = new TipoDocumento("Formación PRL", 12, aplicaVencimientoAutomatico: true, orden: 5,
             AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
-        var otroActivo = Formacion();
-        var activos = new[] { _tipoFormacion, otroActivo };
-        // El archivado tiene el Id menor de los tres: si el filtro de archivados faltara, ganaría él.
-        var archivado = Formacion();
-        typeof(CaeManager.Domain.Common.Entity).GetProperty(nameof(archivado.Id))!.SetValue(archivado, Guid.Empty);
         archivado.Archivar(sustituto: null);
-        _tipos.ListaTiposDocumento.AddRange([otroActivo, archivado]);
+        _tipos.ListaTiposDocumento.AddRange([deEmpresa, archivado]);
         _lector.Documentos.Clear();
-        var documento = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Formación PRL" };
-        _lector.Documentos.Add(documento);
+        var deTrabajador = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Formación PRL" };
+        var deLaEmpresa = Documento(Guid.NewGuid(), soloConclusion: false, deTrabajador: false) with { TipoDocumentoNombre = "Formación PRL" };
+        _lector.Documentos.AddRange([deTrabajador, deLaEmpresa]);
 
         var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
 
-        cola.Single().TipoDocumentoId.Should().Be(activos.Min(t => t.Id),
-            "el archivado no lleva evidencias, y entre dos activos con el mismo nombre la elección es estable");
+        cola.Single(c => c.DocumentoOrigenId == deTrabajador.DocumentoId).TipoDocumentoId.Should().Be(_tipoFormacion.Id);
+        cola.Single(c => c.DocumentoOrigenId == deLaEmpresa.DocumentoId).TipoDocumentoId.Should().Be(deEmpresa.Id);
+    }
+
+    [Fact]
+    public async Task Con_dos_tipos_activos_del_mismo_nombre_y_ambito_la_fila_va_sin_tipo()
+    {
+        _tipos.ListaTiposDocumento.Add(new TipoDocumento(" formación prl", 12, aplicaVencimientoAutomatico: true, orden: 4,
+            AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales));
+        _lector.Documentos.Clear();
+        _lector.Documentos.Add(Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Formación PRL" });
+
+        var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Single().TipoDocumentoId.Should().BeNull(
+            "sin coincidencia única no se elige un tipo por su Id: el veredicto espera a que el catálogo lo resuelva");
     }
 
     [Fact]

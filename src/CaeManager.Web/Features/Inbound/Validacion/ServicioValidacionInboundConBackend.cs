@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Domain.Common;
@@ -155,7 +156,8 @@ public sealed class ServicioValidacionInboundConBackend(
         try
         {
             resultado = await mediator.Send(
-                new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, Conclusion: null, rechazo),
+                new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, Conclusion: null,
+                    new FechasDocumentoVistas(fila.FechaEmision, fila.FechaVencimiento), rechazo),
                 cancellationToken);
         }
         catch (ValidationException ex)
@@ -165,7 +167,12 @@ public sealed class ServicioValidacionInboundConBackend(
         }
         // D-12: el bloqueo lo decide el Command; aquí solo se dice en el idioma de la pantalla.
         if (resultado.EsFallido)
+        {
+            // Las fechas del original cambiaron: se olvida la fila para que volver a abrirla relea la cola con las nuevas.
+            if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+                _filas.Remove(id);
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(MensajeDeFallo(resultado.Error));
+        }
 
         _filas.Remove(id);
         // Sin B-22 no hay plazo de Deshacer: el veredicto es firme desde el guardado.
