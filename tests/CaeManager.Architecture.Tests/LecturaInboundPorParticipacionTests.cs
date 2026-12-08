@@ -33,6 +33,23 @@ public class LecturaInboundPorParticipacionTests
     /// </summary>
     private static List<string> SqlDeLaRedefinicion(Migration migracion, IReadOnlyList<MigrationOperation> operaciones)
     {
+        if (migracion is AnadeLecturaPerfilesDelContratoInbound)
+        {
+            // IN-43b, PR 1: además del SQL, solo baja y vuelve a dar de alta los dos CHECK de tipo, por tabla y nombre, tanto
+            // en el Up como en el Down. Ni columnas, ni índices, ni otro CHECK.
+            (string Tabla, string Nombre)[] checks =
+            [
+                ("SenalesInbound", "CK_SenalesInbound_Tipo"),
+                ("AccesosLecturaInbound", "CK_AccesosLecturaInbound_DocumentoSegunTipo"),
+            ];
+            var deEsquemaPerfiles = operaciones.Where(o => o is not SqlOperation).ToList();
+            deEsquemaPerfiles.Should().HaveCount(4).And.OnlyContain(o => o is DropCheckConstraintOperation || o is AddCheckConstraintOperation,
+                "IN-43b, PR 1 solo amplía (o devuelve) dos CHECK de tipo");
+            deEsquemaPerfiles.OfType<DropCheckConstraintOperation>().Select(o => (o.Table, o.Name)).Should().BeEquivalentTo(checks);
+            deEsquemaPerfiles.OfType<AddCheckConstraintOperation>().Select(o => (o.Table, o.Name)).Should().BeEquivalentTo(checks);
+            return [.. operaciones.OfType<SqlOperation>().Select(o => o.Sql)];
+        }
+
         if (migracion is not RetirarConFechaAjustesYActividadesContrato)
             return SqlDe(operaciones);
 
@@ -161,6 +178,9 @@ public class LecturaInboundPorParticipacionTests
             nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
             nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
             nameof(LecturaRequerimientosTecConInclusionesYEquivalencias), nameof(RetirarConFechaAjustesYActividadesContrato),
+            // IN-43b, PR 1: parte de la definición de RetirarConFechaAjustesYActividadesContrato (por participación) y solo
+            // filtra el Trabajador del «No aplica»; lo comprueba la prueba de abajo y LecturaPerfilesDelContratoEsquemaTests.
+            nameof(AnadeLecturaPerfilesDelContratoInbound),
             nameof(EndureceFuncionesDefinerInbound));
     }
 
@@ -173,7 +193,7 @@ public class LecturaInboundPorParticipacionTests
         foreach (var migracion in new Migration[]
                  {
                      new AlineaLecturaRequerimientosTecConCapas(), new LecturaRequerimientosTecConInclusionesYEquivalencias(),
-                     new RetirarConFechaAjustesYActividadesContrato(),
+                     new RetirarConFechaAjustesYActividadesContrato(), new AnadeLecturaPerfilesDelContratoInbound(),
                  })
         {
             // B15b-5 trae además las sentencias de sus dos tablas: cuenta la única que toca la función.

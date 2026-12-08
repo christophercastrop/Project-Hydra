@@ -7,7 +7,8 @@ namespace CaeManager.Architecture.Tests;
 
 /// <summary>
 /// La lectura inversa X-2 de la demo Inbound (<c>app_inbound_tec_requerimientos()</c>) sin base de datos: el texto de la
-/// definición vigente (<see cref="RetirarConFechaAjustesYActividadesContrato"/>, B15b-5, sobre el segundo corte de X-2) que una
+/// definición de <see cref="RetirarConFechaAjustesYActividadesContrato"/> (B15b-5, sobre el segundo corte de X-2; la vigente es
+/// la suya con el filtro del Trabajador del «No aplica» de <see cref="AnadeLecturaPerfilesDelContratoInbound"/>) que una
 /// revisión podría romper sin ponerla en rojo en local. El comportamiento bajo <c>cae_app_runtime</c> lo miden
 /// <c>RequerimientosTecBajoRuntimeTests</c>, <c>RequerimientosTecPorCapasBajoRuntimeTests</c> y
 /// <c>RequerimientosTecParidadConResolucionPorCapasTests</c> en la suite de integración (solo en CI).

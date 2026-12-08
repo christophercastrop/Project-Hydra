@@ -10,12 +10,14 @@ public class SenalInboundConfiguration : IEntityTypeConfiguration<SenalInbound>
     public void Configure(EntityTypeBuilder<SenalInbound> builder)
     {
         // Respaldo en la base de SenalInbound. RLS, privilegios (el runtime no inserta ni borra), el disparador y la función
-        // app_inbound_senalar viven en la migración AnadeSenalesInbound.
+        // app_inbound_senalar viven en la migración AnadeSenalesInbound; el tipo PerfilTrabajadorCambiado, en
+        // AnadeLecturaPerfilesDelContratoInbound (IN-43b).
         builder.ToTable("SenalesInbound", t =>
         {
             t.HasCheckConstraint(
                 "CK_SenalesInbound_Tipo",
-                $"\"{nameof(SenalInbound.Tipo)}\" IN ('{nameof(TipoSenalInbound.DocumentoSubido)}')");
+                $"\"{nameof(SenalInbound.Tipo)}\" IN ('{nameof(TipoSenalInbound.DocumentoSubido)}', " +
+                $"'{nameof(TipoSenalInbound.PerfilTrabajadorCambiado)}')");
             t.HasCheckConstraint(
                 "CK_SenalesInbound_OrigenEnOtroTenant",
                 $"\"{nameof(SenalInbound.TenantOrigenId)}\" <> \"{nameof(SenalInbound.TenantId)}\"");

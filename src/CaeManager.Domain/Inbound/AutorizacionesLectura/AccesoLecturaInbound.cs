@@ -9,7 +9,13 @@ public enum TipoAccesoLecturaInbound
     Listado,
 
     /// <summary>Pidió la referencia del archivo de un Documento autorizado.</summary>
-    Apertura
+    Apertura,
+
+    /// <summary>
+    /// Leyó el puesto, las Actividades y los riesgos del perfil de los Trabajadores asignados al contrato (IN-43b, DN-c), sin
+    /// referencia de Documento. Lo escribe <c>app_inbound_perfiles_del_contrato</c>.
+    /// </summary>
+    Perfiles
 }
 
 /// <summary>
@@ -21,7 +27,9 @@ public enum TipoAccesoLecturaInbound
 /// <para>
 /// <b>Solo la escribe la base.</b> La inserta cada llamada que da lectura de las funciones <c>SECURITY DEFINER</c>
 /// <c>app_inbound_documentos_autorizados</c> (<see cref="TipoAccesoLecturaInbound.Listado"/>) y
-/// <c>app_inbound_archivo_autorizado</c> (<see cref="TipoAccesoLecturaInbound.Apertura"/>), con el Tenant lector, el
+/// <c>app_inbound_archivo_autorizado</c> (<see cref="TipoAccesoLecturaInbound.Apertura"/>), y desde IN-43b
+/// <c>app_inbound_perfiles_del_contrato</c> (<see cref="TipoAccesoLecturaInbound.Perfiles"/>: el perfil de los Trabajadores
+/// asignados, no Documentos), con el Tenant lector, el
 /// Tenant de origen y el usuario del contexto firmado, nunca de un parámetro. <c>cae_app_runtime</c> y
 /// <c>cae_app_soporte</c> solo tienen <c>SELECT</c>: la aplicación lo lee y nadie lo reescribe. Por eso no hay
 /// constructor público ni métodos: EF solo la materializa.
@@ -50,7 +58,7 @@ public class AccesoLecturaInbound : EntidadConTenant
 
     public Guid UsuarioId { get; private set; }
 
-    /// <summary>El Documento abierto; null en un <see cref="TipoAccesoLecturaInbound.Listado"/>.</summary>
+    /// <summary>El Documento abierto; null en un <see cref="TipoAccesoLecturaInbound.Listado"/> y en una lectura de <see cref="TipoAccesoLecturaInbound.Perfiles"/>.</summary>
     public Guid? DocumentoId { get; private set; }
 
     public TipoAccesoLecturaInbound Tipo { get; private set; }
