@@ -6,6 +6,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <summary>
     /// Proyección de asignaciones individuales confirmadas y vigentes para el Tenant TCE del contexto firmado.
     /// El carné del Tenant TEC usa el mismo predicado antes de agrupar por Centro.
+    /// Sin la línea Inbound vigente del Tenant TCE devuelve una lista vacía, sin lanzar, para que la portería falle cerrada.
+    /// STABLE y no VOLATILE: no escribe traza y compara con <c>now()</c>, no con <c>clock_timestamp()</c>.
     /// </summary>
     public partial class AnadeAsignacionConfirmadaParaTce : Migration
     {
@@ -42,6 +44,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                        AND (c."FechaCierreReal" IS NULL OR v_hoy <= c."FechaCierreReal")
                        AND (p_centro IS NULL OR c."CentroId" = p_centro)
                        AND (p_trabajador IS NULL OR a.id = p_trabajador)
+                       AND EXISTS (SELECT 1 FROM public."ProductosContratados" pc
+                                    WHERE pc."TenantId" = v_tce AND pc."Linea" = 'Inbound'
+                                      AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado"
+                                      AND pc."VigenteDesdeUtc" <= pg_catalog.now())
                        AND {{LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec}};
             END;
             $$;

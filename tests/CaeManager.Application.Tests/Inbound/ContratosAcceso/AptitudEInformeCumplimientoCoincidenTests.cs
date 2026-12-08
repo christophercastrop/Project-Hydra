@@ -26,7 +26,10 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// cuentan lo mismo porque los dos usan <c>ValoradorRequisitoInbound</c>, que resuelve los requisitos por capas (B-15a y B-15b:
 /// Actividades y riesgos Validados del contrato, país de la Empresa contratista y ajustes «Modificar» e «Incluir»). Cada caso
 /// monta un escenario y comprueba, con los mismos datos, el estado del Trabajador, el recuento del informe y que el Trabajador es
-/// Apto (o en tolerancia) si y solo si el informe no cuenta nada que no esté al día. Los datos son ficticios.
+/// Apto (o en tolerancia) si y solo si el informe no cuenta nada que no esté al día. Precondición: el Trabajador tiene la
+/// Asignación individual confirmada y vigente (la siembra <c>Dar</c>). Sin ella la aptitud no da fila y el informe, que
+/// valora requisitos y no asignaciones, puede contarlo al día: ese caso queda fuera de esta propiedad.
+/// Los datos son ficticios.
 /// </summary>
 public class AptitudEInformeCumplimientoCoincidenTests
 {

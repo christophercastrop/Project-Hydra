@@ -244,8 +244,7 @@ internal static class SujetoAcreditable
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
     {
-        var consulta = contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId == tenantOrigenId
-            || c.Participaciones.Any(p => p.TenantContratistaId == tenantOrigenId));
+        var consulta = contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId == tenantOrigenId);
         var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(consulta, alcanceDatos, cancellationToken);
         var contratoIds = await visibles.Select(c => c.Id).ToListAsync(cancellationToken);
         return contratoIds.Count > 0

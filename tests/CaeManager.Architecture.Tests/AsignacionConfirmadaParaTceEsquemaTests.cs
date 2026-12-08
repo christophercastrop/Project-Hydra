@@ -19,6 +19,16 @@ public class AsignacionConfirmadaParaTceEsquemaTests
             .And.Contain("""WHERE c."TenantId" = v_tce""")
             .And.Contain("""AT TIME ZONE 'Europe/Madrid'""")
             .And.Contain("""app_inbound_trabajadores_del_contrato(v_tec, v_tce, c."Id", c."CentroId")""")
+            // Contrato de acceso en curso, participación vigente del Tenant TEC y línea Inbound vigente del Tenant TCE: sin
+            // ellas, el doble de Application no las modela y la emisión de la credencial dependería solo de la asignación.
+            .And.Contain("""AND NOT c."EstaEliminado" """.TrimEnd())
+            .And.Contain("""AND c."Estado" = 'Activo'""")
+            .And.Contain("""AND c."FechaInicio" <= v_hoy""")
+            .And.Contain("""AND (c."FechaFin" IS NULL OR v_hoy <= c."FechaFin")""")
+            .And.Contain("""AND (c."FechaCierreReal" IS NULL OR v_hoy <= c."FechaCierreReal")""")
+            .And.Contain("AND " + LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)
+            .And.Contain("""WHERE pc."TenantId" = v_tce AND pc."Linea" = 'Inbound'""")
+            .And.Contain("""AND pc."Estado" = 'Vigente' AND NOT pc."EstaEliminado" """.TrimEnd())
             .And.Contain("REVOKE ALL ON FUNCTION public.app_inbound_tce_asignaciones_confirmadas(uuid, uuid, uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
             .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tce_asignaciones_confirmadas(uuid, uuid, uuid) TO cae_app_runtime;")
             .And.NotContain("GRANT EXECUTE ON FUNCTION public.app_inbound_trabajadores_del_contrato");

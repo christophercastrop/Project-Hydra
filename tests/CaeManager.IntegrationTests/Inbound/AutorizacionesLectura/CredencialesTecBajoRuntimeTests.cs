@@ -172,23 +172,62 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
+    private async Task<IReadOnlyList<AsignacionIndividualConfirmada>> LeerAsignaciones(Guid tenantFirmado, Guid? centro = null)
+    {
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenantFirmado, tenantOrigenId: tenantFirmado,
+            usuarioId: _gestorTce, local: true, transaccion: transaccion);
+        var tenant = new TenantActualAmbiental { TenantId = tenantFirmado };
+        await using var contexto = new CaeManagerDbContext(
+            new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(), tenant);
+        await contexto.Database.UseTransactionAsync(transaccion);
+        return await ((IContratosAccesoQueryContext)contexto).ListarAsignacionesConfirmadasAsync(_tec.Id, centro, _conCarne, default);
+    }
+
+    // Altera el escenario con el rol de migraciones (sin RLS), como ConfirmacionAsignacionesDePrueba: la lectura bajo runtime
+    // es lo que se prueba, no cómo se llega a cada estado.
+    private async Task AlterarComoPropietarioAsync(string sql, Guid contrato)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(sql, conexion);
+        comando.Parameters.AddWithValue("contrato", contrato);
+        comando.Parameters.AddWithValue("tce", _tce.Id);
+        await comando.ExecuteNonQueryAsync();
+    }
+
+    [Fact]
+    public async Task La_lectura_TCE_no_da_la_asignacion_sin_participacion_vigente_ni_linea_Inbound()
+    {
+        var asignacionSinFin = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
+        var asignacionConFin = new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin);
+        (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionConFin]);
+
+        // Sin participación vigente del Tenant TEC (aquí, eliminada; el trigger de salida irreversible no deja volver de
+        // Retirada o Anulada a Activa, y el caso tiene que poder restaurarse).
+        await AlterarComoPropietarioAsync(
+            """UPDATE public."ParticipacionesContratoAcceso" SET "EstaEliminado" = true WHERE "ContratoAccesoId" = @contrato""",
+            _contratoSinFin);
+        (await LeerAsignaciones(_tce.Id)).Should().Equal([asignacionConFin],
+            "una asignación Confirmada no basta si el Tenant TEC ya no participa en el contrato de acceso");
+
+        await AlterarComoPropietarioAsync(
+            """UPDATE public."ParticipacionesContratoAcceso" SET "EstaEliminado" = false WHERE "ContratoAccesoId" = @contrato""",
+            _contratoSinFin);
+        (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionConFin],
+            "restaurar la participación devuelve la asignación");
+
+        await AlterarComoPropietarioAsync(
+            """UPDATE public."ProductosContratados" SET "EstaEliminado" = true WHERE "TenantId" = @tce AND "Linea" = 'Inbound'""",
+            _contratoSinFin);
+        (await LeerAsignaciones(_tce.Id)).Should().BeEmpty("sin la línea Inbound vigente del Tenant TCE no se lee nada, sin error");
+    }
+
     [Fact]
     public async Task La_lectura_TCE_y_el_QR_pierden_el_mismo_contrato_al_retirar_la_asignacion_individual()
     {
-        async Task<IReadOnlyList<AsignacionIndividualConfirmada>> LeerAsignaciones(Guid tenantFirmado, Guid? centro = null)
-        {
-            await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
-            await conexion.OpenAsync();
-            await using var transaccion = await conexion.BeginTransactionAsync();
-            await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenantFirmado, tenantOrigenId: tenantFirmado,
-                usuarioId: _gestorTce, local: true, transaccion: transaccion);
-            var tenant = new TenantActualAmbiental { TenantId = tenantFirmado };
-            await using var contexto = new CaeManagerDbContext(
-                new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(), tenant);
-            await contexto.Database.UseTransactionAsync(transaccion);
-            return await ((IContratosAccesoQueryContext)contexto).ListarAsignacionesConfirmadasAsync(_tec.Id, centro, _conCarne, default);
-        }
-
         var asignacionSinFin = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
         var asignacionConFin = new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin);
         (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionConFin]);

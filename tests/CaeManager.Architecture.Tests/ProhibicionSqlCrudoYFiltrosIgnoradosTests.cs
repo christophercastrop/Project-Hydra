@@ -266,10 +266,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorVeredictosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaVeredicto>($"SELECT * FROM app_inbound_tec_veredictos()").ToListAsync(cancellationToken);""")] = 1,
 
-        // Proyección de tres identificadores de asignaciones individuales. La función comprueba el Tenant TCE firmado y el
-        // contrato de acceso antes de cruzar la RLS del Tenant TEC.
+        // Proyección de tres identificadores de asignaciones individuales: app_inbound_tce_asignaciones_confirmadas() de la
+        // migración AnadeAsignacionConfirmadaParaTce. Las asignaciones son del Tenant TEC y RLS las oculta al Tenant TCE; la
+        // función toma el Tenant TCE del contexto firmado y exige el contrato de acceso en curso, la participación vigente del
+        // Tenant TEC y la línea Inbound vigente. Parámetros interpolados (FormattableString), nunca concatenados.
         [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
-            """.SqlQuery<AsignacionIndividualConfirmada>(""")] = 1,
+            """return await Database.SqlQuery<AsignacionIndividualConfirmada>(""")] = 1,
 
         // Carné del Trabajador (AF-04): app_inbound_tec_credenciales() de la migración AnadeLecturaCredencialesTec. Las
         // credenciales son del Tenant TCE y RLS las oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del

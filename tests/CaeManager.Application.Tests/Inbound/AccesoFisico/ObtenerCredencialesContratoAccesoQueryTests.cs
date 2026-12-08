@@ -22,7 +22,7 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 /// <summary>
 /// La lectura de las credenciales de un contrato de acceso en el Tenant TCE: la misma respuesta nula para «sin capacidad», «fuera
 /// de la cartera», «no existe» y «usuario de portal»; PuedeGestionar según GestionarInbound; los Trabajadores salen de las
-/// evidencias del contrato (H5), con la Emitida antes que la Revocada y su serie. La denegación sin capacidad también la cubre
+/// evidencias del contrato, con la Emitida antes que la Revocada y su serie. La denegación sin capacidad también la cubre
 /// HandlersInboundDeniegaSinCapacidadTests; lo que garantiza la base (RLS de CredencialesAcceso), CredencialesAccesoBajoRuntimeTests.
 /// </summary>
 public class ObtenerCredencialesContratoAccesoQueryTests
