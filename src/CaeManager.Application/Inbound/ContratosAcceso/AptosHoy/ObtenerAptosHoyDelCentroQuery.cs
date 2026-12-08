@@ -102,15 +102,15 @@ public static class DniParcialAptosHoy
 }
 
 /// <summary>
-/// «Aptos hoy» del Centro: para cada Trabajador con alguna evidencia Inbound en el Tenant del Cliente empresarial, su estado en
-/// el día de negocio de hoy (<see cref="DiaDeNegocio.Hoy()"/>).
+/// «Aptos hoy» del Centro: el estado de cada Trabajador con evidencia Inbound y asignación individual confirmada y vigente
+/// en el día de negocio de hoy (<see cref="DiaDeNegocio.Hoy()"/>).
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyList<AptoHoyDto>>;
 
 /// <summary>
-/// Lee solo dentro del Tenant del Cliente empresarial (contratos, evidencias, plantillas y tipos de documento propios), con RLS
-/// normal y sin funciones entre Tenants: no abre ningún documento del Tenant de la Empresa contratista. Un contrato que la
+/// Lee contratos, evidencias, plantillas y tipos de documento propios del Tenant TCE con RLS y una proyección de asignaciones
+/// individuales limitada a los identificadores del Trabajador, contrato y Centro del Tenant TCE firmado. Un contrato que la
 /// Asignación de Cartera del actor no deja ver (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>), un Centro fuera de su
 /// alcance o un usuario de portal dan una lista vacía, sin decir cuál de las condiciones falla.
 ///
@@ -120,7 +120,8 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// <see cref="ContratoAcceso.ParticipacionVigenteDe"/>): empezada y Activa, o Retirada con hoy anterior a su retirada; la
 /// Anulada, nunca. Las evidencias de un Tenant TEC sin participación vigente en el contrato no dan fila ni acreditan nada, aunque
 /// otra participación del mismo contrato siga activa, y un contrato sin ninguna participación vigente y vinculada no cuenta.
-/// La Empresa contratista de la fila es la de esa participación. Por cada uno, y cada requisito activo que bloquea
+/// La Empresa contratista de la fila es la de esa participación. Cada Trabajador requiere una asignación individual confirmada
+/// y vigente del mismo Tenant TEC, contrato y Centro. Por cada requisito activo que bloquea
 /// con los valores de ese contrato (resueltos por <see cref="ResolucionRequisitosPorCapas"/>, B-15: las capas que alcanzan a
 /// ese contrato, que son la plantilla del Centro, las exigencias de su Cliente empresarial (nunca las de otro Cliente empresarial con contrato en el mismo Centro, CA-1), las plantillas de sus Actividades y
 /// las de sus riesgos Validados; en la Empresa contratista, <c>SePideA</c> con el país del contrato, y sin país se pide todo; los

@@ -104,9 +104,12 @@ internal sealed class ComprobadorCredencialEnCentro(
             completa ? AlcanceEvaluacionAptitud.CarteraDelActor : AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria);
         // El Trabajador es el de la credencial solo si el estado lo da la participación vigente de su mismo Tenant TEC en ese
         // contrato (IN-44, parte 2c1): con la participación retirada, anulada o sin empezar no hay aptitud, aunque el contrato
-        // siga vinculado con ese Tenant y otra de sus participaciones esté activa. El evaluador ya no da fila en ese caso; esta
-        // comprobación, y la de que la Empresa contratista de la fila es la de esa participación, son defensa en profundidad.
+        // siga vinculado con ese Tenant y otra de sus participaciones esté activa. El evaluador exige además la asignación
+        // individual confirmada y vigente antes de dar fila. Las comprobaciones de participación y de Empresa contratista
+        // son defensa en profundidad.
         var aptitud = evaluacion.Trabajadores.SingleOrDefault(a => a.Dto.TrabajadorId == credencial.TrabajadorOrigenId
+            && evaluacion.Identidades.TryGetValue((a.Dto.TrabajadorId, a.Dto.ContratoAccesoId), out var identidad)
+            && identidad.TenantOrigenId == credencial.TenantOrigenId
             && evaluacion.ContratosPorId.TryGetValue(a.Dto.ContratoAccesoId, out var contrato)
             && contrato.ParticipacionVigenteDe(credencial.TenantOrigenId, hoy) is { } participacion
             && participacion.EmpresaContratistaId == a.Dto.EmpresaContratistaId);
@@ -136,10 +139,10 @@ internal sealed class ComprobadorCredencialEnCentro(
 
 /// <summary>
 /// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí con una
-/// participación vigente de su Tenant TEC, o <paramref name="SoloSalida"/>) y, con aptitud, la participación vigente que la
-/// da. Con <paramref name="SoloSalida"/> (revocada, en estado Caducada, serie antigua o token caducado) solo vale para la
-/// salida, sobre la entrada abierta de esa misma credencial; sin aptitud, su resultado es No autorizado y no hay participación
-/// que citar (la salida copia la de su entrada).
+/// participación vigente de su Tenant TEC y una asignación individual confirmada y vigente, o <paramref name="SoloSalida"/>)
+/// y, con aptitud, la participación vigente que la da. Con <paramref name="SoloSalida"/> (revocada, en estado Caducada, serie
+/// antigua o token caducado) solo vale sobre la entrada abierta de esa misma credencial. Sin aptitud, su resultado es No
+/// autorizado y la salida copia la participación de su entrada.
 /// </summary>
 internal sealed record CredencialComprobada(
     CredencialAcceso Credencial, DateOnly FechaMaxima, AptitudTrabajadorEvaluada? Aptitud, Guid? ParticipacionContratoAccesoId,
