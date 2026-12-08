@@ -12,7 +12,9 @@ namespace CaeManager.Domain.Inbound.PerfilesTrabajador;
 /// <b>Vigencia (P-6 y D-1, decisiones del 2026-12-05 y del 2026-12-08).</b> La primera declaración vale desde hoy
 /// (<see cref="Declarar"/>): no hay nada vivido que reescribir. Un cambio vale desde mañana (<see cref="Cambiar"/>): crea la
 /// versión de mañana, o sustituye la de mañana si ya la había, y nunca toca una versión ya empezada. La migración
-/// <c>AnadeVigenciaPerfilTrabajador</c> lo repite en la base con un disparador y una clave única por Trabajador y día.
+/// <c>AnadeVigenciaPerfilTrabajador</c> repite en la base una parte: la clave única por Trabajador y día, y un disparador que
+/// rechaza el UPDATE de una versión ya empezada. Que un alta no empiece en un día ya vivido solo lo impide este dominio
+/// (el Command es el único que da altas); la base no vigila el INSERT ni el DELETE.
 /// </para>
 /// </summary>
 public sealed class PerfilTrabajador : EntidadConTenant, IVersionable, IPropiedadesSensiblesAuditoria

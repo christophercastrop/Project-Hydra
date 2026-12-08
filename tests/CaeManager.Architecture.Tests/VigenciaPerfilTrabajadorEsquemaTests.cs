@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 
 namespace CaeManager.Architecture.Tests;
@@ -39,10 +40,25 @@ public class VigenciaPerfilTrabajadorEsquemaTests
     }
 
     [Fact]
+    public void Ninguna_otra_migracion_redefine_la_lectura_de_perfiles()
+    {
+        // La reescritura parte del texto con que se creó la función, no de la definición vigente: una migración intermedia que
+        // la redefiniera quedaría revertida en silencio. Quien añada otra, que parta de PerfilesDelContratoVigente y la apunte aquí.
+        typeof(AnadeVigenciaPerfilTrabajador).Assembly.GetTypes()
+            .Where(t => t is { IsAbstract: false } && typeof(Migration).IsAssignableFrom(t))
+            .Where(t => ((Migration)Activator.CreateInstance(t)!).UpOperations.OfType<SqlOperation>()
+                .Any(o => Regex.IsMatch(o.Sql, @"\bFUNCTION\s+(""?public""?\s*\.\s*)?""?app_inbound_perfiles_del_contrato""?\s*\(",
+                    RegexOptions.IgnoreCase)))
+            .Select(t => t.Name)
+            .Should().BeEquivalentTo(nameof(AnadeLecturaPerfilesDelContratoInbound), nameof(AnadeVigenciaPerfilTrabajador));
+    }
+
+    [Fact]
     public void El_disparador_solo_deja_cambiar_la_version_que_aun_no_ha_empezado()
     {
-        // Mata: comparar con «<» (la versión de hoy se podría reescribir), vigilar el INSERT (la ranura anterior no podría dar
-        // altas) o dejar mover el día o el Trabajador de una versión.
+        // Mata: comparar con «<» (la versión de hoy se podría reescribir) o dejar mover el día o el Trabajador de una versión.
+        // El disparador vigila solo el UPDATE: el día de inicio de un alta lo decide el dominio (PerfilTrabajador.Cambiar), y
+        // cambiar eso es una decisión aparte, no un efecto lateral de este texto.
         var sql = Normalizar(AnadeVigenciaPerfilTrabajador.VersionEmpezadaNoCambia);
         sql.Should().Contain("IF OLD.\"VigenteDesde\" <= (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date " +
                              "OR NEW.\"VigenteDesde\" IS DISTINCT FROM OLD.\"VigenteDesde\" " +

@@ -218,13 +218,21 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
     [InlineData(true)]
     public async Task El_disparador_rechaza_insertar_o_actualizar_el_perfil_de_un_Trabajador_anonimizado(bool actualizar)
     {
+        // El UPDATE va sobre la versión de mañana, que el disparador de D-1 deja cambiar: así solo puede pararlo el de anonimización.
+        var deHoy = DiaDeNegocio.Hoy();
         if (actualizar)
+        {
             await GuardarPerfilAsync();
+            await using var cambio = Contexto(_tec.Id, _usuarioTec);
+            var vigente = await cambio.PerfilesTrabajador.AsNoTracking().SingleAsync();
+            (await Handler(cambio).Handle(Solicitud() with { CodigoPuesto = "electricista", Version = vigente.Version }, CancellationToken.None))
+                .EsExitoso.Should().BeTrue();
+        }
 
         await using var tec = Contexto(_tec.Id, _usuarioTec);
 
         Func<Task<int>> escribir = actualizar
-            ? () => tec.PerfilesTrabajador.Where(p => p.TrabajadorId == _trabajador)
+            ? () => tec.PerfilesTrabajador.Where(p => p.TrabajadorId == _trabajador && p.VigenteDesde > deHoy)
                 .ExecuteUpdateAsync(p => p.SetProperty(perfil => perfil.CodigoPuesto, "soldador"))
             : () => InsertarAsync(tec, _tec.Id, Convenio);
 

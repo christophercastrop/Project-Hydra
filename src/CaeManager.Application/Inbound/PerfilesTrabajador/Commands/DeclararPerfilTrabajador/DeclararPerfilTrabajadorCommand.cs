@@ -149,8 +149,18 @@ public class DeclararPerfilTrabajadorCommandHandler(
             // Otra declaración dio de alta a la vez la misma versión (la primera, o la de mañana).
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
         }
+        catch (DbUpdateException ex) when (guardada == ultima && ex.InnerException is DbException { SqlState: "23514" })
+        {
+            // La versión de mañana que se sustituía ya ha empezado en la base (medianoche entre el reloj de la aplicación y
+            // now()), y el disparador de D-1 la protege; o el Trabajador se anonimizó entre la comprobación y el guardado. En
+            // los dos casos, lo que se editaba ya no es lo que hay: se vuelve a abrir.
+            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
+        }
 
         var perfilId = guardada.Id;
+        // shortcut: con P-6 la señal sale el día en que se guarda y el cambio vale desde mañana, así que quien la procese hoy
+        // relee la versión de hoy, y el día en que empieza la versión nueva no sale ninguna; mejorarlo en la PR 2b-2 de IN-43b,
+        // con el primer consumidor, con una señal (o un barrido diario) el día en que empieza cada versión.
         await SenalarAsync(request.TrabajadorId, perfilId);
         return Result.Exito(perfilId);
     }

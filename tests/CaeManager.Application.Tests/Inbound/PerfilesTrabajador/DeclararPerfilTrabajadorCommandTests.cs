@@ -193,6 +193,29 @@ public class DeclararPerfilTrabajadorCommandTests
         _guardado.TokensDeGuardado.Should().HaveCount(2, "control: el alta de mañana llegó a intentar guardarse");
     }
 
+    [Fact]
+    public async Task El_23514_solo_es_conflicto_al_sustituir_la_version_de_manana()
+    {
+        // A medianoche la versión de mañana ya ha empezado para la base y el disparador de D-1 la protege. En un alta, un
+        // 23514 es otra cosa (CHECK del convenio o Trabajador anonimizado) y no se disfraza de conflicto.
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+        _guardado.ExcepcionAlGuardar = new DbUpdateException("CHECK", new ExcepcionPostgresFalsa("23514"));
+        await FluentActions.Awaiting(() => handler.Handle(Solicitud(), CancellationToken.None)).Should().ThrowAsync<DbUpdateException>();
+
+        _guardado.ExcepcionAlGuardar = null;
+        _repositorio.Vaciar();
+        (await handler.Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await handler.Handle(Solicitud() with { CodigoPuesto = "soldador", Version = _repositorio.Perfil!.Version }, CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        _guardado.ExcepcionAlGuardar = new DbUpdateException("CHECK", new ExcepcionPostgresFalsa("23514"));
+
+        var sustitucion = await handler.Handle(
+            Solicitud() with { CodigoPuesto = "electricista", Version = _repositorio.Perfil!.Version }, CancellationToken.None);
+
+        sustitucion.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+    }
+
     [Theory]
     [InlineData(true, nameof(DeclararPerfilTrabajadorCommand.CodigosActividades))]
     [InlineData(false, nameof(DeclararPerfilTrabajadorCommand.CodigosRiesgos))]
@@ -393,6 +416,8 @@ public class DeclararPerfilTrabajadorCommandTests
         // Como la base: la de inicio más reciente. Perfil es la última dada de alta, que siempre es esa.
         public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
             Task.FromResult(Perfil);
+
+        public void Vaciar() => Perfil = null;
 
         public void Agregar(PerfilTrabajador perfil)
         {
