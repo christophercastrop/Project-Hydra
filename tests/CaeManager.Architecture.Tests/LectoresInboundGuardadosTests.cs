@@ -1,30 +1,31 @@
 using System.Text.RegularExpressions;
 using CaeManager.Architecture.Tests.Soporte;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Plataforma;
 using FluentAssertions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// <b>Los lectores Inbound entre Tenants rechazan la transacción del llamante antes de tocar la base, en todos sus métodos.</b>
+/// <b>Las operaciones vigiladas rechazan la transacción del llamante antes de tocar la base y dejar traza.</b>
 ///
 /// <para>
 /// Las funciones <c>app_inbound_*</c> que dejan traza en <c>AccesosLecturaInbound</c> la insertan en la misma sentencia que da
 /// la lectura; dentro de una transacción del llamante, su rollback la borraría. <see cref="LectorPerfilesInboundEnBase"/> y
 /// <see cref="LectorDocumentosInboundEnBase"/> lo impiden con <c>ExigirFueraDeTransaccion</c>. El trinquete de texto
 /// <c>LectorPerfilesInboundFueraDeTransaccionTests</c> ve que se quite la llamada o una de sus dos condiciones, pero no un
-/// <c>return</c> anticipado antes de ella (revisión de la #349). Este lee el fuente de los dos lectores con el modelo
-/// semántico de Roslyn, en Debug y en Release, y exige que todo método que toque la base (cualquier expresión de tipo
-/// <c>DbContext</c>, <c>DatabaseFacade</c>, <c>DbConnection</c> o <c>DbCommand</c>) tenga como primera sentencia la llamada
-/// a la guarda de su propia clase, y que fuera de los métodos nada toque la base. No hace falta seguir las llamadas entre
-/// métodos: si cada método que toca la base empieza por la guarda, nada llega a la base antes que ella.
+/// <c>return</c> anticipado antes de ella (revisión de la #349). Este trinquete usa Roslyn en Debug y Release para
+/// comprobar esas guardas y las del cotejo y vínculo por CIF y del registro de lectura en Sesión Privilegiada.
+/// Admite las validaciones iniciales de argumento del cotejo y del registro, y comprueba que la auditoría privada
+/// del vínculo por CIF solo se invoca desde el método que la protege.
 /// </para>
 ///
 /// <para>
-/// Además fija que nadie en <c>src</c> instancia las clases concretas fuera de su registro en la inyección de dependencias:
+/// Además fija que nadie en <c>src</c> instancia los dos lectores entre Tenants fuera de su registro en la inyección de dependencias:
 /// por el fuente (nombre de la clase en código o en una cadena, en .cs y .razor) y por el IL de los ensamblados de
 /// <c>src</c>. Quien las instanciara por su cuenta se saltaría la lista de consumidores de
 /// <see cref="ConsumidoresDelLectorInboundAcotadosTests"/>, que mira las interfaces.
@@ -32,18 +33,29 @@ namespace CaeManager.Architecture.Tests;
 ///
 /// <para>
 /// Límites conocidos: una instancia creada por reflexión con un nombre que se arma en tiempo de ejecución no la ve ni el
-/// fuente ni el IL. Que la función de la excepción declarada no deje traza se lee en las migraciones, no aquí.
+/// fuente ni el IL. La ausencia de traza de la función de la excepción se comprueba en las migraciones y en integración.
 /// </para>
 /// </summary>
 public class LectoresInboundGuardadosTests
 {
     private const string Guarda = "ExigirFueraDeTransaccion";
     private const string RegistroDi = "CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs";
+    private const string Cotejar = nameof(CotejoCifInboundEnBase) + "." + nameof(CotejoCifInboundEnBase.CotejarAsync);
+    private const string Registrar = nameof(RegistroLecturaSesionPrivilegiada) + "." + nameof(RegistroLecturaSesionPrivilegiada.RegistrarAsync);
+    private const string AuditarVinculo = nameof(VinculoContratoPorCifEnBase) + ".AuditarAsync";
 
     private static readonly (Type Tipo, string Ruta)[] Lectores =
     [
         (typeof(LectorPerfilesInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs"),
         (typeof(LectorDocumentosInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs"),
+    ];
+
+    private static readonly (Type Tipo, string Ruta)[] OperacionesConGuarda =
+    [
+        .. Lectores,
+        (typeof(CotejoCifInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/CotejoCifInboundEnBase.cs"),
+        (typeof(VinculoContratoPorCifEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/VinculoContratoPorCifEnBase.cs"),
+        (typeof(RegistroLecturaSesionPrivilegiada), "CaeManager.Infrastructure/Plataforma/RegistroLecturaSesionPrivilegiada.cs"),
     ];
 
     /// <summary>
@@ -68,30 +80,34 @@ public class LectoresInboundGuardadosTests
         "Microsoft.EntityFrameworkCore.DbSet<TEntity>",
     ];
 
-    // Los usings implícitos del SDK que usan los dos lectores; la compilación de ejemplo no los añade.
+    // Los usings implícitos del SDK; la compilación de ejemplo no los añade.
     private const string UsingsImplicitos =
         "global using System; global using System.Collections.Generic; global using System.Linq; " +
         "global using System.Threading; global using System.Threading.Tasks;\n";
 
     [Fact]
-    public void Todo_metodo_de_los_lectores_que_toca_la_base_empieza_por_la_guarda()
+    public void Toda_operacion_vigilada_que_toca_la_base_pasa_primero_por_la_guarda()
     {
-        foreach (var (tipo, ruta) in Lectores)
+        foreach (var (tipo, ruta) in OperacionesConGuarda)
         {
             var analisis = Analizar(File.ReadAllText(RutaEnSrc(ruta)), tipo.Name);
 
-            analisis.Fallos.Should().BeEmpty($"{tipo.Name}: la traza de la lectura no puede depender del commit de quien llama (DN-c)");
+            analisis.Fallos.Should().BeEmpty($"{tipo.Name}: la traza no puede depender del commit de quien llama");
             analisis.Guardados.Should().NotBeEmpty($"control: el análisis ve los métodos guardados de {tipo.Name}");
         }
     }
 
-    [Fact]
-    public void Control_el_analisis_ve_los_metodos_guardados_y_la_excepcion_de_cada_lector()
+    [Theory]
+    [InlineData(typeof(LectorPerfilesInboundEnBase), new[] { "PerfilesDelContratoAsync" })]
+    [InlineData(typeof(LectorDocumentosInboundEnBase), new[] { "DocumentosAutorizadosAsync", "ArchivoAutorizadoAsync" })]
+    [InlineData(typeof(CotejoCifInboundEnBase), new[] { nameof(CotejoCifInboundEnBase.CotejarAsync) })]
+    [InlineData(typeof(VinculoContratoPorCifEnBase), new[] { nameof(VinculoContratoPorCifEnBase.VincularAsync), "AuditarAsync" })]
+    [InlineData(typeof(RegistroLecturaSesionPrivilegiada), new[] { nameof(RegistroLecturaSesionPrivilegiada.RegistrarAsync) })]
+    public void Control_el_analisis_ve_cada_metodo_guardado(Type tipo, string[] guardados)
     {
-        Analizar(Fuente(typeof(LectorPerfilesInboundEnBase)), nameof(LectorPerfilesInboundEnBase)).Guardados
-            .Should().BeEquivalentTo(["PerfilesDelContratoAsync"]);
-        Analizar(Fuente(typeof(LectorDocumentosInboundEnBase)), nameof(LectorDocumentosInboundEnBase)).Guardados
-            .Should().BeEquivalentTo(["DocumentosAutorizadosAsync", "ArchivoAutorizadoAsync"]);
+        var analisis = Analizar(Fuente(tipo), tipo.Name);
+        analisis.Fallos.Should().BeEmpty();
+        analisis.Guardados.Should().BeEquivalentTo(guardados);
     }
 
     /// <summary>
@@ -102,7 +118,7 @@ public class LectoresInboundGuardadosTests
     [MemberData(nameof(Mutaciones))]
     public void Control_cada_mutacion_que_salta_la_guarda_da_rojo(string lector, string original, string mutado, string motivo)
     {
-        var tipo = Lectores.Single(l => l.Tipo.Name == lector).Tipo;
+        var tipo = OperacionesConGuarda.Single(l => l.Tipo.Name == lector).Tipo;
         var fuente = Fuente(tipo);
         fuente.Should().Contain(original, $"control: la mutación «{motivo}» parte del fuente real");
 
@@ -188,6 +204,31 @@ public class LectoresInboundGuardadosTests
             "        return filas\n",
             "        Func<Task<int>> diferida = () => dbContext.Database.ExecuteSqlAsync($\"SELECT 1\");\n        return filas\n",
             "SQL en una lambda que podría ejecutarse después de la guarda"
+        },
+        {
+            nameof(CotejoCifInboundEnBase),
+            "        ArgumentException.ThrowIfNullOrWhiteSpace(cifNormalizado);",
+            "        if (string.IsNullOrWhiteSpace(cifNormalizado)) return RespuestaCotejoCif.SinCoincidencia;",
+            "un retorno previo a la guarda del cotejo en lugar de la validación de argumento"
+        },
+        {
+            nameof(VinculoContratoPorCifEnBase),
+            "dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null",
+            "dbContext.Database.CurrentTransaction is not null && System.Transactions.Transaction.Current is not null",
+            "el vínculo permite una transacción de un solo tipo"
+        },
+        {
+            nameof(VinculoContratoPorCifEnBase),
+            "    private async Task AuditarAsync",
+            "    public Task AuditarSinGuardaAsync(Guid contratoAccesoId) => AuditarAsync(contratoAccesoId);\n\n" +
+            "    private async Task AuditarAsync",
+            "la fila de auditoría del vínculo se puede escribir por una segunda ruta"
+        },
+        {
+            nameof(RegistroLecturaSesionPrivilegiada),
+            "if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)",
+            "if (dbContext.Database.CurrentTransaction is not null)",
+            "el registro deja pasar una transacción ambiental"
         },
     };
 
@@ -393,18 +434,20 @@ public class LectoresInboundGuardadosTests
 
             var declaracion = arbol.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == clase);
             var guarda = declaracion.Members.OfType<MethodDeclarationSyntax>().SingleOrDefault(m => m.Identifier.ValueText == Guarda);
-            if (guarda is null)
+            if (guarda is null && clase != nameof(VinculoContratoPorCifEnBase) && clase != nameof(RegistroLecturaSesionPrivilegiada))
             {
                 fallos.Add($"{configuracion}: falta la guarda {Guarda}");
                 continue;
             }
 
-            var simboloGuarda = modelo.GetDeclaredSymbol(guarda)!;
-            fallos.AddRange(FallosDeLaGuarda(modelo, guarda).Select(f => $"{configuracion}: {f}"));
-            // [Conditional] quitaría todas las llamadas a la guarda en la configuración sin el símbolo (la imagen de producción
-            // se publica en Release) sin que cambie nada de lo que se ve en el fuente.
-            if (simboloGuarda.GetAttributes().Length > 0)
-                fallos.Add($"{configuracion}: {Guarda} lleva atributos; uno como [Conditional] la quitaría al compilar");
+            var simboloGuarda = guarda is null ? null : modelo.GetDeclaredSymbol(guarda);
+            if (guarda is not null)
+            {
+                if (guarda.Body?.Statements is not [IfStatementSyntax si] || !RechazaTransacciones(modelo, si, devuelveFalse: false))
+                    fallos.Add($"{configuracion}: {Guarda} debe lanzar si hay una transacción de EF o ambiental");
+                if (simboloGuarda!.GetAttributes().Length > 0)
+                    fallos.Add($"{configuracion}: {Guarda} lleva atributos; uno como [Conditional] la quitaría al compilar");
+            }
 
             // Los únicos tipos del fichero son el lector y sus formas de fila, que no tocan la base: una clase auxiliar (anidada
             // o no) podría ejecutar SQL por cuenta de un método sin guarda.
@@ -412,7 +455,7 @@ public class LectoresInboundGuardadosTests
             {
                 if (otro.Parent != declaracion || !otro.Identifier.ValueText.StartsWith("Fila", StringComparison.Ordinal))
                     fallos.Add($"{configuracion}: el fichero de {clase} declara {otro.Identifier.ValueText}; solo caben formas de fila anidadas Fila*");
-                else if (otro is TypeDeclarationSyntax fila && fila.Members.Any(m => TocaLaBase(modelo, m) != false))
+                else if (otro is TypeDeclarationSyntax fila && fila.Members.Any(m => TocaLaBase(modelo, m, out _) != false))
                     fallos.Add($"{configuracion}: {otro.Identifier.ValueText} toca la base");
             }
 
@@ -421,10 +464,10 @@ public class LectoresInboundGuardadosTests
                 if (miembro == guarda || miembro is BaseTypeDeclarationSyntax)
                     continue;
 
-                var tocaLaBase = TocaLaBase(modelo, miembro);
+                var tocaLaBase = TocaLaBase(modelo, miembro, out var sinResolver);
                 if (tocaLaBase is null)
                 {
-                    fallos.Add($"{configuracion}: una expresión de {clase} no resuelve");
+                    fallos.Add($"{configuracion}: una expresión de {clase} no resuelve: {sinResolver}");
                     continue;
                 }
 
@@ -437,10 +480,7 @@ public class LectoresInboundGuardadosTests
 
                 var nombre = metodo.Identifier.ValueText;
                 var clave = $"{clase}.{nombre}";
-                var empiezaPorLaGuarda = metodo.Body?.Statements.FirstOrDefault() is ExpressionStatementSyntax
-                {
-                    Expression: InvocationExpressionSyntax { Expression: IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } } llamada,
-                } && SymbolEqualityComparer.Default.Equals(modelo.GetSymbolInfo(llamada).Symbol, simboloGuarda);
+                var empiezaPorLaGuarda = EmpiezaPorLaGuarda(modelo, metodo, clave, simboloGuarda);
 
                 if (SinGuardaPermitidos.TryGetValue(clave, out var funcion))
                 {
@@ -462,57 +502,144 @@ public class LectoresInboundGuardadosTests
                                                                                      && modelo.GetSymbolInfo(e).Symbol is not ITypeSymbol)))
                     fallos.Add($"{configuracion}: {clave} toca la base dentro de una lambda o una función local");
 
-                if (empiezaPorLaGuarda)
+                if (clave == AuditarVinculo)
+                {
+                    if (AuditoriaSoloDesdeVinculoGuardado(modelo, declaracion, metodo, simboloGuarda))
+                        guardados.Add(nombre);
+                    else
+                        fallos.Add($"{configuracion}: {clave} solo puede ejecutarse desde VincularAsync después de su guarda");
+                }
+                else if (empiezaPorLaGuarda)
                     guardados.Add(nombre);
                 else
-                    fallos.Add($"{configuracion}: {clave} toca la base y su primera sentencia no es {Guarda}()");
+                    fallos.Add($"{configuracion}: {clave} toca la base sin empezar por la guarda de transacción");
             }
         }
 
         return new Analisis(fallos, [.. guardados]);
     }
 
-    /// <summary>
-    /// La guarda es un único <c>if</c> sin <c>else</c> cuya condición lee <c>Database.CurrentTransaction</c> de EF y
-    /// <c>System.Transactions.Transaction.Current</c> y cuya rama lanza.
-    /// </summary>
-    private static IEnumerable<string> FallosDeLaGuarda(SemanticModel modelo, MethodDeclarationSyntax guarda)
+    private static bool EmpiezaPorLaGuarda(SemanticModel modelo, MethodDeclarationSyntax metodo, string clave, IMethodSymbol? guarda)
     {
-        if (guarda.Body?.Statements is not [IfStatementSyntax { Else: null, Statement: ThrowStatementSyntax } si])
+        var sentencias = metodo.Body?.Statements ?? default;
+        var primera = sentencias.FirstOrDefault();
+        if (clave == Cotejar && primera is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax validacion }
+            && modelo.GetSymbolInfo(validacion).Symbol is IMethodSymbol { Name: "ThrowIfNullOrWhiteSpace", ContainingType: var tipo }
+            && tipo.ToDisplayString() == "System.ArgumentException"
+            && validacion.ArgumentList.Arguments is [{ Expression: IdentifierNameSyntax argumento }]
+            && modelo.GetSymbolInfo(argumento).Symbol is IParameterSymbol { Name: "cifNormalizado" })
         {
-            yield return $"{Guarda} no es un único if que lanza";
-            yield break;
+            primera = sentencias.Skip(1).FirstOrDefault();
+        }
+        else if (clave == Registrar
+                 && primera is IfStatementSyntax { Else: null, Condition: BinaryExpressionSyntax comparacion } sinSesion
+                 && comparacion.IsKind(SyntaxKind.EqualsExpression)
+                 && modelo.GetSymbolInfo(comparacion.Left).Symbol is IParameterSymbol { Name: "sesionPrivilegiadaId" }
+                 && modelo.GetSymbolInfo(comparacion.Right).Symbol is IFieldSymbol { Name: "Empty", ContainingType: var tipoId }
+                 && tipoId.ToDisplayString() == "System.Guid"
+                 && RegistraErrorYDevuelveFalse(modelo, sinSesion.Statement))
+        {
+            primera = sentencias.Skip(1).FirstOrDefault();
         }
 
-        var leidas = si.Condition.DescendantNodesAndSelf()
-            .Select(n => modelo.GetSymbolInfo(n).Symbol)
-            .OfType<IPropertySymbol>()
-            .Select(p => $"{p.ContainingType.ToDisplayString()}.{p.Name}")
-            .ToHashSet(StringComparer.Ordinal);
-        if (!leidas.Contains("Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade.CurrentTransaction"))
-            yield return $"{Guarda} no mira la transacción de EF";
-        if (!leidas.Contains("System.Transactions.Transaction.Current"))
-            yield return $"{Guarda} no mira la transacción ambiental";
+        if (guarda is null)
+            return primera is IfStatementSyntax si && RechazaTransacciones(modelo, si, devuelveFalse: clave == Registrar);
+
+        return primera is ExpressionStatementSyntax
+        {
+            Expression: InvocationExpressionSyntax { Expression: IdentifierNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax } } llamada,
+        } && SymbolEqualityComparer.Default.Equals(modelo.GetSymbolInfo(llamada).Symbol, guarda);
+    }
+
+    private static bool RechazaTransacciones(SemanticModel modelo, IfStatementSyntax si, bool devuelveFalse)
+    {
+        if (si.Else is not null || si.Condition is not BinaryExpressionSyntax o || !o.IsKind(SyntaxKind.LogicalOrExpression))
+            return false;
+
+        const string ef = "Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade.CurrentTransaction";
+        const string ambiental = "System.Transactions.Transaction.Current";
+        var izquierda = PropiedadNoNula(modelo, o.Left);
+        var derecha = PropiedadNoNula(modelo, o.Right);
+        if (!(izquierda == ef && derecha == ambiental || izquierda == ambiental && derecha == ef))
+            return false;
+
+        return devuelveFalse ? RegistraErrorYDevuelveFalse(modelo, si.Statement) : si.Statement is ThrowStatementSyntax;
+    }
+
+    private static string? PropiedadNoNula(SemanticModel modelo, ExpressionSyntax expresion) =>
+        expresion is IsPatternExpressionSyntax { Pattern: UnaryPatternSyntax { Pattern: ConstantPatternSyntax constante } } comprobacion
+        && constante.Expression.IsKind(SyntaxKind.NullLiteralExpression)
+        && modelo.GetSymbolInfo(comprobacion.Expression).Symbol is IPropertySymbol propiedad
+            ? $"{propiedad.ContainingType.ToDisplayString()}.{propiedad.Name}"
+            : null;
+
+    private static bool RegistraErrorYDevuelveFalse(SemanticModel modelo, StatementSyntax sentencia) =>
+        sentencia is BlockSyntax
+        {
+            Statements: [ExpressionStatementSyntax { Expression: InvocationExpressionSyntax llamada }, ReturnStatementSyntax retorno],
+        }
+        && retorno.Expression.IsKind(SyntaxKind.FalseLiteralExpression)
+        && llamada.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "logger" } }
+        && modelo.GetOperation(llamada) is IInvocationOperation { TargetMethod: { Name: "LogError", ContainingType: var tipo } }
+        && tipo.ToDisplayString() == "Microsoft.Extensions.Logging.LoggerExtensions"
+        && llamada.ArgumentList.Arguments.All(a => modelo.GetConstantValue(a.Expression) is { HasValue: true, Value: string }
+                                                    || modelo.GetSymbolInfo(a.Expression).Symbol is IParameterSymbol);
+
+    private static bool AuditoriaSoloDesdeVinculoGuardado(
+        SemanticModel modelo, ClassDeclarationSyntax clase, MethodDeclarationSyntax auditoria, IMethodSymbol? guarda)
+    {
+        var simbolo = modelo.GetDeclaredSymbol(auditoria)!;
+        if (simbolo.DeclaredAccessibility != Accessibility.Private)
+            return false;
+
+        var referencias = clase.DescendantNodes().OfType<SimpleNameSyntax>()
+            .Where(n => n.Identifier.ValueText == simbolo.Name && SymbolEqualityComparer.Default.Equals(modelo.GetSymbolInfo(n).Symbol, simbolo))
+            .ToList();
+        if (referencias is not
+            [
+            {
+                Parent: InvocationExpressionSyntax
+                {
+                    Parent: AwaitExpressionSyntax { Parent: ExpressionStatementSyntax { Parent: IfStatementSyntax posterior } },
+                },
+            }]
+            || posterior.Parent is not BlockSyntax { Parent: MethodDeclarationSyntax vinculacion }
+            || vinculacion.Identifier.ValueText != nameof(VinculoContratoPorCifEnBase.VincularAsync))
+            return false;
+
+        return EmpiezaPorLaGuarda(modelo, vinculacion, nameof(VinculoContratoPorCifEnBase) + "." + vinculacion.Identifier.ValueText, guarda);
     }
 
     /// <summary>
     /// Si alguna expresión del miembro (también en lambdas y funciones locales) es de un tipo de la base; null si alguna
     /// no resuelve. Los nombres de tipo (la firma, un <c>typeof</c>) no cuentan.
     /// </summary>
-    private static bool? TocaLaBase(SemanticModel modelo, MemberDeclarationSyntax miembro)
+    private static bool? TocaLaBase(SemanticModel modelo, MemberDeclarationSyntax miembro, out string? sinResolver)
     {
+        sinResolver = null;
         var toca = false;
         foreach (var expresion in miembro.DescendantNodes().OfType<ExpressionSyntax>())
         {
+            // Roslyn liga la operación nameof completa. El identificador del operador por separado tiene tipo de error.
+            if (expresion is IdentifierNameSyntax { Identifier.ValueText: "nameof", Parent: InvocationExpressionSyntax invocacion }
+                && modelo.GetOperation(invocacion) is INameOfOperation)
+                continue;
+
             var simbolo = modelo.GetSymbolInfo(expresion);
             if (simbolo.Symbol is ITypeSymbol or INamespaceSymbol)
                 continue;
             if (simbolo.Symbol is null && simbolo.CandidateSymbols.Length > 0)
+            {
+                sinResolver = $"{expresion} ({simbolo.CandidateReason})";
                 return null;
+            }
 
             var tipo = modelo.GetTypeInfo(expresion).Type;
             if (tipo is IErrorTypeSymbol)
+            {
+                sinResolver = expresion.ToString();
                 return null;
+            }
             toca |= EsDeLaBase(tipo);
         }
 
@@ -546,7 +673,7 @@ public class LectoresInboundGuardadosTests
             .ToList();
 
     private static string Fuente(Type lector) =>
-        File.ReadAllText(RutaEnSrc(Lectores.Single(l => l.Tipo == lector).Ruta)).ReplaceLineEndings("\n");
+        File.ReadAllText(RutaEnSrc(OperacionesConGuarda.Single(l => l.Tipo == lector).Ruta)).ReplaceLineEndings("\n");
 
     private static string RutaEnSrc(string relativa) =>
         Path.Combine(RaizDelRepositorio(), "src", relativa.Replace('/', Path.DirectorySeparatorChar));
