@@ -113,6 +113,26 @@ public partial class LecturaInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Una_asignacion_retirada_o_confirmada_en_otro_Centro_no_da_el_perfil()
+    {
+        var luis = await DeclararPerfilesAsync();
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            var deAna = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.TrabajadorId == _ana && a.ContratoAccesoId == _vigente.Id);
+            deAna.Retirar(_usuarioContratista, DateTime.UtcNow);
+            tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _lector.Id, _vigente.Id, Guid.NewGuid(), luis, _usuarioContratista, DateTime.UtcNow));
+            await tec.SaveChangesAsync();
+        }
+
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _contratista.Id)).Should().Be(1, "control: la de Luis queda Confirmada");
+
+        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Should().BeEmpty(
+            "la asignación de Ana está retirada y la de Luis es para un Centro que no es el actual del contrato");
+        (await TrazasDePerfilesAsync()).Should().ContainSingle("C1 a C3 se cumplen: la lectura se dio, sin Trabajadores");
+    }
+
+    [Fact]
     public async Task Otro_Tenant_TCE_no_lee_el_perfil_ni_por_el_contrato_ajeno_ni_por_el_suyo_sin_confirmacion()
     {
         await DeclararPerfilesAsync();

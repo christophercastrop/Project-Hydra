@@ -71,14 +71,16 @@ public class LecturaPerfilesDelContratoEsquemaTests
     {
         // Paridad: el bloque de Trabajador de app_inbound_documentos_del_contrato (con el filtro Confirmada), sin el Documento.
         var auxiliar = Normalizar(AnadeLecturaPerfilesDelContratoInbound.TrabajadoresDelContrato);
+        // Todo el bloque hasta el final de la sentencia: nada puede ir detrás del último filtro (un «OR ...» lo anularía).
         const string desde = "FROM public.\"AsignacionesTrabajadorContratoAcceso\" a";
-        const string hasta = "t.\"AnonimizadoEnUtc\" IS NULL";
         var inicio = auxiliar.IndexOf(desde, StringComparison.Ordinal);
-        var bloque = auxiliar[inicio..(auxiliar.IndexOf(hasta, inicio, StringComparison.Ordinal) + hasta.Length)];
-        bloque.Should().Contain("a.\"Estado\" = 'Confirmada'").And.Contain("NOT t.\"EstaEliminado\"");
+        var bloque = auxiliar[inicio..auxiliar.IndexOf("; $$;", inicio, StringComparison.Ordinal)];
+        bloque.Should().EndWith("AND NOT t.\"EstaEliminado\" AND t.\"AnonimizadoEnUtc\" IS NULL")
+            .And.Contain("a.\"Estado\" = 'Confirmada'").And.Contain("AND a.\"RetiradaEnUtc\" IS NULL")
+            .And.Contain("AND a.\"CentroId\" = p_centro");
 
         Normalizar(AnadeEstadoConfirmacionAsignaciones.FiltroC4).Replace(" AND a.\"TrabajadorId\" = d.\"TrabajadorId\"", "", StringComparison.Ordinal)
-            .Should().Contain(bloque, "la lectura del perfil y la de Documentos exigen la misma C4");
+            .Should().Contain(bloque + ")))", "la lectura del perfil y la de Documentos exigen la misma C4, y nada más");
 
         auxiliar.Should().NotContain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
             .And.Contain("REVOKE ALL ON FUNCTION public.app_inbound_trabajadores_del_contrato(uuid, uuid, uuid, uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;")

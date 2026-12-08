@@ -33,7 +33,8 @@ public class LecturaInboundPorParticipacionTests
     /// </summary>
     private static List<string> SqlDeLaRedefinicion(Migration migracion, IReadOnlyList<MigrationOperation> operaciones)
     {
-        if (migracion is not RetirarConFechaAjustesYActividadesContrato)
+        // IN-43b, PR 1 (AnadeLecturaPerfilesDelContratoInbound) solo amplía dos CHECK de tipo, con la misma lista cerrada.
+        if (migracion is not (RetirarConFechaAjustesYActividadesContrato or AnadeLecturaPerfilesDelContratoInbound))
             return SqlDe(operaciones);
 
         Type[] deEsquema =
@@ -159,7 +160,10 @@ public class LecturaInboundPorParticipacionTests
         definidoras.Should().BeEquivalentTo(
             nameof(AnadeLecturaRequerimientosTec), nameof(AnadeLecturaVeredictosTec), nameof(AnadeLecturaCredencialesTec),
             nameof(AnadeLecturaIngresosTec), nameof(LecturaInboundPorParticipacion), nameof(AlineaLecturaRequerimientosTecConCapas),
-            nameof(LecturaRequerimientosTecConInclusionesYEquivalencias), nameof(RetirarConFechaAjustesYActividadesContrato));
+            nameof(LecturaRequerimientosTecConInclusionesYEquivalencias), nameof(RetirarConFechaAjustesYActividadesContrato),
+            // IN-43b, PR 1: parte de la definición de RetirarConFechaAjustesYActividadesContrato (por participación) y solo
+            // filtra el Trabajador del «No aplica»; lo comprueba la prueba de abajo y LecturaPerfilesDelContratoEsquemaTests.
+            nameof(AnadeLecturaPerfilesDelContratoInbound));
     }
 
     [Fact]
@@ -171,7 +175,7 @@ public class LecturaInboundPorParticipacionTests
         foreach (var migracion in new Migration[]
                  {
                      new AlineaLecturaRequerimientosTecConCapas(), new LecturaRequerimientosTecConInclusionesYEquivalencias(),
-                     new RetirarConFechaAjustesYActividadesContrato(),
+                     new RetirarConFechaAjustesYActividadesContrato(), new AnadeLecturaPerfilesDelContratoInbound(),
                  })
         {
             // B15b-5 trae además las sentencias de sus dos tablas: cuenta la única que toca la función.
