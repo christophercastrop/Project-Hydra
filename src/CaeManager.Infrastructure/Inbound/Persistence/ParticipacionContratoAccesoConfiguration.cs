@@ -50,7 +50,7 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
         // TR_ContratosAcceso_CopiaTenantContratista, y una orden de EF que llegara antes que la del contrato la rechazaría
         // el disparador de la participación. El INSERT sí depende del orden: un comando que vincule un contrato ya guardado y
         // le añada una participación de su Empresa contratista en el mismo SaveChanges tiene que guardar antes el vínculo
-        // (hoy ningún comando añade participaciones).
+        // (el vínculo y el alta adicional se hacen en comandos separados).
         builder.Property(p => p.TenantContratistaId).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
 
         // Texto, como el estado del contrato.

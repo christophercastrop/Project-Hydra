@@ -225,6 +225,8 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
 
         // Contratos de acceso (Inbound M1): la autoridad es la de Proyecto, por el Cliente del contrato.
         "ContratosAcceso.ActualizarContratoAccesoCommandHandler",
+        "ContratosAcceso.AnadirParticipacionContratoAccesoCommandHandler",
+        "ContratosAcceso.AnularParticipacionContratoAccesoCommandHandler",
         "ContratosAcceso.CancelarContratoAccesoCommandHandler",
         "ContratosAcceso.CerrarContratoAccesoCommandHandler",
         "ContratosAcceso.CrearContratoAccesoCommandHandler",
@@ -238,6 +240,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.FijarCondicionesContratoAccesoCommandHandler",
         "ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler",
         "ContratosAcceso.RenovarContratoAccesoCommandHandler",
+        "ContratosAcceso.RetirarParticipacionContratoAccesoCommandHandler",
         "ContratosAcceso.VincularComoEnContratoCommandHandler",
         "ContratosAcceso.VincularTenantContratistaCommandHandler",
 

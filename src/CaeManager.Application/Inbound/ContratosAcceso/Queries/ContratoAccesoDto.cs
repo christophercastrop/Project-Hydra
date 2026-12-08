@@ -40,8 +40,8 @@ public record ContratoAccesoDto(
             c.EstaAbierto, c.VigenteEn(hoy), conNotaInterna ? c.Notas : null, c.Version,
             c.EstadoEfectivo, c.Tipo, c.PropiaActividad, c.NivelMaxSubcontrata, c.CupoTrabajadores, c.CupoSubcontratas, c.MotivoCupo,
             [.. c.Participaciones
-                // Empate de FechaAlta (el relevo del mismo día: la Retirada y la nueva empiezan el mismo día): primero la que
-                // sale, la que termina antes, y la que sigue (sin FechaRetirada) después; el Id solo desempata lo que queda.
+                // Empresas contratistas distintas pueden tener la misma FechaAlta. Ordenar primero la que termina antes
+                // conserva la cronología de las salidas y el Id desempata el resto.
                 .OrderBy(p => p.FechaAlta).ThenBy(p => p.FechaRetirada ?? DateOnly.MaxValue).ThenBy(p => p.Id)
                 .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))],
             c.TenantContratistaId is not null);

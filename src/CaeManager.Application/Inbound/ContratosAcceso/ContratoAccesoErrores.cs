@@ -9,6 +9,9 @@ public static class ContratoAccesoErrores
     public static Error NoEncontrado =>
         Error.Crear("ContratoAcceso.NoEncontrado", "El contrato de acceso no existe o no tienes acceso.");
 
+    internal static Error CentroNoEncontrado =>
+        Error.Crear("ContratoAcceso.CentroNoEncontrado", "No encontramos el Centro de trabajo o la Empresa contratista seleccionados.");
+
     /// <summary>El historial de vigencia registra quién cambió el fin: sin usuario no se escribe.</summary>
     public static Error SinUsuario =>
         Error.Crear("ContratoAcceso.SinUsuario", "No se puede identificar al usuario que hace el cambio.");

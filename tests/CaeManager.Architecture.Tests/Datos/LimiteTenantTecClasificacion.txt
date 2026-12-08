@@ -41,10 +41,12 @@ ActualizarVerificacionIaGlobalCommand	no-aplica
 AgregarTurnoTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 AgregarVersionPlantillaCommand	no-aplica
 AnadirActividadContratoCommand	no-aplica
+AnadirParticipacionContratoAccesoCommand	no-aplica
 AnadirRequisitoAPlantillaCommand	no-aplica
 AnadirRequisitoEventoCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 AnadirTrabajadorAVisitaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 AnularAjusteRequisitoContratoCommand	no-aplica
+AnularParticipacionContratoAccesoCommand	no-aplica
 AplicarDeteccionIaDocumentoCommand	no-aplica
 AplicarMacroCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 AprobarRecordatorioConversacionCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
@@ -361,6 +363,7 @@ RetirarConexionPlataformaCaeCommand	abierto	DN-7: baja de Outbound, se permite (
 RetirarEncargoAdministracionCommand	abierto	baja (DN-7: las bajas se permiten)
 RetirarEquivalenciaDocumentalCommand	no-aplica
 RetirarLogoTenantCommand	no-aplica
+RetirarParticipacionContratoAccesoCommand	no-aplica
 RetirarPlantillaRequisitosCommand	no-aplica
 RetirarPropuestaApoyoCarteraCommand	abierto	no da de alta nada de Outbound (rechaza, retira o revoca), DN-7
 RetirarRequisitoPlantillaCommand	no-aplica

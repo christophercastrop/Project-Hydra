@@ -13,5 +13,8 @@ public class ContratoAccesoRepository(CaeManagerDbContext dbContext) : IContrato
     public Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.ContratosAcceso.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
+    public Task<ContratoAcceso?> ObtenerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.ContratosAcceso.Include(c => c.Participaciones).FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+
     public void Agregar(ContratoAcceso contrato) => dbContext.ContratosAcceso.Add(contrato);
 }
