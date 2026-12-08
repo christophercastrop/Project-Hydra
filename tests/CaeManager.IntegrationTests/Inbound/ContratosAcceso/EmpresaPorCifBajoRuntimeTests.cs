@@ -39,6 +39,9 @@ public partial class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     private const string CifOcultador = "B10380327";
     private const string CifSoloEliminada = "B10380335";
     private const string CifPlataforma = "B10380343";
+    // IN-04: un CIF válido que no está en ninguna tabla. Lo que responda tiene que ser lo mismo que con un CIF que existe en
+    // otro Tenant y no se revela.
+    private const string CifInexistente = "B10380392";
     private const string DniAutonomo = "12345678Z";
     private const string NieAutonomo = "X1234567L";
 
@@ -185,6 +188,7 @@ public partial class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(CifInexistente)]
     [InlineData(CifSinTenant)]
     [InlineData(CifSuspendido)]
     [InlineData(CifSuspendidaComercial)]
@@ -272,6 +276,28 @@ public partial class EmpresaPorCifBajoRuntimeTests : IAsyncLifetime
         (await ContarTrazaAsync("\"Papel\" = 'Consultado'")).Should().Be(0, "un cotejo rechazado no llega a buscar el CIF");
         var (_, filas) = await CotejarComoRuntimeAsync(_tce.Id, Guid.NewGuid(), CifTec);
         filas.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(CifTec)]
+    [InlineData(CifInexistente)]
+    [InlineData(CifSinTenant)]
+    [InlineData(CifSuspendidaComercial)]
+    [InlineData(DniAutonomo)]
+    public async Task Superado_el_limite_por_Usuario_el_rechazo_es_el_mismo_exista_o_no_el_CIF_y_no_deja_traza(string cif)
+    {
+        // IN-04: superado el límite, el rechazo (SQLSTATE, mensaje y ausencia de traza) es el mismo para un CIF con Tenant TEC,
+        // uno que no existe, una Empresa de otro Tenant, un Tenant TEC suspendido o un autónomo. No fija el orden interno de la
+        // función (el RAISE deshace la sentencia entera): solo que la respuesta no distingue el CIF.
+        await SembrarCotejosAsync(_tce.Id, _gestora, AnadeCotejoCifInbound.LimiteCotejosPorUsuarioHora, "now() - interval '50 minutes'");
+        var trazasAntes = await ContarTrazaAsync("true");
+
+        var rechazo = async () => await CotejarComoRuntimeAsync(_tce.Id, _gestora, cif);
+
+        var error = (await rechazo.Should().ThrowAsync<PostgresException>()).Which;
+        error.SqlState.Should().Be("54000");
+        error.MessageText.Should().Be("Límite de cotejos de CIF superado: vuelve a intentarlo más tarde.");
+        (await ContarTrazaAsync("true")).Should().Be(trazasAntes, "un cotejo rechazado por el límite no busca, no traza y no cuenta");
     }
 
     [Fact]
