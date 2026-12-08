@@ -287,6 +287,8 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     [Fact]
     public async Task La_pasada_diaria_retira_la_proyeccion_al_pasar_el_fin_pactado_del_contrato()
     {
+        // Solo el día de partida sale del reloj real, como en los tests vecinos: la siembra, el despacho, la pasada y la
+        // consulta leen el Reloj del arnés, fijado a las 9:00. Se ancla en hoy para no alejar ese Reloj del now() de la base.
         var ultimoDia = DiaDeNegocio.Hoy();
         var diaSiguiente = ultimoDia.AddDays(1);
         var reloj = new Reloj(ultimoDia);
@@ -306,8 +308,15 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         vencidoSinProyeccion.VincularTenantContratista(tec.Id);
         contexto.ContratosAcceso.Add(vencidoSinProyeccion);
         await contexto.SaveChangesAsync();
+        // Cada evidencia sembrada registra un recálculo por veredicto de su contrato; el contrato vencido no registra ninguno.
+        var pendientes = await contexto.EventosBandejaSalida.AsNoTracking()
+            .Where(e => e.Estado == EstadoEventoBandejaSalida.Pendiente).ToListAsync();
+        pendientes.Should().HaveCount(await contexto.EvidenciasInbound.CountAsync()).And.OnlyContain(e =>
+            e.Tipo == RecalcularCumplimientoInbound.TipoPorVeredicto && e.AgregadoId == contrato.Id);
         var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
-        (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(4);
+        (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(pendientes.Count);
+        var proyectados = await contexto.EstadosCumplimientoInbound.AsNoTracking().ToListAsync();
+        proyectados.Should().NotBeEmpty().And.OnlyContain(e => e.ContratoAccesoId == contrato.Id && e.Estado != null);
         var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
             new AutorizacionInboundQuePermite(), reloj);
         var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, contrato.Participaciones.Single().Id,
@@ -324,6 +333,18 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         evento.ClaveIdempotencia.Should().Be($"dia:{diaSiguiente.DayNumber}:{contrato.Id:N}");
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(apto);
         (await handler.Handle(consulta with { Fecha = diaSiguiente }, CancellationToken.None)).Should().BeNull();
+
+        // La baja deja cada fila sin estado y cierra con una fila de historial fechada el día de la pasada, que aquí es el
+        // primer día fuera del contrato.
+        // Las filas de solo estado actual (salud) no llevan historial.
+        var retirados = await contexto.EstadosCumplimientoInbound.AsNoTracking().ToListAsync();
+        retirados.Select(e => e.Id).Should().BeEquivalentTo(proyectados.Select(e => e.Id));
+        retirados.Should().OnlyContain(e => e.Estado == null);
+        var conHistorial = proyectados.Where(e => !e.SoloEstadoActual).Select(e => e.Id).ToList();
+        conHistorial.Should().NotBeEmpty();
+        var cierres = await contexto.CambiosCumplimientoInbound.AsNoTracking().Where(c => c.Estado == null).ToListAsync();
+        cierres.Select(c => c.EstadoCumplimientoId).Should().BeEquivalentTo(conHistorial);
+        cierres.Should().OnlyContain(c => c.FechaEfecto == diaSiguiente && c.Causa == null && c.Vencimiento == null);
     }
 
     [Fact]
