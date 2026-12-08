@@ -20,13 +20,15 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
     private readonly CentrosQueryContextFalso _centros = new();
     private readonly Empresa _clienteEmpresarial = Empresa.CrearComoContraparte("Logística Delta Sur S.A.", "B10380228");
     private readonly Empresa _empresaContratista = Empresa.CrearComoContraparte("Montajes Moncayo S.L.", "B10380236");
+    private readonly Empresa _empresaQueTrabajaEnElCentro = Empresa.CrearComoContraparte("Servicios del Ebro S.L.", "B10380244");
     private readonly Centro _centro;
 
     public ObtenerDatosDeFilasContratoAccesoQueryTests()
     {
         _empresas.ListaEmpresas.Add(TenantDeEntidad.Fijar(_clienteEmpresarial, _tenant));
         _empresas.ListaEmpresas.Add(TenantDeEntidad.Fijar(_empresaContratista, _tenant));
-        _centro = TenantDeEntidad.Fijar(new Centro(_clienteEmpresarial.Id, _empresaContratista.Id, "Planta Zaragoza Norte"), _tenant);
+        _empresas.ListaEmpresas.Add(TenantDeEntidad.Fijar(_empresaQueTrabajaEnElCentro, _tenant));
+        _centro = TenantDeEntidad.Fijar(new Centro(_clienteEmpresarial.Id, _empresaQueTrabajaEnElCentro.Id, "Planta Zaragoza Norte"), _tenant);
         _centros.ListaCentros.Add(_centro);
     }
 
@@ -89,7 +91,7 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
     }
 
     [Fact]
-    public async Task Un_Cliente_empresarial_de_otro_Tenant_no_aporta_su_razon_social()
+    public async Task Un_Cliente_empresarial_del_Centro_de_otro_Tenant_oculta_los_dos_nombres()
     {
         var visible = CrearContrato(_tenant, _clienteEmpresarial.Id);
         TenantDeEntidad.Fijar(_clienteEmpresarial, Guid.NewGuid());
@@ -97,7 +99,7 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         var datos = await LeerAsync(PapelActivo.Inbound, new AlcanceDatosServiceFalso(), visible.Id);
 
         datos.Should().ContainSingle().Which.Should().Be(new DatosFilaContratoAccesoDto(
-            visible.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, _centro.Nombre, null));
+            visible.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, null, null));
     }
 
     [Fact]
@@ -107,6 +109,24 @@ public class ObtenerDatosDeFilasContratoAccesoQueryTests
         TenantDeEntidad.Fijar(_centro, Guid.NewGuid());
 
         var datos = await LeerAsync(PapelActivo.Inbound, new AlcanceDatosServiceFalso(), visible.Id);
+
+        datos.Should().ContainSingle().Which.Should().Be(new DatosFilaContratoAccesoDto(
+            visible.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, null, null));
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, true)]
+    [InlineData(PapelActivo.TenantDeOrigen, false)]
+    [InlineData(PapelActivo.Inbound, true)]
+    [InlineData(PapelActivo.Inbound, false)]
+    public async Task La_baja_de_una_Empresa_referenciada_por_el_Centro_oculta_los_dos_nombres_y_conserva_la_fila(
+        PapelActivo papel, bool bajaDelClienteEmpresarial)
+    {
+        var visible = CrearContrato(_tenant, _clienteEmpresarial.Id);
+        var empresaDeBaja = bajaDelClienteEmpresarial ? _clienteEmpresarial : _empresaQueTrabajaEnElCentro;
+        empresaDeBaja.MarcarComoEliminado(Guid.NewGuid());
+
+        var datos = await LeerAsync(papel, new AlcanceDatosServiceFalso(), visible.Id);
 
         datos.Should().ContainSingle().Which.Should().Be(new DatosFilaContratoAccesoDto(
             visible.Id, _empresaContratista.RazonSocial, _empresaContratista.Cif, null, null));

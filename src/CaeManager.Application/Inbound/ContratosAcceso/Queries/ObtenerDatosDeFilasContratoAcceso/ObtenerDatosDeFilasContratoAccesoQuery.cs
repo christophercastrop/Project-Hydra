@@ -39,7 +39,11 @@ public class ObtenerDatosDeFilasContratoAccesoQueryHandler(
         if (centrosVisibles is not null)
             centros = centros.Where(c => centrosVisibles.Contains(c.Id));
 
-        var empresas = empresasContext.Empresas.Where(e => e.TenantId == tenantId);
+        var empresas = empresasContext.Empresas.Where(e => e.TenantId == tenantId && !e.EstaEliminado);
+        // El selector exige las dos Empresas del Centro de Trabajo antes de mostrar sus nombres.
+        centros = centros.Where(c => empresas.Any(e => e.Id == c.ClienteId)
+            && empresas.Any(e => e.Id == c.EmpresaId));
+
         var empresasContratistas = empresas;
         // Con papel Inbound basta el contrato visible (Q25). En el Tenant de origen rige el ámbito de lectura de Empresas.
         if (await usuario.ObtenerPapelActivoAsync() != PapelActivo.Inbound
