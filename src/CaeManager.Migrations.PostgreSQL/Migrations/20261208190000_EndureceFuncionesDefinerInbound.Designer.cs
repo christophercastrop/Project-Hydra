@@ -8464,7 +8464,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("AccesosLecturaInbound", null, t =>
                         {
-                            t.HasCheckConstraint("CK_AccesosLecturaInbound_DocumentoSegunTipo", "(\"Tipo\" = 'Listado' AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_AccesosLecturaInbound_DocumentoSegunTipo", "(\"Tipo\" IN ('Listado', 'Perfiles') AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_AccesosLecturaInbound_UnAmparo", "num_nonnulls(\"AutorizacionId\", \"ConsentimientoId\") = 1");
                         });
@@ -10422,7 +10422,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                             t.HasCheckConstraint("CK_SenalesInbound_ProcesadaNoAnterior", "\"ProcesadaEnUtc\" IS NULL OR \"ProcesadaEnUtc\" >= \"CreadaEnUtc\"");
 
-                            t.HasCheckConstraint("CK_SenalesInbound_Tipo", "\"Tipo\" IN ('DocumentoSubido')");
+                            t.HasCheckConstraint("CK_SenalesInbound_Tipo", "\"Tipo\" IN ('DocumentoSubido', 'PerfilTrabajadorCambiado')");
                         });
                 });
 

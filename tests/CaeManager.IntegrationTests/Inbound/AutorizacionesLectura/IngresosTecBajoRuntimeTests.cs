@@ -132,7 +132,10 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
         var credencialLuis = Emitir(_tec.Id, _luis);
         var credencialSubcontrata = Emitir(_otroTec.Id, _deSubcontrata);
         var credencialOtroTec = Emitir(_otroTec.Id, _deOtroTec);
-        contexto.CredencialesAcceso.AddRange(credencialLuis, credencialSubcontrata, credencialOtroTec);
+        var credencialOrigenAjeno = Emitir(_otroTec.Id, _luis);
+        var credencialTrabajadorAjeno = Emitir(_tec.Id, _deOtroTec);
+        contexto.CredencialesAcceso.AddRange(
+            credencialLuis, credencialSubcontrata, credencialOtroTec, credencialOrigenAjeno, credencialTrabajadorAjeno);
         await contexto.SaveChangesAsync();
 
         var dia = _hoy.AddDays(-3);
@@ -184,10 +187,11 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
             // Coordenadas cruzadas, cada una excluida por una sola regla: origen de otro Tenant TEC con el Id de un Trabajador
             // vivo del Tenant TEC (la regla del origen), y origen del Tenant TEC con el Id de un Trabajador vivo de otro Tenant
             // TEC (la regla del Tenant del Trabajador, EndureceFuncionesDefinerInbound).
+            // Cada una con su propia credencial: la FK de la bitácora exige que la credencial sea del mismo origen y Trabajador.
             Registro(TipoRegistroAcceso.Entrada, contratoSur,
-                new RegistroAcceso.Sujeto(credencialSubcontrata.Id, _otroTec.Id, _luis, "Origen ajeno"), _origenAjeno),
+                new RegistroAcceso.Sujeto(credencialOrigenAjeno.Id, _otroTec.Id, _luis, "Origen ajeno"), _origenAjeno),
             Registro(TipoRegistroAcceso.Entrada, contratoSur,
-                new RegistroAcceso.Sujeto(credencialLuis.Id, _tec.Id, _deOtroTec, "Trabajador ajeno"), _trabajadorAjeno));
+                new RegistroAcceso.Sujeto(credencialTrabajadorAjeno.Id, _tec.Id, _deOtroTec, "Trabajador ajeno"), _trabajadorAjeno));
         await contexto.SaveChangesAsync();
     }
 
