@@ -12,18 +12,16 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 
 /// <summary>
-/// Fija los Centros en los que una persona con el rol «Control de acceso» opera la portería del Tenant TCE (AF-01). Reemplaza la
-/// lista entera dentro del alcance de quien asigna: los Centros de su alcance que no vienen se retiran (una lista vacía los retira
-/// todos), y las asignaciones a Centros fuera de su alcance no se tocan. Lo hace quien tiene
+/// Fija los Centros en los que una persona con el rol «Control de acceso» opera la portería del Tenant TCE (AF-01).
+/// Las bajas se limitan a los Centros de la selección de partida que se desmarcaron. Lo hace quien tiene
 /// <see cref="CapacidadInbound.GestionarInbound"/>. La pantalla de asignación solo la abren, hoy, quienes gestionan cuentas
-/// (Administrador y Dirección CAE) del Tenant TCE; el Operador CAE externo y el Gestor CAE no tienen pantalla desde la que
+/// (Administrador del Tenant y Dirección CAE) del Tenant TCE; el Operador CAE externo y el Gestor CAE no tienen pantalla desde la que
 /// asignar (hueco declarado de AF-01).
 ///
 /// <see cref="CentroIdsDePartida"/> es la selección que quien asigna vio al abrir la pantalla (lo que devolvió
-/// <c>ObtenerCentrosDeControlAccesoDeUsuarioQuery</c>). Si al guardar la de ahora es otra, alguien la cambió mientras tanto y el
-/// guardado se rechaza con <see cref="ControlAccesoErrores.CambioConcurrente"/>: reemplazar la lista retiraría Centros que quien
-/// asigna no llegó a ver. El cotejo y la escritura van bajo el candado de la cuenta en el Tenant propietario
-/// (<see cref="IUsuarioControlAccesoCentroRepository.BloquearDeUsuarioAsync"/>), así que dos guardados a la vez no pasan los dos.
+/// <c>ObtenerCentrosDeControlAccesoDeUsuarioQuery</c>). Si difiere de la selección actual, el guardado se rechaza con
+/// <see cref="ControlAccesoErrores.CambioConcurrente"/>. El cotejo y la escritura se hacen bajo el candado transaccional de la
+/// cuenta en el Tenant propietario (<see cref="IUsuarioControlAccesoCentroRepository.BloquearDeUsuarioAsync"/>).
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record AsignarCentrosControlAccesoCommand(Guid UsuarioId, IReadOnlyList<Guid> CentroIds, IReadOnlyList<Guid> CentroIdsDePartida)
@@ -37,6 +35,7 @@ public class AsignarCentrosControlAccesoCommandValidator : AbstractValidator<Asi
         RuleFor(c => c.CentroIds).NotNull();
         RuleForEach(c => c.CentroIds).NotEmpty();
         RuleFor(c => c.CentroIdsDePartida).NotNull();
+        RuleForEach(c => c.CentroIdsDePartida).NotEmpty();
     }
 }
 
@@ -86,45 +85,31 @@ public class AsignarCentrosControlAccesoCommandHandler(
     {
         await repositorio.BloquearDeUsuarioAsync(tenantId, request.UsuarioId, cancellationToken);
 
-        var centroIds = request.CentroIds.Distinct().ToList();
-
-        // Solo Centros del Tenant activo y dentro del alcance de quien asigna (null = sin restricción). El filtro de Tenant y de
-        // borrado lógico del contexto hace que un Id de otro Tenant «no exista».
+        var centroIds = request.CentroIds.ToHashSet();
         var alcance = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
-        if (centroIds.Count > 0)
-        {
-            var existentes = await centros.Centros
-                .Where(c => centroIds.Contains(c.Id))
-                .Select(c => c.Id)
-                .ToListAsync(cancellationToken);
-
-            if (existentes.Count != centroIds.Count || (alcance is not null && centroIds.Any(id => !alcance.Contains(id))))
-                return Result.Fallo(ControlAccesoErrores.CentroNoEncontrado);
-        }
-
         var actuales = await repositorio.ObtenerDeUsuarioAsync(request.UsuarioId, cancellationToken);
-
-        // Lo que quien asigna vería ahora, con el mismo recorte que la lectura de la pantalla: dentro de su alcance y de Centros
-        // que existen en el Tenant. Si no es la selección de partida, otra persona la cambió y reemplazarla retiraría lo que no vio.
-        var asignadosEnAlcance = actuales
-            .Select(a => a.CentroId)
+        var yaAsignados = actuales.Select(a => a.CentroId).ToHashSet();
+        var idsEnAlcance = centroIds.Union(yaAsignados)
             .Where(id => alcance is null || alcance.Contains(id))
-            .Distinct()
             .ToList();
-        List<Guid> visibles = asignadosEnAlcance.Count == 0
+
+        // El contexto aplica los mismos filtros de Tenant y borrado lógico que la lectura de la selección de partida.
+        List<Guid> existentesEnAlcance = idsEnAlcance.Count == 0
             ? []
             : await centros.Centros
-                .Where(c => asignadosEnAlcance.Contains(c.Id))
+                .Where(c => idsEnAlcance.Contains(c.Id))
                 .Select(c => c.Id)
                 .ToListAsync(cancellationToken);
-        if (!visibles.ToHashSet().SetEquals(request.CentroIdsDePartida))
+        var seleccionActual = existentesEnAlcance.Where(yaAsignados.Contains).ToHashSet();
+        if (!seleccionActual.SetEquals(request.CentroIdsDePartida))
             return Result.Fallo(ControlAccesoErrores.CambioConcurrente);
 
-        // Quien asigna solo retira lo que está dentro de su alcance: las asignaciones de Centros fuera de él se conservan intactas.
+        if (!centroIds.IsSubsetOf(existentesEnAlcance))
+            return Result.Fallo(ControlAccesoErrores.CentroNoEncontrado);
+
         var aRetirar = actuales
-            .Where(a => !centroIds.Contains(a.CentroId) && (alcance is null || alcance.Contains(a.CentroId)))
+            .Where(a => seleccionActual.Contains(a.CentroId) && !centroIds.Contains(a.CentroId))
             .ToList();
-        var yaAsignados = actuales.Select(a => a.CentroId).ToHashSet();
         var aAnadir = centroIds.Where(id => !yaAsignados.Contains(id)).ToList();
 
         if (aRetirar.Count == 0 && aAnadir.Count == 0)

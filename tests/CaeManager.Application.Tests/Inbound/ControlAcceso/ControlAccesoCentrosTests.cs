@@ -194,18 +194,25 @@ public class ControlAccesoCentrosTests
         var repo = new Repositorio();
         repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
         var guardado = new Guardado();
-        var asignador = Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), guardado);
+        var alcance = new AlcanceDatosServiceFalso();
+        var lectura = new ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
+            repo, centros, alcance, new Puerta(CapacidadInbound.GestionarInbound));
+        var asignador = Asignador(repo, DirectorioConPortero(), centros, alcance, guardado);
 
         // Las dos personas abrieron la pantalla con solo A marcado. La primera añade B y guarda.
-        (await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, b.Id], [a.Id]), default))
+        var partida = (await lectura.Handle(new ObtenerCentrosDeControlAccesoDeUsuarioQuery(Portero), default))
+            .Select(centro => centro.CentroId).ToArray();
+        partida.Should().Equal(a.Id);
+        (await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, b.Id], partida), default))
             .EsExitoso.Should().BeTrue();
+        repo.Filas.Select(f => f.CentroId).Should().BeEquivalentTo([a.Id, b.Id]);
 
         // La segunda añade C desde su pantalla, que todavía no muestra B: guardar retiraría B sin haberlo visto.
-        var antiguo = await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, c.Id], [a.Id]), default);
+        var antiguo = await asignador.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, c.Id], partida), default);
 
+        repo.Filas.Select(f => f.CentroId).Should().BeEquivalentTo([a.Id, b.Id]);
         antiguo.EsFallido.Should().BeTrue();
         antiguo.Error.Codigo.Should().Be(ControlAccesoErrores.CambioConcurrente.Codigo);
-        repo.Filas.Select(f => f.CentroId).Should().BeEquivalentTo([a.Id, b.Id]);
         guardado.Guardados.Should().Be(1, "el guardado rechazado no escribe");
     }
 
@@ -227,38 +234,53 @@ public class ControlAccesoCentrosTests
     }
 
     [Fact]
-    public async Task La_seleccion_de_partida_se_coteja_con_lo_que_quien_asigna_ve_y_no_con_lo_de_fuera_de_su_alcance_ni_Centros_borrados()
+    public async Task Desmarcar_el_Centro_visible_conserva_las_asignaciones_fuera_del_ambito_de_gestion_y_a_Centros_invisibles()
     {
         var (centros, a, b) = DosCentros();
         var repo = new Repositorio();
         repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
         repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, b.Id));
-        var borrado = Guid.NewGuid(); // un Centro que ya no existe: la pantalla no lo muestra
-        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, borrado));
-        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsParaGestion: [a.Id, borrado]);
+        var centroBorrado = Guid.NewGuid();
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, centroBorrado));
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsParaGestion: [a.Id, centroBorrado]);
+        var lectura = new ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler(
+            repo, centros, alcance, new Puerta(CapacidadInbound.GestionarInbound));
+        var partida = (await lectura.Handle(new ObtenerCentrosDeControlAccesoDeUsuarioQuery(Portero), default))
+            .Select(centro => centro.CentroId).ToArray();
 
-        // Su pantalla mostró solo A (B queda fuera de su alcance y el borrado no existe): esa es su partida.
+        partida.Should().Equal(a.Id);
         var resultado = await Asignador(repo, DirectorioConPortero(), centros, alcance, new Guardado())
-            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [], [a.Id]), default);
+            .Handle(new AsignarCentrosControlAccesoCommand(Portero, [], partida), default);
 
         resultado.EsExitoso.Should().BeTrue();
-        repo.Filas.Should().ContainSingle().Which.CentroId.Should().Be(b.Id);
+        repo.Filas.Select(f => f.CentroId).Should().BeEquivalentTo([b.Id, centroBorrado]);
     }
 
-    [Fact]
-    public async Task Una_seleccion_de_partida_con_un_Centro_que_ya_no_esta_asignado_es_un_conflicto()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_seleccion_de_partida_que_ya_no_es_visible_es_un_conflicto(bool retiradaPorOtraPersona)
     {
         var (centros, a, b) = DosCentros();
         var repo = new Repositorio();
         var guardado = new Guardado();
+        var asignacion = new UsuarioControlAccesoCentro(Portero, a.Id);
+        repo.Filas.Add(asignacion);
+        if (retiradaPorOtraPersona)
+            repo.Filas.Remove(asignacion);
+        else
+            centros.ListaCentros.Remove(a);
 
-        // La pantalla mostró A, pero otra persona ya lo retiró: reasignarlo sin saberlo deshace su cambio.
+        // A figuraba en la selección de partida y sigue marcado en el formulario antiguo.
         var resultado = await Asignador(repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), guardado)
             .Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id, b.Id], [a.Id]), default);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ControlAccesoErrores.CambioConcurrente.Codigo);
-        repo.Filas.Should().BeEmpty();
+        if (retiradaPorOtraPersona)
+            repo.Filas.Should().BeEmpty();
+        else
+            repo.Filas.Should().ContainSingle().Which.Should().BeSameAs(asignacion);
         guardado.Guardados.Should().Be(0);
     }
 
