@@ -275,6 +275,37 @@ public class ImportarEmpresasContratistasCommandTests
         _unitOfWork.VecesGuardado.Should().Be(1);
     }
 
+    // IN-04 (P-2): una fila con el CIF de una Empresa de otro Tenant (también la Empresa propia de un Tenant TEC, o una dada de
+    // baja) sale en el informe exactamente igual que una fila con un CIF que no existe en ningún Tenant; solo cambia el Id.
+    // Fija la respuesta del handler; el aislamiento entre Tenants lo simula el repositorio falso y lo garantizan
+    // EmpresaRepository y la RLS (AltaEmpresaContratistaBajoRuntimeTests), no este test.
+    [Theory]
+    [InlineData("Contraparte")]
+    [InlineData("DadaDeBaja")]
+    [InlineData("PropiaDeUnTenantTec")]
+    public async Task Una_fila_con_el_CIF_de_otro_Tenant_sale_igual_que_una_con_un_CIF_que_no_existe(string ajena)
+    {
+        var empresa = ajena == "PropiaDeUnTenantTec"
+            ? new Empresa("Excavaciones Ebro S.L.", CifContraparte)
+            : Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte);
+        if (ajena == "DadaDeBaja")
+            empresa.MarcarComoEliminado(Guid.NewGuid());
+        Sembrar(empresa, tenantId: Guid.NewGuid());
+        var sinNingunaEmpresa = new ImportarEmpresasContratistasCommandTests();
+        var fila = new FilaEmpresaContratistaAImportar(2, CifContraparte, "Excavaciones Ebro S.L.");
+
+        var resultado = await ImportarAsync(filas: fila);
+        var control = await sinNingunaEmpresa.ImportarAsync(filas: fila);
+
+        resultado.EsExitoso.Should().Be(control.EsExitoso).And.BeTrue();
+        var importada = resultado.Valor.Filas.Should().ContainSingle().Subject;
+        var deControl = control.Valor.Filas.Should().ContainSingle().Subject;
+        importada.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Creada);
+        (importada with { EmpresaId = null }).Should().Be(deControl with { EmpresaId = null });
+        importada.EmpresaId.Should().NotBeNull().And.NotBe(empresa.Id);
+        _unitOfWork.VecesGuardado.Should().Be(sinNingunaEmpresa._unitOfWork.VecesGuardado);
+    }
+
     [Fact]
     public void El_validador_rechaza_un_fichero_vacio_y_uno_por_encima_del_tope()
     {

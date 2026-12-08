@@ -114,6 +114,38 @@ public class DarDeAltaEmpresaContratistaCommandTests
         _unitOfWork.VecesGuardado.Should().Be(1);
     }
 
+    // IN-04 (P-2): con una Empresa de otro Tenant con ese CIF (también la Empresa propia de un Tenant TEC, o una dada de baja),
+    // el alta responde exactamente lo mismo que con un CIF que no existe en ningún Tenant: ni reutilizada, ni «de baja», ni
+    // «es tu Empresa propia», ni razón social repetida. Solo cambia el Id de la Empresa recién creada. Fija la respuesta del
+    // handler; el aislamiento entre Tenants lo simula el repositorio falso y lo garantizan EmpresaRepository y la RLS
+    // (AltaEmpresaContratistaBajoRuntimeTests), no este test.
+    [Theory]
+    [InlineData("Contraparte")]
+    [InlineData("DadaDeBaja")]
+    [InlineData("PropiaDeUnTenantTec")]
+    public async Task El_CIF_de_una_Empresa_de_otro_Tenant_da_exactamente_la_misma_respuesta_que_un_CIF_que_no_existe(string ajena)
+    {
+        var empresa = ajena == "PropiaDeUnTenantTec"
+            ? new Empresa("Excavaciones Ebro S.L.", CifContraparte)
+            : Empresa.CrearComoContraparte("Excavaciones Ebro S.L.", CifContraparte);
+        if (ajena == "DadaDeBaja")
+            empresa.MarcarComoEliminado(Guid.NewGuid());
+        Sembrar(empresa, tenantId: Guid.NewGuid());
+        var sinNingunaEmpresa = new DarDeAltaEmpresaContratistaCommandTests();
+        // La misma razón social que la ajena a propósito: tampoco puede chocar con la de otro Tenant.
+        var comando = new DarDeAltaEmpresaContratistaCommand(CifContraparte, "Excavaciones Ebro S.L.");
+
+        var resultado = await Handler().Handle(comando, CancellationToken.None);
+        var control = await sinNingunaEmpresa.Handler().Handle(comando, CancellationToken.None);
+
+        control.EsExitoso.Should().BeTrue();
+        resultado.EsExitoso.Should().Be(control.EsExitoso,
+            resultado.EsFallido ? $"el alta no puede distinguir el CIF de otro Tenant: respondió {resultado.Error.Codigo}" : "");
+        (resultado.Valor with { Id = Guid.Empty }).Should().Be(control.Valor with { Id = Guid.Empty });
+        resultado.Valor.Id.Should().NotBe(empresa.Id);
+        _unitOfWork.VecesGuardado.Should().Be(sinNingunaEmpresa._unitOfWork.VecesGuardado);
+    }
+
     [Fact]
     public async Task Con_el_CIF_de_una_Empresa_contraparte_dada_de_baja_pide_restaurarla_sin_guardar()
     {

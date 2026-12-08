@@ -21,6 +21,9 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 public class CotejarCifEmpresaContratistaQueryTests
 {
     private const string CifTec = "B10380194";
+    private const string CifInexistente = "B10380392";
+    private const string DniAutonomo = "12345678Z";
+    private const string NieAutonomo = "X1234567L";
 
     private readonly Puerta _puerta = new(concede: true);
     private readonly LineaInbound _linea = new(vigente: true);
@@ -141,6 +144,64 @@ public class CotejarCifEmpresaContratistaQueryTests
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Should().Be(CotejoCifErrores.LimiteSuperado);
         resultado.Error.Mensaje.Should().NotContain(CifTec).And.Contain("Inténtalo más tarde");
+    }
+
+    // IN-04 (P-2): lo que el cotejo no revela (un CIF que no existe, el de una Empresa de otro Tenant sin Tenant TEC, el de un
+    // Tenant TEC suspendido, el DNI o el NIE de un autónomo) llega del puerto como «sin coincidencia», y la respuesta tiene
+    // que ser idéntica en todos. Todos llegan a la función: B-07a decidió que el DNI y el NIE también trazan y cuentan.
+    [Fact]
+    public async Task Un_CIF_que_no_se_revela_da_exactamente_la_misma_respuesta_que_un_CIF_que_no_existe()
+    {
+        _cotejo.Respuesta = RespuestaCotejoCif.SinCoincidencia;
+        var control = await Cotejar(CifInexistente);
+
+        foreach (var cif in new[] { CifTec, DniAutonomo, NieAutonomo })
+        {
+            var resultado = await Cotejar(cif);
+
+            resultado.EsExitoso.Should().Be(control.EsExitoso).And.BeTrue();
+            resultado.Valor.Should().Be(control.Valor, "con {0} la respuesta no puede distinguirse de la de un CIF que no existe", cif);
+        }
+        _cotejo.Cotejados.Should().Equal([CifInexistente, CifTec, DniAutonomo, NieAutonomo]);
+    }
+
+    // Cualquier respuesta de la función que no sea coincidencia, límite o denegación es «sin coincidencia»: si mañana el puerto
+    // distingue otro caso oculto (p. ej. un Tenant TEC suspendido), la aplicación no puede darle una respuesta propia.
+    [Theory]
+    [MemberData(nameof(RespuestasQueNoRevelan))]
+    public async Task Toda_respuesta_que_no_revela_se_traduce_a_la_unica_forma_de_sin_coincidencia(ResultadoCotejoCif respuesta)
+    {
+        _cotejo.Respuesta = new RespuestaCotejoCif(respuesta, RazonSocial: "Montajes Moncayo S.L.", Cif: CifTec);
+
+        var resultado = await Cotejar(CifTec);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(CotejoCifEmpresaContratistaDto.SinCoincidencia);
+    }
+
+    public static TheoryData<ResultadoCotejoCif> RespuestasQueNoRevelan()
+    {
+        var datos = new TheoryData<ResultadoCotejoCif>();
+        foreach (var respuesta in Enum.GetValues<ResultadoCotejoCif>())
+            if (respuesta is not (ResultadoCotejoCif.Coincidencia or ResultadoCotejoCif.LimiteSuperado or ResultadoCotejoCif.Denegado))
+                datos.Add(respuesta);
+        return datos;
+    }
+
+    [Fact]
+    public async Task Superado_el_limite_el_rechazo_es_el_mismo_con_un_CIF_que_existe_y_con_uno_que_no()
+    {
+        // La función rechaza por el límite antes de buscar; aquí, que la aplicación no añada nada que dependa del CIF.
+        _cotejo.Respuesta = RespuestaCotejoCif.LimiteSuperado;
+
+        var conCoincidenciaPosible = await Cotejar(CifTec);
+        var inexistente = await Cotejar(CifInexistente);
+        var autonomo = await Cotejar(DniAutonomo);
+
+        conCoincidenciaPosible.Error.Should().Be(CotejoCifErrores.LimiteSuperado);
+        inexistente.Error.Should().Be(conCoincidenciaPosible.Error);
+        autonomo.Error.Should().Be(conCoincidenciaPosible.Error);
+        _cotejo.Cotejados.Should().Equal([CifTec, CifInexistente, DniAutonomo], "el límite lo aplica la función a cada cotejo por igual");
     }
 
     [Fact]
