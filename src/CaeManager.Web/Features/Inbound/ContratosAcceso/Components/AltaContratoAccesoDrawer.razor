@@ -61,7 +61,7 @@
                 <option value="">@Textos["AltaCentroElegir"]</option>
                 @foreach (var centro in _centros)
                 {
-                    <option value="@centro.Id">@Textos["AltaCentroOpcion", centro.Nombre, centro.TitularRazonSocial]</option>
+                    <option value="@centro.Id">@Textos["AltaCentroOpcion", centro.Nombre, centro.ClienteEmpresarialRazonSocial]</option>
                 }
             </CampoSelect>
             @if (_errores.TryGetValue(nameof(CrearContratoAccesoCommand.CentroId), out var errorCentro))

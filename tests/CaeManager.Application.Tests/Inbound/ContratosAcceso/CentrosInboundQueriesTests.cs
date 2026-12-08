@@ -23,6 +23,10 @@ public class CentrosInboundQueriesTests
     private readonly Centro _otroCentroDelTenant;
     private readonly Centro _eliminado;
     private readonly Centro _ajeno;
+    private readonly Empresa _otroCliente;
+    private readonly Centro _centroDeOtroCliente;
+    private readonly Centro _centroDeClienteDeBaja;
+    private readonly Centro _centroConClienteDeOtroTenant;
 
     public CentrosInboundQueriesTests()
     {
@@ -36,7 +40,21 @@ public class CentrosInboundQueriesTests
         _eliminado = TenantDeEntidad.Fijar(new Centro(_titular.Id, _titular.Id, "Planta de baja"), _tenantPropietario);
         _eliminado.MarcarComoEliminado(Guid.NewGuid());
         _ajeno = TenantDeEntidad.Fijar(new Centro(otroTitular.Id, otroTitular.Id, "Planta del Operador CAE"), _tenantOperador);
-        _centros.ListaCentros.AddRange([_otroCentroDelTenant, _eliminado, _ajeno, _visible]);
+        _otroCliente = TenantDeEntidad.Fijar(new Empresa("Talleres Ebro S.L.", "B10380236"), _tenantPropietario);
+        var clienteDeBaja = TenantDeEntidad.Fijar(new Empresa("Conservas Jalón S.A.", "B10380244"), _tenantPropietario);
+        clienteDeBaja.MarcarComoEliminado(Guid.NewGuid());
+        _empresas.ListaEmpresas.AddRange([_otroCliente, clienteDeBaja]);
+
+        _centroDeOtroCliente = TenantDeEntidad.Fijar(new Centro(_otroCliente.Id, _otroCliente.Id, "Taller Ebro"), _tenantPropietario);
+        _centroDeClienteDeBaja = TenantDeEntidad.Fijar(
+            new Centro(clienteDeBaja.Id, clienteDeBaja.Id, "Planta de un Cliente empresarial de baja"), _tenantPropietario);
+        // Centro del Tenant propietario cuyo Cliente empresarial apunta a una Empresa de otro Tenant: el emparejamiento
+        // tiene que quedarse en el Tenant propietario también del lado de Empresas.
+        _centroConClienteDeOtroTenant = TenantDeEntidad.Fijar(
+            new Centro(otroTitular.Id, otroTitular.Id, "Planta con Empresa ajena"), _tenantPropietario);
+        _centros.ListaCentros.AddRange([
+            _otroCentroDelTenant, _eliminado, _ajeno, _visible, _centroDeOtroCliente, _centroDeClienteDeBaja,
+            _centroConClienteDeOtroTenant]);
     }
 
     [Fact]
@@ -47,11 +65,34 @@ public class CentrosInboundQueriesTests
 
         (await SelectorAsync(alcance)).Should().Equal(
             new CentroParaAltaContratoAccesoDto(_visible.Id, _visible.Nombre, _titular.Id, _titular.RazonSocial),
-            new CentroParaAltaContratoAccesoDto(_otroCentroDelTenant.Id, _otroCentroDelTenant.Nombre, _titular.Id, _titular.RazonSocial));
+            new CentroParaAltaContratoAccesoDto(_otroCentroDelTenant.Id, _otroCentroDelTenant.Nombre, _titular.Id, _titular.RazonSocial),
+            new CentroParaAltaContratoAccesoDto(
+                _centroDeOtroCliente.Id, _centroDeOtroCliente.Nombre, _otroCliente.Id, _otroCliente.RazonSocial));
         (await FichaAsync(_visible.Id, alcance)).Should().Be(
             new CentroInboundDetalleDto(_visible.Id, _visible.Nombre, _visible.Direccion, _titular.RazonSocial));
         (await FichaAsync(_eliminado.Id, alcance)).Should().BeNull();
         (await FichaAsync(_ajeno.Id, alcance)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Un_Centro_cuyo_Cliente_empresarial_esta_de_baja_o_es_de_otro_Tenant_no_se_lee()
+    {
+        var alcance = new AlcanceConPapelInbound(idsVisibles: null);
+
+        (await SelectorAsync(alcance)).Select(c => c.Id).Should()
+            .NotContain([_centroDeClienteDeBaja.Id, _centroConClienteDeOtroTenant.Id]);
+        (await FichaAsync(_centroDeClienteDeBaja.Id, alcance)).Should().BeNull();
+        (await FichaAsync(_centroConClienteDeOtroTenant.Id, alcance)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task El_selector_ofrece_solo_Centros_de_la_cartera_de_Clientes_empresariales_con_la_que_decide_el_alta()
+    {
+        var alcance = new AlcanceConPapelInbound(idsVisibles: null, clienteIdsVisibles: [_titular.Id]);
+
+        (await SelectorAsync(alcance)).Select(c => c.Id).Should().BeEquivalentTo([_visible.Id, _otroCentroDelTenant.Id]);
+        // La ficha lee el Centro por el ámbito de Centros, como antes; la cartera de Clientes empresariales acota el alta.
+        (await FichaAsync(_centroDeOtroCliente.Id, alcance)).Should().NotBeNull();
     }
 
     [Fact]
@@ -107,9 +148,13 @@ public class CentrosInboundQueriesTests
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.Inbound);
     }
 
-    private sealed class AlcanceConPapelInbound(IReadOnlyList<Guid>? idsVisibles) : AlcanceDatosServiceFalso, IAlcanceDatosService
+    private sealed class AlcanceConPapelInbound(IReadOnlyList<Guid>? idsVisibles, IReadOnlyList<Guid>? clienteIdsVisibles = null)
+        : AlcanceDatosServiceFalso, IAlcanceDatosService
     {
         public new Task<IReadOnlyList<Guid>?> ObtenerCentroIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(AmbitoPeticionInbound.Activo ? idsVisibles : []);
+
+        public new Task<IReadOnlyList<Guid>?> ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(AmbitoPeticionInbound.Activo ? clienteIdsVisibles : []);
     }
 }

@@ -8,16 +8,36 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 
-public sealed record CentroParaAltaContratoAccesoDto(Guid Id, string Nombre, Guid ClienteEmpresarialId, string TitularRazonSocial);
+/// <summary>Un Centro elegible en el alta de un contrato de acceso, con el Cliente empresarial al que pertenece.</summary>
+public sealed record CentroParaAltaContratoAccesoDto(
+    Guid Id, string Nombre, Guid ClienteEmpresarialId, string ClienteEmpresarialRazonSocial);
 
-public sealed record CentroInboundDetalleDto(Guid Id, string Nombre, string? Direccion, string TitularRazonSocial);
+/// <summary>La cabecera de la ficha de Centro de Inbound (tarjeta 14).</summary>
+public sealed record CentroInboundDetalleDto(Guid Id, string Nombre, string? Direccion, string ClienteEmpresarialRazonSocial);
 
+/// <summary>
+/// Los Centros entre los que se elige al dar de alta un contrato de acceso. Es una consulta de Inbound, y no
+/// <c>ObtenerCentrosParaSelectorQuery</c> del Núcleo, para que corra dentro de <see cref="AmbitoPeticionInbound"/>: con papel
+/// Inbound, el alcance de datos solo se abre dentro de una petición de Inbound, y fuera de ella el selector salía vacío.
+/// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerCentrosParaAltaContratoAccesoQuery : IRequest<IReadOnlyList<CentroParaAltaContratoAccesoDto>>;
 
+/// <summary>
+/// La cabecera de la ficha de Centro de Inbound. Consulta de Inbound por el mismo motivo que
+/// <see cref="ObtenerCentrosParaAltaContratoAccesoQuery"/>; <c>null</c> si el Centro no existe, está de baja o no es visible.
+/// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerCentroInboundPorIdQuery(Guid Id) : IRequest<CentroInboundDetalleDto?>;
 
+/// <summary>
+/// Pide la misma capacidad que dar de alta el contrato de acceso (<see cref="CapacidadInbound.GestionarInbound"/>), como el
+/// selector de Empresas contratistas. Acota a los Centros sin baja del Tenant actual dentro del ámbito efectivo de Centros y,
+/// además, a los de un Cliente empresarial de la cartera con la que decide el alta
+/// (<see cref="ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync"/>): un Centro que el alta rechazaría no se
+/// ofrece. El Tenant lo deciden el filtro global de EF y la RLS, y además se comprueba aquí contra <see cref="ITenantActual"/>
+/// en Centros y en Empresas: sin Tenant resuelto, la lista sale vacía.
+/// </summary>
 public sealed class ObtenerCentrosParaAltaContratoAccesoQueryHandler(
     ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos,
     IAutorizacionInbound autorizacionInbound, ITenantActual tenantActual)
@@ -30,22 +50,30 @@ public sealed class ObtenerCentrosParaAltaContratoAccesoQueryHandler(
             || tenantActual.TenantId is not { } tenantId)
             return [];
 
+        var centros = centrosContext.Centros.Where(c => c.TenantId == tenantId && !c.EstaEliminado);
         var idsVisibles = await alcanceDatos.CentrosVisiblesAsync(cancellationToken);
-        var centros = centrosContext.Centros;
         if (idsVisibles is not null)
             centros = centros.Where(centro => idsVisibles.Contains(centro.Id));
 
-        return await (
-            from centro in centros
-            join titular in empresasContext.Empresas
-                on new { centro.TenantId, Id = centro.ClienteId } equals new { titular.TenantId, titular.Id }
-            where centro.TenantId == tenantId && !centro.EstaEliminado && !titular.EstaEliminado
-            orderby titular.RazonSocial, centro.Nombre
-            select new CentroParaAltaContratoAccesoDto(centro.Id, centro.Nombre, titular.Id, titular.RazonSocial))
-            .ToListAsync(cancellationToken);
+        var clientes = empresasContext.Empresas.Where(e => e.TenantId == tenantId && !e.EstaEliminado);
+        var cartera = await ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync(alcanceDatos, cancellationToken);
+        if (cartera is not null)
+            clientes = clientes.Where(empresa => cartera.Contains(empresa.Id));
+
+        var pares = await centros.ConSuClienteEmpresarial(clientes).ToListAsync(cancellationToken);
+        return pares
+            .OrderBy(par => par.RazonSocialClienteEmpresarial).ThenBy(par => par.NombreCentro).ThenBy(par => par.CentroId)
+            .Select(par => new CentroParaAltaContratoAccesoDto(
+                par.CentroId, par.NombreCentro, par.ClienteEmpresarialId, par.RazonSocialClienteEmpresarial))
+            .ToList();
     }
 }
 
+/// <summary>
+/// Pide <see cref="CapacidadInbound.LeerInbound"/>, como el resto de lecturas de la ficha (contratos de acceso y Aptos hoy).
+/// Un Centro sin baja del Tenant actual dentro del ámbito efectivo de Centros, con su Cliente empresarial sin baja del mismo
+/// Tenant; si no, <c>null</c>, sin distinguir «no existe» de «no lo ves».
+/// </summary>
 public sealed class ObtenerCentroInboundPorIdQueryHandler(
     ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos,
     IAutorizacionInbound autorizacionInbound, ITenantActual tenantActual)
@@ -58,12 +86,15 @@ public sealed class ObtenerCentroInboundPorIdQueryHandler(
             || !await alcanceDatos.CentroVisibleAsync(request.Id, cancellationToken))
             return null;
 
-        return await (
-            from centro in centrosContext.Centros
-            join titular in empresasContext.Empresas
-                on new { centro.TenantId, Id = centro.ClienteId } equals new { titular.TenantId, titular.Id }
-            where centro.Id == request.Id && centro.TenantId == tenantId && !centro.EstaEliminado && !titular.EstaEliminado
-            select new CentroInboundDetalleDto(centro.Id, centro.Nombre, centro.Direccion, titular.RazonSocial))
-            .FirstOrDefaultAsync(cancellationToken);
+        var centro = centrosContext.Centros.Where(c => c.TenantId == tenantId && !c.EstaEliminado).Where(c => c.Id == request.Id);
+        var par = (await centro
+                .ConSuClienteEmpresarial(empresasContext.Empresas.Where(e => e.TenantId == tenantId && !e.EstaEliminado))
+                .ToListAsync(cancellationToken))
+            .FirstOrDefault();
+        if (par is null)
+            return null;
+
+        var direccion = await centro.Select(c => c.Direccion).FirstOrDefaultAsync(cancellationToken);
+        return new CentroInboundDetalleDto(par.CentroId, par.NombreCentro, direccion, par.RazonSocialClienteEmpresarial);
     }
 }
