@@ -17,7 +17,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <c>PUBLIC</c> y a los otros dos roles de aplicación y <c>EXECUTE</c> solo para <c>cae_app_runtime</c>, porque nace con su
     /// consumidor (<c>LectorContratosVinculadosTecEnBase</c>, que usa <c>ObtenerQuienLeeQuery</c>). Lista los mismos contratos
     /// que <c>app_inbound_tec_contratos_vinculados()</c> (mismo <c>WHERE</c>, línea Inbound del Tenant TCE incluida) y, por cada
-    /// uno, si hoy da lectura al Tenant TEC del contexto: que la auxiliar devuelva ese Tenant TEC. La auxiliar se llama y no se
+    /// uno, si hoy da al Tenant TCE lectura de los documentos del Tenant TEC del contexto: que la auxiliar devuelva ese Tenant
+    /// TEC. La auxiliar se llama y no se
     /// copia, así que el predicado (gate D10 del contrato, Participación empezada y Activa o Retirada antes de su fecha,
     /// vínculo a un único Tenant TEC y línea Inbound) es por construcción el de la lectura. Solo devuelve el id del contrato y
     /// un booleano: nada de la Participación, de sus Empresas ni de quién la retiró.
