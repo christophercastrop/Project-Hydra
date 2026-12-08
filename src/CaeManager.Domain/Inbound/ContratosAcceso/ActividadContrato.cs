@@ -91,8 +91,8 @@ public sealed class ActividadContrato : EntidadBase
     /// Añadir con un primer día propio, que no es pasado ni anterior al inicio del contrato: una Actividad nueva no reescribe
     /// días ya vividos (B15b-5), y antes de que empiece el contrato no vale nada en él. Un primer día anterior al inicio del
     /// contrato se rechaza, no se lleva al inicio: quien quiera que valga desde que empiece el contrato la añade sin primer día
-    /// (<see cref="Anadir(Guid, ActividadCatalogo, Guid)"/>). Si el contrato ya empezó, que ese alta sin primer día no valga
-    /// desde su inicio lo comprueba el Command, que conoce el contrato.
+    /// (<see cref="Anadir(Guid, ActividadCatalogo, Guid)"/>). Si el contrato ya empezó, el Command, que conoce el contrato, no
+    /// usa ese alta sin primer día sino este, con hoy (P-11): la Actividad vale desde hoy, no desde un inicio ya vivido.
     /// </summary>
     public static ActividadContrato Anadir(
         ContratoAcceso contrato, ActividadCatalogo actividad, Guid anadidaPorUsuarioId, DateOnly vigenteDesde, DateOnly hoy)
