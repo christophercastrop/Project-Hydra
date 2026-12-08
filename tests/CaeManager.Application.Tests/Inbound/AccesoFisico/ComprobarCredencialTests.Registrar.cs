@@ -173,6 +173,29 @@ public partial class ComprobarCredencialTests
         aTiempo.Valor.OcurridoEnUtc.Should().Be(antesDeMedianoche.UtcDateTime);
     }
 
+    // Hallazgo 12, en los contratos y las participaciones: la participación de su Empresa contratista se retira el 18, así que
+    // ampara la entrada el 17 y no el 18. El token vale los dos días: solo decide el día con el que se evalúan el contrato y
+    // la participación, que tiene que ser el del instante que fecha la fila y no el de otra lectura del reloj.
+    [Fact]
+    public async Task La_participacion_se_evalua_con_el_dia_del_mismo_instante_que_la_fecha()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var antesDeMedianoche = new DateTimeOffset(2026, 11, 17, 22, 59, 0, TimeSpan.Zero);
+        var despuesDeMedianoche = new DateTimeOffset(2026, 11, 17, 23, 1, 0, TimeSpan.Zero);
+        _contrato.AnadirParticipacion(Guid.NewGuid(), new DateOnly(2026, 6, 1));
+        _contrato.RetirarParticipacion(
+            _contrato.EmpresaContratistaId, new DateOnly(2026, 11, 18), Guid.NewGuid(), despuesDeMedianoche.UtcDateTime);
+
+        var tarde = await Entrar(Token(), horaDelServidor: despuesDeMedianoche, horaDelFlujo: antesDeMedianoche);
+        tarde.Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada, "el 18 la participación ya no ampara la entrada");
+        _registros.Filas.Should().BeEmpty();
+
+        var aTiempo = await Entrar(Token(), horaDelServidor: antesDeMedianoche, horaDelFlujo: despuesDeMedianoche);
+        aTiempo.EsExitoso.Should().BeTrue("el 17 la participación aún ampara la entrada, aunque otra lectura del reloj diga 18");
+        aTiempo.Valor.OcurridoEnUtc.Should().Be(antesDeMedianoche.UtcDateTime);
+    }
+
     // ---------------------------------------------------------------- Participación (IN-44, parte 2c2)
 
     [Fact]

@@ -928,6 +928,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "ITiposDocumentoQueryContext"),
         ("AccesoFisico.ComprobarCredencialQueryHandler", "IEmpresasQueryContext"),
+        // Que el Centro sea un Centro activo del Tenant propietario (hallazgo 4 de la auditoría de portería): uno dado de baja
+        // no admite entradas aunque la asignación de la portería siga.
+        ("AccesoFisico.ComprobarCredencialQueryHandler", "ICentrosQueryContext"),
         // Bitácora de ingresos (AF-08a): solo lectura. La Asignación de Cartera se resuelve por el Cliente empresarial del
         // contrato de acceso de la entrada, y el Centro y la Empresa contratista se nombran desde sus propios contextos.
         ("AccesoFisico.ObtenerBitacoraIngresosQueryHandler", "IContratosAccesoQueryContext"),
@@ -951,11 +954,13 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.RegistrarEntradaCommandHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.RegistrarEntradaCommandHandler", "IPlantillasRequisitosQueryContext"),
         ("AccesoFisico.RegistrarEntradaCommandHandler", "ITiposDocumentoQueryContext"),
+        ("AccesoFisico.RegistrarEntradaCommandHandler", "ICentrosQueryContext"),
         ("AccesoFisico.RegistrarSalidaCommandHandler", "IUsuarioControlAccesoCentroRepository"),
         ("AccesoFisico.RegistrarSalidaCommandHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.RegistrarSalidaCommandHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.RegistrarSalidaCommandHandler", "IPlantillasRequisitosQueryContext"),
         ("AccesoFisico.RegistrarSalidaCommandHandler", "ITiposDocumentoQueryContext"),
+        ("AccesoFisico.RegistrarSalidaCommandHandler", "ICentrosQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEmpresasQueryContext"),

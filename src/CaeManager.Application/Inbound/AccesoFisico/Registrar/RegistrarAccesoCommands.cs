@@ -177,8 +177,9 @@ public class RegistrarSalidaCommandHandler(
 /// </summary>
 /// <remarks>
 /// El cerrojo (Tenant TCE, Centro, Tenant TEC y Trabajador) impide que dos puestos lean la misma entrada abierta y guarden cada
-/// uno su salida, o dos entradas a la vez. La hora se toma dentro, después de leer la última fila: una salida no puede quedar
-/// fechada antes de la entrada que cierra. Y es un único instante: su día de negocio es el de todos los predicados de vigencia
+/// uno su salida. Dos entradas del mismo Trabajador en el Centro también pasan por él, pero solo las ordena: la entrada no lee
+/// la última fila y el dominio no prohíbe una entrada sobre otra abierta. La hora se toma dentro, después de leer la última
+/// fila: con un mismo reloj de servidor, una salida no puede quedar fechada antes de la entrada que cierra. Y es un único instante: su día de negocio es el de todos los predicados de vigencia
 /// (fecha máxima del token, contratos, participaciones y evidencias) y la hora que queda en la fila, para que una entrada justo
 /// antes de medianoche no se autorice con el veredicto de un día y quede fechada en el siguiente.
 /// </remarks>
@@ -300,7 +301,7 @@ internal sealed class RegistradorAcceso(
         }
 
         registros.Agregar(registro);
-        // false: el índice único rechazó la clave (23505) y la transacción ya no admite más sentencias.
+        // false: el índice único rechazó la clave (23505). La fila ganadora se lee fuera, después de deshacer esta transacción.
         return await registros.GuardarAsync(cancellationToken) ? Result.Exito(Dto(registro, yaRegistrado: false)) : null;
     }
 
