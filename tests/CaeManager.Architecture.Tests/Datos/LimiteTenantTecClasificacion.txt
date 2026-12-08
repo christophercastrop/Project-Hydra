@@ -148,6 +148,7 @@ DecidirAsignacionTrabajadorCommand	no-aplica
 DecidirContratoAccesoTecCommand	no-aplica
 DecidirIncidenteSeguridadCommand	no-aplica
 DecidirTenantTceCommand	no-aplica
+DeclararPerfilTrabajadorCommand	no-aplica
 DenegarSolicitudDerechoCommand	no-aplica
 DesactivarDelegacionTenantCommand	abierto	baja (DN-7: las bajas se permiten)
 DesasignarTecnicoProyectoCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)

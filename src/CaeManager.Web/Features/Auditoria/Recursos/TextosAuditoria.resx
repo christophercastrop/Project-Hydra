@@ -57,6 +57,9 @@
   <data name="Entidad_Trabajador" xml:space="preserve">
     <value>Trabajador</value>
   </data>
+  <data name="Entidad_PerfilTrabajador" xml:space="preserve">
+    <value>Perfil del trabajador</value>
+  </data>
   <data name="Entidad_TipoDocumento" xml:space="preserve">
     <value>Tipo de documento</value>
   </data>

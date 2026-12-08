@@ -223,6 +223,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         // vuelta atrás (IDOR, ASVS 4.0.3 V4.2.1), así que ahora comprueba él mismo la puerta del lote y el Centro.
         "Plantillas.ProcesarItemLoteGeneracionCommandHandler",
 
+        // Perfil del Trabajador (IN-43a2): solo declara un rol efectivo Administrador, con alcance total; la llamada al alcance queda como defensa en profundidad.
+        "PerfilesTrabajador.DeclararPerfilTrabajadorCommandHandler",
+
         // Contratos de acceso (Inbound M1): la autoridad es la de Proyecto, por el Cliente del contrato.
         "ContratosAcceso.ActualizarContratoAccesoCommandHandler",
         "ContratosAcceso.AnadirParticipacionContratoAccesoCommandHandler",

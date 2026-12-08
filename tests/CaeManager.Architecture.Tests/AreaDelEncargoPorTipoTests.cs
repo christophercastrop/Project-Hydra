@@ -198,6 +198,8 @@ namespace CaeManager.Architecture.Tests
             "SolicitarExportacionCompletaCommand",
             // Demo Inbound P2: la subida del Tenant TEC a un requerimiento es AutorizacionesLectura, como su Query.
             "SubirDocumentoRequerimientoTecCommand",
+            // IN-43a2: la declaración del Tenant TEC tiene la misma área que la subida de documentos.
+            "DeclararPerfilTrabajadorCommand",
             "TieneAutorizacionLecturaConcedidaQuery",
             // Bloqueo de usabilidad n.º 4 (opción A): el gate del grupo «Mis Clientes» por contrato de acceso vinculado queda
             // fuera del encargo no pleno como el resto del área AutorizacionesLectura, igual que el gate al que sustituye.

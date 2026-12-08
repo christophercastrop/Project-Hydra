@@ -124,6 +124,11 @@ public class EjecucionPurgaService(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
+        // La anonimización ya bloqueó estos Trabajadores. El borrado por conjunto incluye los perfiles
+        // que se confirmaron antes de que la purga obtuviera ese bloqueo.
+        if (resultado.TrabajadoresAnonimizados.Count > 0)
+            await solicitudRepositorio.BorrarPerfilesTrabajadorAsync(tenantId, resultado.TrabajadoresAnonimizados, cancellationToken);
+
         // Después del guardado y dentro de la misma transacción: la función solo
         // enmascara a un Trabajador que la base ya ve anonimizado, y así alcanza
         // también a la entrada de auditoría que acaba de dejar la anonimización.
@@ -135,7 +140,7 @@ public class EjecucionPurgaService(
 
     /// <summary>
     /// Cuántos candidatos había, cuántos se suprimieron, las incidencias de los que no
-    /// y qué Trabajadores se anonimizaron (para enmascarar su historial de auditoría).
+    /// y qué Trabajadores se anonimizaron (para borrar sus perfiles y enmascarar su historial de auditoría).
     /// </summary>
     private readonly record struct ResultadoAnonimizacion(
         int Candidatos, int Suprimidos, IReadOnlyList<IncidenciaPurga> Incidencias, IReadOnlyList<Guid> TrabajadoresAnonimizados)
@@ -277,6 +282,6 @@ public class EjecucionPurgaService(
 
         // Sin paso de almacenamiento externo — anonimizar un Trabajador no
         // puede fallar a medias hoy, así que no hay incidencias que registrar.
-        return new ResultadoAnonimizacion(trabajadores.Count, trabajadores.Count, [], [.. trabajadores.Select(t => t.Id)]);
+        return new ResultadoAnonimizacion(trabajadores.Count, trabajadores.Count, [], idsTrabajadores);
     }
 }
