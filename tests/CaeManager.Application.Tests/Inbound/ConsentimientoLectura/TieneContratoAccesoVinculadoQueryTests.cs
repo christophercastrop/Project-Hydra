@@ -88,6 +88,10 @@ public class TieneContratoAccesoVinculadoQueryTests
                 ? Task.FromResult<IReadOnlyList<ContratoVinculadoTecDto>>(Contratos)
                 : Task.FromException<IReadOnlyList<ContratoVinculadoTecDto>>(Error);
         }
+
+        // Basta con que el contrato esté vinculado: el handler no mira si da lectura hoy.
+        public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("TieneContratoAccesoVinculado no mira la Participación vigente.");
     }
 
     private sealed class AutorizacionInboundQueNiega : IAutorizacionInbound
