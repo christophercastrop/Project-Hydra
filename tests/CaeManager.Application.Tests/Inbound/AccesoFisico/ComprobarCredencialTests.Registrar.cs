@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.CredencialesAcceso;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.Requisitos;
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -97,6 +98,78 @@ public partial class ComprobarCredencialTests
         resultado.Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado, "D-4: la salida se registra siempre");
         var salida = _registros.Filas[^1];
         (salida.ContratoAccesoId, salida.EmpresaContratistaId).Should().Be((_contrato.Id, _contrato.EmpresaContratistaId));
+    }
+
+    // ---------------------------------------------------------------- Serialización, Centro activo e instante único
+
+    // Hallazgo 5 de la auditoría de portería: dos puestos leían la misma entrada abierta y cada uno guardaba su salida, y la hora
+    // se tomaba antes de leer la última fila. El cerrojo es el del Trabajador en el Centro y va dentro de la transacción, antes
+    // de leer la última fila; la hora, después.
+    [Fact]
+    public async Task La_salida_toma_el_cerrojo_del_Trabajador_en_el_Centro_en_la_transaccion_y_la_hora_despues_de_la_ultima_fila()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        _registros.Traza.Clear();
+
+        (await Salir(Token())).EsExitoso.Should().BeTrue();
+
+        var cerrojo = $"cerrojo:{_credencial.TenantId}:{_centro}:{_tenantContratista}:{_trabajador}";
+        _registros.Traza.Should().ContainInOrder("abre", cerrojo, "ultimo", "hora", "guarda", "confirma");
+        _registros.Traza.Count(t => t == "hora").Should().Be(1, "un único instante fecha la salida y da el día de la comprobación");
+    }
+
+    [Fact]
+    public async Task La_entrada_tambien_se_serializa_y_toma_la_hora_dentro_del_cerrojo()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+
+        var cerrojo = $"cerrojo:{_credencial.TenantId}:{_centro}:{_tenantContratista}:{_trabajador}";
+        _registros.Traza.Should().ContainInOrder("abre", cerrojo, "hora", "guarda", "confirma");
+        _registros.Traza.Count(t => t == "hora").Should().Be(1);
+    }
+
+    // Hallazgo 4: con el Centro dado de baja, la asignación de la portería y los contratos siguen ahí, pero el Centro ya no es
+    // un Centro activo del Tenant propietario: no entra nadie, y quien entró antes sigue pudiendo salir (D-4).
+    [Fact]
+    public async Task En_un_Centro_dado_de_baja_no_se_registra_la_entrada_pero_quien_entro_antes_puede_salir()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        _centros.ListaCentros.Clear(); // el filtro de baja lógica ya no lo encuentra
+
+        (await Entrar(Token())).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        (await ComprobarOk(Token())).Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        var salida = await Salir(Token());
+
+        salida.EsExitoso.Should().BeTrue();
+        salida.Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
+    }
+
+    // Hallazgo 12: el QR vence el 17. A las 00:01 del 18 en Madrid (23:01 UTC) ya no vale, aunque otra lectura del día en el
+    // mismo flujo diga aún 17; y a las 23:59 del 17 vale y la entrada queda fechada con ese mismo instante.
+    [Fact]
+    public async Task La_entrada_se_evalua_con_el_dia_del_mismo_instante_que_la_fecha()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var vence = new DateOnly(2026, 11, 17);
+        var antesDeMedianoche = new DateTimeOffset(2026, 11, 17, 22, 59, 0, TimeSpan.Zero);
+        var despuesDeMedianoche = new DateTimeOffset(2026, 11, 17, 23, 1, 0, TimeSpan.Zero);
+
+        var tarde = await Entrar(Token(fechaMaxima: vence), horaDelServidor: despuesDeMedianoche, horaDelFlujo: antesDeMedianoche);
+        tarde.Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
+        _registros.Filas.Should().BeEmpty();
+
+        var aTiempo = await Entrar(Token(fechaMaxima: vence), horaDelServidor: antesDeMedianoche, horaDelFlujo: despuesDeMedianoche);
+        aTiempo.EsExitoso.Should().BeTrue();
+        aTiempo.Valor.OcurridoEnUtc.Should().Be(antesDeMedianoche.UtcDateTime);
     }
 
     // ---------------------------------------------------------------- Participación (IN-44, parte 2c2)
@@ -431,57 +504,106 @@ public partial class ComprobarCredencialTests
     // ---------------------------------------------------------------- Montaje
 
     private Task<Result<RegistroAccesoDto>> Entrar(
-        string token, Guid? clave = null, Puerta? puerta = null, Guid? centro = null, Guid? usuario = null, AlcanceDatosServiceFalso? alcance = null) =>
-        Registrar(new RegistrarEntradaCommand(token, centro ?? _centro, clave ?? Guid.NewGuid()), puerta, usuario, alcance);
+        string token, Guid? clave = null, Puerta? puerta = null, Guid? centro = null, Guid? usuario = null, AlcanceDatosServiceFalso? alcance = null,
+        DateTimeOffset? horaDelServidor = null, DateTimeOffset? horaDelFlujo = null) =>
+        Registrar(new RegistrarEntradaCommand(token, centro ?? _centro, clave ?? Guid.NewGuid()), puerta, usuario, alcance,
+            horaDelServidor, horaDelFlujo);
 
     private Task<Result<RegistroAccesoDto>> Salir(string token, Guid? clave = null, Guid? centro = null) =>
         Registrar(new RegistrarSalidaCommand(token, centro ?? _centro, clave ?? Guid.NewGuid()), null, null, null);
 
+    /// <param name="horaDelServidor">La del <see cref="TimeProvider"/> inyectado; por defecto, <see cref="Ahora"/>.</param>
+    /// <param name="horaDelFlujo">La de <see cref="DiaDeNegocio.Hoy()"/> en este flujo; por defecto, la del servidor.</param>
     private async Task<Result<RegistroAccesoDto>> Registrar(
-        object comando, Puerta? puerta, Guid? usuario, AlcanceDatosServiceFalso? alcance)
+        object comando, Puerta? puerta, Guid? usuario, AlcanceDatosServiceFalso? alcance,
+        DateTimeOffset? horaDelServidor = null, DateTimeOffset? horaDelFlujo = null)
     {
         puerta ??= ConPuerta(CapacidadInbound.ControlarAcceso);
         alcance ??= puerta.Concede(CapacidadInbound.ValidarInbound) ? GestorConCartera() : new AlcanceDatosServiceFalso(tieneAccesoTotal: false);
         var actual = new UsuarioActual(usuario ?? _portero);
-        var reloj = new RelojFijo(Ahora);
-        using var relojDelFlujo = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
+        var reloj = new RelojQueAnota(horaDelServidor ?? Ahora, _registros.Traza);
+        using var relojDelFlujo = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(horaDelFlujo ?? horaDelServidor ?? Ahora));
         var plantillas = new PlantillasRequisitosQueryContextFalso(_plantillas);
         var evidencias = new EvidenciasFalsas(_evidencias);
         return comando switch
         {
             RegistrarEntradaCommand entrada => await new RegistrarEntradaCommandHandler(
-                    _firmante, _credenciales, _asignaciones, _contratos, evidencias, plantillas, _tipos, alcance, actual, puerta, _registros, reloj)
+                    _firmante, _credenciales, _asignaciones, _contratos, evidencias, plantillas, _tipos, _centros, alcance, actual, puerta, _registros, _registros, reloj)
                 .Handle(entrada, CancellationToken.None),
             RegistrarSalidaCommand salida => await new RegistrarSalidaCommandHandler(
-                    _firmante, _credenciales, _asignaciones, _contratos, evidencias, plantillas, _tipos, alcance, actual, puerta, _registros, reloj)
+                    _firmante, _credenciales, _asignaciones, _contratos, evidencias, plantillas, _tipos, _centros, alcance, actual, puerta, _registros, _registros, reloj)
                 .Handle(salida, CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(comando)),
         };
     }
 
-    /// <summary>La bitácora en memoria, con el índice único por clave; puede simular que otra llamada guardó antes.</summary>
-    private sealed class RegistrosFalsos : IRegistroAccesoRepository
+    private static Centro CentroActivo(Guid id)
+    {
+        var centro = new Centro(Guid.NewGuid(), Guid.NewGuid(), "Centro logístico de Zaragoza");
+        typeof(Entity).GetProperty(nameof(Entity.Id))!.SetValue(centro, id);
+        return centro;
+    }
+
+    /// <summary>
+    /// La bitácora en memoria, con el índice único por clave; puede simular que otra llamada guardó antes. Es también la
+    /// transacción del registro, para anotar en <see cref="Traza"/>, en orden, la transacción, el cerrojo, las lecturas, la hora
+    /// (<see cref="RelojQueAnota"/>) y el guardado. El cerrojo fuera de la transacción lanza, como la implementación real.
+    /// </summary>
+    private sealed class RegistrosFalsos : IRegistroAccesoRepository, ITransaccionDeComando
     {
         private RegistroAcceso? _pendiente;
+        private bool _enTransaccion;
 
         public List<RegistroAcceso> Filas { get; } = [];
+        public List<string> Traza { get; } = [];
         public bool GanaOtraLlamada { get; set; }
         public Guid? CredencialGanadora { get; set; }
         public bool LaBaseRechazaLaParticipacion { get; set; }
+
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            Traza.Add("abre");
+            _enTransaccion = true;
+            try
+            {
+                // El registrador guarda lo último: un fallo de la operación nunca deja fila propia que deshacer.
+                var resultado = await operacion(cancellationToken);
+                Traza.Add(resultado.EsFallido ? "deshace" : "confirma");
+                return resultado;
+            }
+            finally
+            {
+                _enTransaccion = false;
+                _pendiente = null;
+            }
+        }
+
+        public Task BloquearDelTrabajadorEnCentroAsync(
+            Guid tenantTceId, Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default)
+        {
+            if (!_enTransaccion)
+                throw new InvalidOperationException("El cerrojo solo dura lo que su transacción.");
+            Traza.Add($"cerrojo:{tenantTceId}:{centroId}:{tenantOrigenId}:{trabajadorOrigenId}");
+            return Task.CompletedTask;
+        }
 
         public Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default) =>
             Task.FromResult(Filas.SingleOrDefault(f => f.ClaveIdempotencia == claveIdempotencia));
 
         public Task<RegistroAcceso?> UltimoDelTrabajadorEnCentroAsync(
-            Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Filas
+            Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default)
+        {
+            Traza.Add("ultimo");
+            return Task.FromResult(Filas
                 .Where(f => f.CentroId == centroId && f.TenantOrigenId == tenantOrigenId && f.TrabajadorOrigenId == trabajadorOrigenId)
                 .OrderBy(f => f.OcurridoEnUtc).LastOrDefault());
+        }
 
         public void Agregar(RegistroAcceso registro) => _pendiente = registro;
 
         public Task<bool> GuardarAsync(CancellationToken cancellationToken = default)
         {
+            Traza.Add("guarda");
             var pendiente = _pendiente ?? throw new InvalidOperationException("Nada que guardar.");
             _pendiente = null;
             if (LaBaseRechazaLaParticipacion)
@@ -508,6 +630,16 @@ public partial class ComprobarCredencialTests
                 return Task.FromResult(false);
             Filas.Add(pendiente);
             return Task.FromResult(true);
+        }
+    }
+
+    /// <summary>La hora del servidor, que anota en la traza cuándo se pidió.</summary>
+    private sealed class RelojQueAnota(DateTimeOffset ahora, List<string> traza) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()
+        {
+            traza.Add("hora");
+            return ahora;
         }
     }
 }

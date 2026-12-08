@@ -14,6 +14,8 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
     /// <summary>Nombre exacto del índice único de la clave de idempotencia por Tenant (RegistroAccesoConfiguration).</summary>
     internal const string IndiceUnicoClave = "IX_RegistrosAcceso_TenantId_ClaveIdempotencia";
 
+    private const string EspacioCerrojo = "app.registro_acceso_trabajador_centro:";
+
     public Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default) =>
         dbContext.RegistrosAcceso.AsNoTracking().FirstOrDefaultAsync(r => r.ClaveIdempotencia == claveIdempotencia, cancellationToken);
 
@@ -25,6 +27,23 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
             .ThenByDescending(r => r.RegistradoEnUtc)
             .ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync(cancellationToken);
+
+    /// <remarks>
+    /// Candado de asesoramiento de transacción con espacio propio, como <see cref="BloqueoCarteraUsuario"/>: no depende de que
+    /// exista una fila que bloquear (la primera entrada no tiene ninguna) ni pide privilegio de UPDATE sobre la bitácora, que el
+    /// runtime no tiene. Una colisión de hash solo serializa de más.
+    /// </remarks>
+    public Task BloquearDelTrabajadorEnCentroAsync(
+        Guid tenantTceId, Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException(
+                "El cerrojo del registro de acceso solo dura lo que su transacción: tómalo dentro de ITransaccionDeComando.");
+
+        var clave = $"{EspacioCerrojo}{tenantTceId}:{centroId}:{tenantOrigenId}:{trabajadorOrigenId}";
+        return dbContext.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
+    }
 
     public void Agregar(RegistroAcceso registro) => dbContext.RegistrosAcceso.Add(registro);
 

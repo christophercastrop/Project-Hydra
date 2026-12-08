@@ -14,6 +14,7 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -163,6 +164,51 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         (await control.RegistrosAcceso.Select(r => r.Id).ToListAsync()).Should().BeEquivalentTo([entrada.Id, salida.Id]);
     }
 
+    // Hallazgo 5 de la auditoría de portería: dos puestos registraban la salida del mismo ingreso. El primer puesto tiene el
+    // cerrojo del Trabajador en el Centro y ha guardado su salida sin confirmar; la segunda salida espera a ese cerrojo (se
+    // observa en pg_stat_activity, no con una pausa) y, cuando la primera confirma, lee esa salida como última fila: «sin
+    // entrada abierta», y queda una sola salida. Sin el cerrojo, la segunda no esperaría y la espera observada fallaría.
+    [Fact]
+    public async Task Dos_salidas_del_mismo_ingreso_se_serializan_y_solo_la_primera_cierra_la_entrada()
+    {
+        var entrada = Entrada(_asignado, Guid.NewGuid());
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            contexto.RegistrosAcceso.Add(entrada);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var primero = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        await using var transaccion = await primero.Database.BeginTransactionAsync();
+        await new RegistroAccesoRepository(primero).BloquearDelTrabajadorEnCentroAsync(
+            _tceX.Id, _asignado.CentroId, _tecT.Id, _trabajador, CancellationToken.None);
+        var pidPrimero = await primero.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").SingleAsync();
+        var sujeto = new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez");
+        primero.RegistrosAcceso.Add(RegistroAcceso.RegistrarSalida(entrada, MedioRegistroAcceso.PorteriaWeb, sujeto,
+            VeredictoRegistroAcceso.NoAutorizado, DateTime.UtcNow, DateTime.UtcNow, _portero, null, Guid.NewGuid()));
+        await primero.SaveChangesAsync();
+
+        await using var segundo = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+        var salida = Salida(segundo, _asignado.CentroId, Guid.NewGuid());
+        await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pidPrimero, salida,
+            "la segunda salida tiene que esperar al cerrojo del primer puesto");
+
+        await transaccion.CommitAsync();
+        (await salida).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+        await using var control = Contexto(_tceX.Id);
+        (await control.RegistrosAcceso.CountAsync(r => r.Tipo == TipoRegistroAcceso.Salida)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task El_cerrojo_del_registro_fuera_de_una_transaccion_lanza()
+    {
+        await using var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
+
+        await FluentActions.Awaiting(() => new RegistroAccesoRepository(contexto).BloquearDelTrabajadorEnCentroAsync(
+                _tceX.Id, _asignado.CentroId, _tecT.Id, _trabajador, CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>();
+    }
+
     [Fact]
     public async Task La_portería_no_registra_en_un_Centro_que_no_tiene_asignado()
     {
@@ -254,9 +300,9 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         var usuario = new CurrentUserServiceFalso(_portero, Roles.ControlAcceso, tenantOrigenId: _tceX.Id, papel: PapelActivo.TenantDeOrigen);
         var handler = new RegistrarSalidaCommandHandler(
             new FirmanteQueAcepta(_credencial, centroId, diasFechaMaxima), new CredencialAccesoRepository(contexto),
-            new UsuarioControlAccesoCentroRepository(contexto), contexto, contexto, contexto, contexto,
+            new UsuarioControlAccesoCentroRepository(contexto), contexto, contexto, contexto, contexto, contexto,
             new AlcanceDatosServiceFalso(), usuario, new AutorizacionInbound(usuario),
-            new RegistroAccesoRepository(contexto), TimeProvider.System);
+            new RegistroAccesoRepository(contexto), new TransaccionDeComando(contexto), TimeProvider.System);
         return await handler.Handle(new RegistrarSalidaCommand("token", centroId, clave), CancellationToken.None);
     }
 

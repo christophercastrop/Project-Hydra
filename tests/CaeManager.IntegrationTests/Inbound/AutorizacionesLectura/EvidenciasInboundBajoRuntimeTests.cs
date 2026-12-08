@@ -569,7 +569,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var asignaciones = new UsuarioControlAccesoCentroRepository(porteria);
         var registros = new RegistroAccesoRepository(porteria);
         var comprobar = new ComprobarCredencialQueryHandler(firmante, credenciales, asignaciones,
-            porteria, porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion,
+            porteria, porteria, porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion,
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(portero)),
             new RegistroAccesoDatoSensibleRepository(porteria, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance), registros);
         var antes = await comprobar.Handle(new("token", centro), CancellationToken.None);
@@ -584,7 +584,8 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         var registrar = new RegistrarEntradaCommandHandler(firmante, credenciales, asignaciones,
-            porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion, registros, TimeProvider.System);
+            porteria, porteria, porteria, porteria, porteria, Alcance(), usuario, autorizacion, registros,
+            new TransaccionDeComando(porteria), TimeProvider.System);
         var entrada = await registrar.Handle(new("token", centro, Guid.NewGuid()), CancellationToken.None);
 
         entrada.Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);

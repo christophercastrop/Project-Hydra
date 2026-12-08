@@ -328,6 +328,15 @@ public interface IRegistroAccesoRepository : ILectorUltimoRegistroAcceso
 {
     Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Serializa, hasta el final de la transacción en curso, los registros de un mismo Trabajador en un mismo Centro: Tenant TCE,
+    /// Centro, Tenant TEC y Trabajador. Sin él, dos puestos leían la misma entrada abierta y cada uno guardaba su salida. Solo
+    /// vale dentro de una transacción; fuera de ella la implementación lanza, para que un uso sin transacción no pase por
+    /// protegido.
+    /// </summary>
+    Task BloquearDelTrabajadorEnCentroAsync(
+        Guid tenantTceId, Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default);
+
     void Agregar(RegistroAcceso registro);
 
     /// <summary>

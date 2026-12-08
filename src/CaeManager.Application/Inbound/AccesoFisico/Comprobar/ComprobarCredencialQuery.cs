@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -166,6 +167,7 @@ public class ComprobarCredencialQueryHandler(
     IEvidenciasInboundQueryContext evidenciasContext,
     IPlantillasRequisitosQueryContext plantillasContext,
     ITiposDocumentoQueryContext tiposContext,
+    ICentrosQueryContext centrosContext,
     IEmpresasQueryContext empresasContext,
     IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUser,
@@ -222,11 +224,12 @@ public class ComprobarCredencialQueryHandler(
         // entrar, la comprobación solo dice si se puede registrar su salida, con la misma regla que RegistrarSalidaCommand.
         var comprobador = new ComprobadorCredencialEnCentro(
             firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext, plantillasContext, tiposContext,
-            alcanceDatos, currentUser, autorizacionInbound);
+            centrosContext, alcanceDatos, currentUser, autorizacionInbound);
         if (await comprobador.PuedeOperarAsync(request.CentroId, cancellationToken) is not { } completa)
             return Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
 
-        if (await comprobador.ComprobarParaSalidaAsync(request.Token, request.CentroId, completa, cancellationToken) is not { } comprobada)
+        if (await comprobador.ComprobarParaSalidaAsync(request.Token, request.CentroId, completa, DiaDeNegocio.Hoy(), cancellationToken)
+            is not { } comprobada)
             return Result.Exito(ComprobacionCredencialDto.NoValida);
 
         if (comprobada.SoloSalida)
