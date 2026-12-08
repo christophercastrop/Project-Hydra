@@ -230,8 +230,8 @@ public class EvidenciasInboundTests
 
         var trabajadorConTipoDeEmpresa = await Registrar().Handle(Comando(_tipoEmpresa), CancellationToken.None);
         var empresaConTipoDeTrabajador = await Registrar().Handle(Comando(_tipoFormacion, documento: deEmpresa), CancellationToken.None);
-        var rechazoConTipoDeEmpresa = await Registrar().Handle(Comando(_tipoEmpresa) with
-            { Rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.") }, CancellationToken.None);
+        var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.");
+        var rechazoConTipoDeEmpresa = await Registrar().Handle(Comando(_tipoEmpresa) with { Rechazo = rechazo }, CancellationToken.None);
 
         trabajadorConTipoDeEmpresa.Error.Should().Be(EvidenciaInboundErrores.TipoNoEncontrado);
         empresaConTipoDeTrabajador.Error.Should().Be(EvidenciaInboundErrores.TipoNoEncontrado);
