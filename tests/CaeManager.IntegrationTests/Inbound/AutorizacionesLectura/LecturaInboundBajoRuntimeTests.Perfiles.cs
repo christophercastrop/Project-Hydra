@@ -1,13 +1,23 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
+using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
+using CaeManager.Application.Inbound.Senales;
+using CaeManager.Application.Tenants;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using CaeManager.Domain.Inbound.Senales;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Inbound.Senales;
+using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
 
@@ -201,6 +211,43 @@ public partial class LecturaInboundBajoRuntimeTests
         await using var tce = Contexto(_lector.Id);
         (await tce.SenalesInbound.Select(s => new { s.Tipo, s.ObjetoId, s.ContratoAccesoId, s.TenantOrigenId }).ToListAsync()).Should().ContainSingle()
             .Which.Should().Be(new { Tipo = TipoSenalInbound.PerfilTrabajadorCambiado, ObjetoId = _ana, ContratoAccesoId = _vigente.Id, TenantOrigenId = _contratista.Id });
+    }
+
+    [Fact]
+    public async Task Declarar_el_perfil_bajo_runtime_emite_la_senal_para_el_Tenant_TCE_con_lectura()
+    {
+        var usuarioTec = new CurrentUserServiceFalso(_usuarioContratista, Roles.Administrador,
+            tenantOrigenId: _contratista.Id, papel: PapelActivo.TenantDeOrigen);
+        await using var tec = Contexto(_contratista.Id, usuarioActual: usuarioTec);
+        (await tec.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+
+        var servicios = new ServiceCollection();
+        servicios.AddLogging();
+        servicios.AddApplication();
+        servicios.AddSingleton<ICurrentUserService>(usuarioTec);
+        servicios.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = _contratista.Id });
+        servicios.AddSingleton(tec);
+        servicios.AddSingleton<IUnitOfWork>(tec);
+        servicios.AddSingleton<ITenantsQueryContext>(tec);
+        servicios.AddScoped<IAlcanceDatosService, AlcanceDatosServiceFalso>();
+        servicios.AddScoped<IPerfilTrabajadorRepository, PerfilTrabajadorRepository>();
+        servicios.AddScoped<ISenalizadorInbound, SenalizadorInboundEnBase>();
+
+        await using var proveedor = servicios.BuildServiceProvider();
+        await using var ambito = proveedor.CreateAsyncScope();
+        var resultado = await ambito.ServiceProvider.GetRequiredService<IMediator>()
+            .Send(new DeclararPerfilTrabajadorCommand(_ana, Puesto, [], [], "12345678901234"));
+        resultado.EsExitoso.Should().BeTrue();
+
+        await using var tce = Contexto(_lector.Id, _usuarioLector);
+        var senales = await tce.SenalesInbound.Select(s => new { s.Tipo, s.ObjetoId, s.ContratoAccesoId, s.TenantOrigenId }).ToListAsync();
+        senales.Should().ContainSingle().Which.Should().Be(new
+        {
+            Tipo = TipoSenalInbound.PerfilTrabajadorCambiado,
+            ObjetoId = _ana,
+            ContratoAccesoId = _vigente.Id,
+            TenantOrigenId = _contratista.Id,
+        });
     }
 
     [Fact]
