@@ -282,6 +282,8 @@ public partial class LecturaInboundBajoRuntimeTests
         servicios.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = _contratista.Id });
         servicios.AddSingleton(tec);
         servicios.AddSingleton<IUnitOfWork>(tec);
+        // P-6 (#383): el comando declara dentro de su transacción, con el cerrojo por Tenant propietario y Trabajador.
+        servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComando(tec));
         servicios.AddSingleton<ITenantsQueryContext>(tec);
         servicios.AddScoped<IAlcanceDatosService, AlcanceDatosServiceFalso>();
         servicios.AddScoped<IPerfilTrabajadorRepository, PerfilTrabajadorRepository>();
