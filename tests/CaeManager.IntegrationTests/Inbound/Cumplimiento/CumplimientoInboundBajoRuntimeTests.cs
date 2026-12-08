@@ -182,7 +182,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var noAptoA = Conclusion(contratoA, ConclusionAptitud.NoApto);
         await repositorio.AgregarAsync(noAptoA, CancellationToken.None);
         await contexto.SaveChangesAsync();
-        var avisos = await contexto.EventosBandejaSalida.AsNoTracking().Where(e => e.Estado == EstadoEventoBandejaSalida.Pendiente)
+        var avisos = await contexto.EventosIntegracion.AsNoTracking().Where(e => e.Estado == EstadoEventoBandejaSalida.Pendiente)
             .ToListAsync();
         avisos.Select(e => e.AgregadoId).Should().BeEquivalentTo(new[] { contratoA.Id, contratoB.Id });
         foreach (var aviso in avisos)
@@ -228,6 +228,57 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             new EvidenciaInbound.Procedencia(contrato.Id, tec.Id, Guid.NewGuid(), Guid.NewGuid()), tipo.Id,
             new EvidenciaInbound.Sujeto(trabajador, "Sujeto de prueba", "12345678Z"), hoy.AddDays(-1), hoy.AddDays(15), true,
             conclusion, null, Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+    }
+
+    [Fact]
+    public async Task El_alta_el_rechazo_y_la_revalidacion_de_un_tipo_de_salud_con_archivo_solo_publican_referencias()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var reloj = new Reloj(hoy);
+        var tce = new Tenant("Tenant TCE de avisos de salud");
+        var tec = new Tenant("Tenant TEC de avisos de salud");
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(contexto, tec.Id, hoy, reloj, conEvidencias: false);
+        var otro = ContratoAcceso.Crear(contrato.ClienteEmpresarialId, contrato.CentroId,
+            contrato.EmpresaContratistaId, hoy, null, null);
+        otro.VincularTenantContratista(tec.Id);
+        contexto.ContratosAcceso.Add(otro);
+        await contexto.SaveChangesAsync();
+
+        var tipo = tipos.Single(t => t.RevelaSalud);
+        var usuario = Guid.NewGuid();
+        var evidencia = EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(contrato.Id, tec.Id, Guid.NewGuid(), Guid.NewGuid()), tipo.Id,
+            new EvidenciaInbound.Sujeto(Guid.NewGuid(), "Sujeto de prueba", "12345678Z"),
+            hoy.AddDays(-1), hoy.AddDays(10), soloConclusionAptitud: false, conclusion: null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+            usuario, reloj.GetUtcNow().UtcDateTime);
+        var repositorio = new EvidenciaInboundRepository(contexto, reloj);
+        await repositorio.AgregarAsync(evidencia, CancellationToken.None);
+        await contexto.SaveChangesAsync();
+        evidencia.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", usuario,
+            reloj.GetUtcNow().UtcDateTime.AddMinutes(1));
+        await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, CancellationToken.None);
+        await contexto.SaveChangesAsync();
+        evidencia.Validar(usuario, reloj.GetUtcNow().UtcDateTime.AddMinutes(2));
+        await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, CancellationToken.None);
+        await contexto.SaveChangesAsync();
+
+        var avisos = await contexto.EventosIntegracion.AsNoTracking().ToListAsync();
+        avisos.Where(e => e.AgregadoId == contrato.Id).Should().HaveCount(3);
+        avisos.Where(e => e.AgregadoId == otro.Id).Should().HaveCount(3);
+        foreach (var aviso in avisos)
+        {
+            aviso.Tipo.Should().Be(RecalcularCumplimientoInbound.TipoPorVeredicto);
+            aviso.VersionEsquema.Should().Be(1);
+            using var datos = JsonDocument.Parse(aviso.Payload);
+            datos.RootElement.EnumerateObject().Select(p => p.Name).Should().Equal(nameof(RecalcularCumplimientoInbound.ContratoAccesoId));
+            datos.RootElement.GetProperty(nameof(RecalcularCumplimientoInbound.ContratoAccesoId)).GetGuid().Should().Be(aviso.AgregadoId);
+        }
     }
 
     [Fact]
@@ -310,7 +361,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         contexto.ContratosAcceso.Add(vencidoSinProyeccion);
         await contexto.SaveChangesAsync();
         // Cada evidencia sembrada registra un recálculo por veredicto de su contrato; el contrato vencido no registra ninguno.
-        var pendientes = await contexto.EventosBandejaSalida.AsNoTracking()
+        var pendientes = await contexto.EventosIntegracion.AsNoTracking()
             .Where(e => e.Estado == EstadoEventoBandejaSalida.Pendiente).ToListAsync();
         pendientes.Should().HaveCount(await contexto.EvidenciasInbound.CountAsync()).And.OnlyContain(e =>
             e.Tipo == RecalcularCumplimientoInbound.TipoPorVeredicto && e.AgregadoId == contrato.Id);
@@ -328,7 +379,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         reloj.FijarDia(diaSiguiente);
         await PublicarPasadaAsync(arnes, despachador, tce.Id, diaSiguiente);
 
-        var evento = (await contexto.EventosBandejaSalida.AsNoTracking()
+        var evento = (await contexto.EventosIntegracion.AsNoTracking()
             .Where(e => e.Tipo == RecalcularCumplimientoInbound.TipoEstable).ToListAsync()).Should().ContainSingle().Which;
         evento.AgregadoId.Should().Be(contrato.Id);
         evento.ClaveIdempotencia.Should().Be($"dia:{diaSiguiente.DayNumber}:{contrato.Id:N}");
@@ -382,7 +433,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         bandeja.Registrar(new RecalcularCumplimientoInbound(contrato.Id, "primer-recalculo"));
         bandeja.Registrar(new RecalcularCumplimientoInbound(contrato.Id, "segundo-recalculo"));
         await contexto.SaveChangesAsync();
-        var eventos = await contexto.EventosBandejaSalida.AsNoTracking().ToListAsync();
+        var eventos = await contexto.EventosIntegracion.AsNoTracking().ToListAsync();
         primerId = eventos.Single(e => e.ClaveIdempotencia == "primer-recalculo").Id;
         var segundoId = eventos.Single(e => e.ClaveIdempotencia == "segundo-recalculo").Id;
         (await contexto.EstadosCumplimientoInbound.AnyAsync()).Should().BeFalse();
@@ -403,7 +454,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             await Task.WhenAll(despachos);
         }
 
-        eventos = await contexto.EventosBandejaSalida.AsNoTracking().ToListAsync();
+        eventos = await contexto.EventosIntegracion.AsNoTracking().ToListAsync();
         eventos.Should().HaveCount(2).And.OnlyContain(e => e.Estado == EstadoEventoBandejaSalida.Despachado && e.Intentos == 0);
         (await contexto.ProcesamientosEventoBandejaSalida.Select(p => p.EventoId).ToListAsync())
             .Should().BeEquivalentTo([primerId, segundoId]);

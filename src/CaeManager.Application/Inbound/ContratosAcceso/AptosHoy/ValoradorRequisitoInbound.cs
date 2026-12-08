@@ -35,7 +35,6 @@ internal sealed record ResultadoRequisito(
     EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento, Guid? ContratoAjenoId = null)
 {
     public DateOnly? FechaEfectoPorTiempo { get; init; }
-    public DateOnly? FechaValidacion { get; init; }
 }
 
 /// <summary>
@@ -521,13 +520,11 @@ internal static class ValoradorRequisitoInbound
         if (hoy.DayNumber <= dia.DayNumber + tolerancia)
             return new ResultadoRequisito(EstadoAptitudInbound.EnTolerancia, null, dia)
             {
-                FechaEfectoPorTiempo = dia.AddDays(1),
-                FechaValidacion = DiaDeNegocio.De(evidencia.ValidadaEnUtc)
+                FechaEfectoPorTiempo = dia.AddDays(1)
             };
         return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, dia)
         {
-            FechaEfectoPorTiempo = dia.AddDays(tolerancia + 1),
-            FechaValidacion = DiaDeNegocio.De(evidencia.ValidadaEnUtc)
+            FechaEfectoPorTiempo = dia.AddDays(tolerancia + 1)
         };
     }
 

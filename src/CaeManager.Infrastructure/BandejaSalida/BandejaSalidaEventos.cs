@@ -21,7 +21,7 @@ public sealed class BandejaSalidaEventos(CaeManagerDbContext dbContext, TimeProv
         // Por el tipo real, no por la interfaz: con la interfaz saldrían sus cuatro propiedades y ninguna del hecho.
         var payload = JsonSerializer.Serialize(evento, evento.GetType(), OpcionesPayload);
 
-        dbContext.EventosBandejaSalida.Add(EventoBandejaSalida.Registrar(
+        dbContext.EventosIntegracion.Add(EventoBandejaSalida.Registrar(
             evento.Tipo, evento.VersionEsquema, evento.AgregadoId, payload, evento.ClaveIdempotencia,
             reloj.GetUtcNow().UtcDateTime));
     }

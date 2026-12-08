@@ -40,6 +40,13 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
             contratos = contratos.Where(c => centros.Contains(c.CentroId));
         contratos = await ContratoAccesoAutorizacion.VisiblesAsync(contratos, alcanceDatos, cancellationToken);
 
+        var contratoVisible = await contratos.AsNoTracking().Include(c => c.Participaciones).Include(c => c.HistorialVigencia)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (contratoVisible is null || !VigenciaCumplimientoInbound.VentanaDelContratoIncluye(contratoVisible, request.Fecha)
+            || !contratoVisible.Participaciones.Any(p => p.Id == request.ParticipacionId
+                && VigenciaCumplimientoInbound.ParticipacionEn(contratoVisible, p, request.Fecha)))
+            return null;
+
         var trabajador = request.TrabajadorOrigenId ?? Guid.Empty;
         var estados = from contrato in contratos
                       join estado in contexto.EstadosCumplimientoInbound on contrato.Id equals estado.ContratoAccesoId

@@ -29,6 +29,7 @@ public sealed class SuscriptorCumplimientoInbound(
     public async Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
     {
         var porVeredicto = evento.Tipo == RecalcularCumplimientoInbound.TipoPorVeredicto;
+        var avisoV1SinDetalle = porVeredicto && evento.VersionEsquema == 1;
         if (evento.VersionEsquema != 1 && !(porVeredicto && evento.VersionEsquema == 2))
             throw new InvalidOperationException("Versión de evento de cumplimiento Inbound desconocida.");
 
@@ -42,23 +43,30 @@ public sealed class SuscriptorCumplimientoInbound(
             ? RecalcularCumplimientoInbound.Leer(evento.Payload) : null;
         var historicos = new Dictionary<(Guid Participacion, Guid Trabajador, Guid Tipo), Reconstruido>();
         var siguientes = new Dictionary<Guid, CambioCumplimientoInbound>();
-        var contrato = await contratos.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones)
+        var contrato = await contratos.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones).Include(c => c.HistorialVigencia)
             .SingleOrDefaultAsync(c => c.Id == evento.AgregadoId, cancellationToken);
-        var diaDelVeredicto = veredicto?.FechaEfectiva;
         var cortes = ultimos;
+        var exigenciasPorDia = new Dictionary<DateOnly, ExigenciasDelCentro>();
+        HashSet<DateOnly>? fechasDeCambioDeExigencias = null;
 
         if (contrato is not null)
         {
             var delContrato = await evidencias.EvidenciasInbound.AsNoTracking()
                 .Where(e => e.ContratoAccesoId == contrato.Id).ToListAsync(cancellationToken);
+            if (avisoV1SinDetalle)
+                veredicto = RecuperarVeredictoV1(contrato.Id, evento.OcurridoEnUtc, delContrato);
+
             if (veredicto is { Aceptada: not null, InstanteVeredictoUtc: { } instante, FechaEfectiva: { } fecha }
-                && fecha <= hoy && fecha == DiaDeNegocio.De(instante) && contrato.VigenteEn(fecha)
+                && veredicto.ContratoAccesoId == contrato.Id && fecha <= hoy && fecha == DiaDeNegocio.De(instante)
+                && VigenciaCumplimientoInbound.ContratoEn(contrato, fecha)
                 && delContrato.SingleOrDefault(e => e.Id == veredicto.EvidenciaId) is { SoloConclusionAptitud: false } origen)
             {
                 var exigencias = await ExigenciasAsync(contrato, fecha);
                 var delSujeto = delContrato.Where(e => e.TrabajadorOrigenId == origen.TrabajadorOrigenId).ToList();
-                var exigidos = exigencias.De(contrato, EntidadDe(origen.TrabajadorOrigenId), origen.TrabajadorOrigenId)
-                    .Where(r => r.Niveles.Any(n => n.Tipos.Contains(origen.TipoDocumentoId))).ToList();
+                var exigidos = RecalcularCumplimientoInbound.AdmiteDetalleDelVeredicto(exigencias.Tipo(origen.TipoDocumentoId)?.Sensibilidad)
+                    ? exigencias.De(contrato, EntidadDe(origen.TrabajadorOrigenId), origen.TrabajadorOrigenId)
+                        .Where(r => r.Niveles.Any(n => n.Tipos.Contains(origen.TipoDocumentoId))).ToList()
+                    : [];
                 if (exigidos.Count > 0)
                 {
                     // La bandeja conserva los veredictos previos aunque la evidencia se haya vuelto a validar o rechazar.
@@ -69,18 +77,26 @@ public sealed class SuscriptorCumplimientoInbound(
                     var porEvidencia = avisos
                         .Select(RecalcularCumplimientoInbound.Leer)
                         .OfType<RecalcularCumplimientoInbound>()
-                        .Where(v => v.EvidenciaId.HasValue && v.Aceptada.HasValue && v.InstanteVeredictoUtc.HasValue)
+                        .Append(veredicto)
+                        .Where(v => v.ContratoAccesoId == contrato.Id && v.EvidenciaId.HasValue
+                            && v.Aceptada.HasValue && v.InstanteVeredictoUtc.HasValue)
                         .GroupBy(v => v.EvidenciaId!.Value)
                         .ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.InstanteVeredictoUtc).ToList());
 
                     bool AceptadaAntesDe(EvidenciaInbound e, DateTime hastaUtc)
                     {
                         var aceptadaHoy = EvidenciasInboundProyeccion.EstaAceptada(e);
-                        var ultimoInstante = aceptadaHoy ? e.ValidadaEnUtc : e.RechazadaEnUtc;
-                        if (ultimoInstante < hastaUtc)
+                        var validada = APrecisionDePostgres(e.ValidadaEnUtc);
+                        var rechazada = e.RechazadaEnUtc is { } rechazo ? APrecisionDePostgres(rechazo) : (DateTime?)null;
+                        if ((aceptadaHoy ? validada : rechazada) < hastaUtc)
                             return aceptadaHoy;
-                        var previo = porEvidencia.GetValueOrDefault(e.Id)?.FirstOrDefault(v => v.InstanteVeredictoUtc < hastaUtc);
-                        return previo?.Aceptada ?? (e.ValidadaEnUtc < hastaUtc && !(e.RechazadaEnUtc < hastaUtc));
+                        // Entre los dos últimos veredictos basta la evidencia. Para un corte anterior hacen falta los avisos.
+                        if (aceptadaHoy && rechazada < hastaUtc)
+                            return false;
+                        if (!aceptadaHoy && validada < hastaUtc)
+                            return true;
+                        return porEvidencia.GetValueOrDefault(e.Id)?.FirstOrDefault(v =>
+                            APrecisionDePostgres(v.InstanteVeredictoUtc!.Value) < hastaUtc)?.Aceptada == true;
                     }
 
                     var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, fecha,
@@ -88,49 +104,71 @@ public sealed class SuscriptorCumplimientoInbound(
                     var alInicioDelDia = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, fecha,
                         SujetoDe(origen.TrabajadorOrigenId), estaAceptada: e => AceptadaAntesDe(e, inicioUtc));
                     var antesDelVeredicto = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, fecha,
-                        SujetoDe(origen.TrabajadorOrigenId), estaAceptada: e => AceptadaAntesDe(e, instante));
+                        SujetoDe(origen.TrabajadorOrigenId), estaAceptada: e => AceptadaAntesDe(e, APrecisionDePostgres(instante)));
                     var participaciones = ParticipacionesEn(contrato, fecha);
+                    if (fecha < hoy)
+                    {
+                        cortes = await UltimosCambiosAsync(fecha);
+                        siguientes = await PrimerosCambiosDespuesDeAsync(fecha);
+                    }
                     for (var i = 0; i < exigidos.Count; i++)
                     {
                         var exigido = exigidos[i];
                         var tipo = exigido.TipoDocumentoId;
                         var valorado = valorados[i];
-                        // Un día posterior se valora con los veredictos conocidos a su cierre: cada uno cuenta desde su propio
-                        // día, también los que aún no tienen cambio en el historial, y el resto de la evolución es por tiempo.
-                        Func<DateOnly, ResultadoRequisito> enDia = posterior => ValoradorRequisitoInbound.Evaluar([exigido], delSujeto, posterior,
-                            SujetoDe(origen.TrabajadorOrigenId),
-                            estaAceptada: e => AceptadaAntesDe(e, DiaDeNegocio.InicioEnUtc(posterior.AddDays(1))))[0].Resultado;
+                        async Task<ResultadoRequisito?> EnDiaAsync(DateOnly posterior)
+                        {
+                            var inicioDelPeriodo = await InicioDelPeriodoDeExigenciasAsync(contrato, fecha, posterior);
+                            var deEseDia = await ExigenciasAsync(contrato, inicioDelPeriodo);
+                            var exigidoEseDia = deEseDia.De(contrato, EntidadDe(origen.TrabajadorOrigenId), origen.TrabajadorOrigenId)
+                                .SingleOrDefault(r => r.TipoDocumentoId == tipo);
+                            if (exigidoEseDia is null)
+                                return null;
+
+                            // Cada veredicto cuenta desde su propio día, aunque su aviso aún no se haya procesado.
+                            var hastaUtc = DiaDeNegocio.InicioEnUtc(posterior.AddDays(1));
+                            var resultado = ValoradorRequisitoInbound.Evaluar([exigidoEseDia], delSujeto, posterior,
+                                SujetoDe(origen.TrabajadorOrigenId), estaAceptada: e => AceptadaAntesDe(e, hastaUtc))[0];
+                            return RevelaSalud(deEseDia, tipo, resultado, delSujeto) ? null : resultado.Resultado;
+                        }
                         var valor = Valor(valorado.Resultado);
-                        if (RevelaSalud(exigencias, tipo, valorado, delSujeto)
-                            || (valor == Valor(alInicioDelDia[i].Resultado) && valor == Valor(antesDelVeredicto[i].Resultado)))
+                        if (RevelaSalud(exigencias, tipo, valorado, delSujeto))
                             continue;
 
                         foreach (var participacion in participaciones)
                         {
                             var sujeto = origen.TrabajadorOrigenId ?? Guid.Empty;
                             var clave = (participacion.Id, sujeto, tipo);
-                            if (!actuales.ContainsKey(clave))
-                                actuales.Add(clave, NuevaFila(contrato, participacion, sujeto, tipo));
-                            historicos.Add(clave, new Reconstruido(valorado.Resultado, enDia));
-                        }
-                    }
+                            var cambioDelDia = actuales.TryGetValue(clave, out var fila) ? cortes.GetValueOrDefault(fila.Id) : null;
+                            if (valor == Valor(alInicioDelDia[i].Resultado) && valor == Valor(antesDelVeredicto[i].Resultado)
+                                && !(cambioDelDia?.FechaEfecto == fecha && valor != Valor(cambioDelDia)))
+                                continue;
 
-                    if (historicos.Count > 0 && fecha < hoy)
-                    {
-                        cortes = await UltimosCambiosAsync(fecha);
-                        siguientes = await PrimerosCambiosDespuesDeAsync(fecha);
+                            if (fila is null)
+                                actuales.Add(clave, NuevaFila(contrato, participacion, sujeto, tipo));
+                            historicos.Add(clave, new Reconstruido(fecha, valorado.Resultado, EnDiaAsync,
+                                dia => VigenciaCumplimientoInbound.ContratoEn(contrato, dia)
+                                    && VigenciaCumplimientoInbound.ParticipacionEn(contrato, participacion, dia)));
+                        }
                     }
                 }
             }
 
-            if (contrato.Estado == EstadoContratoAcceso.Activo && contrato.VigenteEn(hoy))
+            if (VigenciaCumplimientoInbound.ContratoEn(contrato, hoy))
                 await ValorarActualAsync(contrato, delContrato);
         }
 
-        var fechaDeRetirada = evento.Tipo == ContratoAccesoFinalizado.TipoEstable
-            ? DiaDeNegocio.De(evento.OcurridoEnUtc) : hoy;
-        foreach (var (clave, retirado) in actuales)
-            Registrar(retirado, null, null, null, fechaDeRetirada, historicos.GetValueOrDefault(clave));
+        DateOnly FechaDeRetirada(Guid participacionId) =>
+            contrato?.Participaciones.SingleOrDefault(p => p.Id == participacionId) is { } participacion
+                ? VigenciaCumplimientoInbound.FechaDeRetirada(contrato, participacion, hoy) : hoy;
+
+        foreach (var grupo in actuales.GroupBy(f => FechaDeRetirada(f.Value.ParticipacionId)))
+        {
+            var alRetirar = grupo.Key < hoy ? await UltimosCambiosAsync(grupo.Key) : ultimos;
+            foreach (var (clave, retirado) in grupo)
+                await RegistrarAsync(retirado, null, null, null, grupo.Key, historicos.GetValueOrDefault(clave),
+                    alRetirar: alRetirar.GetValueOrDefault(retirado.Id));
+        }
 
         async Task<Dictionary<Guid, CambioCumplimientoInbound>> UltimosCambiosAsync(DateOnly dia)
         {
@@ -152,9 +190,39 @@ public sealed class SuscriptorCumplimientoInbound(
             return cambios.ToDictionary(c => c.EstadoCumplimientoId);
         }
 
-        Task<ExigenciasDelCentro> ExigenciasAsync(ContratoAcceso delContrato, DateOnly dia) =>
-            ValoradorRequisitoInbound.ExigidosAsync(contratos, plantillas, tipos, delContrato.CentroId,
-                [delContrato], dia, false, cancellationToken);
+        async Task<ExigenciasDelCentro> ExigenciasAsync(ContratoAcceso delContrato, DateOnly dia)
+        {
+            if (!exigenciasPorDia.TryGetValue(dia, out var exigencias))
+            {
+                exigencias = await ValoradorRequisitoInbound.ExigidosAsync(contratos, plantillas, tipos, delContrato.CentroId,
+                    [delContrato], dia, false, cancellationToken);
+                exigenciasPorDia.Add(dia, exigencias);
+            }
+            return exigencias;
+        }
+
+        async Task<DateOnly> InicioDelPeriodoDeExigenciasAsync(ContratoAcceso delContrato, DateOnly desde, DateOnly dia)
+        {
+            if (fechasDeCambioDeExigencias is null)
+            {
+                var actividades = await contratos.ActividadesContrato.AsNoTracking().Where(a => a.ContratoAccesoId == delContrato.Id)
+                    .Select(a => new { Desde = a.VigenteDesde, Hasta = a.VigenteHasta }).ToListAsync(cancellationToken);
+                var excepciones = await plantillas.ExcepcionesRequisito.AsNoTracking().Where(e => e.ContratoAccesoId == delContrato.Id)
+                    .Select(e => new { Desde = (DateOnly?)e.VigenteDesde, Hasta = e.VigenteHasta }).ToListAsync(cancellationToken);
+                var ajustes = await plantillas.AjustesRequisitoContrato.AsNoTracking().Where(a => a.ContratoAccesoId == delContrato.Id)
+                    .Select(a => new { Desde = (DateOnly?)a.VigenteDesde, Hasta = a.VigenteHasta }).ToListAsync(cancellationToken);
+                fechasDeCambioDeExigencias = [];
+                foreach (var ventana in actividades.Concat(excepciones).Concat(ajustes))
+                {
+                    if (ventana.Desde is { } inicio)
+                        fechasDeCambioDeExigencias.Add(inicio);
+                    if (ventana.Hasta is { } fin && fin < DateOnly.MaxValue)
+                        fechasDeCambioDeExigencias.Add(fin.AddDays(1));
+                }
+            }
+
+            return fechasDeCambioDeExigencias.Where(fecha => fecha > desde && fecha <= dia).DefaultIfEmpty(desde).Max();
+        }
 
         async Task ValorarActualAsync(ContratoAcceso contratoActual, List<EvidenciaInbound> delContrato)
         {
@@ -165,14 +233,14 @@ public sealed class SuscriptorCumplimientoInbound(
             var noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
                 contratos, evidencias, contratoActual.CentroId, [contratoActual], delContrato, null, _ => Task.FromResult(true), cancellationToken);
             var porTrabajador = delContrato.ToLookup(e => e.TrabajadorOrigenId);
-            Valorar(null, porTrabajador[null].ToList(), []);
+            await ValorarAsync(null, porTrabajador[null].ToList(), []);
             foreach (var trabajador in porTrabajador.Where(g => g.Key.HasValue))
             {
                 var ajenas = noAptosDelCentro[trabajador.Key!.Value].Where(e => e.ContratoAccesoId != contratoActual.Id).ToList();
-                Valorar(trabajador.Key, trabajador.Concat(ajenas).ToList(), ajenas);
+                await ValorarAsync(trabajador.Key, trabajador.Concat(ajenas).ToList(), ajenas);
             }
 
-            void Valorar(Guid? trabajador, IReadOnlyList<EvidenciaInbound> delSujeto, IReadOnlyList<EvidenciaInbound> ajenas)
+            async Task ValorarAsync(Guid? trabajador, IReadOnlyList<EvidenciaInbound> delSujeto, IReadOnlyList<EvidenciaInbound> ajenas)
             {
                 var exigidos = exigencias.De(contratoActual, EntidadDe(trabajador), trabajador);
                 var valorados = ValoradorRequisitoInbound.Evaluar(exigidos, delSujeto, hoy, SujetoDe(trabajador),
@@ -184,6 +252,8 @@ public sealed class SuscriptorCumplimientoInbound(
                     var valorado = valorados[i];
                     var revelaSalud = RevelaSalud(exigencias, tipo, valorado, delSujeto);
                     var resultado = valorado.Resultado;
+                    // El aviso v1 solo fecha los requisitos de un veredicto recuperado, por la vía de reconstrucción.
+                    var porTiempo = revelaSalud || avisoV1SinDetalle ? null : await FechaPorTiempoAsync(exigido, resultado);
                     var sujeto = trabajador ?? Guid.Empty;
                     foreach (var participacion in participaciones)
                     {
@@ -191,11 +261,37 @@ public sealed class SuscriptorCumplimientoInbound(
                         if (!actuales.Remove(clave, out var actual))
                             actual = NuevaFila(contratoActual, participacion, sujeto, tipo);
 
-                        var porTiempo = resultado.FechaValidacion <= resultado.FechaEfectoPorTiempo
-                            ? resultado.FechaEfectoPorTiempo : null;
-                        Registrar(actual, resultado.Estado.ToString(), resultado.Causa?.ToString(),
-                            resultado.Vencimiento, hoy, historicos.GetValueOrDefault(clave), revelaSalud, porTiempo);
+                        var efecto = porTiempo is { } dia && VigenciaCumplimientoInbound.ParticipacionEn(contratoActual, participacion, dia)
+                            ? dia : (DateOnly?)null;
+                        await RegistrarAsync(actual, resultado.Estado.ToString(), resultado.Causa?.ToString(),
+                            resultado.Vencimiento, hoy, historicos.GetValueOrDefault(clave), revelaSalud, efecto);
                     }
+                }
+
+                async Task<DateOnly?> FechaPorTiempoAsync(RequisitoExigido exigido, ResultadoRequisito resultado)
+                {
+                    if (resultado.FechaEfectoPorTiempo is not { } dia || dia >= hoy
+                        || !VigenciaCumplimientoInbound.ContratoEn(contratoActual, dia)
+                        || contratoActual.HistorialVigencia.Any(c => DiaDeNegocio.De(c.RegistradoEnUtc) > dia))
+                        return null;
+
+                    // El peor nivel propone la fecha. Todos los niveles y las equivalencias tienen que respaldar
+                    // el resultado con veredictos ya vigentes en esa fecha. Ante un veredicto posterior se espera su aviso.
+                    var corteUtc = DiaDeNegocio.InicioEnUtc(dia.AddDays(1));
+                    var deEseDia = await ExigenciasAsync(contratoActual, dia);
+                    var exigidoEseDia = deEseDia.De(contratoActual, EntidadDe(trabajador), trabajador)
+                        .SingleOrDefault(r => r.TipoDocumentoId == exigido.TipoDocumentoId);
+                    if (exigidoEseDia is null)
+                        return null;
+
+                    var tiposRelevantes = exigido.Niveles.Concat(exigidoEseDia.Niveles).SelectMany(n => n.Tipos).ToHashSet();
+                    if (delSujeto.Any(e => tiposRelevantes.Contains(e.TipoDocumentoId)
+                        && (e.ValidadaEnUtc >= corteUtc || e.RechazadaEnUtc >= corteUtc)))
+                        return null;
+
+                    var eseDia = ValoradorRequisitoInbound.Evaluar([exigidoEseDia], delSujeto, dia, SujetoDe(trabajador))[0];
+                    return !RevelaSalud(deEseDia, exigido.TipoDocumentoId, eseDia, delSujeto) && Valor(eseDia.Resultado) == Valor(resultado)
+                        ? dia : null;
                 }
             }
         }
@@ -207,22 +303,23 @@ public sealed class SuscriptorCumplimientoInbound(
             return actual;
         }
 
-        void Registrar(EstadoCumplimientoInbound actual, string? estado, string? causa, DateOnly? vencimiento,
-            DateOnly fecha, Reconstruido? reconstruido, bool revelaSalud = false, DateOnly? porTiempo = null)
+        async Task RegistrarAsync(EstadoCumplimientoInbound actual, string? estado, string? causa, DateOnly? vencimiento,
+            DateOnly fecha, Reconstruido? reconstruido, bool revelaSalud = false, DateOnly? porTiempo = null,
+            CambioCumplimientoInbound? alRetirar = null)
         {
             ultimos.TryGetValue(actual.Id, out var ultimo);
             var observado = (estado, causa, vencimiento);
             var registrarVeredicto = false;
-            if (!revelaSalud && !actual.SoloEstadoActual && reconstruido is not null && diaDelVeredicto is { } dia)
+            if (!revelaSalud && !actual.SoloEstadoActual && reconstruido is not null)
             {
+                var dia = reconstruido.Fecha;
                 var valor = Valor(reconstruido.Resultado);
                 var alCierre = cortes.GetValueOrDefault(actual.Id);
                 // Una transición anterior puede llegar después y cambiar el valor que arrastra este día.
                 if (alCierre?.FechaEfecto != dia || valor != Valor(alCierre))
                 {
-                    if (valor == observado && (ultimo is null || ultimo.FechaEfecto <= dia))
+                    if (valor == observado && dia == fecha)
                     {
-                        fecha = dia;
                         registrarVeredicto = true;
                     }
                     else if (actual.RegistrarCambioHistorico(valor.Estado, valor.Causa, valor.Vencimiento, dia) is { } historico)
@@ -231,24 +328,25 @@ public sealed class SuscriptorCumplimientoInbound(
                         if (ultimo is null || ultimo.FechaEfecto <= dia)
                             ultimo = historico;
 
-                        // El valor reconstruido también vence por tiempo antes del siguiente cambio ya grabado; sin esas
-                        // transiciones, el valor del día del veredicto se arrastraría hasta ese cambio.
+                        // Reconcilia los días hasta el siguiente cambio grabado o hasta la primera retirada.
                         var hasta = siguientes.GetValueOrDefault(actual.Id)?.FechaEfecto.AddDays(-1) ?? hoy;
                         if (hasta > hoy)
                             hasta = hoy;
                         var anterior = valor;
                         for (var diaPosterior = dia.AddDays(1); diaPosterior <= hasta; diaPosterior = diaPosterior.AddDays(1))
                         {
-                            var enDia = Valor(reconstruido.EnDia(diaPosterior));
-                            if (enDia == anterior)
-                                continue;
-                            anterior = enDia;
-                            if (actual.RegistrarCambioHistorico(enDia.Estado, enDia.Causa, enDia.Vencimiento, diaPosterior) is { } porTiempoHistorico)
+                            var vigente = reconstruido.VigenteEn(diaPosterior);
+                            var enDia = vigente ? Valor(await reconstruido.EnDiaAsync(diaPosterior)) : default;
+                            if (enDia != anterior
+                                && actual.RegistrarCambioHistorico(enDia.Estado, enDia.Causa, enDia.Vencimiento, diaPosterior) is { } cambioDelDia)
                             {
-                                escritura.Agregar(porTiempoHistorico);
+                                escritura.Agregar(cambioDelDia);
                                 if (ultimo is null || ultimo.FechaEfecto <= diaPosterior)
-                                    ultimo = porTiempoHistorico;
+                                    ultimo = cambioDelDia;
                             }
+                            if (!vigente)
+                                break;
+                            anterior = enDia;
                         }
                     }
                 }
@@ -257,7 +355,12 @@ public sealed class SuscriptorCumplimientoInbound(
             if (!registrarVeredicto && porTiempo is { } caducidad && (ultimo is null || ultimo.Vencimiento == vencimiento))
                 fecha = caducidad;
             if (ultimo is not null && fecha < ultimo.FechaEfecto)
-                fecha = ultimo.FechaEfecto;
+            {
+                if (estado is null)
+                    ultimo = alRetirar;
+                else
+                    fecha = ultimo.FechaEfecto;
+            }
             var cambioDeHistorial = registrarVeredicto || observado != Valor(ultimo);
             var revision = actual.Revision;
             var cambio = actual.Aplicar(estado, causa, vencimiento, fecha, revelaSalud, cambioDeHistorial);
@@ -269,8 +372,33 @@ public sealed class SuscriptorCumplimientoInbound(
     }
 
     private static List<ParticipacionContratoAcceso> ParticipacionesEn(ContratoAcceso contrato, DateOnly dia) =>
-        contrato.Participaciones.Where(p => p.TenantContratistaId is { } tec
-            && contrato.ParticipacionVigenteDe(tec, dia)?.Id == p.Id).ToList();
+        contrato.Participaciones.Where(p => VigenciaCumplimientoInbound.ParticipacionEn(contrato, p, dia)).ToList();
+
+    private static RecalcularCumplimientoInbound? RecuperarVeredictoV1(
+        Guid contratoId, DateTime ocurridoEnUtc, IReadOnlyList<EvidenciaInbound> evidenciasDelContrato)
+    {
+        // El aviso antiguo no identifica la evidencia. Solo se puede recuperar si hay un único veredicto local
+        // del mismo día, anterior o simultáneo al registro del aviso. También cuentan los sensibles para detectar ambigüedad.
+        var ocurrencia = APrecisionDePostgres(ocurridoEnUtc);
+        var fecha = DiaDeNegocio.De(ocurrencia);
+        var inicio = DiaDeNegocio.InicioEnUtc(fecha);
+        var candidatos = evidenciasDelContrato.SelectMany(e => new[]
+            {
+                (Evidencia: e, Instante: (DateTime?)e.ValidadaEnUtc, Aceptada: true),
+                (Evidencia: e, Instante: e.RechazadaEnUtc, Aceptada: false)
+            })
+            .Where(v => v.Instante is { } instante && instante >= inicio && APrecisionDePostgres(instante) <= ocurrencia)
+            .Take(2).ToList();
+        if (candidatos.Count != 1)
+            return null;
+
+        var candidato = candidatos[0];
+        return new(contratoId, string.Empty, PorVeredicto: true, EvidenciaId: candidato.Evidencia.Id,
+            InstanteVeredictoUtc: candidato.Instante, FechaEfectiva: fecha, Aceptada: candidato.Aceptada);
+    }
+
+    // PostgreSQL conserva microsegundos. El JSON del aviso puede conservar los ticks originales del reloj.
+    private static DateTime APrecisionDePostgres(DateTime instante) => instante.AddTicks(-(instante.Ticks % 10));
 
     private static EntidadRequisito EntidadDe(Guid? trabajador) =>
         trabajador.HasValue ? EntidadRequisito.Trabajador : EntidadRequisito.Empresa;
@@ -281,14 +409,15 @@ public sealed class SuscriptorCumplimientoInbound(
     private static bool RevelaSalud(ExigenciasDelCentro exigencias, Guid tipo, RequisitoValorado valorado,
         IReadOnlyList<EvidenciaInbound> delSujeto) =>
         // Cuando «No aplica» elimina todos los niveles, se conserva la protección del tipo y de la evidencia.
-        valorado.RevelaSalud || exigencias.Tipo(tipo)?.RevelaSalud != false
+        valorado.RevelaSalud || !RecalcularCumplimientoInbound.AdmiteDetalleDelVeredicto(exigencias.Tipo(tipo)?.Sensibilidad)
         || delSujeto.Any(e => e.TipoDocumentoId == tipo && e.SoloConclusionAptitud);
 
-    /// <summary>Valor de un requisito al cierre del día del veredicto y cómo evoluciona después solo por tiempo.</summary>
-    private sealed record Reconstruido(ResultadoRequisito Resultado, Func<DateOnly, ResultadoRequisito> EnDia);
+    /// <summary>Valor al cierre del día del veredicto y cómo evoluciona hasta el fin de su vigencia.</summary>
+    private sealed record Reconstruido(DateOnly Fecha, ResultadoRequisito Resultado, Func<DateOnly, Task<ResultadoRequisito?>> EnDiaAsync,
+        Func<DateOnly, bool> VigenteEn);
 
-    private static (string? Estado, string? Causa, DateOnly? Vencimiento) Valor(ResultadoRequisito resultado) =>
-        (resultado.Estado.ToString(), resultado.Causa?.ToString(), resultado.Vencimiento);
+    private static (string? Estado, string? Causa, DateOnly? Vencimiento) Valor(ResultadoRequisito? resultado) =>
+        resultado is null ? default : (resultado.Estado.ToString(), resultado.Causa?.ToString(), resultado.Vencimiento);
 
     private static (string? Estado, string? Causa, DateOnly? Vencimiento) Valor(CambioCumplimientoInbound? cambio) =>
         (cambio?.Estado, cambio?.Causa, cambio?.Vencimiento);

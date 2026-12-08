@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Persistence;
@@ -23,6 +24,10 @@ public class EvidenciaInboundRepository(CaeManagerDbContext dbContext, TimeProvi
 
     public async Task RegistrarCambioDeVeredictoAsync(EvidenciaInbound evidencia, CancellationToken cancellationToken)
     {
+        var sensibilidad = evidencia.SoloConclusionAptitud ? null : await dbContext.TiposDocumento.AsNoTracking()
+            .Where(t => t.Id == evidencia.TipoDocumentoId)
+            .Select(t => (SensibilidadDocumental?)t.Sensibilidad)
+            .SingleOrDefaultAsync(cancellationToken);
         var bandeja = new BandejaSalidaEventos(dbContext, reloj ?? TimeProvider.System);
         Registrar(evidencia.ContratoAccesoId);
 
@@ -38,6 +43,7 @@ public class EvidenciaInboundRepository(CaeManagerDbContext dbContext, TimeProvi
         }
 
         void Registrar(Guid contratoId) =>
-            bandeja.Registrar(RecalcularCumplimientoInbound.PorVeredictoDe(contratoId, $"veredicto:{Guid.NewGuid():N}", evidencia));
+            bandeja.Registrar(RecalcularCumplimientoInbound.PorVeredictoDe(
+                contratoId, $"veredicto:{Guid.NewGuid():N}", evidencia, sensibilidad));
     }
 }
