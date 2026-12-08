@@ -60,6 +60,10 @@ public sealed class EjecucionPurgaRegistroM9Tests
         public IQueryable<DocumentoPropuestoPurga> DocumentosPropuestosPurga =>
             new TestAsyncQueryable<DocumentoPropuestoPurga>(propuestos.AsQueryable());
 
+        public Task BorrarPerfilesTrabajadorAsync(
+            Guid tenantId, IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<SolicitudPurga?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult<SolicitudPurga?>(id == solicitud.Id ? solicitud : null);
 

@@ -44,4 +44,8 @@ public class SolicitudPurgaRepository(CaeManagerDbContext dbContext) : ISolicitu
         dbContext.DocumentosPropuestosPurga.AddRange(propuestos);
 
     public void AgregarIncidencia(IncidenciaPurga incidencia) => dbContext.IncidenciasPurga.Add(incidencia);
+
+    public Task BorrarPerfilesTrabajadorAsync(
+        Guid tenantId, IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken) =>
+        dbContext.BorrarPerfilesTrabajadorAsync(tenantId, trabajadorIds, cancellationToken);
 }

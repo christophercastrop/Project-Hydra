@@ -9767,6 +9767,51 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CodigoConvenio")
+                        .IsRequired()
+                        .HasMaxLength(14)
+                        .HasColumnType("character varying(14)");
+
+                    b.Property<string>("CodigoPuesto")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.PrimitiveCollection<string[]>("CodigosActividades")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.PrimitiveCollection<string[]>("CodigosRiesgos")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TrabajadorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "TrabajadorId")
+                        .IsUnique();
+
+                    b.ToTable("PerfilesTrabajador", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PerfilesTrabajador_CodigoConvenio", "\"CodigoConvenio\" ~ '^[0-9]{14}$'");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato", b =>
                 {
                     b.Property<Guid>("Id")
@@ -15591,6 +15636,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasForeignKey("TenantId", "TipoDocumentoId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Trabajadores.Trabajador", null)
+                        .WithOne()
+                        .HasForeignKey("CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador", "TenantId", "TrabajadorId")
+                        .HasPrincipalKey("CaeManager.Domain.Trabajadores.Trabajador", "TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato", b =>

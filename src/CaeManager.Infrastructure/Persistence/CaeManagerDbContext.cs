@@ -70,7 +70,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace CaeManager.Infrastructure.Persistence;
 
-public class CaeManagerDbContext(
+public partial class CaeManagerDbContext(
     DbContextOptions<CaeManagerDbContext> options,
     IDataProtectionProvider dataProtectionProvider,
     ITenantActual tenantActual)
@@ -336,6 +336,7 @@ public class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaDocumental => AutorizacionesLecturaDocumental;
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> AutorizacionesLecturaTrabajadores => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador>();
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaTrabajadores => AutorizacionesLecturaTrabajadores;
+    public DbSet<CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador> PerfilesTrabajador => Set<CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador>();
     // B-09a (CA-22, D-5): consentimiento único del Tenant TEC, su confirmación y su revocación por Tenant TCE. Los lee
     // «Quién lee mis documentos» (B-09b, IConsentimientoLecturaQueryContext).
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso>();
@@ -452,6 +453,7 @@ public class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Retencion.IncidenciaPurga> IncidenciasPurga => Set<CaeManager.Domain.Retencion.IncidenciaPurga>();
     public DbSet<CaeManager.Domain.Retencion.DocumentoPropuestoPurga> DocumentosPropuestosPurga => Set<CaeManager.Domain.Retencion.DocumentoPropuestoPurga>();
     IQueryable<CaeManager.Domain.Retencion.DocumentoPropuestoPurga> IRetencionQueryContext.DocumentosPropuestosPurga => DocumentosPropuestosPurga;
+
     /// <summary>
     /// Las asignaciones de Operador Delegado que conceden su rol: excluye las
     /// revocadas (P8, 2026-09-23). Es la única vía de lectura, así que ningún

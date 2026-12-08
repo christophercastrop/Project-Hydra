@@ -2,9 +2,11 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Retencion;
 using CaeManager.Domain.Asignaciones;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using CaeManager.Domain.Retencion;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Domain.Visitas;
@@ -167,11 +169,53 @@ public class EjecucionPurgaTests : IAsyncLifetime
             "anonimizar un Trabajador no tiene paso de almacenamiento externo que pueda fallar a medias");
     }
 
+    [Fact]
+    public async Task La_purga_bajo_runtime_borra_el_perfil_declarado_justo_antes_de_guardar_la_anonimizacion()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var fechaBaja = hoy.AddYears(-6);
+        var solicitud = new SolicitudPurga(TipoDatoPurgable.TrabajadoresDadosDeBaja, 1, hoy.AddYears(-5));
+        solicitud.Programar(hoy, _usuarioAutorizador, hoy);
+        Guid trabajadorDeBajaId;
+        Guid trabajadorConservadoId;
+        await using (var siembra = CrearContexto())
+        {
+            var empresaId = await siembra.Empresas.Select(e => e.Id).FirstAsync();
+            var deBaja = Trabajador.DeEmpresa(empresaId, "Manuel", "Moreno", "12345678Z");
+            var enActivo = Trabajador.DeEmpresa(empresaId, "Ana", "Pérez", "87654321X");
+            trabajadorDeBajaId = deBaja.Id;
+            trabajadorConservadoId = enActivo.Id;
+            siembra.Trabajadores.AddRange(deBaja, enActivo);
+
+            var asignacionDeBaja = new Asignacion(deBaja.Id, _centroId, fechaBaja.AddYears(-1));
+            asignacionDeBaja.DarDeBaja(fechaBaja);
+            siembra.Asignaciones.AddRange(asignacionDeBaja, new Asignacion(enActivo.Id, _centroId, hoy.AddYears(-1)));
+            siembra.PerfilesTrabajador.Add(
+                PerfilTrabajador.Declarar(enActivo.Id, "soldador", ["soldadura"], ["polvo"], "01234567890123"));
+            siembra.SolicitudesPurga.Add(solicitud);
+            await siembra.SaveChangesAsync();
+        }
+
+        // Otra conexión confirma el alta cuando la purga ya eligió el lote y aún no guardó la anonimización.
+        await using var declaracion = CrearContexto(comoRuntime: true);
+        var perfilTardio = PerfilTrabajador.Declarar(trabajadorDeBajaId, "montador", ["soldadura"], ["polvo"], "01234567890123");
+        declaracion.PerfilesTrabajador.Add(perfilTardio);
+        var altaTardia = new AntesDeGuardar(ct => declaracion.SaveChangesAsync(ct));
+
+        await using (var ejecucion = CrearContexto(comoRuntime: true, interceptorGuardado: altaTardia))
+            (await CrearEjecucion(ejecucion).EjecutarAsync(solicitud.Id, hoy)).Should().Be(1);
+
+        declaracion.Entry(perfilTardio).State.Should().Be(EntityState.Unchanged);
+        await using var verificacion = CrearContexto();
+        (await verificacion.PerfilesTrabajador.Select(p => p.TrabajadorId).ToListAsync())
+            .Should().Equal(trabajadorConservadoId);
+    }
+
     /// <summary>
     /// Anonimizar y enmascarar el historial de auditoría van en la misma transacción
     /// (decisión de Chris, 2026-10-15): si la función de enmascarado falla —aquí, sin
-    /// Tenant en la sesión, 42501—, la anonimización del Trabajador y el paso de la
-    /// solicitud a Ejecutada tampoco se confirman.
+    /// Tenant en la sesión, 42501—, la anonimización del Trabajador, el borrado de
+    /// su perfil y el paso de la solicitud a Ejecutada tampoco se confirman.
     /// </summary>
     [Fact]
     public async Task Si_falla_el_enmascarado_del_historial_la_anonimizacion_no_se_confirma()
@@ -189,6 +233,8 @@ public class EjecucionPurgaTests : IAsyncLifetime
             var asignacion = new Asignacion(trabajador.Id, _centroId, fechaBaja.AddYears(-1));
             asignacion.DarDeBaja(fechaBaja);
             contextoSiembra.Asignaciones.Add(asignacion);
+            contextoSiembra.PerfilesTrabajador.Add(
+                PerfilTrabajador.Declarar(trabajador.Id, "montador", ["soldadura"], ["polvo"], "01234567890123"));
             await contextoSiembra.SaveChangesAsync();
             trabajadorId = trabajador.Id;
         }
@@ -246,6 +292,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         trabajadorSinTocar.EstaAnonimizado.Should().BeFalse(
             "el enmascarado del historial falló y debía arrastrar consigo a la anonimización");
         trabajadorSinTocar.Nombre.Should().Be("Manuel");
+        (await contextoVerificacion.PerfilesTrabajador.AnyAsync(p => p.TrabajadorId == trabajadorId)).Should().BeTrue();
 
         var solicitudSinEjecutar = await contextoVerificacion.SolicitudesPurga.FirstAsync(s => s.Id == solicitudId);
         solicitudSinEjecutar.Estado.Should().Be(EstadoSolicitudPurga.Programada);
@@ -738,24 +785,37 @@ public class EjecucionPurgaTests : IAsyncLifetime
         new AlertaOperativaFalsa(),
         NullLogger<EjecucionPurgaService>.Instance);
 
-    private CaeManagerDbContext CrearContexto(bool tenantEnLaSesion = true)
+    private CaeManagerDbContext CrearContexto(
+        bool tenantEnLaSesion = true, bool comoRuntime = false, SaveChangesInterceptor? interceptorGuardado = null)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = _tenant };
+        var cadena = comoRuntime ? BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion) : _cadenaConexion;
         var builder = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .UseNpgsql(cadena, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
             .AddInterceptors(new TenantSelladoInterceptor(tenantActual));
         if (tenantEnLaSesion) builder.AddInterceptors(new TenantEnLaSesion(_tenant));
+        if (interceptorGuardado is not null) builder.AddInterceptors(interceptorGuardado);
         var options = builder.Options;
 
         return new CaeManagerDbContext(options, new EphemeralDataProtectionProvider(), tenantActual);
+    }
+
+    private sealed class AntesDeGuardar(Func<CancellationToken, Task> accion) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            await accion(cancellationToken);
+            return result;
+        }
     }
 
     /// <summary>
     /// El Tenant del contexto RLS firmado en cada conexión, como hace <c>TenantRlsConnectionInterceptor</c>
     /// en producción: la ejecución de una purga de Trabajadores llama a
     /// <c>app_enmascarar_auditoria_de_trabajador_anonimizado</c>, que sin Tenant en la
-    /// sesión falla con 42501. Estos tests conectan como propietario (sin RLS), así que
-    /// fijarlo no cambia lo que ven.
+    /// sesión falla con 42501. Cuando la purga se prueba bajo runtime, el contexto firmado
+    /// también determina qué filas puede ver y modificar.
     /// </summary>
     private sealed class TenantEnLaSesion(Guid tenant) : DbConnectionInterceptor
     {

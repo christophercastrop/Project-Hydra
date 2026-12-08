@@ -23,4 +23,8 @@ public interface ISolicitudPurgaRepository
 
     /// <summary>Registra un candidato que la ejecución no pudo suprimir — ver <see cref="IncidenciaPurga"/>.</summary>
     void AgregarIncidencia(IncidenciaPurga incidencia);
+
+    /// <summary>Borra los perfiles del lote después de guardar la anonimización, dentro de la misma transacción.</summary>
+    Task BorrarPerfilesTrabajadorAsync(
+        Guid tenantId, IReadOnlyList<Guid> trabajadorIds, CancellationToken cancellationToken);
 }

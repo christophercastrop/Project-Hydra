@@ -90,6 +90,7 @@ public class DetectorEstadoMaterializadoTests
         // B-21b: índice de documentos por validar del Tenant TCE. Apunta al tipo de documento solo para cruzar el requisito
         // en el selector de reclamación (IN-D7); el cálculo del estado documental no lo lee.
         "CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound",
+        "CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador", // IN-43a2: el cálculo aún no consume el perfil.
         // Plantillas de requisitos del Tenant TCE (B-14): hoy solo se configuran; el cálculo no las lee. Cuando el
         // estado de un contrato de acceso dependa de ellas, salen de aquí y entran en InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos",
@@ -224,6 +225,7 @@ public class DetectorEstadoMaterializadoTests
             "RegistroSesionesUsuario.cs",    // revocación de sesiones de cookie (SesionesUsuario): idempotente con «RevocadaEnUtc IS NULL»; no es entrada del cálculo
             "ParametroSistemaRepository.cs", // solo GeneracionPoliticaExtension (#2294), que no es entrada del cálculo; los umbrales ámbar y rojo, que sí lo son, siguen por SaveChanges
             "ConfirmacionAsignacionesDemoSeeder.cs", // siembra: el estado de AsignacionesTrabajadorContratoAcceso, que no es entrada del cálculo (lista de arriba)
+            "CaeManagerDbContext.PurgaPerfilesTrabajador.cs", // purga de Retención: borra los PerfilesTrabajador del lote anonimizado (IN-43a2); el perfil no es entrada del cálculo (lista de arriba)
             "ProductoContratadoRepository.cs", // baja de la línea Inbound (ProductosContratados, plano comercial): el rol elevado no lee la fila entera; no es entrada del cálculo
         };
 

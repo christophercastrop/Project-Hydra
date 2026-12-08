@@ -97,6 +97,8 @@ public class ColumnasSensiblesDeSoporteClasificadasTests
         ["PasosTareaAsistente.AvisosJson"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG tras las migraciones vigentes."),
         ["PasosTareaAsistente.CamposPendientesJson"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG tras las migraciones vigentes."),
         ["PasosTareaAsistente.DatosJson"] = new(Decision.Retirada, "Sin SELECT para Soporte TALVEG tras las migraciones vigentes."),
+        ["PerfilesTrabajador.CodigoConvenio"] = new(Decision.ConcedidaPorRevisar, "SELECT concedido en la migración que crea el perfil (IN-43a2), como las tablas Inbound vecinas; código público del convenio colectivo, necesidad de Soporte TALVEG por revisar."),
+        ["PerfilesTrabajador.CodigoPuesto"] = new(Decision.ConcedidaPorRevisar, "SELECT concedido en la migración que crea el perfil (IN-43a2), como las tablas Inbound vecinas; slug del puesto del catálogo global, necesidad de Soporte TALVEG por revisar."),
         ["PlantillasDocumento.CodigoFormato"] = new(Decision.ConcedidaPorRevisar, "SELECT vigente; dato operativo o metadato, necesidad por revisar."),
         ["PlantillasDocumentoVersion.HashSha256ArchivoOriginal"] = new(Decision.ConcedidaPorRevisar, "SELECT vigente; necesidad por revisar."),
         ["PlataformasCaeClienteEmpresarial.CodigoCliente"] = new(Decision.ConcedidaPorRevisar, "SELECT vigente; dato operativo o metadato, necesidad por revisar."),
