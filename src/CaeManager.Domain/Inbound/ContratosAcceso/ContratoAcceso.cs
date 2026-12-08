@@ -625,7 +625,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 
     /// <summary>
     /// <see cref="ExigirAjustable"/> para el primer día que se elige para un ajuste de requisito (decisión del 2026-12-08): el
-    /// del alta y el de uno que aún no ha empezado y se edita, que además no es anterior al inicio del contrato. Antes de que
+    /// del alta y el nuevo inicio de uno que aún no ha empezado y se edita, que además no es anterior al inicio del contrato. Antes de que
     /// empiece el contrato no vale nada en él. Queda fuera lo que no elige primer día: el sustituto desde mañana de un ajuste
     /// en vigor y alargar el fin, que siguen con <see cref="ExigirAjustable"/>, y la Actividad, que tiene su propia guarda
     /// (<see cref="ActividadContrato"/>).

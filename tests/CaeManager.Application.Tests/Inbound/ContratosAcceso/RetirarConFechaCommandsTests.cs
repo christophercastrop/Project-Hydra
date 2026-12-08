@@ -297,6 +297,24 @@ public class RetirarConFechaCommandsTests
         _ajustes.Lista.Single(a => a.Id == resultado.Valor).VigenteDesde.Should().Be(Manana);
     }
 
+    /// <summary>
+    /// Editar solo los valores de uno sin empezar dado de alta antes de la guarda, con inicio anterior al del contrato, se
+    /// permite: la guarda mira el inicio que se mueve, no obliga a corregir el que se conserva.
+    /// </summary>
+    [Fact]
+    public async Task Cambiar_los_valores_de_uno_sin_empezar_anterior_al_contrato_sin_mover_su_inicio_lo_edita()
+    {
+        var contrato = SinEmpezar();
+        var antiguo = Ajuste(contrato, contrato.FechaInicio.AddDays(-3));
+
+        var resultado = await Cambiar(Acotado()).Handle(
+            new CambiarAjusteRequisitoContratoCommand(antiguo.Id, new ValoresModificadosRequisito(null, null, 0, null), null, "Otro motivo",
+                null, null, antiguo.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        (antiguo.VigenteDesde, antiguo.ToleranciaDias).Should().Be((contrato.FechaInicio.AddDays(-3), (int?)0));
+    }
+
     /// <summary>Editar uno que aún no ha empezado hasta el mismo día que el inicio del contrato se permite.</summary>
     [Fact]
     public async Task Cambiar_uno_que_aun_no_ha_empezado_al_inicio_del_contrato_lo_edita()

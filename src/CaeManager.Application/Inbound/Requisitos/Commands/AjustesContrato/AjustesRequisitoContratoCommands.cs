@@ -268,7 +268,7 @@ public class CrearAjusteRequisitoContratoCommandHandler(
 /// las del ajuste: <c>VigenteDesde</c> nulo, su inicio; <c>VigenteHasta</c> nulo, su fin, también en el sustituto de uno en
 /// vigor. Dejarlo sin fin se pide aparte, con <c>QuitarFin</c> y sin <c>VigenteHasta</c>. <c>Valores</c> si el ajuste
 /// modifica, <c>Atributos</c> si incluye. Como el alta, solo en un contrato abierto y sin pasar de su fin contratado; el
-/// inicio de uno que aún no ha empezado tampoco es anterior al del contrato (el sustituto desde mañana no lo mira). Responde
+/// inicio de uno que aún no ha empezado no se mueve antes del del contrato (el sustituto desde mañana no lo mira). Responde
 /// el Id del ajuste que lleva los valores nuevos: el mismo si se editó, el nuevo si se sustituyó.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -342,7 +342,11 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
             if (ajuste.VigenteDesde > hoy)
             {
                 var desde = request.VigenteDesde ?? ajuste.VigenteDesde;
-                if (AjustesContrato.ExigirAjustableDesde(contrato, desde, hasta) is { } noAjustable)
+                // Mover el inicio no lo lleva antes del contrato; conservarlo no obliga a corregir uno dado de alta antes de la guarda.
+                var noAjustable = desde == ajuste.VigenteDesde
+                    ? AjustesContrato.ExigirAjustable(contrato, desde, hasta)
+                    : AjustesContrato.ExigirAjustableDesde(contrato, desde, hasta);
+                if (noAjustable is not null)
                     return Result.Fallo(noAjustable);
                 try
                 {
