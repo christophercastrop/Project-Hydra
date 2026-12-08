@@ -473,9 +473,11 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             // Si una aserción falla, se suelta el COMMIT y se espera a los dos guardados antes de desechar los contextos:
             // así no queda un guardado en vuelo sobre un contexto desechado ni el cerrojo retenido tapando el fallo real.
             pausa.Soltar.TrySetResult();
-            await ((Task)correccion).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await ((Task)correccion).ConfigureAwait(
+                ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
             if (veredicto is not null)
-                await ((Task)veredicto).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await ((Task)veredicto).ConfigureAwait(
+                    ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         }
 
         (await correccion).Should().BeGreaterThan(0);
