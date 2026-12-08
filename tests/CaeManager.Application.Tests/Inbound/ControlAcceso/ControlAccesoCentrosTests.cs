@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
@@ -9,8 +10,10 @@ using CaeManager.Application.Tests.Operaciones.IncorporacionCartera;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace CaeManager.Application.Tests.Inbound.ControlAcceso;
@@ -27,16 +30,18 @@ public class ControlAccesoCentrosTests
 
     private sealed class Puerta(params CapacidadInbound[] concedidas) : IAutorizacionInbound
     {
+        public bool Revocada { get; set; }
+
         public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
-            Task.FromResult(concedidas.Contains(capacidad));
+            Task.FromResult(!Revocada && concedidas.Contains(capacidad));
     }
 
     private sealed class Repositorio : IUsuarioControlAccesoCentroRepository
     {
         public List<UsuarioControlAccesoCentro> Filas { get; } = [];
 
-        /// <summary>Candados y lecturas en el orden en que llegaron.</summary>
         public List<string> Llamadas { get; } = [];
+        public Action? AlTomarCandado { get; set; }
 
         public Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default)
         {
@@ -47,6 +52,7 @@ public class ControlAccesoCentrosTests
         public Task BloquearDeUsuarioAsync(Guid tenantId, Guid usuarioId, CancellationToken cancellationToken = default)
         {
             Llamadas.Add($"bloquear:{tenantId}:{usuarioId}");
+            AlTomarCandado?.Invoke();
             return Task.CompletedTask;
         }
 
@@ -55,14 +61,48 @@ public class ControlAccesoCentrosTests
         public void Retirar(UsuarioControlAccesoCentro asignacion) => Filas.Remove(asignacion);
     }
 
-    private sealed class Guardado : IUnitOfWork
+    private sealed class TransaccionConRegistro(List<string> llamadas, bool reintentar = false) : ITransaccionDeComando
+    {
+        public async Task<Result> EjecutarAsync(
+            Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            var resultado = await EjecutarIntentoAsync();
+            if (reintentar)
+            {
+                resultado.EsExitoso.Should().BeTrue("el primer intento no cambia la selección");
+                return await EjecutarIntentoAsync();
+            }
+
+            return resultado;
+
+            async Task<Result> EjecutarIntentoAsync()
+            {
+                llamadas.Add("abrir transacción");
+                try
+                {
+                    return await operacion(cancellationToken);
+                }
+                finally
+                {
+                    llamadas.Add("cerrar transacción");
+                }
+            }
+        }
+    }
+
+    private sealed class ExcepcionPostgresFalsa(string estadoSql) : DbException
+    {
+        public override string SqlState => estadoSql;
+    }
+
+    private sealed class Guardado(DbUpdateException? excepcion = null) : IUnitOfWork
     {
         public int Guardados { get; private set; }
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
         {
             Guardados++;
-            return Task.FromResult(1);
+            return excepcion is null ? Task.FromResult(1) : Task.FromException<int>(excepcion);
         }
     }
 
@@ -217,20 +257,74 @@ public class ControlAccesoCentrosTests
     }
 
     [Fact]
-    public async Task El_cotejo_toma_el_candado_de_la_cuenta_en_el_Tenant_antes_de_leer_las_asignaciones()
+    public async Task El_cotejo_toma_el_candado_de_la_cuenta_dentro_de_la_transaccion_y_antes_de_leer()
     {
         var (centros, a, _) = DosCentros();
         var repo = new Repositorio();
-        var transaccion = new TransaccionDeComandoFalsa();
         var handler = new AsignarCentrosControlAccesoCommandHandler(
             repo, DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), new TenantActualFijo(TenantId), new Guardado(),
-            new Puerta(CapacidadInbound.GestionarInbound), transaccion);
+            new Puerta(CapacidadInbound.GestionarInbound), new TransaccionConRegistro(repo.Llamadas));
 
         (await handler.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id], []), default)).EsExitoso.Should().BeTrue();
 
-        repo.Llamadas.Should().Equal($"bloquear:{TenantId}:{Portero}", $"leer:{Portero}");
-        transaccion.Ejecutadas.Should().Be(1);
-        transaccion.Confirmadas.Should().Be(1);
+        repo.Llamadas.Should().Equal("abrir transacción", $"bloquear:{TenantId}:{Portero}", $"leer:{Portero}", "cerrar transacción");
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    public async Task Cada_intento_revalida_la_cuenta_y_la_capacidad_despues_del_candado(int intentoDelCambio, bool pierdeCapacidad)
+    {
+        var (centros, a, _) = DosCentros();
+        var repo = new Repositorio();
+        var directorio = DirectorioConPortero();
+        var puerta = new Puerta(CapacidadInbound.GestionarInbound);
+        var guardado = new Guardado();
+        var intento = 0;
+        repo.AlTomarCandado = () =>
+        {
+            if (++intento != intentoDelCambio)
+                return;
+
+            if (pierdeCapacidad)
+                puerta.Revocada = true;
+            else
+                directorio.Desactivar(Portero);
+        };
+
+        // Cuando se simula un reintento, la primera ejecución termina sin escrituras.
+        repo.Filas.Add(new UsuarioControlAccesoCentro(Portero, a.Id));
+        var handler = new AsignarCentrosControlAccesoCommandHandler(
+            repo, directorio, centros, new AlcanceDatosServiceFalso(), new TenantActualFijo(TenantId), guardado,
+            puerta, new TransaccionConRegistro(repo.Llamadas, reintentar: intentoDelCambio == 2));
+
+        var resultado = await handler.Handle(new AsignarCentrosControlAccesoCommand(Portero, [a.Id], [a.Id]), default);
+
+        resultado.Error.Should().Be(pierdeCapacidad ? AutorizacionInboundErrores.SinCapacidad : ControlAccesoErrores.UsuarioNoValido);
+        repo.Llamadas.Count(llamada => llamada == $"leer:{Portero}").Should().Be(intentoDelCambio - 1);
+        guardado.Guardados.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("23505")]
+    [InlineData("23503")]
+    [InlineData(null)]
+    public async Task Solo_el_SQLSTATE_de_unicidad_se_traduce_en_conflicto(string? estadoSql)
+    {
+        var (centros, a, _) = DosCentros();
+        var excepcion = estadoSql is null
+            ? new DbUpdateException("Error de guardado.")
+            : new DbUpdateException("Error de guardado.", new ExcepcionPostgresFalsa(estadoSql));
+        var handler = Asignador(new Repositorio(), DirectorioConPortero(), centros, new AlcanceDatosServiceFalso(), new Guardado(excepcion));
+        var comando = new AsignarCentrosControlAccesoCommand(Portero, [a.Id], []);
+
+        if (estadoSql == "23505")
+            (await handler.Handle(comando, default)).Error.Should().Be(ControlAccesoErrores.CambioConcurrente);
+        else
+            (await FluentActions.Awaiting(() => handler.Handle(comando, default)).Should().ThrowAsync<DbUpdateException>())
+                .Which.Should().BeSameAs(excepcion);
     }
 
     [Fact]

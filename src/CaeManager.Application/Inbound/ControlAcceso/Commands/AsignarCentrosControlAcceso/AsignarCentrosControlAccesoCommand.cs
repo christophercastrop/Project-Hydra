@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -20,8 +21,9 @@ namespace CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosCo
 ///
 /// <see cref="CentroIdsDePartida"/> es la selección que quien asigna vio al abrir la pantalla (lo que devolvió
 /// <c>ObtenerCentrosDeControlAccesoDeUsuarioQuery</c>). Si difiere de la selección actual, el guardado se rechaza con
-/// <see cref="ControlAccesoErrores.CambioConcurrente"/>. El cotejo y la escritura se hacen bajo el candado transaccional de la
-/// cuenta en el Tenant propietario (<see cref="IUsuarioControlAccesoCentroRepository.BloquearDeUsuarioAsync"/>).
+/// <see cref="ControlAccesoErrores.CambioConcurrente"/>. Bajo el candado transaccional de la cuenta en el Tenant propietario
+/// (<see cref="IUsuarioControlAccesoCentroRepository.BloquearDeUsuarioAsync"/>) se revalidan la capacidad y la cuenta objetivo,
+/// se coteja la selección y se escribe.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record AsignarCentrosControlAccesoCommand(Guid UsuarioId, IReadOnlyList<Guid> CentroIds, IReadOnlyList<Guid> CentroIdsDePartida)
@@ -71,19 +73,27 @@ public class AsignarCentrosControlAccesoCommandHandler(
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
         if (tenantActual.TenantId is not { } tenantId
-            || !await directorioUsuarios.EsCuentaActivaConRolAsync(
-                request.UsuarioId, tenantId, AutoridadSobreCuentas.RolControlAcceso, cancellationToken))
+            || !await EsCuentaValidaAsync(request.UsuarioId, tenantId, cancellationToken))
             return Result.Fallo(ControlAccesoErrores.UsuarioNoValido);
 
-        // El alcance y las asignaciones se leen dentro: ITransaccionDeComando puede repetir la operación.
+        // Cada intento revalida y vuelve a leer después de tomar el candado.
         return await transaccion.EjecutarAsync(
             ct => AsignarBajoCandadoAsync(request, tenantId, ct), cancellationToken);
     }
+
+    private Task<bool> EsCuentaValidaAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken) =>
+        directorioUsuarios.EsCuentaActivaConRolAsync(usuarioId, tenantId, AutoridadSobreCuentas.RolControlAcceso, cancellationToken);
 
     private async Task<Result> AsignarBajoCandadoAsync(
         AsignarCentrosControlAccesoCommand request, Guid tenantId, CancellationToken cancellationToken)
     {
         await repositorio.BloquearDeUsuarioAsync(tenantId, request.UsuarioId, cancellationToken);
+
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+            return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
+
+        if (!await EsCuentaValidaAsync(request.UsuarioId, tenantId, cancellationToken))
+            return Result.Fallo(ControlAccesoErrores.UsuarioNoValido);
 
         var centroIds = request.CentroIds.ToHashSet();
         var alcance = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
@@ -124,7 +134,7 @@ public class AsignarCentrosControlAccesoCommandHandler(
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException excepcion) when (excepcion.InnerException is DbException { SqlState: "23505" })
         {
             // Red de seguridad tras el candado: si el índice único detiene el guardado, se pide recargar, no se rompe el circuito.
             return Result.Fallo(ControlAccesoErrores.CambioConcurrente);
