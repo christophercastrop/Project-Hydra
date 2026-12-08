@@ -171,7 +171,7 @@ public class RegistrarSalidaCommandHandler(
 /// <summary>
 /// El flujo común. Orden: autorización y Centro (antes de mirar nada), reintento con la misma clave (lo ya registrado, sin volver
 /// a evaluar), la credencial del token (solo para saber a quién se serializa) y, dentro de una transacción con el cerrojo del
-/// Trabajador en el Centro, otra vez la clave, la última fila, la hora, la credencial y el veredicto, la regla del tipo y el
+/// Trabajador en el Centro, otra vez la autorización y el Centro, otra vez la clave, la última fila, la hora, la credencial y el veredicto, la regla del tipo y el
 /// guardado. Si dos registros con la misma clave llegan a la vez, el índice único deja pasar uno y el otro devuelve la fila
 /// ganadora.
 /// </summary>
@@ -193,7 +193,7 @@ internal sealed class RegistradorAcceso(
     internal async Task<Result<RegistroAccesoDto>> RegistrarAsync(
         ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, CancellationToken cancellationToken)
     {
-        if (await comprobador.PuedeOperarAsync(solicitud.CentroId, cancellationToken) is not { } completa
+        if (await comprobador.PuedeOperarAsync(solicitud.CentroId, cancellationToken) is null
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
 
@@ -209,7 +209,7 @@ internal sealed class RegistradorAcceso(
             // La transacción deshace todo lo que no termine en éxito; con reintentos, cada intento vuelve a leerlo todo dentro.
             await transaccion.EjecutarAsync(async ct =>
             {
-                resultado = await RegistrarBajoCerrojoAsync(solicitud, tipo, completa, usuarioId, delToken, ct);
+                resultado = await RegistrarBajoCerrojoAsync(solicitud, tipo, usuarioId, delToken, ct);
                 return resultado is null ? Result.Fallo(ClaveEnConflicto)
                     : resultado.EsExitoso ? Result.Exito()
                     : Result.Fallo(resultado.Error);
@@ -237,11 +237,17 @@ internal sealed class RegistradorAcceso(
 
     /// <summary><c>null</c> si el índice único rechazó la clave: quien llama lee la fila ganadora fuera de la transacción.</summary>
     private async Task<Result<RegistroAccesoDto>?> RegistrarBajoCerrojoAsync(
-        ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, bool completa, Guid usuarioId, CredencialAcceso delToken,
+        ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, Guid usuarioId, CredencialAcceso delToken,
         CancellationToken cancellationToken)
     {
         await registros.BloquearDelTrabajadorEnCentroAsync(
             delToken.TenantId, solicitud.CentroId, delToken.TenantOrigenId, delToken.TrabajadorOrigenId, cancellationToken);
+
+        // La autorización se vuelve a decidir dentro, después del cerrojo: mientras se esperaba, la asignación del Centro a la
+        // portería o la cartera pudieron retirarse. La de fuera solo evita tomar el cerrojo sin capacidad. Cada intento de la
+        // transacción empieza con el alcance sin memoizar (TransaccionDeComando), así que esta lectura es la vigente.
+        if (await comprobador.PuedeOperarAsync(solicitud.CentroId, cancellationToken) is not { } completa)
+            return Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
 
         // Un reintento con la misma clave que esperaba al cerrojo encuentra ya la fila del primero.
         if (await registros.ObtenerPorClaveAsync(solicitud.ClaveIdempotencia, cancellationToken) is { } yaRegistrado)

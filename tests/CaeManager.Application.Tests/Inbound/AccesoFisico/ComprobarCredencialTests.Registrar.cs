@@ -134,6 +134,25 @@ public partial class ComprobarCredencialTests
         _registros.Traza.Count(t => t == "hora").Should().Be(1);
     }
 
+    // La autorización decidida antes del cerrojo no basta: si mientras se esperaba se retira la asignación del Centro a la
+    // portería, el registro no se escribe. Ni la salida ni la entrada.
+    [Theory]
+    [InlineData(TipoRegistroAcceso.Salida)]
+    [InlineData(TipoRegistroAcceso.Entrada)]
+    public async Task Si_la_asignacion_de_la_porteria_se_retira_mientras_espera_el_cerrojo_no_registra(TipoRegistroAcceso tipo)
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        _registros.AlTomarElCerrojo = () => _asignaciones.Filas.Clear();
+
+        var resultado = tipo == TipoRegistroAcceso.Salida ? await Salir(Token()) : await Entrar(Token());
+
+        resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada);
+        _registros.Traza.Should().Contain("deshace");
+    }
+
     // Hallazgo 4: con el Centro dado de baja, la asignación de la portería y los contratos siguen ahí, pero el Centro ya no es
     // un Centro activo del Tenant propietario: no entra nadie, y quien entró antes sigue pudiendo salir (D-4).
     [Fact]
@@ -584,6 +603,9 @@ public partial class ComprobarCredencialTests
         public Guid? CredencialGanadora { get; set; }
         public bool LaBaseRechazaLaParticipacion { get; set; }
 
+        /// <summary>Lo que cambia otra sesión mientras este registro esperaba al cerrojo.</summary>
+        public Action? AlTomarElCerrojo { get; set; }
+
         public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
         {
             Traza.Add("abre");
@@ -608,6 +630,7 @@ public partial class ComprobarCredencialTests
             if (!_enTransaccion)
                 throw new InvalidOperationException("El cerrojo solo dura lo que su transacción.");
             Traza.Add($"cerrojo:{tenantTceId}:{centroId}:{tenantOrigenId}:{trabajadorOrigenId}");
+            AlTomarElCerrojo?.Invoke();
             return Task.CompletedTask;
         }
 
