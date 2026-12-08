@@ -14,7 +14,12 @@ using Microsoft.Extensions.Logging;
 namespace CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 
 /// <summary>
-/// Da de alta o actualiza la declaración única del Trabajador en el Tenant TEC (IN-43a2).
+/// Da de alta o cambia la declaración única del Trabajador en el Tenant TEC (IN-43a2).
+/// <para>
+/// <b>Vigencia (IN-43b, P-6 y D-1).</b> La primera declaración vale desde hoy; un cambio guarda la versión de mañana, o
+/// sustituye la de mañana si ya la había, y nunca toca la versión vigente hoy (<see cref="PerfilTrabajador.Cambiar"/>). La
+/// <c>Version</c> que se compara es la de la última versión, la que ve quien edita.
+/// </para>
 /// <para>
 /// <b>Señal (IN-43b, B-12).</b> Solo si el alta o la actualización se guardan, se emite la señal sin datos
 /// <c>PerfilTrabajadorCambiado</c> con el id del Trabajador (<see cref="ISenalizadorInbound"/>): llega a los Tenants TCE que
@@ -79,6 +84,7 @@ public class DeclararPerfilTrabajadorCommandHandler(
     IPerfilTrabajadorRepository repositorio,
     IUnitOfWork unitOfWork,
     ISenalizadorInbound senalizador,
+    TimeProvider reloj,
     ILogger<DeclararPerfilTrabajadorCommandHandler> logger) : IRequestHandler<DeclararPerfilTrabajadorCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(DeclararPerfilTrabajadorCommand request, CancellationToken cancellationToken)
@@ -94,11 +100,12 @@ public class DeclararPerfilTrabajadorCommandHandler(
             || !await alcanceDatos.TrabajadorVisibleAsync(request.TrabajadorId, cancellationToken))
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
 
+        var hoy = DiaDeNegocio.De(reloj.GetUtcNow().UtcDateTime);
         PerfilTrabajador declaracion;
         try
         {
             declaracion = PerfilTrabajador.Declarar(
-                request.TrabajadorId, request.CodigoPuesto, request.CodigosActividades, request.CodigosRiesgos, request.CodigoConvenio);
+                request.TrabajadorId, request.CodigoPuesto, request.CodigosActividades, request.CodigosRiesgos, request.CodigoConvenio, hoy);
         }
         catch (ArgumentException ex)
         {
@@ -111,32 +118,39 @@ public class DeclararPerfilTrabajadorCommandHandler(
         if (!await repositorio.RiesgosActivosAsync(declaracion.CodigosRiesgos, cancellationToken))
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.RiesgoNoActivo);
 
-        var existente = await repositorio.ObtenerAsync(request.TrabajadorId, cancellationToken);
-        if (existente is not null)
+        // La versión que se guarda: la primera (desde hoy), una nueva desde mañana o la de mañana sustituida (P-6, D-1).
+        PerfilTrabajador guardada;
+        var ultima = await repositorio.ObtenerUltimaAsync(request.TrabajadorId, cancellationToken);
+        if (ultima is not null)
         {
-            if (ConcurrenciaOptimista.Verificar(existente, request.Version, "este perfil") is { } conflicto)
+            if (ConcurrenciaOptimista.Verificar(ultima, request.Version, "este perfil") is { } conflicto)
                 return Result.Fallo<Guid>(conflicto);
 
-            existente.Actualizar(declaracion.CodigoPuesto, declaracion.CodigosActividades,
-                declaracion.CodigosRiesgos, declaracion.CodigoConvenio);
+            var nueva = ultima.Cambiar(declaracion.CodigoPuesto, declaracion.CodigosActividades,
+                declaracion.CodigosRiesgos, declaracion.CodigoConvenio, hoy);
+            if (nueva is not null)
+                repositorio.Agregar(nueva);
+            guardada = nueva ?? ultima;
         }
         else
         {
             if (request.Version != Guid.Empty)
                 return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
             repositorio.Agregar(declaracion);
+            guardada = declaracion;
         }
 
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (existente is null && ex.InnerException is DbException { SqlState: "23505" })
+        catch (DbUpdateException ex) when (guardada != ultima && ex.InnerException is DbException { SqlState: "23505" })
         {
+            // Otra declaración dio de alta a la vez la misma versión (la primera, o la de mañana).
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
         }
 
-        var perfilId = (existente ?? declaracion).Id;
+        var perfilId = guardada.Id;
         await SenalarAsync(request.TrabajadorId, perfilId);
         return Result.Exito(perfilId);
     }

@@ -34,8 +34,10 @@ public class PerfilTrabajadorRepository(CaeManagerDbContext dbContext) : IPerfil
         return activos.ToHashSet(StringComparer.Ordinal).IsSupersetOf(codigosRiesgos);
     }
 
-    public Task<PerfilTrabajador?> ObtenerAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
-        dbContext.ObtenerActualAsync(dbContext.PerfilesTrabajador.Where(p => p.TrabajadorId == trabajadorId), cancellationToken);
+    public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
+        dbContext.ObtenerActualAsync(
+            dbContext.PerfilesTrabajador.Where(p => p.TrabajadorId == trabajadorId).OrderByDescending(p => p.VigenteDesde),
+            cancellationToken);
 
     public void Agregar(PerfilTrabajador perfil) => dbContext.PerfilesTrabajador.Add(perfil);
 }

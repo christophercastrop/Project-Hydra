@@ -4,13 +4,26 @@ using CaeManager.Domain.Inbound.CatalogoBase;
 
 namespace CaeManager.Domain.Inbound.PerfilesTrabajador;
 
-/// <summary>Declaración de puesto, actividades, riesgos y convenio del Trabajador, propiedad del Tenant TEC.</summary>
+/// <summary>
+/// Una versión de la declaración de puesto, actividades, riesgos y convenio del Trabajador, propiedad del Tenant TEC. El
+/// Trabajador tiene una sola declaración (D-4) con versiones por día de inicio (<see cref="VigenteDesde"/>); la que vale un día
+/// es la de inicio más reciente que no pasa de ese día.
+/// <para>
+/// <b>Vigencia (P-6 y D-1, decisiones del 2026-12-05 y del 2026-12-08).</b> La primera declaración vale desde hoy
+/// (<see cref="Declarar"/>): no hay nada vivido que reescribir. Un cambio vale desde mañana (<see cref="Cambiar"/>): crea la
+/// versión de mañana, o sustituye la de mañana si ya la había, y nunca toca una versión ya empezada. La migración
+/// <c>AnadeVigenciaPerfilTrabajador</c> lo repite en la base con un disparador y una clave única por Trabajador y día.
+/// </para>
+/// </summary>
 public sealed class PerfilTrabajador : EntidadConTenant, IVersionable, IPropiedadesSensiblesAuditoria
 {
     public const int LongitudCodigoConvenio = 14;
     public const string PatronCodigoConvenio = "^[0-9]{14}$";
 
     public Guid TrabajadorId { get; private set; }
+
+    /// <summary>Primer día de negocio (Europe/Madrid) en que vale esta versión.</summary>
+    public DateOnly VigenteDesde { get; private set; }
     public string CodigoPuesto { get; private set; } = string.Empty;
     public string CodigoConvenio { get; private set; } = string.Empty;
     public Guid Version { get; private set; } = Guid.NewGuid();
@@ -29,19 +42,40 @@ public sealed class PerfilTrabajador : EntidadConTenant, IVersionable, IPropieda
     {
     }
 
+    /// <summary>La primera declaración del Trabajador: vale desde <paramref name="hoy"/>.</summary>
     public static PerfilTrabajador Declarar(
         Guid trabajadorId, string codigoPuesto, IReadOnlyList<string> codigosActividades,
-        IReadOnlyList<string> codigosRiesgos, string codigoConvenio)
+        IReadOnlyList<string> codigosRiesgos, string codigoConvenio, DateOnly hoy)
     {
         if (trabajadorId == Guid.Empty)
             throw new ArgumentException("Indica el trabajador de la declaración.", nameof(trabajadorId));
 
-        var perfil = new PerfilTrabajador { TrabajadorId = trabajadorId };
-        perfil.Actualizar(codigoPuesto, codigosActividades, codigosRiesgos, codigoConvenio);
+        var perfil = new PerfilTrabajador { TrabajadorId = trabajadorId, VigenteDesde = hoy };
+        perfil.Aplicar(codigoPuesto, codigosActividades, codigosRiesgos, codigoConvenio);
         return perfil;
     }
 
-    public void Actualizar(
+    /// <summary>
+    /// Un cambio sobre esta versión, que tiene que ser la última del Trabajador: vale desde mañana (P-6). Si esta versión aún
+    /// no ha empezado (es la de mañana), la sustituye y devuelve nulo; si ya ha empezado, no la toca (D-1) y devuelve la
+    /// versión nueva de mañana, que hay que dar de alta.
+    /// </summary>
+    public PerfilTrabajador? Cambiar(
+        string codigoPuesto, IReadOnlyList<string> codigosActividades, IReadOnlyList<string> codigosRiesgos,
+        string codigoConvenio, DateOnly hoy)
+    {
+        if (VigenteDesde > hoy)
+        {
+            Aplicar(codigoPuesto, codigosActividades, codigosRiesgos, codigoConvenio);
+            return null;
+        }
+
+        var siguiente = new PerfilTrabajador { TrabajadorId = TrabajadorId, VigenteDesde = hoy.AddDays(1) };
+        siguiente.Aplicar(codigoPuesto, codigosActividades, codigosRiesgos, codigoConvenio);
+        return siguiente;
+    }
+
+    private void Aplicar(
         string codigoPuesto, IReadOnlyList<string> codigosActividades, IReadOnlyList<string> codigosRiesgos,
         string codigoConvenio)
     {

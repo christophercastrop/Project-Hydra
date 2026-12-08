@@ -149,13 +149,42 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task La_base_admite_una_sola_declaracion_por_Trabajador()
+    public async Task La_base_admite_una_sola_version_por_Trabajador_y_dia_y_un_alta_sin_dia_vale_desde_hoy()
     {
+        // El alta sin VigenteDesde es la de la ranura anterior del relevo: el valor por defecto le da hoy, y choca con la de hoy.
         await GuardarPerfilAsync();
         await using var tec = Contexto(_tec.Id, _usuarioTec);
 
         (await FluentActions.Awaiting(() => InsertarAsync(tec, _tec.Id, Convenio)).Should().ThrowAsync<PostgresException>())
             .Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+    }
+
+    [Fact]
+    public async Task La_base_no_deja_cambiar_una_version_ya_empezada_y_si_la_de_manana()
+    {
+        // D-1 en la base: la ranura anterior del relevo actualiza la fila en sitio; si es la vigente, se para.
+        await GuardarPerfilAsync();
+        await using (var cambio = Contexto(_tec.Id, _usuarioTec))
+        {
+            var hoy = await cambio.PerfilesTrabajador.AsNoTracking().SingleAsync();
+            (await Handler(cambio).Handle(Solicitud() with { CodigoPuesto = "soldador", Version = hoy.Version }, CancellationToken.None))
+                .EsExitoso.Should().BeTrue();
+        }
+
+        await using var tec = Contexto(_tec.Id, _usuarioTec);
+        var deHoy = DiaDeNegocio.Hoy();
+        var excepcion = ErrorDePostgres((await FluentActions.Awaiting(() => tec.PerfilesTrabajador
+                .Where(p => p.TrabajadorId == _trabajador && p.VigenteDesde == deHoy)
+                .ExecuteUpdateAsync(p => p.SetProperty(perfil => perfil.CodigoPuesto, "gruista")))
+            .Should().ThrowAsync<Exception>()).Which);
+        excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        excepcion.ConstraintName.Should().Be("TR_PerfilesTrabajador_VersionEmpezadaNoCambia");
+
+        (await tec.PerfilesTrabajador.Where(p => p.TrabajadorId == _trabajador && p.VigenteDesde > deHoy)
+                .ExecuteUpdateAsync(p => p.SetProperty(perfil => perfil.CodigoPuesto, "gruista")))
+            .Should().Be(1, "la de mañana aún no ha empezado");
+        (await tec.PerfilesTrabajador.AsNoTracking().OrderBy(p => p.VigenteDesde).Select(p => p.CodigoPuesto).ToListAsync())
+            .Should().Equal("montador", "gruista");
     }
 
     [Theory]
@@ -262,9 +291,17 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Aplicacion_deja_auditoria_de_alta_y_edicion_en_el_Tenant_propietario_con_el_actor_real()
     {
-        var perfil = await GuardarPerfilAsync();
+        var vigente = await GuardarPerfilAsync();
         await using var tec = Contexto(_tec.Id, _usuarioTec);
-        var anterior = await tec.PerfilesTrabajador.AsNoTracking().SingleAsync();
+        var deHoy = await tec.PerfilesTrabajador.AsNoTracking().SingleAsync();
+        deHoy.VigenteDesde.Should().Be(DiaDeNegocio.Hoy(), "la primera declaración vale desde hoy");
+
+        // Primer cambio: alta de la versión de mañana. Segundo, el mismo día: la sustituye (Modificado).
+        var alta = await Handler(tec).Handle(Solicitud() with { Version = deHoy.Version, CodigoPuesto = "electricista" }, CancellationToken.None);
+        alta.EsExitoso.Should().BeTrue();
+        var perfil = alta.Valor;
+        perfil.Should().NotBe(vigente);
+        var anterior = await tec.PerfilesTrabajador.AsNoTracking().SingleAsync(p => p.Id == perfil);
         var resultado = await Handler(tec).Handle(Solicitud() with
         {
             Version = anterior.Version,
@@ -272,12 +309,15 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         }, CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(perfil);
-        var guardado = await tec.PerfilesTrabajador.AsNoTracking().SingleAsync();
+        var guardado = await tec.PerfilesTrabajador.AsNoTracking().SingleAsync(p => p.Id == perfil);
+        guardado.VigenteDesde.Should().Be(DiaDeNegocio.Hoy().AddDays(1));
         guardado.Version.Should().NotBe(anterior.Version);
         guardado.CodigoPuesto.Should().Be("soldador");
         guardado.CodigoConvenio.Should().Be(Convenio);
         guardado.CodigosActividades.Should().Equal("soldadura");
         guardado.CodigosRiesgos.Should().Equal("polvo");
+        (await tec.PerfilesTrabajador.AsNoTracking().SingleAsync(p => p.Id == vigente)).Should().BeEquivalentTo(deHoy,
+            "D-1: la versión vigente hoy no cambia");
 
         var registros = await tec.RegistrosAuditoria.Where(r => r.EntidadId == perfil).ToListAsync();
         registros.Select(r => r.Accion).Should().BeEquivalentTo(["Creado", "Modificado"]);
@@ -305,7 +345,7 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         // así que aquí no se observa: la emisión la prueba LecturaInboundBajoRuntimeTests.Perfiles.
         return new(new AutorizacionInbound(usuario), usuario, new AlcanceDatosServiceFalso(),
             new PerfilTrabajadorRepository(contexto), contexto,
-            new CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase(contexto),
+            new CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase(contexto), TimeProvider.System,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
     }
 

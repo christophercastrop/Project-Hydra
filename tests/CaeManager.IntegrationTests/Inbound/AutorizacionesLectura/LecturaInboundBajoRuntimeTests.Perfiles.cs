@@ -33,9 +33,35 @@ public partial class LecturaInboundBajoRuntimeTests
         var luis = await contexto.Trabajadores.Where(t => t.Id != _ana && t.Id != _eva && t.Id != _iker).Select(t => t.Id).SingleAsync();
         foreach (var trabajador in new[] { _ana, _eva, luis })
             contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
-                trabajador, Puesto, ["trabajos-en-altura"], ["caida-a-distinto-nivel", "riesgo-electrico"], "12345678901234"));
+                trabajador, Puesto, ["trabajos-en-altura"], ["caida-a-distinto-nivel", "riesgo-electrico"], "12345678901234",
+                CaeManager.Domain.Common.DiaDeNegocio.Hoy()));
         await contexto.SaveChangesAsync();
         return luis;
+    }
+
+    [Fact]
+    public async Task La_lectura_de_perfiles_devuelve_la_version_vigente_hoy_y_no_la_de_ayer_ni_la_de_manana()
+    {
+        // P-6: con versiones de ayer, hoy y mañana, el Tenant TCE lee la de hoy, una sola fila por Trabajador.
+        var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+        await using (var contexto = Contexto(_contratista.Id))
+        {
+            var ayer = PerfilTrabajador.Declarar(_ana, "puesto-de-ayer", [], [], "12345678901234", hoy.AddDays(-1));
+            var deHoy = ayer.Cambiar(Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234", hoy.AddDays(-1))!;
+            var manana = deHoy.Cambiar("puesto-de-manana", [], [], "12345678901234", hoy)!;
+            contexto.PerfilesTrabajador.AddRange(ayer, deHoy, manana);
+            await contexto.SaveChangesAsync();
+        }
+
+        var filas = await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id);
+
+        filas.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new FilaPerfil(_ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"]));
+        (await TrazasDePerfilesAsync()).Should().ContainSingle();
+
+        await using var lectorRuntime = Contexto(_lector.Id, _usuarioLector);
+        (await lectorRuntime.PerfilesTrabajador.IgnoreQueryFilters().CountAsync())
+            .Should().Be(0, "la RLS oculta al Tenant TCE todas las versiones, también la de mañana");
     }
 
     // Identidad propietaria con el contexto firmado del Tenant lector, por SQL directo: así se ven los nombres de las columnas

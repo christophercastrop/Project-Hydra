@@ -178,6 +178,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         solicitud.Programar(hoy, _usuarioAutorizador, hoy);
         Guid trabajadorDeBajaId;
         Guid trabajadorConservadoId;
+        PerfilTrabajador versionDeHoy;
         await using (var siembra = CrearContexto())
         {
             var empresaId = await siembra.Empresas.Select(e => e.Id).FirstAsync();
@@ -191,14 +192,18 @@ public class EjecucionPurgaTests : IAsyncLifetime
             asignacionDeBaja.DarDeBaja(fechaBaja);
             siembra.Asignaciones.AddRange(asignacionDeBaja, new Asignacion(enActivo.Id, _centroId, hoy.AddYears(-1)));
             siembra.PerfilesTrabajador.Add(
-                PerfilTrabajador.Declarar(enActivo.Id, "soldador", ["soldadura"], ["polvo"], "01234567890123"));
+                PerfilTrabajador.Declarar(enActivo.Id, "soldador", ["soldadura"], ["polvo"], "01234567890123", hoy));
+            // IN-43b: el Trabajador del lote ya tiene las versiones de ayer y de hoy; la purga borra todas.
+            var deAyer = PerfilTrabajador.Declarar(deBaja.Id, "montador", ["soldadura"], ["polvo"], "01234567890123", hoy.AddDays(-1));
+            versionDeHoy = deAyer.Cambiar("soldador", ["soldadura"], ["polvo"], "01234567890123", hoy.AddDays(-1))!;
+            siembra.PerfilesTrabajador.AddRange(deAyer, versionDeHoy);
             siembra.SolicitudesPurga.Add(solicitud);
             await siembra.SaveChangesAsync();
         }
 
-        // Otra conexión confirma el alta cuando la purga ya eligió el lote y aún no guardó la anonimización.
+        // Otra conexión confirma el alta de la versión de mañana cuando la purga ya eligió el lote y aún no guardó la anonimización.
         await using var declaracion = CrearContexto(comoRuntime: true);
-        var perfilTardio = PerfilTrabajador.Declarar(trabajadorDeBajaId, "montador", ["soldadura"], ["polvo"], "01234567890123");
+        var perfilTardio = versionDeHoy.Cambiar("montador", ["soldadura"], ["polvo"], "01234567890123", hoy)!;
         declaracion.PerfilesTrabajador.Add(perfilTardio);
         var altaTardia = new AntesDeGuardar(ct => declaracion.SaveChangesAsync(ct));
 
@@ -234,7 +239,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
             asignacion.DarDeBaja(fechaBaja);
             contextoSiembra.Asignaciones.Add(asignacion);
             contextoSiembra.PerfilesTrabajador.Add(
-                PerfilTrabajador.Declarar(trabajador.Id, "montador", ["soldadura"], ["polvo"], "01234567890123"));
+                PerfilTrabajador.Declarar(trabajador.Id, "montador", ["soldadura"], ["polvo"], "01234567890123", DiaDeNegocio.Hoy()));
             await contextoSiembra.SaveChangesAsync();
             trabajadorId = trabajador.Id;
         }

@@ -32,6 +32,7 @@ public class DeclararPerfilTrabajadorCommandTests
         var perfil = _repositorio.Perfil!;
         alta.Valor.Should().Be(perfil.Id);
         perfil.TrabajadorId.Should().Be(_trabajador);
+        perfil.VigenteDesde.Should().Be(Hoy, "la primera declaración vale desde hoy");
         perfil.CodigoPuesto.Should().Be("montador");
         perfil.CodigosActividades.Should().Equal("soldadura");
         perfil.CodigosRiesgos.Should().Equal("polvo");
@@ -39,10 +40,42 @@ public class DeclararPerfilTrabajadorCommandTests
 
         var cambio = await handler.Handle(solicitud with { CodigoPuesto = "soldador", Version = perfil.Version }, CancellationToken.None);
         cambio.EsExitoso.Should().BeTrue();
-        cambio.Valor.Should().Be(alta.Valor);
-        perfil.CodigoPuesto.Should().Be("soldador");
-        _repositorio.Altas.Should().Be(1);
+        var manana = _repositorio.Perfil!;
+        cambio.Valor.Should().Be(manana.Id).And.NotBe(alta.Valor);
+        manana.VigenteDesde.Should().Be(Hoy.AddDays(1), "P-6: un cambio vale desde mañana");
+        manana.CodigoPuesto.Should().Be("soldador");
+        perfil.CodigoPuesto.Should().Be("montador", "D-1: la versión vigente hoy no cambia");
+        _repositorio.Altas.Should().Be(2);
         _guardado.VecesGuardado.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Dos_cambios_el_mismo_dia_sustituyen_la_version_de_manana_y_al_dia_siguiente_se_abre_otra()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+        (await handler.Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var hoy = _repositorio.Perfil!;
+        (await handler.Handle(Solicitud() with { CodigoPuesto = "soldador", Version = hoy.Version }, CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        var manana = _repositorio.Perfil!;
+
+        // Mata: dar de alta otra versión de mañana o comparar la Version con la de hoy en vez de con la última.
+        var segundo = await handler.Handle(Solicitud() with { CodigoPuesto = "electricista", Version = manana.Version }, CancellationToken.None);
+
+        segundo.Valor.Should().Be(manana.Id);
+        _repositorio.Altas.Should().Be(2);
+        manana.CodigoPuesto.Should().Be("electricista");
+        hoy.CodigoPuesto.Should().Be("montador");
+        (await handler.Handle(Solicitud() with { CodigoPuesto = "gruista", Version = hoy.Version }, CancellationToken.None))
+            .Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto, "quien edita ve la última versión, la de mañana");
+
+        _reloj.Ahora = _reloj.Ahora.AddDays(1);
+        (await handler.Handle(Solicitud() with { CodigoPuesto = "gruista", Version = manana.Version }, CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        _repositorio.Perfil!.VigenteDesde.Should().Be(Hoy.AddDays(2));
+        manana.CodigoPuesto.Should().Be("electricista", "ese día ya es el de hoy y no cambia");
+        _repositorio.Altas.Should().Be(3);
     }
 
     [Fact]
@@ -142,6 +175,22 @@ public class DeclararPerfilTrabajadorCommandTests
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
         _guardado.TokensDeGuardado.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Traduce_el_23505_del_alta_de_la_version_de_manana_a_conflicto()
+    {
+        // Dos cambios a la vez sobre la versión de hoy dan de alta la misma versión de mañana: la clave única para a uno.
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+        (await handler.Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        _guardado.ExcepcionAlGuardar = new DbUpdateException("Duplicado", new ExcepcionPostgresFalsa("23505"));
+
+        var resultado = await handler.Handle(
+            Solicitud() with { CodigoPuesto = "soldador", Version = _repositorio.Perfil!.Version }, CancellationToken.None);
+
+        resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+        _guardado.TokensDeGuardado.Should().HaveCount(2, "control: el alta de mañana llegó a intentar guardarse");
     }
 
     [Theory]
@@ -284,8 +333,19 @@ public class DeclararPerfilTrabajadorCommandTests
 
     private DeclararPerfilTrabajadorCommandHandler Handler(
         UsuarioFalso usuario, AlcanceDatosServiceFalso cartera, IAutorizacionInbound? autorizacion = null) =>
-        new(autorizacion ?? new AutorizacionInbound(usuario), usuario, cartera, _repositorio, _guardado, _senalizador,
+        new(autorizacion ?? new AutorizacionInbound(usuario), usuario, cartera, _repositorio, _guardado, _senalizador, _reloj,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
+
+    // Mediodía en Madrid del día de negocio Hoy, lejos de la medianoche.
+    private static readonly DateOnly Hoy = new(2026, 12, 8);
+    private readonly RelojMovil _reloj = new();
+
+    private sealed class RelojMovil : TimeProvider
+    {
+        public DateTimeOffset Ahora { get; set; } = new(2026, 12, 8, 11, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Ahora;
+    }
 
     private sealed class UsuarioFalso(Guid origen, PapelActivo papel, string rol)
         : CurrentUserServiceFalso(Guid.NewGuid(), rol, origen), ICurrentUserService
@@ -330,7 +390,8 @@ public class DeclararPerfilTrabajadorCommandTests
         public Task<bool> RiesgosActivosAsync(IReadOnlyList<string> codigosRiesgos, CancellationToken cancellationToken) =>
             Task.FromResult(codigosRiesgos.All(c => c == "polvo"));
 
-        public Task<PerfilTrabajador?> ObtenerAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
+        // Como la base: la de inicio más reciente. Perfil es la última dada de alta, que siempre es esa.
+        public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
             Task.FromResult(Perfil);
 
         public void Agregar(PerfilTrabajador perfil)

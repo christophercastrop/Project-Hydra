@@ -1,0 +1,142 @@
+﻿using System;
+using Microsoft.EntityFrameworkCore.Migrations;
+
+#nullable disable
+
+namespace CaeManager.Migrations.PostgreSQL.Migrations
+{
+    /// <summary>
+    /// IN-43b, PR 2b-1 (P-6 y D-1, DECISION_LOG del 2026-12-05 y del 2026-12-08): el perfil del Trabajador pasa a tener versiones
+    /// con su día de inicio, en la misma tabla, con una clave única por Trabajador y día. La primera declaración vale desde hoy;
+    /// un cambio, desde mañana; dos cambios el mismo día sustituyen la versión de mañana.
+    /// <list type="bullet">
+    /// <item><b>Datos.</b> <c>VigenteDesde</c> llega con el valor por defecto de hoy (Europe/Madrid), que PostgreSQL evalúa una
+    /// vez al añadir la columna: cada perfil existente queda como versión vigente desde el día de la migración, porque la tabla
+    /// no guarda su fecha de alta.</item>
+    /// <item><b>Una versión ya empezada no cambia</b> (<see cref="VersionEmpezadaNoCambia"/>): un disparador rechaza todo UPDATE
+    /// de una versión que empieza hoy o antes, y el cambio de su día o de su Trabajador. <c>cae_app_runtime</c> ya no tenía
+    /// <c>UPDATE</c> sobre esas dos columnas, y la columna nueva no lo gana. El INSERT y el DELETE no cambian: el alta de una
+    /// versión con un día ya vivido la impide el dominio (<c>PerfilTrabajador.Cambiar</c>), no la base.</item>
+    /// <item><b>Lectura entre Tenants.</b> <c>app_inbound_perfiles_del_contrato</c> devuelve, por Trabajador, la versión de
+    /// inicio más reciente que no pasa de hoy (<see cref="PerfilesDelContratoVigente"/>). Nada más cambia: guardias,
+    /// condición de X-1 y C4, traza, READ COMMITTED y la ausencia de <c>EXECUTE</c> para los roles de aplicación.
+    /// <c>app_inbound_trabajadores_con_perfil_del_contrato</c> (lectura y señal) no cambia: todo Trabajador con alguna versión
+    /// tiene una vigente hoy, porque la primera vale desde el día en que se da de alta.</item>
+    /// <item><b>RLS y purga.</b> Mismas filas, misma tabla: la política <c>aislamiento_tenant</c>, los privilegios y la purga
+    /// por anonimización (que borra por Trabajador) alcanzan a todas las versiones.</item>
+    /// </list>
+    /// <para>
+    /// <b>Ranura anterior del relevo azul/verde.</b> No se borra ni se renombra nada. Su alta, sin <c>VigenteDesde</c>, toma
+    /// hoy; su cambio actualiza la fila que lee primero: si es la versión de mañana, la sustituye, como P-6; si es una ya
+    /// empezada, el disparador lo rechaza y esa declaración falla en vez de reescribir días vividos. <b>Down</b> restaura la
+    /// función anterior, quita el disparador y vuelve a la clave única por Trabajador, que falla si algún Trabajador ya tiene
+    /// dos versiones: no borra versiones.
+    /// </para>
+    /// </summary>
+    public partial class AnadeVigenciaPerfilTrabajador : Migration
+    {
+        public static readonly string VersionEmpezadaNoCambia =
+            """
+            CREATE FUNCTION public.perfil_trabajador_version_empezada_no_cambia() RETURNS trigger
+                LANGUAGE plpgsql
+                SECURITY INVOKER
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+            BEGIN
+                IF OLD."VigenteDesde" <= (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date
+                   OR NEW."VigenteDesde" IS DISTINCT FROM OLD."VigenteDesde"
+                   OR NEW."TrabajadorId" IS DISTINCT FROM OLD."TrabajadorId" THEN
+                    RAISE EXCEPTION 'Una versión del perfil ya empezada no cambia (D-1): un cambio vale desde mañana.'
+                        USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_PerfilesTrabajador_VersionEmpezadaNoCambia';
+                END IF;
+
+                RETURN NEW;
+            END;
+            $$;
+
+            CREATE TRIGGER "TR_PerfilesTrabajador_VersionEmpezadaNoCambia"
+                BEFORE UPDATE ON public."PerfilesTrabajador"
+                FOR EACH ROW EXECUTE FUNCTION public.perfil_trabajador_version_empezada_no_cambia();
+            """.ReplaceLineEndings("\n");
+
+        public const string QuitaVersionEmpezadaNoCambia =
+            """
+            DROP TRIGGER "TR_PerfilesTrabajador_VersionEmpezadaNoCambia" ON public."PerfilesTrabajador";
+            DROP FUNCTION public.perfil_trabajador_version_empezada_no_cambia();
+            """;
+
+        /// <summary>La función de <see cref="AnadeLecturaPerfilesDelContratoInbound"/>, tal cual, como <c>CREATE OR REPLACE</c>.</summary>
+        public static string PerfilesDelContratoAnterior =>
+            UnaSolaVez(AnadeLecturaPerfilesDelContratoInbound.PerfilesDelContrato,
+                "CREATE FUNCTION public.app_inbound_perfiles_del_contrato(", "CREATE OR REPLACE FUNCTION public.app_inbound_perfiles_del_contrato(");
+
+        /// <summary>
+        /// La anterior con tres cambios: una fila por Trabajador (<c>DISTINCT ON</c>), solo versiones que empiezan hoy o antes, y
+        /// de ellas la de inicio más reciente. El <c>REVOKE</c> final se repite tal cual: ningún rol de aplicación la ejecuta.
+        /// </summary>
+        public static string PerfilesDelContratoVigente =>
+            UnaSolaVez(
+                UnaSolaVez(
+                    UnaSolaVez(PerfilesDelContratoAnterior,
+                        "SELECT p.\"TrabajadorId\", p.\"CodigoPuesto\"::text",
+                        "SELECT DISTINCT ON (p.\"TrabajadorId\") p.\"TrabajadorId\", p.\"CodigoPuesto\"::text"),
+                    "WHERE p.\"TenantId\" = v_lec.tenant_contratista",
+                    "WHERE p.\"TenantId\" = v_lec.tenant_contratista\n                       AND p.\"VigenteDesde\" <= v_hoy"),
+                "ORDER BY p.\"TrabajadorId\";",
+                "ORDER BY p.\"TrabajadorId\", p.\"VigenteDesde\" DESC;");
+
+        private static string UnaSolaVez(string texto, string anterior, string nuevo)
+        {
+            var primera = texto.IndexOf(anterior, StringComparison.Ordinal);
+            if (primera < 0 || texto.IndexOf(anterior, primera + anterior.Length, StringComparison.Ordinal) >= 0)
+                throw new InvalidOperationException($"Se esperaba una sola aparición de «{anterior}».");
+            return texto.Remove(primera, anterior.Length).Insert(primera, nuevo);
+        }
+
+        /// <inheritdoc />
+        protected override void Up(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.AddColumn<DateOnly>(
+                name: "VigenteDesde",
+                table: "PerfilesTrabajador",
+                type: "date",
+                nullable: false,
+                defaultValueSql: "(now() AT TIME ZONE 'Europe/Madrid')::date");
+
+            migrationBuilder.DropIndex(
+                name: "IX_PerfilesTrabajador_TenantId_TrabajadorId",
+                table: "PerfilesTrabajador");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_PerfilesTrabajador_TenantId_TrabajadorId_VigenteDesde",
+                table: "PerfilesTrabajador",
+                columns: new[] { "TenantId", "TrabajadorId", "VigenteDesde" },
+                unique: true);
+
+            migrationBuilder.Sql(VersionEmpezadaNoCambia);
+            migrationBuilder.Sql(PerfilesDelContratoVigente);
+        }
+
+        /// <inheritdoc />
+        protected override void Down(MigrationBuilder migrationBuilder)
+        {
+            migrationBuilder.Sql(PerfilesDelContratoAnterior);
+            migrationBuilder.Sql(QuitaVersionEmpezadaNoCambia);
+
+            migrationBuilder.DropIndex(
+                name: "IX_PerfilesTrabajador_TenantId_TrabajadorId_VigenteDesde",
+                table: "PerfilesTrabajador");
+
+            // Falla si algún Trabajador tiene dos versiones, y la transacción de la migración lo deshace todo.
+            migrationBuilder.CreateIndex(
+                name: "IX_PerfilesTrabajador_TenantId_TrabajadorId",
+                table: "PerfilesTrabajador",
+                columns: new[] { "TenantId", "TrabajadorId" },
+                unique: true);
+
+            migrationBuilder.DropColumn(
+                name: "VigenteDesde",
+                table: "PerfilesTrabajador");
+        }
+    }
+}
