@@ -39,6 +39,40 @@ public class ContratoAccesoTests
         return datos;
     }
 
+    /// <summary>Decisión del 2026-12-08: el primer día que se elige para un ajuste no es anterior al inicio del contrato.</summary>
+    [Fact]
+    public void ExigirAjustableDesde_acepta_el_inicio_del_contrato_y_rechaza_el_dia_anterior()
+    {
+        var contrato = Contrato(Fin);
+
+        FluentActions.Invoking(() => contrato.ExigirAjustableDesde(Inicio, null)).Should().NotThrow();
+        FluentActions.Invoking(() => contrato.ExigirAjustableDesde(Inicio.AddDays(10), Fin)).Should().NotThrow();
+        FluentActions.Invoking(() => contrato.ExigirAjustableDesde(Inicio.AddDays(-1), null))
+            .Should().Throw<ArgumentException>().Which.Message.Should().StartWith("Un ajuste no empieza antes que su contrato de acceso.");
+    }
+
+    /// <summary>
+    /// <see cref="ContratoAcceso.ExigirAjustable"/> no mira el inicio: la usan el sustituto desde mañana de un ajuste en vigor,
+    /// alargar su fin y la Actividad, que no eligen un primer día de ajuste.
+    /// </summary>
+    [Fact]
+    public void ExigirAjustable_no_mira_el_inicio_del_contrato()
+    {
+        var contrato = Contrato(Fin);
+
+        FluentActions.Invoking(() => contrato.ExigirAjustable(Inicio.AddDays(-1), null)).Should().NotThrow();
+    }
+
+    /// <summary>ExigirAjustableDesde conserva la guarda del estado y la del fin contratado.</summary>
+    [Fact]
+    public void ExigirAjustableDesde_conserva_las_guardas_del_estado_y_del_fin()
+    {
+        FluentActions.Invoking(() => Contrato(Fin).ExigirAjustableDesde(Inicio, Fin.AddDays(1)))
+            .Should().Throw<ArgumentException>().Which.Message.Should().StartWith("Las fechas no pasan del fin del contrato de acceso.");
+        FluentActions.Invoking(() => EnEstado(EstadoContratoAcceso.Finalizado).ExigirAjustableDesde(Inicio, null))
+            .Should().Throw<InvalidOperationException>();
+    }
+
     [Fact]
     public void Crear_conserva_las_coordenadas_y_nace_abierto_y_activo()
     {
