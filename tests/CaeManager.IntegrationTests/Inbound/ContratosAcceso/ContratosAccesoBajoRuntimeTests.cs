@@ -299,6 +299,19 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
             CentroNombre = "Centro de trabajo del titular",
             ClienteEmpresarialNombre = "Cliente empresarial titular",
         });
+
+        // Con cartera acotada, el filtro de Clientes empresariales y el de Centros también van a SQL.
+        Task<IReadOnlyList<DatosFilaContratoAccesoDto>> ConCartera(IReadOnlyList<Guid> clientes, IReadOnlyList<Guid> centros) =>
+            new ObtenerDatosDeFilasContratoAccesoQueryHandler(contexto, contexto, contexto,
+                    new AlcanceDatosServiceFalso(clienteIds: clientes, centroIds: centros), new AutorizacionInboundQuePermite(), tenant)
+                .Handle(new ObtenerDatosDeFilasContratoAccesoQuery([_contratoVigente, _contratoCaducado]), CancellationToken.None);
+
+        (await ConCartera([_cliente], [_centro])).Should().HaveCount(2)
+            .And.OnlyContain(d => d.CentroNombre == "Centro de trabajo del titular" && d.EmpresaCif == "B10380194");
+        (await ConCartera([_cliente], [Guid.NewGuid()])).Should().HaveCount(2)
+            .And.OnlyContain(d => d.EmpresaNombre == "Empresa contratista" && d.CentroNombre == null && d.ClienteEmpresarialNombre == null,
+                "un Centro fuera del ámbito efectivo no aporta su nombre ni el de su Cliente empresarial");
+        (await ConCartera([_otroCliente], [_centro])).Should().BeEmpty("el contrato de un Cliente empresarial fuera de la cartera no aporta fila");
     }
 
     // ── B-05: estado, condiciones e historial de vigencia ───────────────────────────────────────────────────────────
