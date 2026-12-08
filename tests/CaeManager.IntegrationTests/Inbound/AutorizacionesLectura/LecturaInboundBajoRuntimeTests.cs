@@ -595,14 +595,10 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
             // Lectura inversa X-2 (demo Inbound, P0a): sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_requerimientos"] = "",
-            // Lectura inversa X-2 (demo Inbound, P0b): los veredictos, también sin parámetros.
-            ["app_inbound_tec_veredictos"] = "",
             // Carné del Trabajador (AF-04): las credenciales que cada Tenant TCE emitió, también sin parámetros.
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_ingresos"] = "p_desde date, p_hasta date",
-            // Consentimiento único (B-09a): qué Tenants TEC dejan leer al Tenant TCE del contexto firmado, sin parámetros.
-            ["app_inbound_tce_tenants_tec_con_lectura"] = "",
             // Asignación y corte (B-09a2): los contratos que vinculan al Tenant TEC del contexto y su decisión sobre uno.
             ["app_inbound_tec_contratos_vinculados"] = "",
             ["app_inbound_tec_decidir_contrato"] = "p_contrato uuid, p_aceptar boolean",
@@ -619,7 +615,18 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Asignaciones confirmables, PR 2: la decisión del Tenant TCE sobre una asignación de su contrato y el cupo que lee el
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
+        };
+        // SECURITY DEFINER sin consumidor en la aplicación (EndureceFuncionesDefinerInbound): existen con el mismo contrato que
+        // las públicas, pero ningún rol de aplicación las ejecuta. Darles un consumidor es moverlas a «publicas» con la
+        // autoridad que les falta (participación vigente, consentimiento o la regla de visibilidad del cupo).
+        var sinConsumidor = new Dictionary<string, string>
+        {
+            // Consentimiento único (B-09a): qué Tenants TEC dejan leer al Tenant TCE; no exige participación vigente.
+            ["app_inbound_tce_tenants_tec_con_lectura"] = "",
+            // Asignaciones confirmables, PR 2: el cupo que leería el Tenant TEC; sin regla de visibilidad fijada.
             ["app_inbound_tec_cupo_contrato"] = "p_contrato uuid",
+            // Lectura inversa X-2 (demo Inbound, P0b): los veredictos; no filtra Trabajadores anonimizados.
+            ["app_inbound_tec_veredictos"] = "",
         };
         // Públicas por su forma (SECURITY DEFINER, contexto firmado), pero aún sin EXECUTE para ningún rol de aplicación.
         var publicasSinGrantTodavia = new Dictionary<string, string>
@@ -643,7 +650,20 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // IN-43b: C4 más el perfil declarado en el Tenant TEC, el predicado único de la lectura del perfil y de su señal.
             "app_inbound_trabajadores_con_perfil_del_contrato",
         };
-        funciones.Keys.Should().BeEquivalentTo(publicas.Keys.Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares));
+        funciones.Keys.Should().BeEquivalentTo(
+            publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares));
+
+        foreach (var (nombre, argumentos) in sinConsumidor)
+        {
+            var f = funciones[nombre];
+            f.Definer.Should().BeTrue($"{nombre}: SECURITY DEFINER");
+            f.Propietario.Should().NotBe("cae_app_runtime");
+            f.Config.Should().Be("search_path=pg_catalog, pg_temp", nombre);
+            f.Argumentos.Should().Be(argumentos, nombre);
+            (f.Runtime || f.Soporte || f.Aprovisionamiento || f.Public).Should().BeFalse(
+                $"{nombre}: sin consumidor, ningún rol de aplicación tiene EXECUTE");
+            f.Volatilidad.Should().Be('v', nombre);
+        }
 
         foreach (var (nombre, argumentos) in publicas.Concat(publicasSinGrantTodavia))
         {
@@ -829,8 +849,70 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         }
     }
 
+    // Sin consumidor y sin EXECUTE: la prueba de la confirmación la usa como testigo, con EXECUTE concedido en esta base.
+    [Fact]
+    public async Task El_Down_del_endurecimiento_devuelve_el_EXECUTE_solo_al_runtime_y_el_Up_lo_retira_a_todos()
+    {
+        // Sobre el catálogo ya migrado, en una transacción: privilegios reales (has_function_privilege y la ACL), no el texto.
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+
+        async Task<List<string>> PrivilegiosAsync()
+        {
+            await using var comando = new NpgsqlCommand(
+                """
+                SELECT p.oid::regprocedure::text || ' runtime=' || has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE')::text
+                       || ' soporte=' || has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE')::text
+                       || ' aprovisionamiento=' || has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE')::text
+                       || ' public=' || (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))::text
+                       || ' acl=' || COALESCE(p.proacl::text, '')
+                  FROM pg_proc p
+                 WHERE p.oid = ANY (@firmas::regprocedure[])
+                 ORDER BY 1
+                """, conexion, transaccion);
+            comando.Parameters.AddWithValue("firmas", EndureceFuncionesDefinerInbound.SinConsumidor);
+            var filas = new List<string>();
+            await using var lector = await comando.ExecuteReaderAsync();
+            while (await lector.ReadAsync())
+                filas.Add(lector.GetString(0));
+            return filas;
+        }
+
+        var migracion = new EndureceFuncionesDefinerInbound();
+        var conUp = await PrivilegiosAsync();
+        conUp.Should().HaveCount(3).And.OnlyContain(
+            f => f.Contains(" runtime=false soporte=false aprovisionamiento=false public=false "), "control: el catálogo migrado");
+
+        foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        var conDown = await PrivilegiosAsync();
+        conDown.Should().HaveCount(3).And.OnlyContain(
+            f => f.Contains(" runtime=true soporte=false aprovisionamiento=false public=false "),
+            "el Down vuelve al privilegio con que las creó su migración: EXECUTE solo para cae_app_runtime");
+        // La misma ACL que una vecina creada igual (REVOKE ALL a PUBLIC y a los otros roles, GRANT al runtime) y que esta
+        // migración no retira: los ingresos.
+        await using (var vecina = new NpgsqlCommand(
+                         "SELECT p.proacl::text FROM pg_proc p WHERE p.oid = 'public.app_inbound_tec_ingresos(date,date)'::regprocedure",
+                         conexion, transaccion))
+        {
+            var aclVecina = (string)(await vecina.ExecuteScalarAsync())!;
+            conDown.Should().OnlyContain(f => f.EndsWith(" acl=" + aclVecina, StringComparison.Ordinal), aclVecina);
+        }
+
+        foreach (var operacion in migracion.UpOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        (await PrivilegiosAsync()).Should().Equal(conUp, "el Up vuelve a dejar exactamente la ACL del catálogo migrado");
+        foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        (await PrivilegiosAsync()).Should().Equal(conDown, "y el Down, la de antes del Up");
+
+        await transaccion.RollbackAsync();
+    }
+
     private async Task<List<Guid>> TenantsTecConLecturaAsync(Guid tenantTce, Guid usuario)
     {
+        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.TenantsTecConLectura);
         await using var contexto = Contexto(tenantTce, usuario);
         return await contexto.Database.SqlQueryRaw<Guid>(
             """SELECT "TenantTecId" AS "Value" FROM public.app_inbound_tce_tenants_tec_con_lectura()""").ToListAsync();
@@ -1644,7 +1726,11 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // AlineaLecturaRequerimientosTecConCapas (B-15b) y LecturaRequerimientosTecConInclusionesYEquivalencias (segundo corte de
         // X-2) redefinen después app_inbound_tec_requerimientos() con más columnas, y CREATE OR REPLACE no cambia el tipo de
         // retorno: se parte de lo que deja esta migración, que es lo que restaura el Down de B-15b (borra la función, sea cual sea
-        // la definición vigente, y la vuelve a crear).
+        // la definición vigente, y la vuelve a crear). Antes, EndureceFuncionesDefinerInbound, más reciente todavía, vuelve a
+        // dejar las credenciales y los ingresos con el texto de esta migración (sin el filtro del Trabajador vivo) y devuelve
+        // EXECUTE a los veredictos: se compara con lo que deja esta migración, no con lo que dejan las posteriores.
+        foreach (var operacion in new EndureceFuncionesDefinerInbound().DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
         foreach (var operacion in new AlineaLecturaRequerimientosTecConCapas().DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
 

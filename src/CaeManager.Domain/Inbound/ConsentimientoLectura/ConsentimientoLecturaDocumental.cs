@@ -7,7 +7,8 @@ namespace CaeManager.Domain.Inbound.ConsentimientoLectura;
 /// que los lean todos los Tenants TCE con los que tenga un contrato de acceso en TALVEG, también los futuros. No incluye
 /// ninguna conexión por API. Esta fila sola no da lectura: cuentan además <see cref="RevocacionLecturaTenantTce"/>, el
 /// contrato de acceso y los Trabajadores asignados con la asignación Confirmada por el Tenant TCE. El Tenant TCE nunca la ve (RLS); solo sabe si lee por
-/// <c>app_inbound_tce_tenants_tec_con_lectura()</c>.
+/// <c>app_inbound_autorizacion_del_contrato(uuid)</c>, que aplica <c>app_inbound_lectura_del_contrato</c>.
+/// (<c>app_inbound_tce_tenants_tec_con_lectura()</c> sigue en la base, sin <c>EXECUTE</c> para ningún rol de aplicación.)
 /// <para>
 /// Solo añade: la única transición es <see cref="Revocar"/>, global, una vez y definitiva; volver a consentir es otra fila.
 /// Un índice único filtrado y un disparador lo repiten en la base. El texto legal no vive aquí (B9-1), solo su versión.

@@ -303,8 +303,20 @@ public class ConsentimientoLecturaBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Sin_consumidor_el_runtime_no_la_ejecuta_ni_con_contexto_firmado_y_con_EXECUTE_si()
+    {
+        // Sin EXECUTE desde EndureceFuncionesDefinerInbound: el mismo contexto firmado que lee abajo recibe 42501.
+        var excepcion = await Assert.ThrowsAsync<PostgresException>(() => TenantsTecConLecturaAsync(conceder: false));
+        excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        excepcion.MessageText.Should().NotContain("Sin contexto firmado", "lo niega el privilegio, no la comprobación del contexto");
+
+        (await TenantsTecConLecturaAsync()).Should().Equal([_tec.Id], "control: con EXECUTE concedido en esta base, la misma llamada lee");
+    }
+
+    [Fact]
     public async Task Sin_contexto_firmado_la_funcion_responde_42501()
     {
+        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.TenantsTecConLectura);
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena), n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
             .Options;
@@ -322,6 +334,7 @@ public class ConsentimientoLecturaBajoRuntimeTests : IAsyncLifetime
     {
         // El token es de OTRO, que también tiene un contrato Activo vinculado con el Tenant TEC, pero el Tenant TEC no lo
         // confirmó. La conexión puede escribir app.tenant_id, pero no firmar el contexto.
+        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.TenantsTecConLectura);
         await using var contexto = Contexto(_otro.Id, _usuarioOtro);
         await contexto.Database.OpenConnectionAsync();
         await contexto.Database.ExecuteSqlAsync($"SELECT set_config('app.tenant_id', {_tce.Id.ToString()}, false)");
@@ -456,8 +469,12 @@ public class ConsentimientoLecturaBajoRuntimeTests : IAsyncLifetime
 
     private static readonly string[] Tablas = ["ConsentimientosLecturaDocumental", "ConfirmacionesTenantTce", "RevocacionesLecturaTenantTce"];
 
-    private async Task<List<Guid>> TenantsTecConLecturaAsync()
+    // La función está sin consumidor y sin EXECUTE: sus reglas se fijan con EXECUTE concedido en esta base
+    // (FuncionesInboundSinConsumidorDePrueba), salvo en la prueba que fija el 42501.
+    private async Task<List<Guid>> TenantsTecConLecturaAsync(bool conceder = true)
     {
+        if (conceder)
+            await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.TenantsTecConLectura);
         await using var contexto = Contexto(_tce.Id, _usuarioTce);
         return await contexto.Database.SqlQueryRaw<Guid>(
             """SELECT "TenantTecId" AS "Value" FROM public.app_inbound_tce_tenants_tec_con_lectura()""").ToListAsync();

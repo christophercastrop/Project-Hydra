@@ -9,6 +9,7 @@ using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
@@ -45,14 +46,16 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _gestorTce = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
 
-    // Trabajadores del Tenant TEC: identificadores de otro Tenant, sin FK.
-    private readonly Guid _conCarne = Guid.NewGuid();
-    private readonly Guid _revocado = Guid.NewGuid();
-    private readonly Guid _reemitido = Guid.NewGuid();
-    private readonly Guid _sinEvidencia = Guid.NewGuid();
-    private readonly Guid _soloEnFinalizado = Guid.NewGuid();
-    private readonly Guid _credencialEliminada = Guid.NewGuid();
-    private readonly Guid _deOtroTec = Guid.NewGuid();
+    // Trabajadores de su Tenant TEC: la credencial del Tenant TCE los nombra sin FK, y la función solo devuelve credenciales
+    // de un Trabajador del Tenant TEC del contexto que existe y no está eliminado ni anonimizado
+    // (EndureceFuncionesDefinerInbound). Todos existen, para que cada exclusión de abajo se deba a su propia regla.
+    private Guid _conCarne;
+    private Guid _revocado;
+    private Guid _reemitido;
+    private Guid _sinEvidencia;
+    private Guid _soloEnFinalizado;
+    private Guid _credencialEliminada;
+    private Guid _deOtroTec;
 
     private Guid _centroSinFin;
     private Guid _centroConFin;
@@ -85,6 +88,11 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         _centroConFin = centroConFin.Id;
         _centroFinalizado = centroFinalizado.Id;
         _finContrato = _hoy.AddDays(30);
+
+        var propios = await TrabajadoresAsync(_tec.Id, 6);
+        (_conCarne, _revocado, _reemitido, _sinEvidencia, _soloEnFinalizado, _credencialEliminada) =
+            (propios[0], propios[1], propios[2], propios[3], propios[4], propios[5]);
+        _deOtroTec = (await TrabajadoresAsync(_otroTec.Id, 1))[0];
 
         ContratoAcceso Contrato(Guid centro, DateOnly? fin = null)
         {
@@ -151,6 +159,25 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         filas.Single(f => f.CentroId == _centroConFin).VigenteHasta.Should().Be(_finContrato);
         filas.Should().OnlyContain(f => f.FechaDatosUtc > DateTime.UtcNow.AddMinutes(-5), "es el instante de la lectura");
         (await CentroDelContratoFinalizadoExisteAsync()).Should().BeTrue("control: el Centro del contrato Finalizado existe");
+    }
+
+    [Fact]
+    public async Task La_credencial_de_un_Trabajador_anonimizado_o_eliminado_no_sale_y_la_del_vivo_si()
+    {
+        var antes = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Select(f => f.TrabajadorOrigenId).ToList();
+        antes.Should().Contain([_conCarne, _revocado, _reemitido], "control de partida");
+
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _conCarne)).Anonimizar(DateTime.UtcNow);
+            (await contexto.Trabajadores.SingleAsync(t => t.Id == _revocado)).MarcarComoEliminado(_usuarioTec);
+            await contexto.SaveChangesAsync();
+        }
+
+        var despues = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Select(f => f.TrabajadorOrigenId).ToList();
+        despues.Should().NotContain(_conCarne, "el Trabajador está anonimizado");
+        despues.Should().NotContain(_revocado, "el Trabajador está eliminado");
+        despues.Should().Contain(_reemitido, "control: la credencial de un Trabajador vivo del mismo Tenant TEC sigue saliendo");
     }
 
     [Fact]
@@ -356,6 +383,22 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         comando.Parameters.AddWithValue("centro", _centroFinalizado);
         comando.Parameters.AddWithValue("tec", _tec.Id);
         return (long)(await comando.ExecuteScalarAsync())! == 1;
+    }
+
+    // DNI de prueba con su letra de control: el número de orden y la letra que le toca.
+    private static string Dni(int i) => $"{i:D8}{"TRWAGMYFPDXBNJZSQVHLCKE"[i % 23]}";
+
+    private async Task<Guid[]> TrabajadoresAsync(Guid tenant, int cuantos)
+    {
+        await using var contexto = Contexto(tenant);
+        var propia = new Empresa("Empresa propia del Tenant TEC", "B10380194");
+        contexto.Empresas.Add(propia);
+        await contexto.SaveChangesAsync();
+        var trabajadores = Enumerable.Range(0, cuantos)
+            .Select(i => Trabajador.DeEmpresa(propia.Id, $"Trabajador {i}", "Prueba", Dni(i))).ToArray();
+        contexto.Trabajadores.AddRange(trabajadores);
+        await contexto.SaveChangesAsync();
+        return trabajadores.Select(t => t.Id).ToArray();
     }
 
     private CredencialAcceso Emitir(Guid tenantOrigen, Guid trabajador, DateTime momento) =>
