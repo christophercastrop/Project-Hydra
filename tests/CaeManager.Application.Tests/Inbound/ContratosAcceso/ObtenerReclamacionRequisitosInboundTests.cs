@@ -538,6 +538,27 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task Dos_equivalentes_pendientes_distintos_pueden_cubrir_los_dos_niveles_del_requisito()
+    {
+        var poliza = Tipo("Póliza de responsabilidad civil general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var certificado = Tipo("Certificado de cobertura", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        var seguroDelClienteEmpresarial = Requisito(exigencias, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        _plantillas.Plantillas.Add(exigencias);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, _seguroDelCentro));
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(certificado, seguroDelClienteEmpresarial));
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        Subido(null, poliza);
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Which;
+        pendiente.TipoDocumentoId.Should().Be(_seguro.Id);
+
+        Subido(null, certificado);
+
+        (await Consultar()).Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
+    }
+
+    [Fact]
     public async Task Una_entrada_retirada_del_indice_no_quita_el_requisito()
     {
         Subido(null, _seguro).Retirar(Ahora.UtcDateTime);

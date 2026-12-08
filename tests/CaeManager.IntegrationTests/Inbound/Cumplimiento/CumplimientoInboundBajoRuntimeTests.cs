@@ -27,10 +27,12 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.IntegrationTests.Arranque;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace CaeManager.IntegrationTests.Inbound.Cumplimiento;
@@ -283,6 +285,115 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task La_pasada_diaria_retira_la_proyeccion_al_pasar_el_fin_pactado_del_contrato()
+    {
+        var ultimoDia = DiaDeNegocio.Hoy();
+        var diaSiguiente = ultimoDia.AddDays(1);
+        var reloj = new Reloj(ultimoDia);
+        var tce = new Tenant("Tenant TCE de fin pactado");
+        var tec = new Tenant("Tenant TEC de fin pactado");
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(contexto, tec.Id, ultimoDia, reloj, fechaFin: ultimoDia);
+        var otraEmpresa = new Empresa("Otra Empresa contratista de prueba", "B10380202");
+        contexto.Empresas.Add(otraEmpresa);
+        await contexto.SaveChangesAsync();
+        var vencidoSinProyeccion = ContratoAcceso.Crear(contrato.ClienteEmpresarialId, contrato.CentroId,
+            otraEmpresa.Id, ultimoDia.AddDays(-10), ultimoDia.AddDays(-1), null);
+        vencidoSinProyeccion.VincularTenantContratista(tec.Id);
+        contexto.ContratosAcceso.Add(vencidoSinProyeccion);
+        await contexto.SaveChangesAsync();
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(4);
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), reloj);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, contrato.Participaciones.Single().Id,
+            null, tipos[0].Id, ultimoDia);
+        var apto = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, ultimoDia);
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(apto);
+
+        reloj.FijarDia(diaSiguiente);
+        await PublicarPasadaAsync(arnes, despachador, tce.Id, diaSiguiente);
+
+        var evento = (await contexto.EventosBandejaSalida.AsNoTracking()
+            .Where(e => e.Tipo == RecalcularCumplimientoInbound.TipoEstable).ToListAsync()).Should().ContainSingle().Which;
+        evento.AgregadoId.Should().Be(contrato.Id);
+        evento.ClaveIdempotencia.Should().Be($"dia:{diaSiguiente.DayNumber}:{contrato.Id:N}");
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(apto);
+        (await handler.Handle(consulta with { Fecha = diaSiguiente }, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Dos_recalculos_del_mismo_contrato_se_serializan_y_se_despachan_sin_reintentos()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var reloj = new Reloj(hoy);
+        var tce = new Tenant("Tenant TCE de recálculos concurrentes");
+        var tec = new Tenant("Tenant TEC de recálculos concurrentes");
+        var bloqueoTomado = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var liberar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Guid primerId = default;
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, s =>
+        {
+            s.RemoveAll<ISuscriptorEventoBandejaSalida>();
+            s.AddScoped<SuscriptorCumplimientoInbound>();
+            s.AddScoped<ISuscriptorEventoBandejaSalida>(sp => new SuscriptorConPausa(
+                sp.GetRequiredService<SuscriptorCumplimientoInbound>(), async (evento, ct) =>
+                {
+                    if (evento.Id == primerId)
+                    {
+                        var contextoDelDespacho = sp.GetRequiredService<CaeManagerDbContext>();
+                        bloqueoTomado.TrySetResult(((NpgsqlConnection)contextoDelDespacho.Database.GetDbConnection()).ProcessID);
+                        await liberar.Task.WaitAsync(ct);
+                    }
+                }));
+        }, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(contexto, tec.Id, hoy, reloj, conEvidencias: false);
+        var bandeja = ambito.ServiceProvider.GetRequiredService<IBandejaSalidaEventos>();
+        bandeja.Registrar(new RecalcularCumplimientoInbound(contrato.Id, "primer-recalculo"));
+        bandeja.Registrar(new RecalcularCumplimientoInbound(contrato.Id, "segundo-recalculo"));
+        await contexto.SaveChangesAsync();
+        var eventos = await contexto.EventosBandejaSalida.AsNoTracking().ToListAsync();
+        primerId = eventos.Single(e => e.ClaveIdempotencia == "primer-recalculo").Id;
+        var segundoId = eventos.Single(e => e.ClaveIdempotencia == "segundo-recalculo").Id;
+        (await contexto.EstadosCumplimientoInbound.AnyAsync()).Should().BeFalse();
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var despachos = new List<Task> { despachador.DespacharEventoAsync(tce.Id, primerId, plazo.Token) };
+        try
+        {
+            var pid = await bloqueoTomado.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            var segundo = despachador.DespacharEventoAsync(tce.Id, segundoId, plazo.Token);
+            despachos.Add(segundo);
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(arnes.CadenaPropietario, pid, segundo,
+                "el segundo recálculo espera el cerrojo transaccional del contrato");
+        }
+        finally
+        {
+            liberar.TrySetResult();
+            await Task.WhenAll(despachos);
+        }
+
+        eventos = await contexto.EventosBandejaSalida.AsNoTracking().ToListAsync();
+        eventos.Should().HaveCount(2).And.OnlyContain(e => e.Estado == EstadoEventoBandejaSalida.Despachado && e.Intentos == 0);
+        (await contexto.ProcesamientosEventoBandejaSalida.Select(p => p.EventoId).ToListAsync())
+            .Should().BeEquivalentTo([primerId, segundoId]);
+        var filas = await contexto.EstadosCumplimientoInbound.AsNoTracking().ToListAsync();
+        filas.Select(f => f.TipoDocumentoId).Should().BeEquivalentTo(tipos.Where(t => !t.RevelaSalud).Select(t => t.Id));
+        filas.Should().OnlyContain(f => f.ContratoAccesoId == contrato.Id && f.Revision == 1);
+        var cambios = await contexto.CambiosCumplimientoInbound.AsNoTracking().ToListAsync();
+        cambios.Select(c => c.EstadoCumplimientoId).Should().BeEquivalentTo(filas.Select(f => f.Id));
+        cambios.Should().OnlyContain(c => c.Revision == 1);
+    }
+
+    [Fact]
     public async Task El_historial_solo_admite_insercion_y_el_borrado_excepcional_del_superusuario()
     {
         var hoy = DiaDeNegocio.Hoy();
@@ -340,7 +451,11 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         }
     }
 
-    private static async Task<ArnesDeArranqueRuntime> CrearArnesAsync(Reloj reloj, params Tenant[] tenants)
+    private static Task<ArnesDeArranqueRuntime> CrearArnesAsync(Reloj reloj, params Tenant[] tenants) =>
+        CrearArnesAsync(reloj, null, tenants);
+
+    private static async Task<ArnesDeArranqueRuntime> CrearArnesAsync(
+        Reloj reloj, Action<IServiceCollection>? configurar, params Tenant[] tenants)
     {
         var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: false, serviciosAdicionales: s =>
         {
@@ -354,6 +469,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             s.AddScoped<ITiposDocumentoQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
             s.AddSingleton<DespachadorBandejaSalida>();
             s.AgregarCumplimientoInbound();
+            configurar?.Invoke(s);
         });
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(arnes.CadenaPropietario).Options;
         await using var propietario = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
@@ -372,7 +488,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     }
 
     private static async Task<(ContratoAcceso Contrato, TipoDocumento[] Tipos)> SembrarAsync(
-        CaeManagerDbContext contexto, Guid tec, DateOnly hoy, Reloj reloj)
+        CaeManagerDbContext contexto, Guid tec, DateOnly hoy, Reloj reloj, DateOnly? fechaFin = null, bool conEvidencias = true)
     {
         var cliente = Empresa.CrearComoCliente("Cliente empresarial de prueba", "B10380186", false, null, null);
         var contratista = new Empresa("Empresa contratista de prueba", "B10380194");
@@ -390,11 +506,14 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(OrigenRequisito.PropioTenant,
                 ModoVigenciaRequisito.LaPoneElDocumento, null, tipo == tipos[4] ? 4 : null, true, null, DestinatarioRequisito.Todos,
                 TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
-        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, hoy.AddDays(-10), null, null);
+        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, hoy.AddDays(-10), fechaFin, null);
         contrato.VincularTenantContratista(tec);
         contexto.PlantillasRequisitos.Add(plantilla);
         contexto.ContratosAcceso.Add(contrato);
         await contexto.SaveChangesAsync();
+
+        if (!conEvidencias)
+            return (contrato, tipos);
 
         var repositorio = new EvidenciaInboundRepository(contexto, reloj);
         await DarAsync(tipos[0], hoy);
@@ -414,6 +533,19 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         static TipoDocumento Tipo(string nombre, int orden, bool salud = false) => new(nombre, null, false, orden,
             salud ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa,
             sensibilidad: salud ? SensibilidadDocumental.CategoriaEspecialSalud : SensibilidadDocumental.SinDatosPersonales);
+    }
+
+    private sealed class SuscriptorConPausa(SuscriptorCumplimientoInbound suscriptor,
+        Func<EventoBandejaSalidaLeido, CancellationToken, Task> pausar) : ISuscriptorEventoBandejaSalida
+    {
+        public string Nombre => suscriptor.Nombre;
+        public bool Atiende(string tipo) => suscriptor.Atiende(tipo);
+
+        public async Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
+        {
+            await suscriptor.ProcesarAsync(evento, cancellationToken);
+            await pausar(evento, cancellationToken);
+        }
     }
 
     private sealed class Reloj(DateOnly dia) : TimeProvider

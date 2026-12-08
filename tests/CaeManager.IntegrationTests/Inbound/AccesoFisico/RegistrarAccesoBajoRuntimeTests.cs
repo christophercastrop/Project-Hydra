@@ -132,6 +132,37 @@ public class RegistrarAccesoBajoRuntimeTests : IAsyncLifetime
         (fila.CentroId, fila.RegistradoPorUsuarioId).Should().Be((_asignado.CentroId, (Guid?)_portero));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_salida_empatada_en_hora_de_ocurrencia_cierra_la_entrada(bool empataTambienElRegistro)
+    {
+        var ocurrido = DateTime.UtcNow.AddMinutes(-30);
+        var sujeto = new RegistroAcceso.Sujeto(_credencial.Id, _tecT.Id, _trabajador, "Ana Pérez");
+        var entrada = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            _asignado, sujeto, VeredictoRegistroAcceso.Autorizado, ocurrido, ocurrido, _portero, null, Guid.NewGuid());
+        var salida = RegistroAcceso.RegistrarSalida(entrada, MedioRegistroAcceso.PorteriaWeb, sujeto,
+            VeredictoRegistroAcceso.Autorizado, ocurrido, empataTambienElRegistro ? ocurrido : ocurrido.AddSeconds(1),
+            _portero, null, Guid.NewGuid());
+
+        var menor = Guid.CreateVersion7(new DateTimeOffset(ocurrido));
+        var mayor = Guid.CreateVersion7(new DateTimeOffset(ocurrido.AddSeconds(1)));
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+        {
+            // Si el registro desempata, el Id mayor es el de la entrada para que ambos criterios sean observables.
+            contexto.Entry(entrada).Property(r => r.Id).CurrentValue = empataTambienElRegistro ? menor : mayor;
+            contexto.Entry(salida).Property(r => r.Id).CurrentValue = empataTambienElRegistro ? mayor : menor;
+            contexto.RegistrosAcceso.AddRange(entrada, salida);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using (var contexto = Contexto(_tceX.Id, _portero, Roles.ControlAcceso))
+            (await Salida(contexto, _asignado.CentroId, Guid.NewGuid())).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+
+        await using var control = Contexto(_tceX.Id);
+        (await control.RegistrosAcceso.Select(r => r.Id).ToListAsync()).Should().BeEquivalentTo([entrada.Id, salida.Id]);
+    }
+
     [Fact]
     public async Task La_portería_no_registra_en_un_Centro_que_no_tiene_asignado()
     {

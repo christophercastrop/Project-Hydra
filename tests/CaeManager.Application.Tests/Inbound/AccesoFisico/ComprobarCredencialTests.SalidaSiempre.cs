@@ -2,7 +2,9 @@ using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 using Xunit;
 
@@ -139,6 +141,34 @@ public partial class ComprobarCredencialTests
 
         (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.CredencialNoValida);
         _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada);
+    }
+
+    [Fact]
+    public async Task La_credencial_reemitida_cierra_la_entrada_de_la_anterior_con_el_veredicto_actual()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        var aptitud = Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        var entrada = _registros.Filas.Single();
+        entrada.ParticipacionContratoAccesoId.Should().NotBeNull();
+        _credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _portero, Ahora.UtcDateTime);
+        var reemitida = CredencialAcceso.Emitir(
+            new(_tenantContratista, _trabajador, _credencial.SujetoNombre, _credencial.SujetoDocumentoIdentidad),
+            _portero, Ahora.UtcDateTime, _credencial.Serie);
+        _credenciales.Filas.Add(reemitida);
+        var token = _firmante.Firmar(new CredencialParaFirmar(reemitida.Id, reemitida.Serie,
+            [new CentroConFechaMaxima(_centro, FechaMaxima)])).Single();
+        aptitud.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide", _portero, Ahora.UtcDateTime);
+
+        var resultado = await Salir(token);
+
+        resultado.Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
+        var salida = _registros.Filas[^1];
+        salida.CredencialId.Should().Be(reemitida.Id);
+        salida.ContratoAccesoId.Should().Be(entrada.ContratoAccesoId);
+        salida.ParticipacionContratoAccesoId.Should().Be(entrada.ParticipacionContratoAccesoId);
+        salida.VeredictoAlRegistrar.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
     }
 
     // ---------------------------------------------------------------- Comprobar: la portería ofrece la salida

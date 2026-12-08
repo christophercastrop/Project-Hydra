@@ -17,8 +17,8 @@ namespace CaeManager.Application.Tests.Inbound.Requisitos;
 /// comparten sus dos consumidores: los ajustes de requisito y el «No aplica» (<see cref="PlantillasQueAlcanzanContrato.FiltrarAsync"/>)
 /// y la resolución por capas de la aptitud (<see cref="ValoradorRequisitoInbound.ExigidosAsync"/>). Cada caso de borde comprueba
 /// que los dos dan el resultado esperado, y no solo que coinciden: un cambio en el criterio compartido los movería a la vez. Las
-/// Actividades del caso ya cuentan hoy, así que la diferencia deliberada entre los dos (qué Actividades del contrato se pasan)
-/// no interviene. Los datos son ficticios.
+/// Actividades de los casos compartidos cuentan hoy. El caso de la Actividad cerrada comprueba la diferencia entre ambos
+/// consumidores cuando ya pasó su último día. Los datos son ficticios.
 /// </summary>
 public class PlantillasQueAlcanzanContratoTests
 {
@@ -151,6 +151,20 @@ public class PlantillasQueAlcanzanContratoTests
         aptitud.Should().BeFalse();
         (await Exigencias(otro)).Pedidos(otro.Id, null, EntidadRequisito.Trabajador, null)
             .Should().ContainSingle("al otro contrato sí le alcanza").Which.TipoDocumentoId.Should().Be(_formacion.Id);
+    }
+
+    [Fact]
+    public async Task Una_Actividad_cuyo_ultimo_dia_ya_paso_conserva_su_plantilla_para_los_ajustes()
+    {
+        var plantilla = ConActividad(_contrato, PlantillaRequisitos.ParaActividad(_soldadura));
+        var ayer = Hoy.AddDays(-1);
+        _contratos.ListaActividades.Single().Cerrar(_contrato, ayer, "Fin de los trabajos", _usuario, Ahora.AddDays(-1).UtcDateTime);
+        Con(plantilla);
+
+        var (ajustes, aptitud) = await AlcanzaAlContrato(plantilla);
+
+        ajustes.Should().BeTrue("los ajustes y el «No aplica» siguen viendo la plantilla");
+        aptitud.Should().BeFalse("el requisito solo se pide hasta el último día de la Actividad");
     }
 
     // ── Apoyo ────────────────────────────────────────────────────────────────────────
