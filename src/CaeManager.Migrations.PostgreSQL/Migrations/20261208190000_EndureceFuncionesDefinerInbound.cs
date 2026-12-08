@@ -23,9 +23,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// anonimizado (o que ya no existe en el Tenant TEC) responde <c>NoEncontrada</c> sin escribir, la misma respuesta que da
     /// hoy a una asignación que no existe o que no es del contrato: la aplicación ya la conoce y no hace falta un resultado
     /// nuevo. Rechazar no cambia. La comprobación va justo después de encontrar la asignación, antes de <c>Retirada</c> y de
-    /// <c>SinCambios</c>, para que esas respuestas no distingan a un Trabajador que la base ya no muestra. No bloquea la fila
-    /// del Trabajador: anonimizarlo justo después de la confirmación es el mismo caso que anonimizarlo un día más tarde, y lo
-    /// cubren los lectores y el recuento del cupo, que ya excluyen al Trabajador anonimizado.</item>
+    /// <c>SinCambios</c>, para que esas respuestas no distingan a un Trabajador que la base ya no muestra. Bloquea la fila
+    /// del Trabajador con <c>FOR SHARE</c> hasta el COMMIT: una baja o una anonimización en curso no puede confirmarse entre
+    /// la comprobación y el UPDATE de la asignación (la de antes se espera y la de después espera a la decisión).</item>
     /// <item><b>Sin consumidor, sin <c>EXECUTE</c></b>: <c>app_inbound_tce_tenants_tec_con_lectura()</c>,
     /// <c>app_inbound_tec_cupo_contrato(uuid)</c> y <c>app_inbound_tec_veredictos()</c> no las llama ningún handler de la
     /// aplicación (<c>ILectorVeredictosTec</c> está registrado, pero nadie lo inyecta). Se retira <c>EXECUTE</c> a los tres
@@ -79,11 +79,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         public const string ConfirmarExigeTrabajadorVivo =
             """
             -- Confirmar exige un Trabajador vivo del Tenant TEC: uno eliminado o anonimizado responde como una asignación
-                -- que no existe, antes de Retirada y SinCambios. Rechazar no lo mira.
-                IF p_confirmar AND NOT EXISTS (SELECT 1 FROM public."Trabajadores" t
-                                                WHERE t."TenantId" = v_tec AND t."Id" = v_trabajador
-                                                  AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL) THEN
-                    RETURN 'NoEncontrada';
+                -- que no existe, antes de Retirada y SinCambios. Rechazar no lo mira. FOR SHARE hasta el COMMIT: la baja y
+                -- la anonimización son UPDATE de columnas que no son clave (FOR NO KEY UPDATE), que choca con FOR SHARE y
+                -- no con FOR KEY SHARE. Una que llegue antes se espera y, al confirmarse, la fila ya no cumple el WHERE.
+                IF p_confirmar THEN
+                    PERFORM 1 FROM public."Trabajadores" t
+                     WHERE t."TenantId" = v_tec AND t."Id" = v_trabajador
+                       AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL
+                       FOR SHARE;
+                    IF NOT FOUND THEN
+                        RETURN 'NoEncontrada';
+                    END IF;
                 END IF;
                 IF v_retirada IS NOT NULL THEN
             """;

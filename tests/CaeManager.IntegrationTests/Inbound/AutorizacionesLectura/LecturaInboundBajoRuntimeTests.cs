@@ -850,6 +850,66 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin consumidor y sin EXECUTE: la prueba de la confirmación la usa como testigo, con EXECUTE concedido en esta base.
+    [Fact]
+    public async Task El_Down_del_endurecimiento_devuelve_el_EXECUTE_solo_al_runtime_y_el_Up_lo_retira_a_todos()
+    {
+        // Sobre el catálogo ya migrado, en una transacción: privilegios reales (has_function_privilege y la ACL), no el texto.
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+
+        async Task<List<string>> PrivilegiosAsync()
+        {
+            await using var comando = new NpgsqlCommand(
+                """
+                SELECT p.oid::regprocedure::text || ' runtime=' || has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE')::text
+                       || ' soporte=' || has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE')::text
+                       || ' aprovisionamiento=' || has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE')::text
+                       || ' public=' || (p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0))::text
+                       || ' acl=' || COALESCE(p.proacl::text, '')
+                  FROM pg_proc p
+                 WHERE p.oid = ANY (@firmas::regprocedure[])
+                 ORDER BY 1
+                """, conexion, transaccion);
+            comando.Parameters.AddWithValue("firmas", EndureceFuncionesDefinerInbound.SinConsumidor);
+            var filas = new List<string>();
+            await using var lector = await comando.ExecuteReaderAsync();
+            while (await lector.ReadAsync())
+                filas.Add(lector.GetString(0));
+            return filas;
+        }
+
+        var migracion = new EndureceFuncionesDefinerInbound();
+        var conUp = await PrivilegiosAsync();
+        conUp.Should().HaveCount(3).And.OnlyContain(
+            f => f.Contains(" runtime=false soporte=false aprovisionamiento=false public=false "), "control: el catálogo migrado");
+
+        foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        var conDown = await PrivilegiosAsync();
+        conDown.Should().HaveCount(3).And.OnlyContain(
+            f => f.Contains(" runtime=true soporte=false aprovisionamiento=false public=false "),
+            "el Down vuelve al privilegio con que las creó su migración: EXECUTE solo para cae_app_runtime");
+        // La misma ACL que una vecina creada igual (REVOKE ALL a PUBLIC y a los otros roles, GRANT al runtime) y que esta
+        // migración no retira: los ingresos.
+        await using (var vecina = new NpgsqlCommand(
+                         "SELECT p.proacl::text FROM pg_proc p WHERE p.oid = 'public.app_inbound_tec_ingresos(date,date)'::regprocedure",
+                         conexion, transaccion))
+        {
+            var aclVecina = (string)(await vecina.ExecuteScalarAsync())!;
+            conDown.Should().OnlyContain(f => f.EndsWith(" acl=" + aclVecina, StringComparison.Ordinal), aclVecina);
+        }
+
+        foreach (var operacion in migracion.UpOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        (await PrivilegiosAsync()).Should().Equal(conUp, "el Up vuelve a dejar exactamente la ACL del catálogo migrado");
+        foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        (await PrivilegiosAsync()).Should().Equal(conDown, "y el Down, la de antes del Up");
+
+        await transaccion.RollbackAsync();
+    }
+
     private async Task<List<Guid>> TenantsTecConLecturaAsync(Guid tenantTce, Guid usuario)
     {
         await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.TenantsTecConLectura);

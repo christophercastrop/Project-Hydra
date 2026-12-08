@@ -27,6 +27,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
+using CaeManager.IntegrationTests.Operaciones;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
@@ -266,6 +267,56 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
         (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: false)).Should().Be("Rechazada", "rechazar no cambia");
         (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: false)).Should().Be("Rechazada");
         (await EstadoAsync(_luis)).Estado.Should().Be("Rechazada");
+    }
+
+    [Fact]
+    public async Task Confirmar_bloquea_al_Trabajador_frente_a_una_anonimizacion_a_la_vez_en_los_dos_ordenes()
+    {
+        // Primero la decisión: confirma a Luis y no termina; la anonimización de Luis en el Tenant TEC espera a su COMMIT.
+        await using (var decision = Contexto(_tce.Id, _gestorTce))
+        await using (var transaccion = await decision.Database.BeginTransactionAsync())
+        {
+            (await new DecisorAsignacionTrabajadorTceEnBase(decision).DecidirAsync(_contrato, _luis, confirmar: true, superarCupo: false))
+                .Should().Be(RespuestaDecisionAsignacion.Confirmada);
+            var pid = ((NpgsqlConnection)decision.Database.GetDbConnection()).ProcessID;
+
+            var anonimizacion = AnonimizarAsync(_trabajadorLuis);
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, anonimizacion,
+                "la anonimización espera el FOR SHARE que la confirmación tomó sobre el Trabajador");
+            await transaccion.CommitAsync();
+            await anonimizacion;
+        }
+
+        (await EstadoAsync(_luis)).Estado.Should().Be("Confirmada", "la anonimización llegó después de la decisión");
+
+        // Después al revés: la anonimización de Eva está a medias y la confirmación espera; al terminar, Eva ya no se confirma.
+        await using (var anonimizacion = new NpgsqlConnection(_cadena))
+        {
+            await anonimizacion.OpenAsync();
+            await using var transaccion = await anonimizacion.BeginTransactionAsync();
+            await using (var marcar = new NpgsqlCommand(
+                             """UPDATE public."Trabajadores" SET "AnonimizadoEnUtc" = now() WHERE "Id" = @id""", anonimizacion, transaccion))
+            {
+                marcar.Parameters.AddWithValue("id", _trabajadorEva);
+                (await marcar.ExecuteNonQueryAsync()).Should().Be(1);
+            }
+
+            var confirmacion = DecidirAsync(_tce.Id, _gestorTce, _contrato, _eva, confirmar: true);
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, anonimizacion.ProcessID, confirmacion,
+                "la confirmación espera a la anonimización en curso antes de mirar al Trabajador");
+            await transaccion.CommitAsync();
+            (await confirmacion).Should().Be("NoEncontrada", "al confirmarse la anonimización, la fila ya no cumple la condición");
+        }
+
+        (await EstadoAsync(_eva)).Estado.Should().Be("PendienteDeConfirmar");
+    }
+
+    private async Task AnonimizarAsync(Guid trabajador)
+    {
+        await Task.Yield();
+        await using var contexto = Contexto(_tec.Id);
+        (await contexto.Trabajadores.SingleAsync(t => t.Id == trabajador)).Anonimizar(DateTime.UtcNow);
+        await contexto.SaveChangesAsync();
     }
 
     [Fact]

@@ -90,14 +90,14 @@ public class EndureceFuncionesDefinerInboundTests
     }
 
     [Fact]
-    public void Confirmar_exige_Trabajador_vivo_antes_de_Retirada_y_rechazar_no_lo_mira()
+    public void Confirmar_exige_y_bloquea_un_Trabajador_vivo_antes_de_Retirada_y_rechazar_no_lo_mira()
     {
         var decision = Normalizado(Up[2]);
         var comprobacion = decision.IndexOf(
-            "IF p_confirmar AND NOT EXISTS (SELECT 1 FROM public.\"Trabajadores\" t WHERE t.\"TenantId\" = v_tec AND t.\"Id\" = v_trabajador AND NOT t.\"EstaEliminado\" AND t.\"AnonimizadoEnUtc\" IS NULL) THEN RETURN 'NoEncontrada'; END IF;",
+            "IF p_confirmar THEN PERFORM 1 FROM public.\"Trabajadores\" t WHERE t.\"TenantId\" = v_tec AND t.\"Id\" = v_trabajador AND NOT t.\"EstaEliminado\" AND t.\"AnonimizadoEnUtc\" IS NULL FOR SHARE; IF NOT FOUND THEN RETURN 'NoEncontrada'; END IF; END IF;",
             StringComparison.Ordinal);
-        comprobacion.Should().BeGreaterThan(-1);
-        comprobacion.Should().BeLessThan(decision.IndexOf("IF v_retirada IS NOT NULL THEN", StringComparison.Ordinal),
+        comprobacion.Should().BeGreaterThan(-1,
+            "la misma lectura que mira la baja y la anonimización bloquea la fila con FOR SHARE (FOR KEY SHARE no choca con su UPDATE)"); comprobacion.Should().BeLessThan(decision.IndexOf("IF v_retirada IS NOT NULL THEN", StringComparison.Ordinal),
             "Retirada y SinCambios no distinguen a un Trabajador que la base ya no muestra");
         comprobacion.Should().BeGreaterThan(decision.IndexOf("SELECT a.\"Estado\"::text, a.\"RetiradaEnUtc\", a.\"TrabajadorId\" INTO v_estado, v_retirada, v_trabajador", StringComparison.Ordinal));
         decision.Should().NotContain("'Trabajador", "ninguna respuesta nueva: la aplicación ya conoce NoEncontrada");
