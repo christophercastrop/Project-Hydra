@@ -32,7 +32,7 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
     }
 
     public CambioCumplimientoInbound? Aplicar(
-        string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha, bool revelaSalud = false)
+        string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha, bool revelaSalud = false, bool guardarHistorial = true)
     {
         var soloEstadoActual = SoloEstadoActual || revelaSalud;
         if (soloEstadoActual)
@@ -49,11 +49,20 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
         Vencimiento = vencimiento;
         SoloEstadoActual = soloEstadoActual;
         Revision++;
-        return SoloEstadoActual ? null : new CambioCumplimientoInbound(this, fecha);
+        return SoloEstadoActual || !guardarHistorial ? null : new CambioCumplimientoInbound(this, fecha, estado, causa, vencimiento);
+    }
+
+    public CambioCumplimientoInbound? RegistrarCambioHistorico(string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha)
+    {
+        if (SoloEstadoActual)
+            return null;
+
+        Revision++;
+        return new CambioCumplimientoInbound(this, fecha, estado, causa, vencimiento);
     }
 }
 
-/// <summary>Una transición observada. La revisión ordena los cambios del mismo día de negocio.</summary>
+/// <summary>Una transición observada o reconstruida. La revisión ordena los cambios del mismo día de negocio.</summary>
 public sealed class CambioCumplimientoInbound : EntidadConTenant
 {
     public Guid EstadoCumplimientoId { get; private set; }
@@ -65,13 +74,13 @@ public sealed class CambioCumplimientoInbound : EntidadConTenant
 
     private CambioCumplimientoInbound() { }
 
-    internal CambioCumplimientoInbound(EstadoCumplimientoInbound estado, DateOnly fecha)
+    internal CambioCumplimientoInbound(EstadoCumplimientoInbound fila, DateOnly fecha, string? estado, string? causa, DateOnly? vencimiento)
     {
-        EstadoCumplimientoId = estado.Id;
-        Revision = estado.Revision;
+        EstadoCumplimientoId = fila.Id;
+        Revision = fila.Revision;
         FechaEfecto = fecha;
-        Estado = estado.Estado;
-        Causa = estado.Causa;
-        Vencimiento = estado.Vencimiento;
+        Estado = estado;
+        Causa = causa;
+        Vencimiento = vencimiento;
     }
 }

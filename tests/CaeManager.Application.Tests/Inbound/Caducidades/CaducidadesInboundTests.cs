@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -461,6 +462,124 @@ public class CaducidadesInboundTests
         cambio.FechaEfecto.Should().Be(DiaDeNegocio.Hoy(new RelojCumplimiento()));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Los_avisos_del_lunes_y_del_martes_conservan_la_fecha_de_cada_validacion(bool martesPrimero)
+    {
+        var lunes = Hoy.AddDays(2);
+        var martes = lunes.AddDays(1);
+        var miercoles = martes.AddDays(1);
+        var otroTipo = Tipo("Licencia", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(otroTipo, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        var contexto = new CumplimientoFalso();
+        await CrearSuscriptor(contexto).ProcesarAsync(new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", AhoraUtc), CancellationToken.None);
+
+        Dar(_seguro, venc: miercoles.AddDays(10), validadaEnUtc: DiaDeNegocio.InicioEnUtc(lunes));
+        var avisoDeB = Aviso(contexto, _evidencias[^1], aceptada: true);
+        Dar(otroTipo, venc: miercoles.AddDays(10), validadaEnUtc: DiaDeNegocio.InicioEnUtc(martes));
+        var avisoDeA = Aviso(contexto, _evidencias[^1], aceptada: true);
+        var suscriptor = CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(miercoles));
+        var entregas = martesPrimero ? new[] { avisoDeA, avisoDeB } : new[] { avisoDeB, avisoDeA };
+
+        await suscriptor.ProcesarAsync(entregas[0], CancellationToken.None);
+        contexto.Actuales.Should().OnlyContain(f => f.Estado == nameof(EstadoAptitudInbound.Apto));
+        contexto.CambioAFecha(otroTipo.Id, lunes)!.Estado.Should().Be(nameof(EstadoAptitudInbound.NoApto));
+        if (!martesPrimero)
+            contexto.CambioAFecha(otroTipo.Id, miercoles)!.FechaEfecto.Should().Be(miercoles);
+
+        await suscriptor.ProcesarAsync(entregas[1], CancellationToken.None);
+        contexto.CambioAFecha(_seguro.Id, lunes)!.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        contexto.CambioAFecha(otroTipo.Id, lunes)!.Estado.Should().Be(nameof(EstadoAptitudInbound.NoApto));
+        var acreditacionA = contexto.CambioAFecha(otroTipo.Id, martes)!;
+        (acreditacionA.Estado, acreditacionA.FechaEfecto).Should().Be((nameof(EstadoAptitudInbound.Apto), martes));
+    }
+
+    [Fact]
+    public async Task El_rechazo_del_lunes_sigue_en_el_historial_si_ya_se_proceso_la_revalidacion_del_martes()
+    {
+        var lunes = Hoy.AddDays(2);
+        var martes = lunes.AddDays(1);
+        var contexto = new CumplimientoFalso();
+        Dar(_seguro, venc: martes.AddDays(10));
+        var evidencia = _evidencias.Single();
+        await CrearSuscriptor(contexto).ProcesarAsync(Aviso(contexto, evidencia, aceptada: true), CancellationToken.None);
+        evidencia.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario,
+            DiaDeNegocio.InicioEnUtc(martes).AddMinutes(-1));
+        var rechazo = Aviso(contexto, evidencia, aceptada: false);
+        evidencia.Validar(_usuario, DiaDeNegocio.InicioEnUtc(martes));
+        var revalidacion = Aviso(contexto, evidencia, aceptada: true);
+        var suscriptor = CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(martes.AddDays(1)));
+
+        await suscriptor.ProcesarAsync(revalidacion, CancellationToken.None);
+        await suscriptor.ProcesarAsync(rechazo, CancellationToken.None);
+        await suscriptor.ProcesarAsync(rechazo, CancellationToken.None);
+
+        var cambio = contexto.CambioAFecha(_seguro.Id, lunes)!;
+        (cambio.Estado, cambio.Causa, cambio.FechaEfecto).Should()
+            .Be((nameof(EstadoAptitudInbound.NoApto), nameof(CausaNoAptitudInbound.SinDocumentoValidado), lunes));
+        contexto.CambioAFecha(_seguro.Id, martes)!.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        contexto.Actuales.Should().ContainSingle().Which.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        contexto.Historial.Should().ContainSingle(c => c.FechaEfecto == lunes);
+    }
+
+    [Fact]
+    public async Task Un_rechazo_tras_una_validacion_del_mismo_dia_corrige_el_cierre_del_lunes()
+    {
+        var lunes = Hoy.AddDays(2);
+        var martes = lunes.AddDays(1);
+        var inicioDelLunes = DiaDeNegocio.InicioEnUtc(lunes);
+        var inicioDelMartes = DiaDeNegocio.InicioEnUtc(martes);
+        var contexto = new CumplimientoFalso();
+        Dar(_seguro, venc: martes.AddDays(10), validadaEnUtc: inicioDelLunes);
+        var evidencia = _evidencias.Single();
+        await CrearSuscriptor(contexto, inicioDelLunes).ProcesarAsync(Aviso(contexto, evidencia, aceptada: true), CancellationToken.None);
+        evidencia.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario, inicioDelMartes.AddMinutes(-1));
+
+        await CrearSuscriptor(contexto, inicioDelMartes).ProcesarAsync(Aviso(contexto, evidencia, aceptada: false), CancellationToken.None);
+
+        var lunesAlCierre = contexto.CambioAFecha(_seguro.Id, lunes)!;
+        (lunesAlCierre.Estado, lunesAlCierre.Causa).Should()
+            .Be((nameof(EstadoAptitudInbound.NoApto), nameof(CausaNoAptitudInbound.SinDocumentoValidado)));
+    }
+
+    [Fact]
+    public async Task Un_aviso_sin_referencia_fecha_la_acreditacion_con_el_dia_de_observacion_en_Madrid()
+    {
+        var lunes = Hoy.AddDays(2);
+        var martes = lunes.AddDays(1);
+        var inicioDelMartes = DiaDeNegocio.InicioEnUtc(martes);
+        Dar(_seguro, venc: martes.AddDays(10), validadaEnUtc: inicioDelMartes);
+        var contexto = new CumplimientoFalso();
+        var antiguo = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoPorVeredicto,
+            1, _contrato.Id, JsonSerializer.Serialize(new { ContratoAccesoId = _contrato.Id }), inicioDelMartes.AddMinutes(-1));
+
+        await CrearSuscriptor(contexto, inicioDelMartes).ProcesarAsync(antiguo, CancellationToken.None);
+
+        var cambio = contexto.Historial.Should().ContainSingle().Which;
+        (cambio.Estado, cambio.FechaEfecto).Should().Be((nameof(EstadoAptitudInbound.Apto), martes));
+    }
+
+    [Fact]
+    public async Task Una_validacion_despachada_tras_el_vencimiento_conserva_la_acreditacion_y_la_caducidad_en_D_mas_uno()
+    {
+        var lunes = Hoy.AddDays(2);
+        var martes = lunes.AddDays(1);
+        var jueves = martes.AddDays(2);
+        var contexto = new CumplimientoFalso();
+        Dar(_seguro, venc: lunes, validadaEnUtc: DiaDeNegocio.InicioEnUtc(lunes));
+        var aviso = Aviso(contexto, _evidencias.Single(), aceptada: true);
+
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(jueves)).ProcesarAsync(aviso, CancellationToken.None);
+
+        var acreditacion = contexto.CambioAFecha(_seguro.Id, lunes)!;
+        (acreditacion.Estado, acreditacion.FechaEfecto).Should().Be((nameof(EstadoAptitudInbound.Apto), lunes));
+        var caducidad = contexto.CambioAFecha(_seguro.Id, martes)!;
+        (caducidad.Estado, caducidad.Causa, caducidad.FechaEfecto).Should()
+            .Be((nameof(EstadoAptitudInbound.NoApto), nameof(CausaNoAptitudInbound.Vencido), martes));
+    }
+
     [Fact]
     public async Task Dos_participaciones_TEC_materializan_los_mismos_requisitos_que_la_valoracion_del_contrato_completo()
     {
@@ -574,24 +693,43 @@ public class CaducidadesInboundTests
         baja.FechaEfecto.Should().Be(Hoy);
     }
 
-    private SuscriptorCumplimientoInbound CrearSuscriptor(CumplimientoFalso contexto) =>
+    private SuscriptorCumplimientoInbound CrearSuscriptor(CumplimientoFalso contexto, DateTime? ahoraUtc = null) =>
         new(contexto, contexto, _contratos, new EvidenciasQueryContextFalso(_evidencias),
-            _plantillasConsulta, _tipos, new RelojCumplimiento());
+            _plantillasConsulta, _tipos, new RelojCumplimiento(ahoraUtc));
 
-    private sealed class RelojCumplimiento : TimeProvider
+    private static EventoBandejaSalidaLeido Aviso(CumplimientoFalso contexto, EvidenciaInbound evidencia, bool aceptada)
     {
-        public override DateTimeOffset GetUtcNow() => new(AhoraUtc);
+        var instante = aceptada ? evidencia.ValidadaEnUtc : evidencia.RechazadaEnUtc!.Value;
+        var aviso = new RecalcularCumplimientoInbound(evidencia.ContratoAccesoId, Guid.NewGuid().ToString(),
+            evidencia.Id, instante, DiaDeNegocio.De(instante), aceptada);
+        var payload = JsonSerializer.Serialize(aviso);
+        contexto.Veredictos.Add(payload);
+        return new(Guid.NewGuid(), aviso.Tipo, aviso.VersionEsquema, aviso.AgregadoId, payload, instante);
+    }
+
+    private sealed class RelojCumplimiento(DateTime? ahoraUtc = null) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(ahoraUtc ?? AhoraUtc);
     }
 
     private sealed class CumplimientoFalso : IEstadoCumplimientoInboundContext, IEstadoCumplimientoInboundQueryContext
     {
         public List<EstadoCumplimientoInbound> Actuales { get; } = [];
         public List<CambioCumplimientoInbound> Historial { get; } = [];
+        public List<string> Veredictos { get; } = [];
         public IQueryable<EstadoCumplimientoInbound> EstadosCumplimientoInbound => new TestAsyncQueryable<EstadoCumplimientoInbound>(Actuales.AsQueryable());
         public IQueryable<CambioCumplimientoInbound> CambiosCumplimientoInbound => new TestAsyncQueryable<CambioCumplimientoInbound>(Historial.AsQueryable());
         public Task SerializarRecalculoAsync(Guid contratoId) => Task.CompletedTask;
+        public Task<List<string>> LeerVeredictosAsync(Guid contratoId, CancellationToken cancellationToken) => Task.FromResult(Veredictos);
         public void Agregar(EstadoCumplimientoInbound estado) => Actuales.Add(estado);
         public void Agregar(CambioCumplimientoInbound cambio) => Historial.Add(cambio);
+
+        public CambioCumplimientoInbound? CambioAFecha(Guid tipo, DateOnly dia)
+        {
+            var fila = Actuales.Single(f => f.TipoDocumentoId == tipo);
+            return Historial.Where(c => c.EstadoCumplimientoId == fila.Id && c.FechaEfecto <= dia)
+                .OrderByDescending(c => c.FechaEfecto).ThenByDescending(c => c.Revision).FirstOrDefault();
+        }
     }
 
     // ── Preparación ─────────────────────────────────────────────────────────────
@@ -626,14 +764,14 @@ public class CaducidadesInboundTests
 
     private void Dar(
         TipoDocumento tipo, DateOnly? venc = null, DateOnly? emision = null, ConclusionAptitud? conclusion = null,
-        Guid? trabajador = null) =>
+        Guid? trabajador = null, DateTime? validadaEnUtc = null) =>
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(trabajador, trabajador is null ? "Montajes Moncayo S.L." : "Pilar Sanjuán Aznar",
                 trabajador is null ? null : "12345678Z"),
             emision ?? new DateOnly(2026, 1, 1), venc, soloConclusionAptitud: conclusion is not null, conclusion,
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
-            _usuario, AhoraUtc));
+            _usuario, validadaEnUtc ?? AhoraUtc));
 
     private sealed class ConfiguracionQueryContextFalso(List<ConfiguracionInboundTenant> configuraciones) : IConfiguracionInboundQueryContext
     {

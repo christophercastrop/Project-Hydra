@@ -1,4 +1,6 @@
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Persistence;
@@ -24,6 +26,9 @@ public class EvidenciaInboundRepository(CaeManagerDbContext dbContext, TimeProvi
     public async Task RegistrarCambioDeVeredictoAsync(EvidenciaInbound evidencia, CancellationToken cancellationToken)
     {
         var bandeja = new BandejaSalidaEventos(dbContext, reloj ?? TimeProvider.System);
+        var aceptada = evidencia.Estado == EstadoAcreditacion.Aceptada;
+        var instante = aceptada ? evidencia.ValidadaEnUtc : evidencia.RechazadaEnUtc!.Value;
+        var fecha = DiaDeNegocio.De(instante);
         Registrar(evidencia.ContratoAccesoId);
 
         // shortcut: los veredictos de Trabajador invalidan el Centro con la misma señal técnica, acotar por sujeto cuando el volumen lo requiera
@@ -38,6 +43,7 @@ public class EvidenciaInboundRepository(CaeManagerDbContext dbContext, TimeProvi
         }
 
         void Registrar(Guid contratoId) =>
-            bandeja.Registrar(new RecalcularCumplimientoInbound(contratoId, $"veredicto:{Guid.NewGuid():N}", PorVeredicto: true));
+            bandeja.Registrar(new RecalcularCumplimientoInbound(contratoId, $"veredicto:{Guid.NewGuid():N}",
+                evidencia.Id, instante, fecha, evidencia.SoloConclusionAptitud ? null : aceptada));
     }
 }

@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
@@ -34,6 +35,7 @@ internal sealed record ResultadoRequisito(
     EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento, Guid? ContratoAjenoId = null)
 {
     public DateOnly? FechaEfectoPorTiempo { get; init; }
+    public DateOnly? FechaValidacion { get; init; }
 }
 
 /// <summary>
@@ -378,7 +380,7 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     public static List<RequisitoValorado> Evaluar(
         IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
-        IReadOnlySet<Guid>? ajenas = null) =>
+        IReadOnlySet<Guid>? ajenas = null, Func<EvidenciaInbound, bool>? estaAceptada = null) =>
         exigidos
             .Select(efectivo =>
             {
@@ -403,7 +405,8 @@ internal static class ValoradorRequisitoInbound
                         // no el tipo del Tenant TCE.
                         var exigido = revelaSalud ? x with { ToleranciaDias = 0 } : x;
                         var resultado = MejorDe(
-                            exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(), ajenas ?? new HashSet<Guid>(), hoy);
+                            exigido, delTipo.Where(estaAceptada ?? EvidenciasInboundProyeccion.EstaAceptada).ToList(),
+                            ajenas ?? new HashSet<Guid>(), hoy);
                         return (Resultado: resultado, HayRechazada: delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada));
                     })
                     .ToList();
@@ -518,11 +521,13 @@ internal static class ValoradorRequisitoInbound
         if (hoy.DayNumber <= dia.DayNumber + tolerancia)
             return new ResultadoRequisito(EstadoAptitudInbound.EnTolerancia, null, dia)
             {
-                FechaEfectoPorTiempo = dia.AddDays(1)
+                FechaEfectoPorTiempo = dia.AddDays(1),
+                FechaValidacion = DiaDeNegocio.De(evidencia.ValidadaEnUtc)
             };
         return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, dia)
         {
-            FechaEfectoPorTiempo = dia.AddDays(tolerancia + 1)
+            FechaEfectoPorTiempo = dia.AddDays(tolerancia + 1),
+            FechaValidacion = DiaDeNegocio.De(evidencia.ValidadaEnUtc)
         };
     }
 

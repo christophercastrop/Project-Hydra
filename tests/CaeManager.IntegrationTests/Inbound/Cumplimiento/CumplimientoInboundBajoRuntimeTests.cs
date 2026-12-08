@@ -132,7 +132,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var seguro = filas.Single(e => e.TipoDocumentoId == tipos[0].Id);
         var ultimoCambio = await contexto.CambiosCumplimientoInbound.Where(c => c.EstadoCumplimientoId == seguro.Id)
             .OrderByDescending(c => c.Revision).FirstAsync();
-        ultimoCambio.FechaEfecto.Should().Be(diaDePasada, "un veredicto fuera de orden no se antepone al último Cambio");
+        ultimoCambio.FechaEfecto.Should().Be(diaDeDespacho, "la revalidación conserva su fecha aunque el reloj de la bandeja sea anterior");
         ultimoCambio.Causa.Should().Be(nameof(CausaNoAptitudInbound.Vencido));
 
         var segundaPasada = hoy.AddDays(7);
@@ -188,9 +188,14 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         foreach (var aviso in avisos)
         {
             aviso.Tipo.Should().Be(RecalcularCumplimientoInbound.TipoPorVeredicto);
+            aviso.VersionEsquema.Should().Be(2);
             using var datos = JsonDocument.Parse(aviso.Payload);
-            datos.RootElement.EnumerateObject().Select(p => p.Name).Should().Equal(nameof(RecalcularCumplimientoInbound.ContratoAccesoId));
+            datos.RootElement.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
+                [nameof(RecalcularCumplimientoInbound.ContratoAccesoId), nameof(RecalcularCumplimientoInbound.EvidenciaId),
+                    nameof(RecalcularCumplimientoInbound.InstanteVeredictoUtc), nameof(RecalcularCumplimientoInbound.FechaEfectiva)]);
             datos.RootElement.GetProperty(nameof(RecalcularCumplimientoInbound.ContratoAccesoId)).GetGuid().Should().Be(aviso.AgregadoId);
+            datos.RootElement.GetProperty(nameof(RecalcularCumplimientoInbound.EvidenciaId)).GetGuid().Should().Be(noAptoA.Id);
+            datos.RootElement.GetProperty(nameof(RecalcularCumplimientoInbound.FechaEfectiva)).GetString().Should().Be(hoy.ToString("yyyy-MM-dd"));
         }
 
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(2);

@@ -340,6 +340,11 @@ public partial class CaeManagerDbContext(
 
     IQueryable<CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound> CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext.EstadosCumplimientoInbound => EstadosCumplimientoInbound;
     IQueryable<CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound> CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext.CambiosCumplimientoInbound => CambiosCumplimientoInbound;
+    Task<List<string>> CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.LeerVeredictosAsync(
+        Guid contratoId, CancellationToken cancellationToken) =>
+        EventosBandejaSalida.AsNoTracking().Where(e => e.AgregadoId == contratoId && e.VersionEsquema == 2
+            && e.Tipo == CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.RecalcularCumplimientoInbound.TipoPorVeredicto)
+            .Select(e => e.Payload).ToListAsync(cancellationToken);
     void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound estado) => EstadosCumplimientoInbound.Add(estado);
     void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound cambio) => CambiosCumplimientoInbound.Add(cambio);
 

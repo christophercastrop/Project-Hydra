@@ -10,7 +10,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 
 public sealed record CumplimientoInboundAFechaDto(EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento);
 
-/// <summary>Último estado observado en el día de negocio pedido, en un contrato visible para quien alcanza el Tenant TCE entero.</summary>
+/// <summary>Estado documental efectivo al cierre del día de negocio pedido, en un contrato visible para quien alcanza el Tenant TCE entero.</summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerCumplimientoInboundAFechaQuery(Guid ContratoAccesoId, Guid ParticipacionId,
     Guid? TrabajadorOrigenId, Guid TipoDocumentoId, DateOnly Fecha) : IRequest<CumplimientoInboundAFechaDto?>;
