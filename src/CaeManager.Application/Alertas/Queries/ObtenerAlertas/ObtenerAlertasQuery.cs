@@ -42,8 +42,17 @@ namespace CaeManager.Application.Alertas.Queries.ObtenerAlertas;
 /// para Documentos existentes sin vigencia) — el hueco funcional exacto que
 /// señala el informe de madurez.
 /// </summary>
+/// <param name="IdsDeClientesEmpresariales">
+/// Opcional: solo las alertas atribuidas (<see cref="AlertaDto.ClienteId"/>) a estos Clientes empresariales, con la misma
+/// atribución y el mismo alcance de quien mira que sin filtro. <c>null</c> (por defecto) calcula todas, como siempre; una lista
+/// vacía no devuelve ninguna. El filtro estrecha las lecturas (Centros de esos Clientes y Trabajadores asignados a ellos),
+/// pero no cambia qué es una alerta ni a quién se atribuye: una alerta de vigencia de un Trabajador cuyo Cliente principal es otro
+/// no cuenta aquí, y las de Empresa (sin Cliente empresarial) no se calculan. Con filtro nunca se devuelven alertas sin Cliente
+/// empresarial (<see cref="AlertaDto.ClienteId"/> <c>null</c>), tampoco la faltante de un Centro visible cuya Empresa no se lee:
+/// todo el resultado pasa por un filtro final por <see cref="AlertaDto.ClienteId"/>.
+/// </param>
 [AreaDelEncargo("Alertas")]
-public record ObtenerAlertasQuery : IRequest<IReadOnlyList<AlertaDto>>;
+public record ObtenerAlertasQuery(IReadOnlyList<Guid>? IdsDeClientesEmpresariales = null) : IRequest<IReadOnlyList<AlertaDto>>;
 
 /// <param name="CentroId">
 /// Se rellena para alertas de "documento faltante" con el Centro de Trabajo del par evaluado.
@@ -111,7 +120,7 @@ public class ObtenerAlertasQueryHandler(
         var centroIdsVisibles = await alcanceDatos.ObtenerCentroIdsVisiblesAsync(cancellationToken);
         var empresaIdsVisibles = await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken);
 
-        return await CalcularAsync(trabajadorIdsVisibles, centroIdsVisibles, empresaIdsVisibles, cancellationToken);
+        return await CalcularAsync(trabajadorIdsVisibles, centroIdsVisibles, empresaIdsVisibles, cancellationToken, request.IdsDeClientesEmpresariales);
     }
 
     /// <summary>
@@ -122,12 +131,42 @@ public class ObtenerAlertasQueryHandler(
     /// <c>null</c> indica que la dimensión correspondiente se lee sin restricción. Usado por
     /// <c>EnvioAlertasVencimientoHostedService</c> (Infrastructure) para un
     /// resumen diario por correo sin cartera, dentro de un
-    /// <c>AmbitoTenantExplicito</c> ya establecido por tenant.
+    /// <c>AmbitoTenantExplicito</c> ya establecido por tenant. <paramref name="idsDeClientesEmpresariales"/> es el filtro opcional de
+    /// <see cref="ObtenerAlertasQuery.IdsDeClientesEmpresariales"/>.
     /// </summary>
     public async Task<IReadOnlyList<AlertaDto>> CalcularAsync(
         IReadOnlyList<Guid>? trabajadorIdsVisibles, IReadOnlyList<Guid>? centroIdsVisibles,
-        IReadOnlyList<Guid>? empresaIdsVisibles, CancellationToken cancellationToken)
+        IReadOnlyList<Guid>? empresaIdsVisibles, CancellationToken cancellationToken,
+        IReadOnlyList<Guid>? idsDeClientesEmpresariales = null)
     {
+        // Con filtro por Cliente empresarial, solo se leen los Centros de esos Clientes (faltantes: su Cliente es el del Centro) y
+        // los Trabajadores con Asignación activa a alguno (vigencia: el Cliente principal sale de una Asignación activa a un Centro
+        // visible, así que sin ella no puede ser uno de estos). El Cliente principal se sigue resolviendo contra TODOS los Centros
+        // visibles y el resultado se filtra al final por ClienteId: la atribución no cambia.
+        var trabajadoresDeVigencia = trabajadorIdsVisibles;
+        var centrosDeFaltantes = centroIdsVisibles;
+        if (idsDeClientesEmpresariales is not null)
+        {
+            if (idsDeClientesEmpresariales.Count == 0)
+                return [];
+
+            var centrosDeLosClientes = await centrosContext.Centros
+                .Where(c => idsDeClientesEmpresariales.Contains(c.ClienteId))
+                .Where(c => centroIdsVisibles == null || centroIdsVisibles.Contains(c.Id))
+                .Select(c => c.Id)
+                .ToListAsync(cancellationToken);
+            if (centrosDeLosClientes.Count == 0)
+                return [];
+
+            centrosDeFaltantes = centrosDeLosClientes;
+            trabajadoresDeVigencia = await asignacionesContext.Asignaciones
+                .Where(a => a.FechaBaja == null && centrosDeLosClientes.Contains(a.CentroId))
+                .Where(a => trabajadorIdsVisibles == null || trabajadorIdsVisibles.Contains(a.TrabajadorId))
+                .Select(a => a.TrabajadorId)
+                .Distinct()
+                .ToListAsync(cancellationToken);
+        }
+
         var parametros = await configuracionContext.LeerParametrosSistemaAsync(memoParametros, cancellationToken);
         var hoy = DiaDeNegocio.Hoy();
 
@@ -145,7 +184,7 @@ public class ObtenerAlertasQueryHandler(
 
         var vigenciaFilas = await (
             from documento in DocumentosConAlertaDeVigencia.DeTrabajador(
-                documentosContext, trabajadoresContext, tiposDocumentoContext, proyectosContext, trabajadorIdsVisibles, hoy)
+                documentosContext, trabajadoresContext, tiposDocumentoContext, proyectosContext, trabajadoresDeVigencia, hoy)
             join trabajador in trabajadoresContext.Trabajadores on documento.TrabajadorId!.Value equals trabajador.Id
             join tipoDocumento in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipoDocumento.Id
             // El nombre de la Empresa del Trabajador en la misma consulta (la misma lectura de Empresas, bajo RLS, que hacía
@@ -191,11 +230,12 @@ public class ObtenerAlertasQueryHandler(
                 : a);
 
         var alertasFaltantes = await ObtenerFaltantesAsync(
-            trabajadorIdsVisibles, centroIdsVisibles, voluntariosInactivos, hoy, cancellationToken);
+            trabajadorIdsVisibles, centrosDeFaltantes, voluntariosInactivos, hoy, cancellationToken);
 
         // La vigencia de un documento de Empresa no depende de que tenga personas asignadas a un Centro.
         // Se conserva como sujeto la Empresa; no se inventa un Trabajador ni un Cliente empresarial principal.
-        var documentosEmpresa = await (
+        // Con filtro por Cliente empresarial no se calcula: no tiene Cliente empresarial al que atribuirse.
+        var consultaDocumentosEmpresa =
             from documento in DocumentosConAlertaDeVigencia.DeEmpresa(documentosContext, empresasContext, tiposDocumentoContext, empresaIdsVisibles, fechaLimiteAlerta)
             join empresa in empresasContext.Empresas on documento.EmpresaId!.Value equals empresa.Id
             join tipo in tiposDocumentoContext.TiposDocumento on documento.TipoDocumentoId equals tipo.Id
@@ -208,17 +248,24 @@ public class ObtenerAlertasQueryHandler(
                 tipo.Nombre,
                 documento.FechaVencimiento,
                 documento.ArchivoUrl
-            })
-            .ToListAsync(cancellationToken);
+            };
+        var documentosEmpresa = idsDeClientesEmpresariales is null
+            ? await consultaDocumentosEmpresa.ToListAsync(cancellationToken)
+            : Vacia(consultaDocumentosEmpresa);
         var alertasEmpresa = documentosEmpresa.Select(d => new AlertaDto(
             d.Id, null, string.Empty, d.TipoId, d.Nombre, d.FechaVencimiento,
             CalculadoraEstadoDocumento.Calcular(VigenciaDocumento.VenceEl(d.FechaVencimiento!.Value),
                 hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
             d.ArchivoUrl, CentroNombre: null, EmpresaId: d.EmpresaId, EmpresaNombre: d.RazonSocial));
 
+        // Con filtro por Cliente empresarial, un único filtro final por ClienteId sobre todo lo combinado: decide las de vigencia
+        // (su Cliente principal puede ser otro) y es defensa en profundidad para las faltantes, ya estrechadas a los Centros de
+        // esos Clientes; también deja fuera la faltante de un Centro visible cuya Empresa no se lee (ClienteId null).
         var combinadas = alertasVigencia
             .Concat(alertasFaltantes)
             .Concat(alertasEmpresa)
+            .Where(a => idsDeClientesEmpresariales is null
+                || (a.ClienteId is { } clienteEmpresarialId && idsDeClientesEmpresariales.Contains(clienteEmpresarialId)))
             .OrderBy(a => SeveridadEstadoDocumento.Rango(a.Estado))
             .ThenBy(a => a.FechaVencimiento)
             .ToList();
@@ -232,6 +279,9 @@ public class ObtenerAlertasQueryHandler(
 
         return await ConEmpresaNombreAsync(combinadas, nombresLeidos, cancellationToken);
     }
+
+    // Lista vacía del tipo anónimo de una consulta que no se ejecuta.
+    private static List<T> Vacia<T>(IQueryable<T> _) => [];
 
     /// <summary>
     /// Nombre de Empresa resuelto en un único lote al final (no por fila):
@@ -405,7 +455,7 @@ public class ObtenerAlertasQueryHandler(
             .Select(f =>
             {
                 var (clienteId, clienteNombre) = clientePorCentro.TryGetValue(f.CentroId, out var cliente)
-                    ? (cliente.ClienteId, cliente.RazonSocial)
+                    ? cliente
                     : ((Guid?)null, (string?)null);
 
                 return new AlertaDto(
@@ -419,7 +469,7 @@ public class ObtenerAlertasQueryHandler(
                     ArchivoUrl: null,
                     f.CentroNombre,
                     CentroId: f.CentroId,
-                    ClienteId: clienteId,
+                    clienteId,
                     ClienteNombre: clienteNombre,
                     EmpresaId: empresaIdPorTrabajador.GetValueOrDefault(f.TrabajadorId));
             })
