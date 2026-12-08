@@ -41,7 +41,8 @@ public sealed class SuscriptorCumplimientoInbound(
         var ultimos = await UltimosCambiosAsync(hoy);
         var veredicto = porVeredicto && evento.VersionEsquema == 2
             ? RecalcularCumplimientoInbound.Leer(evento.Payload) : null;
-        var historicos = new Dictionary<(Guid Participacion, Guid Trabajador, Guid Tipo), ResultadoRequisito>();
+        var historicos = new Dictionary<(Guid Participacion, Guid Trabajador, Guid Tipo), Reconstruido>();
+        var siguientes = new Dictionary<Guid, CambioCumplimientoInbound>();
         var contrato = await contratos.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones)
             .SingleOrDefaultAsync(c => c.Id == evento.AgregadoId, cancellationToken);
         var diaDelVeredicto = veredicto?.FechaEfectiva;
@@ -91,8 +92,12 @@ public sealed class SuscriptorCumplimientoInbound(
                     var participaciones = ParticipacionesEn(contrato, fecha);
                     for (var i = 0; i < exigidos.Count; i++)
                     {
-                        var tipo = exigidos[i].TipoDocumentoId;
+                        var exigido = exigidos[i];
+                        var tipo = exigido.TipoDocumentoId;
                         var valorado = valorados[i];
+                        // Lo que se sabía al cierre del día del veredicto, valorado en un día posterior: solo cambia por tiempo.
+                        Func<DateOnly, ResultadoRequisito> enDia = posterior => ValoradorRequisitoInbound.Evaluar([exigido], delSujeto, posterior,
+                            SujetoDe(origen.TrabajadorOrigenId), estaAceptada: e => AceptadaAntesDe(e, corteUtc))[0].Resultado;
                         var valor = Valor(valorado.Resultado);
                         if (RevelaSalud(exigencias, tipo, valorado, delSujeto)
                             || (valor == Valor(alInicioDelDia[i].Resultado) && valor == Valor(antesDelVeredicto[i].Resultado)))
@@ -104,12 +109,15 @@ public sealed class SuscriptorCumplimientoInbound(
                             var clave = (participacion.Id, sujeto, tipo);
                             if (!actuales.ContainsKey(clave))
                                 actuales.Add(clave, NuevaFila(contrato, participacion, sujeto, tipo));
-                            historicos.Add(clave, valorado.Resultado);
+                            historicos.Add(clave, new Reconstruido(valorado.Resultado, enDia));
                         }
                     }
 
                     if (historicos.Count > 0 && fecha < hoy)
+                    {
                         cortes = await UltimosCambiosAsync(fecha);
+                        siguientes = await PrimerosCambiosDespuesDeAsync(fecha);
+                    }
                 }
             }
 
@@ -128,6 +136,16 @@ public sealed class SuscriptorCumplimientoInbound(
                 .Where(c => c.FechaEfecto <= dia && estados.Any(e => e.Id == c.EstadoCumplimientoId && !e.SoloEstadoActual))
                 .GroupBy(c => c.EstadoCumplimientoId)
                 .Select(g => g.OrderByDescending(c => c.FechaEfecto).ThenByDescending(c => c.Revision).First())
+                .ToListAsync(cancellationToken);
+            return cambios.ToDictionary(c => c.EstadoCumplimientoId);
+        }
+
+        async Task<Dictionary<Guid, CambioCumplimientoInbound>> PrimerosCambiosDespuesDeAsync(DateOnly dia)
+        {
+            var cambios = await lectura.CambiosCumplimientoInbound.AsNoTracking()
+                .Where(c => c.FechaEfecto > dia && estados.Any(e => e.Id == c.EstadoCumplimientoId && !e.SoloEstadoActual))
+                .GroupBy(c => c.EstadoCumplimientoId)
+                .Select(g => g.OrderBy(c => c.FechaEfecto).ThenBy(c => c.Revision).First())
                 .ToListAsync(cancellationToken);
             return cambios.ToDictionary(c => c.EstadoCumplimientoId);
         }
@@ -188,14 +206,14 @@ public sealed class SuscriptorCumplimientoInbound(
         }
 
         void Registrar(EstadoCumplimientoInbound actual, string? estado, string? causa, DateOnly? vencimiento,
-            DateOnly fecha, ResultadoRequisito? reconstruido, bool revelaSalud = false, DateOnly? porTiempo = null)
+            DateOnly fecha, Reconstruido? reconstruido, bool revelaSalud = false, DateOnly? porTiempo = null)
         {
             ultimos.TryGetValue(actual.Id, out var ultimo);
             var observado = (estado, causa, vencimiento);
             var registrarVeredicto = false;
             if (!revelaSalud && !actual.SoloEstadoActual && reconstruido is not null && diaDelVeredicto is { } dia)
             {
-                var valor = Valor(reconstruido);
+                var valor = Valor(reconstruido.Resultado);
                 var alCierre = cortes.GetValueOrDefault(actual.Id);
                 // Una transición anterior puede llegar después y cambiar el valor que arrastra este día.
                 if (alCierre?.FechaEfecto != dia || valor != Valor(alCierre))
@@ -210,6 +228,26 @@ public sealed class SuscriptorCumplimientoInbound(
                         escritura.Agregar(historico);
                         if (ultimo is null || ultimo.FechaEfecto <= dia)
                             ultimo = historico;
+
+                        // El valor reconstruido también vence por tiempo antes del siguiente cambio ya grabado; sin esas
+                        // transiciones, el valor del día del veredicto se arrastraría hasta ese cambio.
+                        var hasta = siguientes.GetValueOrDefault(actual.Id)?.FechaEfecto.AddDays(-1) ?? hoy;
+                        if (hasta > hoy)
+                            hasta = hoy;
+                        var anterior = valor;
+                        for (var diaPosterior = dia.AddDays(1); diaPosterior <= hasta; diaPosterior = diaPosterior.AddDays(1))
+                        {
+                            var enDia = Valor(reconstruido.EnDia(diaPosterior));
+                            if (enDia == anterior)
+                                continue;
+                            anterior = enDia;
+                            if (actual.RegistrarCambioHistorico(enDia.Estado, enDia.Causa, enDia.Vencimiento, diaPosterior) is { } porTiempoHistorico)
+                            {
+                                escritura.Agregar(porTiempoHistorico);
+                                if (ultimo is null || ultimo.FechaEfecto <= diaPosterior)
+                                    ultimo = porTiempoHistorico;
+                            }
+                        }
                     }
                 }
             }
@@ -243,6 +281,9 @@ public sealed class SuscriptorCumplimientoInbound(
         // Cuando «No aplica» elimina todos los niveles, se conserva la protección del tipo y de la evidencia.
         valorado.RevelaSalud || exigencias.Tipo(tipo)?.RevelaSalud != false
         || delSujeto.Any(e => e.TipoDocumentoId == tipo && e.SoloConclusionAptitud);
+
+    /// <summary>Valor de un requisito al cierre del día del veredicto y cómo evoluciona después solo por tiempo.</summary>
+    private sealed record Reconstruido(ResultadoRequisito Resultado, Func<DateOnly, ResultadoRequisito> EnDia);
 
     private static (string? Estado, string? Causa, DateOnly? Vencimiento) Valor(ResultadoRequisito resultado) =>
         (resultado.Estado.ToString(), resultado.Causa?.ToString(), resultado.Vencimiento);

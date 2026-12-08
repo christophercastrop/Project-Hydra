@@ -581,6 +581,56 @@ public class CaducidadesInboundTests
     }
 
     [Fact]
+    public async Task Una_acreditacion_reconstruida_tras_un_cambio_posterior_vence_al_dia_siguiente_de_su_vencimiento()
+    {
+        var lunes = Hoy.AddDays(2);
+        var martes = lunes.AddDays(1);
+        var miercoles = martes.AddDays(1);
+        var jueves = miercoles.AddDays(1);
+        var viernes = jueves.AddDays(1);
+        var contexto = new CumplimientoFalso();
+        await CrearSuscriptor(contexto).ProcesarAsync(new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", AhoraUtc), CancellationToken.None);
+        Dar(_seguro, venc: lunes, validadaEnUtc: DiaDeNegocio.InicioEnUtc(lunes));
+        var aviso = Aviso(contexto, _evidencias.Single(), aceptada: true);
+        // Otro recálculo del contrato observa el jueves la caducidad antes de que llegue el aviso de la validación del lunes.
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(jueves)).ProcesarAsync(new(Guid.NewGuid(),
+            RecalcularCumplimientoInbound.TipoEstable, 1, _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(jueves)), CancellationToken.None);
+
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(viernes)).ProcesarAsync(aviso, CancellationToken.None);
+
+        contexto.CambioAFecha(_seguro.Id, lunes)!.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        foreach (var dia in new[] { martes, miercoles })
+        {
+            var cambio = contexto.CambioAFecha(_seguro.Id, dia)!;
+            (cambio.Estado, cambio.Causa, cambio.Vencimiento).Should()
+                .Be((nameof(EstadoAptitudInbound.NoApto), nameof(CausaNoAptitudInbound.Vencido), lunes));
+        }
+        contexto.CambioAFecha(_seguro.Id, martes)!.FechaEfecto.Should().Be(martes);
+    }
+
+    [Fact]
+    public async Task Una_validacion_posterior_al_vencimiento_no_anticipa_la_tolerancia_a_antes_de_su_veredicto()
+    {
+        var lunes = Hoy.AddDays(2);
+        var miercoles = lunes.AddDays(2);
+        var jueves = miercoles.AddDays(1);
+        var licencia = Tipo("Licencia", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(licencia, ModoVigenciaRequisito.LaPoneElDocumento, null, tolerancia: 3);
+        Dar(licencia, venc: lunes, validadaEnUtc: DiaDeNegocio.InicioEnUtc(miercoles));
+        var contexto = new CumplimientoFalso();
+
+        // El recálculo del jueves llega antes que el aviso de la validación del miércoles.
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(jueves)).ProcesarAsync(new(Guid.NewGuid(),
+            RecalcularCumplimientoInbound.TipoEstable, 1, _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(jueves)), CancellationToken.None);
+
+        var cambio = contexto.CambioAFecha(licencia.Id, jueves)!;
+        (cambio.Estado, cambio.FechaEfecto).Should().Be((nameof(EstadoAptitudInbound.EnTolerancia), jueves),
+            "la tolerancia empezó el martes, pero la acreditación no existe antes de su validación del miércoles");
+        contexto.CambioAFecha(licencia.Id, miercoles).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Dos_participaciones_TEC_materializan_los_mismos_requisitos_que_la_valoracion_del_contrato_completo()
     {
         var segunda = _contrato.AnadirParticipacion(Guid.NewGuid(), Hoy);
@@ -700,8 +750,8 @@ public class CaducidadesInboundTests
     private static EventoBandejaSalidaLeido Aviso(CumplimientoFalso contexto, EvidenciaInbound evidencia, bool aceptada)
     {
         var instante = aceptada ? evidencia.ValidadaEnUtc : evidencia.RechazadaEnUtc!.Value;
-        var aviso = new RecalcularCumplimientoInbound(evidencia.ContratoAccesoId, Guid.NewGuid().ToString(),
-            evidencia.Id, instante, DiaDeNegocio.De(instante), aceptada);
+        var aviso = new RecalcularCumplimientoInbound(evidencia.ContratoAccesoId, Guid.NewGuid().ToString(), PorVeredicto: true,
+            EvidenciaId: evidencia.Id, InstanteVeredictoUtc: instante, FechaEfectiva: DiaDeNegocio.De(instante), Aceptada: aceptada);
         var payload = JsonSerializer.Serialize(aviso);
         contexto.Veredictos.Add(payload);
         return new(Guid.NewGuid(), aviso.Tipo, aviso.VersionEsquema, aviso.AgregadoId, payload, instante);

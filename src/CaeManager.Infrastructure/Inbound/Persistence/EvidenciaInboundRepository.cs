@@ -43,7 +43,10 @@ public class EvidenciaInboundRepository(CaeManagerDbContext dbContext, TimeProvi
         }
 
         void Registrar(Guid contratoId) =>
-            bandeja.Registrar(new RecalcularCumplimientoInbound(contratoId, $"veredicto:{Guid.NewGuid():N}",
-                evidencia.Id, instante, fecha, evidencia.SoloConclusionAptitud ? null : aceptada));
+            bandeja.Registrar(evidencia.SoloConclusionAptitud
+                // Un veredicto de salud no tiene historial: el aviso no lleva más que la referencia al contrato.
+                ? new RecalcularCumplimientoInbound(contratoId, $"veredicto:{Guid.NewGuid():N}", PorVeredicto: true)
+                : new RecalcularCumplimientoInbound(contratoId, $"veredicto:{Guid.NewGuid():N}", PorVeredicto: true,
+                    EvidenciaId: evidencia.Id, InstanteVeredictoUtc: instante, FechaEfectiva: fecha, Aceptada: aceptada));
     }
 }

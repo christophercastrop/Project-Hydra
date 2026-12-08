@@ -188,14 +188,10 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         foreach (var aviso in avisos)
         {
             aviso.Tipo.Should().Be(RecalcularCumplimientoInbound.TipoPorVeredicto);
-            aviso.VersionEsquema.Should().Be(2);
+            aviso.VersionEsquema.Should().Be(1, "un veredicto de salud no tiene historial que fechar");
             using var datos = JsonDocument.Parse(aviso.Payload);
-            datos.RootElement.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-                [nameof(RecalcularCumplimientoInbound.ContratoAccesoId), nameof(RecalcularCumplimientoInbound.EvidenciaId),
-                    nameof(RecalcularCumplimientoInbound.InstanteVeredictoUtc), nameof(RecalcularCumplimientoInbound.FechaEfectiva)]);
+            datos.RootElement.EnumerateObject().Select(p => p.Name).Should().Equal(nameof(RecalcularCumplimientoInbound.ContratoAccesoId));
             datos.RootElement.GetProperty(nameof(RecalcularCumplimientoInbound.ContratoAccesoId)).GetGuid().Should().Be(aviso.AgregadoId);
-            datos.RootElement.GetProperty(nameof(RecalcularCumplimientoInbound.EvidenciaId)).GetGuid().Should().Be(noAptoA.Id);
-            datos.RootElement.GetProperty(nameof(RecalcularCumplimientoInbound.FechaEfectiva)).GetString().Should().Be(hoy.ToString("yyyy-MM-dd"));
         }
 
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(2);

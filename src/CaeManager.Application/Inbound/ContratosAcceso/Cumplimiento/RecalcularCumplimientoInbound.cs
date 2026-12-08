@@ -4,8 +4,13 @@ using CaeManager.Application.BandejaSalida;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 
-/// <summary>Invalidación del estado del contrato del Tenant TCE. Solo referencias, también para los veredictos de salud.</summary>
+/// <summary>
+/// Invalidación del estado del contrato del Tenant TCE. La versión 1 solo lleva la referencia al contrato, y así siguen los
+/// veredictos de salud, que no tienen historial. La versión 2, para los veredictos de las demás evidencias, añade la referencia
+/// a la evidencia, el instante del veredicto, su fecha efectiva y si la deja aceptada, para fechar el historial con ese día.
+/// </summary>
 public sealed record RecalcularCumplimientoInbound(Guid ContratoAccesoId, [property: JsonIgnore] string Clave,
+    [property: JsonIgnore] bool PorVeredicto = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? EvidenciaId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? InstanteVeredictoUtc = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? FechaEfectiva = null,
@@ -13,7 +18,7 @@ public sealed record RecalcularCumplimientoInbound(Guid ContratoAccesoId, [prope
 {
     public const string TipoEstable = "Inbound.RecalcularCumplimiento";
     public const string TipoPorVeredicto = "Inbound.RecalcularCumplimientoPorVeredicto";
-    [JsonIgnore] public string Tipo => EvidenciaId.HasValue ? TipoPorVeredicto : TipoEstable;
+    [JsonIgnore] public string Tipo => PorVeredicto || EvidenciaId.HasValue ? TipoPorVeredicto : TipoEstable;
     [JsonIgnore] public short VersionEsquema => EvidenciaId.HasValue ? (short)2 : (short)1;
     [JsonIgnore] public Guid AgregadoId => ContratoAccesoId;
     [JsonIgnore] public string ClaveIdempotencia => Clave;
