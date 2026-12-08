@@ -37,7 +37,10 @@ public record RegistrarEvidenciaInboundCommand(
     FechasDocumentoVistas FechasVistas, RechazoInicialEvidenciaInbound? Rechazo = null) : ICommand<Guid>, IComandoInbound;
 
 /// <summary>Emisión y vencimiento del Documento original tal como se mostraron al Gestor CAE.</summary>
-public record FechasDocumentoVistas(DateOnly Emision, DateOnly? Vencimiento);
+public record FechasDocumentoVistas(DateOnly Emision, DateOnly? Vencimiento)
+{
+    internal bool CoincidenCon(DateOnly emision, DateOnly? vencimiento) => Emision == emision && Vencimiento == vencimiento;
+}
 
 /// <summary>Causa tipificada y motivo literal de un rechazo, los dos obligatorios, como en <see cref="RechazarEvidenciaInboundCommand"/>.</summary>
 public record RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound Causa, string Motivo);
@@ -46,6 +49,7 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 {
     public RegistrarEvidenciaInboundCommandValidator()
     {
+        RuleFor(c => c.FechasVistas).NotNull();
         When(c => c.Rechazo is not null, () =>
         {
             RuleFor(c => c.Rechazo!.Causa).IsInEnum();
@@ -63,9 +67,8 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// contrato); lo que no pasa, o no se ve, responde «no encontrado».</item>
 /// <item>Una evidencia por Documento original y contrato: si ya hay una, <see cref="EvidenciaInboundErrores.YaRegistrada"/>
 /// sin leer ni copiar nada. El índice único <c>(TenantId, ContratoAccesoId, DocumentoOrigenId)</c> lo repite en la base.</item>
-/// <item>Lectura por <see cref="ILectorDocumentosInbound"/> <b>fuera de transacción</b>: el lector lo exige porque cada
-/// lectura deja su traza en el Tenant propietario, y un rollback la borraría. Este handler no abre ninguna; la única es la
-/// implícita de <c>SaveChangesAsync</c>, al final y después de leer.</item>
+/// <item>Lectura por <see cref="ILectorDocumentosInbound"/> fuera de la transacción que guarda el veredicto para conservar
+/// su traza en el Tenant propietario. La comprobación final de fechas y el guardado comparten el cerrojo del Documento.</item>
 /// <item>D-12.2: si el veredicto es Validar y hay impersonación, <see cref="EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible"/>
 /// antes de leer nada (<see cref="GuardaD12"/>).</item>
 /// <item>D-12: si el veredicto es Validar y la lectura marca la versión como subida por quien lee
@@ -97,13 +100,16 @@ public class RegistrarEvidenciaInboundCommandHandler(
     TimeProvider reloj,
     IEvidenciasInboundQueryContext evidenciasContext,
     ILogger<RegistrarEvidenciaInboundCommandHandler> logger, IAutorizacionInbound autorizacionInbound,
-    IActorAuditoria actorAuditoria)
+    IActorAuditoria actorAuditoria, ISerializacionFechasDocumentoOriginal serializacionFechas)
     : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(RegistrarEvidenciaInboundCommand request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
+
+        if (request.FechasVistas is null)
+            new RegistrarEvidenciaInboundCommandValidator().ValidateAndThrow(request);
 
         if (!await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
@@ -148,7 +154,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
             return Result.Fallo<Guid>(EvidenciaInboundErrores.ValidaLoQueSubio);
 
         // La evidencia copia las fechas del original: solo se registran si son las que vio quien da el veredicto.
-        if (request.FechasVistas.Emision != original.FechaEmision || request.FechasVistas.Vencimiento != original.FechaVencimiento)
+        if (!request.FechasVistas!.CoincidenCon(original.FechaEmision, original.FechaVencimiento))
             return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
         var soloConclusion = tipo.SoloConclusionAptitud || original.SoloConclusionAptitud;
@@ -193,15 +199,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
             request.ContratoAccesoId, tenantContratista, original.DocumentoId, autorizacion.AutorizacionId);
 
         if (soloConclusion)
-        {
-            var medica = EvidenciaInbound.Registrar(
-                procedencia, request.TipoDocumentoId, sujeto, original.FechaEmision, original.FechaVencimiento,
-                soloConclusionAptitud: true, request.Conclusion, archivo: null, usuarioId, reloj.GetUtcNow().UtcDateTime);
-            AplicarRechazo(medica, request.Rechazo, usuarioId);
-            await repositorio.AgregarAsync(medica, cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result.Exito(medica.Id);
-        }
+            return await GuardarConFechasVigentesAsync(archivoCopiado: null);
 
         var archivo = await lector.ArchivoAutorizadoAsync(request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
         if (archivo is null)
@@ -231,34 +229,49 @@ public class RegistrarEvidenciaInboundCommandHandler(
         using (var flujo = new MemoryStream(contenido, writable: false))
             copia = await almacen.GuardarAsync(flujo, Path.GetFileName(archivo.ArchivoUrl!), cancellationToken);
 
+        var confirmado = false;
         try
         {
-            var evidencia = EvidenciaInbound.Registrar(
-                procedencia, request.TipoDocumentoId, sujeto, original.FechaEmision, original.FechaVencimiento,
-                soloConclusionAptitud: false, conclusion: null, new EvidenciaInbound.ArchivoCopiado(copia, huella),
-                usuarioId, reloj.GetUtcNow().UtcDateTime);
-            AplicarRechazo(evidencia, request.Rechazo, usuarioId);
-            await repositorio.AgregarAsync(evidencia, cancellationToken);
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            return Result.Exito(evidencia.Id);
+            var resultado = await GuardarConFechasVigentesAsync(new EvidenciaInbound.ArchivoCopiado(copia, huella));
+            confirmado = resultado.EsExitoso;
+            return resultado;
         }
-        catch
+        finally
         {
-            // Sin fila que la referencie, la copia sería un binario huérfano con datos personales del Tenant de la
-            // Empresa contratista. Se borra con CancellationToken.None: una cancelación no puede dejarla a medias. Si el
-            // borrado también falla, se registra y se propaga el error original, que es el que explica el fallo.
-            try
-            {
-                await almacen.EliminarAsync(copia, CancellationToken.None);
-            }
-            catch (Exception errorAlEliminar)
-            {
-                logger.LogError(errorAlEliminar,
-                    "No se pudo eliminar la copia {Copia} de una evidencia Inbound que no llegó a guardarse: queda huérfana en el almacenamiento del Tenant.",
-                    copia);
-            }
+            if (!confirmado)
+                await BorrarCopiaSinEvidenciaAsync(copia);
+        }
 
-            throw;
+        Task<Result<Guid>> GuardarConFechasVigentesAsync(EvidenciaInbound.ArchivoCopiado? archivoCopiado) =>
+            serializacionFechas.EjecutarAsync(request.ContratoAccesoId, request.DocumentoOrigenId, async (vigente, ct) =>
+            {
+                if (vigente is null)
+                    return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+                if (!request.FechasVistas!.CoincidenCon(vigente.FechaEmision, vigente.FechaVencimiento))
+                    return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+
+                var evidencia = EvidenciaInbound.Registrar(
+                    procedencia, request.TipoDocumentoId, sujeto, vigente.FechaEmision, vigente.FechaVencimiento,
+                    soloConclusion, request.Conclusion, archivoCopiado, usuarioId, reloj.GetUtcNow().UtcDateTime);
+                AplicarRechazo(evidencia, request.Rechazo, usuarioId);
+                await repositorio.AgregarAsync(evidencia, ct);
+                await unitOfWork.SaveChangesAsync(ct);
+                return Result.Exito(evidencia.Id);
+            }, cancellationToken);
+    }
+
+    private async Task BorrarCopiaSinEvidenciaAsync(string copia)
+    {
+        // Una cancelación no puede dejar un binario huérfano con datos personales del Tenant de la Empresa contratista.
+        try
+        {
+            await almacen.EliminarAsync(copia, CancellationToken.None);
+        }
+        catch (Exception errorAlEliminar)
+        {
+            logger.LogError(errorAlEliminar,
+                "No se pudo eliminar la copia {Copia} de una evidencia Inbound que no llegó a guardarse: queda huérfana en el almacenamiento del Tenant.",
+                copia);
         }
     }
 

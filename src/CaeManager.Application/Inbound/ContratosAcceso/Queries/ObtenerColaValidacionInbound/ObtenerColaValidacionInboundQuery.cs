@@ -89,9 +89,11 @@ public class ObtenerColaValidacionInboundQueryHandler(
                             && (t.AmbitoAplicacion == AmbitoAplicacion.Trabajador || t.AmbitoAplicacion == AmbitoAplicacion.Empresa))
                 .Select(t => new { t.Id, t.Nombre, t.AmbitoAplicacion, t.SoloConclusionAptitud })
                 .ToListAsync(cancellationToken))
-            .GroupBy(t => (Nombre: t.Nombre.Trim().ToUpperInvariant(), t.AmbitoAplicacion))
-            .Where(g => g.Count() == 1)
-            .ToDictionary(g => g.Key, g => g.Single());
+            .GroupBy(t => t.AmbitoAplicacion)
+            .ToDictionary(ambito => ambito.Key, ambito => ambito
+                .GroupBy(t => t.Nombre.Trim(), StringComparer.OrdinalIgnoreCase)
+                .Where(nombre => nombre.Count() == 1)
+                .ToDictionary(nombre => nombre.Key, nombre => nombre.Single(), StringComparer.OrdinalIgnoreCase));
 
         // Lo del Tenant actual se lee una vez para todos los contratos legibles (H-5): las evidencias ya registradas, las
         // Empresas contratistas y los Centros. Solo la lectura del otro Tenant (autorización y Documentos) sigue contrato a
@@ -133,8 +135,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
             foreach (var documento in documentos.Where(d => !conVeredicto.Contains(d.DocumentoId)))
             {
                 var deTrabajador = documento.TrabajadorId is not null;
-                var tipo = tipos.GetValueOrDefault((documento.TipoDocumentoNombre.Trim().ToUpperInvariant(),
-                    deTrabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa));
+                var ambito = deTrabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa;
+                var tipo = tipos.GetValueOrDefault(ambito)?.GetValueOrDefault(documento.TipoDocumentoNombre.Trim());
                 cola.Add(new DocumentoPendienteInboundDto(
                     contrato.Id,
                     documento.DocumentoId,

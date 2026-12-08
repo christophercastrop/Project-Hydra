@@ -88,13 +88,14 @@ public sealed class ServicioValidacionInboundConBackend(
             return NoEncontrado();
         // La evidencia toma las fechas del original: corregirlas al validar no tiene backend todavía, y validarlas en
         // silencio con otras fechas que las que ve el Gestor CAE sería engañoso.
-        if (solicitud.Emision != fila.FechaEmision || solicitud.Vencimiento != fila.FechaVencimiento)
+        if (solicitud.Emision is not { } emision || emision != fila.FechaEmision || solicitud.Vencimiento != fila.FechaVencimiento)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
                 textos["FechasNoDisponibles"]);
         if (solicitud.DestinosAdicionales.Count > 0)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["DestinosNoDisponibles"]);
 
-        return await RegistrarAsync(fila, solicitud.Id, rechazo: null, VeredictoValidacion.Validado, cancellationToken);
+        return await RegistrarAsync(fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento),
+            rechazo: null, VeredictoValidacion.Validado, cancellationToken);
     }
 
     public async Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default)
@@ -110,9 +111,12 @@ public sealed class ServicioValidacionInboundConBackend(
         if (solicitud.Explicacion.Trim().Length > LongitudMaximaExplicacion)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
                 textos["ExplicacionLarga", LongitudMaximaExplicacion]);
+        if (solicitud.Emision is not { } emision || emision != fila.FechaEmision || solicitud.Vencimiento != fila.FechaVencimiento)
+            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["FechasNoDisponibles"]);
 
         return await RegistrarAsync(
-            fila, solicitud.Id, new RechazoInicialEvidenciaInbound(causa, solicitud.Explicacion.Trim()), VeredictoValidacion.Rechazado,
+            fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento),
+            new RechazoInicialEvidenciaInbound(causa, solicitud.Explicacion.Trim()), VeredictoValidacion.Rechazado,
             cancellationToken);
     }
 
@@ -142,7 +146,8 @@ public sealed class ServicioValidacionInboundConBackend(
     }
 
     private async Task<RespuestaValidacion<VeredictoRegistrado>> RegistrarAsync(
-        DocumentoPendienteInboundDto fila, Guid id, RechazoInicialEvidenciaInbound? rechazo, VeredictoValidacion veredicto,
+        DocumentoPendienteInboundDto fila, Guid id, FechasDocumentoVistas fechasVistas,
+        RechazoInicialEvidenciaInbound? rechazo, VeredictoValidacion veredicto,
         CancellationToken cancellationToken)
     {
         if (fila.TipoDocumentoId is not { } tipoId)
@@ -157,7 +162,7 @@ public sealed class ServicioValidacionInboundConBackend(
         {
             resultado = await mediator.Send(
                 new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, Conclusion: null,
-                    new FechasDocumentoVistas(fila.FechaEmision, fila.FechaVencimiento), rechazo),
+                    fechasVistas, rechazo),
                 cancellationToken);
         }
         catch (ValidationException ex)

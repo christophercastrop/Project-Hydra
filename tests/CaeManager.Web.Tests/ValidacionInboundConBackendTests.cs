@@ -95,7 +95,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var cola = await servicio.ObtenerColaAsync();
         var documento = await servicio.ObtenerDocumentoAsync(id);
         var validar = await servicio.ValidarAsync(new SolicitudValidar(id, null, null, ConfirmadoConErrores: true, []));
-        var rechazar = await servicio.RechazarAsync(new SolicitudRechazar(id, "Otro", "Falta la firma."));
+        var rechazar = await servicio.RechazarAsync(new SolicitudRechazar(id, "Otro", "Falta la firma.", null, null));
 
         cola.Should().Be(RespuestaValidacion<ColaValidacion>.NoDisponible);
         documento.Should().Be(RespuestaValidacion<DocumentoAValidar>.NoDisponible);
@@ -198,7 +198,23 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         var comando = _mediador.Comandos.Should().ContainSingle().Subject;
         comando.Rechazo.Should().Be(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.CaducadoAlPresentar, "La fecha de emisión es de 2019."));
+        comando.FechasVistas.Should().Be(new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)));
         cut.Markup.Should().NotContain("Deshacer (");
+    }
+
+    [Fact]
+    public void Rechazar_con_el_vencimiento_editado_en_la_ficha_no_registra_el_veredicto()
+    {
+        var cut = Detalle(DocA);
+        cut.FindAll("section.vd-bloque input.campo-fecha-input").Last().Input("01/06/2027");
+
+        Pulsar(cut, "Rechazar");
+        cut.Find("textarea").Input("Falta la firma.");
+        Pulsar(cut, "Rechazar");
+
+        _mediador.Comandos.Should().BeEmpty("el rechazo debe exigir las fechas mostradas en la ficha");
+        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
+            .Should().Contain(mensaje => mensaje.Contains("deja las del documento original", StringComparison.Ordinal));
     }
 
     [Fact]

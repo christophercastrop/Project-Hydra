@@ -325,7 +325,11 @@ public partial class ValidacionDocumento
             return;
         }
 
-        await Registrar(() => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim())), null);
+        if (_emisionNoValida || _vencimientoNoValido) return;
+
+        await Registrar(
+            () => Servicio.RechazarAsync(new SolicitudRechazar(_doc!.Id, _motivo, _explicacion.Trim(), _emision, _vencimiento)),
+            null);
     }
 
     private async Task IncompletoPulsado()

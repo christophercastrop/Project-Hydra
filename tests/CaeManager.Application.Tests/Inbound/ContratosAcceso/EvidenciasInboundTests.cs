@@ -10,11 +10,13 @@ using CaeManager.Domain.Centros;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
+using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -40,6 +42,7 @@ public class EvidenciasInboundTests
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly LectorFalso _lector;
+    private readonly SerializacionFechasFalsa _serializacionFechas;
     private readonly AlmacenOriginalesInboundFalso _originales;
     private readonly AlmacenDelTenantFalso _almacen;
     private readonly RepositorioFalso _repositorio = new();
@@ -57,6 +60,7 @@ public class EvidenciasInboundTests
     public EvidenciasInboundTests()
     {
         _lector = new LectorFalso(_orden);
+        _serializacionFechas = new SerializacionFechasFalsa(_lector);
         _originales = new AlmacenOriginalesInboundFalso(_orden);
         _almacen = new AlmacenDelTenantFalso(_orden);
         _unidad = new UnidadDeTrabajoFalsa(_orden);
@@ -97,12 +101,12 @@ public class EvidenciasInboundTests
         new(_contratos, _tipos, _empresas, Alcance(clienteVisible ?? _cliente), new UsuarioConRol(rol), _lector, _originales,
             _almacen, _repositorio, _unidad, new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro, new AutorizacionInboundQuePermite(),
-            new ActorFijo(actor ?? SinImpersonacion));
+            new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas);
 
     private ValidarEvidenciaInboundCommandHandler Revalidar(ActorAuditoria? actor = null) =>
         new(_repositorio, _contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _unidad,
             new RelojFijo(new DateTimeOffset(2026, 10, 24, 9, 0, 0, TimeSpan.Zero)), new AutorizacionInboundQuePermite(),
-            _lector, new ActorFijo(actor ?? SinImpersonacion));
+            _serializacionFechas, new ActorFijo(actor ?? SinImpersonacion));
 
     private static readonly ActorAuditoria SinImpersonacion = ActorAuditoria.Normal(Guid.NewGuid());
 
@@ -145,7 +149,7 @@ public class EvidenciasInboundTests
     {
         await Registrar().Handle(Comando(), CancellationToken.None);
 
-        _orden.Should().Equal("Autorizacion", "Documentos", "Archivo", "AbrirOriginal", "GuardarCopia", "SaveChanges");
+        _orden.Should().Equal("Autorizacion", "Documentos", "Archivo", "AbrirOriginal", "GuardarCopia", "Documentos", "SaveChanges");
         _lector.HabiaTransaccionAmbiental.Should().BeFalse(
             "cada lectura deja su traza en el Tenant propietario; dentro de una transacción un rollback la borraría");
     }
@@ -434,12 +438,12 @@ public class EvidenciasInboundTests
             new(_repositorio, _contratos, Alcance(cliente), new UsuarioConRol(rol), _unidad, reloj, new AutorizacionInboundQuePermite());
         ValidarEvidenciaInboundCommandHandler Validar(string rol, Guid cliente) =>
             new(_repositorio, _contratos, Alcance(cliente), new UsuarioConRol(rol), _unidad, reloj, new AutorizacionInboundQuePermite(),
-                _lector, new ActorFijo(SinImpersonacion));
+                _serializacionFechas, new ActorFijo(SinImpersonacion));
         var rechazo = new RechazarEvidenciaInboundCommand(evidencia.Id, CausaRechazoAcreditacion.DatosErroneos, "El NIE no coincide");
 
         (await Rechazar("Consulta", _cliente).Handle(rechazo, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
         (await Rechazar("GestorCae", Guid.NewGuid()).Handle(rechazo, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
-        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
+        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
         _repositorio.EventosDeVeredicto.Should().BeEmpty();
 
@@ -447,13 +451,13 @@ public class EvidenciasInboundTests
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
         (await Rechazar("GestorCae", _cliente).Handle(rechazo, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
 
-        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None)).EsExitoso.Should().BeTrue();
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
         _repositorio.EventosDeVeredicto.Should().Equal(
             (evidencia.ContratoAccesoId, evidencia.Id, EstadoAcreditacion.Rechazada),
             (evidencia.ContratoAccesoId, evidencia.Id, EstadoAcreditacion.Aceptada));
-        _lector.Llamadas.Should().Equal(["Autorizacion", "Documentos", "Archivo", "Documentos"],
-            "Rechazar no lee el otro Tenant; volver a validar solo lista sus Documentos, para D-12, y no abre ningún archivo");
+        _lector.Llamadas.Should().Equal(["Autorizacion", "Documentos", "Archivo", "Documentos", "Documentos"],
+            "el rechazo de una evidencia existente no lee el otro Tenant, y volver a validar lista sus Documentos sin abrir el archivo");
     }
 
     // --- D-12: nadie valida lo que subió ---
@@ -537,7 +541,7 @@ public class EvidenciasInboundTests
         var evidencia = await RechazadaAsync();
         MarcarSubidoPorQuienLee();
 
-        var resultado = await Revalidar().Handle(new(evidencia.Id), CancellationToken.None);
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.ValidaLoQueSubio);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
@@ -550,7 +554,7 @@ public class EvidenciasInboundTests
         var evidencia = await RechazadaAsync();
         _lector.Documentos.Clear();
 
-        var resultado = await Revalidar().Handle(new(evidencia.Id), CancellationToken.None);
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar,
             "sin el original (sustituido, revocado o fuera de la autorización) no se sabe quién lo subió");
@@ -563,7 +567,7 @@ public class EvidenciasInboundTests
     {
         var evidencia = await RechazadaAsync();
 
-        var resultado = await Revalidar(ConImpersonacion).Handle(new(evidencia.Id), CancellationToken.None);
+        var resultado = await Revalidar(ConImpersonacion).Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
@@ -575,10 +579,60 @@ public class EvidenciasInboundTests
     {
         var evidencia = await RechazadaAsync();
 
-        (await Revalidar().Handle(new(evidencia.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
         _orden.Should().Equal(["Documentos", "SaveChanges"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Revalidar_exige_las_fechas_tanto_del_original_como_de_la_evidencia(bool seVieronLasDelOriginalActual)
+    {
+        var evidencia = await RechazadaAsync();
+        var corregidas = FechasDelOriginal with { Vencimiento = null };
+        _lector.Documentos[0] = _lector.Documentos[0] with { FechaVencimiento = corregidas.Vencimiento };
+        var vistas = seVieronLasDelOriginalActual ? corregidas : FechasDelOriginal;
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, vistas), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().Equal("Documentos");
+    }
+
+    [Fact]
+    public async Task Registrar_sin_fechas_vistas_da_el_error_de_validacion_sin_leer_el_original()
+    {
+        var comando = Comando() with { FechasVistas = null! };
+        var validacion = new RegistrarEvidenciaInboundCommandValidator().Validate(comando);
+        validacion.Errors.Should().ContainSingle().Which.PropertyName.Should().Be(nameof(comando.FechasVistas));
+
+        Func<Task> ejecutar = () => Registrar().Handle(comando, CancellationToken.None);
+        var fallo = await ejecutar.Should().ThrowAsync<ValidationException>();
+        fallo.Which.Errors.Should().BeEquivalentTo(validacion.Errors);
+        _orden.Should().BeEmpty();
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_original_cambia_tras_la_primera_lectura_no_se_guarda_el_veredicto(bool soloConclusion)
+    {
+        _serializacionFechas.AntesDeReleer = () =>
+            _lector.Documentos[0] = _lector.Documentos[0] with { FechaVencimiento = null };
+        var comando = soloConclusion ? Comando(_tipoAptitud, ConclusionAptitud.Apto) : ComandoRechazo();
+
+        var resultado = await Registrar().Handle(comando, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _orden.Should().NotContain("SaveChanges");
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados.Select(g => g.Referencia));
+        _almacen.Guardados.Should().HaveCount(soloConclusion ? 0 : 1);
     }
 
     [Fact]
@@ -825,6 +879,31 @@ public class EvidenciasInboundTests
             .And.Contain(_contrato.Id, "el de la cartera sí, esté antes o después");
     }
 
+    [Fact]
+    public async Task La_cola_distingue_la_s_larga_al_agrupar_y_buscar_dentro_del_mismo_ambito_documental()
+    {
+        var tipo = new TipoDocumento("Certificado sanitario", 12, true, 6, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        var conSLarga = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Certificado ſanitario" };
+        var conS = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = " certificado sanitario " };
+        _lector.Documentos.AddRange([conSLarga, conS]);
+
+        var sinTipoConSLarga = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        sinTipoConSLarga.Single(d => d.DocumentoOrigenId == conSLarga.DocumentoId).TipoDocumentoId.Should().BeNull();
+        sinTipoConSLarga.Single(d => d.DocumentoOrigenId == conS.DocumentoId).TipoDocumentoId.Should().Be(tipo.Id);
+
+        var tipoConSLarga = new TipoDocumento("Certificado ſanitario", 12, true, 7, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Add(tipoConSLarga);
+
+        var conAmbos = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        conAmbos.Single(d => d.DocumentoOrigenId == conSLarga.DocumentoId).TipoDocumentoId.Should().Be(tipoConSLarga.Id);
+        conAmbos.Single(d => d.DocumentoOrigenId == conS.DocumentoId).TipoDocumentoId.Should().Be(tipo.Id);
+    }
+
     private ObtenerColaValidacionInboundQueryHandler ColaCon(AlcanceDatosServiceFalso alcance, string? rol = "GestorCae") =>
         new(_contratos, alcance, new UsuarioConRol(rol), _lector,
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite());
@@ -937,6 +1016,20 @@ public class EvidenciasInboundTests
 
         cola.Should().BeEmpty();
         _lector.Llamadas.Should().Equal("Autorizacion");
+    }
+
+    private sealed class SerializacionFechasFalsa(ILectorDocumentosInbound lector) : ISerializacionFechasDocumentoOriginal
+    {
+        public Action? AntesDeReleer { get; set; }
+
+        public async Task<TResult> EjecutarAsync<TResult>(
+            Guid contratoAccesoId, Guid documentoId, Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion,
+            CancellationToken cancellationToken) where TResult : Result
+        {
+            AntesDeReleer?.Invoke();
+            var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
+            return await operacion(documentos.SingleOrDefault(d => d.DocumentoId == documentoId), cancellationToken);
+        }
     }
 
     private sealed class LectorFalso(List<string> orden) : ILectorDocumentosInbound

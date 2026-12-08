@@ -16,7 +16,7 @@ namespace CaeManager.Architecture.Tests;
 /// no saben qué Clientes empresariales tiene asignados el Gestor CAE. Esa mitad la pone
 /// <see cref="LecturaInboundAutoridad"/> en los handlers de <c>ObtenerLecturaInboundQueries</c>, en
 /// <c>ObtenerColaValidacionInboundQueryHandler</c>, en <c>RegistrarEvidenciaInboundCommandHandler</c> y en
-/// <c>ValidarEvidenciaInboundCommandHandler</c>. Un consumidor nuevo que
+/// <c>ValidarEvidenciaInboundCommandHandler</c> a través de <see cref="ISerializacionFechasDocumentoOriginal"/>. Un consumidor nuevo que
 /// inyectara el lector directamente leería los Documentos de otro Tenant de cualquier contrato del Tenant lector, fuera de
 /// la cartera del usuario, y ningún test de comportamiento lo vería: la base respondería igual.
 /// </para>
@@ -42,10 +42,6 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         // Demo Inbound P6: el archivo pedido desde la cola de validación. Pide ValidarInbound y LeerInbound y luego abre con
         // la misma apertura que ObtenerArchivoInboundQueryHandler, que decide la cartera con LecturaInboundAutoridad.
         typeof(ObtenerArchivoParaValidarInboundQueryHandler),
-        // D-12 (decisión del módulo Inbound, 2026-11-18, opción a): volver a validar una evidencia rechazada lee la marca de
-        // quién subió el original. Decide antes la cartera con LecturaInboundAutoridad sobre el contrato de la evidencia
-        // (EvidenciaVisible) y solo lista; no abre ningún archivo.
-        typeof(ValidarEvidenciaInboundCommandHandler),
     ];
 
     /// <summary>
@@ -141,6 +137,23 @@ public class ConsumidoresDelLectorInboundAcotadosTests
                 typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
             ],
             "el lector entre Tenants sin la cartera solo lo piden los handlers que la deciden antes");
+    }
+
+    [Fact]
+    public void Solo_los_handlers_de_veredicto_piden_la_relectura_Inbound_bajo_cerrojo()
+    {
+        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler)];
+        NombranEnIl(typeof(ISerializacionFechasDocumentoOriginal)).Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                .. handlers,
+                typeof(CaeManager.Infrastructure.Inbound.Persistence.SerializacionFechasDocumentoOriginal),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "la relectura deja traza en el Tenant propietario y solo se pide después de decidir la cartera");
+
+        foreach (var handler in handlers)
+            handler.GetConstructors().Single().GetParameters().Select(p => p.ParameterType)
+                .Should().Contain(typeof(CaeManager.Application.Common.IAlcanceDatosService));
     }
 
     /// <summary>

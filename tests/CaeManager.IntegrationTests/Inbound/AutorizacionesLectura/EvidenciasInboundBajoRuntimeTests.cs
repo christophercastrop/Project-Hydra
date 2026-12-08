@@ -325,7 +325,8 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                     contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
                     new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
                     new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto,
-                    NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)))
+                    NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
+                    new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto))
                 .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
             otra.Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
         }
@@ -399,6 +400,45 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         (await AccesosEnElTenantPropietarioAsync()).Where(a => a.Tipo == TipoAccesoLecturaInbound.Apertura)
             .Select(a => a.DocumentoId).Should().Equal([_formacion], "la médica no pidió el archivo del certificado");
         Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().ContainSingle("una sola copia: la no médica");
+    }
+
+    [Fact]
+    public async Task Correccion_y_veredicto_retienen_el_mismo_cerrojo_y_un_guardado_fallido_conserva_la_traza()
+    {
+        await using (var contextoCorreccion = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            await using var transaccion = await contextoCorreccion.Database.BeginTransactionAsync();
+            var original = await contextoCorreccion.Documentos.SingleAsync(d => d.Id == _formacion);
+            original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddYears(2)));
+            await contextoCorreccion.SaveChangesAsync();
+
+            (await CerrojoDeFormacionDisponibleAsync()).Should().BeFalse("la corrección retiene el cerrojo hasta confirmar");
+            await transaccion.RollbackAsync();
+        }
+
+        (await CerrojoDeFormacionDisponibleAsync()).Should().BeTrue("control positivo tras deshacer la corrección");
+
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var falloDeGuardado = new InvalidOperationException("Fallo de prueba después de guardar y antes de confirmar.");
+        var unidad = new UnidadDeTrabajoDePrueba(async ct =>
+        {
+            (await CerrojoDeFormacionDisponibleAsync()).Should().BeFalse("el veredicto conserva el cerrojo durante su guardado");
+            await contexto.SaveChangesAsync(ct);
+            throw falloDeGuardado;
+        });
+
+        Func<Task> registrar = () => CrearRegistro(contexto, unidad)
+            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+        var fallo = await registrar.Should().ThrowAsync<InvalidOperationException>();
+        fallo.Which.Should().BeSameAs(falloDeGuardado);
+
+        (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        (await CerrojoDeFormacionDisponibleAsync()).Should().BeTrue();
+        var trazas = await AccesosEnElTenantPropietarioAsync();
+        trazas.Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado).Should().Be(2,
+            "la lectura inicial y la final se confirmaron incluso al deshacer el veredicto");
+        trazas.Should().ContainSingle(a => a.Tipo == TipoAccesoLecturaInbound.Apertura && a.DocumentoId == _formacion);
+        Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
     }
 
     [Fact]
@@ -481,8 +521,8 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             (guardada.Estado, guardada.CausaRechazo, guardada.MotivoRechazo, guardada.RechazadaPorUsuarioId)
                 .Should().Be((EstadoAcreditacion.Rechazada, CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide", _usuarioLector));
             (await new ValidarEvidenciaInboundCommandHandler(new EvidenciaInboundRepository(contexto), contexto, Alcance(), Usuario(), contexto, TimeProvider.System, new AutorizacionInboundQuePermite(),
-                    new LectorDocumentosInboundEnBase(contexto), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)))
-                    .Handle(new(evidencia), CancellationToken.None))
+                    SerializarFechas(contexto), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)))
+                    .Handle(new(evidencia, Vistas(_formacion)), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
 
@@ -627,7 +667,8 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             var otra = await new RegistrarEvidenciaInboundCommandHandler(
                     contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
                     new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
-                    Almacen(_lector.Id), new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto, NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)))
+                    Almacen(_lector.Id), new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto, NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance,
+                    new AutorizacionInboundQuePermite(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto))
                 .Handle(new(_contrato.Id, _aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto, Vistas(_aptitudMarcada)), CancellationToken.None);
             otra.Error.Should().Be(EvidenciaInboundErrores.NoEncontrada, "revocada, ya no se registra ninguna evidencia nueva");
         }
@@ -774,14 +815,37 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private async Task<Guid> RegistrarAsync(Guid documento, Guid tipo, ConclusionAptitud? conclusion = null)
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
-        var almacen = Almacen(_lector.Id);
-        var resultado = await new RegistrarEvidenciaInboundCommandHandler(
-                contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
-                new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
-                new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto, NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)))
+        var resultado = await CrearRegistro(contexto, contexto)
             .Handle(new(_contrato.Id, documento, tipo, conclusion, Vistas(documento)), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue(resultado.EsExitoso ? null : resultado.Error.Mensaje);
         return resultado.Valor;
+    }
+
+    private RegistrarEvidenciaInboundCommandHandler CrearRegistro(CaeManagerDbContext contexto, IUnitOfWork unidad)
+    {
+        var almacen = Almacen(_lector.Id);
+        return new(contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
+            new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(
+                new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
+            new EvidenciaInboundRepository(contexto), unidad, TimeProvider.System, contexto,
+            NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto));
+    }
+
+    private static SerializacionFechasDocumentoOriginal SerializarFechas(CaeManagerDbContext contexto) =>
+        new(contexto, new TransaccionDeComando(contexto));
+
+    private async Task<bool> CerrojoDeFormacionDisponibleAsync()
+    {
+        await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
+        var clave = "app.fechas_documento:" + _formacion;
+        return (await contexto.Database.SqlQuery<bool>(
+            $"SELECT pg_try_advisory_xact_lock(hashtextextended({clave}, 0)) AS \"Value\"").ToListAsync()).Single();
+    }
+
+    private sealed class UnidadDeTrabajoDePrueba(Func<CancellationToken, Task<int>> guardar) : IUnitOfWork
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => guardar(cancellationToken);
     }
 
     // Las fechas con las que se sembró cada original: las que el Gestor CAE vería en la cola.

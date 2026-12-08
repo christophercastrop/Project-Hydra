@@ -14,7 +14,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 // rechazar con causa tipificada y motivo literal, y volver a validar. La autoridad es la de la lectura
 // (LecturaInboundAutoridad sobre el contrato de la evidencia): quien no puede validar ese contrato tampoco cambia sus
 // evidencias, y lo que no ve responde «no encontrado». Rechazar no lee el otro Tenant: la evidencia ya es del Tenant del
-// Cliente empresarial, y revocar la autorización no la toca. Volver a validar sí lo lee, solo para aplicar D-12 (ver
+// Cliente empresarial, y revocar la autorización no la toca. Volver a validar sí lo lee para aplicar D-12 y comprobar las fechas (ver
 // ValidarEvidenciaInboundCommandHandler).
 
 [AreaDelEncargo("ContratosAcceso")]
@@ -31,7 +31,12 @@ public class RechazarEvidenciaInboundCommandValidator : AbstractValidator<Rechaz
 }
 
 [AreaDelEncargo("ContratosAcceso")]
-public record ValidarEvidenciaInboundCommand(Guid EvidenciaId) : ICommand, IComandoInbound;
+public record ValidarEvidenciaInboundCommand(Guid EvidenciaId, FechasDocumentoVistas FechasVistas) : ICommand, IComandoInbound;
+
+public class ValidarEvidenciaInboundCommandValidator : AbstractValidator<ValidarEvidenciaInboundCommand>
+{
+    public ValidarEvidenciaInboundCommandValidator() => RuleFor(c => c.FechasVistas).NotNull();
+}
 
 public class RechazarEvidenciaInboundCommandHandler(
     IEvidenciaInboundRepository repositorio, IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
@@ -62,13 +67,13 @@ public class RechazarEvidenciaInboundCommandHandler(
 /// (decisión del módulo Inbound, 2026-11-18, opción a): la marca de quién subió la versión se lee del Tenant de la Empresa
 /// contratista por <see cref="ILectorDocumentosInbound"/>, con el <c>DocumentoOrigenId</c> de la evidencia. Si el original
 /// ya no es visible (sustituido, revocado, fuera de la autorización), no se puede comprobar quién lo subió y se falla
-/// cerrado con <see cref="EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar"/>. Es el único cambio de estado que lee el
-/// otro Tenant, y lo hace fuera de transacción, antes del único guardado, como exige el lector.
+/// cerrado con <see cref="EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar"/>. Las fechas vistas deben coincidir con
+/// las del original y con las de la evidencia. La lectura deja su traza fuera de la transacción que guarda el veredicto.
 /// </summary>
 public class ValidarEvidenciaInboundCommandHandler(
     IEvidenciaInboundRepository repositorio, IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUser, IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound,
-    ILectorDocumentosInbound lector, IActorAuditoria actorAuditoria)
+    ISerializacionFechasDocumentoOriginal serializacionFechas, IActorAuditoria actorAuditoria)
     : IRequestHandler<ValidarEvidenciaInboundCommand, Result>
 {
     public async Task<Result> Handle(ValidarEvidenciaInboundCommand request, CancellationToken cancellationToken)
@@ -87,17 +92,24 @@ public class ValidarEvidenciaInboundCommandHandler(
         if (await GuardaD12.HayImpersonacionAsync(actorAuditoria))
             return Result.Fallo(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
 
-        var original = (await lector.DocumentosAutorizadosAsync(evidencia.ContratoAccesoId, cancellationToken))
-            .FirstOrDefault(d => d.DocumentoId == evidencia.DocumentoOrigenId);
-        if (original is null)
-            return Result.Fallo(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar);
-        if (original.SubidoPorQuienLee)
-            return Result.Fallo(EvidenciaInboundErrores.ValidaLoQueSubio);
+        if (request.FechasVistas is null)
+            new ValidarEvidenciaInboundCommandValidator().ValidateAndThrow(request);
 
-        evidencia.Validar(usuarioId, reloj.GetUtcNow().UtcDateTime);
-        await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Exito();
+        return await serializacionFechas.EjecutarAsync(evidencia.ContratoAccesoId, evidencia.DocumentoOrigenId, async (original, ct) =>
+        {
+            if (original is null)
+                return Result.Fallo(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar);
+            if (original.SubidoPorQuienLee)
+                return Result.Fallo(EvidenciaInboundErrores.ValidaLoQueSubio);
+            if (!request.FechasVistas!.CoincidenCon(original.FechaEmision, original.FechaVencimiento)
+                || !request.FechasVistas.CoincidenCon(evidencia.FechaEmision, evidencia.FechaVencimiento))
+                return Result.Fallo(ConcurrenciaOptimista.Conflicto("el Documento original"));
+
+            evidencia.Validar(usuarioId, reloj.GetUtcNow().UtcDateTime);
+            await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, ct);
+            await unitOfWork.SaveChangesAsync(ct);
+            return Result.Exito();
+        }, cancellationToken);
     }
 }
 
