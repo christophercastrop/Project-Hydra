@@ -31,8 +31,8 @@ public enum TipoSenalInbound
 /// <para>
 /// <b>Solo la escribe la base.</b> La inserta <c>app_inbound_senalar(tipo, id)</c>, que llama el Tenant TEC y que calcula
 /// ella misma a qué Tenants TCE avisa, con la condición de X-1 (<c>app_inbound_lectura_del_contrato</c> y
-/// <c>app_inbound_documentos_del_contrato</c> para un Documento, o <c>app_inbound_trabajadores_del_contrato</c> para el perfil
-/// de un Trabajador), nunca por parámetro. <c>cae_app_runtime</c> no tiene <c>INSERT</c> ni
+/// <c>app_inbound_documentos_del_contrato</c> para un Documento, o <c>app_inbound_trabajadores_con_perfil_del_contrato</c>,
+/// la misma de la lectura, para el perfil declarado de un Trabajador), nunca por parámetro. <c>cae_app_runtime</c> no tiene <c>INSERT</c> ni
 /// <c>DELETE</c>: el Tenant TCE la lee y la marca como procesada (<see cref="MarcarProcesada"/>), una vez. Por eso no hay
 /// constructor público.
 /// </para>

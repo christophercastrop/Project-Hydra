@@ -2,7 +2,10 @@ using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using CaeManager.Domain.Inbound.Senales;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Xunit;
@@ -162,5 +165,103 @@ public partial class LecturaInboundBajoRuntimeTests
 
         await using var otro = Contexto(_otroLector.Id);
         (await otro.SenalesInbound.CountAsync()).Should().Be(0, "Z no leería el perfil de Ana");
+    }
+
+    private async Task SenalarPerfilAsync(Guid trabajador)
+    {
+        await using var tec = Contexto(_contratista.Id, _usuarioContratista);
+        await tec.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({"PerfilTrabajadorCambiado"}, {trabajador})");
+    }
+
+    private async Task<List<Guid>> SenalesDePerfilDelLectorAsync()
+    {
+        await using var tce = Contexto(_lector.Id);
+        return await tce.SenalesInbound.Where(s => s.Tipo == TipoSenalInbound.PerfilTrabajadorCambiado).Select(s => s.ObjetoId).ToListAsync();
+    }
+
+    [Fact]
+    public async Task Con_la_asignacion_confirmada_y_sin_perfil_declarado_no_hay_senal_y_al_declararlo_si()
+    {
+        // Lectura y señal comparten el predicado: sin perfil, la lectura no devuelve a Ana y la señal no avisa de ella.
+        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Should().BeEmpty("Ana no tiene perfil declarado");
+        await SenalarPerfilAsync(_ana);
+        (await SenalesDePerfilDelLectorAsync()).Should().BeEmpty("no se avisa de un perfil que la lectura no daría");
+
+        await DeclararPerfilesAsync();
+        await SenalarPerfilAsync(_ana);
+        (await SenalesDePerfilDelLectorAsync()).Should().Equal([_ana], "control: con el perfil declarado la misma señal sí avisa");
+        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Select(f => f.TrabajadorId).Should().Equal([_ana]);
+    }
+
+    [Fact]
+    public async Task Revocado_el_par_con_el_consentimiento_global_vigente_no_hay_perfil_traza_ni_senal_y_restablecido_si()
+    {
+        await DeclararPerfilesAsync();
+        RevocacionLecturaTenantTce revocacion;
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            revocacion = RevocacionLecturaTenantTce.Revocar(_lector.Id, _usuarioContratista, DateTime.UtcNow);
+            tec.RevocacionesLecturaTenantTce.Add(revocacion);
+            await tec.SaveChangesAsync();
+            (await tec.ConsentimientosLecturaDocumental.SingleAsync(c => c.Id == _consentimiento)).RevocadoEnUtc
+                .Should().BeNull("control: solo se revoca el par; el consentimiento global sigue vigente");
+        }
+
+        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Should().BeEmpty("revocación del par vigente para el Tenant TCE");
+        (await TrazasDePerfilesAsync()).Should().BeEmpty("una lectura que no se dio no deja traza");
+        await SenalarPerfilAsync(_ana);
+        (await SenalesDePerfilDelLectorAsync()).Should().BeEmpty("el Tenant TCE revocado no leería el perfil de Ana");
+
+        await using (var tec = Contexto(_contratista.Id, _usuarioContratista))
+        {
+            (await tec.RevocacionesLecturaTenantTce.SingleAsync(r => r.Id == revocacion.Id)).Restablecer(_usuarioContratista, DateTime.UtcNow);
+            await tec.SaveChangesAsync();
+        }
+
+        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Select(f => f.TrabajadorId).Should().Equal([_ana], "control: restablecido, lee");
+        (await TrazasDePerfilesAsync()).Should().ContainSingle();
+        await SenalarPerfilAsync(_ana);
+        (await SenalesDePerfilDelLectorAsync()).Should().Equal([_ana], "control: restablecido, la señal avisa");
+    }
+
+    [Fact]
+    public async Task Sin_contexto_firmado_la_lectura_de_perfiles_responde_42501_y_no_deja_traza()
+    {
+        await DeclararPerfilesAsync();
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena), n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .Options;
+        await using (var contexto = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental { TenantId = _lector.Id }))
+        {
+            (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+            var llamada = () => contexto.Database
+                .SqlQueryRaw<Guid>("SELECT \"TrabajadorId\" AS \"Value\" FROM public.app_inbound_perfiles_del_contrato({0})", _vigente.Id).ToListAsync();
+            (await llamada.Should().ThrowAsync<PostgresException>())
+                .Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "«sin contexto» no es «sin autorización»");
+        }
+
+        (await TrazasDePerfilesAsync()).Should().BeEmpty();
+        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Select(f => f.TrabajadorId)
+            .Should().Equal([_ana], "control: con el contexto firmado la misma llamada lee");
+    }
+
+    [Theory]
+    [InlineData(System.Data.IsolationLevel.RepeatableRead)]
+    [InlineData(System.Data.IsolationLevel.Serializable)]
+    public async Task Fuera_de_READ_COMMITTED_la_lectura_de_perfiles_responde_25000_y_no_deja_traza(System.Data.IsolationLevel aislamiento)
+    {
+        await DeclararPerfilesAsync();
+        await using (var contexto = Contexto(_lector.Id, _usuarioLector))
+        {
+            await using var transaccion = await contexto.Database.BeginTransactionAsync(aislamiento);
+            var llamada = () => contexto.Database
+                .SqlQueryRaw<Guid>("SELECT \"TrabajadorId\" AS \"Value\" FROM public.app_inbound_perfiles_del_contrato({0})", _vigente.Id).ToListAsync();
+            (await llamada.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("25000",
+                "con la instantánea de la transacción no vería una revocación del par ya confirmada");
+        }
+
+        (await TrazasDePerfilesAsync()).Should().BeEmpty();
+        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Select(f => f.TrabajadorId)
+            .Should().Equal([_ana], "control: en READ COMMITTED la misma llamada lee");
     }
 }

@@ -38,6 +38,16 @@ public class LecturaPerfilesDelContratoEsquemaTests
             .And.Contain("v_lector := public.app_ctx_tenant_id();")
             .And.Contain("v_usuario := public.app_ctx_usuario_id();");
 
+        // Mata: quitar la guardia de aislamiento o moverla detrás de la primera lectura (patrón del cotejo de CIF).
+        const string aislamiento = "IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN";
+        var guardia = cuerpo.IndexOf(aislamiento, StringComparison.Ordinal);
+        guardia.Should().BeGreaterThan(cuerpo.IndexOf("USING ERRCODE = '42501'", StringComparison.Ordinal),
+            "sin contexto firmado se responde 42501 antes que nada más");
+        guardia.Should().BeLessThan(cuerpo.IndexOf("app_inbound_lectura_del_contrato", StringComparison.Ordinal),
+            "fuera de READ COMMITTED no se comprueba ni se lee nada");
+        Normalizar(cuerpo[guardia..]).Should().Contain(aislamiento + " RAISE EXCEPTION")
+            .And.Contain("USING ERRCODE = '25000'; END IF;");
+
         var sql = Normalizar(AnadeLecturaPerfilesDelContratoInbound.PerfilesDelContrato);
         sql.Should().Contain("REVOKE ALL ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
             .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_perfiles_del_contrato(uuid) TO cae_app_runtime;");
@@ -59,7 +69,8 @@ public class LecturaPerfilesDelContratoEsquemaTests
             .And.Contain("v_usuario, NULL::uuid, 'Perfiles', pg_catalog.now() FROM lec)")
             .And.Contain("SELECT p.\"TrabajadorId\", p.\"CodigoPuesto\"::text, p.\"CodigosActividades\", p.\"CodigosRiesgos\" FROM public.\"PerfilesTrabajador\" p")
             .And.Contain("WHERE p.\"TenantId\" = v_lec.tenant_contratista AND EXISTS (SELECT 1 FROM lec)")
-            .And.Contain("public.app_inbound_trabajadores_del_contrato( v_lec.tenant_contratista, v_lector, p_contrato, v_lec.centro_id)")
+            .And.Contain("public.app_inbound_trabajadores_con_perfil_del_contrato( v_lec.tenant_contratista, v_lector, p_contrato, v_lec.centro_id)")
+            .And.NotContain("public.app_inbound_trabajadores_del_contrato(", "la lectura pasa por el mismo predicado que la señal")
             .And.NotContainAny(["CodigoConvenio", "\"Version\"", "\"ConsentimientosLecturaDocumental\"", "\"AsignacionesTrabajadorContratoAcceso\""]);
         Regex.Matches(cuerpo, "INSERT INTO").Should().ContainSingle();
         Regex.Matches(cuerpo, "RETURN QUERY").Should().ContainSingle();
@@ -88,6 +99,31 @@ public class LecturaPerfilesDelContratoEsquemaTests
     }
 
     [Fact]
+    public void El_predicado_comun_de_lectura_y_senal_exige_C4_y_el_perfil_del_Tenant_propietario_y_no_se_expone()
+    {
+        // Mata: quitar el perfil (la señal avisaría de un perfil que la lectura no da), buscarlo en otro Tenant que el
+        // propietario, saltarse C4 o exponer la auxiliar.
+        var auxiliar = Normalizar(AnadeLecturaPerfilesDelContratoInbound.TrabajadoresConPerfilDelContrato);
+        const string desde = "SELECT p.\"TrabajadorId\" FROM public.\"PerfilesTrabajador\" p";
+        var inicio = auxiliar.IndexOf(desde, StringComparison.Ordinal);
+        inicio.Should().BeGreaterThan(-1);
+        auxiliar[inicio..auxiliar.IndexOf("; $$;", inicio, StringComparison.Ordinal)].Should().Be(
+            desde + " WHERE p.\"TenantId\" = p_tenant AND p.\"TrabajadorId\" IN (SELECT x FROM " +
+            "public.app_inbound_trabajadores_del_contrato(p_tenant, p_lector, p_contrato, p_centro) x)",
+            "todo el predicado, sin nada detrás que lo amplíe");
+
+        auxiliar.Should().Contain("CREATE FUNCTION public.app_inbound_trabajadores_con_perfil_del_contrato(p_tenant uuid, p_lector uuid, p_contrato uuid, p_centro uuid) RETURNS SETOF uuid LANGUAGE sql STABLE")
+            .And.NotContain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
+            .And.Contain("REVOKE ALL ON FUNCTION public.app_inbound_trabajadores_con_perfil_del_contrato(uuid, uuid, uuid, uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;")
+            .And.NotContain("GRANT");
+
+        // Orden del Up: la auxiliar de C4, después la del perfil (que la llama) y después quienes llaman a esta.
+        new AnadeLecturaPerfilesDelContratoInbound().UpOperations.OfType<SqlOperation>().Select(o => o.Sql).Should().Contain(
+            AnadeLecturaPerfilesDelContratoInbound.TrabajadoresDelContrato + AnadeLecturaPerfilesDelContratoInbound.TrabajadoresConPerfilDelContrato
+            + AnadeLecturaPerfilesDelContratoInbound.PerfilesDelContrato + AnadeLecturaPerfilesDelContratoInbound.SenalarConPerfil);
+    }
+
+    [Fact]
     public void La_senal_de_perfil_usa_su_auxiliar_y_la_de_Documento_no_cambia()
     {
         // Mata: aceptar un tipo sin condición, cruzar las auxiliares o copiar la condición de X-1.
@@ -98,7 +134,8 @@ public class LecturaPerfilesDelContratoEsquemaTests
         guarda.Should().BeGreaterThan(-1);
         cuerpo.IndexOf("INSERT INTO", StringComparison.Ordinal).Should().BeGreaterThan(guarda);
         cuerpo.Should().Contain("(p_tipo = 'DocumentoSubido' AND EXISTS (SELECT 1 FROM public.app_inbound_documentos_del_contrato(v_tec, c.\"TenantId\", c.\"Id\", l.centro_id) x WHERE x = p_id))")
-            .And.Contain("(p_tipo = 'PerfilTrabajadorCambiado' AND EXISTS (SELECT 1 FROM public.app_inbound_trabajadores_del_contrato(v_tec, c.\"TenantId\", c.\"Id\", l.centro_id) x WHERE x = p_id))")
+            .And.Contain("(p_tipo = 'PerfilTrabajadorCambiado' AND EXISTS (SELECT 1 FROM public.app_inbound_trabajadores_con_perfil_del_contrato(v_tec, c.\"TenantId\", c.\"Id\", l.centro_id) x WHERE x = p_id))")
+            .And.NotContain("public.app_inbound_trabajadores_del_contrato(", "la señal exige el perfil, como la lectura")
             .And.Contain("CROSS JOIN LATERAL public.app_inbound_lectura_del_contrato(c.\"TenantId\", c.\"Id\", v_hoy) l")
             .And.Contain("WHERE c.\"TenantContratistaId\" = v_tec AND c.\"TenantId\" <> v_tec AND l.tenant_contratista = v_tec")
             .And.NotContainAny(["\"Documentos\"", "\"Trabajadores\"", "\"AsignacionesTrabajadorContratoAcceso\"", "\"ConsentimientosLecturaDocumental\""]);
@@ -123,16 +160,25 @@ public class LecturaPerfilesDelContratoEsquemaTests
     }
 
     [Fact]
-    public void El_Down_restaura_la_senal_anterior_y_borra_las_dos_funciones()
+    public void El_Down_restaura_la_senal_anterior_y_borra_las_tres_funciones()
     {
         var down = AnadeLecturaPerfilesDelContratoInbound.QuitaLecturaYRestauraSenal;
         down.Should().Contain("CREATE OR REPLACE FUNCTION public.app_inbound_senalar(")
-            .And.Contain("IF p_tipo IS DISTINCT FROM 'DocumentoSubido' OR p_id IS NULL THEN")
-            .And.Contain("DROP FUNCTION public.app_inbound_perfiles_del_contrato(uuid);")
-            .And.Contain("DROP FUNCTION public.app_inbound_trabajadores_del_contrato(uuid, uuid, uuid, uuid);");
-        down.IndexOf("CREATE OR REPLACE FUNCTION public.app_inbound_senalar(", StringComparison.Ordinal)
-            .Should().BeLessThan(down.IndexOf("DROP FUNCTION public.app_inbound_trabajadores_del_contrato", StringComparison.Ordinal),
-                "la señal restaurada deja de llamar a la auxiliar antes de borrarla");
+            .And.Contain("IF p_tipo IS DISTINCT FROM 'DocumentoSubido' OR p_id IS NULL THEN");
+        int Posicion(string texto)
+        {
+            var i = down.IndexOf(texto, StringComparison.Ordinal);
+            i.Should().BeGreaterThan(-1, texto);
+            return i;
+        }
+
+        new[]
+        {
+            Posicion("CREATE OR REPLACE FUNCTION public.app_inbound_senalar("),
+            Posicion("DROP FUNCTION public.app_inbound_perfiles_del_contrato(uuid);"),
+            Posicion("DROP FUNCTION public.app_inbound_trabajadores_con_perfil_del_contrato(uuid, uuid, uuid, uuid);"),
+            Posicion("DROP FUNCTION public.app_inbound_trabajadores_del_contrato(uuid, uuid, uuid, uuid);"),
+        }.Should().BeInAscendingOrder("la señal restaurada deja de llamar a las auxiliares, y cada una se borra después de quien la llama");
         down.Should().NotContain("DELETE", "el Down no borra trazas ni señales: los CHECK anteriores fallan si las hay");
     }
 }

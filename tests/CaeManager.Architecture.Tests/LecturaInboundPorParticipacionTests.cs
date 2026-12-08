@@ -33,8 +33,24 @@ public class LecturaInboundPorParticipacionTests
     /// </summary>
     private static List<string> SqlDeLaRedefinicion(Migration migracion, IReadOnlyList<MigrationOperation> operaciones)
     {
-        // IN-43b, PR 1 (AnadeLecturaPerfilesDelContratoInbound) solo amplía dos CHECK de tipo, con la misma lista cerrada.
-        if (migracion is not (RetirarConFechaAjustesYActividadesContrato or AnadeLecturaPerfilesDelContratoInbound))
+        if (migracion is AnadeLecturaPerfilesDelContratoInbound)
+        {
+            // IN-43b, PR 1: además del SQL, solo baja y vuelve a dar de alta los dos CHECK de tipo, por tabla y nombre, tanto
+            // en el Up como en el Down. Ni columnas, ni índices, ni otro CHECK.
+            (string Tabla, string Nombre)[] checks =
+            [
+                ("SenalesInbound", "CK_SenalesInbound_Tipo"),
+                ("AccesosLecturaInbound", "CK_AccesosLecturaInbound_DocumentoSegunTipo"),
+            ];
+            var deEsquemaPerfiles = operaciones.Where(o => o is not SqlOperation).ToList();
+            deEsquemaPerfiles.Should().HaveCount(4).And.OnlyContain(o => o is DropCheckConstraintOperation || o is AddCheckConstraintOperation,
+                "IN-43b, PR 1 solo amplía (o devuelve) dos CHECK de tipo");
+            deEsquemaPerfiles.OfType<DropCheckConstraintOperation>().Select(o => (o.Table, o.Name)).Should().BeEquivalentTo(checks);
+            deEsquemaPerfiles.OfType<AddCheckConstraintOperation>().Select(o => (o.Table, o.Name)).Should().BeEquivalentTo(checks);
+            return [.. operaciones.OfType<SqlOperation>().Select(o => o.Sql)];
+        }
+
+        if (migracion is not RetirarConFechaAjustesYActividadesContrato)
             return SqlDe(operaciones);
 
         Type[] deEsquema =

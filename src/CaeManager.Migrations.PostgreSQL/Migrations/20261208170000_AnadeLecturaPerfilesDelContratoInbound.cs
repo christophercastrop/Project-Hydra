@@ -16,7 +16,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// decide <c>app_inbound_lectura_del_contrato</c>, la misma auxiliar de X-1, que se llama y no se copia; C4 (asignación
     /// vigente al contrato y a su Centro actual, Confirmada, y Trabajador no eliminado ni anonimizado) la auxiliar nueva
     /// <c>app_inbound_trabajadores_del_contrato</c>, con el texto del bloque de Trabajador de
-    /// <c>app_inbound_documentos_del_contrato</c> (lo vigila <c>LecturaPerfilesDelContratoEsquemaTests</c>). Devuelve solo
+    /// <c>app_inbound_documentos_del_contrato</c> (lo vigila <c>LecturaPerfilesDelContratoEsquemaTests</c>); y la auxiliar
+    /// <c>app_inbound_trabajadores_con_perfil_del_contrato</c> exige además el perfil en el Tenant propietario, el predicado que
+    /// comparten lectura y señal. Solo en READ COMMITTED (25000 si no, como el cotejo de CIF); el lector de la PR 2 tiene
+    /// además que rechazar toda transacción del llamante, como <c>LectorDocumentosInboundEnBase</c>. Devuelve solo
     /// <c>TrabajadorId</c>, <c>CodigoPuesto</c>, <c>CodigosActividades</c> y <c>CodigosRiesgos</c>: nunca el convenio (D-7) ni la
     /// <c>Version</c>. Sin consentimiento no devuelve nada (D-6), sin decir el motivo, como la lectura de Documentos.
     /// </para>
@@ -28,7 +31,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// </para>
     /// <para>
     /// <b>Señal.</b> <c>app_inbound_senalar</c> admite <c>PerfilTrabajadorCambiado</c> con el id del Trabajador, y avisa solo a
-    /// los Tenants TCE que leerían ese perfil por el contrato (las mismas dos auxiliares). Misma firma, retorno, propietario y
+    /// los Tenants TCE que leerían ese perfil por el contrato (las mismas auxiliares: sin perfil declarado no hay señal). Misma firma, retorno, propietario y
     /// privilegios (<c>CREATE OR REPLACE</c>); <c>DocumentoSubido</c> no cambia. El emisor (el Command que guarda el perfil) es
     /// la PR 2.
     /// </para>
@@ -43,7 +46,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// </para>
     /// <para>
     /// <b>Ranura anterior.</b> No llama a la función nueva y no emite el tipo nuevo; el CHECK ampliado la admite. <b>Down</b>
-    /// restaura la señal anterior, borra las dos funciones y vuelve a los CHECK anteriores, que fallan si ya hay una traza
+    /// restaura la señal anterior, borra las tres funciones y vuelve a los CHECK anteriores, que fallan si ya hay una traza
     /// <c>Perfiles</c> o una señal <c>PerfilTrabajadorCambiado</c>: no borra trazas ni avisos.
     /// </para>
     /// </summary>
@@ -73,9 +76,32 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
             """.ReplaceLineEndings("\n");
 
+        // Los Trabajadores cuyo perfil se lee por el contrato: C4 y, además, un perfil declarado en el Tenant propietario (el
+        // Tenant TEC). Es el único predicado que comparten la lectura y la señal PerfilTrabajadorCambiado, para que la señal nunca
+        // avise a un Tenant TCE cuya lectura no devolvería el perfil de ese Trabajador. Mismo régimen que la auxiliar de C4.
+        public static readonly string TrabajadoresConPerfilDelContrato =
+            """
+            CREATE FUNCTION public.app_inbound_trabajadores_con_perfil_del_contrato(p_tenant uuid, p_lector uuid, p_contrato uuid, p_centro uuid)
+                RETURNS SETOF uuid
+                LANGUAGE sql STABLE
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+              SELECT p."TrabajadorId"
+                FROM public."PerfilesTrabajador" p
+               WHERE p."TenantId" = p_tenant
+                 AND p."TrabajadorId" IN (SELECT x FROM public.app_inbound_trabajadores_del_contrato(p_tenant, p_lector, p_contrato, p_centro) x);
+            $$;
+            REVOKE ALL ON FUNCTION public.app_inbound_trabajadores_con_perfil_del_contrato(uuid, uuid, uuid, uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+
+            """.ReplaceLineEndings("\n");
+
         // La comprobación previa (v_lec) solo sirve para salir pronto: en READ COMMITTED cada sentencia toma su instantánea, así
         // que quien decide es la llamada a app_inbound_lectura_del_contrato dentro de la sentencia que lee y traza, con el mismo
-        // Tenant TEC, consentimiento y Centro (patrón de app_inbound_documentos_autorizados).
+        // Tenant TEC, consentimiento y Centro (patrón de app_inbound_documentos_autorizados). Por eso, como el cotejo de CIF
+        // (AnadeCotejoCifInbound), la función se niega (25000) fuera de READ COMMITTED: en REPEATABLE READ o SERIALIZABLE las dos
+        // comprobaciones verían la instantánea de la transacción y no una revocación confirmada después. Que la traza no la
+        // deshaga el rollback de una transacción del llamante no lo garantiza el SQL: el lector de Application (PR 2) tiene que
+        // rechazar toda transacción antes de llamar, como LectorDocumentosInboundEnBase.ExigirFueraDeTransaccion.
         public static readonly string PerfilesDelContrato =
             """
             CREATE FUNCTION public.app_inbound_perfiles_del_contrato(p_contrato uuid)
@@ -96,6 +122,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
                 IF NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL THEN
                     RAISE EXCEPTION 'Sin contexto firmado con Tenant y usuario: no se lee nada de otro Tenant.' USING ERRCODE = '42501';
+                END IF;
+                IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+                    RAISE EXCEPTION 'La lectura de perfiles Inbound solo se ejecuta en READ COMMITTED: con otra instantánea no vería una revocación ya confirmada.' USING ERRCODE = '25000';
                 END IF;
                 v_lector := public.app_ctx_tenant_id();
                 v_usuario := public.app_ctx_usuario_id();
@@ -121,7 +150,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                       FROM public."PerfilesTrabajador" p
                      WHERE p."TenantId" = v_lec.tenant_contratista
                        AND EXISTS (SELECT 1 FROM lec)
-                       AND p."TrabajadorId" IN (SELECT x FROM public.app_inbound_trabajadores_del_contrato(
+                       AND p."TrabajadorId" IN (SELECT x FROM public.app_inbound_trabajadores_con_perfil_del_contrato(
                                v_lec.tenant_contratista, v_lector, p_contrato, v_lec.centro_id) x)
                      ORDER BY p."TrabajadorId";
             END;
@@ -168,7 +197,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                          AND EXISTS (SELECT 1 FROM public.app_inbound_documentos_del_contrato(v_tec, c."TenantId", c."Id", l.centro_id) x
                                       WHERE x = p_id))
                         OR (p_tipo = 'PerfilTrabajadorCambiado'
-                            AND EXISTS (SELECT 1 FROM public.app_inbound_trabajadores_del_contrato(v_tec, c."TenantId", c."Id", l.centro_id) x
+                            AND EXISTS (SELECT 1 FROM public.app_inbound_trabajadores_con_perfil_del_contrato(v_tec, c."TenantId", c."Id", l.centro_id) x
                                          WHERE x = p_id)))
                 ON CONFLICT ("TenantId", "ContratoAccesoId", "Tipo", "ObjetoId") WHERE "ProcesadaEnUtc" IS NULL DO NOTHING;
             END;
@@ -200,13 +229,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         }
 
         // Down: la señal de AnadeSenalesInbound, tal cual, sobre la función que ya existe (mismos privilegios), y después se
-        // borran las dos funciones nuevas (la señal restaurada ya no llama a la auxiliar).
+        // borran las tres funciones nuevas, de la que llama a la que es llamada (la señal restaurada ya no llama a las auxiliares).
         public static readonly string QuitaLecturaYRestauraSenal =
             AnadeSenalesInbound.FuncionSenalar.Replace(
                 "CREATE FUNCTION public.app_inbound_senalar(", "CREATE OR REPLACE FUNCTION public.app_inbound_senalar(", System.StringComparison.Ordinal)
             + "\n" +
             """
             DROP FUNCTION public.app_inbound_perfiles_del_contrato(uuid);
+            DROP FUNCTION public.app_inbound_trabajadores_con_perfil_del_contrato(uuid, uuid, uuid, uuid);
             DROP FUNCTION public.app_inbound_trabajadores_del_contrato(uuid, uuid, uuid, uuid);
             """.ReplaceLineEndings("\n");
 
@@ -231,7 +261,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 table: "AccesosLecturaInbound",
                 sql: "(\"Tipo\" IN ('Listado', 'Perfiles') AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
 
-            migrationBuilder.Sql(TrabajadoresDelContrato + PerfilesDelContrato + SenalarConPerfil);
+            migrationBuilder.Sql(TrabajadoresDelContrato + TrabajadoresConPerfilDelContrato + PerfilesDelContrato + SenalarConPerfil);
             migrationBuilder.Sql(RequerimientosTecSinTrabajadoresRetirados);
         }
 

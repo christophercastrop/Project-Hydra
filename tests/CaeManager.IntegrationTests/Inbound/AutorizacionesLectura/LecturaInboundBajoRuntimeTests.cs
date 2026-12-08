@@ -633,6 +633,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // IN-43b: C4 de un Trabajador (asignación vigente y Confirmada, sin baja ni anonimización), que comparten la
             // lectura del perfil y su señal.
             "app_inbound_trabajadores_del_contrato",
+            // IN-43b: C4 más el perfil declarado en el Tenant TEC, el predicado único de la lectura del perfil y de su señal.
+            "app_inbound_trabajadores_con_perfil_del_contrato",
         };
         funciones.Keys.Should().BeEquivalentTo(publicas.Keys.Concat(auxiliares));
 
