@@ -37,7 +37,10 @@ public sealed record RecalcularCumplimientoInbound(Guid ContratoAccesoId, [prope
         var instante = aceptada ? evidencia.ValidadaEnUtc : evidencia.RechazadaEnUtc!.Value;
         return aviso with
         {
-            EvidenciaId = evidencia.Id, InstanteVeredictoUtc = instante, FechaEfectiva = DiaDeNegocio.De(instante), Aceptada = aceptada
+            EvidenciaId = evidencia.Id,
+            InstanteVeredictoUtc = instante,
+            FechaEfectiva = DiaDeNegocio.De(instante),
+            Aceptada = aceptada
         };
     }
 
