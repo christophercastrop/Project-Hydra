@@ -326,10 +326,10 @@ public class ObtenerConversacionesQueryHandler(
         if (request.SoloFueraDeSla)
         {
             // Antes de paginar: el calendario del Operador CAE no es una duración constante traducible a SQL.
-            // shortcut: CalcularPlazosAsync carga en memoria las conversaciones vivas del conjunto visible, la dirección y la fecha de todos sus mensajes y un calendario
-            // por conversación, y la pantalla de la bandeja lo repite en cada refresco de plazos (un minuto) con «Fuera de plazo» como
-            // vista vigente; un filtro de plazos vencidos en SQL (vencimiento persistido o calendario precalculado) cuando el volumen
-            // de conversaciones vivas lo note.
+            // shortcut: CalcularPlazosAsync carga en memoria las conversaciones vivas del conjunto visible y la dirección y la fecha de
+            // todos sus mensajes (los calendarios se resuelven agrupados, una lectura por Tenant propietario), y la pantalla de la
+            // bandeja lo repite en cada refresco de plazos (un minuto) con «Fuera de plazo» como vista vigente; un filtro de plazos
+            // vencidos en SQL (vencimiento persistido o calendario precalculado) cuando el volumen de conversaciones vivas lo note.
             plazosFiltrados = await CalcularPlazosAsync(consulta, ahoraUtc, cancellationToken);
             var vencidas = plazosFiltrados.Where(p => p.Value.Vence <= ahoraUtc).Select(p => p.Key).ToArray();
             consulta = consulta.Where(c => vencidas.Contains(c.Id));
@@ -376,8 +376,18 @@ public class ObtenerConversacionesQueryHandler(
 
         var mensajes = await comunicacionesContext.Mensajes
             .Where(m => conversacionIds.Contains(m.ConversacionId))
-            .Select(m => new { m.Id, m.ConversacionId, m.CuerpoHtml, m.FechaUtc, m.Direccion, m.Remitente, m.EsAutomatico })
+            .Select(m => new { m.Id, m.ConversacionId, m.FechaUtc, m.Direccion, m.Remitente, m.EsAutomatico })
             .ToListAsync(cancellationToken);
+        var ultimoMensajePorConversacion = mensajes.GroupBy(m => m.ConversacionId).ToDictionary(g => g.Key, g => g
+            .Where(m => !(m.Direccion == DireccionMensaje.Saliente && m.EsAutomatico))
+            .OrderByDescending(m => m.FechaUtc).FirstOrDefault());
+        // La vista previa se limpia en C# (TruncarParaPreview), así que no se puede recortar en SQL sin cambiar el texto:
+        // solo viaja el cuerpo del último mensaje de cada conversación de la página, no el de todos sus mensajes.
+        var idsUltimos = ultimoMensajePorConversacion.Values.Where(m => m is not null).Select(m => m!.Id).ToList();
+        Dictionary<Guid, string> cuerposUltimos = idsUltimos.Count == 0
+            ? new()
+            : await comunicacionesContext.Mensajes.Where(m => idsUltimos.Contains(m.Id))
+                .Select(m => new { m.Id, m.CuerpoHtml }).ToDictionaryAsync(m => m.Id, m => m.CuerpoHtml, cancellationToken);
 
         var remitentes = await comunicacionesContext.ParticipantesConversacion
             .Where(p => conversacionIds.Contains(p.ConversacionId) && p.Rol == RolParticipante.De)
@@ -406,9 +416,7 @@ public class ObtenerConversacionesQueryHandler(
         {
             var mensajesDeConversacion = mensajesPorConversacion.GetValueOrDefault(c.Id, []);
             // El acuse automático no dice en qué punto está la conversación: ni la vista previa ni «esperando» lo cuentan.
-            var ultimoMensaje = mensajesDeConversacion
-                .Where(m => !(m.Direccion == DireccionMensaje.Saliente && m.EsAutomatico))
-                .OrderByDescending(m => m.FechaUtc).FirstOrDefault();
+            var ultimoMensaje = ultimoMensajePorConversacion.GetValueOrDefault(c.Id);
 
             return new ConversacionListaDto(
                 c.Id, c.ClienteId, c.ClienteRazonSocial, c.Asunto, c.Estado, c.EjecutivoAsignadoId,
@@ -417,7 +425,7 @@ public class ObtenerConversacionesQueryHandler(
                 remitentesPorConversacion.GetValueOrDefault(c.Id) ?? c.TelefonoContacto
                     ?? mensajesDeConversacion.OrderBy(m => m.FechaUtc).Select(m => m.Remitente).FirstOrDefault()
                     ?? "Remitente desconocido",
-                TruncarParaPreview(ultimoMensaje?.CuerpoHtml),
+                TruncarParaPreview(ultimoMensaje is null ? null : cuerposUltimos.GetValueOrDefault(ultimoMensaje.Id)),
                 c.FechaUltimoMensajeUtc, mensajesDeConversacion.Count, c.Canal, c.TelefonoContacto,
                 ultimoMensaje?.Direccion, mensajesRuidoPorConversacion.GetValueOrDefault(c.Id), c.Prioridad,
                 plazos.TryGetValue(c.Id, out var plazo) ? plazo.Vence : null,
@@ -444,6 +452,7 @@ public class ObtenerConversacionesQueryHandler(
         var fechas = await comunicacionesContext.Mensajes.Where(m => ids.Contains(m.ConversacionId))
             .Select(m => new { m.ConversacionId, m.Direccion, m.FechaUtc, m.EsAutomatico }).ToListAsync(cancellationToken);
         var porConversacion = fechas.ToLookup(m => m.ConversacionId);
+        var conPrimerEntrante = new List<(Conversacion Conversacion, DateTime Primero)>();
         foreach (var conversacion in candidatas)
         {
             var mensajes = porConversacion[conversacion.Id];
@@ -451,11 +460,17 @@ public class ObtenerConversacionesQueryHandler(
             var primero = mensajes.Where(m => m.Direccion == DireccionMensaje.Entrante && !m.EsAutomatico
                                               && (ultimoSaliente == null || m.FechaUtc > ultimoSaliente))
                 .Select(m => (DateTime?)m.FechaUtc).Min();
-            if (primero is null) continue;
-            var calendario = await plazosService.ObtenerCalendarioAsync(conversacion, cancellationToken);
+            if (primero is { } fecha) conPrimerEntrante.Add((conversacion, fecha));
+        }
+        // Los calendarios de todas las candidatas se resuelven juntos (una lectura por Tenant propietario), no uno por hilo.
+        var calendarios = await plazosService.ObtenerCalendariosAsync(
+            conPrimerEntrante.Select(c => c.Conversacion).ToList(), cancellationToken);
+        foreach (var (conversacion, primero) in conPrimerEntrante)
+        {
+            var calendario = calendarios.GetValueOrDefault(conversacion.Id);
             if (calendario is null) continue;
             var vence = PlazosConversacionService.Vencimiento(conversacion.Prioridad,
-                new DateTimeOffset(DateTime.SpecifyKind(primero.Value, DateTimeKind.Utc)), calendario);
+                new DateTimeOffset(DateTime.SpecifyKind(primero, DateTimeKind.Utc)), calendario);
             var ahora = new DateTimeOffset(DateTime.SpecifyKind(ahoraUtc, DateTimeKind.Utc));
             var restante = vence >= ahora ? calendario.CalcularTiempoLaborable(ahora, vence)
                 : -calendario.CalcularTiempoLaborable(vence, ahora);

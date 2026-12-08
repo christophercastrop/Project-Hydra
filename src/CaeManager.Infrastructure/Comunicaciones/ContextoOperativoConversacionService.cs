@@ -17,15 +17,46 @@ public class ContextoOperativoConversacionService(CaeManagerDbContext db, ITenan
         Guid? empresaId, CancellationToken cancellationToken)
     {
         if (tenantActual.TenantId != propietarioTenantId) return null;
+        var operaciones = await CargarOperacionesVigentesAsync(propietarioTenantId, cancellationToken);
+        return Resolver(operaciones, clienteEmpresarialId);
+    }
+
+    /// <summary>
+    /// Misma resolución que <see cref="ResolverAsync"/> para varios hilos del mismo Tenant propietario, con una sola lectura de
+    /// operaciones (la bandeja de Comunicaciones resuelve el calendario de toda la página sin una consulta por hilo). Como
+    /// <see cref="ResolverAsync"/>, decide por el Cliente empresarial; la Empresa del hilo no cambia el resultado.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<CoordenadasConversacion, OperacionDeConversacion?>> ResolverVariasAsync(
+        Guid propietarioTenantId, IReadOnlyCollection<CoordenadasConversacion> coordenadas, CancellationToken cancellationToken)
+    {
+        var resultado = new Dictionary<CoordenadasConversacion, OperacionDeConversacion?>();
+        var distintas = coordenadas.Distinct().ToList();
+        if (distintas.Count == 0) return resultado;
+        if (tenantActual.TenantId != propietarioTenantId)
+        {
+            foreach (var hilo in distintas) resultado[hilo] = null;
+            return resultado;
+        }
+        var operaciones = await CargarOperacionesVigentesAsync(propietarioTenantId, cancellationToken);
+        foreach (var hilo in distintas) resultado[hilo] = Resolver(operaciones, hilo.ClienteEmpresarialId);
+        return resultado;
+    }
+
+    private async Task<List<AsignacionOperacion>> CargarOperacionesVigentesAsync(Guid propietarioTenantId, CancellationToken cancellationToken)
+    {
         var ahora = DateTime.UtcNow;
         // Una operación externa sin el amparo de su DelegacionTenant de origen (revocada, caducada, revocada
         // y reactivada, o sin origen) no opera el hilo ni recibe sus avisos (AmparoDeOrigen).
-        var operaciones = await db.AsignacionesOperacion
+        return await db.AsignacionesOperacion
             .AmparadasPorSuOrigen(db.DelegacionesTenant, ahora)
             .Where(o => o.PropietarioTenantId == propietarioTenantId
             && o.Servicio == ServicioCae.Outbound && o.Estado == EstadoAsignacion.Vigente
             && o.VigenciaDesde <= ahora && (o.VigenciaHasta == null || ahora < o.VigenciaHasta))
             .ToListAsync(cancellationToken);
+    }
+
+    private static OperacionDeConversacion? Resolver(List<AsignacionOperacion> operaciones, Guid? clienteEmpresarialId)
+    {
         var externas = operaciones.Where(o => !o.EsRaiz && (clienteEmpresarialId == null
             || o.AmbitoRelacionClienteId == null || o.AmbitoRelacionClienteId == clienteEmpresarialId)).ToList();
         // Sin una dimensión que identifique el hilo, una operación parcial no determina su Operador CAE.
