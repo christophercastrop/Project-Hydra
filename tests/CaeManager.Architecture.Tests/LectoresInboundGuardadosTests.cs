@@ -240,13 +240,21 @@ public class LectoresInboundGuardadosTests
 
         var infractoras = new List<string>();
         var enElRegistro = 0;
+        var enCreadoresDeclarados = new Dictionary<string, int>();
         foreach (var fichero in ficheros)
         {
             var relativa = Path.GetRelativePath(src, fichero).Replace('\\', '/');
             var texto = File.ReadAllText(fichero);
             foreach (var (tipo, ruta) in Lectores.Where(l => relativa != l.Ruta))
             {
-                foreach (var linea in Menciones(texto, tipo.Name, razor: fichero.EndsWith(".razor", StringComparison.Ordinal), relativa == RegistroDi))
+                var menciones = Menciones(texto, tipo.Name, razor: fichero.EndsWith(".razor", StringComparison.Ordinal), relativa == RegistroDi);
+                if (relativa == CreadorDeclarado.Ruta && tipo == CreadorDeclarado.Tipo)
+                {
+                    enCreadoresDeclarados[relativa] = menciones.Count;
+                    continue;
+                }
+
+                foreach (var linea in menciones)
                 {
                     if (linea > 0)
                         infractoras.Add($"{relativa}:{linea} {tipo.Name}");
@@ -258,6 +266,29 @@ public class LectoresInboundGuardadosTests
 
         infractoras.Should().BeEmpty("solo el registro de dependencias crea los lectores; otro sitio se saltaría a sus consumidores acotados");
         enElRegistro.Should().Be(Lectores.Length, "control: el registro nombra cada lector una vez, como implementación de su interfaz");
+        enCreadoresDeclarados.Should().Equal(
+            new Dictionary<string, int> { [CreadorDeclarado.Ruta] = CreadorDeclarado.Menciones },
+            "la relectura bajo cerrojo crea el lector de Documentos una sola vez, y nada más en ese fichero lo nombra");
+    }
+
+    /// <summary>
+    /// La única excepción al registro: la relectura Inbound bajo el cerrojo de fechas del Documento necesita el lector de
+    /// Documentos sobre otra conexión con la misma identidad firmada (un <c>CaeManagerDbContext</c> con las opciones del
+    /// scope), para que la traza de la lectura sobreviva al rollback del veredicto; la inyección no puede dárselo porque el
+    /// lector del scope va sobre el contexto que tiene abierta la transacción. La guarda <c>ExigirFueraDeTransaccion</c>
+    /// sigue mirando ese otro contexto, que no tiene transacción. Quién puede pedir esa relectura lo acota
+    /// <c>ConsumidoresDelLectorInboundAcotadosTests.Solo_los_handlers_de_veredicto_piden_la_relectura_Inbound_bajo_cerrojo</c>:
+    /// los dos handlers de veredicto, que deciden antes la cartera.
+    /// </summary>
+    private static readonly (string Ruta, Type Tipo, int Menciones) CreadorDeclarado =
+        ("CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs", typeof(LectorDocumentosInboundEnBase), 1);
+
+    // Un método asíncrono nombra el tipo desde su máquina de estados, un tipo anidado generado por el compilador.
+    private static Type Exterior(Type tipo)
+    {
+        while (tipo.DeclaringType is { } contenedor)
+            tipo = contenedor;
+        return tipo;
     }
 
     [Fact]
@@ -268,11 +299,17 @@ public class LectoresInboundGuardadosTests
 
         foreach (var (tipo, _) in Lectores)
         {
+            Type[] esperados = tipo == CreadorDeclarado.Tipo
+                ? [typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+                    typeof(CaeManager.Infrastructure.Inbound.Persistence.SerializacionFechasDocumentoOriginal)]
+                : [typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions)];
             ensamblados.Select(ReflexionArquitecturaHelper.CargarAssembly)
                 .SelectMany(a => ReflexionArquitecturaHelper.TiposQueNombranTipoEnIl(a, tipo))
+                .Select(Exterior)
                 .Where(t => t != tipo)
+                .Distinct()
                 .Should().BeEquivalentTo(
-                    [typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions)],
+                    esperados,
                     $"{tipo.Name}: un new, un ActivatorUtilities o un typeof fuera del registro crearía el lector sin pasar por él");
         }
     }
