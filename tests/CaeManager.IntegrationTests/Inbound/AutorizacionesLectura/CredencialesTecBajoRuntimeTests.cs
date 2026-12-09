@@ -228,24 +228,73 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         (await LeerAsignaciones(_tce.Id)).Should().BeEmpty("sin la línea Inbound vigente del Tenant TCE no se lee nada, sin error");
     }
 
-    [Fact]
-    public async Task La_lectura_TCE_incluye_la_asignacion_el_dia_del_cierre_real_y_la_excluye_al_dia_siguiente()
+    // Sustituye al test de la #391 que fijaba que la lectura del Tenant TCE daba el contrato Finalizado hasta su cierre real,
+    // inclusive. AlineaCierreRealLecturasInboundConAptitud alinea las dos lecturas con la aptitud, la portería y la emisión de
+    // la credencial, que solo cuentan un contrato Activo: el día del cierre real ninguna superficie da acceso, y finalizar
+    // un contrato lo pasa a Finalizado en el momento, aunque su cierre real sea hoy o futuro.
+    [Theory]
+    [InlineData(1)]   // antes del cierre real
+    [InlineData(0)]   // el día del cierre real
+    [InlineData(-1)]  // después del cierre real
+    public async Task Al_finalizar_el_contrato_ni_la_lectura_TCE_ni_el_carne_lo_dan_sea_cual_sea_el_dia_del_cierre(int diasHastaCierre)
     {
-        var asignacionCierraHoy = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
-        var asignacionCerroAyer = new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin);
-        (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionCierraHoy, asignacionCerroAyer]);
+        var asignacionSinFin = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
+        var asignacionConFin = new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin);
+        (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionConFin], "control de partida");
+        (await CentrosDelCarneAsync()).Should().BeEquivalentTo([_centroSinFin, _centroConFin], "control de partida");
 
         await using (var tce = Contexto(_tce.Id))
         {
-            var cierraHoy = await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoSinFin);
-            var cerroAyer = await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoConFin);
-            cierraHoy.Finalizar(_hoy);
-            cerroAyer.Finalizar(_hoy.AddDays(-1));
+            (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoConFin)).Finalizar(_hoy.AddDays(diasHastaCierre));
             await tce.SaveChangesAsync();
         }
 
-        (await LeerAsignaciones(_tce.Id)).Should().Equal(asignacionCierraHoy);
+        (await LeerAsignaciones(_tce.Id)).Should().Equal([asignacionSinFin],
+            "la aptitud no cuenta un contrato Finalizado, tampoco el día de su cierre real ni antes");
+        (await CentrosDelCarneAsync()).Should().Equal([_centroSinFin],
+            "el Centro cuyo único contrato con asignación se finaliza sale del carné el mismo día en las dos lecturas");
     }
+
+    // Un contrato Activo con cierre real solo lo deja el relevo azul/verde (la versión anterior de Cerrar no conoce el
+    // Estado). La aptitud lo cuenta hasta su cierre real, inclusive (ContratoAcceso.EstaVigenteEn), y las dos lecturas también;
+    // el fin de acceso del carné es, por contrato, el menor entre el fin contratado y el cierre real.
+    [Theory]
+    [InlineData(1)]   // antes del cierre real
+    [InlineData(0)]   // el día del cierre real
+    [InlineData(-1)]  // después del cierre real
+    [InlineData(40)]  // cierre real posterior al fin contratado: manda el fin contratado
+    public async Task Un_Activo_con_cierre_real_da_acceso_hasta_ese_dia_inclusive_en_las_dos_lecturas(int diasHastaCierre)
+    {
+        var cierre = _hoy.AddDays(diasHastaCierre);
+        foreach (var contrato in new[] { _contratoSinFin, _contratoConFin })
+        {
+            await AlterarComoPropietarioAsync(
+                $"""UPDATE public."ContratosAcceso" SET "FechaCierreReal" = DATE '{cierre:yyyy-MM-dd}' WHERE "Id" = @contrato AND "Estado" = 'Activo'""",
+                contrato);
+        }
+
+        var asignaciones = await LeerAsignaciones(_tce.Id);
+        var carne = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Where(f => f.CredencialId == _credencialConCarne).ToList();
+        if (diasHastaCierre < 0)
+        {
+            asignaciones.Should().BeEmpty("pasado el cierre real el contrato no da acceso");
+            carne.Should().BeEmpty("pasado el cierre real ningún Centro sale en el carné");
+            return;
+        }
+
+        asignaciones.Should().BeEquivalentTo([
+            new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin),
+            new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin)]);
+        carne.Select(f => f.CentroId).Should().BeEquivalentTo([_centroSinFin, _centroConFin]);
+        carne.Single(f => f.CentroId == _centroSinFin).VigenteHasta.Should().Be(cierre,
+            "sin fin contratado, el último día de acceso es el cierre real");
+        carne.Single(f => f.CentroId == _centroConFin).VigenteHasta.Should().Be(cierre < _finContrato ? cierre : _finContrato,
+            "el menor entre el fin contratado y el cierre real, antes de agregar por Centro");
+    }
+
+    private async Task<List<Guid>> CentrosDelCarneAsync() =>
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Where(f => f.CredencialId == _credencialConCarne)
+            .Select(f => f.CentroId).ToList();
 
     [Fact]
     public async Task La_lectura_TCE_y_el_QR_pierden_el_mismo_contrato_al_retirar_la_asignacion_individual()
@@ -446,28 +495,11 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             await comando.ExecuteNonQueryAsync();
         }
 
-        async Task<FuncionEnCatalogo?> CatalogoAsync(string firma)
-        {
-            await using var comando = new NpgsqlCommand(
-                """
-                SELECT pg_get_functiondef(p.oid), pg_get_userbyid(p.proowner) || ' ' || COALESCE(p.proacl::text, ''),
-                       has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE'),
-                       has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE'),
-                       has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE'),
-                       EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
-                                WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')
-                  FROM pg_proc p
-                 WHERE p.oid = to_regprocedure(@firma)
-                """, conexion, transaccion);
-            comando.Parameters.AddWithValue("firma", firma);
-            await using var lector = await comando.ExecuteReaderAsync();
-            return await lector.ReadAsync()
-                ? new FuncionEnCatalogo(lector.GetString(0), lector.GetString(1),
-                    lector.GetBoolean(2), lector.GetBoolean(3), lector.GetBoolean(4), lector.GetBoolean(5))
-                : null;
-        }
+        Task<FuncionEnCatalogo?> CatalogoAsync(string firma) => FuncionEnCatalogoAsync(conexion, transaccion, firma);
 
-        // La base del fixture ya tiene aplicado el primer Up.
+        // La base del fixture tiene aplicadas también las migraciones posteriores: su Down la devuelve al Up de esta.
+        foreach (var operacion in new AlineaCierreRealLecturasInboundConAptitud().DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(operacion.Sql);
         var qrAplicado = Assert.IsType<FuncionEnCatalogo>(await CatalogoAsync(Funcion));
         var asignacionesAplicadas = Assert.IsType<FuncionEnCatalogo>(await CatalogoAsync(FuncionAsignacionesTce));
         qrAplicado.Definicion.Should().Contain("app_inbound_trabajadores_del_contrato");
@@ -487,6 +519,87 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         (await CatalogoAsync(Funcion)).Should().Be(qrAplicado);
         (await CatalogoAsync(FuncionAsignacionesTce)).Should().Be(asignacionesAplicadas);
         await transaccion.RollbackAsync();
+    }
+
+    /// <summary>
+    /// AlineaCierreRealLecturasInboundConAptitud, ejecutando sus <see cref="SqlOperation"/> (sin IMigrator: la base de
+    /// pruebas es un clon de la plantilla ya migrada). El Down vuelve a dar el contrato Finalizado el día de su cierre real
+    /// en la lectura del Tenant TCE y a quitar del carné el Activo con cierre real; el Up lo alinea de nuevo. Propietario,
+    /// privilegios, SECURITY DEFINER y search_path no cambian en ninguno de los dos sentidos.
+    /// </summary>
+    [Fact]
+    public async Task El_Up_y_el_Down_de_la_alineacion_con_la_aptitud_cambian_solo_el_predicado_del_cierre_real()
+    {
+        var migracion = new AlineaCierreRealLecturasInboundConAptitud();
+        await using (var tce = Contexto(_tce.Id))
+        {
+            (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoConFin)).Finalizar(_hoy);
+            await tce.SaveChangesAsync();
+        }
+        await AlterarComoPropietarioAsync(
+            $"""UPDATE public."ContratosAcceso" SET "FechaCierreReal" = DATE '{_hoy:yyyy-MM-dd}' WHERE "Id" = @contrato AND "Estado" = 'Activo'""",
+            _contratoSinFin);
+        var asignacionSinFin = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
+        var asignacionFinalizada = new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin);
+
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        async Task EjecutarAsync(IEnumerable<SqlOperation> operaciones)
+        {
+            foreach (var operacion in operaciones)
+            {
+                await using var comando = new NpgsqlCommand(operacion.Sql, conexion);
+                await comando.ExecuteNonQueryAsync();
+            }
+        }
+
+        var qrAlineado = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
+        var tceAlineada = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
+        (await LeerAsignaciones(_tce.Id)).Should().Equal([asignacionSinFin], "Up: el Finalizado no cuenta el día de su cierre");
+        (await CentrosDelCarneAsync()).Should().Equal([_centroSinFin], "Up: el Activo con cierre real de hoy sale en el carné");
+
+        await EjecutarAsync(migracion.DownOperations.OfType<SqlOperation>());
+        var qrAnterior = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
+        var tceAnterior = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
+        qrAnterior.Definicion.Should().NotBe(qrAlineado.Definicion);
+        tceAnterior.Definicion.Should().NotBe(tceAlineada.Definicion);
+        (qrAnterior with { Definicion = "" }).Should().Be(qrAlineado with { Definicion = "" }, "el Down no toca propietario ni privilegios");
+        (tceAnterior with { Definicion = "" }).Should().Be(tceAlineada with { Definicion = "" }, "el Down no toca propietario ni privilegios");
+        (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionFinalizada],
+            "Down: la lectura del Tenant TCE vuelve a dar el Finalizado el día de su cierre real");
+        (await CentrosDelCarneAsync()).Should().BeEmpty("Down: el carné vuelve a excluir el Activo con cierre real");
+
+        await EjecutarAsync(migracion.UpOperations.OfType<SqlOperation>());
+        (await FuncionEnCatalogoAsync(conexion, null, Funcion)).Should().Be(qrAlineado);
+        (await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce)).Should().Be(tceAlineada);
+        foreach (var definicion in new[] { qrAlineado.Definicion, tceAlineada.Definicion })
+        {
+            definicion.Should().Contain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
+        }
+        (await LeerAsignaciones(_tce.Id)).Should().Equal([asignacionSinFin]);
+        (await CentrosDelCarneAsync()).Should().Equal([_centroSinFin]);
+    }
+
+    private static async Task<FuncionEnCatalogo?> FuncionEnCatalogoAsync(
+        NpgsqlConnection conexion, NpgsqlTransaction? transaccion, string firma)
+    {
+        await using var comando = new NpgsqlCommand(
+            """
+            SELECT pg_get_functiondef(p.oid), pg_get_userbyid(p.proowner) || ' ' || COALESCE(p.proacl::text, ''),
+                   has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE'),
+                   has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE'),
+                   has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE'),
+                   EXISTS (SELECT 1 FROM aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+                            WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE')
+              FROM pg_proc p
+             WHERE p.oid = to_regprocedure(@firma)
+            """, conexion, transaccion);
+        comando.Parameters.AddWithValue("firma", firma);
+        await using var lector = await comando.ExecuteReaderAsync();
+        return await lector.ReadAsync()
+            ? new FuncionEnCatalogo(lector.GetString(0), lector.GetString(1),
+                lector.GetBoolean(2), lector.GetBoolean(3), lector.GetBoolean(4), lector.GetBoolean(5))
+            : null;
     }
 
     private sealed record FuncionEnCatalogo(string Definicion, string PropietarioYPermisos,

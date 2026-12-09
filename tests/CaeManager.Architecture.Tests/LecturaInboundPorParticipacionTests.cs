@@ -181,7 +181,10 @@ public class LecturaInboundPorParticipacionTests
             // IN-43b, PR 1: parte de la definición de RetirarConFechaAjustesYActividadesContrato (por participación) y solo
             // filtra el Trabajador del «No aplica»; lo comprueba la prueba de abajo y LecturaPerfilesDelContratoEsquemaTests.
             nameof(AnadeLecturaPerfilesDelContratoInbound),
-            nameof(EndureceFuncionesDefinerInbound), nameof(AnadeAsignacionConfirmadaParaTce));
+            nameof(EndureceFuncionesDefinerInbound), nameof(AnadeAsignacionConfirmadaParaTce),
+            // Parte de AnadeAsignacionConfirmadaParaTce.CredencialesConAsignacion (por participación) y solo cambia el
+            // predicado del cierre real y el fin por Centro; lo fija AlineaCierreRealLecturasInboundConAptitudTests.
+            nameof(AlineaCierreRealLecturasInboundConAptitud));
     }
 
     [Fact]
