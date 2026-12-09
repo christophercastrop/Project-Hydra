@@ -137,6 +137,33 @@ public class AsignacionYCorteLecturaEsquemaTests
     }
 
     [Fact]
+    public void El_bloqueo_reutiliza_la_autorizacion_del_listado_y_solo_devuelve_fechas_y_version()
+    {
+        var migracion = new BloqueaFechasDeDocumentoOriginalInbound();
+        const string nombre = "app_inbound_bloquear_fechas_documento";
+        const string firma = "public.app_inbound_bloquear_fechas_documento(uuid, uuid)";
+        var up = migracion.UpOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>().Which.Sql;
+        var cuerpo = Normalizar(Cuerpo(up, nombre));
+
+        up.Should().Contain("""RETURNS TABLE("FechaEmision" date, "FechaVencimiento" date, "Version" uuid)""")
+            .And.Contain("LANGUAGE plpgsql SECURITY DEFINER")
+            .And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
+            .And.Contain($"REVOKE ALL ON FUNCTION {firma} FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
+            .And.Contain($"GRANT EXECUTE ON FUNCTION {firma} TO cae_app_runtime;");
+        cuerpo.Should().Contain("rolname = current_user AND (rolsuper OR rolbypassrls)")
+            .And.Contain("NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL")
+            .And.Contain("FOR UPDATE OF d;")
+            .And.Contain("""RETURN QUERY SELECT d."FechaEmision", d."FechaVencimiento", d."Version" """.TrimEnd())
+            .And.NotContainAny(["AccesosLecturaInbound", "INSERT INTO", "UPDATE public.", "DELETE FROM"]);
+        Regex.Matches(cuerpo, @"FROM public\.app_inbound_lectura_del_contrato\(").Should().HaveCount(3,
+            "el contrato se comprueba al resolver el Tenant propietario, antes de bloquear y tras una posible espera");
+        Regex.Matches(cuerpo, @"SELECT public\.app_inbound_documentos_del_contrato\(").Should().HaveCount(2,
+            "el filtro documental del listado se aplica antes y después de bloquear");
+        migracion.DownOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>().Which.Sql
+            .Should().Be($"DROP FUNCTION {firma};");
+    }
+
+    [Fact]
     public void La_autorizacion_del_contrato_sale_de_una_sola_sentencia_sobre_la_lectura_del_contrato()
     {
         var cuerpo = Normalizar(Cuerpo(AnadeAsignacionYCorteLecturaInbound.CorteLectura, "app_inbound_autorizacion_del_contrato"));

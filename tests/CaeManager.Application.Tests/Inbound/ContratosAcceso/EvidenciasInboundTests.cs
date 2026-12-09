@@ -653,7 +653,7 @@ public class EvidenciasInboundTests
     public async Task Revalidar_relee_la_evidencia_bajo_el_cerrojo_y_no_valida_la_que_ya_no_se_ve()
     {
         var evidencia = await RechazadaAsync();
-        _serializacionFechas.AntesDeReleer = () => _repositorio.Agregadas.Clear();
+        _serializacionFechas.AntesDeBloquear = () => _repositorio.Agregadas.Clear();
 
         var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
 
@@ -667,7 +667,7 @@ public class EvidenciasInboundTests
     public async Task Revalidar_relee_la_evidencia_bajo_el_cerrojo_y_no_valida_la_que_ya_no_esta_rechazada()
     {
         var evidencia = await RechazadaAsync();
-        _serializacionFechas.AntesDeReleer = () => evidencia.Validar(Guid.NewGuid(), new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc));
+        _serializacionFechas.AntesDeBloquear = () => evidencia.Validar(Guid.NewGuid(), new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc));
 
         var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
 
@@ -692,13 +692,16 @@ public class EvidenciasInboundTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Si_el_original_cambia_tras_la_primera_lectura_no_se_guarda_el_veredicto(bool soloConclusion)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Si_el_original_cambia_entre_el_listado_y_el_bloqueo_no_se_guarda_el_veredicto(
+        bool soloConclusion, bool rechazoInicial)
     {
-        _serializacionFechas.AntesDeReleer = () =>
+        _serializacionFechas.AntesDeBloquear = () =>
             _lector.Documentos[0] = _lector.Documentos[0] with { FechaVencimiento = null };
-        var comando = soloConclusion ? Comando(_tipoAptitud, ConclusionAptitud.Apto) : ComandoRechazo();
+        var comando = soloConclusion ? Comando(_tipoAptitud, ConclusionAptitud.Apto)
+            : rechazoInicial ? ComandoRechazo() : Comando();
 
         var resultado = await Registrar().Handle(comando, CancellationToken.None);
 
@@ -707,6 +710,21 @@ public class EvidenciasInboundTests
         _repositorio.Agregadas.Should().BeEmpty();
         _almacen.Eliminados.Should().Equal(_almacen.Guardados.Select(g => g.Referencia));
         _almacen.Guardados.Should().HaveCount(soloConclusion ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task Revalidar_aborta_si_cambia_la_emision_del_original_aunque_la_evidencia_conserve_las_fechas_vistas()
+    {
+        var evidencia = await RechazadaAsync();
+        _serializacionFechas.AntesDeBloquear = () =>
+            _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = FechasDelOriginal.Emision.AddDays(1) };
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
     }
 
     [Fact]
@@ -1092,22 +1110,27 @@ public class EvidenciasInboundTests
         _lector.Llamadas.Should().Equal("Autorizacion");
     }
 
-    private sealed class SerializacionFechasFalsa(ILectorDocumentosInbound lector) : ISerializacionFechasDocumentoOriginal
+    private sealed class SerializacionFechasFalsa(LectorFalso lector) : ISerializacionFechasDocumentoOriginal
     {
-        public Action? AntesDeReleer { get; set; }
+        public Action? AntesDeBloquear { get; set; }
         public Exception? FalloAntesDeConfirmar { get; set; }
         public Exception? FalloConConfirmacionPosible { get; set; }
 
         public async Task<TResult> EjecutarAsync<TResult>(
-            Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarAntesDeLeer,
-            Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion,
+            Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarCartera,
+            Func<DocumentoInboundDto?, FechasDocumentoOriginalBloqueado?, CancellationToken, Task<TResult>> operacion,
             CancellationToken cancellationToken, Action? confirmarOConservarEfectos = null) where TResult : Result
         {
-            AntesDeReleer?.Invoke();
-            if (await comprobarAntesDeLeer(cancellationToken) is { } negativa)
+            if (await comprobarCartera(cancellationToken) is { } negativa)
                 return negativa;
             var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
-            var resultado = await operacion(documentos.SingleOrDefault(d => d.DocumentoId == documentoId), cancellationToken);
+            var listado = documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
+            AntesDeBloquear?.Invoke();
+            var fila = listado is null ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
+            var bloqueado = fila is null ? null : new FechasDocumentoOriginalBloqueado(fila.FechaEmision, fila.FechaVencimiento, Guid.NewGuid());
+            if (await comprobarCartera(cancellationToken) is { } revocada)
+                return revocada;
+            var resultado = await operacion(listado, bloqueado, cancellationToken);
             if (FalloAntesDeConfirmar is { } antesDeConfirmar)
                 throw antesDeConfirmar;
             if (resultado.EsExitoso)

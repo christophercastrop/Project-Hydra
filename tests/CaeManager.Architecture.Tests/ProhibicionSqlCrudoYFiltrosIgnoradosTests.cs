@@ -219,6 +219,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
             """var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaArchivo>($"SELECT * FROM app_inbound_archivo_autorizado({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);""")] = 1,
+        // El veredicto bloquea el Documento original autorizado en su transacción. Ambos identificadores van parametrizados.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs",
+            """var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId})").ToListAsync(dentro);""")] = 1,
 
         // IN-43b: app_inbound_perfiles_del_contrato de la migración AnadeLecturaPerfilesDelContratoInbound. El perfil es del
         // Tenant TEC y RLS lo oculta, como debe, a la conexión del Tenant TCE; la función toma el Tenant lector y el usuario del
@@ -719,15 +722,6 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
 
         // Decisión D-3: mismo candado, para que suspender y reactivar un Tenant no se pisen.
         [("src/CaeManager.Infrastructure/Persistence/BloqueoEstadoOperativoTenant.cs", "return dbContext.Database.ExecuteSqlAsync(")] = 1,
-
-        // Cerrojo transaccional por Documento para las fechas vistas en Inbound. No consulta ninguna tabla.
-        [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", "contexto.Database.ExecuteSqlAsync(Sentencia(documentoId), ct);")] = 1,
-        [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", "contexto.Database.ExecuteSql(Sentencia(documentoId));")] = 2,
-        // El veredicto conserva la misma clave entre el autocommit de la traza y su transacción.
-        // La comprobación parametrizada solo consulta los cerrojos de la sesión actual.
-        [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", "var conservaCerrojo = await contexto.Database.SqlQuery<bool>($\"\"\"")] = 1,
-        [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", """await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock(hashtextextended({Espacio + documentoId}, 0))", ct);""")] = 1,
-        [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", """await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock(hashtextextended({Espacio + documentoId}, 0))", CancellationToken.None);""")] = 1,
 
         // #2010, D-7 (revisión Codex P2 de la PR #2274): la activación de un subencargado cierra las altas de Tenant
         // propietario con LOCK TABLE en modo SHARE y lock_timeout local. Texto constante, sin parámetros; no lee ni escribe filas.

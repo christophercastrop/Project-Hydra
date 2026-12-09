@@ -161,7 +161,6 @@ public class DetectorEstadoMaterializadoTests
         {
             "TransaccionDeComando.cs",                 // envoltura: recalcula antes del COMMIT
             "TransaccionDocumentoBloqueado.cs",        // envoltura de los comandos de Documento: recalcula antes del COMMIT
-            "CerrojoFechasDocumento.cs",               // envoltura del guardado suelto que cambia fechas de un Documento (cerrojo Inbound): recalcula antes del COMMIT y descarta al deshacer; el guardado síncrono no recalcula, como cualquier SaveChanges síncrono
             "EscritorEstadoMaterializado.cs",          // escribe el propio estado
             "RecalculoEstadoEnLinea.cs",               // transacción propia del recálculo tras un guardado suelto
             "ProcesadorColaEstadoMaterializado.cs",    // una transacción por pasada de la cola; solo escribe el propio estado y la cola
@@ -190,7 +189,6 @@ public class DetectorEstadoMaterializadoTests
     [Theory]
     [InlineData("CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs")]
     [InlineData("CaeManager.Infrastructure/Persistence/Repositories/TransaccionDocumentoBloqueado.cs")]
-    [InlineData("CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs")]
     public void Las_envolturas_recalculan_antes_de_confirmar_y_descartan_al_deshacer(string fichero)
     {
         var texto = File.ReadAllText(Path.Combine(RaizDelRepositorio(), "src", fichero));
@@ -199,7 +197,7 @@ public class DetectorEstadoMaterializadoTests
 
         recalculo.Should().BePositive("la envoltura recalcula lo detectado");
         recalculo.Should().BeLessThan(commit, "el recálculo va dentro de la transacción, antes de confirmarla");
-        texto.Should().ContainAny([".Descartar(dbContext)", ".Descartar(contexto)"], "lo detectado en una transacción deshecha no llegó a la base");
+        texto.Should().Contain(".Descartar(dbContext)", "lo detectado en una transacción deshecha no llegó a la base");
     }
 
     [Fact]

@@ -33,11 +33,13 @@ using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -91,7 +93,6 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     {
         await using (var contexto = Contexto(_lector.Id))
         {
-            await contexto.Database.MigrateAsync();
             contexto.Tenants.AddRange(_lector, _contratista, _otro);
             var roles = await contexto.Roles.ToDictionaryAsync(r => r.Name!, r => r.Id);
             Cuenta(contexto, _usuarioLector, _lector.Id, roles[Roles.GestorCae]);
@@ -405,121 +406,26 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Con_una_plaza_de_pool_el_veredicto_retiene_el_cerrojo_y_el_rollback_conserva_la_traza()
+    public async Task Con_una_plaza_de_pool_el_rollback_del_veredicto_conserva_las_trazas_confirmadas()
     {
-        await using (var contextoCorreccion = Contexto(_contratista.Id, _usuarioContratista))
-        {
-            await using var transaccion = await contextoCorreccion.Database.BeginTransactionAsync();
-            var original = await contextoCorreccion.Documentos.SingleAsync(d => d.Id == _formacion);
-            original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddYears(2)));
-            await contextoCorreccion.SaveChangesAsync();
-
-            (await CerrojoDeFormacionDisponibleAsync()).Should().BeFalse("la corrección retiene el cerrojo hasta confirmar");
-            await transaccion.RollbackAsync();
-        }
-
-        (await CerrojoDeFormacionDisponibleAsync()).Should().BeTrue("control positivo tras deshacer la corrección");
-
         await using var contexto = Contexto(_lector.Id, _usuarioLector, plazasPool: 1, conReintentos: true);
-        var falloDeGuardado = new InvalidOperationException("Fallo de prueba después de guardar y antes de confirmar.");
+        var falloDeGuardado = new InvalidOperationException("Fallo de prueba despu?s de guardar y antes de confirmar.");
         var unidad = new UnidadDeTrabajoDePrueba(async ct =>
         {
-            (await CerrojoDeFormacionDisponibleAsync()).Should().BeFalse("el veredicto conserva el cerrojo durante su guardado");
             await contexto.SaveChangesAsync(ct);
             throw falloDeGuardado;
         });
 
         Func<Task> registrar = () => CrearRegistro(contexto, unidad)
             .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
-        var fallo = await registrar.Should().ThrowAsync<InvalidOperationException>();
-        fallo.Which.Should().BeSameAs(falloDeGuardado);
+        (await registrar.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(falloDeGuardado);
 
         (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
-        (await CerrojoDeFormacionDisponibleAsync()).Should().BeTrue();
         var trazas = await AccesosEnElTenantPropietarioAsync();
         trazas.Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado).Should().Be(2,
-            "la lectura inicial y la final se confirmaron incluso al deshacer el veredicto");
+            "ambos listados se confirmaron fuera de la transacci?n que se deshizo");
         trazas.Should().ContainSingle(a => a.Tipo == TipoAccesoLecturaInbound.Apertura && a.DocumentoId == _formacion);
         Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Perder_el_cerrojo_entre_el_listado_y_la_transaccion_impide_guardar_el_veredicto()
-    {
-        var soltarCerrojo = new SoltarCerrojoAntesDeGuardar(_formacion);
-        await using var contexto = Contexto(_lector.Id, _usuarioLector, extra: soltarCerrojo);
-        var guardados = 0;
-        var unidad = new UnidadDeTrabajoDePrueba(ct =>
-        {
-            guardados++;
-            return contexto.SaveChangesAsync(ct);
-        });
-        Func<Task> comando = () => CrearRegistro(contexto, unidad)
-            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
-
-        await comando.Should().ThrowAsync<InvalidOperationException>().WithMessage("*perdió el cerrojo*");
-
-        guardados.Should().Be(0);
-        (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
-        (await AccesosEnElTenantPropietarioAsync()).Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado).Should().Be(2);
-        Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Perder_la_conexion_despues_de_comprobar_el_cerrojo_impide_reabrir_para_guardar()
-    {
-        await using var contexto = Contexto(_lector.Id, _usuarioLector);
-        var unidad = new UnidadDeTrabajoDePrueba(async ct =>
-        {
-            await contexto.Database.GetDbConnection().CloseAsync();
-            return await contexto.SaveChangesAsync(ct);
-        });
-        Func<Task> comando = () => CrearRegistro(contexto, unidad)
-            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
-
-        await comando.Should().ThrowAsync<InvalidOperationException>().WithMessage("*perdió el cerrojo*");
-
-        await using var verificacion = Contexto(_lector.Id, _usuarioLector);
-        (await verificacion.EvidenciasInbound.AnyAsync()).Should().BeFalse();
-        Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
-    }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task Si_falla_el_inicio_de_la_transaccion_la_puerta_devuelve_la_unica_plaza_al_pool(
-        bool corregirFechas, bool guardadoSincrono)
-    {
-        var puerta = new PuertaAccesoDatos();
-        var falloDeInicio = new InvalidOperationException("Fallo de prueba al iniciar la transacción.");
-        var (tenant, usuario) = corregirFechas ? (_contratista.Id, _usuarioContratista) : (_lector.Id, _usuarioLector);
-        await using var contexto = Contexto(tenant, usuario, extra: new FalloAlIniciarLaTransaccion(falloDeInicio),
-            plazasPool: 1, puerta: puerta);
-        Func<Task> comando = () => puerta.EjecutarAsync(async () =>
-        {
-            if (!corregirFechas)
-            {
-                var unidad = new UnidadDeTrabajoDePrueba(_ => throw new InvalidOperationException("El veredicto no debe llegar a guardar."));
-                await CrearRegistro(contexto, unidad)
-                    .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
-                return;
-            }
-
-            var original = await contexto.Documentos.SingleAsync(d => d.Id == _formacion);
-            original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddYears(2)));
-            if (guardadoSincrono)
-                contexto.SaveChanges();
-            else
-                await contexto.SaveChangesAsync();
-        });
-
-        (await comando.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(falloDeInicio);
-
-        // El primer contexto sigue vivo: disponerlo ocultaría una apertura de EF sin compensar.
-        await using var otroContexto = Contexto(_lector.Id, _usuarioLector, plazasPool: 1);
-        (await otroContexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
-        (await CerrojoDeFormacionDisponibleAsync()).Should().BeTrue();
     }
 
     [Fact]
@@ -556,19 +462,18 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         using var contenido = new MemoryStream();
         await archivo.CopyToAsync(contenido);
         contenido.ToArray().Should().Equal(ContenidoOriginal);
-        (await CerrojoDeFormacionDisponibleAsync()).Should().BeTrue();
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Registrar_y_revalidar_deniegan_antes_de_releer_si_la_cartera_se_revoca_durante_la_espera(bool revalidar)
+    public async Task Registrar_y_revalidar_deniegan_el_veredicto_si_la_cartera_se_revoca_durante_la_espera(bool revalidar)
     {
         var evidenciaId = revalidar ? await RegistrarRechazadaAsync() : (Guid?)null;
         var listadosPrevios = (await AccesosEnElTenantPropietarioAsync()).Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado);
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var alcance = new CarteraMemoizada(_cliente);
-        var resultado = await CambiarMientrasEsperaElCerrojoAsync<Result>(
+        var resultado = await CambiarMientrasEsperaElBloqueoAsync<Result>(
             async () => evidenciaId is { } id
                 ? await CrearRevalidacion(contexto, contexto, alcance, alcance).Handle(new(id, Vistas(_formacion)), CancellationToken.None)
                 : await CrearRegistro(contexto, contexto, alcance, alcance)
@@ -596,7 +501,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         var unidad = new UnidadDeTrabajoDePrueba(_ => throw new InvalidOperationException("No se debe intentar guardar."));
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
 
-        var resultado = await CambiarMientrasEsperaElCerrojoAsync(
+        var resultado = await CambiarMientrasEsperaElBloqueoAsync(
             () => CrearRevalidacion(contexto, unidad).Handle(new(evidenciaId, Vistas(_formacion)), CancellationToken.None),
             async () =>
             {
@@ -609,53 +514,161 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         resultado.Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
     }
 
-    // El camino real de los escritores (RenovarDocumento en el mismo registro, CorregirRevisionIa, AplicarDeteccionIa):
-    // un SaveChangesAsync suelto, que abre su propia transacción con el cerrojo. La corrección se retiene antes del COMMIT;
-    // el veredicto con las fechas anteriores tiene que esperar al cerrojo y, al confirmarse la corrección, releer las
-    // fechas nuevas y responder conflicto. Si la corrección no tomara el cerrojo, o si el veredicto releyera antes de
-    // tomarlo, leería las fechas anteriores (la corrección aún no está confirmada) y registraría la evidencia.
-    [Fact]
-    public async Task Una_correccion_suelta_sin_confirmar_hace_esperar_al_veredicto_y_este_responde_conflicto()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_correccion_sin_confirmar_hace_esperar_al_veredicto_y_este_responde_conflicto(bool revalidar)
     {
-        var pausa = new PausaAntesDelCommit();
-        await using var contextoCorreccion = Contexto(_contratista.Id, _usuarioContratista, extra: pausa);
-        var original = await contextoCorreccion.Documentos.SingleAsync(d => d.Id == _formacion);
+        var evidenciaId = revalidar ? await RegistrarRechazadaAsync() : (Guid?)null;
+        var listadosPrevios = (await AccesosEnElTenantPropietarioAsync()).Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado);
+        await using var correccion = Contexto(_contratista.Id, _usuarioContratista);
+        await using var transaccion = await correccion.Database.BeginTransactionAsync();
+        var original = await correccion.Documentos.SingleAsync(d => d.Id == _formacion);
         original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddYears(2)));
-        var correccion = contextoCorreccion.SaveChangesAsync();
+        await correccion.SaveChangesAsync(); // El UPDATE de EF toma el bloqueo que usan los tres escritores.
+        var pid = Pid(correccion);
+
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
-        Task<Result<Guid>>? veredicto = null;
+        var unidad = new UnidadDeTrabajoDePrueba(_ => throw new InvalidOperationException("El veredicto no debe llegar a guardar."));
+        Task<Result> veredicto = DarVeredictoAsync();
         try
         {
-            await pausa.Alcanzada.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            contextoCorreccion.Database.CurrentTransaction.Should().NotBeNull("el guardado suelto abrió su propia transacción");
-
-            veredicto = CrearRegistro(contexto, contexto)
-                .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
-
-            (await AlguienEsperaUnCerrojoAsync(TimeSpan.FromSeconds(30))).Should().BeTrue(
-                "el veredicto espera el cerrojo que retiene la corrección");
+            (await EsperaAlBloqueanteAsync(pid)).Should().BeTrue("el veredicto espera la fila que actualiza la correcci?n");
             veredicto.IsCompleted.Should().BeFalse();
+            (await AccesosEnElTenantPropietarioAsync()).Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado)
+                .Should().Be(listadosPrevios + (revalidar ? 1 : 2), "el listado vio las fechas previas y ya confirm? su traza");
         }
         finally
         {
-            // Si una aserción falla, se suelta el COMMIT y se espera a los dos guardados antes de desechar los contextos:
-            // así no queda un guardado en vuelo sobre un contexto desechado ni el cerrojo retenido tapando el fallo real.
-            pausa.Soltar.TrySetResult();
-            await ((Task)correccion).ConfigureAwait(
-                ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
-            if (veredicto is not null)
-                await ((Task)veredicto).ConfigureAwait(
-                    ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            await transaccion.CommitAsync();
+            await ((Task)veredicto).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         }
 
-        (await correccion).Should().BeGreaterThan(0);
-        var resultado = await veredicto!;
+        (await veredicto).Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        var evidencias = await contexto.EvidenciasInbound.AsNoTracking().ToListAsync();
+        if (revalidar)
+            evidencias.Should().ContainSingle().Which.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        else
+            evidencias.Should().BeEmpty();
+        var trazas = await AccesosEnElTenantPropietarioAsync();
+        trazas.Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado).Should().Be(listadosPrevios + (revalidar ? 1 : 2));
+        trazas.Should().Contain(a =>
+            a.Tipo == TipoAccesoLecturaInbound.Listado && a.ContratoAccesoId == _contrato.Id && a.UsuarioId == _usuarioLector,
+            "el listado previo al conflicto queda registrado en el Tenant propietario");
+        Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N")))
+            .Should().HaveCount(revalidar ? 1 : 0, "solo queda la copia de la evidencia rechazada que ya exist?a");
 
-        resultado.EsFallido.Should().BeTrue();
-        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
-        (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
-        Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
+        async Task<Result> DarVeredictoAsync() => evidenciaId is { } id
+            ? await CrearRevalidacion(contexto, unidad).Handle(new(id, Vistas(_formacion)), CancellationToken.None)
+            : await CrearRegistro(contexto, unidad)
+                .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
     }
+
+    [Fact]
+    public async Task La_correccion_del_Tenant_propietario_espera_a_que_confirme_el_veredicto()
+    {
+        var pausa = new PausaAntesDelCommit();
+        await using var contexto = Contexto(_lector.Id, _usuarioLector, extra: pausa);
+        await using var correccion = Contexto(_contratista.Id, _usuarioContratista);
+        var original = await correccion.Documentos.SingleAsync(d => d.Id == _formacion);
+        var vencimientoNuevo = _hoy.AddYears(2);
+        original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(vencimientoNuevo));
+
+        var veredicto = CrearRegistro(contexto, contexto)
+            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+        Task<int>? guardado = null;
+        try
+        {
+            var pid = await pausa.Alcanzada.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            guardado = correccion.SaveChangesAsync();
+            (await EsperaAlBloqueanteAsync(pid)).Should().BeTrue("el UPDATE de la correcci?n espera al bloqueo del veredicto");
+            guardado.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            pausa.Soltar.TrySetResult();
+            await ((Task)veredicto).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+            if (guardado is not null)
+                await ((Task)guardado).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        }
+
+        (await veredicto).EsExitoso.Should().BeTrue();
+        (await guardado!).Should().BeGreaterThan(0);
+        (await contexto.EvidenciasInbound.AsNoTracking().SingleAsync()).FechaVencimiento.Should().Be(Vistas(_formacion).Vencimiento);
+        (await correccion.Documentos.AsNoTracking().SingleAsync(d => d.Id == _formacion)).FechaVencimiento.Should().Be(vencimientoNuevo);
+    }
+
+    [Fact]
+    public async Task El_bloqueo_SQL_tiene_el_mismo_acceso_documental_que_el_listado_y_no_deja_traza()
+    {
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        await using var propietario = Contexto(_contratista.Id, _usuarioContratista);
+        var original = await propietario.Documentos.AsNoTracking().SingleAsync(d => d.Id == _formacion);
+        (await LeerFechasBloqueadasAsync(contexto, _formacion)).Should().ContainSingle()
+            .Which.Should().Be(new FechasDocumentoOriginalBloqueado(original.FechaEmision, original.FechaVencimiento, original.Version));
+        (await LeerFechasBloqueadasAsync(contexto, _informeSinMarca)).Should().BeEmpty("el contrato es legible y el Documento queda fuera");
+
+        await using var otro = Contexto(_otro.Id, _usuarioOtro);
+        (await LeerFechasBloqueadasAsync(otro, _formacion)).Should().BeEmpty("el Tenant del contexto no tiene acceso al contrato");
+        (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty("la función de bloqueo no escribe una traza");
+
+        var listados = await new LectorDocumentosInboundEnBase(contexto).DocumentosAutorizadosAsync(_contrato.Id);
+        listados.Select(d => d.DocumentoId).Should().Contain(_formacion).And.NotContain(_informeSinMarca);
+        (await new LectorDocumentosInboundEnBase(otro).DocumentosAutorizadosAsync(_contrato.Id)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_Up_Down_Up_del_bloqueo_restaura_solo_su_funcion_y_sus_privilegios()
+    {
+        var migracion = new BloqueaFechasDeDocumentoOriginalInbound();
+        const string bloqueo = "public.app_inbound_bloquear_fechas_documento(uuid,uuid)";
+        const string listado = "public.app_inbound_documentos_autorizados(uuid)";
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+
+        // El clon trae el Up aplicado. Deshacerlo prepara el punto de partida para Up, Down y Up.
+        var firmaBloqueo = await FuncionAsync(bloqueo);
+        var firmaListado = await FuncionAsync(listado);
+        firmaBloqueo.Should().NotBeNull();
+        firmaListado.Should().NotBeNull();
+        await AplicarAsync(migracion.DownOperations);
+
+        await AplicarAsync(migracion.UpOperations);
+        (await FuncionAsync(bloqueo)).Should().Be(firmaBloqueo);
+        (await FuncionAsync(listado)).Should().Be(firmaListado);
+        await AplicarAsync(migracion.DownOperations);
+        (await FuncionAsync(bloqueo)).Should().BeNull();
+        (await FuncionAsync(listado)).Should().Be(firmaListado);
+        await AplicarAsync(migracion.UpOperations);
+        (await FuncionAsync(bloqueo)).Should().Be(firmaBloqueo);
+        (await FuncionAsync(listado)).Should().Be(firmaListado);
+        await transaccion.RollbackAsync();
+
+        async Task AplicarAsync(IReadOnlyList<MigrationOperation> operaciones)
+        {
+            foreach (var operacion in operaciones.Cast<SqlOperation>())
+            {
+                await using var comando = new NpgsqlCommand(operacion.Sql, conexion, transaccion);
+                await comando.ExecuteNonQueryAsync();
+            }
+        }
+
+        async Task<string?> FuncionAsync(string firma)
+        {
+            await using var comando = new NpgsqlCommand(
+                """
+                SELECT concat(pg_get_functiondef(oid), E'\n', pg_get_userbyid(proowner), E'\n', proacl::text)
+                FROM pg_proc WHERE oid = to_regprocedure(@firma)
+                """, conexion, transaccion);
+            comando.Parameters.AddWithValue("firma", firma);
+            return (string?)await comando.ExecuteScalarAsync();
+        }
+    }
+
+    private Task<List<FechasDocumentoOriginalBloqueado>> LeerFechasBloqueadasAsync(CaeManagerDbContext contexto, Guid documentoId) =>
+        contexto.Database.SqlQuery<FechasDocumentoOriginalBloqueado>(
+            $"SELECT * FROM public.app_inbound_bloquear_fechas_documento({_contrato.Id}, {documentoId})").ToListAsync();
 
     [Fact]
     public async Task Las_evidencias_de_un_Tenant_no_las_ve_otro()
@@ -1065,18 +1078,22 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             new AutorizacionInboundQuePermite(), SerializarFechas(contexto, invalidador), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)));
 
     private static SerializacionFechasDocumentoOriginal SerializarFechas(CaeManagerDbContext contexto, IInvalidadorAlcance? invalidador = null) =>
-        new(contexto, new TransaccionDeComando(contexto, invalidador), invalidador ?? new InvalidadorAlcanceInerte());
+        new(contexto, new TransaccionDeComando(contexto, invalidador), invalidador ?? new InvalidadorAlcanceInerte(),
+            new LectorDocumentosInboundEnBase(contexto));
 
-    private async Task<T> CambiarMientrasEsperaElCerrojoAsync<T>(Func<Task<T>> comando, Func<Task> cambiar)
+    private async Task<T> CambiarMientrasEsperaElBloqueoAsync<T>(Func<Task<T>> comando, Func<Task> cambiar)
     {
         await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
         await using var transaccion = await contexto.Database.BeginTransactionAsync();
-        var clave = "app.fechas_documento:" + _formacion;
-        await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))");
+        var bloqueadas = await contexto.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM public."Documentos" WHERE "Id" = {_formacion} FOR UPDATE
+            """).ToListAsync();
+        bloqueadas.Should().Equal(_formacion);
+        var pid = Pid(contexto);
         var veredicto = comando();
         try
         {
-            (await AlguienEsperaUnCerrojoAsync(TimeSpan.FromSeconds(15))).Should().BeTrue();
+            (await EsperaAlBloqueanteAsync(pid)).Should().BeTrue("el veredicto espera por la fila del Documento original");
             await cambiar();
         }
         finally
@@ -1087,25 +1104,23 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         return await veredicto;
     }
 
-    private async Task<bool> CerrojoDeFormacionDisponibleAsync()
-    {
-        await using var contexto = Contexto(_contratista.Id, _usuarioContratista);
-        var clave = "app.fechas_documento:" + _formacion;
-        return (await contexto.Database.SqlQuery<bool>(
-            $"SELECT pg_try_advisory_xact_lock(hashtextextended({clave}, 0)) AS \"Value\"").ToListAsync()).Single();
-    }
+    private static int Pid(CaeManagerDbContext contexto) =>
+        ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
 
-    // Si alguna sesión espera un cerrojo consultivo sin concedérsele. pg_locks se lee con la conexión administrativa.
-    private async Task<bool> AlguienEsperaUnCerrojoAsync(TimeSpan plazo)
+    private async Task<bool> EsperaAlBloqueanteAsync(int bloqueante)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
-        var limite = DateTime.UtcNow + plazo;
+        var limite = DateTime.UtcNow.AddSeconds(15);
+        await using var consulta = new NpgsqlCommand(
+            """
+            SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity a
+                            WHERE a.datname = pg_catalog.current_database() AND a.wait_event_type = 'Lock'
+                              AND @bloqueante = ANY (pg_catalog.pg_blocking_pids(a.pid)))
+            """, conexion);
+        consulta.Parameters.AddWithValue("bloqueante", bloqueante);
         do
         {
-            await using var consulta = new NpgsqlCommand(
-                "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks l JOIN pg_catalog.pg_database d ON d.oid = l.database " +
-                "WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = pg_catalog.current_database())", conexion);
             if ((bool)(await consulta.ExecuteScalarAsync())!)
                 return true;
             await Task.Delay(100);
@@ -1118,14 +1133,14 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     // Retiene el COMMIT del contexto que lo lleva hasta que el test lo suelta.
     private sealed class PausaAntesDelCommit : Microsoft.EntityFrameworkCore.Diagnostics.DbTransactionInterceptor
     {
-        public TaskCompletionSource Alcanzada { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<int> Alcanzada { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Soltar { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult> TransactionCommittingAsync(
             System.Data.Common.DbTransaction transaction, Microsoft.EntityFrameworkCore.Diagnostics.TransactionEventData eventData,
             Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult result, CancellationToken cancellationToken = default)
         {
-            Alcanzada.TrySetResult();
+            Alcanzada.TrySetResult(((NpgsqlConnection)transaction.Connection!).ProcessID);
             await Soltar.Task.WaitAsync(TimeSpan.FromSeconds(60), cancellationToken);
             return result;
         }
@@ -1134,33 +1149,6 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     private sealed class UnidadDeTrabajoDePrueba(Func<CancellationToken, Task<int>> guardar) : IUnitOfWork
     {
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => guardar(cancellationToken);
-    }
-
-    private sealed class SoltarCerrojoAntesDeGuardar(Guid documentoId) : DbTransactionInterceptor
-    {
-        public override async ValueTask<DbTransaction> TransactionStartedAsync(
-            DbConnection connection, TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
-        {
-            await using var comando = new NpgsqlCommand("SELECT pg_advisory_unlock(hashtextextended(@clave, 0))",
-                (NpgsqlConnection)connection, (NpgsqlTransaction)result);
-            comando.Parameters.AddWithValue("clave", "app.fechas_documento:" + documentoId);
-            (await comando.ExecuteScalarAsync(cancellationToken)).Should().Be(true, "el listado final se hizo con el cerrojo de sesión");
-
-            // Otro cerrojo del mismo PID permite detectar una comprobación que olvide comparar la clave del Documento.
-            comando.CommandText = "SELECT pg_advisory_xact_lock(hashtextextended(@clave || ':otro', 0))";
-            await comando.ExecuteNonQueryAsync(cancellationToken);
-            return result;
-        }
-    }
-
-    private sealed class FalloAlIniciarLaTransaccion(Exception fallo) : DbTransactionInterceptor
-    {
-        public override InterceptionResult<DbTransaction> TransactionStarting(
-            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result) => throw fallo;
-
-        public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
-            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
-            CancellationToken cancellationToken = default) => throw fallo;
     }
 
     private sealed class FalloAntesDelCommit(Exception fallo) : DbTransactionInterceptor
@@ -1263,7 +1251,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
     private CaeManagerDbContext Contexto(
         Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae,
-        IInterceptor? extra = null, int? plazasPool = null, bool conReintentos = false, PuertaAccesoDatos? puerta = null)
+        IInterceptor? extra = null, int? plazasPool = null, bool conReintentos = false)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
@@ -1279,7 +1267,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
-                usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls, puerta),
+                usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
                 new ConcurrenciaOptimistaInterceptor());
         if (extra is not null)
             opciones.AddInterceptors(extra);

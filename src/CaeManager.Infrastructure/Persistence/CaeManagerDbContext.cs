@@ -667,11 +667,7 @@ public partial class CaeManagerDbContext(
                 auditoriasDelLlamador = AuditoriasPendientesSinDetectarCambios();
             try
             {
-                var documentos = CerrojoFechasDocumento.DocumentosConFechasModificadas(this);
-                return documentos.Length == 0
-                    ? await GuardarTraduciendoAsync(acceptAllChangesOnSuccess, cancellationToken)
-                    : await CerrojoFechasDocumento.GuardarAsync(
-                        this, documentos, acceptAllChangesOnSuccess, GuardarTraduciendoAsync, cancellationToken);
+                return await GuardarTraduciendoAsync(acceptAllChangesOnSuccess, cancellationToken);
             }
             catch (DbUpdateException ex) when (intento <= MaximoReintentosParAcreditacionYaExistente
                                                && EsParDeAcreditacionYaExistente(ex))
@@ -844,10 +840,7 @@ public partial class CaeManagerDbContext(
     {
         try
         {
-            var documentos = CerrojoFechasDocumento.DocumentosConFechasModificadas(this);
-            return documentos.Length == 0
-                ? base.SaveChanges(acceptAllChangesOnSuccess)
-                : CerrojoFechasDocumento.Guardar(this, documentos, acceptAllChangesOnSuccess, base.SaveChanges);
+            return base.SaveChanges(acceptAllChangesOnSuccess);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -855,11 +848,6 @@ public partial class CaeManagerDbContext(
             throw;
         }
     }
-
-    internal bool ImpedirReaperturaDelCerrojoDeFechas { get; set; }
-
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-        => optionsBuilder.AddInterceptors(CerrojoFechasDocumento.ReaperturaInterceptor.Instancia);
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

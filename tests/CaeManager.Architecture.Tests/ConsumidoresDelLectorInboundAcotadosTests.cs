@@ -27,6 +27,8 @@ namespace CaeManager.Architecture.Tests;
 /// </summary>
 public class ConsumidoresDelLectorInboundAcotadosTests
 {
+    private static readonly Type AdaptadorFechas = typeof(CaeManager.Infrastructure.Inbound.Persistence.SerializacionFechasDocumentoOriginal);
+
     private static readonly Type[] ConsumidoresAutorizados =
     [
         typeof(ObtenerAutorizacionInboundQueryHandler),
@@ -73,9 +75,9 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             .Distinct()
             .ToList();
 
-        consumidores.Should().BeEquivalentTo(ConsumidoresAutorizados,
+        consumidores.Should().BeEquivalentTo([.. ConsumidoresAutorizados, AdaptadorFechas],
             "las funciones app_inbound_* garantizan el Tenant, el contrato y la autorización, pero no la cartera; solo estos " +
-            "handlers la deciden antes con LecturaInboundAutoridad, y otro consumidor leería Documentos de otro Tenant " +
+            "handlers y su adaptador de veredictos comprueban LecturaInboundAutoridad, y otro consumidor leería Documentos de otro Tenant " +
             "fuera de la cartera del usuario");
     }
 
@@ -133,6 +135,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         NombranEnIl(typeof(ILectorDocumentosInbound)).Should().BeEquivalentTo(
             [
                 .. ConsumidoresAutorizados,
+                AdaptadorFechas,
                 typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorDocumentosInboundEnBase),
                 typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
             ],
@@ -140,35 +143,24 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     }
 
     [Fact]
-    public void Solo_los_handlers_de_veredicto_piden_la_relectura_Inbound_bajo_cerrojo()
+    public void Solo_los_handlers_de_veredicto_piden_el_bloqueo_del_Documento_original()
     {
         Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler)];
-        var adaptador = typeof(CaeManager.Infrastructure.Inbound.Persistence.SerializacionFechasDocumentoOriginal);
         var registroDi = typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions);
         NombranEnIl(typeof(ISerializacionFechasDocumentoOriginal)).Select(Exterior).Distinct().Should().BeEquivalentTo(
             [
                 .. handlers,
-                adaptador,
+                AdaptadorFechas,
                 registroDi,
             ],
             "la relectura deja traza en el Tenant propietario y solo se pide después de decidir la cartera");
 
-        NombranEnIl(adaptador).Select(Exterior).Where(t => t != adaptador).Distinct().Should().BeEquivalentTo([registroDi],
+        NombranEnIl(AdaptadorFechas).Select(Exterior).Where(t => t != AdaptadorFechas).Distinct().Should().BeEquivalentTo([registroDi],
             "una dependencia del adaptador concreto también debe pasar por el puerto reservado a los handlers de veredicto");
 
         foreach (var handler in handlers)
             handler.GetConstructors().Single().GetParameters().Select(p => p.ParameterType)
                 .Should().Contain(typeof(CaeManager.Application.Common.IAlcanceDatosService));
-
-        // La relectura construye el lector concreto con «new»: eso no nombra la interfaz en el IL y el escaneo de arriba
-        // no lo vería. Construir o nombrar la clase concreta solo es legítimo en la relectura bajo cerrojo y en el registro.
-        var lectorConcreto = typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorDocumentosInboundEnBase);
-        NombranEnIl(lectorConcreto).Select(Exterior).Where(t => t != lectorConcreto).Distinct().Should().BeEquivalentTo(
-            [
-                adaptador,
-                registroDi,
-            ],
-            "el lector concreto lee otro Tenant sin la cartera; construirlo en otro sitio saltaría la lista de consumidores");
     }
 
     /// <summary>

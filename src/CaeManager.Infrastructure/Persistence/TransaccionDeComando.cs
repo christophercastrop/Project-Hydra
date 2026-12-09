@@ -59,8 +59,7 @@ public class TransaccionDeComando(
         {
             invalidadorAlcance?.Invalidar();
             foreach (var memo in memos ?? []) memo.Invalidar();
-            await using var transaccion = await BeginTransactionAsync(dbContext, ct);
-            var confirmacionIntentada = false;
+            await using var transaccion = await dbContext.Database.BeginTransactionAsync(ct);
             try
             {
                 var resultado = await operacion(ct);
@@ -74,49 +73,21 @@ public class TransaccionDeComando(
 
                 if (DetectorCambiosEstadoInterceptor.De(dbContext) is { } detector)
                     await detector.ProcesarAntesDeConfirmarAsync(dbContext);
-                confirmacionIntentada = true;
                 await transaccion.CommitAsync(ct);
                 confirmarOConservarEfectos?.Invoke();
                 return resultado;
             }
             catch
             {
-                // Un fallo de CommitAsync puede preceder al COMMIT real. Solo un rollback de esta misma
-                // transacción permite descartar que se aplicara. Un fallo de rollback no tapa el error original.
-                if (confirmacionIntentada && confirmarOConservarEfectos is not null && !await ConfirmarRollbackAsync(transaccion))
+                // Si hay efectos externos, solo un rollback confirmado de esta transacción permite retirarlos.
+                // Un fallo de rollback conserva el error original.
+                if (confirmarOConservarEfectos is not null && !await ConfirmarRollbackAsync(transaccion))
                     confirmarOConservarEfectos();
                 dbContext.ChangeTracker.Clear();
                 DetectorCambiosEstadoInterceptor.De(dbContext)?.Descartar(dbContext);
                 throw;
             }
         }, cancellationToken);
-    }
-
-    // EF suma una apertura antes de iniciar la transacción. Si falla el inicio, ninguna transacción la libera.
-    internal static async Task<IDbContextTransaction> BeginTransactionAsync(CaeManagerDbContext contexto, CancellationToken ct)
-    {
-        try
-        {
-            return await contexto.Database.BeginTransactionAsync(ct);
-        }
-        catch
-        {
-            await contexto.Database.CloseConnectionAsync();
-            throw;
-        }
-    }
-
-    internal static IDbContextTransaction BeginTransaction(CaeManagerDbContext contexto)
-    {
-        try
-        {
-            return contexto.Database.BeginTransaction();
-        }
-        catch
-        {
-            contexto.Database.CloseConnection();
-            throw;
-        }
     }
 
     private static async Task<bool> ConfirmarRollbackAsync(IDbContextTransaction transaccion)

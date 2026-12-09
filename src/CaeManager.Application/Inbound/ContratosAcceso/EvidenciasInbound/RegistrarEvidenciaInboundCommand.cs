@@ -68,7 +68,8 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>Una evidencia por Documento original y contrato: si ya hay una, <see cref="EvidenciaInboundErrores.YaRegistrada"/>
 /// sin leer ni copiar nada. El índice único <c>(TenantId, ContratoAccesoId, DocumentoOrigenId)</c> lo repite en la base.</item>
 /// <item>Lectura por <see cref="ILectorDocumentosInbound"/> fuera de la transacción que guarda el veredicto para conservar
-/// su traza en el Tenant propietario. La comprobación final de fechas y el guardado comparten el cerrojo del Documento.</item>
+/// su traza en el Tenant propietario. La comprobación final de fechas bloquea la fila del Documento hasta el fin de esa
+/// transacción.</item>
 /// <item>D-12.2: si el veredicto es Validar y hay impersonación, <see cref="EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible"/>
 /// antes de leer nada (<see cref="GuardaD12"/>).</item>
 /// <item>D-12: si el veredicto es Validar y la lectura marca la versión como subida por quien lee
@@ -249,15 +250,16 @@ public class RegistrarEvidenciaInboundCommandHandler(
             serializacionFechas.EjecutarAsync<Result<Guid>>(request.ContratoAccesoId, request.DocumentoOrigenId,
                 async ct => await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
                     ? null : Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada),
-                async (vigente, ct) =>
+                async (listado, bloqueado, ct) =>
                 {
-                    if (vigente is null)
+                    if (listado is null || bloqueado is null)
                         return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
-                    if (!request.FechasVistas!.CoincidenCon(vigente.FechaEmision, vigente.FechaVencimiento))
+                    if (!bloqueado.CoincidenCon(listado)
+                        || !request.FechasVistas!.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento))
                         return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
                     var evidencia = EvidenciaInbound.Registrar(
-                        procedencia, request.TipoDocumentoId, sujeto, vigente.FechaEmision, vigente.FechaVencimiento,
+                        procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
                         soloConclusion, request.Conclusion, archivoCopiado, usuarioId, reloj.GetUtcNow().UtcDateTime);
                     AplicarRechazo(evidencia, request.Rechazo, usuarioId);
                     await repositorio.AgregarAsync(evidencia, ct);

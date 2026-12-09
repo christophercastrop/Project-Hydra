@@ -3,48 +3,58 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Common;
-using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 public sealed class SerializacionFechasDocumentoOriginal(
-    CaeManagerDbContext dbContext, TransaccionDeComando transaccion, IInvalidadorAlcance invalidadorAlcance)
+    CaeManagerDbContext dbContext, TransaccionDeComando transaccion, IInvalidadorAlcance invalidadorAlcance,
+    ILectorDocumentosInbound lector)
     : ISerializacionFechasDocumentoOriginal
 {
     public async Task<TResult> EjecutarAsync<TResult>(
-        Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarAntesDeLeer,
-        Func<DocumentoInboundDto?, CancellationToken, Task<TResult>> operacion, CancellationToken cancellationToken,
+        Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarCartera,
+        Func<DocumentoInboundDto?, FechasDocumentoOriginalBloqueado?, CancellationToken, Task<TResult>> operacion,
+        CancellationToken cancellationToken,
         Action? confirmarOConservarEfectos = null)
         where TResult : Result
     {
         if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException("El veredicto Inbound necesita su propia transacción.");
 
-        // Una sola estrategia engloba toda la sesión. Si se pierde, ningún paso interior se puede reintentar en
-        // otra conexión sin volver a tomar el cerrojo y reevaluar la lectura.
+        // La estrategia vuelve a listar antes de reintentar un bloqueo fallido.
         var estrategia = dbContext.Database.CreateExecutionStrategy();
         var (resultado, fallo) = await estrategia.ExecuteAsync<(TResult?, ExceptionDispatchInfo?)>(async ct =>
         {
             var veredictoIntentado = false;
             try
             {
-                var res = await CerrojoFechasDocumento.EjecutarEnSesionAsync(dbContext, documentoId, async token =>
-                {
-                    invalidadorAlcance.Invalidar();
-                    if (await comprobarAntesDeLeer(token) is { } negativa)
-                        return negativa;
+                invalidadorAlcance.Invalidar();
+                if (await comprobarCartera(ct) is { } negativa)
+                    return (negativa, null);
 
-                    var documentos = await new LectorDocumentosInboundEnBase(dbContext).DocumentosAutorizadosAsync(contratoAccesoId, token);
-                    var original = documentos.FirstOrDefault(d => d.DocumentoId == documentoId);
-                    return (TResult)await transaccion.EjecutarAsync(async dentro =>
+                var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, ct);
+                var original = documentos.FirstOrDefault(d => d.DocumentoId == documentoId);
+                var res = (TResult)await transaccion.EjecutarAsync(async dentro =>
+                {
+                    if (await comprobarCartera(dentro) is { } sinCartera)
+                        return sinCartera;
+
+                    FechasDocumentoOriginalBloqueado? fechas = null;
+                    if (original is not null)
                     {
-                        await CerrojoFechasDocumento.ExigirEnTransaccionAsync(dbContext, documentoId, dentro);
-                        veredictoIntentado = true;
-                        return await operacion(original, dentro);
-                    }, token, confirmarOConservarEfectos);
-                }, ct);
+                        var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId})").ToListAsync(dentro);
+                        fechas = filas.SingleOrDefault();
+
+                        invalidadorAlcance.Invalidar();
+                        if (await comprobarCartera(dentro) is { } revocada)
+                            return revocada;
+                    }
+
+                    veredictoIntentado = true;
+                    return await operacion(original, fechas, dentro);
+                }, ct, confirmarOConservarEfectos);
                 return (res, null);
             }
             catch (Exception error) when (veredictoIntentado)

@@ -1,6 +1,5 @@
 ﻿using System.Text.RegularExpressions;
 using FluentAssertions;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace CaeManager.Architecture.Tests;
 
@@ -137,36 +136,7 @@ public class ConexionesFueraDelInterceptorTests
         // cifrada. No lee filas de ningún Tenant; por el interceptor no
         // serviría, porque comprobaría la clave usándola para firmar.
         "src/CaeManager.Infrastructure/Persistence/ContextoRls/ClaveContextoRlsHealthCheck.cs",
-
     ];
-
-    // La apertura pasa por EF y su interceptor. La referencia a su conexión sirve para descartar la sesión física
-    // si falla la liberación del cerrojo; todas las demás coincidencias del fichero se inspeccionan.
-    private const string RutaCerrojo = "src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs";
-    private const string ReferenciaDeEf = "var conexion = (NpgsqlConnection)contexto.Database.GetDbConnection();";
-    private const string AperturaDeEf = "await contexto.Database.OpenConnectionAsync(ct);";
-    private static readonly string[] UsosDeLimpieza =
-    [
-        ReferenciaDeEf,
-        "if (conexion.State == ConnectionState.Open)",
-        "NpgsqlConnection.ClearPool(conexion);",
-        "await conexion.CloseAsync();",
-    ];
-
-    private static bool EsInvocacionDeclarada(string ruta, string linea) =>
-        ruta == RutaCerrojo && linea.Trim() is ReferenciaDeEf or AperturaDeEf;
-
-    private static IEnumerable<string> AccesosSinDeclarar(string ruta, IEnumerable<string> lineas) =>
-        lineas.Where(l => PatronConexionCruda.IsMatch(l) && !EsInvocacionDeclarada(ruta, l));
-
-    private static IEnumerable<string> UsosDeLaReferencia(string codigo)
-    {
-        var arbol = CSharpSyntaxTree.ParseText(codigo);
-        var lineas = arbol.GetText().Lines;
-        return arbol.GetRoot().DescendantTokens()
-            .Where(t => t.RawKind == (int)SyntaxKind.IdentifierToken && t.ValueText == "conexion")
-            .Select(t => lineas.GetLineFromPosition(t.SpanStart).ToString().Trim());
-    }
 
     [Fact]
     public void Solo_los_puntos_autorizados_abren_conexiones_al_margen_de_EF()
@@ -195,7 +165,7 @@ public class ConexionesFueraDelInterceptorTests
                 var rutaRelativa = Path.GetRelativePath(raiz, archivo).Replace(Path.DirectorySeparatorChar, '/');
                 if (ArchivosAutorizados.Contains(rutaRelativa)) continue;
 
-                if (AccesosSinDeclarar(rutaRelativa, File.ReadLines(archivo)).Any())
+                if (File.ReadLines(archivo).Any(linea => PatronConexionCruda.IsMatch(linea)))
                     infractores.Add(rutaRelativa);
             }
         }
@@ -225,39 +195,6 @@ public class ConexionesFueraDelInterceptorTests
         encontrados.Should().Be(ArchivosAutorizados.Count,
             "cada archivo de la lista tiene que seguir abriendo una conexión cruda; si ya no lo hace, sobra de la " +
             "lista y dejarlo ahí solo relaja el ratchet");
-
-        File.ReadLines(Path.Combine(raiz, RutaCerrojo)).Where(l => EsInvocacionDeclarada(RutaCerrojo, l))
-            .Select(l => l.Trim()).Should().BeEquivalentTo([ReferenciaDeEf, AperturaDeEf],
-                "cada invocación declarada aparece exactamente una vez");
-    }
-
-    [Fact]
-    public void La_apertura_por_EF_no_exime_otras_coincidencias_del_mismo_fichero()
-    {
-        const string otraApertura = "await origen.OpenConnectionAsync(ct);";
-        const string dosAccesos = AperturaDeEf + " origen.CreateConnection();";
-        AccesosSinDeclarar(RutaCerrojo, [ReferenciaDeEf, AperturaDeEf, otraApertura, dosAccesos])
-            .Should().Equal(otraApertura, dosAccesos);
-        AccesosSinDeclarar("Otro.cs", [AperturaDeEf]).Should().ContainSingle();
-    }
-
-    [Fact]
-    public void La_conexion_del_cerrojo_solo_se_usa_para_la_limpieza()
-    {
-        var codigo = File.ReadAllText(Path.Combine(RaizDelRepositorio(), RutaCerrojo));
-        UsosDeLaReferencia(codigo).Should().BeEquivalentTo(UsosDeLimpieza,
-            "la referencia solo permite comprobar el estado, descartar la sesión física y cerrarla");
-    }
-
-    [Theory]
-    [InlineData("conexion.Open();")]
-    [InlineData("await conexion.OpenAsync(ct);")]
-    [InlineData("await @conexion\n    .OpenAsync(ct);")]
-    [InlineData("var otra = conexion;")]
-    public void El_control_detecta_aperturas_directas_y_alias_de_la_conexion(string codigo)
-    {
-        var uso = UsosDeLaReferencia(codigo).Should().ContainSingle().Which;
-        UsosDeLimpieza.Should().NotContain(uso);
     }
 
     private static string RaizDelRepositorio()

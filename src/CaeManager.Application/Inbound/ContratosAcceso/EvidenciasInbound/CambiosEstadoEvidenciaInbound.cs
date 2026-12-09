@@ -99,7 +99,7 @@ public class ValidarEvidenciaInboundCommandHandler(
         return await serializacionFechas.EjecutarAsync<Result>(evidencia.ContratoAccesoId, evidencia.DocumentoOrigenId,
             async ct => await LecturaInboundAutoridad.PuedeLeerAsync(evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
                 ? null : Result.Fallo(EvidenciaInboundErrores.NoEncontrada),
-            async (original, ct) =>
+            async (original, bloqueado, ct) =>
             {
                 var vigente = await repositorio.ObtenerVigentePorIdAsync(request.EvidenciaId, ct);
                 if (vigente is null || !await LecturaInboundAutoridad.PuedeLeerAsync(
@@ -107,11 +107,12 @@ public class ValidarEvidenciaInboundCommandHandler(
                     return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
                 if (vigente.Estado != EstadoAcreditacion.Rechazada)
                     return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
-                if (original is null)
+                if (original is null || bloqueado is null)
                     return Result.Fallo(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar);
                 if (original.SubidoPorQuienLee)
                     return Result.Fallo(EvidenciaInboundErrores.ValidaLoQueSubio);
-                if (!request.FechasVistas!.CoincidenCon(original.FechaEmision, original.FechaVencimiento)
+                if (!bloqueado.CoincidenCon(original)
+                    || !request.FechasVistas!.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento)
                     || !request.FechasVistas.CoincidenCon(vigente.FechaEmision, vigente.FechaVencimiento))
                     return Result.Fallo(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
