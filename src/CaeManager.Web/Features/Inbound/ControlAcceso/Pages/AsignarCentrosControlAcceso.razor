@@ -57,7 +57,7 @@
 
     private readonly CancellationTokenSource _ciclo = new();
     private IReadOnlyList<CentroSelectorDto> _asignables = [];
-    private readonly HashSet<Guid> _guardados = [];
+    private readonly HashSet<Guid> _seleccionDePartida = [];
     private readonly HashSet<Guid> _marcados = [];
     private string _nombre = string.Empty;
     private bool _visible = true;
@@ -65,7 +65,7 @@
     private bool _guardando;
     private string? _error;
 
-    private bool HayCambios => !_guardados.SetEquals(_marcados);
+    private bool HayCambios => !_seleccionDePartida.SetEquals(_marcados);
 
     private RenderFragment SinAsignables => builder =>
     {
@@ -99,7 +99,7 @@
             _asignables = centros;
             foreach (var a in asignados)
             {
-                _guardados.Add(a.CentroId);
+                _seleccionDePartida.Add(a.CentroId);
                 _marcados.Add(a.CentroId);
             }
         }
@@ -147,7 +147,7 @@
         try
         {
             var resultado = await Mediator.Send(
-                new AsignarCentrosControlAccesoCommand(UsuarioId, _marcados.ToList()), _ciclo.Token);
+                new AsignarCentrosControlAccesoCommand(UsuarioId, _marcados.ToList(), _seleccionDePartida.ToList()), _ciclo.Token);
             if (resultado.EsFallido)
             {
                 _error = resultado.Error.Mensaje;

@@ -701,6 +701,9 @@ public partial class ComprobarCredencialTests
         public void Agregar(UsuarioControlAccesoCentro asignacion) => Cambios++;
 
         public void Retirar(UsuarioControlAccesoCentro asignacion) => Cambios++;
+
+        public Task BloquearDeUsuarioAsync(Guid tenantId, Guid usuarioId, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class UsuarioActual(Guid? id) : ICurrentUserService
