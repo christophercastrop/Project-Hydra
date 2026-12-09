@@ -128,9 +128,10 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_tce.Id);
         var guardado = await contexto.AcusesInformacionCentro.IgnoreQueryFilters().SingleAsync();
         guardado.Id.Should().Be(acuse);
-        guardado.TenantId.Should().Be(_tce.Id, "la prueba de entrega es del titular del Centro");
+        guardado.TenantId.Should().Be(_tce.Id, "la prueba de entrega es del Tenant TCE");
         guardado.TenantContratistaId.Should().Be(_tec.Id, "el Tenant TEC sale del contexto firmado");
         guardado.UsuarioId.Should().Be(_usuarioTec, "el usuario sale del contexto firmado");
+        guardado.TenantOrigenId.Should().BeNull("acusa una persona del propio Tenant TEC, no de un Operador CAE externo");
         guardado.VersionId.Should().Be(_versionNorte);
         guardado.Modalidad.Should().Be(ModalidadAcuseInformacion.Firmado);
         guardado.HuellaSha256.Should().Be(new string('a', 64));
@@ -185,6 +186,57 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
             """));
 
         (await Assert.ThrowsAsync<PostgresException>(insertar)).SqlState.Should().Be("42501");
+    }
+
+    /// <summary>
+    /// Privilegios por columna del runtime del Tenant TCE: puede sustituir una versión y renovar el token del documento, que es
+    /// lo que hace publicar una versión nueva, pero no puede cambiar el PDF, la huella ni el número de una versión ya publicada
+    /// (que un Tenant TEC pudo acusar), ni borrar nada, ni cambiar los datos del documento.
+    /// </summary>
+    [Theory]
+    [InlineData("UPDATE public.\"VersionesInformacionCentro\" SET \"Estado\" = 'Sustituida', \"SustituidaEnUtc\" = now()", true)]
+    [InlineData("UPDATE public.\"DocumentosInformacionCentro\" SET \"Version\" = '0190a1b2-0000-7000-8000-000000000000'", true)]
+    [InlineData("UPDATE public.\"VersionesInformacionCentro\" SET \"HuellaSha256\" = repeat('f', 64)", false)]
+    [InlineData("UPDATE public.\"VersionesInformacionCentro\" SET \"ArchivoUrl\" = \"ArchivoUrl\"", false)]
+    [InlineData("UPDATE public.\"VersionesInformacionCentro\" SET \"Numero\" = 9", false)]
+    [InlineData("UPDATE public.\"DocumentosInformacionCentro\" SET \"Modalidad\" = 'Leido'", false)]
+    [InlineData("DELETE FROM public.\"VersionesInformacionCentro\"", false)]
+    [InlineData("DELETE FROM public.\"DocumentosInformacionCentro\"", false)]
+    [InlineData("UPDATE public.\"AcusesInformacionCentro\" SET \"FirmanteNombre\" = 'Otro'", false)]
+    [InlineData("DELETE FROM public.\"AcusesInformacionCentro\"", false)]
+    public async Task El_runtime_del_Tenant_TCE_solo_cambia_las_columnas_de_publicar_una_version(string sql, bool permitido)
+    {
+        // Cada prueba tiene su propia base (CadenaConexionUnica), así que lo permitido puede confirmarse sin afectar a otra.
+        var ejecutar = () => ComoRuntimeAsync(_tce.Id, _usuarioTce, (conexion, transaccion) =>
+            EjecutarAsync(conexion, transaccion, sql + " WHERE \"TenantId\" = '" + _tce.Id + "'"));
+
+        if (permitido)
+            await ejecutar.Should().NotThrowAsync(sql);
+        else
+            (await Assert.ThrowsAsync<PostgresException>(ejecutar)).SqlState.Should().Be("42501", sql);
+    }
+
+    [Theory]
+    [InlineData("{0}/../{1}/normas.pdf")]
+    [InlineData("{0}/sub/normas.pdf")]
+    [InlineData("{0}/")]
+    [InlineData("{1}/normas.pdf")]
+    public async Task La_base_rechaza_una_referencia_fuera_de_la_carpeta_del_Tenant_TCE(string forma)
+    {
+        var referencia = string.Format(forma, _tce.Id.ToString("N"), _tec.Id.ToString("N"));
+
+        var cambiar = () => EjecutarComoPropietarioAsync(
+            $"UPDATE public.\"VersionesInformacionCentro\" SET \"ArchivoUrl\" = '{referencia}' WHERE \"Id\" = '{_versionNorte}'");
+
+        (await Assert.ThrowsAsync<PostgresException>(cambiar)).ConstraintName.Should().Be("CK_VersionesInformacionCentro_ArchivoDelTenant");
+    }
+
+    private async Task EjecutarComoPropietarioAsync(string sql)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(sql, conexion);
+        await comando.ExecuteNonQueryAsync();
     }
 
     [Fact]

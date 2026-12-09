@@ -84,7 +84,9 @@ public class InformacionCentroEsquemaTests
 
         var acusar = Normalizar(Cuerpo("app_inbound_tec_acusar_informacion_centro"));
         acusar.Should()
-            .Contain("VALUES (public.app_inbound_nuevo_id(), v_tce, p_version, v_tec, public.app_ctx_usuario_id(), v_modalidad,")
+            .Contain("VALUES (public.app_inbound_nuevo_id(), v_tce, p_version, v_tec, public.app_ctx_usuario_id(), "
+                     + "NULLIF(public.app_ctx_tenant_origen_id(), v_tec), v_modalidad,",
+                "el Tenant TEC, el usuario y el Tenant de origen de un Operador CAE externo salen del contexto firmado")
             .And.Contain("FOR SHARE OF v", "no se acusa una versión que se está sustituyendo")
             .And.Contain("ON CONFLICT (\"TenantId\", \"VersionId\", \"TenantContratistaId\") DO NOTHING")
             .And.NotContain("gen_random_uuid").And.NotContain("current_setting(");

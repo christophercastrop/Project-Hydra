@@ -9830,6 +9830,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("UsuarioId")
                         .HasColumnType("uuid");
 
@@ -9973,7 +9976,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("VersionesInformacionCentro", null, t =>
                         {
-                            t.HasCheckConstraint("CK_VersionesInformacionCentro_ArchivoDelTenant", "starts_with(\"ArchivoUrl\", replace(\"TenantId\"::text, '-', '') || '/')");
+                            t.HasCheckConstraint("CK_VersionesInformacionCentro_ArchivoDelTenant", "starts_with(\"ArchivoUrl\", replace(\"TenantId\"::text, '-', '') || '/') AND length(\"ArchivoUrl\") > 33 AND strpos(substr(\"ArchivoUrl\", 34), '/') = 0 AND strpos(\"ArchivoUrl\", '..') = 0");
 
                             t.HasCheckConstraint("CK_VersionesInformacionCentro_Estado", "\"Estado\" IN ('Publicada', 'Sustituida')");
 

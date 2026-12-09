@@ -45,10 +45,12 @@ public class VersionInformacionCentroConfiguration : IEntityTypeConfiguration<Ve
             t.HasCheckConstraint("CK_VersionesInformacionCentro_Estado", "\"Estado\" IN ('Publicada', 'Sustituida')");
             t.HasCheckConstraint("CK_VersionesInformacionCentro_Numero", "\"Numero\" >= 1");
             t.HasCheckConstraint("CK_VersionesInformacionCentro_Huella", "\"HuellaSha256\" ~ '^[0-9a-f]{64}$'");
-            // La referencia es de la carpeta del Tenant TCE ({tenantId:N}/archivo, ClavesDeAlmacen): la base no guarda una
-            // clave de otro Tenant que una lectura entre Tenants pudiera servir después con su amparo.
+            // La referencia es de la carpeta del Tenant TCE con la misma regla que ClavesDeAlmacen.EsDeLaCarpetaDelTenant
+            // ({tenantId:N}/archivo: un solo nivel, sin «..»): la base no guarda una clave fuera de esa carpeta que la lectura
+            // del Tenant TEC (app_inbound_tec_archivo_informacion_centro) pudiera entregar después con su amparo.
             t.HasCheckConstraint("CK_VersionesInformacionCentro_ArchivoDelTenant",
-                "starts_with(\"ArchivoUrl\", replace(\"TenantId\"::text, '-', '') || '/')");
+                "starts_with(\"ArchivoUrl\", replace(\"TenantId\"::text, '-', '') || '/') AND length(\"ArchivoUrl\") > 33 "
+                + "AND strpos(substr(\"ArchivoUrl\", 34), '/') = 0 AND strpos(\"ArchivoUrl\", '..') = 0");
             t.HasCheckConstraint("CK_VersionesInformacionCentro_SustituidaSegunEstado",
                 "(\"Estado\" = 'Sustituida') = (\"SustituidaEnUtc\" IS NOT NULL)");
         });

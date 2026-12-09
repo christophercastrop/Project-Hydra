@@ -68,13 +68,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             GRANT SELECT ON TABLE public."AcusesInformacionCentro" TO cae_app_soporte;
             """;
 
+        /// <summary>La de <c>AcuseInformacionCentro.LongitudMaximaFirmante</c> (lo comprueba InformacionCentroEsquemaTests).</summary>
+        public const int LongitudMaximaFirmante = 200;
+
         /// <summary>
         /// Alcance del Tenant TEC del contexto sobre el documento <c>d</c>: algún contrato de acceso del Tenant TCE en el Centro
         /// del documento cuya lectura efectiva es hoy de ese Tenant TEC. Necesita <c>v_tec</c> y <c>v_hoy</c>.
         /// </summary>
-        /// <summary>La de <c>AcuseInformacionCentro.LongitudMaximaFirmante</c> (lo comprueba InformacionCentroEsquemaTests).</summary>
-        public const int LongitudMaximaFirmante = 200;
-
         public const string AlcanceDelTenantTec =
             """
             EXISTS (SELECT 1 FROM public."ContratosAcceso" c
@@ -199,9 +199,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
 
                 INSERT INTO public."AcusesInformacionCentro"
-                    ("Id", "TenantId", "VersionId", "TenantContratistaId", "UsuarioId", "Modalidad",
+                    ("Id", "TenantId", "VersionId", "TenantContratistaId", "UsuarioId", "TenantOrigenId", "Modalidad",
                      "FirmanteNombre", "FirmanteCargo", "HuellaSha256", "AcusadoEnUtc")
-                VALUES (public.app_inbound_nuevo_id(), v_tce, p_version, v_tec, public.app_ctx_usuario_id(), v_modalidad,
+                VALUES (public.app_inbound_nuevo_id(), v_tce, p_version, v_tec, public.app_ctx_usuario_id(),
+                        NULLIF(public.app_ctx_tenant_origen_id(), v_tec), v_modalidad,
                         v_nombre, v_cargo, v_huella, pg_catalog.now())
                 ON CONFLICT ("TenantId", "VersionId", "TenantContratistaId") DO NOTHING
                 RETURNING "Id" INTO v_id;
@@ -280,7 +281,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 {
                     table.PrimaryKey("PK_VersionesInformacionCentro", x => x.Id);
                     table.UniqueConstraint("AK_VersionesInformacionCentro_TenantId_Id", x => new { x.TenantId, x.Id });
-                    table.CheckConstraint("CK_VersionesInformacionCentro_ArchivoDelTenant", "starts_with(\"ArchivoUrl\", replace(\"TenantId\"::text, '-', '') || '/')");
+                    table.CheckConstraint("CK_VersionesInformacionCentro_ArchivoDelTenant", "starts_with(\"ArchivoUrl\", replace(\"TenantId\"::text, '-', '') || '/') AND length(\"ArchivoUrl\") > 33 AND strpos(substr(\"ArchivoUrl\", 34), '/') = 0 AND strpos(\"ArchivoUrl\", '..') = 0");
                     table.CheckConstraint("CK_VersionesInformacionCentro_Estado", "\"Estado\" IN ('Publicada', 'Sustituida')");
                     table.CheckConstraint("CK_VersionesInformacionCentro_Huella", "\"HuellaSha256\" ~ '^[0-9a-f]{64}$'");
                     table.CheckConstraint("CK_VersionesInformacionCentro_Numero", "\"Numero\" >= 1");
@@ -301,6 +302,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     VersionId = table.Column<Guid>(type: "uuid", nullable: false),
                     TenantContratistaId = table.Column<Guid>(type: "uuid", nullable: false),
                     UsuarioId = table.Column<Guid>(type: "uuid", nullable: false),
+                    TenantOrigenId = table.Column<Guid>(type: "uuid", nullable: true),
                     Modalidad = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
                     FirmanteNombre = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
                     FirmanteCargo = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),

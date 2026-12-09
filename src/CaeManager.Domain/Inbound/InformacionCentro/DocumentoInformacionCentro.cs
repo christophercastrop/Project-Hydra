@@ -18,20 +18,20 @@ public enum ModalidadAcuseInformacion
 }
 
 /// <summary>
-/// Documento de Información del Centro (B-29): lo que el Tenant TCE, titular del Centro, entrega a las Empresas contratistas
-/// con Participación vigente en un contrato de acceso de ese Centro. Su Tenant propietario es el Tenant TCE.
+/// Documento de Información del Centro (B-29): lo que el Tenant TCE entrega, sobre uno de sus Centros, a las Empresas
+/// contratistas con Participación vigente en un contrato de acceso de ese Centro. Su Tenant propietario es el Tenant TCE.
 ///
 /// <para>
 /// <b>Versiones.</b> El contenido vive en <see cref="VersionInformacionCentro"/>: un PDF del almacenamiento del Tenant TCE con
 /// su huella SHA-256. Publicar una versión nueva sustituye la vigente y, como el acuse es por versión, reabre los acuses de
 /// todas las Empresas contratistas (CA-8). Cada versión abre un plazo de <see cref="PlazoAcuseDias"/> días para el acuse
-/// (D-14, 2026-11-14). Siempre hay exactamente una versión publicada: lo garantiza este agregado y lo repite el índice único
-/// parcial de la tabla.
+/// (D-14, 2026-11-14). Siempre hay exactamente una versión publicada: lo garantiza este agregado; el índice único parcial de
+/// la tabla solo repite que no haya dos.
 /// </para>
 ///
 /// <para>
 /// El acuse (<see cref="AcuseInformacionCentro"/>) no lo escribe este agregado: lo escribe el Tenant TEC mediante una función
-/// <c>SECURITY DEFINER</c> que comprueba la Participación vigente. La prueba es del titular, como en <c>EvidenciaInbound</c>.
+/// <c>SECURITY DEFINER</c> que comprueba la Participación vigente. La prueba es del Tenant TCE, como en <c>EvidenciaInbound</c>.
 /// </para>
 /// </summary>
 public class DocumentoInformacionCentro : EntidadBase
