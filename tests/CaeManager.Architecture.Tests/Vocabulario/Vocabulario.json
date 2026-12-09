@@ -485,8 +485,6 @@
         "jerga-de-producto-en-pantalla"
       ],
       "ficheros": [
-        "src/CaeManager.Web/Features/Inbound/Plataforma/Recursos/TextosAltaTenantTce.resx",
-        "src/CaeManager.Web/Features/Inbound/Plataforma/Recursos/TextosAltaTenantTce.ca-ES.resx",
         "src/CaeManager.Application/Inbound/Comercial/Commands/ContratarLineaInbound/ContratarLineaInboundCommand.cs",
         "src/CaeManager.Application/Inbound/Comercial/Commands/CorregirLineaInbound/CorregirLineaInboundCommand.cs",
         "src/CaeManager.Application/Inbound/Comercial/Commands/DarDeBajaLineaInbound/DarDeBajaLineaInboundCommand.cs",
@@ -494,7 +492,7 @@
       ],
       "claves": null,
       "contexto": "acceso de plataforma",
-      "motivo": "Pantallas y comandos que solo usa un Actor de Plataforma TALVEG (plano 3) para dar de alta, corregir o dar de baja la línea Inbound de un Tenant TCE, y la vía de acceso «Asignación de operación» de su panel de privilegios: no es usuario final y necesita el vocabulario canónico (Tenant TCE, Tenant propietario, Asignación de Operación) para no confundir los planos. Auditoría de pantallas del 2026-11-19, § 6.2: «puede conservar el vocabulario canónico; no es usuario final»."
+      "motivo": "Pantallas y comandos que solo usa un Actor de Plataforma TALVEG (plano 3) para dar de alta, corregir o dar de baja la línea Inbound de un Tenant TCE (sus mensajes de error ya no llegan a la pantalla: ésta los traduce por código a TextosAltaTenantTce), y la vía de acceso «Asignación de operación» de su panel de privilegios: no es usuario final y necesita el vocabulario canónico (Tenant TCE, Tenant propietario, Asignación de Operación) para no confundir los planos. Auditoría de pantallas del 2026-11-19, § 6.2: «puede conservar el vocabulario canónico; no es usuario final»."
     },
     {
       "id": "nombre-de-hoja-del-libro-de-importacion",

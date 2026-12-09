@@ -13,19 +13,19 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
     <data name="TituloPagina" xml:space="preserve">
-    <value>Alta de l&apos;Empresa gestionada a Valida</value>
+    <value>Alta de Valida a l&apos;organització</value>
   </data>
   <data name="Kicker" xml:space="preserve">
-    <value>Plataforma · Empreses gestionades</value>
+    <value>Plataforma · Organitzacions</value>
   </data>
   <data name="Subtitulo" xml:space="preserve">
-    <value>Empresa gestionada amb TALVEG Valida, amb el seu Producte Contractat i el seu Administrador</value>
+    <value>Organització amb TALVEG Valida, amb el seu Producte Contractat i el seu Administrador</value>
   </data>
   <data name="AvisoActorTitulo" xml:space="preserve">
     <value>Alta feta per l&apos;Actor de Plataforma TALVEG.</value>
   </data>
   <data name="AvisoActorTexto" xml:space="preserve">
-    <value>L&apos;Actor de Plataforma TALVEG contracta el Producte Contractat de l&apos;Empresa gestionada, però no és Gestor CAE ni Operador CAE: no en gestiona l&apos;operació.</value>
+    <value>L&apos;Actor de Plataforma TALVEG contracta el Producte Contractat de l&apos;organització, però no és Gestor CAE ni Operador CAE: no en gestiona l&apos;operació.</value>
   </data>
   <data name="ErrorCarga" xml:space="preserve">
     <value>No hem pogut comprovar la Sessió Privilegiada. No s&apos;ha executat cap acció.</value>
@@ -43,7 +43,7 @@
     <value>Cal una Sessió Privilegiada d&apos;Aprovisionament</value>
   </data>
   <data name="SinSesionTexto" xml:space="preserve">
-    <value>L&apos;alta de l&apos;Empresa gestionada només es fa dins d&apos;una Sessió Privilegiada d&apos;Aprovisionament oberta sobre aquesta Empresa gestionada, per a la qual és actiu el Producte Contractat.</value>
+    <value>L&apos;alta de Valida només es fa dins d&apos;una Sessió Privilegiada d&apos;Aprovisionament oberta sobre l&apos;organització per a la qual es contracta el Producte Contractat.</value>
   </data>
   <data name="SinSesionEnlace" xml:space="preserve">
     <value>Obrir una Sessió Privilegiada des d&apos;Organitzacions externes</value>
@@ -61,7 +61,7 @@
     <value>Passos de l&apos;alta</value>
   </data>
   <data name="PasoTenant" xml:space="preserve">
-    <value>Empresa gestionada</value>
+    <value>Organització</value>
   </data>
   <data name="PasoOperacion" xml:space="preserve">
     <value>Operació</value>
@@ -76,16 +76,16 @@
     <value>Resum</value>
   </data>
   <data name="CampoTenantTce" xml:space="preserve">
-    <value>Empresa gestionada</value>
+    <value>Organització</value>
   </data>
   <data name="CampoTenantTceAyuda" xml:space="preserve">
-    <value>És l&apos;Empresa gestionada activa de la Sessió Privilegiada: qui rep el servei i de qui són les dades.</value>
+    <value>És l&apos;organització activa de la Sessió Privilegiada: qui rep el servei i de qui són les dades.</value>
   </data>
   <data name="Paso1NoDisponible" xml:space="preserve">
-    <value>El nom, el CIF i l&apos;Empresa pròpia encara no es donen d&apos;alta en aquesta pantalla: l&apos;Empresa gestionada es crea abans des d&apos;Organitzacions externes i aquí es contracta la seva línia de Valida.</value>
+    <value>El nom, el CIF i l&apos;Empresa pròpia encara no es donen d&apos;alta en aquesta pantalla: l&apos;organització es crea abans des d&apos;Organitzacions externes i aquí es contracta la seva línia de Valida.</value>
   </data>
   <data name="OperacionLeyenda" xml:space="preserve">
-    <value>Qui opera l&apos;Empresa gestionada</value>
+    <value>Qui opera l&apos;organització</value>
   </data>
   <data name="OperacionExternoTitulo" xml:space="preserve">
     <value>L&apos;opera un Operador CAE extern de Valida</value>
@@ -100,13 +100,13 @@
     <value>El seu Administrador fa l&apos;operació; no hi ha encàrrec.</value>
   </data>
   <data name="Paso2NoDisponible" xml:space="preserve">
-    <value>Encara no disponible: l&apos;encàrrec de l&apos;operació a un Operador CAE extern es farà en aquesta pantalla més endavant. Avui l&apos;alta no assigna cap Operador CAE extern.</value>
+    <value>Encara no disponible: l&apos;operació per un Operador CAE extern es podrà indicar en aquesta pantalla més endavant. Avui l&apos;alta no assigna cap Operador CAE extern.</value>
   </data>
   <data name="ProductoNotaTitulo" xml:space="preserve">
     <value>Producte Contractat: Valida.</value>
   </data>
   <data name="ProductoNotaTexto" xml:space="preserve">
-    <value>El Pagador TALVEG és qui paga el Producte Contractat; no és per això el propietari de les dades. Pagador TALVEG ≠ propietari de les dades.</value>
+    <value>El Pagador TALVEG és qui paga el Producte Contractat; pagar-lo no li dona accés a les dades de l&apos;organització.</value>
   </data>
   <data name="CampoPagador" xml:space="preserve">
     <value>Pagador TALVEG: Customer d&apos;Stripe</value>
@@ -145,10 +145,10 @@
     <value>La vigència comença en donar d&apos;alta i continua fins que es doni de baixa la línia.</value>
   </data>
   <data name="Paso4NoDisponible" xml:space="preserve">
-    <value>Encara no disponible: l&apos;Administrador de l&apos;Empresa gestionada, el seu primer Usuari, es convidarà des d&apos;aquesta pantalla més endavant. Avui l&apos;alta no envia cap correu.</value>
+    <value>Encara no disponible: l&apos;Administrador de l&apos;organització, el seu primer Usuari, es convidarà des d&apos;aquesta pantalla més endavant. Avui l&apos;alta no envia cap correu.</value>
   </data>
   <data name="SeccionTenant" xml:space="preserve">
-    <value>Empresa gestionada</value>
+    <value>Organització</value>
   </data>
   <data name="SeccionOperacion" xml:space="preserve">
     <value>Operació</value>
@@ -157,13 +157,13 @@
     <value>Producte Contractat</value>
   </data>
   <data name="SeccionAdministrador" xml:space="preserve">
-    <value>Administrador de l&apos;Empresa gestionada</value>
+    <value>Administrador de l&apos;organització</value>
   </data>
   <data name="ResumenOperador" xml:space="preserve">
     <value>Operador CAE extern de Valida</value>
   </data>
   <data name="ResumenAdministrador" xml:space="preserve">
-    <value>Administrador de l&apos;Empresa gestionada</value>
+    <value>Administrador de l&apos;organització</value>
   </data>
   <data name="ResumenNoDisponible" xml:space="preserve">
     <value>Encara no disponible</value>
@@ -208,7 +208,7 @@
     <value>Línia de Valida vigent</value>
   </data>
   <data name="LineaTexto" xml:space="preserve">
-    <value>Si aquesta Empresa gestionada ja té la línia de Valida, pots corregir el Pagador TALVEG, el tram o la modalitat, o donar-la de baixa. Si no la té, TALVEG t&apos;ho dirà quan ho intentis.</value>
+    <value>Si aquesta organització ja té la línia de Valida, pots corregir el Pagador TALVEG, el tram o la modalitat, o donar-la de baixa. Si no la té, TALVEG t&apos;ho dirà quan ho intentis.</value>
   </data>
   <data name="CorreccionNota" xml:space="preserve">
     <value>En desar, el Producte Contractat vigent es tanca i se n&apos;obre un altre des d&apos;ara amb les dades noves; l&apos;anterior queda a l&apos;historial. La declaració «només Valida» no es copia: tria a sota quina val ara.</value>
@@ -253,7 +253,7 @@
     <value>Tria el tram i la modalitat del Producte Contractat.</value>
   </data>
   <data name="DeclaracionSoloInboundTitulo" xml:space="preserve">
-    <value>Declaro que aquesta Empresa gestionada no fa servir Acredita (només Valida).</value>
+    <value>Declaro que aquesta organització no fa servir Acredita (només Valida).</value>
   </data>
   <data name="DeclaracionSoloInboundTexto" xml:space="preserve">
     <value>Opcional. Marca-la només si l&apos;organització no fa servir Acredita: amb la declaració i sense línia d&apos;Acredita, se li tanca Acredita. Sense marcar, manté Acredita.</value>
@@ -262,9 +262,36 @@
     <value>Valida</value>
   </data>
   <data name="TenantNoResueltoTitulo" xml:space="preserve">
-    <value>No trobem l&apos;Empresa gestionada activa de la Sessió Privilegiada</value>
+    <value>No trobem l&apos;organització activa de la Sessió Privilegiada</value>
   </data>
   <data name="TenantNoResueltoTexto" xml:space="preserve">
-    <value>La Sessió Privilegiada d&apos;Aprovisionament és oberta, però TALVEG no resol l&apos;Empresa gestionada activa: no coincideix amb la que va triar la sessió o ja no existeix. No s&apos;ofereix cap acció; tanca la sessió i obre-la sobre l&apos;Empresa gestionada correcta.</value>
+    <value>La Sessió Privilegiada d&apos;Aprovisionament és oberta, però TALVEG no resol l&apos;organització activa: no coincideix amb la que va triar la sessió o ja no existeix. No s&apos;ofereix cap acció; tanca la sessió i obre-la sobre l&apos;organització correcta.</value>
+  </data>
+  <data name="ErrorNoAutorizadoContratar" xml:space="preserve">
+    <value>Només una sessió d&apos;aprovisionament de la plataforma sobre aquesta organització pot contractar la línia de Valida.</value>
+  </data>
+  <data name="ErrorNoAutorizadoCorregir" xml:space="preserve">
+    <value>Només una sessió d&apos;aprovisionament de la plataforma sobre aquesta organització pot corregir la línia de Valida.</value>
+  </data>
+  <data name="ErrorNoAutorizadoBaja" xml:space="preserve">
+    <value>Només una sessió d&apos;aprovisionament de la plataforma sobre aquesta organització pot donar de baixa la línia de Valida.</value>
+  </data>
+  <data name="ErrorOrganizacionNoEncontrada" xml:space="preserve">
+    <value>No trobem l&apos;organització.</value>
+  </data>
+  <data name="ErrorOrganizacionNoValida" xml:space="preserve">
+    <value>L&apos;organització de la plataforma no contracta la línia de Valida.</value>
+  </data>
+  <data name="ErrorTramoModalidadNoValidos" xml:space="preserve">
+    <value>El tram o la modalitat no són vàlids.</value>
+  </data>
+  <data name="ErrorYaContratada" xml:space="preserve">
+    <value>Aquesta organització ja té la línia de Valida contractada i vigent.</value>
+  </data>
+  <data name="ErrorSinLineaVigente" xml:space="preserve">
+    <value>Aquesta organització no té la línia de Valida contractada i vigent.</value>
+  </data>
+  <data name="ErrorVigenciaAunNoIniciada" xml:space="preserve">
+    <value>La vigència de la línia de Valida encara no ha començat. Torna-ho a provar d&apos;aquí a uns minuts.</value>
   </data>
 </root>

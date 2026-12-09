@@ -13,19 +13,19 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
     <data name="TituloPagina" xml:space="preserve">
-    <value>Alta de la Empresa gestionada en Valida</value>
+    <value>Alta de Valida en la organización</value>
   </data>
   <data name="Kicker" xml:space="preserve">
-    <value>Plataforma · Empresas gestionadas</value>
+    <value>Plataforma · Organizaciones</value>
   </data>
   <data name="Subtitulo" xml:space="preserve">
-    <value>Empresa gestionada con TALVEG Valida, con su Producto Contratado y su Administrador</value>
+    <value>Organización con TALVEG Valida, con su Producto Contratado y su Administrador</value>
   </data>
   <data name="AvisoActorTitulo" xml:space="preserve">
     <value>Alta hecha por el Actor de Plataforma TALVEG.</value>
   </data>
   <data name="AvisoActorTexto" xml:space="preserve">
-    <value>El Actor de Plataforma TALVEG contrata el Producto Contratado de la Empresa gestionada, pero no es Gestor CAE ni Operador CAE: no gestiona su operación.</value>
+    <value>El Actor de Plataforma TALVEG contrata el Producto Contratado de la organización, pero no es Gestor CAE ni Operador CAE: no gestiona su operación.</value>
   </data>
   <data name="ErrorCarga" xml:space="preserve">
     <value>No pudimos comprobar la Sesión Privilegiada. No se ha ejecutado ninguna acción.</value>
@@ -43,7 +43,7 @@
     <value>Hace falta una Sesión Privilegiada de Aprovisionamiento</value>
   </data>
   <data name="SinSesionTexto" xml:space="preserve">
-    <value>El alta de la Empresa gestionada solo se hace dentro de una Sesión Privilegiada de Aprovisionamiento abierta sobre esa Empresa gestionada, para la que está activo el Producto Contratado.</value>
+    <value>El alta de Valida solo se hace dentro de una Sesión Privilegiada de Aprovisionamiento abierta sobre la organización para la que se contrata el Producto Contratado.</value>
   </data>
   <data name="SinSesionEnlace" xml:space="preserve">
     <value>Abrir una Sesión Privilegiada desde Organizaciones externas</value>
@@ -61,7 +61,7 @@
     <value>Pasos del alta</value>
   </data>
   <data name="PasoTenant" xml:space="preserve">
-    <value>Empresa gestionada</value>
+    <value>Organización</value>
   </data>
   <data name="PasoOperacion" xml:space="preserve">
     <value>Operación</value>
@@ -76,16 +76,16 @@
     <value>Resumen</value>
   </data>
   <data name="CampoTenantTce" xml:space="preserve">
-    <value>Empresa gestionada</value>
+    <value>Organización</value>
   </data>
   <data name="CampoTenantTceAyuda" xml:space="preserve">
-    <value>Es la Empresa gestionada activa de la Sesión Privilegiada: quien recibe el servicio y de quien son los datos.</value>
+    <value>Es la organización activa de la Sesión Privilegiada: quien recibe el servicio y de quien son los datos.</value>
   </data>
   <data name="Paso1NoDisponible" xml:space="preserve">
-    <value>El nombre, el CIF y la Empresa propia todavía no se dan de alta en esta pantalla: la Empresa gestionada se crea antes desde Organizaciones externas y aquí se contrata su línea de Valida.</value>
+    <value>El nombre, el CIF y la Empresa propia todavía no se dan de alta en esta pantalla: la organización se crea antes desde Organizaciones externas y aquí se contrata su línea de Valida.</value>
   </data>
   <data name="OperacionLeyenda" xml:space="preserve">
-    <value>Quién opera la Empresa gestionada</value>
+    <value>Quién opera la organización</value>
   </data>
   <data name="OperacionExternoTitulo" xml:space="preserve">
     <value>La opera un Operador CAE externo de Valida</value>
@@ -100,13 +100,13 @@
     <value>Su Administrador hace la operación; no hay encargo.</value>
   </data>
   <data name="Paso2NoDisponible" xml:space="preserve">
-    <value>No disponible todavía: el encargo de la operación a un Operador CAE externo se hará en esta pantalla más adelante. Hoy el alta no asigna ningún Operador CAE externo.</value>
+    <value>No disponible todavía: la operación por un Operador CAE externo se podrá indicar en esta pantalla más adelante. Hoy el alta no asigna ningún Operador CAE externo.</value>
   </data>
   <data name="ProductoNotaTitulo" xml:space="preserve">
     <value>Producto Contratado: Valida.</value>
   </data>
   <data name="ProductoNotaTexto" xml:space="preserve">
-    <value>El Pagador TALVEG es quien paga el Producto Contratado; no es por eso el propietario de los datos. Pagador TALVEG ≠ propietario de los datos.</value>
+    <value>El Pagador TALVEG es quien paga el Producto Contratado; pagarlo no le da acceso a los datos de la organización.</value>
   </data>
   <data name="CampoPagador" xml:space="preserve">
     <value>Pagador TALVEG: Customer de Stripe</value>
@@ -145,10 +145,10 @@
     <value>La vigencia empieza al dar de alta y sigue hasta que se dé de baja la línea.</value>
   </data>
   <data name="Paso4NoDisponible" xml:space="preserve">
-    <value>No disponible todavía: el Administrador de la Empresa gestionada, su primer Usuario, se invitará desde esta pantalla más adelante. Hoy el alta no envía ningún correo.</value>
+    <value>No disponible todavía: el Administrador de la organización, su primer Usuario, se invitará desde esta pantalla más adelante. Hoy el alta no envía ningún correo.</value>
   </data>
   <data name="SeccionTenant" xml:space="preserve">
-    <value>Empresa gestionada</value>
+    <value>Organización</value>
   </data>
   <data name="SeccionOperacion" xml:space="preserve">
     <value>Operación</value>
@@ -157,13 +157,13 @@
     <value>Producto Contratado</value>
   </data>
   <data name="SeccionAdministrador" xml:space="preserve">
-    <value>Administrador de la Empresa gestionada</value>
+    <value>Administrador de la organización</value>
   </data>
   <data name="ResumenOperador" xml:space="preserve">
     <value>Operador CAE externo de Valida</value>
   </data>
   <data name="ResumenAdministrador" xml:space="preserve">
-    <value>Administrador de la Empresa gestionada</value>
+    <value>Administrador de la organización</value>
   </data>
   <data name="ResumenNoDisponible" xml:space="preserve">
     <value>No disponible todavía</value>
@@ -208,7 +208,7 @@
     <value>Línea de Valida vigente</value>
   </data>
   <data name="LineaTexto" xml:space="preserve">
-    <value>Si esta Empresa gestionada ya tiene la línea de Valida, puedes corregir el Pagador TALVEG, el tramo o la modalidad, o darla de baja. Si no la tiene, TALVEG te lo dirá al intentarlo.</value>
+    <value>Si esta organización ya tiene la línea de Valida, puedes corregir el Pagador TALVEG, el tramo o la modalidad, o darla de baja. Si no la tiene, TALVEG te lo dirá al intentarlo.</value>
   </data>
   <data name="CorreccionNota" xml:space="preserve">
     <value>Al guardar, el Producto Contratado vigente se cierra y se abre otro desde ahora con los datos nuevos; el anterior queda en el histórico. La declaración «solo Valida» no se copia: elige abajo cuál vale ahora.</value>
@@ -253,7 +253,7 @@
     <value>Elige el tramo y la modalidad del Producto Contratado.</value>
   </data>
   <data name="DeclaracionSoloInboundTitulo" xml:space="preserve">
-    <value>Declaro que esta Empresa gestionada no usa Acredita (solo Valida).</value>
+    <value>Declaro que esta organización no usa Acredita (solo Valida).</value>
   </data>
   <data name="DeclaracionSoloInboundTexto" xml:space="preserve">
     <value>Opcional. Márcala solo si la organización no usa Acredita: con la declaración y sin línea de Acredita, se le cierra Acredita. Sin marcar, conserva Acredita.</value>
@@ -262,9 +262,36 @@
     <value>Valida</value>
   </data>
   <data name="TenantNoResueltoTitulo" xml:space="preserve">
-    <value>No encontramos la Empresa gestionada activa de la Sesión Privilegiada</value>
+    <value>No encontramos la organización activa de la Sesión Privilegiada</value>
   </data>
   <data name="TenantNoResueltoTexto" xml:space="preserve">
-    <value>La Sesión Privilegiada de Aprovisionamiento está abierta, pero TALVEG no resuelve la Empresa gestionada activa: no coincide con la que eligió la sesión o ya no existe. No se ofrece ninguna acción; cierra la sesión y ábrela sobre la Empresa gestionada correcta.</value>
+    <value>La Sesión Privilegiada de Aprovisionamiento está abierta, pero TALVEG no resuelve la organización activa: no coincide con la que eligió la sesión o ya no existe. No se ofrece ninguna acción; cierra la sesión y ábrela sobre la organización correcta.</value>
+  </data>
+  <data name="ErrorNoAutorizadoContratar" xml:space="preserve">
+    <value>Solo una sesión de aprovisionamiento de la plataforma sobre esta organización puede contratar la línea de Valida.</value>
+  </data>
+  <data name="ErrorNoAutorizadoCorregir" xml:space="preserve">
+    <value>Solo una sesión de aprovisionamiento de la plataforma sobre esta organización puede corregir la línea de Valida.</value>
+  </data>
+  <data name="ErrorNoAutorizadoBaja" xml:space="preserve">
+    <value>Solo una sesión de aprovisionamiento de la plataforma sobre esta organización puede dar de baja la línea de Valida.</value>
+  </data>
+  <data name="ErrorOrganizacionNoEncontrada" xml:space="preserve">
+    <value>No encontramos la organización.</value>
+  </data>
+  <data name="ErrorOrganizacionNoValida" xml:space="preserve">
+    <value>La organización de la plataforma no contrata la línea de Valida.</value>
+  </data>
+  <data name="ErrorTramoModalidadNoValidos" xml:space="preserve">
+    <value>El tramo o la modalidad no son válidos.</value>
+  </data>
+  <data name="ErrorYaContratada" xml:space="preserve">
+    <value>Esta organización ya tiene la línea de Valida contratada y vigente.</value>
+  </data>
+  <data name="ErrorSinLineaVigente" xml:space="preserve">
+    <value>Esta organización no tiene la línea de Valida contratada y vigente.</value>
+  </data>
+  <data name="ErrorVigenciaAunNoIniciada" xml:space="preserve">
+    <value>La vigencia de la línea de Valida todavía no ha empezado. Vuelve a intentarlo en unos minutos.</value>
   </data>
 </root>
