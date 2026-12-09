@@ -104,12 +104,12 @@ public class ObtenerCarnesTecQueryHandler(
                 continue;
 
             var centros = credencial.Select(f => new
-                {
-                    f.CentroId,
-                    f.CentroNombre,
-                    FinAcceso = f.VigenteHasta,
-                    ValidoHastaQr = f.VigenteHasta is { } hasta && hasta < tope ? hasta : tope,
-                })
+            {
+                f.CentroId,
+                f.CentroNombre,
+                FinAcceso = f.VigenteHasta,
+                ValidoHastaQr = f.VigenteHasta is { } hasta && hasta < tope ? hasta : tope,
+            })
                 .ToList();
             var tokens = primera.Disponible
                 ? firmante.Firmar(new CredencialParaFirmar(credencial.Key, primera.Serie!.Value,
