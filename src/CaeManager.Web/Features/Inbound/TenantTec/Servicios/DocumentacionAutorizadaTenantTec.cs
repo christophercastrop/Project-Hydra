@@ -36,7 +36,8 @@ public enum EstadoLecturaClienteTec
 }
 
 /// <summary>Un Cliente empresarial que lee, o dejó de leer, los documentos del Tenant TEC.</summary>
-/// <param name="ContratosActivos">Contratos en vigor hoy.</param>
+/// <param name="ContratosActivos">Contratos por los que este Tenant TCE lee hoy los documentos del Tenant TEC: en vigor y con su
+/// Participación vigente vinculada al Tenant TEC.</param>
 /// <param name="RevocadoEl">Desde cuándo tiene la lectura revocada, para poder restablecerla; null si no.</param>
 /// <param name="Estado">Si lee hoy y, si no, por qué. La etiqueta «Lee» sale solo de aquí.</param>
 public sealed record LecturaClienteTec(

@@ -16,7 +16,7 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 
 /// <summary>
 /// Comportamiento de los tres comandos de la credencial de acceso físico (AF-02) en el Tenant TCE: quién es acreditable
-/// (supuesto H5: evidencia en un contrato Activo y vinculado que el actor ve por su Asignación de Cartera), una sola Emitida
+/// (evidencia y asignación individual confirmada en un contrato activo visible por la Asignación de Cartera), una sola Emitida
 /// por Trabajador, regenerar sube la serie, revocar guarda el motivo cerrado y los choques de la base se responden sin
 /// excepción. La denegación sin capacidad la cubre HandlersInboundDeniegaSinCapacidadTests y lo que la base garantiza
 /// (RLS, índice único parcial, CHECK, privilegios), CredencialesAccesoBajoRuntimeTests.
@@ -41,6 +41,7 @@ public class CredencialesAccesoTests
         _contrato = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
         _contrato.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(_contrato);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, _trabajador);
         _evidencias.Add(Evidencia(_contrato.Id, _trabajador, "Ana Pérez", "12345678Z"));
     }
 
@@ -73,6 +74,23 @@ public class CredencialesAccesoTests
         var resultado = await Emitir().Handle(ComandoEmitir(), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
         return _repositorio.Credenciales.Single(c => c.Id == resultado.Valor);
+    }
+
+    [Fact]
+    public async Task Emitir_y_regenerar_exigen_asignacion_individual_y_revocar_sigue_disponible_tras_retirarla()
+    {
+        _contratos.AsignacionesIndividuales.Clear();
+        (await Emitir().Handle(ComandoEmitir(), CancellationToken.None)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _repositorio.Credenciales.Should().BeEmpty();
+
+        var asignacion = _contratos.SembrarAsignacion(_contrato, _tenantContratista, _trabajador);
+        var credencial = await EmitidaAsync();
+        asignacion.Retirar(_usuario, Ahora.UtcDateTime);
+
+        (await Regenerar().Handle(new(credencial.Id), CancellationToken.None)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        credencial.Serie.Should().Be(1);
+        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
     }
 
     [Fact]
@@ -143,6 +161,7 @@ public class CredencialesAccesoTests
         contratoAjeno.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(contratoAjeno);
         var otroTrabajador = Guid.NewGuid();
+        _contratos.SembrarAsignacion(contratoAjeno, _tenantContratista, otroTrabajador);
         _evidencias.Add(Evidencia(contratoAjeno.Id, otroTrabajador, "Luis Gómez", "11111111H"));
         var credencial = await EmitidaAsync();
 

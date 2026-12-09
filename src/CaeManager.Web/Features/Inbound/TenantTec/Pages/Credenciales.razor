@@ -74,7 +74,7 @@
                             @if (c.Disponible)
                             {
                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_descargando"
-                                       OnClick="() => DescargarAsync(c)">@Textos["CrDescargar"]</Boton>
+                                       OnClick="() => DescargarAsync(c.CredencialId)">@Textos["CrDescargar"]</Boton>
                             }
                         </td>
                     </tr>
@@ -118,9 +118,9 @@
     private static string FechaDatos(CarneTecDto c) =>
         PresentacionTenantTec.FechaHora(new DateTimeOffset(DateTime.SpecifyKind(c.FechaDatosUtc, DateTimeKind.Utc).EnHoraPeninsular(), TimeSpan.Zero));
 
-    private async Task DescargarAsync(CarneTecDto carne)
+    private async Task DescargarAsync(Guid credencialId)
     {
-        if (_descargando || !carne.Disponible || carne.ValidoHasta is not { } hasta)
+        if (_descargando)
         {
             return;
         }
@@ -129,6 +129,13 @@
         _errorDescarga = false;
         try
         {
+            _carnes = await Carnes.ListarAsync();
+            var carne = _carnes.SingleOrDefault(c => c.CredencialId == credencialId);
+            if (carne is not { Disponible: true, ValidoHasta: { } hasta })
+            {
+                return;
+            }
+
             var pdf = GeneradorPdfCarne.Generar(carne, new TextosCarnePdf(
                 Textos["CrPdfTitulo", carne.ClienteNombre],
                 Textos["CrPdfEmpresa"],
@@ -143,7 +150,7 @@
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
-            Registro.LogWarning(excepcion, "No se ha podido descargar el carné {CredencialId}.", carne.CredencialId);
+            Registro.LogWarning(excepcion, "No se ha podido descargar el carné {CredencialId}.", credencialId);
             _errorDescarga = true;
         }
         finally

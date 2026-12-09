@@ -100,6 +100,7 @@ public class ConsentimientoLecturaHandlersTests
         AssertSinCambios(consentimiento);
         (await Quien(usuario, puerta).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None)).Should().BeNull();
         _lector.Llamadas.Should().Be(0, "quien no puede revocar ni ver el panorama tampoco sondea con qué Tenants hay contratos");
+        _lector.LlamadasParticipacion.Should().Be(0, "ni qué contratos dan lectura hoy");
     }
 
     [Theory]
@@ -123,6 +124,7 @@ public class ConsentimientoLecturaHandlersTests
         AssertSinCambios(consentimiento);
         (await Quien(usuario, puerta).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None)).Should().BeNull();
         _lector.Llamadas.Should().Be(0, "el rol se mira antes de leer nada");
+        _lector.LlamadasParticipacion.Should().Be(0, "el rol se mira antes de leer nada");
     }
 
     [Fact]
@@ -320,13 +322,16 @@ public class ConsentimientoLecturaHandlersTests
     {
         var hoy = DiaDeNegocio.Hoy();
         _lector.Contratos.Clear();
-        _lector.Contratos.Add(caso switch
+        var contrato = caso switch
         {
             Caso.ContratoPendiente => Contrato(_tenantTce, "PendienteDeConfirmar", hoy.AddDays(-30), null),
             Caso.ContratoVencido => Contrato(_tenantTce, "Activo", hoy.AddDays(-60), hoy.AddDays(-1)),
             Caso.ContratoFuturo => Contrato(_tenantTce, "Activo", hoy.AddDays(1), null),
             _ => Contrato(_tenantTce, "Activo", hoy.AddDays(-30), hoy),
-        });
+        };
+        _lector.Contratos.Add(contrato);
+        if (caso is Caso.ContratoPendiente or Caso.ContratoVencido or Caso.ContratoFuturo)
+            _lector.ContratosSinLecturaActual.Add(contrato.ContratoAccesoId);
         if (caso != Caso.SinConsentimiento)
             PrepararConsentimiento();
         if (caso == Caso.Rechazado)
@@ -343,21 +348,22 @@ public class ConsentimientoLecturaHandlersTests
         (tce.RevocadaEnUtc is not null).Should().Be(caso == Caso.Revocada, "la revocación se conserva aparte para poder restablecerla");
     }
 
-    // El gate D10 de la base corta la lectura al pasar el cierre real, con fin contratado futuro o sin fin: la pantalla
-    // no puede decir «Lee» después. El día del cierre todavía cuenta.
+    // El lector de la base aplica D10. La consulta traslada su resultado al estado de lectura y al recuento.
     [Theory]
     [InlineData("Finalizado", -1, true, EstadoLecturaTenantTce.SinContratoEnVigor)]
     [InlineData("Finalizado", -1, false, EstadoLecturaTenantTce.SinContratoEnVigor)]
     [InlineData("Finalizado", 0, true, EstadoLecturaTenantTce.Lee)]
     [InlineData("Finalizado", 3, false, EstadoLecturaTenantTce.Lee)]
     [InlineData("Activo", -1, false, EstadoLecturaTenantTce.SinContratoEnVigor)]
-    public async Task Un_contrato_cuenta_como_en_vigor_hasta_su_cierre_real_y_no_despues(
+    public async Task Un_contrato_con_cierre_real_cuenta_segun_la_vigencia_que_devuelve_el_lector(
         string estado, int diasHastaElCierre, bool conFinFuturo, EstadoLecturaTenantTce esperado)
     {
         var hoy = DiaDeNegocio.Hoy();
         _lector.Contratos.Clear();
         var contrato = Contrato(_tenantTce, estado, hoy.AddDays(-10), conFinFuturo ? hoy.AddDays(10) : null, hoy.AddDays(diasHastaElCierre));
         _lector.Contratos.Add(contrato);
+        if (diasHastaElCierre < 0)
+            _lector.ContratosSinLecturaActual.Add(contrato.ContratoAccesoId);
         PrepararConsentimiento();
         _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
         Asignar(_tenantTce, contrato, NuevoTrabajador());
@@ -384,8 +390,11 @@ public class ConsentimientoLecturaHandlersTests
     {
         var hoy = DiaDeNegocio.Hoy();
         _lector.Contratos.Clear();
-        _lector.Contratos.Add(Contrato(_tenantTce, guardado, hoy.AddDays(-10), null,
-            diasHastaElCierre is { } dias ? hoy.AddDays(dias) : null));
+        var vinculado = Contrato(_tenantTce, guardado, hoy.AddDays(-10), null,
+            diasHastaElCierre is { } dias ? hoy.AddDays(dias) : null);
+        _lector.Contratos.Add(vinculado);
+        if (guardado == "Suspendido")
+            _lector.ContratosSinLecturaActual.Add(vinculado.ContratoAccesoId);
         PrepararConsentimiento();
         _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
 
@@ -396,6 +405,82 @@ public class ConsentimientoLecturaHandlersTests
         contrato.EnVigor.Should().Be(enVigor);
     }
 
+    // Hallazgo 11 de la auditoría: retirada la Participación vinculada, la base deja de dar lectura por el contrato aunque
+    // siga Activo y vinculado. La pantalla tampoco dice «Lee» ni cuenta sus Trabajadores, pero conserva el contrato.
+    [Fact]
+    public async Task Un_contrato_en_vigor_sin_Participacion_vigente_no_da_lectura_ni_cuenta_Trabajadores_y_sigue_en_la_lista()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        _lector.Contratos.Clear();
+        var sinParticipacion = Contrato(_tenantTce, "Activo", hoy.AddDays(-30), null);
+        _lector.Contratos.Add(sinParticipacion);
+        _lector.ContratosSinLecturaActual.Add(sinParticipacion.ContratoAccesoId);
+        PrepararConsentimiento();
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        Asignar(_tenantTce, sinParticipacion, NuevoTrabajador());
+
+        var panorama = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
+
+        var tce = panorama!.TenantsTce.Single();
+        tce.Estado.Should().Be(EstadoLecturaTenantTce.SinContratoEnVigor);
+        tce.TrabajadoresAsignados.Should().Be(0);
+        var contrato = tce.Contratos.Should().ContainSingle("el vínculo histórico se conserva").Subject;
+        contrato.EnVigor.Should().BeFalse();
+        contrato.Estado.Should().Be("Activo");
+
+        // Control: con la Participación vigente, el mismo contrato da lectura y cuenta su Trabajador.
+        _lector.ContratosSinLecturaActual.Clear();
+        var conParticipacion = (await Quien(Admin(), new AutorizacionInboundQuePermite())
+            .Handle(new ObtenerQuienLeeQuery(), CancellationToken.None))!.TenantsTce.Single();
+        conParticipacion.Estado.Should().Be(EstadoLecturaTenantTce.Lee);
+        conParticipacion.TrabajadoresAsignados.Should().Be(1);
+        conParticipacion.Contratos.Single().EnVigor.Should().BeTrue();
+    }
+
+    // Con dos contratos del mismo par, uno que sigue dando lectura basta para «Lee», y solo cuentan sus Trabajadores.
+    [Fact]
+    public async Task Con_dos_contratos_solo_cuentan_los_Trabajadores_del_que_tiene_Participacion_vigente()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        _lector.Contratos.Clear();
+        var conParticipacion = Contrato(_tenantTce, "Activo", hoy.AddDays(-30), null);
+        var sinParticipacion = Contrato(_tenantTce, "Activo", hoy.AddDays(-20), null);
+        _lector.Contratos.AddRange([conParticipacion, sinParticipacion]);
+        _lector.ContratosSinLecturaActual.Add(sinParticipacion.ContratoAccesoId);
+        PrepararConsentimiento();
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        Asignar(_tenantTce, conParticipacion, NuevoTrabajador());
+        Asignar(_tenantTce, sinParticipacion, NuevoTrabajador());
+        Asignar(_tenantTce, sinParticipacion, NuevoTrabajador());
+
+        var panorama = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
+
+        var tce = panorama!.TenantsTce.Single();
+        tce.Estado.Should().Be(EstadoLecturaTenantTce.Lee);
+        tce.TrabajadoresAsignados.Should().Be(1);
+        tce.Contratos.Single(c => c.ContratoAccesoId == conParticipacion.ContratoAccesoId).EnVigor.Should().BeTrue();
+        tce.Contratos.Single(c => c.ContratoAccesoId == sinParticipacion.ContratoAccesoId).EnVigor.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_lectura_usa_la_vigencia_del_lector_si_el_contrato_se_reanudo_despues_de_listarlo()
+    {
+        _lector.Contratos.Clear();
+        var contratoSuspendidoAlListar = Contrato(_tenantTce, "Suspendido", DiaDeNegocio.Hoy().AddDays(-30), null);
+        _lector.Contratos.Add(contratoSuspendidoAlListar);
+        PrepararConsentimiento();
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        Asignar(_tenantTce, contratoSuspendidoAlListar, NuevoTrabajador());
+
+        // El contrato se reanudó entre las dos lecturas. El lector devuelve su id al consultar la vigencia actual.
+        var panorama = await Quien(Admin(), new AutorizacionInboundQuePermite()).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
+
+        var tce = panorama!.TenantsTce.Single();
+        tce.Estado.Should().Be(EstadoLecturaTenantTce.Lee);
+        tce.TrabajadoresAsignados.Should().Be(1);
+        tce.Contratos.Should().ContainSingle().Which.EnVigor.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Solo_cuentan_los_Trabajadores_legibles_asignados_a_un_contrato_en_vigor_y_a_su_mismo_Centro()
     {
@@ -404,6 +489,7 @@ public class ConsentimientoLecturaHandlersTests
         var enVigor = Contrato(_tenantTce, "Activo", hoy.AddDays(-30), null);
         var vencido = Contrato(_tenantTce, "Activo", hoy.AddDays(-60), hoy.AddDays(-1));
         _lector.Contratos.AddRange([enVigor, vencido]);
+        _lector.ContratosSinLecturaActual.Add(vencido.ContratoAccesoId);
 
         var cuenta = NuevoTrabajador();
         Asignar(_tenantTce, enVigor, cuenta);
@@ -677,6 +763,18 @@ public class ConsentimientoLecturaHandlersTests
         {
             Llamadas++;
             return Task.FromResult<IReadOnlyList<ContratoVinculadoTecDto>>(Contratos);
+        }
+
+        /// <summary>Resultado negativo del lector por el contrato o por su Participación. Los demás contratos cuentan hoy.</summary>
+        public HashSet<Guid> ContratosSinLecturaActual { get; } = [];
+
+        public int LlamadasParticipacion { get; private set; }
+
+        public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default)
+        {
+            LlamadasParticipacion++;
+            return Task.FromResult<IReadOnlySet<Guid>>(
+                Contratos.Select(c => c.ContratoAccesoId).Where(id => !ContratosSinLecturaActual.Contains(id)).ToHashSet());
         }
     }
 

@@ -449,6 +449,7 @@ public class NoAplicaRequisitoCommandsTests
     {
         // Pilar acredita el requisito legal y no el de convenio.
         var pilar = Guid.NewGuid();
+        _contratosConsulta.SembrarAsignacion(_contrato, _contrato.TenantContratistaId!.Value, pilar);
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(_contrato.Id, _contrato.TenantContratistaId!.Value, Guid.NewGuid(), Guid.NewGuid()),
             _prevencion.Id, new EvidenciaInbound.Sujeto(pilar, "Pilar Sanjuán Aznar", "12345678Z"),

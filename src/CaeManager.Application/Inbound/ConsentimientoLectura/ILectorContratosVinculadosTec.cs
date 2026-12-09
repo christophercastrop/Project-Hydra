@@ -26,4 +26,11 @@ public sealed record ContratoVinculadoTecDto(
 public interface ILectorContratosVinculadosTec
 {
     Task<IReadOnlyList<ContratoVinculadoTecDto>> ContratosVinculadosAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Identificadores de los contratos vinculados que cuentan hoy para la lectura del Tenant TCE por una Participación
+    /// vigente vinculada al Tenant TEC activo. <c>app_inbound_tec_participacion_vigente()</c> usa el criterio de
+    /// <c>app_inbound_tenant_contratista_del_contrato</c>, incluida la vigencia del contrato (D10).
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default);
 }

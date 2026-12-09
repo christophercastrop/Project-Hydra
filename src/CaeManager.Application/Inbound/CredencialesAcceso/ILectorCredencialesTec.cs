@@ -4,7 +4,8 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso;
 /// Lectura entre Tenants del carné del Trabajador (control de acceso físico, AF-04): las credenciales que cada Tenant TCE
 /// emitió a los Trabajadores del Tenant TEC del contexto firmado, por la función <c>app_inbound_tec_credenciales()</c>
 /// (migración <c>AnadeLecturaCredencialesTec</c>). Solo credenciales cuyo origen es el Tenant TEC, solo por contratos de
-/// acceso que pasan el gate D10 y en los que el Trabajador tiene alguna evidencia. No recibe ningún Tenant: lo pone el
+/// acceso que pasan el gate D10 y en los que el Trabajador tiene evidencia y una Asignación individual confirmada y vigente
+/// para ese contrato y su Centro (migración <c>AnadeAsignacionConfirmadaParaTce</c>). No recibe ningún Tenant: lo pone el
 /// contexto firmado. No firma: el token lo firma <see cref="IFirmanteCredencialAcceso"/> con lo que devuelve.
 /// </summary>
 public interface ILectorCredencialesTec

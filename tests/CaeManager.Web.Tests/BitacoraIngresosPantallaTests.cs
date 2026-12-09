@@ -1,14 +1,13 @@
 using System.Reflection;
 using System.Security.Claims;
 using Bunit;
-using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
-using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
@@ -96,8 +95,8 @@ public class BitacoraIngresosPantallaTests : BunitContext
                     new ResultadoPaginado<IngresoBitacoraDto>(Selector?.Invoke(q) ?? Ingresos, Total, q.Pagina, q.TamanoPagina), SinSalida),
                 ObtenerInformePermanenciaQuery => Informe,
                 ObtenerContratosAccesoQuery => (object)(IReadOnlyList<ContratoAccesoDto>)[Contrato()],
-                ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
-                ObtenerEmpresaPorIdQuery q => new EmpresaDetalleDto(q.Id, "Montajes Moncayo S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
+                ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
+                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             });

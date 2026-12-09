@@ -688,6 +688,9 @@ public class DecisionesTenantTecHandlersTests
             Llamadas++;
             return Task.FromResult<IReadOnlyList<ContratoVinculadoTecDto>>(Contratos);
         }
+
+        public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Las decisiones del Tenant TEC no miran la Participación vigente.");
     }
 
     private sealed class DecisorFalso : IDecisorContratoAccesoTec

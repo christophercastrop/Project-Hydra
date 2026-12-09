@@ -470,6 +470,8 @@ public class ObtenerInformeCumplimientoInboundTests
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             _usuario, Ahora.UtcDateTime);
         _evidencias.Add(evidencia);
+        if (trabajador is { } trabajadorId)
+            _contratos.SembrarAsignacion(contrato ?? _contrato, _tenantContratista, trabajadorId);
         return evidencia;
     }
 
