@@ -596,8 +596,10 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             """, conexion, transaccion);
         comando.Parameters.AddWithValue("firma", firma);
         await using var lector = await comando.ExecuteReaderAsync();
+        // Fin de línea normalizado: unas definiciones llegan de constantes en bruto (CRLF en un checkout de Windows) y otras
+        // de migraciones que normalizan a LF, y pg_get_functiondef conserva el \r del cuerpo.
         return await lector.ReadAsync()
-            ? new FuncionEnCatalogo(lector.GetString(0), lector.GetString(1),
+            ? new FuncionEnCatalogo(lector.GetString(0).ReplaceLineEndings("\n"), lector.GetString(1),
                 lector.GetBoolean(2), lector.GetBoolean(3), lector.GetBoolean(4), lector.GetBoolean(5))
             : null;
     }

@@ -9,9 +9,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// acceso: <c>app_inbound_tec_credenciales()</c> (carné y Credenciales del Tenant TEC) y
     /// <c>app_inbound_tce_asignaciones_confirmadas(uuid, uuid, uuid)</c> (Asignaciones individuales confirmadas del Tenant TCE).
     /// <para>
-    /// La aptitud (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>), la portería y la emisión de la credencial
-    /// (<c>SujetoAcreditable.LocalizarAsync</c>) solo cuentan un contrato <c>Activo</c> y vigente
-    /// (<c>ContratoAcceso.EstaVigenteEn</c>). Finalizar un contrato lo pasa a <c>Finalizado</c> en el momento, también con un
+    /// La aptitud (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>) y la portería solo cuentan un contrato
+    /// <c>Activo</c> y vigente (<c>ContratoAcceso.EstaVigenteEn</c>); la emisión de la credencial
+    /// (<c>SujetoAcreditable.LocalizarAsync</c>) exige además que no tenga cierre real. Finalizar un contrato lo pasa a <c>Finalizado</c> en el momento, también con un
     /// cierre real de hoy o futuro, de modo que el día del cierre real ninguna de esas superficies da acceso. Antes, la
     /// lectura del Tenant TCE aceptaba también <c>Finalizado</c> hasta el cierre real, inclusive, y el carné aceptaba solo un
     /// <c>Activo</c> sin cierre real: las dos discrepaban de la aptitud por lados distintos. Ahora las dos usan el mismo
@@ -24,9 +24,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// tiene ninguno de los dos.
     /// </para>
     /// <para>
-    /// Deuda declarada: <c>ContratoAcceso.VigenteEn</c> sigue diciendo que un <c>Finalizado</c> da acceso hasta su cierre
-    /// real. Si se decidiera que el día del cierre siga dando acceso, habría que cambiar a la vez la aptitud,
-    /// <c>LocalizarAsync</c> y estas dos lecturas.
+    /// Deuda declarada, fuera de esta migración: <c>ContratoAcceso.VigenteEn</c> y <c>EstaVigenteEn</c>, y los comentarios
+    /// de <c>Finalizar</c> y <c>EstadoEfectivo</c>, siguen diciendo que un <c>Finalizado</c> da acceso hasta su cierre real;
+    /// la auxiliar <c>app_inbound_tenant_contratista_del_contrato</c> sigue dando lectura documental a un <c>Finalizado</c>
+    /// hasta su cierre real. Si se decidiera que el día del cierre siga dando acceso, habría que cambiar a la vez la
+    /// aptitud, <c>LocalizarAsync</c> y estas dos lecturas.
+    /// </para>
+    /// <para>
+    /// Divergencia declarada: el gate D10 de <c>app_inbound_tec_requerimientos()</c>, <c>app_inbound_tec_veredictos()</c> y
+    /// <c>app_inbound_tec_ingresos()</c> conserva <c>"FechaCierreReal" IS NULL</c>. Con un <c>Activo</c> con cierre real
+    /// futuro (solo en el relevo azul/verde), el carné muestra el Centro y esas lecturas no listan el contrato; la emisión
+    /// de la credencial tampoco lo cuenta. Falla cerrado.
     /// </para>
     /// <para>
     /// <c>CREATE OR REPLACE</c> sobre el texto vigente: conserva <c>SECURITY DEFINER</c>, volatilidad, <c>search_path</c>,
