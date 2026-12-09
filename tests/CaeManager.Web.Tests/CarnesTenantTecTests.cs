@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.JSInterop;
 using PdfSharp.Fonts;
 using PdfSharp.Pdf.IO;
+using UglyToad.PdfPig.Core;
 using Xunit;
 using PdfPigDocument = UglyToad.PdfPig.PdfDocument;
 
@@ -176,6 +177,20 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
+    public void La_pantalla_muestra_el_fin_de_acceso_solo_junto_a_los_Centros_que_lo_tienen()
+    {
+        var carne = CarneConDistintasFechas(TokenSecreto);
+        carne = carne with { Centros = carne.Centros.Select(centro => centro with { ValidoHastaQr = FechaMaximaQr }).ToArray() };
+        Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
+
+        var cut = Render<Credenciales>();
+
+        cut.WaitForElement("tbody td:nth-child(3)").TextContent.Trim().Should().Be(
+            "Planta Norte (Fin: 23/11/2026) · Almacén Plaza (Fin: 31/01/2027) · Taller Central");
+        cut.Find("tbody td:nth-child(5)").TextContent.Trim().Should().Be("Válido hasta el 24/11/2026");
+    }
+
+    [Fact]
     public void En_catalan_los_rotulos_salen_en_catalan_sin_jerga_interna_y_el_no_disponible_no_dice_por_que()
     {
         var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
@@ -238,13 +253,39 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Un_QR_compartido_imprime_el_fin_junto_a_cada_Centro_y_la_primera_fecha_de_caducidad_del_QR()
+    public void La_pantalla_y_el_PDF_descargado_muestran_la_misma_validez_firmada_junto_a_cada_Centro_del_QR_compartido()
     {
-        var pagina = LeerTextoDelPdf(CarneConDistintasFechas(TokenSecreto)).Should().ContainSingle().Subject;
+        var carne = CarneConDistintasFechas(TokenSecreto);
+        Services.AddScoped<ICarnesTenantTec>(_ => new CarnesDoble([carne]));
+        using var pdf = new MemoryStream();
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        modulo.SetupVoid("descargarPdf", invocacion =>
+        {
+            var referencia = (DotNetStreamReference)invocacion.Arguments[1]!;
+            referencia.Stream.CopyTo(pdf);
+            return true;
+        }).SetVoidResult();
 
-        pagina.Should().Contain("Planta Norte (Fin: 23/11/2026)").And.Contain("Almacén Plaza (Fin: 31/01/2027)")
-            .And.Contain("Taller Central").And.NotContain("Taller Central (Fin:")
-            .And.Contain("Válido hasta el 23/11/2026").And.NotContain("Válido hasta el 24/11/2026");
+        var cut = Render<Credenciales>();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().ContainSingle());
+        cut.Find("tbody tr button").Click();
+
+        cut.WaitForAssertion(() => modulo.Invocations["descargarPdf"].Should().ContainSingle());
+        string[] esperados =
+        [
+            "Planta Norte (Fin: 23/11/2026 · Válido hasta el 23/11/2026)",
+            "Almacén Plaza (Fin: 31/01/2027 · Válido hasta el 24/11/2026)",
+            "Taller Central (Válido hasta el 24/11/2026)",
+        ];
+        using var documento = PdfPigDocument.Open(pdf.ToArray());
+        var pagina = documento.GetPages().Should().ContainSingle().Subject;
+        var textoPdf = string.Join(" ", pagina.GetWords().Select(palabra => palabra.Text));
+        textoPdf.Split("Válido hasta el ").Should().HaveCount(4, "hay una fecha firmada por Centro y ninguna para el carné entero");
+        textoPdf.Should().Contain($"Centros: {string.Join(", ", esperados)}");
+
+        var centrosEnPantalla = cut.Find("tbody td:nth-child(3)").TextContent.Trim();
+        centrosEnPantalla.Should().Be(string.Join(" · ", esperados));
+        cut.Find("tbody td:nth-child(5)").TextContent.Should().NotContain("Válido hasta");
     }
 
     private static CarneTecDto CarneConDistintasFechas(params string[] tokens) =>
@@ -285,20 +326,46 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void El_PDF_de_un_Trabajador_con_nombres_largos_se_genera_con_una_pagina()
+    public void Con_ocho_Centros_de_nombres_largos_las_fechas_el_QR_y_el_aviso_quedan_dentro_de_una_pagina()
     {
-        var carne = Carne("Luis Gómez Ara-Fernández de la Vega y Ortiz de Zárate-Montenegro Soto", "Logística Delta Sur", true, TokenSecreto)
-            with
+        var carne = Carne($"{new string('W', 100)} {new string('W', 150)}", "Logística Delta Sur", true, TokenSecreto) with
         {
+            EmpresaNombre = new string('W', 200),
+            Puesto = new string('P', 150),
             Centros = Enumerable.Range(1, 8).Select(i => new CentroCarneTecDto(
-                $"Planta de tratamiento número {i} de la comarca", new DateOnly(2027, 1, i), FechaMaximaQr)).ToArray(),
-            Puesto = new string('P', 140),
+                $"{new string('W', 180)} Planta {i}", new DateOnly(2027, 1, i), i == 1 ? FechaMaximaQr.AddDays(-1) : FechaMaximaQr))
+                .ToArray(),
         };
 
-        var pagina = LeerTextoDelPdf(carne).Should().ContainSingle().Subject;
+        var pdf = GeneradorPdfCarne.Generar(carne, TextosPdf);
+        using var documento = PdfPigDocument.Open(pdf, new UglyToad.PdfPig.ParsingOptions { ClipPaths = false });
+        var pagina = documento.GetPages().Should().ContainSingle().Subject;
+        var areaVisible = pagina.CropBox.Bounds;
+        foreach (var letra in pagina.Letters.Where(letra => !string.IsNullOrWhiteSpace(letra.Value)))
+            ComprobarDentro(letra.BoundingBox);
 
-        pagina.Should().Contain("Planta de tratamiento número 8 de la comarca (Fin: 08/01/2027)")
-            .And.Contain("Descargar el carné no registra la entrada.");
+        var tramosQr = pagina.Paths.Where(trazado => trazado.IsFilled).ToArray();
+        tramosQr.Should().NotBeEmpty("el QR vectorial está dibujado");
+        foreach (var tramo in tramosQr)
+            ComprobarDentro(Assert.IsType<PdfRectangle>(tramo.GetBoundingRectangle()));
+
+        using var documentoVacio = new PdfSharp.Pdf.PdfDocument();
+        areaVisible.Height.Should().BeGreaterThan(documentoVacio.AddPage().Height.Point);
+        var texto = string.Join(" ", pagina.GetWords().Select(palabra => palabra.Text));
+        for (var i = 1; i <= 8; i++)
+        {
+            var validoHasta = i == 1 ? "23/11/2026" : "24/11/2026";
+            texto.Should().Contain($"Planta {i} (Fin: {i:00}/01/2027 · Válido hasta el {validoHasta})");
+        }
+        texto.Should().Contain(TextosPdf.FechaDatos).And.Contain(TextosPdf.Aviso);
+
+        void ComprobarDentro(PdfRectangle limites)
+        {
+            limites.Left.Should().BeGreaterThan(areaVisible.Left);
+            limites.Right.Should().BeLessThan(areaVisible.Right);
+            limites.Bottom.Should().BeGreaterThan(areaVisible.Bottom);
+            limites.Top.Should().BeLessThan(areaVisible.Top);
+        }
     }
 
     [Fact]

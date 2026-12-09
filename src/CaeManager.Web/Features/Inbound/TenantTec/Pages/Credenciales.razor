@@ -54,22 +54,25 @@
             <tbody>
                 @foreach (var c in _carnes)
                 {
+                    var validezPorCentro = PresentacionTenantTec.MuestraValidezQrPorCentro(c.Centros);
+                    var rotuloFin = TextosContratos["AltaFin"].Value;
                     <tr @key="c.CredencialId" data-credencial="@c.CredencialId">
                         <td>
                             @c.TrabajadorNombre
                             <div class="req-sub">@c.EmpresaNombre</div>
                         </td>
                         <td>@c.ClienteNombre</td>
-                        <td>@string.Join(" · ", c.Centros.Select(centro => centro.Nombre))</td>
+                        <td>@string.Join(" · ", c.Centros.Select(centro => PresentacionTenantTec.CentroDelCarne(
+                            centro, rotuloFin, validezPorCentro ? TextoValidezQr : null)))</td>
                         <td>@FechaDatos(c)</td>
                         <td>
-                            @if (c.Disponible && c.ValidoHasta is { } hasta)
-                            {
-                                <Badge Tono="TonoBadge.Exito">@Textos["CrValidoHasta", PresentacionTenantTec.Fecha(hasta)]</Badge>
-                            }
-                            else
+                            @if (!c.Disponible || c.ValidoHasta is not { } hasta)
                             {
                                 <Badge Tono="TonoBadge.Neutro">@Textos["CrNoDisponible"]</Badge>
+                            }
+                            else if (!validezPorCentro)
+                            {
+                                <Badge Tono="TonoBadge.Exito">@TextoValidezQr(hasta)</Badge>
                             }
                         </td>
                         <td class="req-accion">
@@ -120,6 +123,8 @@
     private static string FechaDatos(CarneTecDto c) =>
         PresentacionTenantTec.FechaHora(new DateTimeOffset(DateTime.SpecifyKind(c.FechaDatosUtc, DateTimeKind.Utc).EnHoraPeninsular(), TimeSpan.Zero));
 
+    private string TextoValidezQr(DateOnly fecha) => Textos["CrValidoHasta", PresentacionTenantTec.Fecha(fecha)].Value;
+
     private async Task DescargarAsync(Guid credencialId)
     {
         if (_descargando)
@@ -145,7 +150,7 @@
                 Textos["CrColCentros"],
                 Textos["CrPdfFechaDatos", FechaDatos(carne)],
                 TextosContratos["AltaFin"],
-                fecha => Textos["CrValidoHasta", PresentacionTenantTec.Fecha(fecha)],
+                TextoValidezQr,
                 Textos["CrAvisoPresencia"]));
             _modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/descarga-pdf-unido.js");
             using var referencia = new DotNetStreamReference(new MemoryStream(pdf, writable: false));

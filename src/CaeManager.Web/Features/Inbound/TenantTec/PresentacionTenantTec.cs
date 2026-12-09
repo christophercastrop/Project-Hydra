@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Web.Components.DesignSystem;
@@ -16,6 +17,20 @@ public static class PresentacionTenantTec
     public const string FormatoFecha = "dd/MM/yyyy";
 
     public static string Fecha(DateOnly fecha) => fecha.ToString(FormatoFecha);
+
+    public static bool MuestraValidezQrPorCentro(IReadOnlyList<CentroCarneTecDto> centros) =>
+        centros.Select(centro => centro.ValidoHastaQr).Distinct().Skip(1).Any();
+
+    public static string CentroDelCarne(CentroCarneTecDto centro, string rotuloFin, Func<DateOnly, string>? textoValidezQr)
+    {
+        var detalles = new List<string>(2);
+        if (centro.FinAcceso is { } fin)
+            detalles.Add($"{rotuloFin}: {Fecha(fin)}");
+        if (textoValidezQr is not null && centro.ValidoHastaQr is { } hasta)
+            detalles.Add(textoValidezQr(hasta));
+
+        return detalles.Count == 0 ? centro.Nombre : $"{centro.Nombre} ({string.Join(" · ", detalles)})";
+    }
 
     public const string FormatoFechaHora = "dd/MM/yyyy · HH:mm";
 

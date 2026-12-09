@@ -14,7 +14,7 @@ public sealed record TextosCarnePdf(
 /// <summary>
 /// El PDF del carné de un Trabajador (tarjeta 40, AF-04): una página por QR firmado (uno, o uno por Centro si no caben, D-8)
 /// con el nombre, el puesto, la Empresa, el fin de acceso de cada Centro cuando tiene fecha, la fecha de los datos,
-/// el último día en que el QR vale para todos los Centros de la página y el aviso de que
+/// el último día firmado del QR (junto a cada Centro si difiere) y el aviso de que
 /// descargarlo no registra la entrada. Se genera en el propio proceso (la matriz del QR de QRCoder dibujada en vectores con PDFsharp), sin servicio externo: el
 /// token no sale de TALVEG más que dentro del PDF. Solo carnés disponibles: sin token no hay qué imprimir.
 /// </summary>
@@ -47,19 +47,20 @@ public static class GeneradorPdfCarne
 
         for (var indice = 0; indice < carne.Tokens.Count; indice++)
         {
-            var token = carne.Tokens[indice];
             var pagina = documento.AddPage();
-            using var graficos = XGraphics.FromPdfPage(pagina);
+            using var medidas = XGraphics.CreateMeasureContext(new XSize(pagina.Width.Point, pagina.Height.Point),
+                XGraphicsUnit.Point, XPageDirection.Downwards, documento.RenderEvents);
             var ancho = pagina.Width.Point - (2 * Margen);
+            var lineas = new List<(string Texto, XFont Fuente, XBrush Color, double Y)>();
             var y = Margen;
 
             // Una línea de texto que no cabe en el ancho útil pasa a la siguiente: un carné impreso no puede perder Centros en silencio.
             void Linea(string texto, XFont fuente, XBrush color, double salto)
             {
-                var tramos = Ajustar(graficos, texto, fuente, ancho);
+                var tramos = Ajustar(medidas, texto, fuente, ancho);
                 for (var i = 0; i < tramos.Count; i++)
                 {
-                    graficos.DrawString(tramos[i], fuente, color, new XPoint(Margen, y));
+                    lineas.Add((tramos[i], fuente, color, y));
                     y += i < tramos.Count - 1 ? Math.Min(salto, fuente.Size * 1.3) : salto;
                 }
             }
@@ -71,18 +72,27 @@ public static class GeneradorPdfCarne
             if (!string.IsNullOrWhiteSpace(carne.Puesto))
                 Linea($"{textos.Puesto}: {carne.Puesto}", fuenteDato, XBrushes.Black, 16);
             var centros = CentrosDeLaPagina(carne, indice);
-            var nombresConFin = centros.Select(centro => centro.FinAcceso is { } fin
-                ? $"{centro.Nombre} ({textos.FinAcceso}: {PresentacionTenantTec.Fecha(fin)})"
-                : centro.Nombre);
-            Linea($"{textos.Centros}: {string.Join(", ", nombresConFin)}", fuenteDato, XBrushes.Black, 24);
+            var validezPorCentro = PresentacionTenantTec.MuestraValidezQrPorCentro(centros);
+            var rotulos = centros.Select(centro => PresentacionTenantTec.CentroDelCarne(
+                centro, textos.FinAcceso, validezPorCentro ? textos.ValidoHastaQr : null));
+            Linea($"{textos.Centros}: {string.Join(", ", rotulos)}", fuenteDato, XBrushes.Black, 24);
 
-            DibujarQr(graficos, token, Margen, y);
+            var yQr = y;
             y += LadoQr + 28;
 
             Linea(textos.FechaDatos, fuenteDato, XBrushes.Black, 16);
-            if (centros.Min(centro => centro.ValidoHastaQr) is { } hasta)
+            if (!validezPorCentro && centros.FirstOrDefault()?.ValidoHastaQr is { } hasta)
                 Linea(textos.ValidoHastaQr(hasta), fuenteDato, XBrushes.Black, 24);
             Linea(textos.Aviso, fuenteAviso, XBrushes.Gray, 16);
+
+            var altoNecesario = y + Margen;
+            if (altoNecesario > pagina.Height.Point)
+                pagina.Height = XUnit.FromPoint(altoNecesario);
+
+            using var graficos = XGraphics.FromPdfPage(pagina);
+            foreach (var linea in lineas)
+                graficos.DrawString(linea.Texto, linea.Fuente, linea.Color, new XPoint(Margen, linea.Y));
+            DibujarQr(graficos, carne.Tokens[indice], Margen, yQr);
         }
 
         using var flujo = new MemoryStream();
