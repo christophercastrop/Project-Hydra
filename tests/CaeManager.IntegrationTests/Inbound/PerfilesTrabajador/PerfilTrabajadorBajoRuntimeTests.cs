@@ -578,7 +578,7 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         await transaccion.CommitAsync();
     }
 
-    private const string MigracionVigencia = "20261208200000_AnadeVigenciaPerfilTrabajador";
+    private const string MigracionVigencia = "20261209120000_AnadeVigenciaPerfilTrabajador";
 
     private const string ConsultaPrivilegios = """
         SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type

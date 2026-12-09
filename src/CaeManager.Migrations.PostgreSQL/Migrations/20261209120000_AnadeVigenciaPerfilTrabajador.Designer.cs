@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     [DbContext(typeof(CaeManagerDbContext))]
-    [Migration("20261208200000_AnadeVigenciaPerfilTrabajador")]
+    [Migration("20261209120000_AnadeVigenciaPerfilTrabajador")]
     partial class AnadeVigenciaPerfilTrabajador
     {
         /// <inheritdoc />
