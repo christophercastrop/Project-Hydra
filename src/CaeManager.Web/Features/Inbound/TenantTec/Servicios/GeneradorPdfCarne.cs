@@ -7,11 +7,14 @@ using QRCoder;
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
 /// <summary>Los textos del carné, ya traducidos: el PDF no conoce el idioma.</summary>
-public sealed record TextosCarnePdf(string Titulo, string Empresa, string Puesto, string Centros, string FechaDatos, string ValidoHasta, string Aviso);
+public sealed record TextosCarnePdf(
+    string Titulo, string Empresa, string Puesto, string Centros, string FechaDatos, string FinAcceso,
+    Func<DateOnly, string> ValidoHastaQr, string Aviso);
 
 /// <summary>
 /// El PDF del carné de un Trabajador (tarjeta 40, AF-04): una página por QR firmado (uno, o uno por Centro si no caben, D-8)
-/// con el nombre, el puesto, la Empresa, los Centros, la fecha de los datos y el último día que vale, y el aviso de que
+/// con el nombre, el puesto, la Empresa, el fin de acceso de cada Centro cuando tiene fecha, la fecha de los datos,
+/// el último día en que el QR vale para todos los Centros de la página y el aviso de que
 /// descargarlo no registra la entrada. Se genera en el propio proceso (la matriz del QR de QRCoder dibujada en vectores con PDFsharp), sin servicio externo: el
 /// token no sale de TALVEG más que dentro del PDF. Solo carnés disponibles: sin token no hay qué imprimir.
 /// </summary>
@@ -23,10 +26,10 @@ public static class GeneradorPdfCarne
     /// <summary>
     /// Los Centros que firma el QR de la página <paramref name="indice"/>. Con un token por Centro (más Centros que el tope
     /// de un token, D-8) el orden de los tokens es el de los Centros y cada página enseña solo el suyo: si todas listaran
-    /// todos, la portería de un Centro no sabría qué página enseñar. Con un solo token, o por grupos, la página lista todos.
+    /// todos, la portería de un Centro no sabría qué página enseñar. Con un solo token, la página lista todos.
     /// </summary>
-    public static IReadOnlyList<string> CentrosDeLaPagina(CarneTecDto carne, int indice) =>
-        carne.Tokens.Count > 1 && carne.Tokens.Count == carne.Centros.Count ? [carne.Centros[indice]] : carne.Centros;
+    public static IReadOnlyList<CentroCarneTecDto> CentrosDeLaPagina(CarneTecDto carne, int indice) =>
+        carne.Tokens.Count == 1 ? carne.Centros : [carne.Centros[indice]];
 
     public static byte[] Generar(CarneTecDto carne, TextosCarnePdf textos)
     {
@@ -67,13 +70,18 @@ public static class GeneradorPdfCarne
                 Linea($"{textos.Empresa}: {carne.EmpresaNombre}", fuenteDato, XBrushes.Black, 16);
             if (!string.IsNullOrWhiteSpace(carne.Puesto))
                 Linea($"{textos.Puesto}: {carne.Puesto}", fuenteDato, XBrushes.Black, 16);
-            Linea($"{textos.Centros}: {string.Join(", ", CentrosDeLaPagina(carne, indice))}", fuenteDato, XBrushes.Black, 24);
+            var centros = CentrosDeLaPagina(carne, indice);
+            var nombresConFin = centros.Select(centro => centro.FinAcceso is { } fin
+                ? $"{centro.Nombre} ({textos.FinAcceso}: {PresentacionTenantTec.Fecha(fin)})"
+                : centro.Nombre);
+            Linea($"{textos.Centros}: {string.Join(", ", nombresConFin)}", fuenteDato, XBrushes.Black, 24);
 
             DibujarQr(graficos, token, Margen, y);
             y += LadoQr + 28;
 
             Linea(textos.FechaDatos, fuenteDato, XBrushes.Black, 16);
-            Linea(textos.ValidoHasta, fuenteDato, XBrushes.Black, 24);
+            if (centros.Min(centro => centro.ValidoHastaQr) is { } hasta)
+                Linea(textos.ValidoHastaQr(hasta), fuenteDato, XBrushes.Black, 24);
             Linea(textos.Aviso, fuenteAviso, XBrushes.Gray, 16);
         }
 

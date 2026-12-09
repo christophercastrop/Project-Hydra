@@ -1,5 +1,6 @@
 using Bunit;
 using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec;
+using CaeManager.Web.Features.Inbound.TenantTec;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using CaeManager.Web.Reportes;
@@ -9,6 +10,7 @@ using Microsoft.JSInterop;
 using PdfSharp.Fonts;
 using PdfSharp.Pdf.IO;
 using Xunit;
+using PdfPigDocument = UglyToad.PdfPig.PdfDocument;
 
 namespace CaeManager.Web.Tests;
 
@@ -21,6 +23,10 @@ public sealed class CarnesTenantTecTests : BunitContext
 {
     private const string TokenSecreto = "eyJraWQiOiJrLTEifQ.cuerpo-firmado.firma";
     private static readonly object CandadoFuente = new();
+    private static readonly DateOnly FechaMaximaQr = new(2026, 11, 24);
+    private static readonly TextosCarnePdf TextosPdf = new(
+        "Carné de acceso", "Empresa", "Puesto", "Centros", "Datos a 23/11/2026", "Fin",
+        fecha => $"Válido hasta el {PresentacionTenantTec.Fecha(fecha)}", "Descargar el carné no registra la entrada.");
 
     public CarnesTenantTecTests()
     {
@@ -39,7 +45,8 @@ public sealed class CarnesTenantTecTests : BunitContext
 
     private static CarneTecDto Carne(string trabajador, string cliente, bool disponible, params string[] tokens) =>
         new(Guid.NewGuid(), Guid.NewGuid(), cliente, Guid.NewGuid(), trabajador, "Soldador", "Montajes Moncayo S.L.",
-            ["Planta Zaragoza Norte", "Almacén Plaza"], disponible, disponible ? new DateOnly(2026, 11, 24) : null,
+            [new("Planta Zaragoza Norte", null, disponible ? FechaMaximaQr : null),
+             new("Almacén Plaza", null, disponible ? FechaMaximaQr : null)], disponible,
             new DateTime(2026, 11, 23, 8, 30, 0, DateTimeKind.Utc), tokens);
 
     [Fact]
@@ -206,9 +213,7 @@ public sealed class CarnesTenantTecTests : BunitContext
     public void El_PDF_lleva_una_pagina_por_QR_firmado()
     {
         var pdf = GeneradorPdfCarne.Generar(
-            Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto, TokenSecreto + "-2"),
-            new TextosCarnePdf("Carné de acceso", "Empresa", "Puesto", "Centros", "Datos a 23/11/2026", "Válido hasta 24/11/2026",
-                "Descargar el carné no registra la entrada."));
+            Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto, TokenSecreto + "-2"), TextosPdf);
 
         System.Text.Encoding.ASCII.GetString(pdf, 0, 4).Should().Be("%PDF");
         using var documento = PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import);
@@ -217,14 +222,46 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void Con_un_token_por_Centro_cada_pagina_enseña_solo_su_Centro_y_con_un_solo_token_todos()
+    public void Con_un_QR_por_Centro_cada_pagina_imprime_su_fecha_de_fin_y_la_validez_de_su_QR()
     {
-        var porCentro = Carne("Luis Gómez Ara", "Logística Delta Sur", true, "token-a", "token-b", "token-c") with { Centros = ["A", "B", "C"] };
-        var unico = Carne("Luis Gómez Ara", "Logística Delta Sur", true, "token-unico") with { Centros = ["A", "B", "C"] };
+        var carne = CarneConDistintasFechas("token-planta", "token-almacen", "token-taller");
 
-        GeneradorPdfCarne.CentrosDeLaPagina(porCentro, 0).Should().Equal("A");
-        GeneradorPdfCarne.CentrosDeLaPagina(porCentro, 2).Should().Equal("C");
-        GeneradorPdfCarne.CentrosDeLaPagina(unico, 0).Should().Equal("A", "B", "C");
+        var paginas = LeerTextoDelPdf(carne);
+
+        paginas.Should().HaveCount(3);
+        paginas[0].Should().Contain("Centros: Planta Norte (Fin: 23/11/2026)").And.Contain("Válido hasta el 23/11/2026")
+            .And.NotContain("Almacén Plaza").And.NotContain("Taller Central").And.NotContain("24/11/2026");
+        paginas[1].Should().Contain("Centros: Almacén Plaza (Fin: 31/01/2027)").And.Contain("Válido hasta el 24/11/2026")
+            .And.NotContain("Planta Norte").And.NotContain("Taller Central");
+        paginas[2].Should().Contain("Centros: Taller Central").And.Contain("Válido hasta el 24/11/2026")
+            .And.NotContain("Fin:");
+    }
+
+    [Fact]
+    public void Un_QR_compartido_imprime_el_fin_junto_a_cada_Centro_y_la_primera_fecha_de_caducidad_del_QR()
+    {
+        var pagina = LeerTextoDelPdf(CarneConDistintasFechas(TokenSecreto)).Should().ContainSingle().Subject;
+
+        pagina.Should().Contain("Planta Norte (Fin: 23/11/2026)").And.Contain("Almacén Plaza (Fin: 31/01/2027)")
+            .And.Contain("Taller Central").And.NotContain("Taller Central (Fin:")
+            .And.Contain("Válido hasta el 23/11/2026").And.NotContain("Válido hasta el 24/11/2026");
+    }
+
+    private static CarneTecDto CarneConDistintasFechas(params string[] tokens) =>
+        Carne("Luis Gómez Ara", "Logística Delta Sur", true, tokens) with
+        {
+            Centros =
+            [
+                new("Planta Norte", new DateOnly(2026, 11, 23), new DateOnly(2026, 11, 23)),
+                new("Almacén Plaza", new DateOnly(2027, 1, 31), FechaMaximaQr),
+                new("Taller Central", null, FechaMaximaQr),
+            ],
+        };
+
+    private static string[] LeerTextoDelPdf(CarneTecDto carne)
+    {
+        using var documento = PdfPigDocument.Open(GeneradorPdfCarne.Generar(carne, TextosPdf));
+        return documento.GetPages().Select(pagina => string.Join(" ", pagina.GetWords().Select(palabra => palabra.Text))).ToArray();
     }
 
     [Fact]
@@ -252,20 +289,22 @@ public sealed class CarnesTenantTecTests : BunitContext
     {
         var carne = Carne("Luis Gómez Ara-Fernández de la Vega y Ortiz de Zárate-Montenegro Soto", "Logística Delta Sur", true, TokenSecreto)
             with
-        { Centros = Enumerable.Range(1, 8).Select(i => $"Planta de tratamiento número {i} de la comarca").ToArray(), Puesto = new string('P', 140) };
+        {
+            Centros = Enumerable.Range(1, 8).Select(i => new CentroCarneTecDto(
+                $"Planta de tratamiento número {i} de la comarca", new DateOnly(2027, 1, i), FechaMaximaQr)).ToArray(),
+            Puesto = new string('P', 140),
+        };
 
-        var pdf = GeneradorPdfCarne.Generar(carne,
-            new TextosCarnePdf("Carné de acceso", "Empresa", "Puesto", "Centros", "Datos a 23/11/2026", "Válido hasta 24/11/2026", "Aviso."));
+        var pagina = LeerTextoDelPdf(carne).Should().ContainSingle().Subject;
 
-        using var documento = PdfReader.Open(new MemoryStream(pdf), PdfDocumentOpenMode.Import);
-        documento.PageCount.Should().Be(1);
+        pagina.Should().Contain("Planta de tratamiento número 8 de la comarca (Fin: 08/01/2027)")
+            .And.Contain("Descargar el carné no registra la entrada.");
     }
 
     [Fact]
     public void No_genera_el_PDF_de_un_carne_no_disponible()
     {
-        var generar = () => GeneradorPdfCarne.Generar(Carne("Luis Gómez Ara", "Logística Delta Sur", false),
-            new TextosCarnePdf("", "", "", "", "", "", ""));
+        var generar = () => GeneradorPdfCarne.Generar(Carne("Luis Gómez Ara", "Logística Delta Sur", false), TextosPdf);
 
         generar.Should().Throw<InvalidOperationException>();
     }

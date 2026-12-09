@@ -14,7 +14,7 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarne
 /// El carné de un Trabajador del Tenant TEC para un Tenant TCE (tarjeta 40): uno por Trabajador y Tenant TCE, nunca
 /// compartido entre Tenants TCE. <see cref="Tokens"/> son los QR firmados (uno, o uno por Centro si no caben, D-8) y solo
 /// llegan con <see cref="Disponible"/>; un carné no disponible no dice por qué. <see cref="FechaDatosUtc"/> es la fecha de
-/// los datos que el carné enseña (D-2) y <see cref="ValidoHasta"/> el último día que firman sus QR.
+/// los datos que el carné enseña (D-2). <see cref="ValidoHasta"/> es el último día firmado por algún QR y se usa en el listado.
 /// </summary>
 public sealed record CarneTecDto(
     Guid CredencialId,
@@ -24,11 +24,16 @@ public sealed record CarneTecDto(
     string TrabajadorNombre,
     string? Puesto,
     string EmpresaNombre,
-    IReadOnlyList<string> Centros,
+    IReadOnlyList<CentroCarneTecDto> Centros,
     bool Disponible,
-    DateOnly? ValidoHasta,
     DateTime FechaDatosUtc,
-    IReadOnlyList<string> Tokens);
+    IReadOnlyList<string> Tokens)
+{
+    public DateOnly? ValidoHasta => Centros.Max(c => c.ValidoHastaQr);
+}
+
+/// <summary>El fin de acceso según los contratos vigentes del Centro y el último día firmado para ese Centro en el QR.</summary>
+public sealed record CentroCarneTecDto(string Nombre, DateOnly? FinAcceso, DateOnly? ValidoHastaQr);
 
 /// <summary>
 /// Los carnés de los Trabajadores del Tenant TEC activo, uno por Tenant TCE (AF-04). Las credenciales salen de la lectura entre
@@ -98,20 +103,27 @@ public class ObtenerCarnesTecQueryHandler(
             if (!trabajadores.TryGetValue(primera.TrabajadorOrigenId, out var trabajador))
                 continue;
 
-            var centros = credencial
-                .Select(f => new CentroConFechaMaxima(f.CentroId, f.VigenteHasta is { } hasta && hasta < tope ? hasta : tope))
+            var centros = credencial.Select(f => new
+                {
+                    f.CentroId,
+                    f.CentroNombre,
+                    FinAcceso = f.VigenteHasta,
+                    ValidoHastaQr = f.VigenteHasta is { } hasta && hasta < tope ? hasta : tope,
+                })
                 .ToList();
             var tokens = primera.Disponible
-                ? firmante.Firmar(new CredencialParaFirmar(credencial.Key, primera.Serie!.Value, centros))
+                ? firmante.Firmar(new CredencialParaFirmar(credencial.Key, primera.Serie!.Value,
+                    centros.Select(c => new CentroConFechaMaxima(c.CentroId, c.ValidoHastaQr)).ToList()))
                 : [];
 
             carnes.Add(new CarneTecDto(
                 credencial.Key, primera.TenantTceId, primera.TenantTceNombre, trabajador.Id,
                 $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), trabajador.Puesto,
                 trabajador.EmpresaId is { } empresaId ? empresas.GetValueOrDefault(empresaId) ?? string.Empty : string.Empty,
-                credencial.Select(f => f.CentroNombre).ToList(),
+                centros.Select(c => new CentroCarneTecDto(c.CentroNombre,
+                    primera.Disponible ? c.FinAcceso : null,
+                    primera.Disponible ? c.ValidoHastaQr : null)).ToList(),
                 primera.Disponible,
-                primera.Disponible ? centros.Max(c => c.FechaMaxima) : null,
                 primera.FechaDatosUtc,
                 tokens));
         }
