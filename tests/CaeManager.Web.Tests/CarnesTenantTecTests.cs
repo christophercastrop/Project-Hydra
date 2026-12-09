@@ -32,7 +32,9 @@ public sealed class CarnesTenantTecTests : BunitContext
 
     private sealed class CarnesDoble(IReadOnlyList<CarneTecDto> carnes) : ICarnesTenantTec
     {
-        public Task<IReadOnlyList<CarneTecDto>> ListarAsync(CancellationToken ct = default) => Task.FromResult(carnes);
+        public IReadOnlyList<CarneTecDto> Filas { get; set; } = carnes;
+
+        public Task<IReadOnlyList<CarneTecDto>> ListarAsync(CancellationToken ct = default) => Task.FromResult(Filas);
     }
 
     private static CarneTecDto Carne(string trabajador, string cliente, bool disponible, params string[] tokens) =>
@@ -112,6 +114,23 @@ public sealed class CarnesTenantTecTests : BunitContext
         invocacion.Arguments[0].Should().Be("carne-de-acceso.pdf", "el nombre del fichero es fijo: nunca lleva el token ni el nombre del Trabajador");
         invocacion.Arguments[1].Should().BeOfType<DotNetStreamReference>();
         cut.FindAll("[role=alert]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_descarga_no_usa_el_QR_que_quedo_en_pantalla_si_el_carne_ya_no_sale_en_la_consulta()
+    {
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        modulo.SetupVoid("descargarPdf", _ => true);
+        var carnes = new CarnesDoble([Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto)]);
+        Services.AddScoped<ICarnesTenantTec>(_ => carnes);
+
+        var cut = Render<Credenciales>();
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().ContainSingle());
+        carnes.Filas = [];
+        cut.Find("tbody tr button").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().BeEmpty());
+        modulo.Invocations["descargarPdf"].Should().BeEmpty();
     }
 
     [Fact]

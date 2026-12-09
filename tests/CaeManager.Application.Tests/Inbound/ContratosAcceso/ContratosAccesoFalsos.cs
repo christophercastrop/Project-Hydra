@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
@@ -22,6 +23,31 @@ public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
 public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
 {
     public List<ContratoAcceso> ListaContratos { get; } = [];
+    public List<AsignacionTrabajadorContratoAcceso> AsignacionesIndividuales { get; } = [];
+
+    public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
+        Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
+            .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
+                && (centroId is null || a.CentroId == centroId) && (trabajadorId is null || a.TrabajadorId == trabajadorId))
+            .Select(a => new AsignacionIndividualConfirmada(a.TrabajadorId, a.ContratoAccesoId, a.CentroId)).ToList());
+
+    public AsignacionTrabajadorContratoAcceso SembrarAsignacion(
+        ContratoAcceso contrato, Guid tenantTecId, Guid trabajadorId,
+        EstadoAsignacionTrabajadorContrato estado = EstadoAsignacionTrabajadorContrato.Confirmada, Guid? centroId = null)
+    {
+        var centro = centroId ?? contrato.CentroId;
+        var existente = AsignacionesIndividuales.SingleOrDefault(a => a.ContratoAccesoId == contrato.Id
+            && a.CentroId == centro && a.TenantId == tenantTecId && a.TrabajadorId == trabajadorId);
+        if (existente is not null)
+            return existente;
+
+        var asignacion = TenantDeEntidad.Fijar(AsignacionTrabajadorContratoAcceso.Asignar(
+            Guid.NewGuid(), contrato.Id, centro, trabajadorId, Guid.NewGuid(), DateTime.UnixEpoch), tenantTecId);
+        typeof(AsignacionTrabajadorContratoAcceso).GetProperty(nameof(AsignacionTrabajadorContratoAcceso.Estado))!.SetValue(asignacion, estado);
+        AsignacionesIndividuales.Add(asignacion);
+        return asignacion;
+    }
 
     // El filtro global de soft delete lo pone el DbContext real; el doble lo reproduce para que las consultas se
     // prueben contra lo mismo que verían.

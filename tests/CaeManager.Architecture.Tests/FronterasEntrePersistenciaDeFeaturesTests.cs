@@ -904,8 +904,9 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // (Domain.Inbound.EvidenciasInbound) y sus handlers en el de los contratos de acceso, porque la autoridad es la del
         // contrato. El registro valida el Tipo de Documento del catálogo propio y toma el sujeto de un Documento de
         // Empresa de la Empresa contratista local del contrato, solo por su Id; las consultas nombran el tipo.
-        // Credencial de acceso físico (AF-02): el sujeto acreditable sale de las evidencias de los contratos de acceso que el actor
-        // ve (supuesto H5 del plan). Solo lectura de esos dos contextos; la credencial vive en su propia feature.
+        // Credencial de acceso físico (AF-02): el sujeto acreditable sale de la Asignación individual confirmada y vigente (lectura
+        // acotada del contexto de contratos) y de las evidencias de los contratos de acceso que el actor ve. Solo lectura de esos
+        // dos contextos; la credencial vive en su propia feature.
         ("AccesoFisico.EmitirCredencialCommandHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.EmitirCredencialCommandHandler", "IEvidenciasInboundQueryContext"),
         ("AccesoFisico.RegenerarCredencialCommandHandler", "IContratosAccesoQueryContext"),
@@ -913,7 +914,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.RevocarCredencialCommandHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.RevocarCredencialCommandHandler", "IEvidenciasInboundQueryContext"),
         // Las credenciales de un contrato de acceso (pantallas del Gestor CAE): solo lectura. Los Trabajadores salen de las
-        // evidencias del contrato (H5) y su acceso hoy del mismo cálculo que «Aptos hoy» (EvaluadorAptitudInbound: contratos,
+        // evidencias del contrato y su acceso hoy del mismo cálculo que «Aptos hoy» (EvaluadorAptitudInbound: contratos,
         // evidencias, plantillas y tipos).
         ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerCredencialesContratoAccesoQueryHandler", "IEvidenciasInboundQueryContext"),
@@ -1000,6 +1001,11 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "IEmpresasQueryContext"),
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ICentrosQueryContext"),
+        // Filas de los contratos de acceso (ResolutorContratosAcceso): nombre y CIF de la Empresa contratista, nombre del
+        // Centro y del Cliente empresarial de cada contrato visible, solo para pintar la fila. Se leen dentro de la petición
+        // Inbound porque las Queries del Núcleo no abren el ámbito Inbound y con ese papel volvían vacías.
+        ("ContratosAcceso.ObtenerDatosDeFilasContratoAccesoQueryHandler", "IEmpresasQueryContext"),
+        ("ContratosAcceso.ObtenerDatosDeFilasContratoAccesoQueryHandler", "ICentrosQueryContext"),
         // Configuración de Inbound del Tenant TCE (IN-40b): la entidad vive en Domain.Inbound.Configuracion y las
         // peticiones en Application.Inbound.ConfiguracionTenant, fuera de la carpeta del área clasificada Configuracion del
         // núcleo porque llevan la marca ContratosAcceso (AreaDelEncargoPorTipoTests). Es la misma feature con dos nombres.

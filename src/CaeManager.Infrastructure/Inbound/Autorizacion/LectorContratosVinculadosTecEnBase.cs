@@ -24,6 +24,20 @@ public class LectorContratosVinculadosTecEnBase(CaeManagerDbContext dbContext) :
             .ToList();
     }
 
+    /// <remarks>Por <c>app_inbound_tec_participacion_vigente()</c> (migración <c>AnadeParticipacionVigenteContratosTec</c>), sin parámetros.</remarks>
+    public async Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default)
+    {
+        var filas = await dbContext.Database.SqlQuery<FilaParticipacionVigente>($"SELECT * FROM app_inbound_tec_participacion_vigente()").ToListAsync(cancellationToken);
+
+        return filas.Where(f => f.ParticipacionVigente).Select(f => f.ContratoAccesoId).ToHashSet();
+    }
+
+    private sealed class FilaParticipacionVigente
+    {
+        public Guid ContratoAccesoId { get; init; }
+        public bool ParticipacionVigente { get; init; }
+    }
+
     // La forma de las filas que devuelve la función: los nombres de propiedad son los de sus columnas de salida.
     private sealed class FilaContratoVinculado
     {

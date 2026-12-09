@@ -602,6 +602,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Asignación y corte (B-09a2): los contratos que vinculan al Tenant TEC del contexto y su decisión sobre uno.
             ["app_inbound_tec_contratos_vinculados"] = "",
             ["app_inbound_tec_decidir_contrato"] = "p_contrato uuid, p_aceptar boolean",
+            // Quién lee mis documentos con el criterio de la lectura efectiva (hallazgo 11): si cada contrato vinculado da
+            // lectura hoy por una Participación vigente; sin parámetros, el Tenant TEC sale del contexto firmado.
+            ["app_inbound_tec_participacion_vigente"] = "",
             // Cotejo de CIF del alta de una Empresa contratista (B-07): solo el CIF; el Tenant TCE sale del contexto firmado.
             ["app_inbound_empresa_por_cif"] = "p_cif text",
             // Señal sin datos X-3 (B-21a): el tipo y el id del objeto; el Tenant TEC sale del contexto firmado y los Tenants
@@ -615,6 +618,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Asignaciones confirmables, PR 2: la decisión del Tenant TCE sobre una asignación de su contrato y el cupo que lee el
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
+            ["app_inbound_tce_asignaciones_confirmadas"] = "p_tec uuid, p_centro uuid, p_trabajador uuid",
         };
         // SECURITY DEFINER sin consumidor en la aplicación (EndureceFuncionesDefinerInbound): existen con el mismo contrato que
         // las públicas, pero ningún rol de aplicación las ejecuta. Darles un consumidor es moverlas a «publicas» con la
@@ -676,7 +680,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Soporte.Should().BeFalse(nombre);
             f.Aprovisionamiento.Should().BeFalse(nombre);
             f.Public.Should().BeFalse($"{nombre}: REVOKE ALL ... FROM PUBLIC");
-            f.Volatilidad.Should().Be('v', $"{nombre}: no es STABLE, porque escribe la traza o compara con clock_timestamp()");
+            f.Volatilidad.Should().Be(nombre == "app_inbound_tce_asignaciones_confirmadas" ? 's' : 'v', nombre);
         }
 
         foreach (var nombre in auxiliares)
@@ -748,10 +752,12 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
+    [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]
     [InlineData("app_inbound_tec_ingresos(date,date)", "SELECT * FROM public.app_inbound_tec_ingresos('2026-11-01', '2026-11-30')")]
     [InlineData("app_inbound_tce_tenants_tec_con_lectura()", "SELECT * FROM public.app_inbound_tce_tenants_tec_con_lectura()")]
     [InlineData("app_inbound_tec_contratos_vinculados()", "SELECT * FROM public.app_inbound_tec_contratos_vinculados()")]
     [InlineData("app_inbound_tec_decidir_contrato(uuid,boolean)", "SELECT public.app_inbound_tec_decidir_contrato(NULL, true)")]
+    [InlineData("app_inbound_tec_participacion_vigente()", "SELECT * FROM public.app_inbound_tec_participacion_vigente()")]
     [InlineData("app_inbound_empresa_por_cif(text)", "SELECT * FROM public.app_inbound_empresa_por_cif('B10380194')")]
     [InlineData("app_inbound_senalar(text,uuid)", "SELECT public.app_inbound_senalar('DocumentoSubido', NULL)")]
     [InlineData("app_inbound_vincular_contrato_por_cif(uuid,uuid)", "SELECT public.app_inbound_vincular_contrato_por_cif(NULL, NULL)")]
@@ -1269,6 +1275,31 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_consulta_de_autorizacion_puede_llamarse_sin_guarda_porque_no_deja_traza()
+    {
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await using var comando = new NpgsqlCommand(
+                "SELECT pg_get_functiondef('public.app_inbound_autorizacion_del_contrato(uuid)'::regprocedure);",
+                conexion);
+            var definicion = Assert.IsType<string>(await comando.ExecuteScalarAsync());
+            definicion.Should().Contain("RETURN QUERY", "control: el catálogo devuelve el cuerpo de la función desplegada");
+            definicion.Should().NotContain("AccesosLecturaInbound").And.NotMatchRegex(@"(?i)\bINSERT\b",
+                "el adaptador llama a esta función sin la guarda de transacción");
+        }
+
+        await using (var contexto = Contexto(_lector.Id, _usuarioLector))
+        {
+            var lector = new LectorDocumentosInboundEnBase(contexto);
+            (await lector.AutorizacionDelContratoAsync(_vigente.Id)).Should().NotBeNull("control: la llamada bajo runtime tiene éxito");
+        }
+
+        (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty(
+            "una consulta de autorización con éxito tampoco deja traza por medio de una función auxiliar");
+    }
+
+    [Fact]
     public async Task Dentro_de_una_transaccion_las_lecturas_con_traza_se_rechazan_antes_de_llamar_a_la_base()
     {
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
@@ -1729,6 +1760,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // la definición vigente, y la vuelve a crear). Antes, EndureceFuncionesDefinerInbound, más reciente todavía, vuelve a
         // dejar las credenciales y los ingresos con el texto de esta migración (sin el filtro del Trabajador vivo) y devuelve
         // EXECUTE a los veredictos: se compara con lo que deja esta migración, no con lo que dejan las posteriores.
+        foreach (var operacion in new AnadeAsignacionConfirmadaParaTce().DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
         foreach (var operacion in new EndureceFuncionesDefinerInbound().DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         foreach (var operacion in new AlineaLecturaRequerimientosTecConCapas().DownOperations.OfType<SqlOperation>())
