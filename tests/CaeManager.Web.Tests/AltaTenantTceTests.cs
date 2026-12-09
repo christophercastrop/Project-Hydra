@@ -152,6 +152,46 @@ public class AltaTenantTceTests : BunitContext
             System.Globalization.CultureInfo.CurrentUICulture = anterior;
         }
     }
+    [Theory]
+    [InlineData("es-ES", "Editar", "Guardar", "Dar de baja",
+        "Solo una sesión de aprovisionamiento de la plataforma sobre esta organización puede corregir la línea de Valida.",
+        "Esta organización no tiene la línea de Valida contratada y vigente.")]
+    [InlineData("ca-ES", "Editar-ho", "Desar", "Donar de baixa",
+        "Només una sessió d'aprovisionament de la plataforma sobre aquesta organització pot corregir la línia de Valida.",
+        "Aquesta organització no té la línia de Valida contractada i vigent.")]
+    public void Los_errores_de_correccion_y_de_baja_salen_con_su_texto_localizado_exacto(
+        string cultura, string editar, string guardar, string baja, string textoCorregir, string textoBaja)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            _mediator.RespuestaCorregir = Result.Fallo<Guid>(ErroresCorregirLineaInbound.NoAutorizado);
+            _mediator.RespuestaBaja = Result.Fallo<Guid>(ErroresDarDeBajaLineaInbound.SinLineaVigente);
+            var cut = RenderConSesion();
+
+            PulsarEnLinea(cut, editar);
+            cut.Find("#corr-pagador").Input("cus_Nuevo9");
+            cut.Find("#corr-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
+            cut.Find("#corr-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
+            ElegirDeclaracionCorreccion(cut, "conserva");
+            PulsarEnLinea(cut, guardar);
+            var corregir = cut.Find(".alta-tce-linea [role='alert']").TextContent;
+            corregir.Should().Contain(textoCorregir).And.NotContain(ErroresCorregirLineaInbound.NoAutorizado.Mensaje);
+            DebeEstarLimpio(corregir, "error de corrección");
+
+            PulsarEnLinea(cut, cultura == "ca-ES" ? "Cancel·lar" : "Cancelar");
+            PulsarEnLinea(cut, baja);
+            cut.FindAll("button").Last(b => b.TextContent.Trim() == baja).Click();
+            var texto = cut.Find(".alta-tce-linea [role='alert']").TextContent;
+            texto.Should().Contain(textoBaja).And.NotContain(ErroresDarDeBajaLineaInbound.SinLineaVigente.Mensaje);
+            DebeEstarLimpio(texto, "error de baja");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
     [Fact]
     public void Sin_Sesion_Privilegiada_de_Aprovisionamiento_no_ofrece_ninguna_accion()
     {

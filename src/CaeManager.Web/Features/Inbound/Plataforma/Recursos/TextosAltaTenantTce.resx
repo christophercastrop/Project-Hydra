@@ -19,7 +19,7 @@
     <value>Plataforma · Organizaciones</value>
   </data>
   <data name="Subtitulo" xml:space="preserve">
-    <value>Organización con TALVEG Valida, con su Producto Contratado y su Administrador</value>
+    <value>Contratación de Valida para la organización activa de la Sesión Privilegiada, con su Producto Contratado</value>
   </data>
   <data name="AvisoActorTitulo" xml:space="preserve">
     <value>Alta hecha por el Actor de Plataforma TALVEG.</value>
@@ -133,7 +133,7 @@
     <value>Empresa gestionada</value>
   </data>
   <data name="CampoBeneficiarioAyuda" xml:space="preserve">
-    <value>Para quién está activo el Producto Contratado: la Empresa gestionada que se da de alta.</value>
+    <value>Para quién se contrata Valida: la Empresa gestionada que se da de alta.</value>
   </data>
   <data name="CampoVigencia" xml:space="preserve">
     <value>Vigencia</value>
