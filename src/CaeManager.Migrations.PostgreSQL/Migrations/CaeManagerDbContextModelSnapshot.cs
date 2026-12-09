@@ -9797,6 +9797,194 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AcusadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FirmanteCargo")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("FirmanteNombre")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("HuellaSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Modalidad")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid>("TenantContratistaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "VersionId", "TenantContratistaId")
+                        .IsUnique();
+
+                    b.ToTable("AcusesInformacionCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_AcusesInformacionCentro_FirmanteSegunModalidad", "(\"Modalidad\" = 'Firmado' AND \"FirmanteNombre\" IS NOT NULL AND \"FirmanteCargo\" IS NOT NULL) OR (\"Modalidad\" = 'Leido' AND \"FirmanteNombre\" IS NULL AND \"FirmanteCargo\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_AcusesInformacionCentro_Huella", "\"HuellaSha256\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_AcusesInformacionCentro_Modalidad", "\"Modalidad\" IN ('Firmado', 'Leido')");
+
+                            t.HasCheckConstraint("CK_AcusesInformacionCentro_OtroTenant", "\"TenantContratistaId\" <> \"TenantId\"");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CentroId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EliminadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EliminadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("EstaEliminado")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Modalidad")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Nombre")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CentroId");
+
+                    b.ToTable("DocumentosInformacionCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DocumentosInformacionCentro_Modalidad", "\"Modalidad\" IN ('Firmado', 'Leido')");
+
+                            t.HasCheckConstraint("CK_DocumentosInformacionCentro_Tipo", "\"Tipo\" IN ('InformacionRiesgos', 'MedidasEmergencia', 'InstruccionesTitular')");
+                        });
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ArchivoUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Cambio")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("DocumentoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("HuellaSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("NombreArchivo")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<int>("Numero")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("PlazoAcuseHasta")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("PublicadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PublicadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("SustituidaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "DocumentoId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_VersionesInformacionCentro_UnaPublicadaPorDocumento")
+                        .HasFilter("\"Estado\" = 'Publicada'");
+
+                    b.HasIndex("TenantId", "DocumentoId", "Numero")
+                        .IsUnique();
+
+                    b.ToTable("VersionesInformacionCentro", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_VersionesInformacionCentro_ArchivoDelTenant", "starts_with(\"ArchivoUrl\", replace(\"TenantId\"::text, '-', '') || '/')");
+
+                            t.HasCheckConstraint("CK_VersionesInformacionCentro_Estado", "\"Estado\" IN ('Publicada', 'Sustituida')");
+
+                            t.HasCheckConstraint("CK_VersionesInformacionCentro_Huella", "\"HuellaSha256\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_VersionesInformacionCentro_Numero", "\"Numero\" >= 1");
+
+                            t.HasCheckConstraint("CK_VersionesInformacionCentro_SustituidaSegunEstado", "(\"Estado\" = 'Sustituida') = (\"SustituidaEnUtc\" IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound", b =>
                 {
                     b.Property<Guid>("Id")
@@ -15736,6 +15924,36 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "VersionId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Centros.Centro", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CentroId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro", null)
+                        .WithMany("Versiones")
+                        .HasForeignKey("TenantId", "DocumentoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound", b =>
                 {
                     b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
@@ -16557,6 +16775,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Navigation("HistorialVigencia");
 
                     b.Navigation("Participaciones");
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro", b =>
+                {
+                    b.Navigation("Versiones");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos", b =>

@@ -1,0 +1,328 @@
+using CaeManager.Domain.AltaAutonoma;
+using CaeManager.Domain.Centros;
+using CaeManager.Domain.Comercial;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.InformacionCentro;
+using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.InformacionCentro;
+
+/// <summary>
+/// B-29, PR 1: Información del Centro con acuse bajo <c>cae_app_runtime</c> con el contexto firmado. El Tenant TCE es el Tenant
+/// propietario de documentos, versiones y acuses; el Tenant TEC lee y acusa por las funciones <c>SECURITY DEFINER</c> solo los
+/// documentos de un Centro donde tiene hoy la lectura efectiva de un contrato de acceso (Participación vigente). Otro Tenant TEC
+/// no ve ni acusa, y el Tenant TCE ve los acuses pero no puede escribirlos.
+/// <para>
+/// Las funciones nacen sin <c>EXECUTE</c> (sin consumidor): cada prueba que las usa lo concede al runtime solo en su propia base
+/// (<see cref="FuncionesInboundSinConsumidorDePrueba"/>), y <see cref="Sin_consumidor_el_runtime_no_las_ejecuta"/> fija el
+/// estado recién migrado.
+/// </para>
+/// </summary>
+public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
+{
+    private readonly string _cadena = BaseDatosPostgresDePruebas.CadenaConexionUnica();
+    private readonly Tenant _tce = new("Logística Delta Sur S.A.");
+    private readonly Tenant _tec = new("Montajes Moncayo S.L.");
+    private readonly Tenant _otroTec = new("Otro Tenant TEC de prueba");
+    private readonly Guid _usuarioTce = Guid.NewGuid();
+    private readonly Guid _usuarioTec = Guid.NewGuid();
+    private readonly Guid _usuarioOtroTec = Guid.NewGuid();
+    private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+
+    private Guid _centroNorte;
+    private Guid _documentoNorte;
+    private Guid _versionNorte;
+    private Guid _documentoSur;
+    private Guid _versionSur;
+
+    public async Task InitializeAsync()
+    {
+        await using var contexto = Contexto(_tce.Id);
+        await contexto.Database.MigrateAsync();
+        contexto.Tenants.AddRange(_tce, _tec, _otroTec);
+
+        var cliente = Empresa.CrearComoCliente("Cliente empresarial de Delta Sur", "B10380186", false, null, null);
+        var contratista = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        var otroContratista = new Empresa("Otro contratista de prueba", "B10380202");
+        contexto.Empresas.AddRange(cliente, contratista, otroContratista);
+        var norte = new Centro(cliente.Id, cliente.Id, "Nave logística norte");
+        var sur = new Centro(cliente.Id, cliente.Id, "Nave logística sur");
+        contexto.Centros.AddRange(norte, sur);
+        await contexto.SaveChangesAsync();
+        _centroNorte = norte.Id;
+
+        var contratoNorte = ContratoAcceso.Crear(cliente.Id, norte.Id, contratista.Id, _hoy.AddDays(-10), null, null);
+        contratoNorte.VincularTenantContratista(_tec.Id);
+        var contratoSur = ContratoAcceso.Crear(cliente.Id, sur.Id, otroContratista.Id, _hoy.AddDays(-10), null, null);
+        contratoSur.VincularTenantContratista(_otroTec.Id);
+        contexto.ContratosAcceso.AddRange(contratoNorte, contratoSur);
+        contexto.ProductosContratados.Add(LineaInbound());
+
+        var documentoNorte = DocumentoInformacionCentro.Publicar(norte.Id, "Normas de seguridad", TipoInformacionCentro.InformacionRiesgos,
+            ModalidadAcuseInformacion.Firmado, Archivo('a'), _usuarioTce, DateTime.UtcNow, _hoy);
+        var documentoSur = DocumentoInformacionCentro.Publicar(sur.Id, "Plan de emergencia", TipoInformacionCentro.MedidasEmergencia,
+            ModalidadAcuseInformacion.Leido, Archivo('b'), _usuarioTce, DateTime.UtcNow, _hoy);
+        contexto.DocumentosInformacionCentro.AddRange(documentoNorte, documentoSur);
+        await contexto.SaveChangesAsync();
+        (_documentoNorte, _versionNorte) = (documentoNorte.Id, documentoNorte.VersionVigente.Id);
+        (_documentoSur, _versionSur) = (documentoSur.Id, documentoSur.VersionVigente.Id);
+    }
+
+    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task Sin_consumidor_el_runtime_no_las_ejecuta()
+    {
+        foreach (var consulta in new[]
+                 {
+                     "SELECT * FROM public.app_inbound_tec_informacion_centro()",
+                     $"SELECT * FROM public.app_inbound_tec_archivo_informacion_centro('{_versionNorte}')",
+                     $"SELECT public.app_inbound_tec_acusar_informacion_centro('{_versionNorte}', 'Ana', 'Gerente')",
+                 })
+        {
+            var error = await Assert.ThrowsAsync<PostgresException>(() => ComoRuntimeAsync(_tec.Id, _usuarioTec, (c, t) => EjecutarAsync(c, t, consulta)));
+            error.SqlState.Should().Be("42501", consulta);
+        }
+    }
+
+    [Fact]
+    public async Task Cada_Tenant_TEC_ve_solo_la_informacion_de_los_Centros_de_sus_contratos()
+    {
+        await ConcederAsync();
+
+        var delTec = await ListarAsync(_tec.Id, _usuarioTec);
+        delTec.Should().ContainSingle().Which.Should().Match<FilaInformacion>(f =>
+            f.DocumentoId == _documentoNorte && f.VersionId == _versionNorte && f.TenantPropietarioId == _tce.Id
+            && f.CentroId == _centroNorte && f.Centro == "Nave logística norte" && f.Modalidad == "Firmado" && f.Numero == 1
+            && f.PlazoAcuseHasta == _hoy.AddDays(7) && f.AcusadoEnUtc == null);
+
+        (await ListarAsync(_otroTec.Id, _usuarioOtroTec)).Select(f => f.DocumentoId).Should().Equal([_documentoSur],
+            "el otro Tenant TEC solo participa en el contrato del Centro sur");
+        (await ListarAsync(_tce.Id, _usuarioTce)).Should().BeEmpty("el Tenant TCE no es Empresa contratista de sus propios Centros");
+    }
+
+    [Fact]
+    public async Task El_Tenant_TEC_acusa_con_nombre_y_cargo_y_el_acuse_es_del_Tenant_TCE()
+    {
+        await ConcederAsync();
+
+        var acuse = await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "  Ana Pérez ", "Gerente");
+        (await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Otra persona", "Otro cargo")).Should().Be(acuse,
+            "acusar dos veces la misma versión es idempotente y conserva el primer acuse");
+
+        var fila = (await ListarAsync(_tec.Id, _usuarioTec)).Single();
+        fila.AcusadoEnUtc.Should().NotBeNull();
+        (fila.FirmanteNombre, fila.FirmanteCargo).Should().Be(("Ana Pérez", "Gerente"));
+
+        await using var contexto = Contexto(_tce.Id);
+        var guardado = await contexto.AcusesInformacionCentro.IgnoreQueryFilters().SingleAsync();
+        guardado.Id.Should().Be(acuse);
+        guardado.TenantId.Should().Be(_tce.Id, "la prueba de entrega es del titular del Centro");
+        guardado.TenantContratistaId.Should().Be(_tec.Id, "el Tenant TEC sale del contexto firmado");
+        guardado.UsuarioId.Should().Be(_usuarioTec, "el usuario sale del contexto firmado");
+        guardado.VersionId.Should().Be(_versionNorte);
+        guardado.Modalidad.Should().Be(ModalidadAcuseInformacion.Firmado);
+        guardado.HuellaSha256.Should().Be(new string('a', 64));
+
+        (await ContarAcusesComoRuntimeAsync(_tce.Id, _usuarioTce)).Should().Be(1, "el Tenant TCE ve los acuses de su información");
+        (await ContarAcusesComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().Be(0, "la fila no es del Tenant TEC: solo la ve por la función");
+        (await ContarAcusesComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_firma_exige_nombre_y_cargo_y_la_lectura_no_los_guarda()
+    {
+        await ConcederAsync();
+
+        var sinCargo = await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana", " "));
+        sinCargo.SqlState.Should().Be("22023");
+
+        await AcusarAsync(_otroTec.Id, _usuarioOtroTec, _versionSur, "Nombre ignorado", "Cargo ignorado");
+        var leida = (await ListarAsync(_otroTec.Id, _usuarioOtroTec)).Single();
+        leida.AcusadoEnUtc.Should().NotBeNull();
+        (leida.FirmanteNombre, leida.FirmanteCargo).Should().Be(((string?)null, (string?)null), "en la modalidad Leído no firma nadie");
+    }
+
+    [Fact]
+    public async Task Otro_Tenant_TEC_no_descarga_ni_acusa_y_recibe_el_mismo_error_que_una_version_inexistente()
+    {
+        await ConcederAsync();
+
+        (await ArchivoAsync(_otroTec.Id, _usuarioOtroTec, _versionNorte)).Should().BeNull();
+        var ajena = await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_otroTec.Id, _usuarioOtroTec, _versionNorte, "Eva", "Jefa"));
+        var inexistente = await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_otroTec.Id, _usuarioOtroTec, Guid.NewGuid(), "Eva", "Jefa"));
+        (ajena.SqlState, ajena.MessageText).Should().Be((inexistente.SqlState, inexistente.MessageText), "no revela si la versión existe");
+        ajena.SqlState.Should().Be("P0002");
+
+        var propio = await ArchivoAsync(_tec.Id, _usuarioTec, _versionNorte);
+        propio.Should().NotBeNull();
+        propio!.Value.TenantPropietarioId.Should().Be(_tce.Id);
+        propio.Value.ArchivoUrl.Should().StartWith($"{_tce.Id:N}/", "la referencia es de la carpeta del Tenant TCE");
+
+        await using var contexto = Contexto(_tce.Id);
+        (await contexto.AcusesInformacionCentro.IgnoreQueryFilters().CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task El_Tenant_TCE_no_puede_fabricar_un_acuse()
+    {
+        var insertar = () => ComoRuntimeAsync(_tce.Id, _usuarioTce, (c, t) => EjecutarAsync(c, t, $"""
+            INSERT INTO public."AcusesInformacionCentro" ("Id", "TenantId", "VersionId", "TenantContratistaId", "UsuarioId",
+                "Modalidad", "FirmanteNombre", "FirmanteCargo", "HuellaSha256", "AcusadoEnUtc")
+            VALUES ('{Guid.NewGuid()}', '{_tce.Id}', '{_versionNorte}', '{_tec.Id}', '{_usuarioTce}', 'Firmado', 'Falso', 'Falso',
+                    '{new string('a', 64)}', now())
+            """));
+
+        (await Assert.ThrowsAsync<PostgresException>(insertar)).SqlState.Should().Be("42501");
+    }
+
+    [Fact]
+    public async Task Una_version_nueva_reabre_el_acuse_y_la_sustituida_ya_no_se_acusa()
+    {
+        await ConcederAsync();
+        await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana", "Gerente");
+
+        Guid nueva;
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var documento = await contexto.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            nueva = documento.PublicarVersion(Archivo('c'), "Nuevo punto de reunión", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+            await contexto.SaveChangesAsync();
+        }
+
+        var fila = (await ListarAsync(_tec.Id, _usuarioTec)).Single();
+        (fila.VersionId, fila.Numero, fila.AcusadoEnUtc).Should().Be((nueva, 2, (DateTime?)null),
+            "el acuse es de una versión: la nueva vuelve a pedirlo");
+        (await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana", "Gerente")))
+            .SqlState.Should().Be("P0002", "la versión sustituida ya no se acusa");
+        (await ArchivoAsync(_tec.Id, _usuarioTec, _versionNorte)).Should().BeNull("solo se descarga la versión vigente");
+    }
+
+    private VersionInformacionCentro.ArchivoPublicado Archivo(char huella) =>
+        new($"{_tce.Id:N}/{Guid.NewGuid():N}.pdf", "Normas de seguridad.pdf", new string(huella, 64));
+
+    private async Task ConcederAsync()
+    {
+        foreach (var firma in new[]
+                 {
+                     FuncionesInboundSinConsumidorDePrueba.InformacionCentroTec,
+                     FuncionesInboundSinConsumidorDePrueba.ArchivoInformacionCentroTec,
+                     FuncionesInboundSinConsumidorDePrueba.AcusarInformacionCentroTec,
+                 })
+        {
+            await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, firma);
+        }
+    }
+
+    private sealed record FilaInformacion(
+        Guid DocumentoId, Guid VersionId, Guid TenantPropietarioId, Guid CentroId, string Centro, string Nombre, string Tipo,
+        string Modalidad, int Numero, DateTime PublicadaEnUtc, DateOnly PlazoAcuseHasta, string HuellaSha256, DateTime? AcusadoEnUtc,
+        string? FirmanteNombre, string? FirmanteCargo);
+
+    private async Task<List<FilaInformacion>> ListarAsync(Guid tenant, Guid usuario)
+    {
+        var filas = new List<FilaInformacion>();
+        await ComoRuntimeAsync(tenant, usuario, async (conexion, transaccion) =>
+        {
+            await using var comando = new NpgsqlCommand("SELECT * FROM public.app_inbound_tec_informacion_centro();", conexion, transaccion);
+            await using var lector = await comando.ExecuteReaderAsync();
+            while (await lector.ReadAsync())
+            {
+                filas.Add(new FilaInformacion(
+                    lector.GetGuid(0), lector.GetGuid(1), lector.GetGuid(2), lector.GetGuid(3), lector.GetString(4), lector.GetString(5),
+                    lector.GetString(6), lector.GetString(7), lector.GetInt32(8), lector.GetFieldValue<DateTime>(9),
+                    lector.GetFieldValue<DateOnly>(10), lector.GetString(11),
+                    lector.IsDBNull(12) ? null : lector.GetFieldValue<DateTime>(12),
+                    lector.IsDBNull(13) ? null : lector.GetString(13), lector.IsDBNull(14) ? null : lector.GetString(14)));
+            }
+        });
+        return filas;
+    }
+
+    private async Task<(Guid TenantPropietarioId, string ArchivoUrl)?> ArchivoAsync(Guid tenant, Guid usuario, Guid version)
+    {
+        (Guid, string)? resultado = null;
+        await ComoRuntimeAsync(tenant, usuario, async (conexion, transaccion) =>
+        {
+            await using var comando = new NpgsqlCommand(
+                "SELECT \"TenantPropietarioId\", \"ArchivoUrl\" FROM public.app_inbound_tec_archivo_informacion_centro(@version);",
+                conexion, transaccion);
+            comando.Parameters.AddWithValue("version", version);
+            await using var lector = await comando.ExecuteReaderAsync();
+            if (await lector.ReadAsync())
+                resultado = (lector.GetGuid(0), lector.GetString(1));
+            (await lector.ReadAsync()).Should().BeFalse("una versión da como mucho un archivo");
+        });
+        return resultado;
+    }
+
+    private async Task<Guid> AcusarAsync(Guid tenant, Guid usuario, Guid version, string? nombre, string? cargo)
+    {
+        var id = Guid.Empty;
+        await ComoRuntimeAsync(tenant, usuario, async (conexion, transaccion) =>
+        {
+            await using var comando = new NpgsqlCommand(
+                "SELECT public.app_inbound_tec_acusar_informacion_centro(@version, @nombre, @cargo);", conexion, transaccion);
+            comando.Parameters.AddWithValue("version", version);
+            comando.Parameters.AddWithValue("nombre", (object?)nombre ?? DBNull.Value);
+            comando.Parameters.AddWithValue("cargo", (object?)cargo ?? DBNull.Value);
+            id = (Guid)(await comando.ExecuteScalarAsync())!;
+        });
+        return id;
+    }
+
+    private async Task<long> ContarAcusesComoRuntimeAsync(Guid tenant, Guid usuario)
+    {
+        long cuenta = 0;
+        await ComoRuntimeAsync(tenant, usuario, async (conexion, transaccion) =>
+        {
+            await using var comando = new NpgsqlCommand("SELECT count(*) FROM public.\"AcusesInformacionCentro\";", conexion, transaccion);
+            cuenta = (long)(await comando.ExecuteScalarAsync())!;
+        });
+        return cuenta;
+    }
+
+    private async Task ComoRuntimeAsync(Guid tenant, Guid usuario, Func<NpgsqlConnection, NpgsqlTransaction, Task> accion)
+    {
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario,
+            local: true, transaccion: transaccion);
+        await using (var identidad = new NpgsqlCommand("SELECT session_user::text || '/' || current_user::text;", conexion, transaccion))
+            ((string)(await identidad.ExecuteScalarAsync())!).Should().Be("cae_app_runtime/cae_app_runtime");
+
+        await accion(conexion, transaccion);
+        await transaccion.CommitAsync();
+    }
+
+    private static async Task EjecutarAsync(NpgsqlConnection conexion, NpgsqlTransaction transaccion, string sql)
+    {
+        await using var comando = new NpgsqlCommand(sql, conexion, transaccion);
+        await comando.ExecuteNonQueryAsync();
+    }
+
+    private static ProductoContratado LineaInbound() => ProductoContratado.Contratar(LineaProductoContratado.Inbound,
+        "cus_PagadorDeltaSur", TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, DateTime.UtcNow.AddDays(-30), DateTime.UtcNow);
+
+    private CaeManagerDbContext Contexto(Guid tenantId)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(_cadena, n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new TenantSelladoInterceptor(tenant))
+            .Options;
+        return new(opciones, new EphemeralDataProtectionProvider(), tenant);
+    }
+}

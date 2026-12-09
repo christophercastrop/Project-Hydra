@@ -641,6 +641,11 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // cae_app_runtime llega en la PR 2b con el primer handler que decide la cartera (decisión del 2026-12-08: sin
             // consumidor, sin EXECUTE). Al darlo, la entrada pasa a «publicas».
             ["app_inbound_perfiles_del_contrato"] = "p_contrato uuid",
+            // B-29, PR 1: la Información del Centro que lee el Tenant TEC, el PDF de una versión y su acuse. El Tenant TEC y el
+            // usuario salen del contexto firmado; la versión no los elige. El GRANT llega con el consumidor (PR de Application).
+            ["app_inbound_tec_informacion_centro"] = "",
+            ["app_inbound_tec_archivo_informacion_centro"] = "p_version uuid",
+            ["app_inbound_tec_acusar_informacion_centro"] = "p_version uuid, p_firmante_nombre text, p_firmante_cargo text",
         };
         var auxiliares = new[]
         {
@@ -765,6 +770,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tce_decidir_asignacion(uuid,uuid,boolean,boolean)", "SELECT public.app_inbound_tce_decidir_asignacion(NULL, NULL, true, false)")]
     [InlineData("app_inbound_tec_cupo_contrato(uuid)", "SELECT * FROM public.app_inbound_tec_cupo_contrato(NULL)")]
     [InlineData("app_inbound_perfiles_del_contrato(uuid)", "SELECT * FROM public.app_inbound_perfiles_del_contrato(NULL)")]
+    [InlineData("app_inbound_tec_informacion_centro()", "SELECT * FROM public.app_inbound_tec_informacion_centro()")]
+    [InlineData("app_inbound_tec_archivo_informacion_centro(uuid)", "SELECT * FROM public.app_inbound_tec_archivo_informacion_centro(NULL)")]
+    [InlineData("app_inbound_tec_acusar_informacion_centro(uuid,text,text)", "SELECT public.app_inbound_tec_acusar_informacion_centro(NULL, NULL, NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
