@@ -233,6 +233,15 @@ public partial class LecturaInboundBajoRuntimeTests
         await SenalarPerfilAsync(_ana);
         (await SenalesDePerfilDelLectorAsync()).Should().BeEmpty("no se avisa de un perfil que la lectura no daría");
 
+        // El disparador rechaza una versión desde hoy si ya hay una sucesora futura: el control parte sin ella.
+        await using (var propietario = new NpgsqlConnection(_cadena))
+        {
+            await propietario.OpenAsync();
+            await using var borrar = new NpgsqlCommand("""DELETE FROM public."PerfilesTrabajador" WHERE "TrabajadorId" = @t""", propietario);
+            borrar.Parameters.AddWithValue("t", _ana);
+            (await borrar.ExecuteNonQueryAsync()).Should().Be(1, "solo existía la versión futura");
+        }
+
         await using (var contexto = Contexto(_contratista.Id))
         {
             contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
