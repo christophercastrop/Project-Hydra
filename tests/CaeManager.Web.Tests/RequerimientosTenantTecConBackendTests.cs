@@ -99,7 +99,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     public async Task La_lista_y_el_detalle_solo_ofrecen_Subir_si_el_requerimiento_la_admite(bool admiteSubida)
     {
         var fila = Fila("Procedimiento de trabajo en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false)
-            with { AdmiteSubida = admiteSubida };
+            with
+        { AdmiteSubida = admiteSubida };
         Services.AddSingleton<IMediator>(new MediadorDePrueba([fila]));
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
@@ -113,7 +114,10 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         cut.Find($"{selector} .req-nombre").Click();
         await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain(fila.TipoDocumentoNombre));
-        cut.Find("[role=dialog]").QuerySelectorAll("button").Count(b => b.TextContent.Trim() == "Subir")
+        var detalle = cut.Find("[role=dialog]");
+        detalle.TextContent.Should().Contain("Todavía no has subido ningún documento.")
+            .And.NotContain("No hay que subir ningún documento.");
+        detalle.QuerySelectorAll("button").Count(b => b.TextContent.Trim() == "Subir")
             .Should().Be(admiteSubida ? 1 : 0);
     }
 
@@ -121,7 +125,8 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     public async Task La_ruta_de_subida_no_abre_el_formulario_de_un_requerimiento_que_no_la_admite()
     {
         var fila = Fila("Entrega de EPI", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false)
-            with { AdmiteSubida = false };
+            with
+        { AdmiteSubida = false };
         Services.AddSingleton<IMediator>(new MediadorDePrueba([fila]));
         Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();

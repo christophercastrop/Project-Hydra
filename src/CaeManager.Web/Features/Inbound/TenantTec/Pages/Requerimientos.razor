@@ -144,7 +144,7 @@
 <DetalleRequerimiento Requerimiento="_detalle" Visible="@(_detalle is not null && !SubiendoAhora)"
                       VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
 
-<SubirDocumento Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" OnCerrado="CerrarSubirAsync" OnSiguiente="IrASubir" />
+<SubirDocumento Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" OnCerrado="CerrarSubirAsync" OnSiguiente="ContinuarSubidaAsync" />
 
 </LimiteDeErrores>
 
@@ -314,6 +314,12 @@
     {
         _detalle = null;
         Navegacion.NavigateTo($"/inbound/requerimientos/{id}/subir");
+    }
+
+    private async Task ContinuarSubidaAsync(Guid id)
+    {
+        await CargarAsync();
+        IrASubir(id);
     }
 
     private async Task CerrarSubirAsync(bool seHaSubido)

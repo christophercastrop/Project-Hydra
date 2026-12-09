@@ -38,7 +38,8 @@
 
                     @if (!r.HayDocumento)
                     {
-                        <p class="det-sub">@(accion ? Textos["DetSinDocumento"] : Textos["DetNoHayQueSubir"])</p>
+                        <p class="det-sub">@(accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir
+                            ? Textos["DetSinDocumento"] : Textos["DetNoHayQueSubir"])</p>
                     }
                     @if (!string.IsNullOrWhiteSpace(r.Motivo) && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
                     {

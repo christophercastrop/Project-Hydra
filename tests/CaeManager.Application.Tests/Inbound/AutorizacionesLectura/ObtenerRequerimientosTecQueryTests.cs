@@ -711,6 +711,7 @@ public class ObtenerRequerimientosTecQueryTests
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir, "D1: el nombre es exacto, no se normaliza");
+        fila.AdmiteSubida.Should().BeFalse();
     }
 
     [Fact]
