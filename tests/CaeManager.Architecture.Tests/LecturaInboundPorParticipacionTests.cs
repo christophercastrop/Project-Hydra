@@ -181,7 +181,10 @@ public class LecturaInboundPorParticipacionTests
             // IN-43b, PR 1: parte de la definición de RetirarConFechaAjustesYActividadesContrato (por participación) y solo
             // filtra el Trabajador del «No aplica»; lo comprueba la prueba de abajo y LecturaPerfilesDelContratoEsquemaTests.
             nameof(AnadeLecturaPerfilesDelContratoInbound),
-            nameof(EndureceFuncionesDefinerInbound), nameof(AnadeAsignacionConfirmadaParaTce));
+            nameof(EndureceFuncionesDefinerInbound), nameof(AnadeAsignacionConfirmadaParaTce),
+            // Posterior: vuelve a crear los veredictos con el filtro por participación (ParticipacionVigenteDelTenantTec) y
+            // la asignación Confirmada; lo fija LecturaVeredictosTecPorAsignacionTests.
+            nameof(LecturaVeredictosTecPorAsignacion));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
@@ -9,9 +10,10 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <summary>
 /// Requerimientos del Tenant TEC con datos reales (demo Inbound, P1): la pantalla recibe lo que calcula
 /// <see cref="ObtenerRequerimientosTecQuery"/> (tipo de documento de la lectura inversa X-2, con los niveles que lo piden,
-/// × sujeto asignado × documento vigente propio). Sin veredictos todavía (P0b): un requerimiento está «Pendiente de subir» o, si hay documento vigente propio del
-/// tipo, «Pendiente de validar»; nunca Validado, Rechazado ni Incompleto, y sin motivo. Sin historial ni lectura automática.
-/// Los errores suben a la pantalla, que los enseña como aviso sin el mensaje.
+/// × sujeto asignado × documento vigente propio, con el veredicto del Tenant TCE). Sin documento vigente propio, «Pendiente de
+/// subir»; con documento, el veredicto manda: «Validado», «Rechazado» con su motivo (que la base calla en salud) y la acción
+/// de subir otro, o «Pendiente de validar» si el Tenant TCE todavía no lo ha visto. Nunca Incompleto. Sin historial ni lectura
+/// automática. Los errores suben a la pantalla, que los enseña como aviso sin el mensaje.
 /// </summary>
 public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos)
     : IRequerimientosTenantTec
@@ -27,6 +29,14 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
     private RequerimientoTec Mapear(RequerimientoTecDto f)
     {
         var conDocumento = f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;
+        // El veredicto solo existe sobre un documento vigente propio; sin documento no hay nada que validar.
+        var veredicto = conDocumento ? f.Veredicto : null;
+        var estado = veredicto?.Estado switch
+        {
+            EstadoVeredictoTec.Aceptada => EstadoRequerimientoTec.Validado,
+            EstadoVeredictoTec.Rechazada => EstadoRequerimientoTec.Rechazado,
+            _ => conDocumento ? EstadoRequerimientoTec.PendienteDeValidar : EstadoRequerimientoTec.PendienteDeSubir,
+        };
         return new RequerimientoTec(
             f.Id,
             f.ClienteEmpresarialNombre,
@@ -37,14 +47,16 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             f.SujetoNombre,
             AmbitoEntidad: null,
             f.CentroNombre,
-            conDocumento ? EstadoRequerimientoTec.PendienteDeValidar : EstadoRequerimientoTec.PendienteDeSubir,
+            estado,
             VigenciaDe(f.EstadoDocumento),
             f.DocumentoVencimiento,
             f.DocumentosVigentes,
-            Motivo: null,
+            Motivo: estado == EstadoRequerimientoTec.Rechazado ? veredicto?.MotivoRechazo : null,
             Falta: null,
             f.Criterio,
-            conDocumento ? AccionRequerimientoTec.Ninguna : AccionRequerimientoTec.Subir,
+            estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado
+                ? AccionRequerimientoTec.Subir
+                : AccionRequerimientoTec.Ninguna,
             conDocumento,
             f.EsAptitudMedica,
             Lectura: [],

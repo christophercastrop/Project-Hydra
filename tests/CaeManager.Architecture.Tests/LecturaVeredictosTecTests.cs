@@ -108,8 +108,9 @@ public class LecturaVeredictosTecTests
     [Fact]
     public void El_DTO_del_puerto_no_lleva_ninguna_identidad_de_Gestor_CAE()
     {
+        // LecturaVeredictosTecPorAsignacion añade el tipo adjudicado del catálogo del Tenant TCE: no identifica a nadie.
         typeof(VeredictoTecDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
-            "ContratoAccesoId", "DocumentoOrigenId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc");
+            "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc");
         typeof(VeredictoTecDto).GetProperties().Should().NotContain(
             p => p.Name.Contains("Usuario") || p.Name.Contains("Gestor") || p.Name.Contains("ValidadaPor") || p.Name.Contains("RechazadaPor"),
             "P-4: el Tenant TEC no sabe qué Gestor CAE validó o rechazó");
@@ -117,7 +118,7 @@ public class LecturaVeredictosTecTests
     }
 
     [Fact]
-    public void Solo_la_implementacion_y_su_registro_nombran_el_puerto()
+    public void Solo_la_implementacion_su_registro_y_la_Query_de_requerimientos_nombran_el_puerto()
     {
         string[] ensamblados = ["CaeManager.Application", "CaeManager.Web", "CaeManager.Infrastructure"];
 
@@ -131,8 +132,10 @@ public class LecturaVeredictosTecTests
                 [
                     typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorVeredictosTecEnBase),
                     typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+                    // El único consumidor (LecturaVeredictosTecPorAsignacion le devolvió EXECUTE con la asignación Confirmada).
+                    typeof(CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ObtenerRequerimientosTecQueryHandler),
                 ],
-                "sin consumidor todavía: quien lo pida por primera vez lo añade aquí, en la PR que lo cablea");
+                "un consumidor nuevo tiene que revisar antes la autoridad que exige la función");
     }
 
     private static string CuerpoDe(string sql, string cabecera)

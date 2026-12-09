@@ -5,29 +5,33 @@ using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Tenants;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 /// <summary>
-/// Lectura inversa X-2 de la demo Inbound (P0b): <c>app_inbound_tec_veredictos()</c> bajo <c>cae_app_runtime</c> con el
-/// contexto firmado. El Tenant TEC lee el veredicto que el Tenant TCE dio sobre sus propios Documentos (evidencias con
-/// <c>"TenantOrigenId"</c> = el Tenant TEC del contexto), solo por contratos de acceso que pasan el gate D10 de P0a (Activo,
-/// vinculado, dentro de sus fechas y con la línea Inbound vigente del Tenant TCE), sin ninguna identidad de Gestor CAE
-/// (P-4) y sin la causa ni el motivo de una evidencia de salud. Todos los contratos comparten Centro, Cliente empresarial y
-/// tipo de las evidencias, así que lo único que separa un veredicto que se lee de uno que no es el contrato, su Tenant TCE o
-/// el origen de la evidencia.
+/// <c>app_inbound_tec_veredictos()</c> bajo <c>cae_app_runtime</c> con el contexto firmado, tal como la deja
+/// <c>LecturaVeredictosTecPorAsignacion</c>: el Tenant TEC lee el veredicto que el Tenant TCE dio sobre sus propios Documentos
+/// (evidencias con <c>"TenantOrigenId"</c> = el Tenant TEC del contexto), solo por contratos de acceso que pasan el gate D10
+/// con una participación vigente de ese Tenant TEC y, si la evidencia es de un Trabajador, solo si ese Trabajador está vivo y
+/// tiene una asignación vigente y Confirmada al contrato y a su Centro. Sin ninguna identidad de Gestor CAE (P-4) y sin la
+/// causa ni el motivo de una evidencia de salud. Todos los contratos comparten Centro, Cliente empresarial y tipo, así que lo
+/// único que separa un veredicto que se lee de uno que no es el contrato, su Tenant TCE, el origen o la asignación.
 /// </summary>
 public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
 {
@@ -49,19 +53,32 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
 
     private Guid _activo;
+    private Guid _formacion;
     private Guid _docAceptado;
     private Guid _docRechazado;
     private Guid _docRevalidado;
+    private Guid _docEmpresa;
     private readonly Dictionary<string, Guid> _deSalud = [];
     private readonly Dictionary<string, Guid> _excluidos = [];
 
+    private int Legibles => 4 + _deSalud.Count;
+
     public async Task InitializeAsync()
     {
+        await using (var migrador = Contexto(_tce.Id))
+        {
+            await migrador.Database.MigrateAsync();
+            migrador.Tenants.AddRange(_tce, _tceSinLinea, _tec, _otroTec);
+            await migrador.SaveChangesAsync();
+        }
+
+        // Trabajadores del Tenant TEC: uno por cada caso de asignación.
+        var (asignado, pendiente, retirado, eliminado, deOtroContrato, sinAsignacion) = await TrabajadoresTecAsync();
+
+        ContratoAcceso activo;
+        ContratoAcceso otroActivo;
         await using (var contexto = Contexto(_tce.Id))
         {
-            await contexto.Database.MigrateAsync();
-            contexto.Tenants.AddRange(_tce, _tceSinLinea, _tec, _otroTec);
-
             var cliente = Empresa.CrearComoCliente("Cliente empresarial de Delta Sur", "B10380186", false, null, null);
             var contratistaLocal = new Empresa("Montajes Moncayo S.L.", "B10380194");
             contexto.Empresas.AddRange(cliente, contratistaLocal);
@@ -76,20 +93,22 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
                 sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
             contexto.TiposDocumento.AddRange(formacion, aptitud, saludSinMarca);
             await contexto.SaveChangesAsync();
+            _formacion = formacion.Id;
 
-            ContratoAcceso Contrato(bool vincular = true, bool pendiente = false, DateOnly? inicio = null, DateOnly? fin = null)
+            ContratoAcceso Contrato(bool vincular = true, bool pendienteDeConfirmar = false, DateOnly? inicio = null, DateOnly? fin = null)
             {
                 var c = ContratoAcceso.Crear(cliente.Id, centro.Id, contratistaLocal.Id, inicio ?? _hoy.AddDays(-10), fin, null,
-                    pendienteDeConfirmar: pendiente);
+                    pendienteDeConfirmar: pendienteDeConfirmar);
                 if (vincular) c.VincularTenantContratista(_tec.Id);
                 contexto.ContratosAcceso.Add(c);
                 return c;
             }
 
-            var activo = Contrato();
+            activo = Contrato();
+            otroActivo = Contrato();
             var excluidos = new Dictionary<string, ContratoAcceso>
             {
-                ["pendiente de confirmar"] = Contrato(pendiente: true),
+                ["pendiente de confirmar"] = Contrato(pendienteDeConfirmar: true),
                 ["sin vincular"] = Contrato(vincular: false),
                 // Dos días de margen: el día de negocio de la función sale de now() y el del fixture de DiaDeNegocio.Hoy().
                 ["fin ya pasado"] = Contrato(inicio: _hoy.AddDays(-30), fin: _hoy.AddDays(-2)),
@@ -101,32 +120,34 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             var finalizado = Contrato();
             finalizado.Finalizar(_hoy.AddDays(-1));
             excluidos["finalizado"] = finalizado;
-            var eliminado = Contrato();
-            eliminado.MarcarComoEliminado(Guid.NewGuid());
-            excluidos["contrato eliminado"] = eliminado;
+            var eliminadoContrato = Contrato();
+            eliminadoContrato.MarcarComoEliminado(Guid.NewGuid());
+            excluidos["contrato eliminado"] = eliminadoContrato;
             contexto.ProductosContratados.Add(LineaInbound());
             await contexto.SaveChangesAsync();
             _activo = activo.Id;
 
-            // Los tres veredictos que se leen sin restricción de salud.
-            var aceptada = Evidencia(activo.Id, _tec.Id, formacion.Id);
-            var rechazada = Evidencia(activo.Id, _tec.Id, formacion.Id);
+            // Los veredictos que se leen sin restricción de salud: tres del Trabajador asignado y uno de la Empresa.
+            var aceptada = Evidencia(activo.Id, _tec.Id, formacion.Id, asignado);
+            var rechazada = Evidencia(activo.Id, _tec.Id, formacion.Id, asignado);
             rechazada.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "El escaneo no se lee en la segunda página.", _gestorTce, Rechazada);
-            var revalidada = Evidencia(activo.Id, _tec.Id, formacion.Id);
+            var revalidada = Evidencia(activo.Id, _tec.Id, formacion.Id, asignado);
             revalidada.Rechazar(CausaRechazoEvidenciaInbound.FaltaFirmaOSello, "Falta el sello de la entidad formadora.", _gestorTce, Rechazada);
             revalidada.Validar(_gestorTce, Revalidada);
-            contexto.EvidenciasInbound.AddRange(aceptada, rechazada, revalidada);
+            var deEmpresa = Evidencia(activo.Id, _tec.Id, formacion.Id, trabajador: null);
+            contexto.EvidenciasInbound.AddRange(aceptada, rechazada, revalidada, deEmpresa);
             _docAceptado = aceptada.DocumentoOrigenId;
             _docRechazado = rechazada.DocumentoOrigenId;
             _docRevalidado = revalidada.DocumentoOrigenId;
+            _docEmpresa = deEmpresa.DocumentoOrigenId;
 
             // Las de salud, rechazadas con un motivo que no debe salir: por el tipo del Tenant TCE marcado, por un tipo de
             // salud sin la marca y por haber llegado como solo conclusión aunque el tipo elegido no sea de salud.
             var deSalud = new Dictionary<string, EvidenciaInbound>
             {
-                ["tipo de solo conclusión"] = Evidencia(activo.Id, _tec.Id, aptitud.Id, soloConclusion: true),
-                ["tipo de salud sin la marca"] = Evidencia(activo.Id, _tec.Id, saludSinMarca.Id),
-                ["llegó como solo conclusión"] = Evidencia(activo.Id, _tec.Id, formacion.Id, soloConclusion: true),
+                ["tipo de solo conclusión"] = Evidencia(activo.Id, _tec.Id, aptitud.Id, asignado, soloConclusion: true),
+                ["tipo de salud sin la marca"] = Evidencia(activo.Id, _tec.Id, saludSinMarca.Id, asignado),
+                ["llegó como solo conclusión"] = Evidencia(activo.Id, _tec.Id, formacion.Id, asignado, soloConclusion: true),
             };
             foreach (var (caso, evidencia) in deSalud)
             {
@@ -135,17 +156,31 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
                 _deSalud[caso] = evidencia.DocumentoOrigenId;
             }
 
-            // Lo que no se lee: una evidencia dada de baja, una de otro Tenant TEC colgada del contrato vinculado y una propia
-            // en cada contrato que no pasa el gate D10.
-            var baja = Evidencia(activo.Id, _tec.Id, formacion.Id);
+            // Lo que no se lee por la evidencia o por la asignación: en el contrato que sí pasa el gate.
+            var baja = Evidencia(activo.Id, _tec.Id, formacion.Id, asignado);
             baja.MarcarComoEliminado(Guid.NewGuid());
-            var deOtroOrigen = Evidencia(activo.Id, _otroTec.Id, formacion.Id);
-            contexto.EvidenciasInbound.AddRange(baja, deOtroOrigen);
-            _excluidos["evidencia eliminada"] = baja.DocumentoOrigenId;
-            _excluidos["evidencia de otro Tenant TEC"] = deOtroOrigen.DocumentoOrigenId;
+            var porTrabajador = new Dictionary<string, EvidenciaInbound>
+            {
+                ["evidencia eliminada"] = baja,
+                ["evidencia de otro Tenant TEC"] = Evidencia(activo.Id, _otroTec.Id, formacion.Id, trabajador: null),
+                ["asignación pendiente de confirmar"] = Evidencia(activo.Id, _tec.Id, formacion.Id, pendiente),
+                ["asignación Confirmada y retirada"] = Evidencia(activo.Id, _tec.Id, formacion.Id, retirado),
+                ["Trabajador eliminado con asignación Confirmada"] = Evidencia(activo.Id, _tec.Id, formacion.Id, eliminado),
+                ["asignación Confirmada solo a otro contrato"] = Evidencia(activo.Id, _tec.Id, formacion.Id, deOtroContrato),
+                ["Trabajador sin asignación"] = Evidencia(activo.Id, _tec.Id, formacion.Id, sinAsignacion),
+                // Un id que no es un Trabajador del Tenant TEC: la asignación no existe.
+                ["Trabajador inventado"] = Evidencia(activo.Id, _tec.Id, formacion.Id, Guid.NewGuid()),
+            };
+            foreach (var (caso, evidencia) in porTrabajador)
+            {
+                contexto.EvidenciasInbound.Add(evidencia);
+                _excluidos[caso] = evidencia.DocumentoOrigenId;
+            }
+
+            // Y en cada contrato que no pasa el gate D10, una de la Empresa (sin asignación que la excluya por otro motivo).
             foreach (var (caso, contrato) in excluidos)
             {
-                var evidencia = Evidencia(contrato.Id, _tec.Id, formacion.Id);
+                var evidencia = Evidencia(contrato.Id, _tec.Id, formacion.Id, trabajador: null);
                 contexto.EvidenciasInbound.Add(evidencia);
                 _excluidos[caso] = evidencia.DocumentoOrigenId;
             }
@@ -153,7 +188,32 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        // Un Tenant TCE con contrato Activo vinculado al mismo Tenant TEC y una evidencia suya, pero sin la línea Inbound.
+        // Asignaciones en el Tenant TEC: se confirman todas las que hay y después nace la que queda pendiente.
+        await using (var tec = Contexto(_tec.Id))
+        {
+            void Asignar(ContratoAcceso contrato, Guid trabajador) =>
+                tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                    _tce.Id, contrato.Id, contrato.CentroId, trabajador, _usuarioTec, DateTime.UtcNow.AddMinutes(-5)));
+
+            Asignar(activo, asignado);
+            Asignar(activo, retirado);
+            Asignar(activo, eliminado);
+            Asignar(otroActivo, deOtroContrato);
+            await tec.SaveChangesAsync();
+        }
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(4);
+        await using (var tec = Contexto(_tec.Id))
+        {
+            tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, activo.Id, activo.CentroId, pendiente, _usuarioTec, DateTime.UtcNow.AddMinutes(-1)));
+            var aRetirar = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.TrabajadorId == retirado);
+            aRetirar.Retirar(_usuarioTec, DateTime.UtcNow);
+            var trabajadorEliminado = await tec.Trabajadores.SingleAsync(t => t.Id == eliminado);
+            trabajadorEliminado.MarcarComoEliminado(_usuarioTec);
+            await tec.SaveChangesAsync();
+        }
+
+        // Un Tenant TCE con contrato Activo vinculado al mismo Tenant TEC y una evidencia de la Empresa, pero sin la línea Inbound.
         await using (var contexto = Contexto(_tceSinLinea.Id))
         {
             var cliente = Empresa.CrearComoCliente("Cliente empresarial sin línea", "B10380210", false, null, null);
@@ -168,7 +228,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             contrato.VincularTenantContratista(_tec.Id);
             contexto.ContratosAcceso.Add(contrato);
             await contexto.SaveChangesAsync();
-            var evidencia = Evidencia(contrato.Id, _tec.Id, tipo.Id);
+            var evidencia = Evidencia(contrato.Id, _tec.Id, tipo.Id, trabajador: null);
             contexto.EvidenciasInbound.Add(evidencia);
             await contexto.SaveChangesAsync();
             _excluidos["Tenant TCE sin línea"] = evidencia.DocumentoOrigenId;
@@ -178,19 +238,21 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
 
     [Fact]
-    public async Task El_Tenant_TEC_vinculado_lee_el_veredicto_de_sus_Documentos_con_causa_motivo_y_fecha()
+    public async Task El_Tenant_TEC_lee_el_veredicto_de_sus_Trabajadores_con_asignacion_Confirmada_y_de_su_Empresa()
     {
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
 
-        filas.Should().HaveCount(3 + _deSalud.Count);
+        filas.Should().HaveCount(Legibles);
         filas.Should().OnlyContain(f => f.ContratoAccesoId == _activo);
         filas.Single(f => f.DocumentoOrigenId == _docAceptado).Should().Be(
-            new Fila(_activo, _docAceptado, "Aceptada", null, null, Validada));
+            new Fila(_activo, _docAceptado, _formacion, "Aceptada", null, null, Validada));
         filas.Single(f => f.DocumentoOrigenId == _docRechazado).Should().Be(
-            new Fila(_activo, _docRechazado, "Rechazada", "Ilegible", "El escaneo no se lee en la segunda página.", Rechazada));
+            new Fila(_activo, _docRechazado, _formacion, "Rechazada", "Ilegible", "El escaneo no se lee en la segunda página.", Rechazada));
         // Vuelta a validar: el último rechazo sigue en la evidencia como hecho pasado, pero ya no es el veredicto.
         filas.Single(f => f.DocumentoOrigenId == _docRevalidado).Should().Be(
-            new Fila(_activo, _docRevalidado, "Aceptada", null, null, Revalidada));
+            new Fila(_activo, _docRevalidado, _formacion, "Aceptada", null, null, Revalidada));
+        filas.Single(f => f.DocumentoOrigenId == _docEmpresa).Should().Be(
+            new Fila(_activo, _docEmpresa, _formacion, "Aceptada", null, null, Validada), "un documento de la Empresa no pide asignación");
     }
 
     [Fact]
@@ -199,19 +261,22 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
 
         foreach (var (caso, documento) in _deSalud)
-            filas.Single(f => f.DocumentoOrigenId == documento).Should().Be(
-                new Fila(_activo, documento, "Rechazada", null, null, Rechazada), caso);
+        {
+            var fila = filas.Single(f => f.DocumentoOrigenId == documento);
+            (fila.Estado, fila.CausaRechazo, fila.MotivoRechazo, fila.FechaVeredictoUtc).Should().Be(("Rechazada", null, null, Rechazada), caso);
+        }
+
         // Control: la base sí guarda la causa y el motivo de esas evidencias; lo que los calla es la función.
         foreach (var (caso, documento) in _deSalud)
             (await CausaYMotivoGuardadosAsync(documento)).Should().Be(("Otro", "Motivo clínico ficticio que no debe salir."), caso);
     }
 
     [Fact]
-    public async Task Sin_contrato_Activo_y_vinculado_sin_linea_Inbound_o_de_otro_origen_no_da_filas()
+    public async Task Sin_asignacion_Confirmada_vigente_sin_Trabajador_vivo_o_sin_gate_D10_no_da_filas()
     {
         var documentos = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Select(f => f.DocumentoOrigenId).ToList();
 
-        documentos.Should().Contain(_docAceptado, "control: con el mismo tipo, el contrato que pasa el gate sí se lee");
+        documentos.Should().Contain(_docAceptado, "control: con el mismo tipo, el Trabajador con asignación Confirmada sí se lee");
         foreach (var (caso, documento) in _excluidos)
         {
             documentos.Should().NotContain(documento, caso);
@@ -235,25 +300,12 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     {
         (await LeerComoRuntimeAsync(_otroTec.Id, _usuarioTec, tenantOrigen: _tec.Id)).Should().BeEmpty(
             "el Tenant TEC es el activo del contexto, no el de origen de la persona (operación ≠ propiedad)");
-        (await LeerComoRuntimeAsync(_tec.Id, _usuarioOtroTec, tenantOrigen: _otroTec.Id)).Should().HaveCount(3 + _deSalud.Count);
-    }
-
-    [Fact]
-    public async Task Sin_consumidor_el_runtime_no_la_ejecuta_ni_con_contexto_firmado_y_con_EXECUTE_si()
-    {
-        // Sin EXECUTE desde EndureceFuncionesDefinerInbound: el mismo contexto firmado que lee abajo recibe 42501.
-        var excepcion = await Assert.ThrowsAsync<PostgresException>(() => LeerComoRuntimeAsync(_tec.Id, _usuarioTec, conceder: false));
-        excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
-        excepcion.MessageText.Should().NotContain("Sin contexto firmado", "lo niega el privilegio, no la comprobación del contexto");
-
-        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().HaveCount(3 + _deSalud.Count,
-            "control: con EXECUTE concedido en esta base, la misma llamada lee");
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioOtroTec, tenantOrigen: _otroTec.Id)).Should().HaveCount(Legibles);
     }
 
     [Fact]
     public async Task Sin_contexto_firmado_o_sin_usuario_lanza_42501()
     {
-        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.Veredictos);
         foreach (var firmar in new Func<NpgsqlConnection, NpgsqlTransaction, Task>[]
                  {
                      (_, _) => Task.CompletedTask,
@@ -269,37 +321,19 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             var excepcion = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
 
             excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege, "«sin contexto» no es «sin veredictos»");
+            excepcion.MessageText.Should().Contain("Sin contexto firmado", "lo niega la comprobación del contexto, no el privilegio");
         }
     }
 
     [Fact]
-    public async Task Ninguna_columna_del_resultado_identifica_a_un_Gestor_CAE()
+    public async Task Ninguna_columna_del_resultado_identifica_a_una_persona()
     {
-        await using var conexion = new NpgsqlConnection(_cadena);
-        await conexion.OpenAsync();
-        await using var comando = new NpgsqlCommand(
-            $"""
-            SELECT a.nombre
-              FROM pg_proc p, unnest(p.proargnames, p.proargmodes) WITH ORDINALITY AS a(nombre, modo, orden)
-             WHERE p.oid = '{Funcion}'::regprocedure AND a.modo = 't'
-             ORDER BY a.orden;
-            """, conexion);
-        var columnas = new List<string>();
-        await using (var lector = await comando.ExecuteReaderAsync())
-        {
-            while (await lector.ReadAsync())
-                columnas.Add(lector.GetString(0));
-        }
-
-        columnas.Should().Equal("ContratoAccesoId", "DocumentoOrigenId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc");
-        columnas.Should().NotContain(c => c.Contains("Usuario", StringComparison.OrdinalIgnoreCase)
-                                          || c.Contains("Gestor", StringComparison.OrdinalIgnoreCase)
-                                          || c.Contains("Conclusion", StringComparison.OrdinalIgnoreCase),
-            "P-4: ni quién validó ni quién rechazó; y ninguna conclusión de aptitud");
+        (await ColumnasAsync(Funcion)).Should().Equal(
+            "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc");
     }
 
     [Fact]
-    public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_ningun_rol_de_aplicacion_la_ejecuta()
+    public async Task Es_SECURITY_DEFINER_con_search_path_fijo_y_solo_la_ejecuta_el_runtime()
     {
         await using var conexion = new NpgsqlConnection(_cadena);
         await conexion.OpenAsync();
@@ -321,15 +355,41 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         lector.GetInt16(3).Should().Be(0, "ningún parámetro elige el Tenant TEC");
         lector.GetBoolean(4).Should().BeTrue("lee con el propietario de las tablas");
         lector.GetBoolean(5).Should().BeFalse("PUBLIC no la ejecuta");
-        lector.GetBoolean(6).Should().BeFalse("sin consumidor en la aplicación, sin EXECUTE (EndureceFuncionesDefinerInbound)");
+        lector.GetBoolean(6).Should().BeTrue("su consumidor es ObtenerRequerimientosTecQuery");
         lector.GetBoolean(7).Should().BeFalse("Soporte TALVEG no lee los veredictos de un Tenant TEC");
         lector.GetBoolean(8).Should().BeFalse();
     }
 
     [Fact]
+    public async Task El_Down_vuelve_a_la_funcion_sin_consumidor_y_el_Up_deja_el_catalogo_migrado()
+    {
+        // Sin IMigrator: el SQL de la migración sobre el catálogo ya migrado, en una transacción que se deshace.
+        var migracion = new LecturaVeredictosTecPorAsignacion();
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+
+        var migrada = await CatalogoAsync(conexion, transaccion);
+        migrada.Runtime.Should().BeTrue("control: el catálogo migrado");
+
+        foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        var anterior = await CatalogoAsync(conexion, transaccion);
+        anterior.Runtime.Should().BeFalse("el Down la deja como EndureceFuncionesDefinerInbound: sin EXECUTE para el runtime");
+        (anterior.Soporte || anterior.Aprovisionamiento || anterior.Public).Should().BeFalse();
+        anterior.Definicion.Should().NotContain("app_inbound_trabajadores_del_contrato").And.NotContain("\"TipoDocumentoId\" uuid")
+            .And.Contain("\"ParticipacionesContratoAcceso\" pa", "el texto por participación");
+
+        foreach (var operacion in migracion.UpOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
+        (await CatalogoAsync(conexion, transaccion)).Should().Be(migrada, "el Up deja exactamente el catálogo migrado");
+
+        await transaccion.RollbackAsync();
+    }
+
+    [Fact]
     public async Task El_lector_de_Infrastructure_traduce_las_filas_de_la_funcion()
     {
-        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.Veredictos);
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
@@ -342,26 +402,24 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
 
         var veredictos = await new LectorVeredictosTecEnBase(contexto).VeredictosAsync();
 
-        veredictos.Should().HaveCount(3 + _deSalud.Count);
+        veredictos.Should().HaveCount(Legibles);
         veredictos.Single(v => v.DocumentoOrigenId == _docRechazado).Should().Be(new VeredictoTecDto(
-            _activo, _docRechazado, EstadoVeredictoTec.Rechazada, CausaRechazoEvidenciaInbound.Ilegible,
+            _activo, _docRechazado, _formacion, EstadoVeredictoTec.Rechazada, CausaRechazoEvidenciaInbound.Ilegible,
             "El escaneo no se lee en la segunda página.", Rechazada));
         veredictos.Single(v => v.DocumentoOrigenId == _docAceptado).Should().Be(new VeredictoTecDto(
-            _activo, _docAceptado, EstadoVeredictoTec.Aceptada, null, null, Validada));
-        veredictos.Where(v => _deSalud.ContainsValue(v.DocumentoOrigenId)).Should().OnlyContain(
+            _activo, _docAceptado, _formacion, EstadoVeredictoTec.Aceptada, null, null, Validada));
+        veredictos.Where(v => _deSalud.ContainsValue(v.DocumentoOrigenId)).Should().HaveCount(_deSalud.Count).And.OnlyContain(
             v => v.Estado == EstadoVeredictoTec.Rechazada && v.CausaRechazo == null && v.MotivoRechazo == null);
     }
 
     private sealed record Fila(
-        Guid ContratoAccesoId, Guid DocumentoOrigenId, string Estado, string? CausaRechazo, string? MotivoRechazo, DateTime FechaVeredictoUtc);
+        Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, string Estado, string? CausaRechazo, string? MotivoRechazo,
+        DateTime FechaVeredictoUtc);
 
-    // La función está sin consumidor y sin EXECUTE: las reglas de abajo se fijan con EXECUTE concedido en esta base
-    // (FuncionesInboundSinConsumidorDePrueba), salvo en la prueba que fija el 42501.
-    private async Task<List<Fila>> LeerComoRuntimeAsync(
-        Guid tenant, Guid usuario, string? antes = null, Guid? tenantOrigen = null, bool conceder = true)
+    private sealed record Catalogo(string Definicion, string Acl, bool Runtime, bool Soporte, bool Aprovisionamiento, bool Public);
+
+    private async Task<List<Fila>> LeerComoRuntimeAsync(Guid tenant, Guid usuario, string? antes = null, Guid? tenantOrigen = null)
     {
-        if (conceder)
-            await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.Veredictos);
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
@@ -382,12 +440,53 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         while (await lector.ReadAsync())
         {
             filas.Add(new Fila(
-                lector.GetGuid(0), lector.GetGuid(1), lector.GetString(2),
-                lector.IsDBNull(3) ? null : lector.GetString(3), lector.IsDBNull(4) ? null : lector.GetString(4),
-                lector.GetFieldValue<DateTime>(5)));
+                lector.GetGuid(0), lector.GetGuid(1), lector.GetGuid(2), lector.GetString(3),
+                lector.IsDBNull(4) ? null : lector.GetString(4), lector.IsDBNull(5) ? null : lector.GetString(5),
+                lector.GetFieldValue<DateTime>(6)));
         }
 
         return filas;
+    }
+
+    private async Task<List<string>> ColumnasAsync(string firma)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            $"""
+            SELECT a.nombre
+              FROM pg_proc p, unnest(p.proargnames, p.proargmodes) WITH ORDINALITY AS a(nombre, modo, orden)
+             WHERE p.oid = '{firma}'::regprocedure AND a.modo = 't'
+             ORDER BY a.orden;
+            """, conexion);
+        var columnas = new List<string>();
+        await using var lector = await comando.ExecuteReaderAsync();
+        while (await lector.ReadAsync())
+            columnas.Add(lector.GetString(0));
+        return columnas;
+    }
+
+    private static async Task<Catalogo> CatalogoAsync(NpgsqlConnection conexion, NpgsqlTransaction transaccion)
+    {
+        await using var comando = new NpgsqlCommand(
+            $"""
+            SELECT pg_get_functiondef(p.oid), COALESCE(p.proacl::text, ''),
+                   has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE'),
+                   has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE'),
+                   has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE'),
+                   p.proacl IS NULL OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) a WHERE a.grantee = 0)
+              FROM pg_proc p WHERE p.oid = '{Funcion}'::regprocedure;
+            """, conexion, transaccion);
+        await using var lector = await comando.ExecuteReaderAsync();
+        (await lector.ReadAsync()).Should().BeTrue();
+        return new Catalogo(lector.GetString(0), lector.GetString(1), lector.GetBoolean(2), lector.GetBoolean(3), lector.GetBoolean(4),
+            lector.GetBoolean(5));
+    }
+
+    private static async Task EjecutarAsync(NpgsqlConnection conexion, NpgsqlTransaction transaccion, string sql)
+    {
+        await using var comando = new NpgsqlCommand(sql, conexion, transaccion);
+        await comando.ExecuteNonQueryAsync();
     }
 
     private async Task<(string? Causa, string? Motivo)> CausaYMotivoGuardadosAsync(Guid documentoOrigen)
@@ -414,11 +513,27 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         return (long)(await comando.ExecuteScalarAsync())! == 1;
     }
 
+    // DNI de prueba con su letra de control: el número de orden y la letra que le toca.
+    private static string Dni(int i) => $"{i:D8}{"TRWAGMYFPDXBNJZSQVHLCKE"[i % 23]}";
+
+    private async Task<(Guid Asignado, Guid Pendiente, Guid Retirado, Guid Eliminado, Guid DeOtroContrato, Guid SinAsignacion)> TrabajadoresTecAsync()
+    {
+        await using var contexto = Contexto(_tec.Id);
+        var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        contexto.Empresas.Add(propia);
+        await contexto.SaveChangesAsync();
+        var t = Enumerable.Range(0, 6).Select(i => Trabajador.DeEmpresa(propia.Id, $"Trabajador {i}", "Prueba", Dni(i))).ToArray();
+        contexto.Trabajadores.AddRange(t);
+        await contexto.SaveChangesAsync();
+        return (t[0].Id, t[1].Id, t[2].Id, t[3].Id, t[4].Id, t[5].Id);
+    }
+
     // Cada evidencia con su propio Documento de origen (sin FK: es un identificador del Tenant TEC) y su propia autorización.
-    private EvidenciaInbound Evidencia(Guid contrato, Guid tenantOrigen, Guid tipo, bool soloConclusion = false) =>
+    private EvidenciaInbound Evidencia(Guid contrato, Guid tenantOrigen, Guid tipo, Guid? trabajador, bool soloConclusion = false) =>
         EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(contrato, tenantOrigen, Guid.NewGuid(), Guid.NewGuid()), tipo,
-            new EvidenciaInbound.Sujeto(Guid.NewGuid(), "Trabajador ficticio de Montajes Moncayo", "00000000T"),
+            new EvidenciaInbound.Sujeto(trabajador, trabajador is null ? "Montajes Moncayo S.L." : "Trabajador ficticio de Montajes Moncayo",
+                trabajador is null ? "B10380194" : "00000000T"),
             _hoy.AddDays(-20), _hoy.AddDays(300), soloConclusion,
             soloConclusion ? ConclusionAptitud.NoApto : null,
             soloConclusion ? null : new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencias/{Guid.NewGuid():N}.pdf", HuellaFicticia),

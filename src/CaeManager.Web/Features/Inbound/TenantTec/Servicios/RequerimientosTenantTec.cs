@@ -98,7 +98,7 @@ public sealed record RequerimientoTec(
 /// </summary>
 /// <remarks>
 /// En ejecución lo implementa <see cref="RequerimientosTenantTecConBackend"/> (lectura inversa X-2, sin identidad del
-/// Gestor CAE). Todavía sin veredictos ni motivos (P0b) ni información del Centro.
+/// Gestor CAE), con el veredicto del Tenant TCE y su motivo de rechazo (callado en salud). Todavía sin información del Centro.
 /// </remarks>
 public interface IRequerimientosTenantTec
 {

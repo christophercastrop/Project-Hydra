@@ -595,6 +595,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
             // Lectura inversa X-2 (demo Inbound, P0a): sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_requerimientos"] = "",
+            // Lectura inversa X-2 (P0b): los veredictos, con la asignación Confirmada y el Trabajador vivo
+            // (LecturaVeredictosTecPorAsignacion); su consumidor es ObtenerRequerimientosTecQuery.
+            ["app_inbound_tec_veredictos"] = "",
             // Carné del Trabajador (AF-04): las credenciales que cada Tenant TCE emitió, también sin parámetros.
             ["app_inbound_tec_credenciales"] = "",
             // Mis ingresos (AF-15): solo el rango de fechas; el Tenant TEC sale del contexto firmado.
@@ -629,8 +632,6 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tce_tenants_tec_con_lectura"] = "",
             // Asignaciones confirmables, PR 2: el cupo que leería el Tenant TEC; sin regla de visibilidad fijada.
             ["app_inbound_tec_cupo_contrato"] = "p_contrato uuid",
-            // Lectura inversa X-2 (demo Inbound, P0b): los veredictos; no filtra Trabajadores anonimizados.
-            ["app_inbound_tec_veredictos"] = "",
         };
         // Públicas por su forma (SECURITY DEFINER, contexto firmado), pero aún sin EXECUTE para ningún rol de aplicación.
         var publicasSinGrantTodavia = new Dictionary<string, string>
@@ -885,6 +886,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             return filas;
         }
 
+        // LecturaVeredictosTecPorAsignacion, posterior, devolvió EXECUTE a los veredictos: se parte de lo que deja esta migración.
+        foreach (var operacion in new LecturaVeredictosTecPorAsignacion().DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
         var migracion = new EndureceFuncionesDefinerInbound();
         var conUp = await PrivilegiosAsync();
         conUp.Should().HaveCount(3).And.OnlyContain(
@@ -1759,7 +1763,10 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // retorno: se parte de lo que deja esta migración, que es lo que restaura el Down de B-15b (borra la función, sea cual sea
         // la definición vigente, y la vuelve a crear). Antes, EndureceFuncionesDefinerInbound, más reciente todavía, vuelve a
         // dejar las credenciales y los ingresos con el texto de esta migración (sin el filtro del Trabajador vivo) y devuelve
-        // EXECUTE a los veredictos: se compara con lo que deja esta migración, no con lo que dejan las posteriores.
+        // EXECUTE a los veredictos: se compara con lo que deja esta migración, no con lo que dejan las posteriores. La más
+        // reciente, LecturaVeredictosTecPorAsignacion, cambia el tipo de retorno de los veredictos: su Down va primero.
+        foreach (var operacion in new LecturaVeredictosTecPorAsignacion().DownOperations.OfType<SqlOperation>())
+            await EjecutarAsync(conexion, transaccion, operacion.Sql);
         foreach (var operacion in new AnadeAsignacionConfirmadaParaTce().DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         foreach (var operacion in new EndureceFuncionesDefinerInbound().DownOperations.OfType<SqlOperation>())
