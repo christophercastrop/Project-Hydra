@@ -44,7 +44,10 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             [new NivelRequerimientoTecDto(Guid.NewGuid(), "DeCentro", "GeneralTec"), new NivelRequerimientoTecDto(Guid.NewGuid(), "PorActividad", "GeneralTec")],
             true, "Montajes Moncayo S.L.",
             sujetoNombre, conDocumento ? EstadoRequerimientoTecSinVeredicto.PendienteDeValidar : EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
-            conDocumento ? EstadoDocumento.Vigente : null, null, conDocumento ? 1 : 0, false);
+            conDocumento ? EstadoDocumento.Vigente : null, null, conDocumento ? 1 : 0, false)
+        {
+            AdmiteSubida = true,
+        };
 
     /// <summary>La lectura y el comando: al recibir una subida con éxito, la fila de esa clave pasa a «Pendiente de validar».</summary>
     private sealed class MediadorDePrueba(List<RequerimientoTecDto> filas, Result<Guid>? respuesta = null) : IMediator
@@ -154,11 +157,12 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         new(requerimientoId, nombre, "application/pdf", contenido.Length, new MemoryStream(contenido), emision, null, "Curso de 2026");
 
     [Fact]
-    public async Task Un_PDF_se_guarda_y_se_manda_con_el_trio_del_requerimiento_y_ofrece_el_siguiente_pendiente()
+    public async Task Un_PDF_se_guarda_y_se_manda_con_el_trio_del_requerimiento_y_ofrece_el_siguiente_pendiente_subible()
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
+        var noSubible = Fila("Entrega de EPI", "Marta Ruiz") with { AdmiteSubida = false };
         var otra = Fila("Alta en la Seguridad Social", "Marta Ruiz");
-        var mediador = new MediadorDePrueba([fila, otra]);
+        var mediador = new MediadorDePrueba([fila, noSubible, otra]);
         var almacen = new AlmacenEnMemoria();
         var emision = DiaDeNegocio.Hoy().AddDays(-3);
 

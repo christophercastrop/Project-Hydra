@@ -133,6 +133,7 @@ public class ObtenerRequerimientosTecQueryTests
 
         var sinDocumento = filas.Single(f => f.SujetoId == otro.Id);
         sinDocumento.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        sinDocumento.AdmiteSubida.Should().BeTrue();
         sinDocumento.EstadoDocumento.Should().BeNull();
         sinDocumento.DocumentosVigentes.Should().Be(0);
     }
@@ -364,6 +365,7 @@ public class ObtenerRequerimientosTecQueryTests
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir, "R-2: gana lo más exigente");
+        fila.AdmiteSubida.Should().BeFalse();
         fila.Niveles.Select(n => n.AmbitoDocumento).Should().Equal("EspecificoCentro", "GeneralTec");
     }
 
@@ -718,7 +720,8 @@ public class ObtenerRequerimientosTecQueryTests
         Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
-        (await Leer()).Should().HaveCount(2).And.OnlyContain(f => f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        (await Leer()).Should().HaveCount(2).And.OnlyContain(f =>
+            f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeSubir && !f.AdmiteSubida);
     }
 
     [Fact]
@@ -730,7 +733,9 @@ public class ObtenerRequerimientosTecQueryTests
         Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, salud, VigenciaDocumento.NoCaduca);
 
-        (await Leer()).Should().ContainSingle().Which.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        fila.AdmiteSubida.Should().BeFalse();
     }
 
     [Fact]

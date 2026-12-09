@@ -38,7 +38,7 @@ public sealed class InboundTenantTecTests : BunitContext
         IReadOnlyList<NivelRequerimientoTec>? niveles = null, IReadOnlyList<VersionDocumentoTec>? historial = null) =>
         new(id, cliente, nombre, "Montajes Moncayo S.L.", "Contratista", EntidadRequerimientoTec.Trabajador, "Luis Gómez Ara", "DNI 12345678Z",
             "Planta Zaragoza Norte", estado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 3, 4), 2, motivo, null,
-            "Certificado con resultado «Apto».", accion, conDocumento, aptitud,
+            "Certificado con resultado «Apto».", accion, accion == AccionRequerimientoTec.Subir, conDocumento, aptitud,
             [new CriterioLecturaTec("Fecha de emisión", LecturaCampoTec.Correcto), new CriterioLecturaTec("Firma y sello", LecturaCampoTec.Error)],
             niveles ?? [new NivelRequerimientoTec("Legal", "Aptitud médica", new DateOnly(2027, 3, 4))],
             historial ?? []);

@@ -181,7 +181,8 @@
     /// <summary>Requerimiento al que se sube el documento; vacío en la lista.</summary>
     [Parameter] public Guid RequerimientoId { get; set; }
 
-    private bool SubiendoAhora => RequerimientoId != Guid.Empty && !_cargando;
+    private bool SubiendoAhora =>
+        RequerimientoId != Guid.Empty && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
 
     private RequerimientoTec? RequerimientoASubir => RequerimientoId == Guid.Empty ? null : _todos.FirstOrDefault(r => r.Id == RequerimientoId);
 
