@@ -160,12 +160,13 @@ public sealed record VeredictoRequerimientoTecDto(EstadoVeredictoTec Estado, str
 /// Tenant TCE (<see cref="ILectorVeredictosTec"/>, que ya solo da los de Trabajadores vivos con asignación Confirmada y los de la
 /// Empresa, por un contrato con participación vigente). El veredicto se cruza por contrato de acceso, tipo de documento del
 /// Tenant TCE (el tipo adjudicado por el validador) y Documento de origen, y solo con los documentos vigentes y operativos
-/// del sujeto: el de un documento sustituido no pasa al que lo sustituye. Gana lo mismo que en la aptitud del Tenant TCE, que
-/// da Apto con cualquier evidencia Aceptada vigente: si algún documento vigente del sujeto está Aceptado, el requerimiento
-/// está Validado con la vigencia de ese documento; si no, manda el documento efectivo, Rechazado con su motivo (callado en
-/// salud) si ese es su veredicto, o pendiente de validar. Varios veredictos del mismo documento por el mismo contrato y tipo:
-/// el más reciente. La subida (<c>SubirDocumentoRequerimientoTecCommand</c>) pide la Query sin veredictos: solo necesita la
-/// aplicabilidad.
+/// del sujeto: el de un documento sustituido no pasa al que lo sustituye. Si algún documento vigente del sujeto está Aceptado,
+/// el requerimiento está Validado con la vigencia de ese documento (cerca de la aptitud del Tenant TCE, que cuenta cualquier
+/// evidencia Aceptada vigente, aunque con el vencimiento transcrito en la evidencia y no con el del documento propio); si no,
+/// manda el documento efectivo, Rechazado con su motivo (callado en salud) si ese es su veredicto, o pendiente de validar.
+/// Una aptitud médica de solo conclusión Aceptada no llega (la función la calla: puede ser «No apto»), así que sigue
+/// pendiente de validar. La subida (<c>SubirDocumentoRequerimientoTecCommand</c> y su adaptador) pide la Query sin
+/// veredictos: solo necesita la aplicabilidad.
 /// </para>
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
@@ -280,12 +281,12 @@ public class ObtenerRequerimientosTecQueryHandler(
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
 
-        // El veredicto vigente de cada (contrato, tipo del Tenant TCE, Documento de origen): el más reciente.
+        // El veredicto de cada (contrato, tipo del Tenant TCE, Documento de origen). Hay una sola evidencia por contrato y
+        // Documento de origen (IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen): un duplicado lanza en vez de elegir.
         var veredictos = (request.ConVeredictos && documentos.Count > 0
                 ? await lectorVeredictos.VeredictosAsync(cancellationToken)
                 : [])
-            .GroupBy(v => (v.ContratoAccesoId, v.TipoDocumentoId, v.DocumentoOrigenId))
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.FechaVeredictoUtc).First());
+            .ToDictionary(v => (v.ContratoAccesoId, v.TipoDocumentoId, v.DocumentoOrigenId));
 
         Documental? Evaluar(IReadOnlyList<RequisitoTecDto> niveles, Guid? trabajadorId, Guid? empresaId)
         {

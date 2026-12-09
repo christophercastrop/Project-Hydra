@@ -91,6 +91,8 @@ public class LecturaVeredictosTecPorAsignacionTests
         Regex.Matches(Cuerpo, "e\\.\"CausaRechazo\"").Should().ContainSingle("la causa no sale por ningún otro camino");
         Regex.Matches(Cuerpo, "e\\.\"MotivoRechazo\"").Should().ContainSingle("el motivo no sale por ningún otro camino");
         Cuerpo.Should().NotContain("\"ConclusionAptitud\"").And.NotContain("<> 'CategoriaEspecialSalud'");
+        // Una aptitud de solo conclusión Aceptada puede ser «No apto»: no sale como veredicto, ni la conclusión por otro camino.
+        normalizado.Should().Contain("AND NOT (e.\"Estado\" = 'Aceptada' AND e.\"SoloConclusionAptitud\")");
         Cuerpo.Should().Contain("v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;");
     }
 

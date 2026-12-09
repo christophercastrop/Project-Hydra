@@ -213,21 +213,6 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task Del_mismo_documento_cuenta_el_veredicto_mas_reciente()
-    {
-        var requisito = Requisito("Formación en altura");
-        _requisitos.Add(requisito);
-        Asignar(trabajadores: [_asignado]);
-        var documento = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
-        Veredicto(requisito, documento, EstadoVeredictoTec.Aceptada, Validada);
-        Veredicto(requisito, documento, EstadoVeredictoTec.Rechazada, Rechazada, "Caducado en origen.");
-
-        var fila = (await Leer()).Should().ContainSingle().Subject;
-
-        fila.Veredicto.Should().Be(new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Rechazada, "Caducado en origen.", Rechazada));
-    }
-
-    [Fact]
     public async Task Un_veredicto_de_un_documento_vencido_no_salva_el_requerimiento_y_sin_veredictos_no_se_leen()
     {
         var requisito = Requisito("Formación en altura");

@@ -7,9 +7,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <summary>
     /// Da consumidor a <c>app_inbound_tec_veredictos()</c>: la pantalla Requerimientos del Tenant TEC enseña el veredicto del
     /// Tenant TCE (Validado o Rechazado con su motivo) sobre cada documento. <c>EndureceFuncionesDefinerInbound</c> le retiró
-    /// <c>EXECUTE</c> hasta que un PR le diera consumidor con la autoridad que le faltaba; este es ese PR (DECISION_LOG del
-    /// 2026-12-08: el veredicto solo para el Tenant TEC autorizado, con Trabajador vivo, participación vigente y Asignación
-    /// individual confirmada).
+    /// <c>EXECUTE</c> hasta que un PR le diera consumidor con la autoridad que le faltaba; este es ese PR. La autoridad se deriva
+    /// de dos entradas del DECISION_LOG del 2026-12-08: «Funciones SQL de Inbound entre Tenants» (solo endurecer; quien dé
+    /// consumidor vuelve a conceder <c>EXECUTE</c> con la participación vigente) y la que exige la Asignación individual
+    /// confirmada para la aptitud, el QR y la entrada. Es la lectura más restrictiva: Trabajador vivo, participación vigente
+    /// y asignación Confirmada.
     /// <para>
     /// <b>Qué cambia respecto del texto vigente</b> (el de <see cref="LecturaInboundPorParticipacion"/>, que ya exigía la
     /// participación vigente del Tenant TEC en el contrato):
@@ -23,6 +25,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// (contrato, tipo del Tenant TCE, sujeto). No identifica a ninguna persona: ese id ya lo recibe el Tenant TEC por
     /// <c>app_inbound_tec_requerimientos()</c>. Cambiar el tipo de retorno obliga a <c>DROP</c> y <c>CREATE</c>, y por eso la
     /// migración repite los privilegios.</item>
+    /// <item>Una evidencia de solo conclusión de aptitud Aceptada no sale: el Tenant TCE la acepta también con la conclusión
+    /// «No apto», que la función nunca revela, así que leerla como «Validado» daría al Tenant TEC un verde falso y leer la
+    /// conclusión revelaría un dato de salud. Hasta que se decida cómo enseñarla, ese requerimiento sigue «Pendiente de
+    /// validar» (<see cref="AptitudAceptadaNoSale"/>). Rechazada sí sale, con su estado y su fecha, como antes.</item>
     /// <item><c>EXECUTE</c> vuelve a <c>cae_app_runtime</c>, como sus hermanas públicas; nunca a Soporte TALVEG ni al
     /// aprovisionamiento ni a <c>PUBLIC</c>.</item>
     /// </list>
@@ -53,6 +59,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             OR e."TrabajadorOrigenId" IN (
                                 SELECT a.id FROM public.app_inbound_trabajadores_del_contrato(v_tec, c."TenantId", c."Id", c."CentroId") a(id)))
             """;
+
+        /// <summary>Una aptitud de solo conclusión Aceptada puede ser «No apto»: no sale como veredicto.</summary>
+        public const string AptitudAceptadaNoSale = """NOT (e."Estado" = 'Aceptada' AND e."SoloConclusionAptitud")""";
 
         public static readonly string CreaFuncionVeredictosTec =
             $$"""
@@ -90,6 +99,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                      WHERE e."TenantOrigenId" = v_tec
                        AND NOT e."EstaEliminado"
                        AND e."Estado" IN ('Aceptada', 'Rechazada')
+                       AND {{AptitudAceptadaNoSale}}
                        AND {{TrabajadorConAsignacionConfirmada}}
                        AND {{LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec}}
                        AND NOT c."EstaEliminado"

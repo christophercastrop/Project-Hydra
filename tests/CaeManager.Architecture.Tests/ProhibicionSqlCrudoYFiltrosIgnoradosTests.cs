@@ -260,9 +260,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Senales/SenalizadorInboundEnBase.cs",
             """dbContext.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({tipo}, {objetoId})", cancellationToken);""")] = 1,
 
-        // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos() de la migración AnadeLecturaVeredictosTec.
+        // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos(), vigente desde LecturaVeredictosTecPorAsignacion.
         // Las evidencias son del Tenant TCE y RLS las oculta, como debe, a la conexión del Tenant TEC; la función toma el Tenant
-        // TEC del contexto firmado, exige el gate D10 y no devuelve ninguna identidad de Gestor CAE. Sin parámetros.
+        // TEC del contexto firmado, exige el gate D10 con la participación vigente y, para un Trabajador, la asignación
+        // Confirmada (C4), y no devuelve ninguna identidad de Gestor CAE. Sin parámetros.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorVeredictosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaVeredicto>($"SELECT * FROM app_inbound_tec_veredictos()").ToListAsync(cancellationToken);""")] = 1,
 

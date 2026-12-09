@@ -73,7 +73,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         }
 
         // Trabajadores del Tenant TEC: uno por cada caso de asignación.
-        var (asignado, pendiente, retirado, eliminado, deOtroContrato, sinAsignacion) = await TrabajadoresTecAsync();
+        var (asignado, pendiente, retirado, eliminado, deOtroContrato, sinAsignacion, anonimizado, rechazado) = await TrabajadoresTecAsync();
 
         ContratoAcceso activo;
         ContratoAcceso otroActivo;
@@ -168,6 +168,12 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
                 ["Trabajador eliminado con asignación Confirmada"] = Evidencia(activo.Id, _tec.Id, formacion.Id, eliminado),
                 ["asignación Confirmada solo a otro contrato"] = Evidencia(activo.Id, _tec.Id, formacion.Id, deOtroContrato),
                 ["Trabajador sin asignación"] = Evidencia(activo.Id, _tec.Id, formacion.Id, sinAsignacion),
+                ["Trabajador anonimizado con asignación Confirmada"] = Evidencia(activo.Id, _tec.Id, formacion.Id, anonimizado),
+                ["asignación Rechazada por el Tenant TCE"] = Evidencia(activo.Id, _tec.Id, formacion.Id, rechazado),
+                // Aptitud de solo conclusión Aceptada, con «Apto» o «No apto»: no sale (la función nunca revela la conclusión).
+                ["aptitud Aceptada con No apto"] = Evidencia(activo.Id, _tec.Id, aptitud.Id, asignado, soloConclusion: true),
+                ["aptitud Aceptada con Apto"] = Evidencia(activo.Id, _tec.Id, aptitud.Id, asignado, soloConclusion: true,
+                    conclusion: ConclusionAptitud.Apto),
                 // Un id que no es un Trabajador del Tenant TEC: la asignación no existe.
                 ["Trabajador inventado"] = Evidencia(activo.Id, _tec.Id, formacion.Id, Guid.NewGuid()),
             };
@@ -198,19 +204,37 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             Asignar(activo, asignado);
             Asignar(activo, retirado);
             Asignar(activo, eliminado);
+            Asignar(activo, anonimizado);
             Asignar(otroActivo, deOtroContrato);
             await tec.SaveChangesAsync();
         }
-        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(4);
+        (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(5);
         await using (var tec = Contexto(_tec.Id))
         {
-            tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
-                _tce.Id, activo.Id, activo.CentroId, pendiente, _usuarioTec, DateTime.UtcNow.AddMinutes(-1)));
+            foreach (var trabajador in new[] { pendiente, rechazado })
+                tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                    _tce.Id, activo.Id, activo.CentroId, trabajador, _usuarioTec, DateTime.UtcNow.AddMinutes(-1)));
             var aRetirar = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.TrabajadorId == retirado);
             aRetirar.Retirar(_usuarioTec, DateTime.UtcNow);
             var trabajadorEliminado = await tec.Trabajadores.SingleAsync(t => t.Id == eliminado);
             trabajadorEliminado.MarcarComoEliminado(_usuarioTec);
+            var trabajadorAnonimizado = await tec.Trabajadores.SingleAsync(t => t.Id == anonimizado);
+            trabajadorAnonimizado.Anonimizar(DateTime.UtcNow);
             await tec.SaveChangesAsync();
+        }
+
+        // El Tenant TCE rechaza una asignación: con el rol de migraciones, como ConfirmacionAsignacionesDePrueba confirma.
+        await using (var propietario = new NpgsqlConnection(_cadena))
+        {
+            await propietario.OpenAsync();
+            await using var rechazar = new NpgsqlCommand(
+                """
+                UPDATE public."AsignacionesTrabajadorContratoAcceso" SET "Estado" = 'Rechazada', "DecididaEnUtc" = now()
+                 WHERE "TenantId" = @tenant AND "TrabajadorId" = @trabajador AND "Estado" = 'PendienteDeConfirmar'
+                """, propietario);
+            rechazar.Parameters.AddWithValue("tenant", _tec.Id);
+            rechazar.Parameters.AddWithValue("trabajador", rechazado);
+            (await rechazar.ExecuteNonQueryAsync()).Should().Be(1);
         }
 
         // Un Tenant TCE con contrato Activo vinculado al mismo Tenant TEC y una evidencia de la Empresa, pero sin la línea Inbound.
@@ -516,26 +540,28 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     // DNI de prueba con su letra de control: el número de orden y la letra que le toca.
     private static string Dni(int i) => $"{i:D8}{"TRWAGMYFPDXBNJZSQVHLCKE"[i % 23]}";
 
-    private async Task<(Guid Asignado, Guid Pendiente, Guid Retirado, Guid Eliminado, Guid DeOtroContrato, Guid SinAsignacion)> TrabajadoresTecAsync()
+    private async Task<(Guid Asignado, Guid Pendiente, Guid Retirado, Guid Eliminado, Guid DeOtroContrato, Guid SinAsignacion,
+        Guid Anonimizado, Guid Rechazado)> TrabajadoresTecAsync()
     {
         await using var contexto = Contexto(_tec.Id);
         var propia = new Empresa("Montajes Moncayo S.L.", "B10380194");
         contexto.Empresas.Add(propia);
         await contexto.SaveChangesAsync();
-        var t = Enumerable.Range(0, 6).Select(i => Trabajador.DeEmpresa(propia.Id, $"Trabajador {i}", "Prueba", Dni(i))).ToArray();
+        var t = Enumerable.Range(0, 8).Select(i => Trabajador.DeEmpresa(propia.Id, $"Trabajador {i}", "Prueba", Dni(i))).ToArray();
         contexto.Trabajadores.AddRange(t);
         await contexto.SaveChangesAsync();
-        return (t[0].Id, t[1].Id, t[2].Id, t[3].Id, t[4].Id, t[5].Id);
+        return (t[0].Id, t[1].Id, t[2].Id, t[3].Id, t[4].Id, t[5].Id, t[6].Id, t[7].Id);
     }
 
     // Cada evidencia con su propio Documento de origen (sin FK: es un identificador del Tenant TEC) y su propia autorización.
-    private EvidenciaInbound Evidencia(Guid contrato, Guid tenantOrigen, Guid tipo, Guid? trabajador, bool soloConclusion = false) =>
+    private EvidenciaInbound Evidencia(Guid contrato, Guid tenantOrigen, Guid tipo, Guid? trabajador, bool soloConclusion = false,
+        ConclusionAptitud conclusion = ConclusionAptitud.NoApto) =>
         EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(contrato, tenantOrigen, Guid.NewGuid(), Guid.NewGuid()), tipo,
             new EvidenciaInbound.Sujeto(trabajador, trabajador is null ? "Montajes Moncayo S.L." : "Trabajador ficticio de Montajes Moncayo",
                 trabajador is null ? "B10380194" : "00000000T"),
             _hoy.AddDays(-20), _hoy.AddDays(300), soloConclusion,
-            soloConclusion ? ConclusionAptitud.NoApto : null,
+            soloConclusion ? conclusion : null,
             soloConclusion ? null : new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencias/{Guid.NewGuid():N}.pdf", HuellaFicticia),
             _gestorTce, Validada);
 
