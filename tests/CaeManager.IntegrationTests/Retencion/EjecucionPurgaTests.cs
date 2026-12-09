@@ -178,7 +178,7 @@ public class EjecucionPurgaTests : IAsyncLifetime
         solicitud.Programar(hoy, _usuarioAutorizador, hoy);
         Guid trabajadorDeBajaId;
         Guid trabajadorConservadoId;
-        PerfilTrabajador versionDeHoy;
+        PerfilTrabajador versionProgramada;
         await using (var siembra = CrearContexto())
         {
             var empresaId = await siembra.Empresas.Select(e => e.Id).FirstAsync();
@@ -193,17 +193,19 @@ public class EjecucionPurgaTests : IAsyncLifetime
             siembra.Asignaciones.AddRange(asignacionDeBaja, new Asignacion(enActivo.Id, _centroId, hoy.AddYears(-1)));
             siembra.PerfilesTrabajador.Add(
                 PerfilTrabajador.Declarar(enActivo.Id, "soldador", ["soldadura"], ["polvo"], "01234567890123", hoy));
-            // IN-43b: el Trabajador del lote ya tiene las versiones de ayer y de hoy; la purga borra todas.
+            // El Trabajador del lote ya tiene una versión vigente y otra futura. La purga borra todas.
             var deAyer = PerfilTrabajador.Declarar(deBaja.Id, "montador", ["soldadura"], ["polvo"], "01234567890123", hoy.AddDays(-1));
-            versionDeHoy = deAyer.Cambiar("soldador", ["soldadura"], ["polvo"], "01234567890123", hoy.AddDays(-1))!;
-            siembra.PerfilesTrabajador.AddRange(deAyer, versionDeHoy);
+            versionProgramada = deAyer.Cambiar("soldador", ["soldadura"], ["polvo"], "01234567890123", hoy.AddDays(1))!;
+            siembra.PerfilesTrabajador.Add(deAyer);
             siembra.SolicitudesPurga.Add(solicitud);
+            await siembra.SaveChangesAsync();
+            siembra.PerfilesTrabajador.Add(versionProgramada);
             await siembra.SaveChangesAsync();
         }
 
-        // Otra conexión confirma el alta de la versión de mañana cuando la purga ya eligió el lote y aún no guardó la anonimización.
+        // Otra conexión confirma una sucesora cuando la purga ya eligió el lote y aún no guardó la anonimización.
         await using var declaracion = CrearContexto(comoRuntime: true);
-        var perfilTardio = versionDeHoy.Cambiar("montador", ["soldadura"], ["polvo"], "01234567890123", hoy)!;
+        var perfilTardio = versionProgramada.Cambiar("montador", ["soldadura"], ["polvo"], "01234567890123", versionProgramada.VigenteDesde)!;
         declaracion.PerfilesTrabajador.Add(perfilTardio);
         var altaTardia = new AntesDeGuardar(ct => declaracion.SaveChangesAsync(ct));
 

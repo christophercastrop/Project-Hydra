@@ -56,11 +56,18 @@ public partial class LecturaInboundBajoRuntimeTests
         var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
         await using (var contexto = Contexto(_contratista.Id))
         {
+            // Reconstruye un historial que ya existía al empezar el día. El disparador queda activo al confirmar la siembra.
+            await using var siembra = await contexto.Database.BeginTransactionAsync();
+            await contexto.Database.ExecuteSqlRawAsync(
+                """ALTER TABLE public."PerfilesTrabajador" DISABLE TRIGGER "TR_PerfilesTrabajador_VersionEmpezadaNoCambia" """);
             var ayer = PerfilTrabajador.Declarar(_ana, "puesto-de-ayer", [], [], "12345678901234", hoy.AddDays(-1));
             var deHoy = ayer.Cambiar(Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234", hoy.AddDays(-1))!;
             var manana = deHoy.Cambiar("puesto-de-manana", [], [], "12345678901234", hoy)!;
             contexto.PerfilesTrabajador.AddRange(ayer, deHoy, manana);
             await contexto.SaveChangesAsync();
+            await contexto.Database.ExecuteSqlRawAsync(
+                """ALTER TABLE public."PerfilesTrabajador" ENABLE TRIGGER "TR_PerfilesTrabajador_VersionEmpezadaNoCambia" """);
+            await siembra.CommitAsync();
         }
 
         var filas = await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id);

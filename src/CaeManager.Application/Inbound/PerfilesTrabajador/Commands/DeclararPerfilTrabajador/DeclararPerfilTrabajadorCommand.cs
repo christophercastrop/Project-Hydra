@@ -19,8 +19,8 @@ namespace CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPer
 /// <b>Vigencia (IN-43b, P-6 y D-1).</b> La primera declaración vale desde hoy; un cambio guarda la versión de mañana, o
 /// sustituye la de mañana si ya la había, y nunca toca la versión vigente hoy (<see cref="PerfilTrabajador.Cambiar"/>). La
 /// <c>Version</c> que se compara es la de la última versión, la que ve quien edita. Dos declaraciones del mismo Trabajador se
-/// serializan con un cerrojo por Tenant propietario y Trabajador, que relee la última versión y toma el día de la base; un
-/// rechazo de los disparadores (versión ya empezada o Trabajador anonimizado) se responde como conflicto o como no encontrado.
+/// serializan con un cerrojo por Tenant propietario y Trabajador. Después se bloquea y revalida al Trabajador y se toma
+/// el día de la base. Un rechazo de los disparadores se responde como conflicto o como Trabajador no encontrado.
 /// </para>
 /// <para>
 /// <b>Señal (IN-43b, B-12).</b> Solo si el alta o la actualización se guardan, se emite la señal sin datos
@@ -102,13 +102,21 @@ public class DeclararPerfilTrabajadorCommandHandler(
             || !await alcanceDatos.TrabajadorVisibleAsync(request.TrabajadorId, cancellationToken))
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
 
-        var perfilId = Guid.Empty;
+        PerfilTrabajador? perfilGuardado = null;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
-            var guardado = await DeclararBajoCerrojoAsync(request, ct);
+            if (await repositorio.BloquearYObtenerHoyAsync(request.TrabajadorId, ct) is not { } hoy)
+                return Result.Fallo(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
+
+            // SaveChanges ya asignó el token definitivo. Si se perdió la respuesta del COMMIT, se recupera el éxito
+            // antes de comprobar el token de la solicitud o de volver a aplicar el cambio.
+            if (perfilGuardado is not null && await repositorio.CoincideVersionGuardadaAsync(perfilGuardado, ct))
+                return Result.Exito();
+
+            var guardado = await DeclararBajoCerrojoAsync(request, hoy, ct);
             if (guardado.EsFallido)
                 return Result.Fallo(guardado.Error);
-            perfilId = guardado.Valor;
+            perfilGuardado = guardado.Valor;
             return Result.Exito();
         }, cancellationToken);
         if (resultado.EsFallido)
@@ -117,6 +125,7 @@ public class DeclararPerfilTrabajadorCommandHandler(
         // shortcut: con P-6 la señal sale el día en que se guarda y el cambio vale desde mañana, así que quien la procese hoy
         // relee la versión de hoy, y el día en que empieza la versión nueva no sale ninguna; mejorarlo en la PR 2b-2 de IN-43b,
         // con el primer consumidor, con una señal (o un barrido diario) el día en que empieza cada versión.
+        var perfilId = perfilGuardado!.Id;
         await SenalarAsync(request.TrabajadorId, perfilId);
         return Result.Exito(perfilId);
     }
@@ -126,13 +135,11 @@ public class DeclararPerfilTrabajadorCommandHandler(
     /// dos declaraciones del mismo Trabajador se ejecutan una tras otra: la segunda relee la última versión que confirmó la
     /// primera y, si trae la <c>Version</c> que leyó, ya no coincide y es conflicto. Con <c>Version</c> vacía (el formulario de
     /// un Trabajador sin perfil) no hay token que comparar: la segunda se aplica sobre la primera como un cambio desde mañana,
-    /// igual que dos envíos seguidos; que eso sea conflicto es una decisión del contrato de concurrencia de la pantalla. El día
-    /// es el de la base tomado con el cerrojo, el reloj del disparador de D-1, así que las dos no pueden decidir con días
-    /// distintos sobre el mismo estado.
+    /// igual que dos envíos seguidos. El disparador de D-1 comprueba el día de la base al guardar.
     /// </summary>
-    private async Task<Result<Guid>> DeclararBajoCerrojoAsync(DeclararPerfilTrabajadorCommand request, CancellationToken cancellationToken)
+    private async Task<Result<PerfilTrabajador>> DeclararBajoCerrojoAsync(
+        DeclararPerfilTrabajadorCommand request, DateOnly hoy, CancellationToken cancellationToken)
     {
-        var hoy = await repositorio.BloquearYObtenerHoyAsync(request.TrabajadorId, cancellationToken);
         PerfilTrabajador declaracion;
         try
         {
@@ -141,14 +148,14 @@ public class DeclararPerfilTrabajadorCommandHandler(
         }
         catch (ArgumentException ex)
         {
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Invalido(ex.Message));
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Invalido(ex.Message));
         }
 
         if (!await repositorio.ActividadesActivasAsync(declaracion.CodigosActividades, cancellationToken))
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.ActividadNoActiva);
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.ActividadNoActiva);
 
         if (!await repositorio.RiesgosActivosAsync(declaracion.CodigosRiesgos, cancellationToken))
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.RiesgoNoActivo);
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.RiesgoNoActivo);
 
         // La versión que se guarda: la primera (desde hoy), una nueva desde mañana o la de mañana sustituida (P-6, D-1).
         PerfilTrabajador guardada;
@@ -156,7 +163,7 @@ public class DeclararPerfilTrabajadorCommandHandler(
         if (ultima is not null)
         {
             if (ConcurrenciaOptimista.Verificar(ultima, request.Version, "este perfil") is { } conflicto)
-                return Result.Fallo<Guid>(conflicto);
+                return Result.Fallo<PerfilTrabajador>(conflicto);
 
             var nueva = ultima.Cambiar(declaracion.CodigoPuesto, declaracion.CodigosActividades,
                 declaracion.CodigosRiesgos, declaracion.CodigoConvenio, hoy);
@@ -167,7 +174,7 @@ public class DeclararPerfilTrabajadorCommandHandler(
         else
         {
             if (request.Version != Guid.Empty)
-                return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
+                return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Conflicto);
             repositorio.Agregar(declaracion);
             guardada = declaracion;
         }
@@ -179,22 +186,20 @@ public class DeclararPerfilTrabajadorCommandHandler(
         catch (DbUpdateException ex) when (guardada != ultima && ex.InnerException is DbException { SqlState: "23505" })
         {
             // Otra declaración dio de alta a la vez la misma versión sin pasar por el cerrojo (la ranura anterior del relevo).
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Conflicto);
         }
         catch (PerfilTrabajadorRechazadoPorLaBaseException ex) when (ex.Motivo == MotivoRechazoPerfilTrabajador.VersionEmpezada)
         {
-            // La versión de mañana que se sustituía ya ha empezado para la base (medianoche entre el cerrojo y el guardado), y
-            // el disparador de D-1 la protege: lo que se editaba ya no es lo que hay, se vuelve a abrir.
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
+            // La medianoche entre el cerrojo y el guardado puede hacer que la sucesora que se quería insertar o sustituir
+            // ya haya empezado para la base.
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Conflicto);
         }
         catch (PerfilTrabajadorRechazadoPorLaBaseException ex) when (ex.Motivo == MotivoRechazoPerfilTrabajador.TrabajadorAnonimizado)
         {
-            // La anonimización confirmó entre la comprobación inicial y el guardado, en el alta o en la sustitución: el
-            // Trabajador ya no existe para el perfil, como si la comprobación lo hubiera visto.
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
         }
 
-        return Result.Exito(guardada.Id);
+        return Result.Exito(guardada);
     }
 
     /// <summary>

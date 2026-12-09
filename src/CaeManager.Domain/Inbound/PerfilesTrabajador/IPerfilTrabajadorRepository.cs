@@ -7,11 +7,14 @@ public interface IPerfilTrabajadorRepository
     Task<bool> RiesgosActivosAsync(IReadOnlyList<string> codigosRiesgos, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Serializa las declaraciones del perfil de un Trabajador por Tenant propietario y Trabajador hasta el final de la
-    /// transacción en curso, y devuelve el día de negocio de la base tomado ya con el cerrojo, el mismo reloj que usa el
-    /// disparador de D-1. Solo vale dentro de una transacción: fuera de ella lanza.
+    /// Serializa las declaraciones por Tenant propietario y Trabajador. Después del cerrojo, bloquea y revalida al
+    /// Trabajador antes de acceder a sus versiones, en el mismo orden que la purga. Devuelve el día de la base después
+    /// del bloqueo, o nulo si el Trabajador no está disponible. Solo vale dentro de una transacción.
     /// </summary>
-    Task<DateOnly> BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken);
+    Task<DateOnly?> BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken);
+
+    /// <summary>Comprueba en la base si un intento previo confirmó exactamente esta versión del Perfil del Trabajador.</summary>
+    Task<bool> CoincideVersionGuardadaAsync(PerfilTrabajador esperada, CancellationToken cancellationToken);
 
     /// <summary>La última versión del perfil del Trabajador (la de inicio más reciente, que puede ser la de mañana), o nulo.</summary>
     Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken);

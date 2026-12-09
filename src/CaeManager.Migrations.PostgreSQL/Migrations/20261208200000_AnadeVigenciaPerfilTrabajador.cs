@@ -13,12 +13,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <item><b>Datos.</b> <c>VigenteDesde</c> llega con el valor por defecto de hoy (Europe/Madrid), que PostgreSQL evalúa una
     /// vez al añadir la columna: cada perfil existente queda como versión vigente desde el día de la migración, porque la tabla
     /// no guarda su fecha de alta.</item>
-    /// <item><b>Una versión ya empezada no cambia</b> (<see cref="VersionEmpezadaNoCambia"/>): un disparador rechaza todo UPDATE
-    /// de una versión que empieza hoy o antes, y el cambio de su día o de su Trabajador. <c>cae_app_runtime</c> ya no tenía
-    /// <c>UPDATE</c> sobre esas dos columnas, y la columna nueva no lo gana. El INSERT y el DELETE no cambian: el alta de una
-    /// versión con un día ya vivido la impide el dominio (<c>PerfilTrabajador.Cambiar</c>), no la base. El día del disparador
-    /// sale de <c>clock_timestamp()</c>, no de <c>now()</c>: una transacción empezada antes de la medianoche de Madrid y que
-    /// actualiza después ya ve empezada la versión que entró en vigor.</item>
+    /// <item><b>Una versión ya empezada no cambia</b> (<see cref="VersionEmpezadaNoCambia"/>): el disparador rechaza
+    /// el UPDATE de una versión empezada o el cambio de su día o Trabajador. Una versión sucesora solo se puede insertar
+    /// con fecha posterior al día en curso. La primera puede valer desde hoy. El disparador usa <c>clock_timestamp()</c>
+    /// en Europe/Madrid para aplicar el día real del INSERT o UPDATE aunque la transacción empezara el día anterior.</item>
     /// <item><b>Lectura entre Tenants.</b> <c>app_inbound_perfiles_del_contrato</c> devuelve, por Trabajador, la versión de
     /// inicio más reciente que no pasa de hoy (<see cref="PerfilesDelContratoVigente"/>). Nada más cambia: guardias,
     /// condición de X-1 y C4, traza, READ COMMITTED y la ausencia de <c>EXECUTE</c> para los roles de aplicación.
@@ -45,10 +43,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 SECURITY INVOKER
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
+            DECLARE
+                v_hoy date := (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date;
             BEGIN
-                IF OLD."VigenteDesde" <= (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date
-                   OR NEW."VigenteDesde" IS DISTINCT FROM OLD."VigenteDesde"
-                   OR NEW."TrabajadorId" IS DISTINCT FROM OLD."TrabajadorId" THEN
+                IF (CASE WHEN TG_OP = 'INSERT' THEN
+                       NEW."VigenteDesde" <= v_hoy AND EXISTS (
+                           SELECT 1 FROM public."PerfilesTrabajador" p
+                            WHERE p."TenantId" = NEW."TenantId" AND p."TrabajadorId" = NEW."TrabajadorId"
+                       )
+                   ELSE
+                       OLD."VigenteDesde" <= v_hoy
+                       OR NEW."VigenteDesde" IS DISTINCT FROM OLD."VigenteDesde"
+                       OR NEW."TrabajadorId" IS DISTINCT FROM OLD."TrabajadorId"
+                   END) THEN
                     RAISE EXCEPTION 'Una versión del perfil ya empezada no cambia (D-1): un cambio vale desde mañana.'
                         USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_PerfilesTrabajador_VersionEmpezadaNoCambia';
                 END IF;
@@ -58,7 +65,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             $$;
 
             CREATE TRIGGER "TR_PerfilesTrabajador_VersionEmpezadaNoCambia"
-                BEFORE UPDATE ON public."PerfilesTrabajador"
+                BEFORE INSERT OR UPDATE ON public."PerfilesTrabajador"
                 FOR EACH ROW EXECUTE FUNCTION public.perfil_trabajador_version_empezada_no_cambia();
             """.ReplaceLineEndings("\n");
 

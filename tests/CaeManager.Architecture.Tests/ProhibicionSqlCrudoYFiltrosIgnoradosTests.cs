@@ -228,12 +228,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
             """var filas = await dbContext.Database.SqlQuery<FilaPerfil>($"SELECT * FROM app_inbound_perfiles_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
 
         // IN-43b (revisión Codex de la #383, media 3): cerrojo de DeclararPerfilTrabajadorCommand por Tenant propietario y
-        // Trabajador, como CandadoEmpresaPropia. Solo toma pg_advisory_xact_lock con la clave de la fila del Trabajador, que la
-        // RLS de cae_app_runtime limita al Tenant en curso; el id va parametrizado y exige una transacción abierta. El día se lee
-        // de clock_timestamp() en Europe/Madrid, el reloj del disparador TR_PerfilesTrabajador_VersionEmpezadaNoCambia; no toca filas.
+        // Trabajador, como CandadoEmpresaPropia. Con la clave parametrizada del Tenant propietario y del Trabajador, el SQL
+        // toma pg_advisory_xact_lock y después FOR SHARE sobre el Trabajador disponible, en el orden de la purga. El día se lee
+        // de clock_timestamp() en Europe/Madrid, el reloj del disparador TR_PerfilesTrabajador_VersionEmpezadaNoCambia.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
-        [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs",
-            """".SqlQuery<DateOnly>($"""SELECT (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date AS "Value" """)"""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", ".SqlQuery<DateOnly?>(")] = 1,
 
         // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif(p_cif) de la migración
         // AnadeCotejoCifInbound. La Empresa propia del Tenant TEC es de otro Tenant y RLS la oculta, como debe, a la conexión

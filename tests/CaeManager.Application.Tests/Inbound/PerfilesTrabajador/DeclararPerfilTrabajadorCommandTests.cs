@@ -516,12 +516,15 @@ public class DeclararPerfilTrabajadorCommandTests
         }
 
         // Como la base: el día de Madrid del reloj en el momento del cerrojo.
-        public Task<DateOnly> BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken)
+        public Task<DateOnly?> BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken)
         {
             Llamadas?.Add("Bloquear");
             AlBloquear?.Invoke();
-            return Task.FromResult(DiaDeNegocio.Hoy(reloj));
+            return Task.FromResult<DateOnly?>(trabajadorId == TrabajadorDelTenant ? DiaDeNegocio.Hoy(reloj) : null);
         }
+
+        public Task<bool> CoincideVersionGuardadaAsync(PerfilTrabajador esperada, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("Esta transacción falsa no reintenta.");
 
         // Como la base: la de inicio más reciente. Perfil es la última dada de alta, que siempre es esa.
         public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken)

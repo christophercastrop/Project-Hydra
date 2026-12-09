@@ -54,19 +54,19 @@ public class VigenciaPerfilTrabajadorEsquemaTests
     }
 
     [Fact]
-    public void El_disparador_solo_deja_cambiar_la_version_que_aun_no_ha_empezado()
+    public void El_disparador_rechaza_cambios_y_altas_de_sucesoras_que_ya_habrian_empezado()
     {
         // Mata: comparar con «<» (la versión de hoy se podría reescribir) o dejar mover el día o el Trabajador de una versión.
-        // El disparador vigila solo el UPDATE: el día de inicio de un alta lo decide el dominio (PerfilTrabajador.Cambiar), y
-        // cambiar eso es una decisión aparte, no un efecto lateral de este texto.
         var sql = Normalizar(AnadeVigenciaPerfilTrabajador.VersionEmpezadaNoCambia);
-        sql.Should().Contain("IF OLD.\"VigenteDesde\" <= (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date " +
+        sql.Should().Contain("IF (CASE WHEN TG_OP = 'INSERT' THEN NEW.\"VigenteDesde\" <= v_hoy AND EXISTS (" +
+                             " SELECT 1 FROM public.\"PerfilesTrabajador\" p " +
+                             "WHERE p.\"TenantId\" = NEW.\"TenantId\" AND p.\"TrabajadorId\" = NEW.\"TrabajadorId\" ) " +
+                             "ELSE OLD.\"VigenteDesde\" <= v_hoy " +
                              "OR NEW.\"VigenteDesde\" IS DISTINCT FROM OLD.\"VigenteDesde\" " +
-                             "OR NEW.\"TrabajadorId\" IS DISTINCT FROM OLD.\"TrabajadorId\" THEN RAISE EXCEPTION")
+                             "OR NEW.\"TrabajadorId\" IS DISTINCT FROM OLD.\"TrabajadorId\" END) THEN RAISE EXCEPTION")
             .And.Contain("USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_PerfilesTrabajador_VersionEmpezadaNoCambia'; END IF; RETURN NEW;")
-            .And.Contain("BEFORE UPDATE ON public.\"PerfilesTrabajador\" FOR EACH ROW")
-            .And.Contain("SECURITY INVOKER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
-            .And.NotContain("INSERT");
+            .And.Contain("BEFORE INSERT OR UPDATE ON public.\"PerfilesTrabajador\" FOR EACH ROW")
+            .And.Contain("SECURITY INVOKER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
     }
 
     [Fact]

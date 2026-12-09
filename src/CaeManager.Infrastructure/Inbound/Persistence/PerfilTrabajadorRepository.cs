@@ -37,24 +37,47 @@ public class PerfilTrabajadorRepository(CaeManagerDbContext dbContext) : IPerfil
     /// <summary>Espacio de clave del cerrojo; la clave lleva el Tenant propietario del Trabajador, que sale de su fila.</summary>
     public const string Espacio = "app.perfil_trabajador:";
 
-    public async Task<DateOnly> BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken)
+    public async Task<DateOnly?> BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken)
     {
         if (dbContext.Database.CurrentTransaction is null)
             throw new InvalidOperationException("El cerrojo del perfil del Trabajador solo vale dentro de una transacción.");
 
-        // pg_advisory_xact_lock se suelta con el COMMIT o el ROLLBACK. La fila del Trabajador la filtra la RLS del Tenant en
-        // curso: un Trabajador ajeno no toma cerrojo, y su guardado lo rechazan la RLS y la FK compuesta.
+        // pg_advisory_xact_lock se suelta con el COMMIT o el ROLLBACK.
+        var tenantId = dbContext.TenantPropietarioId;
         await dbContext.Database.ExecuteSqlAsync(
             $"""
             SELECT pg_advisory_xact_lock(hashtextextended({Espacio} || t."TenantId"::text || ':' || t."Id"::text, 0))
               FROM "Trabajadores" t
-             WHERE t."Id" = {trabajadorId}
+             WHERE t."Id" = {trabajadorId} AND t."TenantId" = {tenantId}
             """, cancellationToken);
 
-        // clock_timestamp(), no now(): el día de después de esperar al cerrojo, con el reloj del disparador de D-1.
+        // La purga toma primero la fila del Trabajador y luego borra sus versiones. FOR SHARE espera a esa escritura,
+        // revalida la fila y la protege hasta el COMMIT. El día se toma después de ambas esperas.
         return await dbContext.Database
-            .SqlQuery<DateOnly>($"""SELECT (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date AS "Value" """)
-            .SingleAsync(cancellationToken);
+            .SqlQuery<DateOnly?>(
+                $"""
+                SELECT (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date AS "Value"
+                 WHERE EXISTS (
+                    SELECT 1 FROM "Trabajadores" t
+                     WHERE t."Id" = {trabajadorId} AND t."TenantId" = {tenantId}
+                       AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL
+                       FOR SHARE
+                )
+                """)
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<bool> CoincideVersionGuardadaAsync(PerfilTrabajador esperada, CancellationToken cancellationToken)
+    {
+        var persistida = await dbContext.PerfilesTrabajador.AsNoTracking().SingleOrDefaultAsync(
+            p => p.Id == esperada.Id && p.Version == esperada.Version && p.TenantId == esperada.TenantId
+                 && p.TrabajadorId == esperada.TrabajadorId, cancellationToken);
+        return persistida is not null
+            && persistida.VigenteDesde == esperada.VigenteDesde
+            && persistida.CodigoPuesto == esperada.CodigoPuesto
+            && persistida.CodigoConvenio == esperada.CodigoConvenio
+            && persistida.CodigosActividades.SequenceEqual(esperada.CodigosActividades, StringComparer.Ordinal)
+            && persistida.CodigosRiesgos.SequenceEqual(esperada.CodigosRiesgos, StringComparer.Ordinal);
     }
 
     public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
