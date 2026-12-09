@@ -97,6 +97,7 @@ public class ValidarEvidenciaInboundCommandHandler(
             new ValidarEvidenciaInboundCommandValidator().ValidateAndThrow(request);
 
         return await serializacionFechas.EjecutarAsync<Result>(evidencia.ContratoAccesoId, evidencia.DocumentoOrigenId,
+            referenciaArchivoAutorizado: null,
             async ct => await LecturaInboundAutoridad.PuedeLeerAsync(evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
                 ? null : Result.Fallo(EvidenciaInboundErrores.NoEncontrada),
             async (original, bloqueado, ct) =>

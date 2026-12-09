@@ -468,7 +468,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                      () => lector.DocumentosAutorizadosAsync(_vigente.Id),
                      () => lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador),
                      () => contexto.Database.SqlQuery<int>($"""
-                         SELECT 1 AS "Value" FROM public.app_inbound_bloquear_fechas_documento({_vigente.Id}, {_deTrabajador})
+                         SELECT 1 AS "Value" FROM public.app_inbound_bloquear_fechas_documento({_vigente.Id}, {_deTrabajador}, NULL)
                          """).ToListAsync(),
                  })
         {
@@ -595,7 +595,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         {
             ["app_inbound_autorizacion_del_contrato"] = "p_contrato uuid",
             ["app_inbound_documentos_autorizados"] = "p_contrato uuid",
-            ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid",
+            ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
             // Lectura inversa X-2 (demo Inbound, P0a): sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_requerimientos"] = "",
@@ -754,7 +754,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData("app_inbound_autorizacion_del_contrato(uuid)", "SELECT * FROM public.app_inbound_autorizacion_del_contrato(NULL)")]
     [InlineData("app_inbound_documentos_autorizados(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados(NULL)")]
-    [InlineData("app_inbound_bloquear_fechas_documento(uuid,uuid)", "SELECT * FROM public.app_inbound_bloquear_fechas_documento(NULL, NULL)")]
+    [InlineData("app_inbound_bloquear_fechas_documento(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_fechas_documento(NULL, NULL, NULL)")]
     [InlineData("app_inbound_archivo_autorizado(uuid,uuid)", "SELECT * FROM public.app_inbound_archivo_autorizado(NULL, NULL)")]
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
@@ -1253,7 +1253,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                      () => lector.DocumentosAutorizadosAsync(_vigente.Id),
                      () => lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador),
                      () => contexto.Database.SqlQuery<int>($"""
-                         SELECT 1 AS "Value" FROM public.app_inbound_bloquear_fechas_documento({_vigente.Id}, {_deTrabajador})
+                         SELECT 1 AS "Value" FROM public.app_inbound_bloquear_fechas_documento({_vigente.Id}, {_deTrabajador}, NULL)
                          """).ToListAsync(),
                  })
         {

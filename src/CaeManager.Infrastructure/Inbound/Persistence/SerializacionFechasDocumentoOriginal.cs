@@ -5,6 +5,8 @@ using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
@@ -14,7 +16,8 @@ public sealed class SerializacionFechasDocumentoOriginal(
     : ISerializacionFechasDocumentoOriginal
 {
     public async Task<TResult> EjecutarAsync<TResult>(
-        Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarCartera,
+        Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado,
+        Func<CancellationToken, Task<TResult?>> comprobarCartera,
         Func<DocumentoInboundDto?, FechasDocumentoOriginalBloqueado?, CancellationToken, Task<TResult>> operacion,
         CancellationToken cancellationToken,
         Action? confirmarOConservarEfectos = null)
@@ -44,7 +47,8 @@ public sealed class SerializacionFechasDocumentoOriginal(
                     FechasDocumentoOriginalBloqueado? fechas = null;
                     if (original is not null)
                     {
-                        var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId})").ToListAsync(dentro);
+                        var referencia = new NpgsqlParameter { NpgsqlDbType = NpgsqlDbType.Text, Value = (object?)referenciaArchivoAutorizado ?? DBNull.Value };
+                        var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);
                         fechas = filas.SingleOrDefault();
 
                         invalidadorAlcance.Invalidar();

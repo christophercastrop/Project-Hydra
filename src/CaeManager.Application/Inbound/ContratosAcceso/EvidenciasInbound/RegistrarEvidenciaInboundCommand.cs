@@ -66,10 +66,11 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>Autoridad de <see cref="LecturaInboundAutoridad"/> (rol que valida y cartera sobre el Cliente empresarial del
 /// contrato); lo que no pasa, o no se ve, responde «no encontrado».</item>
 /// <item>Una evidencia por Documento original y contrato: si ya hay una, <see cref="EvidenciaInboundErrores.YaRegistrada"/>
-/// sin leer ni copiar nada. El índice único <c>(TenantId, ContratoAccesoId, DocumentoOrigenId)</c> lo repite en la base.</item>
+/// sin leer ni copiar nada. Se vuelve a comprobar bajo el bloqueo para detectar otro registro que confirmó durante la
+/// espera. El índice único <c>(TenantId, ContratoAccesoId, DocumentoOrigenId)</c> lo repite en la base.</item>
 /// <item>Lectura por <see cref="ILectorDocumentosInbound"/> fuera de la transacción que guarda el veredicto para conservar
-/// su traza en el Tenant propietario. La comprobación final de fechas bloquea la fila del Documento hasta el fin de esa
-/// transacción.</item>
+/// su traza en el Tenant propietario. La comprobación final de fechas y de la referencia del binario bloquea la fila del
+/// Documento hasta el fin de esa transacción.</item>
 /// <item>D-12.2: si el veredicto es Validar y hay impersonación, <see cref="EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible"/>
 /// antes de leer nada (<see cref="GuardaD12"/>).</item>
 /// <item>D-12: si el veredicto es Validar y la lectura marca la versión como subida por quien lee
@@ -127,9 +128,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (contrato?.TenantContratistaId is not { } tenantContratista)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
 
-        if (await evidenciasContext.EvidenciasInbound.AnyAsync(
-                e => e.ContratoAccesoId == request.ContratoAccesoId && e.DocumentoOrigenId == request.DocumentoOrigenId,
-                cancellationToken))
+        if (await YaRegistradaAsync(cancellationToken))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.YaRegistrada);
 
         var tipo = await tiposContext.TiposDocumento
@@ -201,7 +200,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         var conservarCopia = false;
         if (soloConclusion)
-            return await GuardarConFechasVigentesAsync(archivoCopiado: null);
+            return await GuardarConOriginalVigenteAsync(archivoCopiado: null, referenciaArchivoAutorizado: null);
 
         var archivo = await lector.ArchivoAutorizadoAsync(request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
         if (archivo is null)
@@ -233,7 +232,7 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         try
         {
-            return await GuardarConFechasVigentesAsync(new EvidenciaInbound.ArchivoCopiado(copia, huella));
+            return await GuardarConOriginalVigenteAsync(new EvidenciaInbound.ArchivoCopiado(copia, huella), archivo.ArchivoUrl);
         }
         catch (Exception error) when (conservarCopia)
         {
@@ -246,16 +245,24 @@ public class RegistrarEvidenciaInboundCommandHandler(
                 await BorrarCopiaSinEvidenciaAsync(copia);
         }
 
-        Task<Result<Guid>> GuardarConFechasVigentesAsync(EvidenciaInbound.ArchivoCopiado? archivoCopiado) =>
-            serializacionFechas.EjecutarAsync<Result<Guid>>(request.ContratoAccesoId, request.DocumentoOrigenId,
+        Task<bool> YaRegistradaAsync(CancellationToken ct) =>
+            evidenciasContext.EvidenciasInbound.AnyAsync(
+                e => e.ContratoAccesoId == request.ContratoAccesoId && e.DocumentoOrigenId == request.DocumentoOrigenId, ct);
+
+        Task<Result<Guid>> GuardarConOriginalVigenteAsync(
+            EvidenciaInbound.ArchivoCopiado? archivoCopiado, string? referenciaArchivoAutorizado) =>
+            serializacionFechas.EjecutarAsync<Result<Guid>>(request.ContratoAccesoId, request.DocumentoOrigenId, referenciaArchivoAutorizado,
                 async ct => await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
                     ? null : Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada),
                 async (listado, bloqueado, ct) =>
                 {
                     if (listado is null || bloqueado is null)
                         return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+                    if (await YaRegistradaAsync(ct))
+                        return Result.Fallo<Guid>(EvidenciaInboundErrores.YaRegistrada);
                     if (!bloqueado.CoincidenCon(listado)
-                        || !request.FechasVistas!.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento))
+                        || !request.FechasVistas!.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento)
+                        || (archivoCopiado is not null && !bloqueado.ArchivoCoincide))
                         return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
                     var evidencia = EvidenciaInbound.Registrar(

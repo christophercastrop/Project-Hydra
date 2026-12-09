@@ -713,6 +713,34 @@ public class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task Si_las_fechas_cambian_durante_la_copia_el_veredicto_no_usa_las_nuevas()
+    {
+        var corregido = _lector.Documentos[0] with { FechaVencimiento = FechasDelOriginal.Vencimiento!.Value.AddDays(1) };
+        _almacen.DespuesDeCopiar = () => _lector.Documentos[0] = corregido;
+
+        var resultado = await Registrar().Handle(Comando(), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados.Should().ContainSingle().Which.Referencia);
+    }
+
+    [Fact]
+    public async Task Si_el_binario_cambia_durante_la_copia_el_veredicto_descarta_la_copia_anterior()
+    {
+        _almacen.DespuesDeCopiar = () => _lector.Referencia = $"{_tenantContratista:N}/firmado.pdf";
+
+        var resultado = await Registrar().Handle(Comando(), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _originales.Aperturas.Should().Equal([(_tenantContratista, _referenciaOriginal)]);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados.Should().ContainSingle().Which.Referencia);
+    }
+
+    [Fact]
     public async Task Revalidar_aborta_si_cambia_la_emision_del_original_aunque_la_evidencia_conserve_las_fechas_vistas()
     {
         var evidencia = await RechazadaAsync();
@@ -1117,7 +1145,8 @@ public class EvidenciasInboundTests
         public Exception? FalloConConfirmacionPosible { get; set; }
 
         public async Task<TResult> EjecutarAsync<TResult>(
-            Guid contratoAccesoId, Guid documentoId, Func<CancellationToken, Task<TResult?>> comprobarCartera,
+            Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado,
+            Func<CancellationToken, Task<TResult?>> comprobarCartera,
             Func<DocumentoInboundDto?, FechasDocumentoOriginalBloqueado?, CancellationToken, Task<TResult>> operacion,
             CancellationToken cancellationToken, Action? confirmarOConservarEfectos = null) where TResult : Result
         {
@@ -1127,7 +1156,9 @@ public class EvidenciasInboundTests
             var listado = documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
             AntesDeBloquear?.Invoke();
             var fila = listado is null ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
-            var bloqueado = fila is null ? null : new FechasDocumentoOriginalBloqueado(fila.FechaEmision, fila.FechaVencimiento, Guid.NewGuid());
+            var coincideArchivo = referenciaArchivoAutorizado is not null && referenciaArchivoAutorizado == lector.Referencia
+                && fila is { SoloConclusionAptitud: false };
+            var bloqueado = fila is null ? null : new FechasDocumentoOriginalBloqueado(fila.FechaEmision, fila.FechaVencimiento, coincideArchivo);
             if (await comprobarCartera(cancellationToken) is { } revocada)
                 return revocada;
             var resultado = await operacion(listado, bloqueado, cancellationToken);
@@ -1186,6 +1217,7 @@ public class EvidenciasInboundTests
     {
         public List<(string Referencia, byte[] Contenido)> Guardados { get; } = [];
         public List<string> Eliminados { get; } = [];
+        public Action? DespuesDeCopiar { get; set; }
 
         public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
@@ -1194,6 +1226,7 @@ public class EvidenciasInboundTests
             var referencia = $"tenant-del-cliente-empresarial/{Guid.NewGuid():N}{Path.GetExtension(nombreArchivoOriginal)}";
             Guardados.Add((referencia, memoria.ToArray()));
             orden.Add("GuardarCopia");
+            DespuesDeCopiar?.Invoke();
             return Task.FromResult(referencia);
         }
 

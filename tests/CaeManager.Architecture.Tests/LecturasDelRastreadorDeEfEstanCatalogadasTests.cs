@@ -33,6 +33,8 @@ public class LecturasDelRastreadorDeEfEstanCatalogadasTests
 
     private static readonly Dictionary<string, (int Usos, string Motivo)> LocalCatalogado = new()
     {
+        ["src/CaeManager.Infrastructure/Inbound/Persistence/EvidenciaInboundRepository.cs"] =
+            (1, "solo desvincula la evidencia ya rastreada por Id antes de releerla de la base; no devuelve datos de .Local, la lectura real pasa por el filtro de Tenant"),
         ["src/CaeManager.Infrastructure/Persistence/Repositories/AlertaCriticaRepository.cs"] =
             (1, "deduplica la alerta añadida en la misma unidad de trabajo; el predicado exige el Tenant actual"),
         ["src/CaeManager.Infrastructure/Persistence/Repositories/RelacionEmpresarialRepository.cs"] =

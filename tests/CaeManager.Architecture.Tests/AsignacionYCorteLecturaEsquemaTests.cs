@@ -137,24 +137,27 @@ public class AsignacionYCorteLecturaEsquemaTests
     }
 
     [Fact]
-    public void El_bloqueo_reutiliza_la_autorizacion_del_listado_y_solo_devuelve_fechas_y_version()
+    public void El_bloqueo_reutiliza_la_autorizacion_del_listado_y_devuelve_fechas_y_resultado_del_cotejo()
     {
         var migracion = new BloqueaFechasDeDocumentoOriginalInbound();
         const string nombre = "app_inbound_bloquear_fechas_documento";
-        const string firma = "public.app_inbound_bloquear_fechas_documento(uuid, uuid)";
+        const string firma = "public.app_inbound_bloquear_fechas_documento(uuid, uuid, text)";
         var up = migracion.UpOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>().Which.Sql;
         var cuerpo = Normalizar(Cuerpo(up, nombre));
 
-        up.Should().Contain("""RETURNS TABLE("FechaEmision" date, "FechaVencimiento" date, "Version" uuid)""")
+        up.Should().Contain("""RETURNS TABLE("FechaEmision" date, "FechaVencimiento" date, "ArchivoCoincide" boolean)""")
             .And.Contain("LANGUAGE plpgsql SECURITY DEFINER")
             .And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'")
             .And.Contain($"REVOKE ALL ON FUNCTION {firma} FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
             .And.Contain($"GRANT EXECUTE ON FUNCTION {firma} TO cae_app_runtime;");
         cuerpo.Should().Contain("rolname = current_user AND (rolsuper OR rolbypassrls)")
             .And.Contain("NOT COALESCE(public.app_ctx_valido(), false) OR public.app_ctx_tenant_id() IS NULL OR public.app_ctx_usuario_id() IS NULL")
+            .And.Contain("pg_catalog.current_setting('transaction_isolation') <> 'read committed'")
+            .And.Contain("USING ERRCODE = '25000'")
             .And.Contain("FOR UPDATE OF d;")
-            .And.Contain("""RETURN QUERY SELECT d."FechaEmision", d."FechaVencimiento", d."Version" """.TrimEnd())
-            .And.NotContainAny(["AccesosLecturaInbound", "INSERT INTO", "UPDATE public.", "DELETE FROM"]);
+            .And.Contain("""RETURN QUERY SELECT d."FechaEmision", d."FechaVencimiento", COALESCE(d."ArchivoUrl" = p_archivo AND NOT td."SoloConclusionAptitud", false)""")
+            .And.Contain("EXCEPTION WHEN SQLSTATE 'Z1001' THEN")
+            .And.NotContainAny(["AccesosLecturaInbound", "INSERT INTO", "UPDATE public.", "DELETE FROM", "\"Version\""]);
         Regex.Matches(cuerpo, @"FROM public\.app_inbound_lectura_del_contrato\(").Should().HaveCount(3,
             "el contrato se comprueba al resolver el Tenant propietario, antes de bloquear y tras una posible espera");
         Regex.Matches(cuerpo, @"SELECT public\.app_inbound_documentos_del_contrato\(").Should().HaveCount(2,
