@@ -49,7 +49,7 @@ public partial class BloqueaFechasDeDocumentoOriginalInbound : Migration
                     RAISE EXCEPTION 'El bloqueo del Documento original exige READ COMMITTED para ver las revocaciones confirmadas.' USING ERRCODE = '25000';
                 END IF;
                 v_lector := public.app_ctx_tenant_id();
-                v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;
+                v_hoy := (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date;
                 SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(v_lector, p_contrato, v_hoy);
                 IF NOT FOUND THEN
                     RETURN;
@@ -63,6 +63,8 @@ public partial class BloqueaFechasDeDocumentoOriginalInbound : Migration
                         RAISE SQLSTATE 'Z1001';
                     END IF;
 
+                    -- La espera puede cruzar la medianoche de Madrid.
+                    v_hoy := (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date;
                     -- La nueva sentencia ve las bajas y revocaciones confirmadas durante la espera.
                     RETURN QUERY SELECT d."FechaEmision", d."FechaVencimiento",
                         COALESCE(d."ArchivoUrl" = p_archivo AND NOT td."SoloConclusionAptitud", false)

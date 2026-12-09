@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
@@ -711,13 +712,61 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             });
 
         resultado.Should().BeEmpty("el consentimiento se revocó mientras la sentencia esperaba el Documento");
-        // La transacción lectora sigue abierta. NOWAIT falla con 55P03 si la denegación retuvo el bloqueo.
-        await using var otraConexion = Contexto(_contratista.Id, _usuarioContratista);
-        var filas = await otraConexion.Database.SqlQuery<Guid>($"""
-            SELECT "Id" AS "Value" FROM public."Documentos" WHERE "Id" = {_formacion} FOR UPDATE NOWAIT
-            """).ToListAsync();
-        filas.Should().Equal(_formacion);
+        await ComprobarQueElDocumentoNoSigueBloqueadoAsync();
         (await AccesosEnElTenantPropietarioAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_cambio_de_dia_durante_la_espera_deniega_y_libera_el_bloqueo_bajo_runtime()
+    {
+        var ultimoDiaVigente = _hoy.AddDays(2);
+        await using (var contexto = Contexto(_lector.Id))
+        {
+            var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato.Id);
+            contrato.Actualizar(ultimoDiaVigente, contrato.Notas, _usuarioLector, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var propietario = new NpgsqlConnection(_cadena);
+        await propietario.OpenAsync();
+        // El clon de este test sustituye la conversión a día local y conserva el reloj de la función desplegada.
+        await using var preparar = new NpgsqlCommand(
+            """
+            CREATE TABLE public.prueba_medianoche (dia date NOT NULL, medianoche timestamptz NOT NULL);
+            INSERT INTO public.prueba_medianoche VALUES (@dia, 'infinity');
+            CREATE FUNCTION public.prueba_dia_negocio(p_instante timestamptz) RETURNS date
+                LANGUAGE sql VOLATILE SET search_path TO 'pg_catalog', 'pg_temp' AS $$
+                SELECT CASE WHEN p_instante < medianoche THEN dia ELSE dia + 1 END
+                FROM public.prueba_medianoche;
+            $$;
+            REVOKE ALL ON FUNCTION public.prueba_dia_negocio(timestamptz) FROM PUBLIC;
+            """, propietario);
+        preparar.Parameters.AddWithValue("dia", ultimoDiaVigente);
+        await preparar.ExecuteNonQueryAsync();
+
+        await using var obtenerDefinicion = new NpgsqlCommand(
+            "SELECT pg_catalog.pg_get_functiondef('public.app_inbound_bloquear_fechas_documento(uuid,uuid,text)'::regprocedure)", propietario);
+        var definicion = (string)(await obtenerDefinicion.ExecuteScalarAsync())!;
+        var definicionConMedianoche = Regex.Replace(definicion,
+            @"\((pg_catalog\.\w+\(\)) AT TIME ZONE 'Europe/Madrid'\)::date", "public.prueba_dia_negocio($1)");
+        definicionConMedianoche.Should().NotBe(definicion, "la prueba debe interceptar la conversión a día local");
+        await using var instalar = new NpgsqlCommand(definicionConMedianoche, propietario);
+        await instalar.ExecuteNonQueryAsync();
+
+        await using var lector = Contexto(_lector.Id, _usuarioLector);
+        await using var transaccionLectora = await lector.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted);
+        var resultado = await CambiarMientrasEsperaElBloqueoAsync(
+            () => LeerFechasBloqueadasAsync(lector, _formacion, _referenciaOriginal),
+            async _ =>
+            {
+                // La medianoche simulada queda entre el inicio de la espera observada y la liberación de la fila.
+                await using var avanzarDia = new NpgsqlCommand(
+                    "UPDATE public.prueba_medianoche SET medianoche = pg_catalog.clock_timestamp()", propietario);
+                await avanzarDia.ExecuteNonQueryAsync();
+            });
+
+        resultado.Should().BeEmpty("el Contrato de Acceso dejó de estar vigente durante la espera");
+        await ComprobarQueElDocumentoNoSigueBloqueadoAsync();
     }
 
     [Theory]
@@ -780,6 +829,16 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             comando.Parameters.AddWithValue("firma", firma);
             return (string?)await comando.ExecuteScalarAsync();
         }
+    }
+
+    private async Task ComprobarQueElDocumentoNoSigueBloqueadoAsync()
+    {
+        // La transacción lectora sigue abierta. NOWAIT falla con 55P03 si la denegación retuvo el bloqueo.
+        await using var otraConexion = Contexto(_contratista.Id, _usuarioContratista);
+        var filas = await otraConexion.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM public."Documentos" WHERE "Id" = {_formacion} FOR UPDATE NOWAIT
+            """).ToListAsync();
+        filas.Should().Equal(_formacion);
     }
 
     private Task<List<FechasDocumentoOriginalBloqueado>> LeerFechasBloqueadasAsync(
