@@ -11,17 +11,18 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// <b>Privilegios.</b> El runtime inserta documentos y versiones, solo actualiza el token de concurrencia del documento y
     /// el estado de la versión sustituida, y solo LEE los acuses: no tiene <c>INSERT</c> ni <c>UPDATE</c> sobre
-    /// <c>AcusesInformacionCentro</c>, así que el Tenant TCE no puede fabricar un acuse. Soporte solo lee.
+    /// <c>AcusesInformacionCentro</c>, así que el Tenant TCE no puede fabricar un acuse. Soporte solo lee. Una versión
+    /// sustituida no vuelve a publicarse (<see cref="SustitucionIrreversible"/>).
     /// </para>
     /// <para>
     /// <b>Funciones del Tenant TEC</b>, todas <c>SECURITY DEFINER</c> con la guardia de FalloCerradoLecturaInbound justo tras
     /// el único <c>BEGIN</c>, la del contexto firmado (42501), el Tenant TEC y el usuario tomados del contexto y nunca de un
     /// parámetro, <c>search_path</c> fijo y <c>REVOKE</c> a <c>PUBLIC</c> y a los tres roles de aplicación. Nacen sin
     /// <c>EXECUTE</c> para nadie (decisión del 2026-12-08: sin consumidor, sin <c>EXECUTE</c>); el <c>GRANT</c> a <c>cae_app_runtime</c>
-    /// llega con su primer consumidor, en la PR de Application. El alcance es el de la lectura efectiva: un documento del Centro de un contrato de acceso
-    /// del Tenant TCE cuya auxiliar <c>app_inbound_tenant_contratista_del_contrato</c> devuelve hoy el Tenant TEC del contexto
-    /// (Participación vigente vinculada a un único Tenant TEC, contrato en vigor y línea Inbound del Tenant TCE). La auxiliar se
-    /// llama y no se copia.
+    /// llega con su primer consumidor, en la PR de Application. El alcance es el de la lectura efectiva: un documento de un Centro
+    /// no dado de baja con un contrato de acceso del Tenant TCE cuya auxiliar <c>app_inbound_tenant_contratista_del_contrato</c>
+    /// devuelve hoy el Tenant TEC del contexto (Participación vigente vinculada a un único Tenant TEC, contrato en vigor y línea
+    /// Inbound del Tenant TCE). La auxiliar se llama y no se copia.
     /// <list type="bullet">
     /// <item><c>app_inbound_tec_informacion_centro()</c>: la versión publicada de cada documento a su alcance y su propio acuse,
     /// sin la referencia del archivo.</item>
@@ -68,16 +69,50 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             GRANT SELECT ON TABLE public."AcusesInformacionCentro" TO cae_app_soporte;
             """;
 
+        /// <summary>
+        /// La sustitución de una versión es irreversible, como en el agregado (solo Publicada → Sustituida). El permiso por
+        /// columna deja al runtime escribir <c>Estado</c> y <c>SustituidaEnUtc</c> en los dos sentidos, y el índice único parcial
+        /// solo impide dos publicadas a la vez: sin esta guarda, el runtime del Tenant TCE podría volver a publicar una versión
+        /// sustituida y devolver a la vista del Tenant TEC el acuse que dio sobre ella (revisión Codex de la #430). Un
+        /// <c>BEFORE UPDATE</c> por fila con <c>WHEN</c> vigila el valor final de la fila, lo cambie quien lo cambie.
+        /// </summary>
+        public const string SustitucionIrreversible =
+            """
+            CREATE FUNCTION public.version_informacion_centro_sustitucion_irreversible() RETURNS trigger
+                LANGUAGE plpgsql
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+            BEGIN
+                RAISE EXCEPTION 'La versión % de la Información del Centro ya está sustituida: ni vuelve a publicarse ni cambia su sustitución.', OLD."Id"
+                    USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_VersionesInformacionCentro_SustitucionIrreversible';
+            END;
+            $$;
+
+            CREATE TRIGGER "TR_VersionesInformacionCentro_SustitucionIrreversible" BEFORE UPDATE ON public."VersionesInformacionCentro"
+                FOR EACH ROW
+                WHEN (OLD."Estado" = 'Sustituida'
+                      AND (NEW."Estado" IS DISTINCT FROM OLD."Estado"
+                           OR NEW."SustituidaEnUtc" IS DISTINCT FROM OLD."SustituidaEnUtc"))
+                EXECUTE FUNCTION public.version_informacion_centro_sustitucion_irreversible();
+            """;
+
         /// <summary>La de <c>AcuseInformacionCentro.LongitudMaximaFirmante</c> (lo comprueba InformacionCentroEsquemaTests).</summary>
         public const int LongitudMaximaFirmante = 200;
 
         /// <summary>
-        /// Alcance del Tenant TEC del contexto sobre el documento <c>d</c>: algún contrato de acceso del Tenant TCE en el Centro
-        /// del documento cuya lectura efectiva es hoy de ese Tenant TEC. Necesita <c>v_tec</c> y <c>v_hoy</c>.
+        /// Alcance del Tenant TEC del contexto sobre el documento <c>d</c>: el Centro del documento no está dado de baja y algún
+        /// contrato de acceso del Tenant TCE en ese Centro tiene hoy la lectura efectiva de ese Tenant TEC. Necesita <c>v_tec</c>
+        /// y <c>v_hoy</c>.
+        /// <para>
+        /// La baja del Centro cierra las tres vías (listado, descarga y acuse) aunque el contrato y la Participación sigan
+        /// vigentes: decisión restrictiva de la coordinadora (revisión Codex de la #430), revisable por Chris; no amplía nada.
+        /// </para>
         /// </summary>
         public const string AlcanceDelTenantTec =
             """
-            EXISTS (SELECT 1 FROM public."ContratosAcceso" c
+            EXISTS (SELECT 1 FROM public."Centros" cb
+                                WHERE cb."TenantId" = d."TenantId" AND cb."Id" = d."CentroId" AND NOT cb."EstaEliminado")
+                       AND EXISTS (SELECT 1 FROM public."ContratosAcceso" c
                                 WHERE c."TenantId" = d."TenantId" AND c."CentroId" = d."CentroId"
                                   AND c."TenantId" <> v_tec
                                   AND public.app_inbound_tenant_contratista_del_contrato(c."TenantId", c."Id", v_hoy) = v_tec)
@@ -350,6 +385,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 filter: "\"Estado\" = 'Publicada'");
 
             migrationBuilder.Sql(PrivilegiosYRls);
+            migrationBuilder.Sql(SustitucionIrreversible);
             migrationBuilder.Sql(FuncionesTec);
         }
 
@@ -363,6 +399,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
             migrationBuilder.DropTable(
                 name: "VersionesInformacionCentro");
+
+            // El trigger cae con su tabla; la función, después.
+            migrationBuilder.Sql("DROP FUNCTION public.version_informacion_centro_sustitucion_irreversible();");
 
             migrationBuilder.DropTable(
                 name: "DocumentosInformacionCentro");

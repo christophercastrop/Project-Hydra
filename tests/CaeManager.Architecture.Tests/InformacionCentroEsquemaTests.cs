@@ -62,7 +62,21 @@ public class InformacionCentroEsquemaTests
             .And.Contain("NOT d.\"EstaEliminado\"")
             .And.NotContain("ParticipacionesContratoAcceso", "la Participación se mira por la auxiliar, no con una copia que pueda divergir");
         Normalizar(AnadeInformacionCentroConAcuse.AlcanceDelTenantTec).Should().Contain(
-            "public.app_inbound_tenant_contratista_del_contrato(c.\"TenantId\", c.\"Id\", v_hoy) = v_tec");
+            "public.app_inbound_tenant_contratista_del_contrato(c.\"TenantId\", c.\"Id\", v_hoy) = v_tec")
+            .And.Contain("cb.\"Id\" = d.\"CentroId\" AND NOT cb.\"EstaEliminado\"",
+                "un Centro dado de baja cierra las tres vías del Tenant TEC (decisión restrictiva de la coordinadora)");
+    }
+
+    [Fact]
+    public void Una_version_sustituida_no_vuelve_a_publicarse()
+    {
+        var sql = Normalizar(AnadeInformacionCentroConAcuse.SustitucionIrreversible);
+
+        sql.Should()
+            .Contain("BEFORE UPDATE ON public.\"VersionesInformacionCentro\" FOR EACH ROW")
+            .And.Contain("WHEN (OLD.\"Estado\" = 'Sustituida' AND (NEW.\"Estado\" IS DISTINCT FROM OLD.\"Estado\" "
+                         + "OR NEW.\"SustituidaEnUtc\" IS DISTINCT FROM OLD.\"SustituidaEnUtc\"))")
+            .And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
     }
 
     [Fact]

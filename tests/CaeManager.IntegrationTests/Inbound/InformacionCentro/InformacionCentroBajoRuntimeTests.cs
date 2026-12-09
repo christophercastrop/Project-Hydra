@@ -41,6 +41,7 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _usuarioOtroTec = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
 
+    private Guid _clienteId;
     private Guid _centroNorte;
     private Guid _documentoNorte;
     private Guid _versionNorte;
@@ -61,7 +62,7 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         var sur = new Centro(cliente.Id, cliente.Id, "Nave logística sur");
         contexto.Centros.AddRange(norte, sur);
         await contexto.SaveChangesAsync();
-        _centroNorte = norte.Id;
+        (_clienteId, _centroNorte) = (cliente.Id, norte.Id);
 
         var contratoNorte = ContratoAcceso.Crear(cliente.Id, norte.Id, contratista.Id, _hoy.AddDays(-10), null, null);
         contratoNorte.VincularTenantContratista(_tec.Id);
@@ -281,6 +282,109 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         (await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana", "Gerente")))
             .SqlState.Should().Be("P0002", "la versión sustituida ya no se acusa");
         (await ArchivoAsync(_tec.Id, _usuarioTec, _versionNorte)).Should().BeNull("solo se descarga la versión vigente");
+    }
+
+    /// <summary>
+    /// Dos Tenants TEC autorizados sobre el mismo Centro y la misma versión: cada uno ve solo su propio acuse. Si el listado
+    /// perdiera el filtro del Tenant TEC en el <c>LEFT JOIN</c> de los acuses, el segundo vería el firmante del primero (o la
+    /// versión saldría duplicada).
+    /// </summary>
+    [Fact]
+    public async Task Dos_Tenants_TEC_de_la_misma_version_ven_cada_uno_solo_su_acuse()
+    {
+        await ConcederAsync();
+        var segundoTec = new Tenant("Segundo Tenant TEC del Centro norte");
+        var usuarioSegundoTec = Guid.NewGuid();
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            contexto.Tenants.Add(segundoTec);
+            var segundoContratista = new Empresa("Segundo contratista del norte", "B10380210");
+            contexto.Empresas.Add(segundoContratista);
+            await contexto.SaveChangesAsync();
+            var contrato = ContratoAcceso.Crear(_clienteId, _centroNorte, segundoContratista.Id, _hoy.AddDays(-10), null, null);
+            contrato.VincularTenantContratista(segundoTec.Id);
+            contexto.ContratosAcceso.Add(contrato);
+            await contexto.SaveChangesAsync();
+        }
+
+        await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana Pérez", "Gerente");
+
+        var delSegundo = (await ListarAsync(segundoTec.Id, usuarioSegundoTec)).Should().ContainSingle().Subject;
+        delSegundo.VersionId.Should().Be(_versionNorte, "los dos Tenants TEC están autorizados sobre la misma versión");
+        (delSegundo.AcusadoEnUtc, delSegundo.FirmanteNombre, delSegundo.FirmanteCargo).Should().Be(
+            ((DateTime?)null, (string?)null, (string?)null), "el acuse del otro Tenant TEC no es suyo");
+
+        await AcusarAsync(segundoTec.Id, usuarioSegundoTec, _versionNorte, "Luis Sanz", "Encargado");
+        (await ListarAsync(segundoTec.Id, usuarioSegundoTec)).Single().FirmanteNombre.Should().Be("Luis Sanz");
+        (await ListarAsync(_tec.Id, _usuarioTec)).Single().FirmanteNombre.Should().Be("Ana Pérez");
+        (await ContarAcusesComoRuntimeAsync(_tce.Id, _usuarioTce)).Should().Be(2, "dos acuses de la misma versión, uno por Tenant TEC");
+    }
+
+    /// <summary>
+    /// Decisión restrictiva de la coordinadora (revisión Codex de la #430), revisable por Chris: un Centro dado de baja cierra
+    /// el listado, la descarga y el acuse aunque el contrato de acceso y la Participación sigan vigentes.
+    /// </summary>
+    [Fact]
+    public async Task Un_Centro_dado_de_baja_cierra_las_tres_vias_del_Tenant_TEC()
+    {
+        await ConcederAsync();
+        (await ListarAsync(_tec.Id, _usuarioTec)).Should().ContainSingle("antes de la baja el Tenant TEC lee el Centro");
+
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var centro = await contexto.Centros.IgnoreQueryFilters().SingleAsync(c => c.Id == _centroNorte);
+            centro.MarcarComoEliminado(_usuarioTce);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await ListarAsync(_tec.Id, _usuarioTec)).Should().BeEmpty();
+        (await ArchivoAsync(_tec.Id, _usuarioTec, _versionNorte)).Should().BeNull();
+        (await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana", "Gerente")))
+            .SqlState.Should().Be("P0002");
+    }
+
+    [Theory]
+    [InlineData("UPDATE public.\"VersionesInformacionCentro\" SET \"Estado\" = 'Publicada', \"SustituidaEnUtc\" = NULL WHERE \"Id\" = '{0}'")]
+    [InlineData("UPDATE public.\"VersionesInformacionCentro\" SET \"SustituidaEnUtc\" = now() - interval '1 day' WHERE \"Id\" = '{0}'")]
+    public async Task El_runtime_del_Tenant_TCE_no_reactiva_ni_cambia_una_version_sustituida(string forma)
+    {
+        Guid nueva;
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var documento = await contexto.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            nueva = documento.PublicarVersion(Archivo('c'), "Nuevo punto de reunión", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+            await contexto.SaveChangesAsync();
+        }
+
+        // Primero se sustituye la vigente, para que el índice de una sola publicada no sea quien lo impida.
+        var reactivar = () => ComoRuntimeAsync(_tce.Id, _usuarioTce, (conexion, transaccion) => EjecutarAsync(conexion, transaccion,
+            $"UPDATE public.\"VersionesInformacionCentro\" SET \"Estado\" = 'Sustituida', \"SustituidaEnUtc\" = now() WHERE \"Id\" = '{nueva}';"
+            + string.Format(forma, _versionNorte)));
+
+        var error = await Assert.ThrowsAsync<PostgresException>(reactivar);
+        (error.SqlState, error.ConstraintName).Should().Be(("23514", "TR_VersionesInformacionCentro_SustitucionIrreversible"));
+    }
+
+    [Fact]
+    public async Task Con_EXECUTE_y_sin_contexto_firmado_fallan_cerradas()
+    {
+        await ConcederAsync();
+
+        foreach (var consulta in new[]
+                 {
+                     "SELECT * FROM public.app_inbound_tec_informacion_centro()",
+                     $"SELECT * FROM public.app_inbound_tec_archivo_informacion_centro('{_versionNorte}')",
+                     $"SELECT public.app_inbound_tec_acusar_informacion_centro('{_versionNorte}', 'Ana', 'Gerente')",
+                 })
+        {
+            await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+            await conexion.OpenAsync();
+            await using var comando = new NpgsqlCommand(consulta, conexion);
+
+            var error = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteNonQueryAsync());
+            (error.SqlState, error.MessageText).Should().Be(
+                ("42501", "Sin contexto firmado con Tenant y usuario: no se lee nada de otro Tenant."), consulta);
+        }
     }
 
     private VersionInformacionCentro.ArchivoPublicado Archivo(char huella) =>
