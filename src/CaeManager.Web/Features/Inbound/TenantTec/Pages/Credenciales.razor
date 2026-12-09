@@ -62,7 +62,7 @@
                             <div class="req-sub">@c.EmpresaNombre</div>
                         </td>
                         <td>@c.ClienteNombre</td>
-                        <td>@string.Join(" · ", CentrosDelCarne(c, rotuloFin, validezPorCentro))</td>
+                        <td>@CentrosDelCarne(c, rotuloFin, validezPorCentro)</td>
                         <td>@FechaDatos(c)</td>
                         <td>
                             @if (!c.Disponible || c.ValidoHasta is not { } hasta)
@@ -122,10 +122,10 @@
     private static string FechaDatos(CarneTecDto c) =>
         PresentacionTenantTec.FechaHora(new DateTimeOffset(DateTime.SpecifyKind(c.FechaDatosUtc, DateTimeKind.Utc).EnHoraPeninsular(), TimeSpan.Zero));
 
-    private IEnumerable<string> CentrosDelCarne(CarneTecDto c, string rotuloFin, bool validezPorCentro)
+    private string CentrosDelCarne(CarneTecDto c, string rotuloFin, bool validezPorCentro)
     {
         Func<DateOnly, string>? validez = validezPorCentro ? TextoValidezQr : null;
-        return c.Centros.Select(centro => PresentacionTenantTec.CentroDelCarne(centro, rotuloFin, validez));
+        return string.Join(" · ", c.Centros.Select(centro => PresentacionTenantTec.CentroDelCarne(centro, rotuloFin, validez)));
     }
 
     private string TextoValidezQr(DateOnly fecha) => Textos["CrValidoHasta", PresentacionTenantTec.Fecha(fecha)].Value;
