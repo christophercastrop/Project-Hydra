@@ -49,7 +49,7 @@ public enum LecturaCampoTec
 public sealed record CriterioLecturaTec(string Campo, LecturaCampoTec Resultado);
 
 /// <summary>Un nivel (Legal, Actividad, Centro, Riesgo) que pide el mismo documento.</summary>
-public sealed record NivelRequerimientoTec(string Nivel, string Exige, DateOnly? Vence);
+public sealed record NivelRequerimientoTec(string Nivel);
 
 /// <summary>
 /// Un documento del historial del requerimiento. <paramref name="SubidoPor"/> identifica a quien lo aportó cuando se conoce;

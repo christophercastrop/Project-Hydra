@@ -1,6 +1,7 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.Reportes;
@@ -121,6 +122,27 @@ public class ObtenerRequerimientosTecQueryTests
             estado == EstadoVeredictoTec.Rechazada ? CausaRechazoEvidenciaInbound.Ilegible : null, motivo, fecha,
             documento.FechaEmision, documento.FechaVencimiento));
 
+    private EvidenciaInbound Aceptar(RequisitoTecDto requisito, Documento documento)
+    {
+        Veredicto(requisito, documento, EstadoVeredictoTec.Aceptada, Validada);
+        return EvidenciaInbound.Registrar(
+            new(_contrato, Guid.NewGuid(), documento.Id, Guid.NewGuid()), requisito.TipoDocumentoId,
+            new(_asignado.Id, _asignado.Nombre, null), documento.FechaEmision, documento.FechaVencimiento,
+            false, null, new("evidencia.pdf", new string('a', 64)), Guid.NewGuid(), Validada);
+    }
+
+    private ResultadoRequisito AptitudDelTenantTce(params EvidenciaInbound[] evidencias)
+    {
+        var tipo = _requisitos[0].TipoDocumentoId;
+        var niveles = _requisitos.Select(n => new NivelRequisitoExigido(
+            [new VigenciaNivel(Enum.Parse<ModoVigenciaRequisito>(n.ModoVigencia), n.VigenciaMeses)],
+            n.TipoDocumentoNombre, n.ToleranciaDias ?? 0, RevelaSalud: false, new HashSet<Guid> { tipo },
+            new HashSet<Guid>())).ToList();
+        return ValoradorRequisitoInbound.Evaluar(
+            [new(_requisitos[0].TipoDocumentoNombre, tipo, niveles)], evidencias, _hoy, SujetoDelRequisitoInbound.Trabajador)
+            .Single().Resultado;
+    }
+
     [Fact]
     public async Task Con_el_documento_Aceptado_por_el_Tenant_TCE_el_requerimiento_lleva_Validado_y_su_vigencia()
     {
@@ -164,26 +186,58 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Theory]
-    [InlineData(EstadoVeredictoTec.Aceptada, true)]
-    [InlineData(EstadoVeredictoTec.Aceptada, false)]
-    [InlineData(EstadoVeredictoTec.Rechazada, true)]
-    [InlineData(EstadoVeredictoTec.Rechazada, false)]
-    public async Task Corregir_una_fecha_del_mismo_Documento_devuelve_la_fila_a_Pendiente_de_validar(
-        EstadoVeredictoTec estado, bool cambiaEmision)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_Documento_corregido_conserva_el_veredicto_y_la_vigencia_que_aplica_el_Tenant_TCE(bool cambiaEmision)
     {
-        var requisito = Requisito("Formación en altura");
+        var requisito = Requisito("Formación en altura") with { VigenciaMeses = 4 };
         _requisitos.Add(requisito);
         Asignar(trabajadores: [_asignado]);
         var documento = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
-        Veredicto(requisito, documento, estado, Validada);
-        (await Leer()).Should().ContainSingle().Which.Veredicto!.Estado.Should().Be(estado, "control antes de corregir las fechas");
+        var evidencia = Aceptar(requisito, documento);
 
-        documento.CorregirVigencia(cambiaEmision ? documento.FechaEmision.AddDays(1) : documento.FechaEmision,
-            cambiaEmision ? documento.Vigencia : VigenciaDocumento.VenceEl(_hoy.AddMonths(7)));
+        documento.CorregirVigencia(cambiaEmision ? _hoy.AddMonths(-1) : documento.FechaEmision,
+            cambiaEmision ? documento.Vigencia : VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
 
+        var aptitud = AptitudDelTenantTce(evidencia);
         var fila = (await Leer()).Should().ContainSingle().Subject;
-        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar);
-        fila.Veredicto.Should().BeNull("el Tenant TCE se pronunció sobre otras fechas aunque el Id del Documento es el mismo");
+
+        aptitud.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        aptitud.Vencimiento.Should().Be(evidencia.FechaEmision.AddMonths(4));
+        fila.Veredicto.Should().Be(new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Aceptada, null, Validada, documento.Id));
+        fila.DocumentoVencimiento.Should().Be(aptitud.Vencimiento);
+        fila.EstadoDocumento.Should().Be(EstadoDocumento.Vigente);
+    }
+
+    [Fact]
+    public async Task Dos_evidencias_que_cubren_niveles_distintos_dejan_Apto_al_Tenant_TCE_y_Validado_vigente_al_Tenant_TEC()
+    {
+        var fija = Requisito("Formación en altura") with { VigenciaMeses = 6 };
+        var laPoneElDocumento = fija with
+        {
+            RequisitoId = Guid.NewGuid(),
+            CapaPlantilla = "PorActividad",
+            ModoVigencia = "LaPoneElDocumento",
+            VigenciaMeses = null,
+        };
+        _requisitos.AddRange([fija, laPoneElDocumento]);
+        Asignar(trabajadores: [_asignado]);
+        var recienteSinFecha = DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
+        var antiguoConFecha = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(3)));
+        antiguoConFecha.CorregirVigencia(_hoy.AddMonths(-8), antiguoConFecha.Vigencia);
+        var reciente = Aceptar(fija, recienteSinFecha);
+        var antiguo = Aceptar(fija, antiguoConFecha);
+
+        AptitudDelTenantTce(reciente).Causa.Should().Be(CausaNoAptitudInbound.SinFechaDeVencimiento);
+        AptitudDelTenantTce(antiguo).Causa.Should().Be(CausaNoAptitudInbound.Vencido);
+        var aptitud = AptitudDelTenantTce(reciente, antiguo);
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        aptitud.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        aptitud.Vencimiento.Should().Be(antiguo.FechaVencimiento);
+        fila.Veredicto.Should().Be(new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Aceptada, null, Validada, antiguoConFecha.Id));
+        fila.DocumentoVencimiento.Should().Be(aptitud.Vencimiento);
+        fila.EstadoDocumento.Should().Be(EstadoDocumento.Vigente);
     }
 
     [Fact]
@@ -262,7 +316,7 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
-    public async Task Un_veredicto_de_un_documento_vencido_no_salva_el_requerimiento_y_sin_veredictos_no_se_leen()
+    public async Task Una_evidencia_Aceptada_vencida_muestra_su_vigencia_y_sin_veredictos_no_se_leen()
     {
         var requisito = Requisito("Formación en altura");
         _requisitos.Add(requisito);
@@ -272,7 +326,8 @@ public class ObtenerRequerimientosTecQueryTests
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
-        fila.Veredicto.Should().BeNull("el veredicto es de un documento que ya no vale hoy");
+        fila.Veredicto!.Estado.Should().Be(EstadoVeredictoTec.Aceptada);
+        fila.EstadoDocumento.Should().Be(EstadoDocumento.Vencido);
 
         var vigente = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
         Veredicto(requisito, vigente, EstadoVeredictoTec.Aceptada, Validada);

@@ -2,6 +2,8 @@ using Bunit;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Domain.Documentos;
+using CaeManager.Web.Features.Inbound.TenantTec;
+using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -75,17 +77,23 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     private RequerimientosTenantTecConBackend Adaptador(MediadorDePrueba mediador) =>
         new(mediador, Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
 
-    [Fact]
-    public async Task Con_el_documento_Aceptado_es_Validado_sin_accion_y_con_su_vigencia()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_el_documento_Aceptado_es_Validado_sin_accion_y_con_la_vigencia_de_la_evidencia(bool documentoVigente)
     {
         var vence = new DateOnly(2027, 3, 4);
         var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
-            estadoDocumento: EstadoDocumento.Proximo, vence: vence, veredicto: Aceptado());
+            estadoDocumento: EstadoDocumento.Vigente, vence: vence, veredicto: Aceptado()) with
+        {
+            Estado = documentoVigente ? EstadoRequerimientoTecSinVeredicto.PendienteDeValidar : EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
+            DocumentosVigentes = documentoVigente ? 1 : 0,
+        };
 
         var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
 
         r.Estado.Should().Be(EstadoRequerimientoTec.Validado);
-        r.Vigencia.Should().Be(VigenciaRequerimientoTec.Proximo);
+        r.Vigencia.Should().Be(VigenciaRequerimientoTec.Vigente);
         r.Hasta.Should().Be(vence);
         r.Accion.Should().Be(AccionRequerimientoTec.Ninguna);
         r.HayDocumento.Should().BeTrue();
@@ -329,7 +337,23 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         r.Id.Should().Be(dto.Id);
         r.Niveles.Select(n => n.Nivel).Should().Equal("Actividad", "Centro", "Exigencia del contrato");
-        r.Niveles.Should().OnlyContain(n => n.Exige == "Formación en altura");
+    }
+
+    [Fact]
+    public async Task El_detalle_muestra_la_fecha_global_y_el_historial_sin_boton_Ver()
+    {
+        var vence = new DateOnly(2027, 3, 4);
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            vence: vence, capas: ["PorActividad", "DeCentro"], veredicto: RechazadoPor("Falta la firma."));
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single();
+
+        var cut = Render<DetalleRequerimiento>(p => p.Add(x => x.Requerimiento, r).Add(x => x.Visible, true));
+
+        cut.Find(".det-estado").TextContent.Should().Contain(PresentacionTenantTec.Fecha(vence));
+        var niveles = cut.FindAll(".det-niveles li").Select(n => n.TextContent.Trim());
+        niveles.Should().Equal("Actividad", "Centro");
+        cut.Find(".det-historial li").TextContent.Should().Contain("Falta la firma.");
+        cut.FindAll(".det-historial button").Should().BeEmpty();
     }
 
     [Fact]

@@ -10,9 +10,9 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <summary>
 /// Requerimientos del Tenant TEC con datos reales (demo Inbound, P1): la pantalla recibe lo que calcula
 /// <see cref="ObtenerRequerimientosTecQuery"/> (tipo de documento de la lectura inversa X-2, con los niveles que lo piden,
-/// × sujeto asignado × documento vigente propio, con el veredicto del Tenant TCE). Sin documento vigente propio, «Pendiente de
-/// subir»; con documento, el veredicto manda: «Validado», «Rechazado» con su motivo (que la base calla en salud) y la acción
-/// de subir otro, o «Pendiente de validar» si el Tenant TCE todavía no lo ha visto. Un «Validado» con vigencia vencida o sin
+/// × sujeto asignado × documento propio, con el veredicto del Tenant TCE). El veredicto manda: «Validado» o «Rechazado» con su
+/// motivo (que la base calla en salud) y la acción de subir otro. Sin veredicto, «Pendiente de validar» si hay documento vigente
+/// propio o «Pendiente de subir». Un «Validado» con vigencia vencida o sin
 /// confirmar también permite subir otro. El historial lleva la entrada del rechazo actual. Sin lectura automática. Los
 /// errores suben a la pantalla, que los enseña como aviso sin el mensaje.
 /// </summary>
@@ -29,9 +29,8 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
 
     private RequerimientoTec Mapear(RequerimientoTecDto f)
     {
-        var conDocumento = f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;
-        // El veredicto solo existe sobre un documento vigente propio; sin documento no hay nada que validar.
-        var veredicto = conDocumento ? f.Veredicto : null;
+        var veredicto = f.Veredicto;
+        var conDocumento = veredicto is not null || f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;
         var estado = veredicto?.Estado switch
         {
             EstadoVeredictoTec.Aceptada => EstadoRequerimientoTec.Validado,
@@ -63,7 +62,7 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             f.EsAptitudMedica,
             Lectura: [],
             // «Cubre N niveles»: un requerimiento por tipo de documento y sujeto, con un nivel por cada capa que lo pide.
-            f.Niveles.Select(n => new NivelRequerimientoTec(NivelDe(n.CapaPlantilla), f.TipoDocumentoNombre, f.DocumentoVencimiento)).ToList(),
+            f.Niveles.Select(n => new NivelRequerimientoTec(NivelDe(n.CapaPlantilla))).ToList(),
             Historial: rechazo is null ? [] :
             [
                 new VersionDocumentoTec(rechazo.DocumentoOrigenId, rechazo.FechaVeredictoUtc, EstadoRequerimientoTec.Rechazado,

@@ -371,8 +371,8 @@ internal static class ValoradorRequisitoInbound
         Guid Id, TipoPlantillaRequisitos Tipo, Guid? ClienteEmpresarialId, Guid? ActividadId, Guid? RiesgoId);
 
     /// <summary>
-    /// Evalúa cada requisito exigido con todos sus niveles y se queda con el peor («Cubre N niveles»: un solo documento, cada
-    /// nivel cumplido con su propia vigencia y tolerancia, DECISION_LOG 2026-11-14; manda el más exigente, Q13). Un nivel acepta
+    /// Evalúa cada requisito exigido con todos sus niveles y se queda con el peor. Cada nivel elige su mejor evidencia con
+    /// su propia vigencia y tolerancia («Cubre N niveles», Q13). Un nivel acepta
     /// las evidencias de su tipo y de sus equivalencias. Un requisito sin niveles («No aplica» en todos) sale Apto, sin fecha y
     /// marcado <see cref="RequisitoValorado.NoAplica"/>, también ante un «No apto» ajeno de su tipo (Q12).
     /// </summary>
@@ -407,11 +407,7 @@ internal static class ValoradorRequisitoInbound
                         return (Resultado: resultado, HayRechazada: delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada));
                     })
                     .ToList();
-                // El peor nivel; a igualdad, el que vence antes.
-                var peor = porNivel
-                    .OrderByDescending(n => Rango(n.Resultado))
-                    .ThenBy(n => n.Resultado.Vencimiento ?? DateOnly.MaxValue)
-                    .First().Resultado;
+                var peor = PeorNivel(porNivel, n => n.Resultado).Resultado;
                 // El estado procede de un «No apto» ajeno solo si todos los niveles que lo fijan lo deben a uno ajeno: si otro
                 // nivel ya lo deja igual por lo propio, procede de lo propio (la misma regla que entre requisitos en la aptitud).
                 if (peor.ContratoAjenoId is not null
@@ -467,15 +463,24 @@ internal static class ValoradorRequisitoInbound
             lista = lista.Where(e => EsNoApto(e) || e.FechaEmision > corte).ToList();
         }
 
-        var resultados = lista.Select(e => Valorar(exigido, e, hoy)).ToList();
-
-        return resultados
-            .OrderBy(r => Rango(r))
-            .ThenByDescending(r => r.Vencimiento ?? DateOnly.MaxValue)
-            .First();
+        return MejorEvidencia(lista, e => Valorar(exigido, e, hoy)).Resultado;
     }
 
-    internal static int Rango(ResultadoRequisito r) => r.Estado switch
+    /// <summary>La evidencia que mejor cubre un nivel. A igualdad de estado, la que vence más tarde.</summary>
+    internal static (T Evidencia, ResultadoRequisito Resultado) MejorEvidencia<T>(
+        IEnumerable<T> candidatas, Func<T, ResultadoRequisito> valorar) =>
+        candidatas.Select(e => (Evidencia: e, Resultado: valorar(e)))
+            .OrderBy(e => Rango(e.Resultado))
+            .ThenByDescending(e => e.Resultado.Vencimiento ?? DateOnly.MaxValue)
+            .First();
+
+    /// <summary>El nivel más restrictivo. A igualdad de estado, el que vence antes.</summary>
+    internal static T PeorNivel<T>(IEnumerable<T> niveles, Func<T, ResultadoRequisito> resultado) =>
+        niveles.OrderByDescending(n => Rango(resultado(n)))
+            .ThenBy(n => resultado(n).Vencimiento ?? DateOnly.MaxValue)
+            .First();
+
+    private static int Rango(ResultadoRequisito r) => r.Estado switch
     {
         EstadoAptitudInbound.Apto => 0,
         EstadoAptitudInbound.EnTolerancia => 1,
@@ -503,11 +508,7 @@ internal static class ValoradorRequisitoInbound
     /// <summary>La vigencia más exigente para las fechas transcritas de una evidencia.</summary>
     internal static ResultadoRequisito ValorarVigencias(
         IEnumerable<VigenciaNivel> vigencias, int tolerancia, DateOnly emision, DateOnly? vencimiento, DateOnly hoy) =>
-        vigencias
-            .Select(vigencia => ValorarCon(vigencia, tolerancia, emision, vencimiento, hoy))
-            .OrderByDescending(Rango)
-            .ThenBy(r => r.Vencimiento ?? DateOnly.MaxValue)
-            .First();
+        PeorNivel(vigencias.Select(vigencia => ValorarCon(vigencia, tolerancia, emision, vencimiento, hoy)), r => r);
 
     private static ResultadoRequisito ValorarCon(
         VigenciaNivel vigencia, int tolerancia, DateOnly emision, DateOnly? vencimiento, DateOnly hoy)

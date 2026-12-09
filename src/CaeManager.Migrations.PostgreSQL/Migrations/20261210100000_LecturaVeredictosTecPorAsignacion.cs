@@ -25,8 +25,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// (contrato, tipo del Tenant TCE, sujeto). No identifica a ninguna persona: ese id ya lo recibe el Tenant TEC por
     /// <c>app_inbound_tec_requerimientos()</c>. Cambiar el tipo de retorno obliga a <c>DROP</c> y <c>CREATE</c>, y por eso la
     /// migración repite los privilegios.</item>
-    /// <item>Devuelve la emisión y el vencimiento transcritos en la evidencia para cruzar el veredicto con la versión del
-    /// Documento del Tenant TEC y aplicar los plazos del contrato de acceso.</item>
+    /// <item>Devuelve la emisión y el vencimiento transcritos en la evidencia para aplicar los plazos del contrato de acceso.</item>
     /// <item>Una evidencia de solo conclusión de aptitud Aceptada no sale: el Tenant TCE la acepta también con la conclusión
     /// «No apto», que la función nunca revela, así que leerla como «Validado» daría al Tenant TEC un verde falso y leer la
     /// conclusión revelaría un dato de salud. Hasta que se decida cómo enseñarla, ese requerimiento sigue «Pendiente de
@@ -42,10 +41,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// </para>
     /// <para>
     /// <b>Sustituciones.</b> La función no mira los Documentos del Tenant TEC: devuelve el veredicto de cada evidencia, y la
-    /// Query solo lo aplica al documento vigente y operativo (no sustituido, no eliminado, no anonimizado) del requerimiento.
+    /// Query solo lo aplica al documento operativo (no sustituido, no eliminado, no anonimizado) del requerimiento.
     /// El veredicto sobre un documento que el Tenant TEC ya sustituyó se queda en ese documento y no pasa al nuevo, que está
-    /// «Pendiente de validar» hasta que el Tenant TCE lo valide. Una corrección que cambia las fechas tampoco hereda el
-    /// veredicto de la evidencia anterior.
+    /// «Pendiente de validar» hasta que el Tenant TCE lo valide. Una corrección de fechas conserva el Id del Documento y su
+    /// veredicto: la vigencia de una evidencia Aceptada se calcula con las fechas transcritas.
     /// </para>
     /// <para>
     /// <b>Ranura anterior.</b> No llama a la función (no tenía <c>EXECUTE</c>). <b>Down</b> borra la función y la vuelve a
