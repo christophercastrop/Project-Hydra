@@ -52,8 +52,8 @@ public sealed record CriterioLecturaTec(string Campo, LecturaCampoTec Resultado)
 public sealed record NivelRequerimientoTec(string Nivel, string Exige, DateOnly? Vence);
 
 /// <summary>
-/// Un documento anterior del requerimiento. <paramref name="Origen"/> es el texto ya resuelto de quién lo
-/// aportó; <paramref name="AportadoPorAutorizacionUnica"/> distingue el que llegó solo desde la
+/// Un documento del historial del requerimiento. <paramref name="SubidoPor"/> identifica a quien lo aportó cuando se conoce;
+/// <paramref name="AportadoPorAutorizacionUnica"/> distingue el que llegó solo desde la
 /// documentación de la Empresa.
 /// </summary>
 public sealed record VersionDocumentoTec(

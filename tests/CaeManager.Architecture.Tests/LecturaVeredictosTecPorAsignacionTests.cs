@@ -101,12 +101,14 @@ public class LecturaVeredictosTecPorAsignacionTests
     {
         var columnas = Regex.Match(Cuerpo, @"RETURNS TABLE\((?<columnas>[^)]*)\)").Groups["columnas"].Value;
         Regex.Matches(columnas, "\"(?<nombre>[A-Za-z]+)\"").Select(m => m.Groups["nombre"].Value).Should().Equal(
-            "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc");
+            "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
+            "FechaEmision", "FechaVencimiento");
 
         var inicio = Cuerpo.IndexOf("RETURN QUERY", StringComparison.Ordinal);
         var select = Cuerpo[inicio..Cuerpo.IndexOf("FROM public.\"EvidenciasInbound\"", inicio, StringComparison.Ordinal)];
+        select.Should().Contain("e.\"FechaEmision\", e.\"FechaVencimiento\"");
         select.Should().NotContainAny("Usuario", "ValidadaPor", "RechazadaPor", "Sujeto", "TrabajadorOrigenId", "ArchivoUrl",
-            "HuellaSha256", "AutorizacionId", "FechaVencimiento");
+            "HuellaSha256", "AutorizacionId");
     }
 
     [Fact]

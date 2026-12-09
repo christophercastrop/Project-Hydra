@@ -12,8 +12,9 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <see cref="ObtenerRequerimientosTecQuery"/> (tipo de documento de la lectura inversa X-2, con los niveles que lo piden,
 /// × sujeto asignado × documento vigente propio, con el veredicto del Tenant TCE). Sin documento vigente propio, «Pendiente de
 /// subir»; con documento, el veredicto manda: «Validado», «Rechazado» con su motivo (que la base calla en salud) y la acción
-/// de subir otro, o «Pendiente de validar» si el Tenant TCE todavía no lo ha visto. Nunca Incompleto. Sin historial ni lectura
-/// automática. Los errores suben a la pantalla, que los enseña como aviso sin el mensaje.
+/// de subir otro, o «Pendiente de validar» si el Tenant TCE todavía no lo ha visto. Un «Validado» con vigencia vencida o sin
+/// confirmar también permite subir otro. El historial lleva la entrada del rechazo actual. Sin lectura automática. Los
+/// errores suben a la pantalla, que los enseña como aviso sin el mensaje.
 /// </summary>
 public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos)
     : IRequerimientosTenantTec
@@ -37,6 +38,9 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             EstadoVeredictoTec.Rechazada => EstadoRequerimientoTec.Rechazado,
             _ => conDocumento ? EstadoRequerimientoTec.PendienteDeValidar : EstadoRequerimientoTec.PendienteDeSubir,
         };
+        var rechazo = veredicto is { Estado: EstadoVeredictoTec.Rechazada } ? veredicto : null;
+        var puedeSubir = estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado
+            || estado == EstadoRequerimientoTec.Validado && f.EstadoDocumento is EstadoDocumento.Vencido or EstadoDocumento.SinConfirmar;
         return new RequerimientoTec(
             f.Id,
             f.ClienteEmpresarialNombre,
@@ -51,18 +55,20 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             VigenciaDe(f.EstadoDocumento),
             f.DocumentoVencimiento,
             f.DocumentosVigentes,
-            Motivo: estado == EstadoRequerimientoTec.Rechazado ? veredicto?.MotivoRechazo : null,
+            Motivo: rechazo?.MotivoRechazo,
             Falta: null,
             f.Criterio,
-            estado is EstadoRequerimientoTec.PendienteDeSubir or EstadoRequerimientoTec.Rechazado
-                ? AccionRequerimientoTec.Subir
-                : AccionRequerimientoTec.Ninguna,
+            puedeSubir ? AccionRequerimientoTec.Subir : AccionRequerimientoTec.Ninguna,
             conDocumento,
             f.EsAptitudMedica,
             Lectura: [],
             // «Cubre N niveles»: un requerimiento por tipo de documento y sujeto, con un nivel por cada capa que lo pide.
             f.Niveles.Select(n => new NivelRequerimientoTec(NivelDe(n.CapaPlantilla), f.TipoDocumentoNombre, f.DocumentoVencimiento)).ToList(),
-            Historial: []);
+            Historial: rechazo is null ? [] :
+            [
+                new VersionDocumentoTec(rechazo.DocumentoOrigenId, rechazo.FechaVeredictoUtc, EstadoRequerimientoTec.Rechazado,
+                    SubidoPor: null, AportadoPorAutorizacionUnica: false, Motivo: rechazo.MotivoRechazo, Emision: null),
+            ]);
     }
 
     /// <summary>

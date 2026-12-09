@@ -51,6 +51,8 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _usuarioOtroTec = Guid.NewGuid();
     private readonly Guid _gestorTce = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+    private DateOnly EmisionEvidencia => _hoy.AddDays(-20);
+    private DateOnly VencimientoEvidencia => _hoy.AddDays(300);
 
     private Guid _activo;
     private Guid _formacion;
@@ -269,18 +271,20 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         filas.Should().HaveCount(Legibles);
         filas.Should().OnlyContain(f => f.ContratoAccesoId == _activo);
         filas.Single(f => f.DocumentoOrigenId == _docAceptado).Should().Be(
-            new Fila(_activo, _docAceptado, _formacion, "Aceptada", null, null, Validada));
+            new Fila(_activo, _docAceptado, _formacion, "Aceptada", null, null, Validada, EmisionEvidencia, VencimientoEvidencia));
         filas.Single(f => f.DocumentoOrigenId == _docRechazado).Should().Be(
-            new Fila(_activo, _docRechazado, _formacion, "Rechazada", "Ilegible", "El escaneo no se lee en la segunda página.", Rechazada));
+            new Fila(_activo, _docRechazado, _formacion, "Rechazada", "Ilegible", "El escaneo no se lee en la segunda página.",
+                Rechazada, EmisionEvidencia, VencimientoEvidencia));
         // Vuelta a validar: el último rechazo sigue en la evidencia como hecho pasado, pero ya no es el veredicto.
         filas.Single(f => f.DocumentoOrigenId == _docRevalidado).Should().Be(
-            new Fila(_activo, _docRevalidado, _formacion, "Aceptada", null, null, Revalidada));
+            new Fila(_activo, _docRevalidado, _formacion, "Aceptada", null, null, Revalidada, EmisionEvidencia, VencimientoEvidencia));
         filas.Single(f => f.DocumentoOrigenId == _docEmpresa).Should().Be(
-            new Fila(_activo, _docEmpresa, _formacion, "Aceptada", null, null, Validada), "un documento de la Empresa no pide asignación");
+            new Fila(_activo, _docEmpresa, _formacion, "Aceptada", null, null, Validada, EmisionEvidencia, VencimientoEvidencia),
+            "un documento de la Empresa no pide asignación");
     }
 
     [Fact]
-    public async Task Una_evidencia_de_salud_solo_da_el_estado_y_la_fecha()
+    public async Task Una_evidencia_de_salud_no_da_la_causa_ni_el_motivo_del_rechazo()
     {
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
 
@@ -353,7 +357,8 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     public async Task Ninguna_columna_del_resultado_identifica_a_una_persona()
     {
         (await ColumnasAsync(Funcion)).Should().Equal(
-            "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc");
+            "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
+            "FechaEmision", "FechaVencimiento");
     }
 
     [Fact]
@@ -399,9 +404,11 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         foreach (var operacion in migracion.DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         var anterior = await CatalogoAsync(conexion, transaccion);
+        anterior.Propietario.Should().Be(migrada.Propietario);
         anterior.Runtime.Should().BeFalse("el Down la deja como EndureceFuncionesDefinerInbound: sin EXECUTE para el runtime");
         (anterior.Soporte || anterior.Aprovisionamiento || anterior.Public).Should().BeFalse();
         anterior.Definicion.Should().NotContain("app_inbound_trabajadores_del_contrato").And.NotContain("\"TipoDocumentoId\" uuid")
+            .And.NotContain("\"FechaEmision\" date").And.NotContain("\"FechaVencimiento\" date")
             .And.Contain("\"ParticipacionesContratoAcceso\" pa", "el texto por participación");
 
         foreach (var operacion in migracion.UpOperations.OfType<SqlOperation>())
@@ -429,18 +436,18 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         veredictos.Should().HaveCount(Legibles);
         veredictos.Single(v => v.DocumentoOrigenId == _docRechazado).Should().Be(new VeredictoTecDto(
             _activo, _docRechazado, _formacion, EstadoVeredictoTec.Rechazada, CausaRechazoEvidenciaInbound.Ilegible,
-            "El escaneo no se lee en la segunda página.", Rechazada));
+            "El escaneo no se lee en la segunda página.", Rechazada, EmisionEvidencia, VencimientoEvidencia));
         veredictos.Single(v => v.DocumentoOrigenId == _docAceptado).Should().Be(new VeredictoTecDto(
-            _activo, _docAceptado, _formacion, EstadoVeredictoTec.Aceptada, null, null, Validada));
+            _activo, _docAceptado, _formacion, EstadoVeredictoTec.Aceptada, null, null, Validada, EmisionEvidencia, VencimientoEvidencia));
         veredictos.Where(v => _deSalud.ContainsValue(v.DocumentoOrigenId)).Should().HaveCount(_deSalud.Count).And.OnlyContain(
             v => v.Estado == EstadoVeredictoTec.Rechazada && v.CausaRechazo == null && v.MotivoRechazo == null);
     }
 
     private sealed record Fila(
         Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, string Estado, string? CausaRechazo, string? MotivoRechazo,
-        DateTime FechaVeredictoUtc);
+        DateTime FechaVeredictoUtc, DateOnly FechaEmision, DateOnly? FechaVencimiento);
 
-    private sealed record Catalogo(string Definicion, string Acl, bool Runtime, bool Soporte, bool Aprovisionamiento, bool Public);
+    private sealed record Catalogo(string Definicion, string Propietario, string Acl, bool Runtime, bool Soporte, bool Aprovisionamiento, bool Public);
 
     private async Task<List<Fila>> LeerComoRuntimeAsync(Guid tenant, Guid usuario, string? antes = null, Guid? tenantOrigen = null)
     {
@@ -466,7 +473,8 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             filas.Add(new Fila(
                 lector.GetGuid(0), lector.GetGuid(1), lector.GetGuid(2), lector.GetString(3),
                 lector.IsDBNull(4) ? null : lector.GetString(4), lector.IsDBNull(5) ? null : lector.GetString(5),
-                lector.GetFieldValue<DateTime>(6)));
+                lector.GetFieldValue<DateTime>(6), lector.GetFieldValue<DateOnly>(7),
+                lector.IsDBNull(8) ? null : lector.GetFieldValue<DateOnly>(8)));
         }
 
         return filas;
@@ -494,7 +502,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     {
         await using var comando = new NpgsqlCommand(
             $"""
-            SELECT pg_get_functiondef(p.oid), COALESCE(p.proacl::text, ''),
+            SELECT pg_get_functiondef(p.oid), pg_get_userbyid(p.proowner), COALESCE(p.proacl::text, ''),
                    has_function_privilege('cae_app_runtime', p.oid, 'EXECUTE'),
                    has_function_privilege('cae_app_soporte', p.oid, 'EXECUTE'),
                    has_function_privilege('cae_app_aprovisionamiento', p.oid, 'EXECUTE'),
@@ -503,8 +511,8 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             """, conexion, transaccion);
         await using var lector = await comando.ExecuteReaderAsync();
         (await lector.ReadAsync()).Should().BeTrue();
-        return new Catalogo(lector.GetString(0), lector.GetString(1), lector.GetBoolean(2), lector.GetBoolean(3), lector.GetBoolean(4),
-            lector.GetBoolean(5));
+        return new Catalogo(lector.GetString(0), lector.GetString(1), lector.GetString(2), lector.GetBoolean(3), lector.GetBoolean(4),
+            lector.GetBoolean(5), lector.GetBoolean(6));
     }
 
     private static async Task EjecutarAsync(NpgsqlConnection conexion, NpgsqlTransaction transaccion, string sql)
@@ -560,7 +568,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             new EvidenciaInbound.Procedencia(contrato, tenantOrigen, Guid.NewGuid(), Guid.NewGuid()), tipo,
             new EvidenciaInbound.Sujeto(trabajador, trabajador is null ? "Montajes Moncayo S.L." : "Trabajador ficticio de Montajes Moncayo",
                 trabajador is null ? "B10380194" : "00000000T"),
-            _hoy.AddDays(-20), _hoy.AddDays(300), soloConclusion,
+            EmisionEvidencia, VencimientoEvidencia, soloConclusion,
             soloConclusion ? conclusion : null,
             soloConclusion ? null : new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencias/{Guid.NewGuid():N}.pdf", HuellaFicticia),
             _gestorTce, Validada);

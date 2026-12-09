@@ -475,7 +475,7 @@ internal static class ValoradorRequisitoInbound
             .First();
     }
 
-    private static int Rango(ResultadoRequisito r) => r.Estado switch
+    internal static int Rango(ResultadoRequisito r) => r.Estado switch
     {
         EstadoAptitudInbound.Apto => 0,
         EstadoAptitudInbound.EnTolerancia => 1,
@@ -497,16 +497,22 @@ internal static class ValoradorRequisitoInbound
         // Con varias vigencias (un N1 con un «Modificar» que solo puede endurecerlo, B-15b), la que peor deja la evidencia; a
         // igualdad, la que vence antes.
         var tolerancia = exigido.TiposSinTolerancia.Contains(evidencia.TipoDocumentoId) ? 0 : exigido.ToleranciaDias;
-        return exigido.Vigencias
-            .Select(vigencia => ValorarCon(vigencia, tolerancia, evidencia, hoy))
+        return ValorarVigencias(exigido.Vigencias, tolerancia, evidencia.FechaEmision, evidencia.FechaVencimiento, hoy);
+    }
+
+    /// <summary>La vigencia más exigente para las fechas transcritas de una evidencia.</summary>
+    internal static ResultadoRequisito ValorarVigencias(
+        IEnumerable<VigenciaNivel> vigencias, int tolerancia, DateOnly emision, DateOnly? vencimiento, DateOnly hoy) =>
+        vigencias
+            .Select(vigencia => ValorarCon(vigencia, tolerancia, emision, vencimiento, hoy))
             .OrderByDescending(Rango)
             .ThenBy(r => r.Vencimiento ?? DateOnly.MaxValue)
             .First();
-    }
 
-    private static ResultadoRequisito ValorarCon(VigenciaNivel vigencia, int tolerancia, EvidenciaInbound evidencia, DateOnly hoy)
+    private static ResultadoRequisito ValorarCon(
+        VigenciaNivel vigencia, int tolerancia, DateOnly emision, DateOnly? vencimiento, DateOnly hoy)
     {
-        if (VencimientoDe(vigencia, evidencia) is not { } dia)
+        if (VencimientoDe(vigencia, emision, vencimiento) is not { } dia)
         {
             return vigencia.Modo == ModoVigenciaRequisito.SinVencimiento
                 ? new ResultadoRequisito(EstadoAptitudInbound.Apto, null, null)
@@ -530,12 +536,12 @@ internal static class ValoradorRequisitoInbound
     /// El vencimiento de la evidencia para una vigencia del nivel (D4, sin cambios): con «Fija N meses», la fecha más temprana
     /// entre la emisión más N meses y la del documento; con «Sin vencimiento» o «Lo pone el documento», la del documento si la trae.
     /// </summary>
-    private static DateOnly? VencimientoDe(VigenciaNivel vigencia, EvidenciaInbound evidencia) =>
+    private static DateOnly? VencimientoDe(VigenciaNivel vigencia, DateOnly emision, DateOnly? vencimiento) =>
         vigencia.Modo switch
         {
             ModoVigenciaRequisito.Fija => MasTemprana(
-                vigencia.Meses is { } meses ? evidencia.FechaEmision.AddMonths(meses) : null, evidencia.FechaVencimiento),
-            _ => evidencia.FechaVencimiento,
+                vigencia.Meses is { } meses ? emision.AddMonths(meses) : null, vencimiento),
+            _ => vencimiento,
         };
 
     /// <summary>
@@ -545,7 +551,8 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     private static bool EsNoAptoVigente(NivelRequisitoExigido exigido, EvidenciaInbound evidencia, DateOnly hoy) =>
         EsNoApto(evidencia)
-        && exigido.Vigencias.Any(v => VencimientoDe(v, evidencia) is not { } dia || hoy.DayNumber <= dia.DayNumber);
+        && exigido.Vigencias.Any(v => VencimientoDe(v, evidencia.FechaEmision, evidencia.FechaVencimiento) is not { } dia
+                                      || hoy.DayNumber <= dia.DayNumber);
 
     public static bool EsNoApto(EvidenciaInbound evidencia) =>
         evidencia.SoloConclusionAptitud && evidencia.ConclusionAptitud == ConclusionAptitud.NoApto;

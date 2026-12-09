@@ -16,8 +16,8 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// El adaptador de Requerimientos del Tenant TEC (demo Inbound, P1): traduce lo que calcula
 /// <see cref="ObtenerRequerimientosTecQuery"/> a las filas de la pantalla: «Pendiente de subir» sin documento vigente propio y,
-/// con documento, el veredicto del Tenant TCE («Validado», «Rechazado» con su motivo) o «Pendiente de validar»; sin historial
-/// y sin lectura automática. Datos ficticios.
+/// con documento, el veredicto del Tenant TCE («Validado», «Rechazado» con su motivo) o «Pendiente de validar». El rechazo
+/// aparece también en el historial del formulario de subida. Datos ficticios.
 /// </summary>
 public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 {
@@ -66,10 +66,11 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             Veredicto: veredicto);
 
     private static readonly DateTime FechaVeredicto = new(2026, 11, 10, 9, 30, 0, DateTimeKind.Utc);
+    private static readonly Guid DocumentoOrigenId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
 
-    private static VeredictoRequerimientoTecDto Aceptado() => new(EstadoVeredictoTec.Aceptada, null, FechaVeredicto);
+    private static VeredictoRequerimientoTecDto Aceptado() => new(EstadoVeredictoTec.Aceptada, null, FechaVeredicto, DocumentoOrigenId);
 
-    private static VeredictoRequerimientoTecDto RechazadoPor(string? motivo) => new(EstadoVeredictoTec.Rechazada, motivo, FechaVeredicto);
+    private static VeredictoRequerimientoTecDto RechazadoPor(string? motivo) => new(EstadoVeredictoTec.Rechazada, motivo, FechaVeredicto, DocumentoOrigenId);
 
     private RequerimientosTenantTecConBackend Adaptador(MediadorDePrueba mediador) =>
         new(mediador, Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
@@ -92,6 +93,21 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     }
 
     [Theory]
+    [InlineData(EstadoDocumento.Vencido, VigenciaRequerimientoTec.Vencido)]
+    [InlineData(EstadoDocumento.SinConfirmar, VigenciaRequerimientoTec.SinVigencia)]
+    public async Task Un_Validado_sin_vigencia_permite_subir_otro_documento(EstadoDocumento estado, VigenciaRequerimientoTec vigencia)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            estadoDocumento: estado, veredicto: Aceptado());
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(EstadoRequerimientoTec.Validado);
+        r.Vigencia.Should().Be(vigencia);
+        r.Accion.Should().Be(AccionRequerimientoTec.Subir);
+    }
+
+    [Theory]
     [InlineData("El escaneo no se lee en la segunda página.")]
     [InlineData(null)]
     public async Task Con_el_documento_Rechazado_es_Rechazado_con_su_motivo_si_lo_hay_y_la_accion_Subir(string? motivo)
@@ -106,6 +122,36 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         r.Accion.Should().Be(AccionRequerimientoTec.Subir, "hay que subir otro documento");
         r.HayDocumento.Should().BeTrue();
         r.Vigencia.Should().Be(VigenciaRequerimientoTec.Vigente);
+        r.Historial.Should().ContainSingle().Which.Should().Be(new VersionDocumentoTec(
+            DocumentoOrigenId, FechaVeredicto, EstadoRequerimientoTec.Rechazado,
+            SubidoPor: null, AportadoPorAutorizacionUnica: false, Motivo: motivo, Emision: null));
+    }
+
+    [Theory]
+    [InlineData("El escaneo no se lee en la segunda página.")]
+    [InlineData(null)]
+    public void La_nueva_subida_muestra_el_rechazo_y_solo_el_motivo_permitido(string? motivo)
+    {
+        var esSalud = motivo is null;
+        var dto = Fila(esSalud ? "Aptitud médica" : "Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara",
+            conDocumento: true, veredicto: RechazadoPor(motivo)) with
+        { EsAptitudMedica = esSalud };
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+
+        cut.WaitForAssertion(() =>
+        {
+            var formulario = cut.Find("[role=dialog]");
+            formulario.QuerySelectorAll(".det-historial li").Should().ContainSingle().Which.TextContent.Should().Contain("Rechazado");
+            var aviso = formulario.QuerySelector(".det-motivo");
+            if (motivo is null)
+                aviso.Should().BeNull("el rechazo de salud no lleva motivo");
+            else
+                aviso!.TextContent.Should().Contain(motivo);
+        });
     }
 
     [Fact]

@@ -109,7 +109,14 @@
                                             <span class="det-sub">@PresentacionTenantTec.FechaHora(version.Fecha)</span>
                                             <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
                                         </div>
-                                        <span>@(version.AportadoPorAutorizacionUnica ? Textos["DetAportado"] : Textos["DetSubidoPor", version.SubidoPor ?? string.Empty])</span>
+                                        @if (version.AportadoPorAutorizacionUnica)
+                                        {
+                                            <span>@Textos["DetAportado"]</span>
+                                        }
+                                        else if (!string.IsNullOrWhiteSpace(version.SubidoPor))
+                                        {
+                                            <span>@Textos["DetSubidoPor", version.SubidoPor]</span>
+                                        }
                                         @if (!string.IsNullOrWhiteSpace(version.Motivo))
                                         {
                                             <span class="det-sub">@version.Motivo</span>

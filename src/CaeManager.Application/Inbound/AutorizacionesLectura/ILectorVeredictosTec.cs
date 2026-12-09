@@ -28,8 +28,8 @@ public enum EstadoVeredictoTec
 /// <see cref="TipoDocumentoId"/> es el tipo del catálogo del Tenant TCE que el validador adjudicó: con el contrato y el
 /// Documento de origen, la clave con la que se cruza el veredicto con el requerimiento. <see cref="CausaRechazo"/> y
 /// <see cref="MotivoRechazo"/> solo llegan con <see cref="EstadoVeredictoTec.Rechazada"/>, y nunca en una evidencia de salud
-/// (art. 9 RGPD): de esa el Tenant TEC solo sabe el estado y la fecha, lo necesario para volver a subir el Documento.
-/// <see cref="FechaVeredictoUtc"/> es la del rechazo o la de la última validación.
+/// (art. 9 RGPD). <see cref="FechaVeredictoUtc"/> es la del rechazo o la de la última validación.
+/// <see cref="FechaEmision"/> y <see cref="FechaVencimiento"/> son las transcritas en la evidencia que recibió el veredicto.
 /// </summary>
 public sealed record VeredictoTecDto(
     Guid ContratoAccesoId,
@@ -38,4 +38,6 @@ public sealed record VeredictoTecDto(
     EstadoVeredictoTec Estado,
     CausaRechazoEvidenciaInbound? CausaRechazo,
     string? MotivoRechazo,
-    DateTime FechaVeredictoUtc);
+    DateTime FechaVeredictoUtc,
+    DateOnly FechaEmision,
+    DateOnly? FechaVencimiento);

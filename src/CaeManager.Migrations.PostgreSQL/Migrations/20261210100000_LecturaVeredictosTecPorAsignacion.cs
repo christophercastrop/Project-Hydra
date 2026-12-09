@@ -25,6 +25,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// (contrato, tipo del Tenant TCE, sujeto). No identifica a ninguna persona: ese id ya lo recibe el Tenant TEC por
     /// <c>app_inbound_tec_requerimientos()</c>. Cambiar el tipo de retorno obliga a <c>DROP</c> y <c>CREATE</c>, y por eso la
     /// migración repite los privilegios.</item>
+    /// <item>Devuelve la emisión y el vencimiento transcritos en la evidencia para cruzar el veredicto con la versión del
+    /// Documento del Tenant TEC y aplicar los plazos del contrato de acceso.</item>
     /// <item>Una evidencia de solo conclusión de aptitud Aceptada no sale: el Tenant TCE la acepta también con la conclusión
     /// «No apto», que la función nunca revela, así que leerla como «Validado» daría al Tenant TEC un verde falso y leer la
     /// conclusión revelaría un dato de salud. Hasta que se decida cómo enseñarla, ese requerimiento sigue «Pendiente de
@@ -35,14 +37,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// Lo demás no cambia: <c>SECURITY DEFINER</c>, <c>search_path</c> fijo, <c>VOLATILE</c>, la guardia de fallo cerrado, el
     /// 42501 sin contexto firmado, el Tenant TEC del contexto y nunca de un parámetro, el gate D10 del contrato y de la línea
     /// Inbound, ninguna columna que identifique a un Gestor CAE (P-4) y la protección de salud: de una evidencia de salud (tipo
-    /// fuera de la lista de admisión o llegada como solo conclusión) solo salen el estado y la fecha, nunca la causa ni el
-    /// motivo, y de ninguna la conclusión de aptitud.
+    /// fuera de la lista de admisión o llegada como solo conclusión) se ocultan la causa y el motivo, y de ninguna sale la
+    /// conclusión de aptitud.
     /// </para>
     /// <para>
     /// <b>Sustituciones.</b> La función no mira los Documentos del Tenant TEC: devuelve el veredicto de cada evidencia, y la
     /// Query solo lo aplica al documento vigente y operativo (no sustituido, no eliminado, no anonimizado) del requerimiento.
     /// El veredicto sobre un documento que el Tenant TEC ya sustituyó se queda en ese documento y no pasa al nuevo, que está
-    /// «Pendiente de validar» hasta que el Tenant TCE lo valide.
+    /// «Pendiente de validar» hasta que el Tenant TCE lo valide. Una corrección que cambia las fechas tampoco hereda el
+    /// veredicto de la evidencia anterior.
     /// </para>
     /// <para>
     /// <b>Ranura anterior.</b> No llama a la función (no tenía <c>EXECUTE</c>). <b>Down</b> borra la función y la vuelve a
@@ -68,7 +71,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             DROP FUNCTION public.app_inbound_tec_veredictos();
             CREATE FUNCTION public.app_inbound_tec_veredictos()
                 RETURNS TABLE("ContratoAccesoId" uuid, "DocumentoOrigenId" uuid, "TipoDocumentoId" uuid, "Estado" text,
-                              "CausaRechazo" text, "MotivoRechazo" text, "FechaVeredictoUtc" timestamp with time zone)
+                              "CausaRechazo" text, "MotivoRechazo" text, "FechaVeredictoUtc" timestamp with time zone,
+                              "FechaEmision" date, "FechaVencimiento" date)
                 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
@@ -92,7 +96,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                                 THEN e."CausaRechazo"::text END,
                            CASE WHEN e."Estado" = 'Rechazada' AND NOT e."SoloConclusionAptitud" AND td."Sensibilidad" IN ('SinDatosPersonales', 'DatosPersonales')
                                 THEN e."MotivoRechazo"::text END,
-                           CASE WHEN e."Estado" = 'Rechazada' THEN COALESCE(e."RechazadaEnUtc", e."ValidadaEnUtc") ELSE e."ValidadaEnUtc" END
+                           CASE WHEN e."Estado" = 'Rechazada' THEN COALESCE(e."RechazadaEnUtc", e."ValidadaEnUtc") ELSE e."ValidadaEnUtc" END,
+                           e."FechaEmision", e."FechaVencimiento"
                       FROM public."EvidenciasInbound" e
                       JOIN public."ContratosAcceso" c ON c."TenantId" = e."TenantId" AND c."Id" = e."ContratoAccesoId"
                       JOIN public."TiposDocumento" td ON td."TenantId" = e."TenantId" AND td."Id" = e."TipoDocumentoId"

@@ -6,6 +6,7 @@ using CaeManager.Application.Documentos;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
@@ -106,7 +107,8 @@ public sealed record RequerimientoTecDto(
 /// <see cref="MotivoRechazo"/> solo llega con <see cref="EstadoVeredictoTec.Rechazada"/> y nunca en un documento de salud,
 /// porque la función ya lo calla (<see cref="VeredictoTecDto"/>).
 /// </summary>
-public sealed record VeredictoRequerimientoTecDto(EstadoVeredictoTec Estado, string? MotivoRechazo, DateTime FechaVeredictoUtc);
+public sealed record VeredictoRequerimientoTecDto(
+    EstadoVeredictoTec Estado, string? MotivoRechazo, DateTime FechaVeredictoUtc, Guid DocumentoOrigenId);
 
 /// <summary>
 /// Lo que cada Tenant TCE pide al Tenant TEC activo por contrato de acceso: tipo de documento × sujeto asignado × documento
@@ -122,7 +124,7 @@ public sealed record VeredictoRequerimientoTecDto(EstadoVeredictoTec Estado, str
 /// agrupación y el orden de <c>ResolucionRequisitosPorCapas</c>. La máscara de contratación y el «No aplica» se aplican a cada
 /// nivel antes de fusionar. Al fusionar no se rebaja nada (R-2, gana lo más exigente): bloquea si bloquea un nivel; si un nivel
 /// pide un documento específico, un documento general no cubre el requerimiento; y solo «también vale» el tipo equivalente
-/// en todos los niveles. La vigencia de cada nivel no entra aquí: el estado solo dice si hay un documento vigente hoy.
+/// en todos los niveles. La vigencia de cada nivel se aplica al documento con veredicto Aceptado.
 /// <b>A quién.</b> Solo a sujetos asignados (D8): los Trabajadores con una asignación sin retirar
 /// (<see cref="AsignacionTrabajadorContratoAcceso"/>) a ese contrato de acceso y al Centro que el contrato tiene hoy, sea cual
 /// sea su <see cref="AsignacionTrabajadorContratoAcceso.Estado"/>. Difiere a propósito de C4
@@ -160,10 +162,9 @@ public sealed record VeredictoRequerimientoTecDto(EstadoVeredictoTec Estado, str
 /// Tenant TCE (<see cref="ILectorVeredictosTec"/>, que ya solo da los de Trabajadores vivos con asignación Confirmada y los de la
 /// Empresa, por un contrato con participación vigente). El veredicto se cruza por contrato de acceso, tipo de documento del
 /// Tenant TCE (el tipo adjudicado por el validador) y Documento de origen, y solo con los documentos vigentes y operativos
-/// del sujeto: el de un documento sustituido no pasa al que lo sustituye. Si algún documento vigente del sujeto está Aceptado,
-/// el requerimiento está Validado con la vigencia de ese documento (cerca de la aptitud del Tenant TCE, que cuenta cualquier
-/// evidencia Aceptada vigente, aunque con el vencimiento transcrito en la evidencia y no con el del documento propio); si no,
-/// manda el documento efectivo, Rechazado con su motivo (callado en salud) si ese es su veredicto, o pendiente de validar.
+/// del sujeto cuyas fechas coinciden con la evidencia. Si alguno está Aceptado, el requerimiento está Validado con la mejor
+/// vigencia de esas evidencias, valorada con las fechas transcritas y los plazos de los niveles aplicables. Si no, manda el
+/// documento efectivo, Rechazado con su motivo (callado en salud) si ese es su veredicto, o Pendiente de validar.
 /// Una aptitud médica de solo conclusión Aceptada no llega (la función la calla: puede ser «No apto»), así que sigue
 /// pendiente de validar. La subida (<c>SubirDocumentoRequerimientoTecCommand</c> y su adaptador) pide la Query sin
 /// veredictos: solo necesita la aplicabilidad.
@@ -312,26 +313,46 @@ public class ObtenerRequerimientosTecQueryHandler(
                 vigentes, d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id,
                 d => d.EsRenuncia, hoy).ToList();
 
-            // El veredicto se busca con el contrato y el tipo del Tenant TCE del requerimiento: el tipo adjudicado tiene que
-            // ser el que se pide; un veredicto del mismo documento para otro tipo u otro contrato no cuenta aquí.
+            // Una corrección de fechas conserva el Id del Documento, pero el veredicto sigue siendo de la evidencia anterior.
             var contrato = niveles[0].ContratoAccesoId;
             var tipoTce = niveles[0].TipoDocumentoId;
-            VeredictoTecDto? VeredictoDe(Guid documentoId) => veredictos.GetValueOrDefault((contrato, tipoTce, documentoId));
+            var conVeredicto = ordenados.Select(d =>
+            {
+                var deOrigen = veredictos.GetValueOrDefault((contrato, tipoTce, d.Id));
+                return (Documento: d, Veredicto: deOrigen is not null && deOrigen.FechaEmision == d.FechaEmision
+                    && deOrigen.FechaVencimiento == d.FechaVencimiento ? deOrigen : null);
+            }).ToList();
+            var (documento, veredicto) = conVeredicto[0];
+            var vigencia = VigenciaDocumento.Rehidratar(documento.EstadoVigencia, documento.FechaVencimiento);
 
-            // Gana un documento Aceptado, como en la aptitud del Tenant TCE; si no hay ninguno, el efectivo con su veredicto.
-            var aceptado = ordenados.FirstOrDefault(d => VeredictoDe(d.Id)?.Estado == EstadoVeredictoTec.Aceptada);
-            var documento = aceptado ?? ordenados[0];
-            var veredicto = VeredictoDe(documento.Id);
+            var aceptados = conVeredicto.Select(d => d.Veredicto).OfType<VeredictoTecDto>()
+                .Where(v => v.Estado == EstadoVeredictoTec.Aceptada).ToList();
+            if (aceptados.Count > 0)
+            {
+                var plazos = niveles.SelectMany(VigenciasDe).ToList();
+                // La tolerancia permite el acceso, pero no prorroga el vencimiento que ve el Tenant TEC.
+                var mejor = aceptados.Select(v => (Veredicto: v, Resultado: ValoradorRequisitoInbound.ValorarVigencias(
+                        plazos, tolerancia: 0, v.FechaEmision, v.FechaVencimiento, hoy)))
+                    .OrderBy(v => ValoradorRequisitoInbound.Rango(v.Resultado))
+                    .ThenByDescending(v => v.Resultado.Vencimiento ?? DateOnly.MaxValue)
+                    .First();
+                veredicto = mejor.Veredicto;
+                vigencia = mejor.Resultado.Vencimiento is { } vence
+                    ? VigenciaDocumento.VenceEl(vence)
+                    : mejor.Resultado.Estado == EstadoAptitudInbound.Apto ? VigenciaDocumento.NoCaduca : VigenciaDocumento.SinConfirmar;
+            }
+
             return new Documental(
-                CalculadoraEstadoDocumento.Calcular(documento.EstadoVigencia, documento.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
-                documento.EstadoVigencia == EstadoVigenciaDocumento.VenceEnFecha ? documento.FechaVencimiento : null,
+                CalculadoraEstadoDocumento.Calcular(vigencia, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
+                vigencia.FechaVencimiento,
                 vigentes.Count,
                 veredicto is null
                     ? null
                     : new VeredictoRequerimientoTecDto(
                         veredicto.Estado,
                         veredicto.Estado == EstadoVeredictoTec.Rechazada ? veredicto.MotivoRechazo : null,
-                        veredicto.FechaVeredictoUtc));
+                        veredicto.FechaVeredictoUtc,
+                        veredicto.DocumentoOrigenId));
         }
 
         bool EsAptitud(string nombre) =>
@@ -382,6 +403,13 @@ public class ObtenerRequerimientosTecQueryHandler(
         }
 
         return resultado;
+    }
+
+    private static IEnumerable<VigenciaNivel> VigenciasDe(RequisitoTecDto nivel)
+    {
+        yield return new VigenciaNivel(Enum.Parse<ModoVigenciaRequisito>(nivel.ModoVigencia), nivel.VigenciaMeses);
+        if (nivel.ModoVigenciaAdicional is { } adicional)
+            yield return new VigenciaNivel(Enum.Parse<ModoVigenciaRequisito>(adicional), nivel.VigenciaMesesAdicional);
     }
 
     /// <summary>
