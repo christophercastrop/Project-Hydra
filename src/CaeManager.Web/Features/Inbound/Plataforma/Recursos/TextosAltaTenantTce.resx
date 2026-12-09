@@ -13,19 +13,19 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
     <data name="TituloPagina" xml:space="preserve">
-    <value>Alta del Tenant TCE</value>
+    <value>Alta de la Empresa gestionada en Valida</value>
   </data>
   <data name="Kicker" xml:space="preserve">
-    <value>Plataforma · Tenants</value>
+    <value>Plataforma · Empresas gestionadas</value>
   </data>
   <data name="Subtitulo" xml:space="preserve">
-    <value>Tenant del Cliente con Inbound, con su Producto Contratado y su Administrador</value>
+    <value>Empresa gestionada con TALVEG Valida, con su Producto Contratado y su Administrador</value>
   </data>
   <data name="AvisoActorTitulo" xml:space="preserve">
     <value>Alta hecha por el Actor de Plataforma TALVEG.</value>
   </data>
   <data name="AvisoActorTexto" xml:space="preserve">
-    <value>El Actor de Plataforma TALVEG contrata el Producto Contratado del Tenant, pero no es Gestor CAE ni Operador CAE: no gestiona la operación de ese Tenant.</value>
+    <value>El Actor de Plataforma TALVEG contrata el Producto Contratado de la Empresa gestionada, pero no es Gestor CAE ni Operador CAE: no gestiona su operación.</value>
   </data>
   <data name="ErrorCarga" xml:space="preserve">
     <value>No pudimos comprobar la Sesión Privilegiada. No se ha ejecutado ninguna acción.</value>
@@ -37,13 +37,13 @@
     <value>No disponible durante una impersonación</value>
   </data>
   <data name="ImpersonacionTexto" xml:space="preserve">
-    <value>Con un Usuario simulado activo no se contrata ni se corrige la línea Inbound: el Actor real no actúa como el Usuario simulado. Sal de la impersonación para continuar.</value>
+    <value>Con un Usuario simulado activo no se contrata ni se corrige la línea de Valida: el Actor real no actúa como el Usuario simulado. Sal de la impersonación para continuar.</value>
   </data>
   <data name="SinSesionTitulo" xml:space="preserve">
     <value>Hace falta una Sesión Privilegiada de Aprovisionamiento</value>
   </data>
   <data name="SinSesionTexto" xml:space="preserve">
-    <value>El alta del Tenant TCE solo se hace dentro de una Sesión Privilegiada de Aprovisionamiento abierta sobre ese Tenant, que es el Tenant beneficiario del Producto Contratado.</value>
+    <value>El alta de la Empresa gestionada solo se hace dentro de una Sesión Privilegiada de Aprovisionamiento abierta sobre esa Empresa gestionada, para la que está activo el Producto Contratado.</value>
   </data>
   <data name="SinSesionEnlace" xml:space="preserve">
     <value>Abrir una Sesión Privilegiada desde Organizaciones externas</value>
@@ -52,7 +52,7 @@
     <value>{0} dado de alta</value>
   </data>
   <data name="HechoTexto" xml:space="preserve">
-    <value>Producto Contratado Inbound activo desde ahora para el Tenant beneficiario {0}. Pagador TALVEG: {1}. Tramo: {2}. Modalidad: {3}. No se ha enviado ninguna invitación.</value>
+    <value>Producto Contratado de Valida activo desde ahora para la Empresa gestionada {0}. Pagador TALVEG: {1}. Tramo: {2}. Modalidad: {3}. No se ha enviado ninguna invitación.</value>
   </data>
   <data name="VolverPlataforma" xml:space="preserve">
     <value>Volver a Administración global</value>
@@ -61,7 +61,7 @@
     <value>Pasos del alta</value>
   </data>
   <data name="PasoTenant" xml:space="preserve">
-    <value>Tenant del Cliente</value>
+    <value>Empresa gestionada</value>
   </data>
   <data name="PasoOperacion" xml:space="preserve">
     <value>Operación</value>
@@ -76,37 +76,37 @@
     <value>Resumen</value>
   </data>
   <data name="CampoTenantTce" xml:space="preserve">
-    <value>Tenant TCE</value>
+    <value>Empresa gestionada</value>
   </data>
   <data name="CampoTenantTceAyuda" xml:space="preserve">
-    <value>Es el Tenant activo de la Sesión Privilegiada: el Cliente que recibe el servicio y el Tenant propietario de sus datos.</value>
+    <value>Es la Empresa gestionada activa de la Sesión Privilegiada: quien recibe el servicio y de quien son los datos.</value>
   </data>
   <data name="Paso1NoDisponible" xml:space="preserve">
-    <value>El nombre, el CIF y la Empresa propia del Tenant todavía no se dan de alta en esta pantalla: el Tenant se crea antes desde Organizaciones externas y aquí se contrata su línea Inbound.</value>
+    <value>El nombre, el CIF y la Empresa propia todavía no se dan de alta en esta pantalla: la Empresa gestionada se crea antes desde Organizaciones externas y aquí se contrata su línea de Valida.</value>
   </data>
   <data name="OperacionLeyenda" xml:space="preserve">
-    <value>Quién opera el Tenant TCE</value>
+    <value>Quién opera la Empresa gestionada</value>
   </data>
   <data name="OperacionExternoTitulo" xml:space="preserve">
-    <value>Lo opera un Operador CAE externo Inbound</value>
+    <value>La opera un Operador CAE externo de Valida</value>
   </data>
   <data name="OperacionExternoAyuda" xml:space="preserve">
-    <value>Una organización externa gestiona el Tenant TCE con un encargo de administración pleno.</value>
+    <value>Una organización externa la gestiona con un encargo de administración pleno.</value>
   </data>
   <data name="OperacionPropioTitulo" xml:space="preserve">
-    <value>Sin Operador CAE externo: lo opera el propio Tenant</value>
+    <value>Sin Operador CAE externo: la opera ella misma</value>
   </data>
   <data name="OperacionPropioAyuda" xml:space="preserve">
-    <value>El Administrador del Tenant TCE hace la operación; no hay encargo.</value>
+    <value>Su Administrador hace la operación; no hay encargo.</value>
   </data>
   <data name="Paso2NoDisponible" xml:space="preserve">
-    <value>No disponible todavía: la Asignación de Operación Inbound se hará en esta pantalla más adelante. Hoy el alta no asigna ningún Operador CAE externo.</value>
+    <value>No disponible todavía: el encargo de la operación a un Operador CAE externo se hará en esta pantalla más adelante. Hoy el alta no asigna ningún Operador CAE externo.</value>
   </data>
   <data name="ProductoNotaTitulo" xml:space="preserve">
-    <value>Producto Contratado: Inbound.</value>
+    <value>Producto Contratado: Valida.</value>
   </data>
   <data name="ProductoNotaTexto" xml:space="preserve">
-    <value>El Pagador TALVEG es quien paga el Producto Contratado; no es por eso el Tenant propietario de los datos. Pagador TALVEG ≠ Tenant propietario.</value>
+    <value>El Pagador TALVEG es quien paga el Producto Contratado; no es por eso el propietario de los datos. Pagador TALVEG ≠ propietario de los datos.</value>
   </data>
   <data name="CampoPagador" xml:space="preserve">
     <value>Pagador TALVEG: Customer de Stripe</value>
@@ -130,10 +130,10 @@
     <value>Anual</value>
   </data>
   <data name="CampoBeneficiario" xml:space="preserve">
-    <value>Tenant beneficiario</value>
+    <value>Empresa gestionada</value>
   </data>
   <data name="CampoBeneficiarioAyuda" xml:space="preserve">
-    <value>Para quién está activo el Producto Contratado: el Tenant TCE que se da de alta.</value>
+    <value>Para quién está activo el Producto Contratado: la Empresa gestionada que se da de alta.</value>
   </data>
   <data name="CampoVigencia" xml:space="preserve">
     <value>Vigencia</value>
@@ -145,10 +145,10 @@
     <value>La vigencia empieza al dar de alta y sigue hasta que se dé de baja la línea.</value>
   </data>
   <data name="Paso4NoDisponible" xml:space="preserve">
-    <value>No disponible todavía: el Administrador del Tenant TCE, primer Usuario del Tenant, se invitará desde esta pantalla más adelante. Hoy el alta no envía ningún correo.</value>
+    <value>No disponible todavía: el Administrador de la Empresa gestionada, su primer Usuario, se invitará desde esta pantalla más adelante. Hoy el alta no envía ningún correo.</value>
   </data>
   <data name="SeccionTenant" xml:space="preserve">
-    <value>Tenant del Cliente</value>
+    <value>Empresa gestionada</value>
   </data>
   <data name="SeccionOperacion" xml:space="preserve">
     <value>Operación</value>
@@ -157,13 +157,13 @@
     <value>Producto Contratado</value>
   </data>
   <data name="SeccionAdministrador" xml:space="preserve">
-    <value>Administrador del Tenant TCE</value>
+    <value>Administrador de la Empresa gestionada</value>
   </data>
   <data name="ResumenOperador" xml:space="preserve">
-    <value>Operador CAE externo Inbound</value>
+    <value>Operador CAE externo de Valida</value>
   </data>
   <data name="ResumenAdministrador" xml:space="preserve">
-    <value>Administrador del Tenant TCE</value>
+    <value>Administrador de la Empresa gestionada</value>
   </data>
   <data name="ResumenNoDisponible" xml:space="preserve">
     <value>No disponible todavía</value>
@@ -199,49 +199,49 @@
     <value>Indica el Customer de Stripe del Pagador TALVEG: solo letras sin acentos, dígitos y guion bajo.</value>
   </data>
   <data name="YaContratadaPista" xml:space="preserve">
-    <value>Si hay que cambiar el Pagador, el tramo o la modalidad, edita la línea Inbound vigente más abajo.</value>
+    <value>Si hay que cambiar el Pagador, el tramo o la modalidad, edita la línea de Valida vigente más abajo.</value>
   </data>
   <data name="ErrorInesperado" xml:space="preserve">
-    <value>No sabemos si la acción se completó. Recarga la pantalla y comprueba la línea Inbound antes de volver a intentarlo.</value>
+    <value>No sabemos si la acción se completó. Recarga la pantalla y comprueba la línea de Valida antes de volver a intentarlo.</value>
   </data>
   <data name="LineaTitulo" xml:space="preserve">
-    <value>Línea Inbound vigente</value>
+    <value>Línea de Valida vigente</value>
   </data>
   <data name="LineaTexto" xml:space="preserve">
-    <value>Si este Tenant ya tiene la línea Inbound, puedes corregir el Pagador TALVEG, el tramo o la modalidad, o darla de baja. Si no la tiene, TALVEG te lo dirá al intentarlo.</value>
+    <value>Si esta Empresa gestionada ya tiene la línea de Valida, puedes corregir el Pagador TALVEG, el tramo o la modalidad, o darla de baja. Si no la tiene, TALVEG te lo dirá al intentarlo.</value>
   </data>
   <data name="CorreccionNota" xml:space="preserve">
-    <value>Al guardar, el Producto Contratado vigente se cierra y se abre otro desde ahora con los datos nuevos; el anterior queda en el histórico. La declaración «solo Inbound» no se copia: elige abajo cuál vale ahora.</value>
+    <value>Al guardar, el Producto Contratado vigente se cierra y se abre otro desde ahora con los datos nuevos; el anterior queda en el histórico. La declaración «solo Valida» no se copia: elige abajo cuál vale ahora.</value>
   </data>
   <data name="CorreccionDeclaracionLeyenda" xml:space="preserve">
-    <value>Declaración «solo Inbound»</value>
+    <value>Declaración «solo Valida»</value>
   </data>
   <data name="CorreccionDeclaracionSoloTitulo" xml:space="preserve">
-    <value>Solo Inbound: la organización no usa Outbound</value>
+    <value>Solo Valida: la organización no usa Acredita</value>
   </data>
   <data name="CorreccionDeclaracionSoloAyuda" xml:space="preserve">
-    <value>Con esta declaración y sin línea Outbound, se le cierra Outbound.</value>
+    <value>Con esta declaración y sin línea de Acredita, se le cierra Acredita.</value>
   </data>
   <data name="CorreccionDeclaracionConservaTitulo" xml:space="preserve">
-    <value>Conserva Outbound</value>
+    <value>Conserva Acredita</value>
   </data>
   <data name="CorreccionDeclaracionConservaAyuda" xml:space="preserve">
-    <value>No se declara «solo Inbound»: la organización conserva Outbound.</value>
+    <value>No se declara «solo Valida»: la organización conserva Acredita.</value>
   </data>
   <data name="ErrorDeclaracionCorreccion" xml:space="preserve">
-    <value>Elige si la organización es «solo Inbound» o conserva Outbound.</value>
+    <value>Elige si la organización es «solo Valida» o conserva Acredita.</value>
   </data>
   <data name="CorreccionHecha" xml:space="preserve">
-    <value>Línea Inbound corregida: el Producto Contratado nuevo está vigente desde ahora.</value>
+    <value>Línea de Valida corregida: el Producto Contratado nuevo está vigente desde ahora.</value>
   </data>
   <data name="BajaTitulo" xml:space="preserve">
-    <value>Dar de baja la línea Inbound</value>
+    <value>Dar de baja la línea de Valida</value>
   </data>
   <data name="BajaMensaje" xml:space="preserve">
-    <value>La línea Inbound de {0} deja de estar vigente desde ahora. El Producto Contratado queda en el histórico.</value>
+    <value>La línea de Valida de {0} deja de estar vigente desde ahora. El Producto Contratado queda en el histórico.</value>
   </data>
   <data name="BajaHecha" xml:space="preserve">
-    <value>Línea Inbound dada de baja: ya no está vigente.</value>
+    <value>Línea de Valida dada de baja: ya no está vigente.</value>
   </data>
   <data name="CampoPagadorEjemplo" xml:space="preserve">
     <value>cus_…</value>
@@ -253,18 +253,18 @@
     <value>Elige el tramo y la modalidad del Producto Contratado.</value>
   </data>
   <data name="DeclaracionSoloInboundTitulo" xml:space="preserve">
-    <value>Declaro que este Tenant no usa Outbound (solo Inbound).</value>
+    <value>Declaro que esta Empresa gestionada no usa Acredita (solo Valida).</value>
   </data>
   <data name="DeclaracionSoloInboundTexto" xml:space="preserve">
-    <value>Opcional. Márcala solo si la organización no usa Outbound: con la declaración y sin línea Outbound, se le cierra Outbound. Sin marcar, conserva Outbound.</value>
+    <value>Opcional. Márcala solo si la organización no usa Acredita: con la declaración y sin línea de Acredita, se le cierra Acredita. Sin marcar, conserva Acredita.</value>
   </data>
   <data name="ResumenProductoInbound" xml:space="preserve">
-    <value>Inbound</value>
+    <value>Valida</value>
   </data>
   <data name="TenantNoResueltoTitulo" xml:space="preserve">
-    <value>No encontramos el Tenant activo de la Sesión Privilegiada</value>
+    <value>No encontramos la Empresa gestionada activa de la Sesión Privilegiada</value>
   </data>
   <data name="TenantNoResueltoTexto" xml:space="preserve">
-    <value>La Sesión Privilegiada de Aprovisionamiento está abierta, pero TALVEG no resuelve el Tenant activo: no coincide con el Tenant objetivo de la sesión o ya no existe. No se ofrece ninguna acción; cierra la sesión y ábrela sobre el Tenant correcto.</value>
+    <value>La Sesión Privilegiada de Aprovisionamiento está abierta, pero TALVEG no resuelve la Empresa gestionada activa: no coincide con la que eligió la sesión o ya no existe. No se ofrece ninguna acción; cierra la sesión y ábrela sobre la Empresa gestionada correcta.</value>
   </data>
 </root>
