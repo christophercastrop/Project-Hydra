@@ -1,5 +1,6 @@
 ﻿using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace CaeManager.Architecture.Tests;
 
@@ -144,12 +145,28 @@ public class ConexionesFueraDelInterceptorTests
     private const string RutaCerrojo = "src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs";
     private const string ReferenciaDeEf = "var conexion = (NpgsqlConnection)contexto.Database.GetDbConnection();";
     private const string AperturaDeEf = "await contexto.Database.OpenConnectionAsync(ct);";
+    private static readonly string[] UsosDeLimpieza =
+    [
+        ReferenciaDeEf,
+        "if (conexion.State == ConnectionState.Open)",
+        "NpgsqlConnection.ClearPool(conexion);",
+        "await conexion.CloseAsync();",
+    ];
 
     private static bool EsInvocacionDeclarada(string ruta, string linea) =>
         ruta == RutaCerrojo && linea.Trim() is ReferenciaDeEf or AperturaDeEf;
 
     private static IEnumerable<string> AccesosSinDeclarar(string ruta, IEnumerable<string> lineas) =>
         lineas.Where(l => PatronConexionCruda.IsMatch(l) && !EsInvocacionDeclarada(ruta, l));
+
+    private static IEnumerable<string> UsosDeLaReferencia(string codigo)
+    {
+        var arbol = CSharpSyntaxTree.ParseText(codigo);
+        var lineas = arbol.GetText().Lines;
+        return arbol.GetRoot().DescendantTokens()
+            .Where(t => t.RawKind == (int)SyntaxKind.IdentifierToken && t.ValueText == "conexion")
+            .Select(t => lineas.GetLineFromPosition(t.SpanStart).ToString().Trim());
+    }
 
     [Fact]
     public void Solo_los_puntos_autorizados_abren_conexiones_al_margen_de_EF()
@@ -222,6 +239,25 @@ public class ConexionesFueraDelInterceptorTests
         AccesosSinDeclarar(RutaCerrojo, [ReferenciaDeEf, AperturaDeEf, otraApertura, dosAccesos])
             .Should().Equal(otraApertura, dosAccesos);
         AccesosSinDeclarar("Otro.cs", [AperturaDeEf]).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void La_conexion_del_cerrojo_solo_se_usa_para_la_limpieza()
+    {
+        var codigo = File.ReadAllText(Path.Combine(RaizDelRepositorio(), RutaCerrojo));
+        UsosDeLaReferencia(codigo).Should().BeEquivalentTo(UsosDeLimpieza,
+            "la referencia solo permite comprobar el estado, descartar la sesión física y cerrarla");
+    }
+
+    [Theory]
+    [InlineData("conexion.Open();")]
+    [InlineData("await conexion.OpenAsync(ct);")]
+    [InlineData("await @conexion\n    .OpenAsync(ct);")]
+    [InlineData("var otra = conexion;")]
+    public void El_control_detecta_aperturas_directas_y_alias_de_la_conexion(string codigo)
+    {
+        var uso = UsosDeLaReferencia(codigo).Should().ContainSingle().Which;
+        UsosDeLimpieza.Should().NotContain(uso);
     }
 
     private static string RaizDelRepositorio()

@@ -40,6 +40,7 @@ public sealed class SerializacionFechasDocumentoOriginal(
                     var original = documentos.FirstOrDefault(d => d.DocumentoId == documentoId);
                     return (TResult)await transaccion.EjecutarAsync(async dentro =>
                     {
+                        await CerrojoFechasDocumento.ExigirEnTransaccionAsync(dbContext, documentoId, dentro);
                         veredictoIntentado = true;
                         return await operacion(original, dentro);
                     }, token, confirmarOConservarEfectos);

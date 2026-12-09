@@ -856,6 +856,11 @@ public partial class CaeManagerDbContext(
         }
     }
 
+    internal bool ImpedirReaperturaDelCerrojoDeFechas { get; set; }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+        => optionsBuilder.AddInterceptors(CerrojoFechasDocumento.ReaperturaInterceptor.Instancia);
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);

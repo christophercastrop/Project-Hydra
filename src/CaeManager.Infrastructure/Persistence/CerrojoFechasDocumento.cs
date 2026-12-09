@@ -1,7 +1,9 @@
 using System.Data;
+using System.Data.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Infrastructure.EstadoMaterializado;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
@@ -11,6 +13,7 @@ namespace CaeManager.Infrastructure.Persistence;
 internal static class CerrojoFechasDocumento
 {
     private const string Espacio = "app.fechas_documento:";
+    private const string SesionPerdida = "La sesión perdió el cerrojo de fechas del Documento original.";
 
     private static FormattableString Sentencia(Guid documentoId) =>
         $"SELECT pg_advisory_xact_lock(hashtextextended({Espacio + documentoId}, 0))";
@@ -18,12 +21,27 @@ internal static class CerrojoFechasDocumento
     internal static Task TomarAsync(CaeManagerDbContext contexto, Guid documentoId, CancellationToken ct) =>
         contexto.Database.ExecuteSqlAsync(Sentencia(documentoId), ct);
 
+    internal static async Task ExigirEnTransaccionAsync(CaeManagerDbContext contexto, Guid documentoId, CancellationToken ct)
+    {
+        // Desde aquí, perder la conexión también invalida la transacción. EF no puede reabrirla entre esta consulta y el guardado.
+        contexto.ImpedirReaperturaDelCerrojoDeFechas = true;
+        var conservaCerrojo = await contexto.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+                SELECT 1 FROM pg_catalog.pg_locks
+                WHERE pid = pg_backend_pid() AND locktype = 'advisory'
+                  AND granted AND mode = 'ExclusiveLock' AND objsubid = 1
+                  AND ((classid::bigint << 32) | objid::bigint) = hashtextextended({Espacio + documentoId}, 0)
+            ) AS "Value"
+            """).SingleAsync(ct);
+        if (!conservaCerrojo)
+            throw new InvalidOperationException(SesionPerdida);
+    }
+
     // El cerrojo de sesión usa la misma clave que el transaccional. En la misma conexión se confirma la traza de
     // lectura en autocommit y se abre la transacción del veredicto sin soltar el cerrojo entre ambas.
     internal static async Task<T> EjecutarEnSesionAsync<T>(
         CaeManagerDbContext contexto, Guid documentoId, Func<CancellationToken, Task<T>> operacion, CancellationToken ct)
     {
-        var conexion = (NpgsqlConnection)contexto.Database.GetDbConnection();
         await contexto.Database.OpenConnectionAsync(ct);
         try
         {
@@ -32,6 +50,7 @@ internal static class CerrojoFechasDocumento
         }
         finally
         {
+            var conexion = (NpgsqlConnection)contexto.Database.GetDbConnection();
             try
             {
                 // Incluso si la adquisición se canceló, PostgreSQL pudo concederla antes de que llegara la respuesta.
@@ -48,9 +67,24 @@ internal static class CerrojoFechasDocumento
             }
             finally
             {
+                contexto.ImpedirReaperturaDelCerrojoDeFechas = false;
                 await contexto.Database.CloseConnectionAsync();
             }
         }
+    }
+
+    internal sealed class ReaperturaInterceptor : DbConnectionInterceptor
+    {
+        internal static ReaperturaInterceptor Instancia { get; } = new();
+
+        public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData, InterceptionResult result) =>
+            eventData.Context is CaeManagerDbContext { ImpedirReaperturaDelCerrojoDeFechas: true }
+                ? throw new InvalidOperationException(SesionPerdida)
+                : result;
+
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(
+            DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+            => ValueTask.FromResult(ConnectionOpening(connection, eventData, result));
     }
 
     internal static Guid[] DocumentosConFechasModificadas(CaeManagerDbContext contexto) =>
@@ -84,7 +118,7 @@ internal static class CerrojoFechasDocumento
             if (guardadoIntentado)
                 throw new InvalidOperationException("El guardado de las fechas del Documento ya se intentó.", primerFallo);
 
-            await using var transaccion = await contexto.Database.BeginTransactionAsync(token);
+            await using var transaccion = await TransaccionDeComando.BeginTransactionAsync(contexto, token);
             try
             {
                 foreach (var documentoId in documentos)
@@ -125,7 +159,7 @@ internal static class CerrojoFechasDocumento
             if (guardadoIntentado)
                 throw new InvalidOperationException("El guardado de las fechas del Documento ya se intentó.", primerFallo);
 
-            using var transaccion = contexto.Database.BeginTransaction();
+            using var transaccion = TransaccionDeComando.BeginTransaction(contexto);
             try
             {
                 foreach (var documentoId in documentos)

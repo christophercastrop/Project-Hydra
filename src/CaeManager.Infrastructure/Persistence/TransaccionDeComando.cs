@@ -59,7 +59,7 @@ public class TransaccionDeComando(
         {
             invalidadorAlcance?.Invalidar();
             foreach (var memo in memos ?? []) memo.Invalidar();
-            await using var transaccion = await dbContext.Database.BeginTransactionAsync(ct);
+            await using var transaccion = await BeginTransactionAsync(dbContext, ct);
             var confirmacionIntentada = false;
             try
             {
@@ -90,6 +90,33 @@ public class TransaccionDeComando(
                 throw;
             }
         }, cancellationToken);
+    }
+
+    // EF suma una apertura antes de iniciar la transacción. Si falla el inicio, ninguna transacción la libera.
+    internal static async Task<IDbContextTransaction> BeginTransactionAsync(CaeManagerDbContext contexto, CancellationToken ct)
+    {
+        try
+        {
+            return await contexto.Database.BeginTransactionAsync(ct);
+        }
+        catch
+        {
+            await contexto.Database.CloseConnectionAsync();
+            throw;
+        }
+    }
+
+    internal static IDbContextTransaction BeginTransaction(CaeManagerDbContext contexto)
+    {
+        try
+        {
+            return contexto.Database.BeginTransaction();
+        }
+        catch
+        {
+            contexto.Database.CloseConnection();
+            throw;
+        }
     }
 
     private static async Task<bool> ConfirmarRollbackAsync(IDbContextTransaction transaccion)

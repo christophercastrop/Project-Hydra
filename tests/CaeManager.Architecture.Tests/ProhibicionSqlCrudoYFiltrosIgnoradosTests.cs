@@ -710,6 +710,8 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", "contexto.Database.ExecuteSqlAsync(Sentencia(documentoId), ct);")] = 1,
         [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", "contexto.Database.ExecuteSql(Sentencia(documentoId));")] = 2,
         // El veredicto conserva la misma clave entre el autocommit de la traza y su transacción.
+        // La comprobación parametrizada solo consulta los cerrojos de la sesión actual.
+        [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", "var conservaCerrojo = await contexto.Database.SqlQuery<bool>($\"\"\"")] = 1,
         [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", """await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock(hashtextextended({Espacio + documentoId}, 0))", ct);""")] = 1,
         [("src/CaeManager.Infrastructure/Persistence/CerrojoFechasDocumento.cs", """await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock(hashtextextended({Espacio + documentoId}, 0))", CancellationToken.None);""")] = 1,
 

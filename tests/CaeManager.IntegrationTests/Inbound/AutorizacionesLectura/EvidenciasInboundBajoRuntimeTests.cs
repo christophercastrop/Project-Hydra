@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
@@ -440,6 +441,85 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             "la lectura inicial y la final se confirmaron incluso al deshacer el veredicto");
         trazas.Should().ContainSingle(a => a.Tipo == TipoAccesoLecturaInbound.Apertura && a.DocumentoId == _formacion);
         Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Perder_el_cerrojo_entre_el_listado_y_la_transaccion_impide_guardar_el_veredicto()
+    {
+        var soltarCerrojo = new SoltarCerrojoAntesDeGuardar(_formacion);
+        await using var contexto = Contexto(_lector.Id, _usuarioLector, extra: soltarCerrojo);
+        var guardados = 0;
+        var unidad = new UnidadDeTrabajoDePrueba(ct =>
+        {
+            guardados++;
+            return contexto.SaveChangesAsync(ct);
+        });
+        Func<Task> comando = () => CrearRegistro(contexto, unidad)
+            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+
+        await comando.Should().ThrowAsync<InvalidOperationException>().WithMessage("*perdió el cerrojo*");
+
+        guardados.Should().Be(0);
+        (await contexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        (await AccesosEnElTenantPropietarioAsync()).Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado).Should().Be(2);
+        Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Perder_la_conexion_despues_de_comprobar_el_cerrojo_impide_reabrir_para_guardar()
+    {
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var unidad = new UnidadDeTrabajoDePrueba(async ct =>
+        {
+            await contexto.Database.GetDbConnection().CloseAsync();
+            return await contexto.SaveChangesAsync(ct);
+        });
+        Func<Task> comando = () => CrearRegistro(contexto, unidad)
+            .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+
+        await comando.Should().ThrowAsync<InvalidOperationException>().WithMessage("*perdió el cerrojo*");
+
+        await using var verificacion = Contexto(_lector.Id, _usuarioLector);
+        (await verificacion.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N"))).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Si_falla_el_inicio_de_la_transaccion_la_puerta_devuelve_la_unica_plaza_al_pool(
+        bool corregirFechas, bool guardadoSincrono)
+    {
+        var puerta = new PuertaAccesoDatos();
+        var falloDeInicio = new InvalidOperationException("Fallo de prueba al iniciar la transacción.");
+        var (tenant, usuario) = corregirFechas ? (_contratista.Id, _usuarioContratista) : (_lector.Id, _usuarioLector);
+        await using var contexto = Contexto(tenant, usuario, extra: new FalloAlIniciarLaTransaccion(falloDeInicio),
+            plazasPool: 1, puerta: puerta);
+        Func<Task> comando = () => puerta.EjecutarAsync(async () =>
+        {
+            if (!corregirFechas)
+            {
+                var unidad = new UnidadDeTrabajoDePrueba(_ => throw new InvalidOperationException("El veredicto no debe llegar a guardar."));
+                await CrearRegistro(contexto, unidad)
+                    .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
+                return;
+            }
+
+            var original = await contexto.Documentos.SingleAsync(d => d.Id == _formacion);
+            original.CorregirVigencia(original.FechaEmision, VigenciaDocumento.VenceEl(_hoy.AddYears(2)));
+            if (guardadoSincrono)
+                contexto.SaveChanges();
+            else
+                await contexto.SaveChangesAsync();
+        });
+
+        (await comando.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(falloDeInicio);
+
+        // El primer contexto sigue vivo: disponerlo ocultaría una apertura de EF sin compensar.
+        await using var otroContexto = Contexto(_lector.Id, _usuarioLector, plazasPool: 1);
+        (await otroContexto.EvidenciasInbound.AnyAsync()).Should().BeFalse();
+        (await CerrojoDeFormacionDisponibleAsync()).Should().BeTrue();
     }
 
     [Fact]
@@ -1056,6 +1136,33 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => guardar(cancellationToken);
     }
 
+    private sealed class SoltarCerrojoAntesDeGuardar(Guid documentoId) : DbTransactionInterceptor
+    {
+        public override async ValueTask<DbTransaction> TransactionStartedAsync(
+            DbConnection connection, TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            await using var comando = new NpgsqlCommand("SELECT pg_advisory_unlock(hashtextextended(@clave, 0))",
+                (NpgsqlConnection)connection, (NpgsqlTransaction)result);
+            comando.Parameters.AddWithValue("clave", "app.fechas_documento:" + documentoId);
+            (await comando.ExecuteScalarAsync(cancellationToken)).Should().Be(true, "el listado final se hizo con el cerrojo de sesión");
+
+            // Otro cerrojo del mismo PID permite detectar una comprobación que olvide comparar la clave del Documento.
+            comando.CommandText = "SELECT pg_advisory_xact_lock(hashtextextended(@clave || ':otro', 0))";
+            await comando.ExecuteNonQueryAsync(cancellationToken);
+            return result;
+        }
+    }
+
+    private sealed class FalloAlIniciarLaTransaccion(Exception fallo) : DbTransactionInterceptor
+    {
+        public override InterceptionResult<DbTransaction> TransactionStarting(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result) => throw fallo;
+
+        public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default) => throw fallo;
+    }
+
     private sealed class FalloAntesDelCommit(Exception fallo) : DbTransactionInterceptor
     {
         public override ValueTask<InterceptionResult> TransactionCommittingAsync(System.Data.Common.DbTransaction transaction,
@@ -1156,7 +1263,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
     private CaeManagerDbContext Contexto(
         Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae,
-        IInterceptor? extra = null, int? plazasPool = null, bool conReintentos = false)
+        IInterceptor? extra = null, int? plazasPool = null, bool conReintentos = false, PuertaAccesoDatos? puerta = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
@@ -1172,7 +1279,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
-                usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
+                usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls, puerta),
                 new ConcurrenciaOptimistaInterceptor());
         if (extra is not null)
             opciones.AddInterceptors(extra);
