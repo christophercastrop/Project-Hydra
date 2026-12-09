@@ -35,6 +35,7 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     private readonly Tenant _tce = new("Logística Delta Sur S.A.");
     private readonly Tenant _tec = new("Montajes Moncayo S.L.");
     private readonly Tenant _otroTec = new("Otro Tenant TEC de prueba");
+    private readonly Tenant _operadorCae = new("Operador CAE externo de prueba");
     private readonly Guid _usuarioTce = Guid.NewGuid();
     private readonly Guid _usuarioTec = Guid.NewGuid();
     private readonly Guid _usuarioOtroTec = Guid.NewGuid();
@@ -50,7 +51,7 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(_tce.Id);
         await contexto.Database.MigrateAsync();
-        contexto.Tenants.AddRange(_tce, _tec, _otroTec);
+        contexto.Tenants.AddRange(_tce, _tec, _otroTec, _operadorCae);
 
         var cliente = Empresa.CrearComoCliente("Cliente empresarial de Delta Sur", "B10380186", false, null, null);
         var contratista = new Empresa("Montajes Moncayo S.L.", "B10380194");
@@ -142,6 +143,26 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_acuse_de_un_Operador_CAE_externo_guarda_su_Tenant_de_origen()
+    {
+        await ConcederAsync();
+        var gestora = Guid.NewGuid();
+
+        await ComoRuntimeAsync(_tec.Id, gestora, async (conexion, transaccion) =>
+        {
+            await using var comando = new NpgsqlCommand(
+                "SELECT public.app_inbound_tec_acusar_informacion_centro(@version, 'Marta Gil', 'Gestora CAE');", conexion, transaccion);
+            comando.Parameters.AddWithValue("version", _versionNorte);
+            await comando.ExecuteScalarAsync();
+        }, tenantOrigen: _operadorCae.Id);
+
+        await using var contexto = Contexto(_tce.Id);
+        var guardado = await contexto.AcusesInformacionCentro.IgnoreQueryFilters().SingleAsync();
+        (guardado.TenantContratistaId, guardado.UsuarioId, guardado.TenantOrigenId).Should().Be((_tec.Id, gestora, (Guid?)_operadorCae.Id),
+            "la prueba distingue el acuse de la Empresa contratista del de su Operador CAE externo");
+    }
+
+    [Fact]
     public async Task La_firma_exige_nombre_y_cargo_y_la_lectura_no_los_guarda()
     {
         await ConcederAsync();
@@ -220,6 +241,7 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     [InlineData("{0}/../{1}/normas.pdf")]
     [InlineData("{0}/sub/normas.pdf")]
     [InlineData("{0}/")]
+    [InlineData("{0}/..normas.pdf")]
     [InlineData("{1}/normas.pdf")]
     public async Task La_base_rechaza_una_referencia_fuera_de_la_carpeta_del_Tenant_TCE(string forma)
     {
@@ -345,12 +367,13 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         return cuenta;
     }
 
-    private async Task ComoRuntimeAsync(Guid tenant, Guid usuario, Func<NpgsqlConnection, NpgsqlTransaction, Task> accion)
+    private async Task ComoRuntimeAsync(Guid tenant, Guid usuario, Func<NpgsqlConnection, NpgsqlTransaction, Task> accion,
+        Guid? tenantOrigen = null)
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
-        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario,
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenantOrigen ?? tenant, usuarioId: usuario,
             local: true, transaccion: transaccion);
         await using (var identidad = new NpgsqlCommand("SELECT session_user::text || '/' || current_user::text;", conexion, transaccion))
             ((string)(await identidad.ExecuteScalarAsync())!).Should().Be("cae_app_runtime/cae_app_runtime");
