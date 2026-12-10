@@ -22,10 +22,10 @@ public record ObtenerRespaldosNoAplicaContratoQuery(Guid ContratoAccesoId) : IRe
 
 /// <summary>
 /// Un Documento elegible como respaldo, con lo necesario para reconocerlo en la lista. <paramref name="VersionDelDia"/> es el
-/// número que lleva su archivo de descarga entre los del mismo propietario, tipo y emisión (1 = sin sufijo, N ≥ 2 = <c>_vN</c>,
-/// como en la cabecera y la pestaña Versiones del Documento 360): distingue dos Documentos del mismo tipo y la misma emisión
-/// con el mismo número que el usuario ve al descargarlos (el Documento no guarda el nombre original del archivo ni cuándo se
-/// subió).
+/// número que le da la pestaña Versiones del Documento 360 entre los del mismo propietario, mismo <c>TipoDocumentoId</c> y
+/// misma emisión (1 = sin sufijo, N ≥ 2 = <c>_vN</c>, <see cref="NombreArchivoDocumento.OrdinalMismoDia"/>): distingue dos
+/// Documentos del mismo tipo y la misma emisión con el número que el usuario ve en esa pestaña (el Documento no guarda el
+/// nombre original del archivo ni cuándo se subió).
 /// </summary>
 public sealed record RespaldoNoAplicaDto(
     Guid DocumentoId, string TipoDocumentoNombre, DateOnly FechaEmision, DateOnly? FechaVencimiento, int VersionDelDia);
@@ -67,7 +67,7 @@ public class ObtenerRespaldosNoAplicaContratoQueryHandler(
         if (documentos.Count == 0)
             return [];
 
-        // El historial del mismo día, sustituidas incluidas: numera cada candidato como su nombre de descarga.
+        // El historial del mismo día, sustituidas incluidas: numera cada candidato como la pestaña Versiones del Documento 360.
         var emisiones = documentos.Select(d => d.FechaEmision).Distinct().ToList();
         var delMismoDia = await RespaldoNoAplica.Historial(clienteEmpresarialId, documentosContext)
             .Where(d => emisiones.Contains(d.FechaEmision))
@@ -85,19 +85,21 @@ public class ObtenerRespaldosNoAplicaContratoQueryHandler(
             .ThenBy(d => d.CreadoEnUtc)
             .ThenBy(d => d.Id)
             .Select(d => new RespaldoNoAplicaDto(
-                d.Id, Nombre(d.TipoDocumentoId), d.FechaEmision, d.FechaVencimiento, VersionDelDia(d, delMismoDia, Nombre)))
+                d.Id, Nombre(d.TipoDocumentoId), d.FechaEmision, d.FechaVencimiento, VersionDelDia(d, delMismoDia)))
             .ToList();
     }
 
     /// <summary>
-    /// El número que lleva el archivo de descarga (<c>_vN</c>, <see cref="NombreArchivoDocumento.Suelto"/>), con el criterio de
-    /// <c>ObtenerDocumentoPorIdQuery</c>: 1 más los Documentos del mismo propietario, del mismo tipo de nombre de archivo y de la
-    /// misma emisión creados antes (a igual instante, el de Id menor). Cuenta las versiones sustituidas.
+    /// El número de la pestaña Versiones del Documento 360 (<c>ObtenerFichaDocumento360Query</c>): su grupo es el del mismo
+    /// <c>TipoDocumentoId</c> y el mismo propietario (aquí, la misma Empresa o el mismo anclaje por Cliente empresarial; Trabajador,
+    /// vehículo y Proyecto ya son nulos), versiones sustituidas incluidas, y el número lo da
+    /// <see cref="NombreArchivoDocumento.OrdinalMismoDia"/>, el mismo cálculo que usa esa pestaña.
     /// </summary>
-    private static int VersionDelDia(
-        DocumentoDelClienteEmpresarial d, IReadOnlyList<DocumentoDelClienteEmpresarial> delMismoDia, Func<Guid, string> nombre) =>
-        1 + delMismoDia.Count(o => o.Id != d.Id
-            && o.FechaEmision == d.FechaEmision && o.EmpresaId == d.EmpresaId && o.ClienteEmpresarialId == d.ClienteEmpresarialId
-            && (o.CreadoEnUtc < d.CreadoEnUtc || (o.CreadoEnUtc == d.CreadoEnUtc && o.Id.CompareTo(d.Id) < 0))
-            && NombreArchivoDocumento.MismoTipo(nombre(o.TipoDocumentoId), nombre(d.TipoDocumentoId)));
+    private static int VersionDelDia(DocumentoDelClienteEmpresarial d, IReadOnlyList<DocumentoDelClienteEmpresarial> delMismoDia) =>
+        NombreArchivoDocumento.OrdinalMismoDia(
+            d.Id, d.FechaEmision, d.CreadoEnUtc,
+            delMismoDia
+                .Where(o => o.TipoDocumentoId == d.TipoDocumentoId && o.EmpresaId == d.EmpresaId
+                    && o.ClienteEmpresarialId == d.ClienteEmpresarialId)
+                .Select(o => (o.Id, o.FechaEmision, o.CreadoEnUtc)));
 }

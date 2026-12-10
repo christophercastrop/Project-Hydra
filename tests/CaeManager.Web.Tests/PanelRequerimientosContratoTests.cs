@@ -470,6 +470,28 @@ public class PanelRequerimientosContratoTests : BunitContext
     }
 
     [Fact]
+    public async Task Un_fallo_distinto_del_duplicado_no_pasa_a_editar_aunque_haya_permiso_y_la_relectura_traiga_lo_registrado()
+    {
+        // Aísla la condición del código: con permiso de gestión y con el «No aplica» de todo el contrato en la relectura, solo
+        // un Duplicado convierte la fila en la edición de lo registrado.
+        var requisito = Requisito("Permiso de trabajos en caliente");
+        Contrato(requisitos: requisito);
+        _mediador.RespuestaMarcar = Result.Fallo<Guid>(NoAplicaRequisitoErrores.RespaldoNoEncontrado);
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        Rellenar(cut, _acta.DocumentoId);
+        _mediador.Lectura = _mediador.Lectura! with { Requisitos = [requisito with { NoAplica = [NoAplica(_acta.DocumentoId)] }] };
+        _mediador.Respaldos.Should().NotBeNull("precondición: la relectura sigue dando permiso de gestión");
+
+        Boton(cut, "registrar").Click();
+
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-no-aplica]").TextContent.Should().Be(
+            "El documento de respaldo ya no se puede usar. Elige otro."));
+        cut.Find("textarea").TextContent.Should().NotContain("Cubierta por la póliza del grupo", "sigue lo que se escribía, no la edición");
+        cut.FindAll("[data-accion=editar][aria-expanded=true]").Should().BeEmpty("un fallo que no es Duplicado no abre la edición");
+    }
+
+    [Fact]
     public async Task Editar_una_excepcion_que_vencio_mientras_estaba_abierta_no_pide_revisar_la_fecha_de_fin()
     {
         var vigente = NoAplica(_acta.DocumentoId, hasta: Hoy);

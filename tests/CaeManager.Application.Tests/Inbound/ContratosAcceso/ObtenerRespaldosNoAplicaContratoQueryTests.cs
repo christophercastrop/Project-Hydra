@@ -1,6 +1,9 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
+using CaeManager.Application.Documentos.Queries.ObtenerFichaDocumento360;
+using CaeManager.Application.Tests.Reportes;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
@@ -55,48 +58,64 @@ public class ObtenerRespaldosNoAplicaContratoQueryTests
     }
 
     [Fact]
-    public async Task La_version_de_cada_respaldo_es_la_del_nombre_de_descarga_aunque_haya_una_version_sustituida()
+    public async Task La_version_de_cada_respaldo_es_la_de_la_pestana_Versiones_del_Documento_360_y_no_la_del_nombre_de_archivo()
     {
-        // Tres Documentos del mismo tipo y la misma emisión: el primero, sustituido por el segundo; el tercero, subido después.
-        // Los candidatos son el segundo y el tercero, y su número tiene que ser el del archivo que descarga el usuario (_v2,
-        // _v3), no su posición entre los candidatos (1, 2).
+        // Misma emisión y mismo Cliente empresarial: una «Poliza» (otro tipo, que la descarga agrupa con «Póliza» por su nombre
+        // de archivo) y tres «Póliza», la primera sustituida por la segunda. La pestaña Versiones agrupa por tipo: las «Póliza»
+        // elegibles son la 2 y la 3 (cuenta la sustituida y no la «Poliza»), y la «Poliza» es la 1 de su tipo.
+        var polizaSinTilde = new TipoDocumento(
+            "Poliza de responsabilidad civil", 12, aplicaVencimientoAutomatico: true, orden: 3, AmbitoAplicacion.Empresa);
+        _tipos.ListaTiposDocumento.Add(polizaSinTilde);
         var empresa = new CaeManager.Domain.Empresas.Empresa("Cliente Norte S.L.", "B10380186");
         var contrato = ContratoAcceso.Crear(empresa.Id, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
         _contratos.ListaContratos.Add(contrato);
         var emision = new DateOnly(2026, 11, 2);
+        var otraTilde = Documento.DeEmpresa(empresa.Id, polizaSinTilde.Id, emision, VigenciaDocumento.NoCaduca, "poliza-0.pdf");
         var v1 = Documento.DeEmpresa(empresa.Id, _poliza.Id, emision, VigenciaDocumento.NoCaduca, "poliza-1.pdf");
         var v2 = Documento.DeEmpresa(empresa.Id, _poliza.Id, emision, VigenciaDocumento.NoCaduca, "poliza-2.pdf");
         var v3 = Documento.DeEmpresa(empresa.Id, _poliza.Id, emision, VigenciaDocumento.NoCaduca, "poliza-3.pdf");
         var alta = typeof(EntidadBase).GetProperty(nameof(EntidadBase.CreadoEnUtc))!;
+        alta.SetValue(otraTilde, new DateTime(2026, 11, 2, 7, 0, 0, DateTimeKind.Utc));
         alta.SetValue(v1, new DateTime(2026, 11, 2, 8, 0, 0, DateTimeKind.Utc));
         alta.SetValue(v2, new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc));
         alta.SetValue(v3, new DateTime(2026, 11, 3, 9, 0, 0, DateTimeKind.Utc));
         v1.SustituirPor(v2, MotivoSustitucionDocumento.SubidaNueva, new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc));
-        _documentos.ListaDocumentos.AddRange([v3, v1, v2]);
+        _documentos.ListaDocumentos.AddRange([v3, v1, otraTilde, v2]);
 
         var respaldos = await Leer(contratoId: contrato.Id);
 
-        respaldos!.Select(r => (r.DocumentoId, r.VersionDelDia)).Should().BeEquivalentTo(new[] { (v2.Id, 2), (v3.Id, 3) });
+        respaldos!.Select(r => (r.DocumentoId, r.VersionDelDia)).Should().BeEquivalentTo(new[] { (otraTilde.Id, 1), (v2.Id, 2), (v3.Id, 3) });
+
+        // La pestaña Versiones del Documento 360, leída desde la versión sustituida del grupo de «Póliza».
         var empresas = new EmpresasQueryContextFalso();
         empresas.ListaEmpresas.Add(empresa);
-        var cabecera = new ObtenerDocumentoPorIdQueryHandler(
-            _documentos, empresas, null!, _tipos, null!, null!, new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
-        foreach (var respaldo in respaldos!)
-        {
-            var descarga = (await cabecera.Handle(new ObtenerDocumentoPorIdQuery(respaldo.DocumentoId), CancellationToken.None))!
-                .NombreArchivoDescarga;
-            descarga.Should().EndWith($"_v{respaldo.VersionDelDia}.pdf", "el selector y la descarga numeran igual");
-        }
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: true);
+        var cabecera = new ObtenerDocumentoPorIdQueryHandler(_documentos, empresas, null!, _tipos, null!, null!, alcance);
+        var detalle = await cabecera.Handle(new ObtenerDocumentoPorIdQuery(v1.Id), CancellationToken.None);
+        var configuracion = new ConfiguracionQueryContextFalso();
+        configuracion.ListaParametrosSistema.Add(new ParametroSistema(30, 7));
+        var ficha = await new ObtenerFichaDocumento360QueryHandler(
+                new MediatorFalso { Respuesta = detalle }, _documentos, _tipos, null!, null!, null!, empresas, null!, configuracion,
+                null!, alcance)
+            .Handle(new ObtenerFichaDocumento360Query(v1.Id), CancellationToken.None);
+        var pestana = ficha!.Versiones.ToDictionary(v => v.Id, v => v.NombreArchivo);
+        pestana[v2.Id].Should().EndWith("_v2.pdf", "el selector dice «versión 2» y la pestaña, _v2");
+        pestana[v3.Id].Should().EndWith("_v3.pdf", "el selector dice «versión 3» y la pestaña, _v3");
+        pestana.Should().NotContainKey(otraTilde.Id, "la «Poliza» es de otro tipo y la pestaña no la cuenta");
     }
 
-    [Fact]
-    public async Task Un_Documento_sin_archivo_no_sale_ni_vale_como_respaldo_para_los_Commands()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Un_Documento_sin_archivo_no_sale_ni_vale_como_respaldo_para_los_Commands(string? referencia)
     {
-        // D-23 pide un respaldo que acredite la autorización: un registro sin archivo no la acredita.
+        // D-23 pide un respaldo que acredite la autorización: un registro sin archivo (referencia nula, vacía o de solo
+        // espacios, que el alta guarda tal cual) no la acredita.
         var conArchivo = Documento.DeEmpresa(_cliente, _acta.Id, new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "acta.pdf");
-        var sinArchivo = Documento.DeEmpresa(_cliente, _acta.Id, new DateOnly(2026, 11, 5), VigenciaDocumento.NoCaduca);
+        var sinArchivo = Documento.DeEmpresa(_cliente, _acta.Id, new DateOnly(2026, 11, 5), VigenciaDocumento.NoCaduca, referencia);
         _documentos.ListaDocumentos.AddRange([conArchivo, sinArchivo]);
-        sinArchivo.ArchivoUrl.Should().BeNull("precondición: el alta admite un Documento sin archivo");
+        sinArchivo.ArchivoUrl.Should().Be(referencia, "precondición: el alta guarda la referencia tal cual");
 
         var respaldos = await Leer();
 
