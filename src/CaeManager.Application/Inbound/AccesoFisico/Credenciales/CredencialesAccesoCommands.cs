@@ -20,7 +20,8 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 //
 // Emitir y regenerar requieren una asignación individual confirmada y vigente, una participación vigente y una evidencia
 // Aceptada del mismo Trabajador y Tenant TEC en un contrato de acceso activo y visible para la Asignación de Cartera del actor.
-// Revocar exige un contrato de esa cartera que sostenga la credencial (SujetoAcreditable.AccionesAsync, hallazgo R4-01).
+// Revocar exige un contrato de esa cartera que sostenga la credencial o, si ya no la sostiene ninguno del Tenant TCE, uno de esa
+// cartera con una evidencia Aceptada del Trabajador (SujetoAcreditable.AccionesAsync, hallazgo R4-01).
 // La credencial es una por Trabajador y Tenant TCE (M8). Lo que no se encuentra o no se ve responde «no encontrado».
 
 [AreaDelEncargo("ContratosAcceso")]
@@ -264,7 +265,9 @@ internal static class SujetoAcreditable
     /// cartera: contrato de acceso Activo y sin cierre real, con una asignación individual confirmada y vigente del Trabajador a
     /// su Centro y una evidencia Aceptada suya en él. La credencial no guarda el contrato desde el que se emitió (sin columna).</item>
     /// <item><b>Regenerar</b> (y la instantánea de <see cref="LocalizarAsync"/>): al menos uno de los que la sostienen está en la
-    /// cartera del actor. Es el criterio de la emisión: basta uno.</item>
+    /// cartera del actor. Es el criterio de la emisión: basta uno. Por eso, si la sostienen contratos de dos carteras, cualquiera
+    /// de las dos puede regenerarla o revocarla y cortar el carné que usa la otra; si eso debe exigir el alcance completo es una
+    /// decisión de producto abierta (segundo escenario de R4-01) que esta regla no toma.</item>
     /// <item><b>Revocar</b>, si algún contrato la sostiene: el mismo que regenerar. Ver al Trabajador por otro contrato (con una
     /// evidencia en cualquier estado, o Aceptada en un contrato ya cerrado) no basta: la revocación cortaría el acceso que sostiene
     /// otra cartera.</item>

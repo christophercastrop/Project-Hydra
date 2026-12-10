@@ -302,6 +302,21 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         soloLee.Should().OnlyContain(t => !t.PuedeRegenerar && !t.PuedeRevocar, "sin GestionarInbound no se ofrece ninguna acción");
     }
 
+    /// <summary>
+    /// Con el contrato acabado, ningún contrato sostiene ya la credencial: el Command de revocar la acepta para la cartera del
+    /// contrato con la evidencia Aceptada (el carné sigue en el bolsillo) y el de regenerar no. La fila ofrece solo revocar.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_contrato_acabado_la_fila_ofrece_revocar_y_no_regenerar()
+    {
+        Credencial(_ana);
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+
+        var ana = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
+
+        (ana.PuedeRegenerar, ana.PuedeRevocar).Should().Be((false, true));
+    }
+
     private sealed class AutorizacionSolo(params CapacidadInbound[] capacidades) : IAutorizacionInbound
     {
         public List<CapacidadInbound> Pedidas { get; } = [];
