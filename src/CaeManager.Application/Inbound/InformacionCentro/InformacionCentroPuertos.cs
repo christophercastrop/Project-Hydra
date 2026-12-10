@@ -165,30 +165,47 @@ public static class ArchivosInformacionCentro
     /// de restaurar el contexto RLS después del COMMIT, un corte durante el COMMIT o una cancelación, puede llegar con el alta
     /// ya confirmada: el PDF no se toca, porque un huérfano es inocuo y una versión publicada sin archivo no se puede descargar
     /// ni acusar con evidencia (revisión de la #435).
+    /// <para>
+    /// La cancelación se atiende antes del alta, con el PDF borrado, y el alta se guarda sin token: una cancelación ya no
+    /// puede dejar el resultado del COMMIT en duda ni un PDF huérfano (segunda revisión Codex de la #435). Solo un corte real
+    /// durante el COMMIT deja un huérfano, inocuo.
+    /// </para>
     /// </summary>
     public static async Task GuardarOBorrarAsync(
         IUnitOfWork unitOfWork, IFileStorageService almacen, VersionInformacionCentro.ArchivoPublicado archivo,
         ILogger logger, CancellationToken cancellationToken)
     {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            await BorrarSinPropagarAsync(almacen, archivo, logger, "cancelación");
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         try
         {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await unitOfWork.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateException ex)
         {
-            // Limpieza de mejor esfuerzo: un fallo al borrar no oculta el del alta, que es el que se relanza.
-            try
-            {
-                await almacen.EliminarAsync(archivo.ArchivoUrl, CancellationToken.None);
-            }
-            catch (Exception borrado)
-            {
-                // Sin la clave ni datos personales: el tipo de los dos fallos basta para buscar el huérfano.
-                logger.LogWarning(
-                    "No se pudo borrar el PDF huérfano de una publicación de Información del Centro que no se confirmó ({TipoAlta}, {TipoBorrado}).",
-                    ex.GetType().Name, borrado.GetType().Name);
-            }
+            await BorrarSinPropagarAsync(almacen, archivo, logger, ex.GetType().Name);
             throw;
+        }
+    }
+
+    private static async Task BorrarSinPropagarAsync(
+        IFileStorageService almacen, VersionInformacionCentro.ArchivoPublicado archivo, ILogger logger, string motivo)
+    {
+        // Limpieza de mejor esfuerzo: un fallo al borrar no oculta el del alta, que es el que se relanza.
+        try
+        {
+            await almacen.EliminarAsync(archivo.ArchivoUrl, CancellationToken.None);
+        }
+        catch (Exception borrado)
+        {
+            // Sin la clave ni datos personales: el motivo y el tipo del fallo bastan para buscar el huérfano.
+            logger.LogWarning(
+                "No se pudo borrar el PDF huérfano de una publicación de Información del Centro que no se confirmó ({Motivo}, {TipoBorrado}).",
+                motivo, borrado.GetType().Name);
         }
     }
 }

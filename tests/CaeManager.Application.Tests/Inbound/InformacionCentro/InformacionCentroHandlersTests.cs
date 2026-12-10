@@ -234,6 +234,29 @@ public class InformacionCentroHandlersTests
         _almacen.ArchivosGuardados.Should().Be(1);
     }
 
+    /// <summary>
+    /// Segunda revisión Codex de la #435 (BAJA): una cancelación entre el guardado del PDF y el alta lo borraría o lo dejaría
+    /// huérfano según el instante. Se atiende antes del alta, borrando el PDF, y el alta se guarda sin token, así que una
+    /// cancelación no deja el COMMIT en duda.
+    /// </summary>
+    [Fact]
+    public async Task La_cancelacion_se_atiende_antes_del_alta_y_el_alta_no_es_cancelable()
+    {
+        using var vigente = new CancellationTokenSource();
+        (await Publicar().Handle(Comando(), vigente.Token)).EsExitoso.Should().BeTrue();
+        _unidad.TokensDeGuardado.Should().Equal([CancellationToken.None], "el alta, una vez empezada, no se cancela");
+
+        var archivo = await ArchivosInformacionCentro.GuardarSiEsValidoAsync(Pdf, "v2.pdf", _tce, _almacen, CancellationToken.None);
+        using var cancelada = new CancellationTokenSource();
+        await cancelada.CancelAsync();
+        await FluentActions.Awaiting(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
+                _unidad, _almacen, archivo!, NullLogger.Instance, cancelada.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        _unidad.TokensDeGuardado.Should().HaveCount(1, "cancelada, no se intenta el alta");
+        _almacen.ArchivosGuardados.Should().Be(1, "el PDF de la publicación cancelada se borra; queda solo el publicado");
+    }
+
     [Fact]
     public async Task Una_version_nueva_sustituye_la_vigente_y_exige_la_version_vista()
     {

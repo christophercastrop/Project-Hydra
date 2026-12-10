@@ -99,6 +99,44 @@ public class PuertaAccesoDatosRetencionTests
         liberado.Should().BeTrue("una conexión retenida no puede quedarse abierta tras una excepción");
     }
 
+    /// <summary>
+    /// Revisión Codex de la #435: si la operación devolvió un recurso (la descarga del Tenant TEC devuelve el flujo con la
+    /// reserva del presupuesto de memoria) y la liberación de la conexión retenida lanza, el llamador no recibe el resultado;
+    /// la puerta lo cierra antes de relanzar, en vez de dejarlo al finalizador. Un resultado que no es un recurso no cambia.
+    /// </summary>
+    [Fact]
+    public async Task Si_la_liberacion_lanza_tras_un_resultado_que_es_un_recurso_lo_cierra_y_relanza_la_liberacion()
+    {
+        var puerta = new PuertaAccesoDatos();
+        var flujo = new FlujoQueAvisa();
+
+        var accion = () => puerta.EjecutarAsync<Stream>(() =>
+        {
+            puerta.RetenerHastaSalir(new object(), () => { },
+                () => ValueTask.FromException(new InvalidOperationException("no se pudo cerrar la conexión")));
+            return Task.FromResult<Stream>(flujo);
+        });
+
+        await accion.Should().ThrowAsync<InvalidOperationException>().WithMessage("no se pudo cerrar la conexión");
+        flujo.Cerrado.Should().BeTrue("el resultado que el llamador no recibe se cierra");
+
+        // Sin fallo de liberación, el recurso llega abierto: lo cierra quien lo recibe.
+        var abierto = new FlujoQueAvisa();
+        (await puerta.EjecutarAsync<Stream>(() => Task.FromResult<Stream>(abierto))).Should().BeSameAs(abierto);
+        abierto.Cerrado.Should().BeFalse();
+    }
+
+    private sealed class FlujoQueAvisa : MemoryStream
+    {
+        public bool Cerrado { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            Cerrado = true;
+            base.Dispose(disposing);
+        }
+    }
+
     [Fact]
     public async Task La_siguiente_operacion_no_entra_hasta_que_la_anterior_libero()
     {

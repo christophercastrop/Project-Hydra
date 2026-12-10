@@ -567,7 +567,18 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         await contexto.Database.UseTransactionAsync(transaccion);
 
         var resultado = await accion(new LectorInformacionCentroTecEnBase(contexto));
-        await transaccion.CommitAsync();
+        try
+        {
+            await transaccion.CommitAsync();
+        }
+        catch
+        {
+            // Como PuertaAccesoDatos: un resultado que es un recurso (el flujo de la descarga) y no llega a quien lo pidió
+            // se cierra aquí.
+            if (resultado is IAsyncDisposable recurso)
+                await recurso.DisposeAsync();
+            throw;
+        }
         return resultado;
     }
 
