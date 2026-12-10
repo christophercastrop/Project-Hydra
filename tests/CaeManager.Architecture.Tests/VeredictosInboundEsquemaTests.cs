@@ -44,16 +44,15 @@ public class VeredictosInboundEsquemaTests
     }
 
     [Fact]
-    public void El_runtime_inserta_y_solo_actualiza_la_transicion_y_nadie_borra()
+    public void Sin_consumidor_el_runtime_solo_lee_y_nadie_escribe_ni_borra()
     {
-        // Mata: ampliar el UPDATE a una columna del veredicto (tipo, causa, motivo, fechas, usuario o ventana) o dar DELETE.
+        // Mata: dar INSERT o UPDATE al runtime antes de que exista el Command con comprobación de cartera que los use (llegan
+        // con la PR 2), o dar DELETE. Las pruebas bajo runtime se conceden la escritura en su propia base.
         var normalizado = Normalizar(AnadeVeredictosInbound.TablaVeredictos);
 
-        normalizado.Should().Contain($"GRANT SELECT, INSERT ON TABLE {Veredictos} TO cae_app_runtime;")
-            .And.Contain($"GRANT UPDATE (\"Estado\", \"DeshechoEnUtc\", \"MaterializadoEnUtc\", \"DescartadoEnUtc\", \"EvidenciaId\") ON TABLE {Veredictos} TO cae_app_runtime;")
+        normalizado.Should().Contain($"GRANT SELECT ON TABLE {Veredictos} TO cae_app_runtime;")
             .And.Contain($"CREATE TRIGGER \"TR_VeredictosInbound_SoloAvanza\" BEFORE INSERT OR UPDATE ON {Veredictos}");
-        Regex.Matches(normalizado, @"GRANT [^;]*DELETE").Should().BeEmpty("un veredicto deshecho se conserva como hecho");
-        Regex.Matches(normalizado, @"GRANT [^;]*UPDATE ON TABLE").Should().BeEmpty("el UPDATE es por columnas");
+        Regex.Matches(normalizado, @"GRANT [^;]*(INSERT|UPDATE|DELETE|TRUNCATE|ALL)").Should().BeEmpty("la tabla nace sin escritura");
         Regex.Matches(normalizado, @"GRANT [^;]* TO cae_app_aprovisionamiento").Should().BeEmpty();
     }
 
@@ -80,19 +79,33 @@ public class VeredictosInboundEsquemaTests
     [Fact]
     public void La_ventana_se_mide_con_el_reloj_de_la_base_y_no_con_las_horas_que_escribe_la_aplicacion()
     {
-        // Mata: fiarse de RegistradoEnUtc, DeshechoEnUtc o MaterializadoEnUtc tal como los manda la aplicación (now() de la
-        // transacción o una hora inventada): un veredicto nacería vencido, se desharía tarde o se materializaría antes.
+        // Mata: fiarse de las horas que manda la aplicación (now() de la transacción o una hora inventada), o mover el límite:
+        // Deshacer dura hasta los 10 s incluidos (R-2), y materializar o descartar exige haberlos pasado.
         Cuerpo.Should().Contain("OR NEW.\"RegistradoEnUtc\" < pg_catalog.clock_timestamp() - interval '5 seconds' " +
                 "OR NEW.\"RegistradoEnUtc\" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN RAISE EXCEPTION")
-            .And.Contain("IF NOT (pg_catalog.clock_timestamp() < OLD.\"EfectivoDesdeUtc\") OR NOT (NEW.\"DeshechoEnUtc\" >= OLD.\"RegistradoEnUtc\") THEN RAISE EXCEPTION")
-            .And.Contain("IF NEW.\"DeshechoEnUtc\" < pg_catalog.clock_timestamp() - interval '5 seconds' " +
-                "OR NEW.\"DeshechoEnUtc\" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN RAISE EXCEPTION");
-        foreach (var (estado, columna) in new[] { ("Materializado", "MaterializadoEnUtc"), ("Descartado", "DescartadoEnUtc") })
-            Cuerpo.Should().Contain($"ELSIF NEW.\"Estado\" = '{estado}' THEN IF NOT (pg_catalog.clock_timestamp() >= OLD.\"EfectivoDesdeUtc\") " +
-                $"OR NEW.\"{columna}\" < pg_catalog.clock_timestamp() - interval '5 seconds' " +
-                $"OR NEW.\"{columna}\" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN RAISE EXCEPTION");
-        Regex.Matches(Cuerpo, "CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase'").Count.Should().Be(5);
+            .And.Contain("IF NOT (pg_catalog.clock_timestamp() <= OLD.\"EfectivoDesdeUtc\") THEN RAISE EXCEPTION");
+        foreach (var estado in new[] { "Materializado", "Descartado" })
+            Cuerpo.Should().Contain($"ELSIF NEW.\"Estado\" = '{estado}' THEN IF NOT (pg_catalog.clock_timestamp() > OLD.\"EfectivoDesdeUtc\") THEN RAISE EXCEPTION");
+        foreach (var columna in new[] { "DeshechoEnUtc", "MaterializadoEnUtc", "DescartadoEnUtc" })
+            Cuerpo.Should().Contain($"IF NOT (NEW.\"{columna}\" >= pg_catalog.clock_timestamp() - interval '5 seconds' " +
+                $"AND NEW.\"{columna}\" <= pg_catalog.clock_timestamp() + interval '5 seconds') THEN RAISE EXCEPTION");
         Cuerpo.Should().NotContain(" now()").And.NotContain("current_timestamp");
+    }
+
+    [Fact]
+    public void Cada_guarda_del_disparador_lanza_su_propio_error()
+    {
+        // Mata: que dos guardas compartan error, de modo que una prueba siga en verde porque falla la otra.
+        string[] guardas =
+        [
+            "NaceEnVentana", "HoraRegistro", "Terminal", "Congelado", "PlazoDeshacer", "HoraDeshacer",
+            "MaterializarEnVentana", "HoraMaterializar", "DescartarEnVentana", "HoraDescartar",
+        ];
+        foreach (var guarda in guardas)
+            Regex.Matches(Cuerpo, $"CONSTRAINT = 'TR_VeredictosInbound_{guarda}'").Should().ContainSingle(guarda);
+        // La autoría es la misma regla al registrar y al deshacer: un solo error, 42501.
+        Regex.Matches(Cuerpo, "ERRCODE = '42501', CONSTRAINT = 'TR_VeredictosInbound_Autor'").Should().HaveCount(2);
+        Regex.Matches(Cuerpo, "RAISE EXCEPTION").Should().HaveCount(guardas.Length + 2, "ninguna guarda sin su error propio");
     }
 
     [Fact]
@@ -134,9 +147,14 @@ public class VeredictosInboundEsquemaTests
             ["CK_VeredictosInbound_Tipo", "CK_VeredictosInbound_Via", "CK_VeredictosInbound_Estado", "CK_VeredictosInbound_Rechazo",
              "CK_VeredictosInbound_EstadoCoherente", "CK_VeredictosInbound_VencimientoNoAnteriorAEmision"]);
         tabla.CheckConstraints.Single(c => c.Name == "CK_VeredictosInbound_EstadoCoherente").Sql
-            .Should().Contain("\"DeshechoEnUtc\" < \"EfectivoDesdeUtc\"")
-            .And.Contain("\"MaterializadoEnUtc\" >= \"EfectivoDesdeUtc\"")
-            .And.Contain("\"Estado\" = 'Descartado' AND \"DescartadoEnUtc\" IS NOT NULL AND \"DescartadoEnUtc\" >= \"EfectivoDesdeUtc\"");
+            .Should().Contain("\"DeshechoEnUtc\" >= \"RegistradoEnUtc\" AND \"DeshechoEnUtc\" <= \"EfectivoDesdeUtc\"")
+            .And.Contain("\"MaterializadoEnUtc\" > \"EfectivoDesdeUtc\"")
+            .And.Contain("\"Estado\" = 'Descartado' AND \"DescartadoEnUtc\" IS NOT NULL AND \"DescartadoEnUtc\" > \"EfectivoDesdeUtc\"");
+        // Mata: una causa NULL (el IN quedaría en UNKNOWN, que el CHECK acepta) o un motivo solo de tabuladores.
+        tabla.CheckConstraints.Single(c => c.Name == "CK_VeredictosInbound_Rechazo").Sql
+            .Should().Contain("\"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN (")
+            .And.Contain("\"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '\\S'")
+            .And.NotContain("btrim");
         up.OfType<CreateIndexOperation>().Should().ContainSingle(i => i.Name == "IX_VeredictosInbound_UnoEnVentana" && i.IsUnique
             && i.Filter == "\"Estado\" = 'EnVentana'"
             && i.Columns.SequenceEqual(new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId" }));
@@ -151,18 +169,25 @@ public class VeredictosInboundEsquemaTests
         guarda.SuppressTransaction.Should().BeFalse();
 
         var negar = Normalizar(AnadeVeredictosInbound.NegarDownConDatos);
+        // Mata: quitar la exigencia de READ COMMITTED (con una instantánea previa al candado, el EXISTS no vería un veredicto
+        // confirmado entre medias y el DROP lo borraría).
+        var aislamiento = negar.IndexOf(
+            "IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION", StringComparison.Ordinal);
+        aislamiento.Should().BeGreaterThan(-1);
+        negar.Should().Contain("USING ERRCODE = '25000'");
         var bloqueo = negar.IndexOf($"LOCK TABLE {Veredictos} IN ACCESS EXCLUSIVE MODE;", StringComparison.Ordinal);
         var sinForce = negar.IndexOf($"ALTER TABLE ONLY {Veredictos} NO FORCE ROW LEVEL SECURITY;", StringComparison.Ordinal);
         var rlsActiva = negar.IndexOf(
             "IF pg_catalog.row_security_active('public.\"VeredictosInbound\"'::regclass) THEN RAISE EXCEPTION", StringComparison.Ordinal);
         var cuenta = negar.IndexOf($"IF EXISTS (SELECT 1 FROM {Veredictos}) THEN", StringComparison.Ordinal);
-        bloqueo.Should().BeGreaterThan(-1);
+        bloqueo.Should().BeGreaterThan(aislamiento);
         sinForce.Should().BeGreaterThan(bloqueo);
         rlsActiva.Should().BeGreaterThan(sinForce);
         cuenta.Should().BeGreaterThan(rlsActiva);
         negar.Should().NotContain("DISABLE ROW LEVEL SECURITY");
 
         var todo = AnadeVeredictosInbound.TablaVeredictos + AnadeVeredictosInbound.NegarDownConDatos + AnadeVeredictosInbound.QuitaDisparador;
-        todo.Should().NotContain("gen_random_uuid").And.NotContain("current_setting(");
+        todo.Replace("pg_catalog.current_setting('transaction_isolation')", string.Empty, StringComparison.Ordinal)
+            .Should().NotContain("gen_random_uuid").And.NotContain("current_setting(");
     }
 }

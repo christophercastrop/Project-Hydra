@@ -70,8 +70,8 @@ public enum EstadoVeredictoInbound
 /// <c>TR_VeredictosInbound_SoloAvanza</c> repiten este agregado para una escritura que se salte el dominio: la fila nace con
 /// el momento del reloj de la base (con una tolerancia de <c>5 s</c> por el desfase entre la aplicación y la base) y a nombre
 /// del usuario del contexto firmado, avanza una sola vez desde <see cref="EstadoVeredictoInbound.EnVentana"/>, deshacer exige
-/// el mismo usuario y llegar antes de <see cref="EfectivoDesdeUtc"/> según el reloj de la base, y materializar exige haberlo
-/// pasado, también según el reloj de la base, igual que descartarlo. La hora de cada transición es la del reloj de la base,
+/// el mismo usuario y llegar como mucho a <see cref="EfectivoDesdeUtc"/> (≤ 10 s, R-2) según el reloj de la base, y
+/// materializar exige haberlo pasado (&gt; 10 s), también según el reloj de la base, igual que descartarlo. La hora de cada transición es la del reloj de la base,
 /// con la misma tolerancia. La evidencia de la materialización es del mismo par (contrato, Documento original).
 /// </para>
 /// </summary>
@@ -190,8 +190,8 @@ public class VeredictoInbound : EntidadConTenant
     }
 
     /// <summary>
-    /// Deshace el veredicto: solo quien lo dio, solo en ventana y antes de <see cref="EfectivoDesdeUtc"/>. Pasado el plazo,
-    /// lo rechaza también la base con su propio reloj.
+    /// Deshace el veredicto: solo quien lo dio, solo en ventana, no antes de registrarlo y como mucho en
+    /// <see cref="EfectivoDesdeUtc"/> (≤ 10 s, R-2). Pasado el plazo, lo rechaza también la base con su propio reloj.
     /// </summary>
     public void Deshacer(Guid usuarioId, DateTime ahoraUtc)
     {
@@ -200,21 +200,23 @@ public class VeredictoInbound : EntidadConTenant
             throw new InvalidOperationException("Solo un veredicto en su ventana se deshace.");
         if (usuarioId != RegistradoPorUsuarioId)
             throw new InvalidOperationException("Solo quien dio el veredicto lo deshace.");
-        if (ahoraUtc >= EfectivoDesdeUtc)
+        if (ahoraUtc < RegistradoEnUtc)
+            throw new InvalidOperationException("Un veredicto no se deshace antes de registrarse.");
+        if (ahoraUtc > EfectivoDesdeUtc)
             throw new InvalidOperationException("El plazo para deshacer el veredicto ha pasado.");
 
         Estado = EstadoVeredictoInbound.Deshecho;
         DeshechoEnUtc = ahoraUtc;
     }
 
-    /// <summary>Anota que los efectos ya se aplicaron, con la evidencia que dejaron. Solo pasada la ventana.</summary>
+    /// <summary>Anota que los efectos ya se aplicaron, con la evidencia que dejaron. Solo pasada la ventana (&gt; 10 s).</summary>
     public void Materializar(Guid evidenciaId, DateTime ahoraUtc)
     {
         ExigirId(evidenciaId, "la evidencia que deja");
         ExigirUtc(ahoraUtc);
         if (Estado != EstadoVeredictoInbound.EnVentana)
             throw new InvalidOperationException("Solo un veredicto en su ventana se materializa.");
-        if (ahoraUtc < EfectivoDesdeUtc)
+        if (ahoraUtc <= EfectivoDesdeUtc)
             throw new InvalidOperationException("El veredicto no se materializa antes de que acabe su ventana.");
 
         Estado = EstadoVeredictoInbound.Materializado;
@@ -231,7 +233,7 @@ public class VeredictoInbound : EntidadConTenant
         ExigirUtc(ahoraUtc);
         if (Estado != EstadoVeredictoInbound.EnVentana)
             throw new InvalidOperationException("Solo un veredicto en su ventana se descarta.");
-        if (ahoraUtc < EfectivoDesdeUtc)
+        if (ahoraUtc <= EfectivoDesdeUtc)
             throw new InvalidOperationException("El veredicto no se descarta antes de que acabe su ventana: dentro de ella se deshace.");
 
         Estado = EstadoVeredictoInbound.Descartado;

@@ -22,14 +22,16 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
             t.HasCheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
             t.HasCheckConstraint("CK_VeredictosInbound_HuellaOriginal", "\"HuellaOriginalSha256\" IS NULL OR \"HuellaOriginalSha256\" ~ '^[0-9a-f]{64}$'");
             t.HasCheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado', 'Descartado')");
+            // Con IS NOT NULL explícito: una causa NULL dejaría el IN en UNKNOWN, que un CHECK acepta. El motivo exige algún carácter
+            // que no sea espacio en blanco (también tabuladores y saltos), no solo un btrim de espacios.
             // Las causas de CausaRechazoEvidenciaInbound y «Incompleto», que «Marcar incompleto» registra como causa propia de un
             // rechazo (DECISION_LOG 2026-12-10, B-22); el valor del enum llega con la PR de Application.
             t.HasCheckConstraint(
                 "CK_VeredictosInbound_Rechazo",
                 "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL) " +
-                "OR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IN ('Ilegible', 'DocumentoEquivocado', 'DatosErroneos', " +
+                "OR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN ('Ilegible', 'DocumentoEquivocado', 'DatosErroneos', " +
                 "'CaducadoAlPresentar', 'FaltaFirmaOSello', 'FormatoNoAdmitido', 'Otro', 'Incompleto') " +
-                "AND \"MotivoRechazo\" IS NOT NULL AND btrim(\"MotivoRechazo\") <> '')");
+                "AND \"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '\\S')");
             t.HasCheckConstraint(
                 "CK_VeredictosInbound_VencimientoNoAnteriorAEmision",
                 "\"FechaVencimientoVista\" IS NULL OR \"FechaVencimientoVista\" >= \"FechaEmisionVista\"");
@@ -38,11 +40,11 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
                 "CK_VeredictosInbound_EstadoCoherente",
                 "(\"Estado\" = 'EnVentana' AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL " +
                 "AND \"DescartadoEnUtc\" IS NULL) " +
-                "OR (\"Estado\" = 'Deshecho' AND \"DeshechoEnUtc\" IS NOT NULL AND \"DeshechoEnUtc\" < \"EfectivoDesdeUtc\" " +
+                "OR (\"Estado\" = 'Deshecho' AND \"DeshechoEnUtc\" IS NOT NULL AND \"DeshechoEnUtc\" >= \"RegistradoEnUtc\" AND \"DeshechoEnUtc\" <= \"EfectivoDesdeUtc\" " +
                 "AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL AND \"DescartadoEnUtc\" IS NULL) " +
-                "OR (\"Estado\" = 'Materializado' AND \"MaterializadoEnUtc\" IS NOT NULL AND \"MaterializadoEnUtc\" >= \"EfectivoDesdeUtc\" " +
+                "OR (\"Estado\" = 'Materializado' AND \"MaterializadoEnUtc\" IS NOT NULL AND \"MaterializadoEnUtc\" > \"EfectivoDesdeUtc\" " +
                 "AND \"EvidenciaId\" IS NOT NULL AND \"DeshechoEnUtc\" IS NULL AND \"DescartadoEnUtc\" IS NULL) " +
-                "OR (\"Estado\" = 'Descartado' AND \"DescartadoEnUtc\" IS NOT NULL AND \"DescartadoEnUtc\" >= \"EfectivoDesdeUtc\" " +
+                "OR (\"Estado\" = 'Descartado' AND \"DescartadoEnUtc\" IS NOT NULL AND \"DescartadoEnUtc\" > \"EfectivoDesdeUtc\" " +
                 "AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL)");
         });
         builder.HasKey(v => v.Id);

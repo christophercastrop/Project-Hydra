@@ -87,10 +87,11 @@ public class VeredictoInboundTests
     {
         var veredicto = Validado();
 
-        veredicto.Deshacer(Gestor, Ahora.AddSeconds(9.999));
+        veredicto.Deshacer(Gestor, Ahora.AddSeconds(10));
 
+        // R-2: el Deshacer dura 10 s, incluido el instante en que se cumplen.
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Deshecho);
-        veredicto.DeshechoEnUtc.Should().Be(Ahora.AddSeconds(9.999));
+        veredicto.DeshechoEnUtc.Should().Be(Ahora.AddSeconds(10));
     }
 
     [Fact]
@@ -109,9 +110,21 @@ public class VeredictoInboundTests
     {
         var veredicto = Validado();
 
-        var deshacer = () => veredicto.Deshacer(Gestor, Ahora.AddSeconds(10));
+        var deshacer = () => veredicto.Deshacer(Gestor, Ahora.AddSeconds(10).AddTicks(1));
 
         deshacer.Should().Throw<InvalidOperationException>().WithMessage("*plazo*");
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
+
+    [Fact]
+    public void Con_una_hora_anterior_al_registro_no_se_deshace()
+    {
+        // Mata: un Deshacer fechado antes del registro, que la base rechaza (CK_VeredictosInbound_EstadoCoherente).
+        var veredicto = Validado();
+
+        var deshacer = () => veredicto.Deshacer(Gestor, Ahora.AddTicks(-1));
+
+        deshacer.Should().Throw<InvalidOperationException>().WithMessage("*antes de registrarse*");
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
     }
 
@@ -120,7 +133,7 @@ public class VeredictoInboundTests
     {
         var veredicto = Validado();
 
-        var materializar = () => veredicto.Materializar(Guid.NewGuid(), Ahora.AddSeconds(9.999));
+        var materializar = () => veredicto.Materializar(Guid.NewGuid(), Ahora.AddSeconds(10));
 
         materializar.Should().Throw<InvalidOperationException>().WithMessage("*antes de que acabe*");
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
@@ -132,11 +145,11 @@ public class VeredictoInboundTests
         var veredicto = Validado();
         var evidencia = Guid.NewGuid();
 
-        veredicto.Materializar(evidencia, Ahora.AddSeconds(10));
+        veredicto.Materializar(evidencia, Ahora.AddSeconds(10).AddTicks(1));
 
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
         veredicto.EvidenciaId.Should().Be(evidencia);
-        veredicto.MaterializadoEnUtc.Should().Be(Ahora.AddSeconds(10));
+        veredicto.MaterializadoEnUtc.Should().Be(Ahora.AddSeconds(10).AddTicks(1));
     }
 
     [Fact]
@@ -153,7 +166,7 @@ public class VeredictoInboundTests
     public void Un_veredicto_materializado_ya_no_se_deshace()
     {
         var veredicto = Validado();
-        veredicto.Materializar(Guid.NewGuid(), Ahora.AddSeconds(10));
+        veredicto.Materializar(Guid.NewGuid(), Ahora.AddSeconds(11));
 
         veredicto.Invoking(v => v.Deshacer(Gestor, Ahora.AddSeconds(5))).Should().Throw<InvalidOperationException>();
     }
@@ -185,10 +198,10 @@ public class VeredictoInboundTests
     {
         var veredicto = Validado();
 
-        veredicto.Descartar(Ahora.AddSeconds(10));
+        veredicto.Descartar(Ahora.AddSeconds(10).AddTicks(1));
 
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
-        veredicto.DescartadoEnUtc.Should().Be(Ahora.AddSeconds(10));
+        veredicto.DescartadoEnUtc.Should().Be(Ahora.AddSeconds(10).AddTicks(1));
         veredicto.EvidenciaId.Should().BeNull();
         veredicto.Invoking(v => v.Materializar(Guid.NewGuid(), Ahora.AddSeconds(11))).Should().Throw<InvalidOperationException>();
         veredicto.Invoking(v => v.Descartar(Ahora.AddSeconds(11))).Should().Throw<InvalidOperationException>();
@@ -199,7 +212,7 @@ public class VeredictoInboundTests
     {
         // Mata: descartar en ventana, que quitaría a quien lo dio su Deshacer.
         var veredicto = Validado();
-        veredicto.Invoking(v => v.Descartar(Ahora.AddSeconds(9.999))).Should().Throw<InvalidOperationException>().WithMessage("*antes de que acabe*");
+        veredicto.Invoking(v => v.Descartar(Ahora.AddSeconds(10))).Should().Throw<InvalidOperationException>().WithMessage("*antes de que acabe*");
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
 
         veredicto.Deshacer(Gestor, Ahora.AddSeconds(1));

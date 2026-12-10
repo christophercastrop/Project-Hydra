@@ -37,6 +37,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _usuarioOtroTenant = Guid.NewGuid();
     private Guid _contrato;
     private Guid _tipo;
+    private List<string> _privilegiosMigrados = [];
 
     public async Task InitializeAsync()
     {
@@ -61,6 +62,9 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         contexto.ContratosAcceso.Add(contrato);
         await contexto.SaveChangesAsync();
         (_contrato, _tipo) = (contrato.Id, tipo.Id);
+
+        _privilegiosMigrados = await PrivilegiosAsync();
+        await VeredictosInboundSinConsumidorDePrueba.ConcederEscrituraAlRuntimeAsync(_cadena);
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
@@ -88,10 +92,17 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Los_privilegios_de_tabla_y_columna_son_exactos_por_rol()
+    public void Sin_consumidor_el_runtime_solo_lee_y_Soporte_TALVEG_solo_lee()
+    {
+        // Tal como deja la base la migración, antes de que esta prueba conceda la escritura: el INSERT y el UPDATE de la
+        // transición llegan con el Command de la PR 2, que los usa con comprobación de cartera.
+        _privilegiosMigrados.Should().BeEquivalentTo("cae_app_runtime:SELECT", "cae_app_soporte:SELECT");
+    }
+
+    private async Task<List<string>> PrivilegiosAsync()
     {
         await using var contexto = Contexto(_tce.Id);
-        var privilegios = await contexto.Database.SqlQueryRaw<string>("""
+        return await contexto.Database.SqlQueryRaw<string>("""
                 SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type
                        || CASE WHEN a.is_grantable THEN ':GRANT' ELSE '' END AS "Value"
                   FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
@@ -103,11 +114,6 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
                        CROSS JOIN LATERAL aclexplode(att.attacl) a LEFT JOIN pg_roles r ON r.oid = a.grantee
                  WHERE att.attrelid = 'public."VeredictosInbound"'::regclass AND a.grantee <> c.relowner
                 """).ToListAsync();
-
-        privilegios.Should().BeEquivalentTo(
-            "cae_app_runtime:SELECT", "cae_app_runtime:INSERT", "cae_app_soporte:SELECT",
-            "cae_app_runtime:UPDATE:Estado", "cae_app_runtime:UPDATE:DeshechoEnUtc",
-            "cae_app_runtime:UPDATE:MaterializadoEnUtc", "cae_app_runtime:UPDATE:DescartadoEnUtc", "cae_app_runtime:UPDATE:EvidenciaId");
     }
 
     [Fact]
@@ -210,7 +216,32 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
 
         var excepcion = (await falsificada.Should().ThrowAsync<PostgresException>()).Which;
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
-        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_HoraDeshacer");
+    }
+
+    [Theory]
+    [InlineData(null, "No se lee la fecha.")]
+    [InlineData("Ilegible", "\t\t")]
+    [InlineData("Ilegible", " \n ")]
+    public async Task Un_rechazo_sin_causa_o_con_un_motivo_solo_de_espacios_en_blanco_no_se_registra(string? causa, string motivo)
+    {
+        // Mata: un CHECK con la causa en un IN sin IS NOT NULL (NULL deja el IN en UNKNOWN y se acepta) o un btrim que solo
+        // quita espacios.
+        await using var tce = Contexto(_tce.Id, _gestora);
+        var ahora = DateTime.UtcNow;
+
+        var insertar = () => tce.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO "VeredictosInbound"
+                ("Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "Tipo", "Via", "CausaRechazo",
+                 "MotivoRechazo", "FechaEmisionVista", "RegistradoPorUsuarioId", "RegistradoEnUtc", "EfectivoDesdeUtc", "Estado")
+            VALUES ({Guid.NewGuid()}, {_tce.Id}, {_contrato}, {_otro.Id}, {Guid.NewGuid()}, {_tipo}, 'Rechazado', 'Manual', {causa},
+                    {motivo}, DATE '2026-01-01', {_gestora}, {ahora}, {ahora + VeredictoInbound.VentanaDeshacer}, 'EnVentana')
+            """);
+
+        var excepcion = (await insertar.Should().ThrowAsync<PostgresException>()).Which;
+        excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        excepcion.ConstraintName.Should().Be("CK_VeredictosInbound_Rechazo");
     }
 
     [Theory]
@@ -223,7 +254,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
 
         var excepcion = ErrorDePostgres((await registrar.Should().ThrowAsync<Exception>()).Which);
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
-        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_HoraRegistro");
     }
 
     [Fact]
@@ -253,23 +284,22 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task No_se_materializa_antes_de_que_acabe_la_ventana_segun_el_reloj_de_la_base()
     {
-        // Mata: materializar en el segundo 1 con un MaterializadoEnUtc falsificado, que quitaría a la gestora su Deshacer.
+        // Mata: materializar o descartar en ventana, que quitaría a la gestora su Deshacer. La hora es la de ahora, así que
+        // solo puede fallar la guarda de la ventana.
         var documento = Guid.NewGuid();
-        var id = await RegistrarAsync(_gestora, documento);
+        var id = await RegistrarAsync(_gestora, documento, validar: true);
         var evidencia = await EvidenciaAsync(documento);
         await using var tce = Contexto(_tce.Id, _gestora);
 
         var pronto = () => tce.Database.ExecuteSqlInterpolatedAsync(
-            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = "EfectivoDesdeUtc", "EvidenciaId" = {evidencia} WHERE "Id" = {id}""");
-
+            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = clock_timestamp(), "EvidenciaId" = {evidencia} WHERE "Id" = {id}""");
         var excepcion = (await pronto.Should().ThrowAsync<PostgresException>()).Which;
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
-        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_MaterializarEnVentana");
 
-        // Mata: descartar en ventana, que quitaría a la gestora su Deshacer.
         var descartar = () => tce.Database.ExecuteSqlInterpolatedAsync(
-            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Descartado', "DescartadoEnUtc" = "EfectivoDesdeUtc" WHERE "Id" = {id}""");
-        (await descartar.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Descartado', "DescartadoEnUtc" = clock_timestamp() WHERE "Id" = {id}""");
+        (await descartar.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_DescartarEnVentana");
     }
 
     [Fact]
@@ -277,14 +307,36 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     {
         // Mata: un veredicto que ya no puede materializarse se queda en ventana para siempre y bloquea su par.
         var documento = Guid.NewGuid();
-        var id = await RegistrarAsync(_gestora, documento);
+        var id = await RegistrarAsync(_gestora, documento, validar: true);
+        var evidencia = await EvidenciaAsync(documento);
         await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
 
         await using (var tce = Contexto(_tce.Id, _gestora))
         {
+            // Mata: descartar con una hora que no es la de ahora (la guarda de la ventana ya pasa).
+            var conOtraHora = () => tce.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE "VeredictosInbound" SET "Estado" = 'Descartado', "DescartadoEnUtc" = TIMESTAMPTZ '9999-12-31 00:00:00+00' WHERE "Id" = {id}""");
+            (await conOtraHora.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_HoraDescartar");
+
             var veredicto = await tce.VeredictosInbound.SingleAsync(v => v.Id == id);
             veredicto.Descartar(DateTime.UtcNow);
             await tce.SaveChangesAsync();
+        }
+
+        await using (var otroTenant = Contexto(_otro.Id, _usuarioOtroTenant))
+        {
+            // El otro Tenant no ve el veredicto descartado ni lo toca.
+            (await otroTenant.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = clock_timestamp(), "EvidenciaId" = {evidencia} WHERE "Id" = {id}"""))
+                .Should().Be(0);
+        }
+
+        await using (var tce = Contexto(_tce.Id, _gestora))
+        {
+            // Mata: que Descartado no sea terminal (con la ventana pasada y la hora de ahora, solo falla la guarda del terminal).
+            var materializar = () => tce.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = clock_timestamp(), "DescartadoEnUtc" = NULL, "EvidenciaId" = {evidencia} WHERE "Id" = {id}""");
+            (await materializar.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_Terminal");
         }
 
         await RegistrarAsync(_gestora, documento);
@@ -296,7 +348,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     public async Task Pasada_la_ventana_no_se_deshace_se_materializa_con_la_evidencia_de_su_par_y_ya_no_cambia()
     {
         var documento = Guid.NewGuid();
-        var id = await RegistrarAsync(_gestora, documento);
+        var id = await RegistrarAsync(_gestora, documento, validar: true);
         var deOtroPar = await EvidenciaAsync(Guid.NewGuid());
         var propia = await EvidenciaAsync(documento);
 
@@ -305,22 +357,22 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
 
         await using (var tarde = Contexto(_tce.Id, _gestora))
         {
-            // Mata: deshacer pasada la ventana con un DeshechoEnUtc falsificado dentro de ella.
+            // Mata: deshacer pasada la ventana. La hora es la de ahora, así que solo puede fallar la guarda del plazo.
             var deshacer = () => tarde.Database.ExecuteSqlInterpolatedAsync(
-                $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" WHERE "Id" = {id}""");
+                $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = clock_timestamp() WHERE "Id" = {id}""");
             var excepcion = (await deshacer.Should().ThrowAsync<PostgresException>()).Which;
             excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
-            excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+            excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_PlazoDeshacer");
 
             // Mata: materializar con la evidencia de otro par (contrato, Documento original) del mismo Tenant.
             var conOtra = () => tarde.Database.ExecuteSqlInterpolatedAsync(
-                $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = now(), "EvidenciaId" = {deOtroPar} WHERE "Id" = {id}""");
+                $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = clock_timestamp(), "EvidenciaId" = {deOtroPar} WHERE "Id" = {id}""");
             (await conOtra.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
 
             // Mata: materializar con una hora inventada, que la Auditoría registraría como cierta.
             var conOtraHora = () => tarde.Database.ExecuteSqlInterpolatedAsync(
                 $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = TIMESTAMPTZ '9999-12-31 00:00:00+00', "EvidenciaId" = {propia} WHERE "Id" = {id}""");
-            (await conOtraHora.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+            (await conOtraHora.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_HoraMaterializar");
         }
 
         await using (var tce = Contexto(_tce.Id, _gestora))
@@ -332,18 +384,20 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
 
         await using var otraVez = Contexto(_tce.Id, _gestora);
         var revertir = () => otraVez.Database.ExecuteSqlInterpolatedAsync(
-            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc", "MaterializadoEnUtc" = NULL, "EvidenciaId" = NULL WHERE "Id" = {id}""");
-        (await revertir.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = clock_timestamp(), "MaterializadoEnUtc" = NULL, "EvidenciaId" = NULL WHERE "Id" = {id}""");
+        (await revertir.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_Terminal");
     }
 
     private VeredictoInbound.Objeto Objeto(Guid? documento = null) =>
         new(_contrato, _otro.Id, documento ?? Guid.NewGuid(), new string('b', 64), _tipo, new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1));
 
-    private async Task<Guid> RegistrarAsync(Guid usuario, Guid? documento = null, DateTime? momento = null)
+    private async Task<Guid> RegistrarAsync(Guid usuario, Guid? documento = null, DateTime? momento = null, bool validar = false)
     {
         await using var tce = Contexto(_tce.Id, usuario);
-        var veredicto = VeredictoInbound.Rechazar(Objeto(documento), ViaVeredictoInbound.Manual,
-            CausaRechazoEvidenciaInbound.Ilegible, "No se lee la fecha.", usuario, momento ?? DateTime.UtcNow);
+        var veredicto = validar
+            ? VeredictoInbound.Validar(Objeto(documento), ViaVeredictoInbound.Manual, usuario, momento ?? DateTime.UtcNow)
+            : VeredictoInbound.Rechazar(Objeto(documento), ViaVeredictoInbound.Manual,
+                CausaRechazoEvidenciaInbound.Ilegible, "No se lee la fecha.", usuario, momento ?? DateTime.UtcNow);
         tce.VeredictosInbound.Add(veredicto);
         await tce.SaveChangesAsync();
         return veredicto.Id;
