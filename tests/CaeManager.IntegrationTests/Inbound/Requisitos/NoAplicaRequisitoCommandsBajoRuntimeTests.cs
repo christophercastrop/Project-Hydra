@@ -334,7 +334,7 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
             new TransaccionDeComando(contexto), contexto, Reloj, new AutorizacionQuePermite());
 
     private static ObtenerRequisitosNoAplicaContratoQueryHandler Leer(CaeManagerDbContext contexto) =>
-        new(contexto, contexto, contexto, new AlcanceDatosServiceFalso(), Reloj, new AutorizacionQuePermite());
+        new(contexto, contexto, contexto, new AlcanceDatosServiceFalso(), Reloj, new AutorizacionQuePermite(), contexto);
 
     private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
     {

@@ -100,6 +100,8 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Commands.DecidirAsignacionTrabajador.DecidirAsignacionTrabajadorCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Commands.VincularTenantContratista.VincularComoEnContratoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo.ObtenerContratosReferenciaVinculoQueryHandler"] = CapacidadInbound.GestionarInbound,
+        // Asignaciones confirmables: la lectura de la decisión, con la capacidad de la decisión.
+        ["ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ObtenerAsignacionesContratoAccesoQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.EvidenciasInbound.RegistrarEvidenciaInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.ValidarEvidenciaInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
         ["ContratosAcceso.EvidenciasInbound.RechazarEvidenciaInboundCommandHandler"] = CapacidadInbound.ValidarInbound,
@@ -112,6 +114,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso.ObtenerDatosDeFilasContratoAccesoQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerEmpresasContratistas.ObtenerEmpresasContratistasQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato.ObtenerRequisitosNoAplicaContratoQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato.ObtenerRespaldosNoAplicaContratoQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ContratosAcceso.Queries.ObtenerLecturaInbound.ObtenerAutorizacionInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerLecturaInbound.ObtenerDocumentosInboundQueryHandler"] = CapacidadInbound.LeerInbound,
         ["ContratosAcceso.Queries.ObtenerLecturaInbound.ObtenerArchivoInboundQueryHandler"] = CapacidadInbound.LeerInbound,

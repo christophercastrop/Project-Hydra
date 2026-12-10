@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Tenants.Encargo;
@@ -37,7 +38,7 @@ public record ObtenerRequisitosNoAplicaContratoQuery(Guid ContratoAccesoId) : IR
 public class ObtenerRequisitosNoAplicaContratoQueryHandler(
     IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
     ITiposDocumentoQueryContext tiposContext, IAlcanceDatosService alcanceDatos, TimeProvider reloj,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound, IDocumentosQueryContext documentosContext)
     : IRequestHandler<ObtenerRequisitosNoAplicaContratoQuery, RequisitosNoAplicaContratoDto?>
 {
     public async Task<RequisitosNoAplicaContratoDto?> Handle(
@@ -78,12 +79,29 @@ public class ObtenerRequisitosNoAplicaContratoQueryHandler(
                     .ToListAsync(cancellationToken))
                 .Where(e => e.EstaVigente(hoy))
                 .ToList();
+        // El tipo de cada respaldo registrado, por Id: el Documento pudo sustituirse después y sigue siendo el que se registró.
+        var respaldoIds = vigentes.Select(e => e.DocumentoRespaldoId).Distinct().ToList();
+        var tipoDeRespaldo = respaldoIds.Count == 0
+            ? new Dictionary<Guid, Guid>()
+            : await documentosContext.Documentos.AsNoTracking()
+                .Where(d => respaldoIds.Contains(d.Id))
+                .ToDictionaryAsync(d => d.Id, d => d.TipoDocumentoId, cancellationToken);
+        var tiposDeRespaldo = tipoDeRespaldo.Values.Where(t => !nombres.ContainsKey(t)).Distinct().ToList();
+        if (tiposDeRespaldo.Count > 0)
+            foreach (var (id, nombre) in await tiposContext.TiposDocumento.AsNoTracking()
+                         .Where(t => tiposDeRespaldo.Contains(t.Id))
+                         .Select(t => new { t.Id, t.Nombre })
+                         .ToDictionaryAsync(t => t.Id, t => t.Nombre, cancellationToken))
+                nombres[id] = nombre;
+        string? TipoDelRespaldo(Guid documentoId) =>
+            tipoDeRespaldo.TryGetValue(documentoId, out var tipoId) ? nombres.GetValueOrDefault(tipoId) : null;
+
         // El de todo el contrato primero; después, los de un sujeto concreto.
         var porRequisito = vigentes
             .OrderBy(e => e.SujetoId is not null).ThenBy(e => e.SujetoId).ThenBy(e => e.Id)
             .Select(e => (e.RequisitoId, NoAplica: new NoAplicaVigenteDto(
                 e.Id, e.Version, e.SujetoId, e.Motivo, e.AutorizadoPorNombre, e.AutorizadoPorCargo, e.DocumentoRespaldoId,
-                e.VigenteDesde, e.VigenteHasta)))
+                e.VigenteDesde, e.VigenteHasta, TipoDelRespaldo(e.DocumentoRespaldoId))))
             .ToLookup(x => x.RequisitoId, x => x.NoAplica);
 
         var filas = requisitos
