@@ -10,7 +10,6 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Identity;
-using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -30,7 +29,8 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 /// <summary>
 /// Traza confirmada antes de entregar datos, PR 1: <c>app_inbound_reservar_lectura</c> bajo <c>cae_app_runtime</c> con contexto
-/// firmado. Todavía no la llama ningún lector y nace sin EXECUTE, así que se llama por SQL con EXECUTE concedido en la base de cada prueba. TCE es el Tenant del Cliente empresarial y dueño del
+/// firmado, llamada por SQL; el EXECUTE del runtime llega con su primer lector en la PR 2 (<c>AnadeLecturaAsignacionesConTestigo</c>,
+/// cuyas pruebas están en AsignacionesDelContratoTceBajoRuntimeTests). TCE es el Tenant del Cliente empresarial y dueño del
 /// contrato de acceso; TEC, el Tenant de la Empresa contratista, propietario de la traza, de los Documentos y de las
 /// asignaciones; OTRO_TCE, un tercer Tenant con su propio contrato vinculado con TEC. La siembra abre el gate C1 a C3 para los
 /// dos Tenants TCE, asigna a Ana al contrato de TCE (por confirmar) y da a TEC un Documento de su Empresa propia única y otro
@@ -220,23 +220,8 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Sin_consumidor_el_runtime_no_ejecuta_la_reserva_ni_con_contexto_firmado_y_con_EXECUTE_si()
-    {
-        // Sin EXECUTE desde la migración: el mismo contexto firmado que reserva abajo recibe 42501.
-        var sinPermiso = () => ReservarAsync(_tce.Id, _gestorTce, "Listado", _contrato, null, conceder: false);
-        var excepcion = (await sinPermiso.Should().ThrowAsync<PostgresException>()).Which;
-        excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
-        excepcion.MessageText.Should().NotContain("Sin contexto firmado", "lo niega el privilegio, no la comprobación del contexto");
-        (await TrazasAsync()).Should().BeEmpty();
-
-        (await ReservarAsync(_tce.Id, _gestorTce, "Listado", _contrato, null)).Should().NotBeNull(
-            "control: con EXECUTE concedido en esta base, la misma llamada reserva");
-    }
-
-    [Fact]
     public async Task Sin_contexto_firmado_la_reserva_responde_42501()
     {
-        await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.ReservarLectura);
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var reservar = new NpgsqlCommand("SELECT public.app_inbound_reservar_lectura('Listado', @contrato, NULL)", conexion);
@@ -245,7 +230,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         var excepcion = await Assert.ThrowsAsync<PostgresException>(() => reservar.ExecuteScalarAsync());
 
         excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
-        excepcion.MessageText.Should().Contain("Sin contexto firmado", "con EXECUTE concedido, lo niega la comprobación del contexto");
+        excepcion.MessageText.Should().Contain("Sin contexto firmado", "con EXECUTE, lo niega la comprobación del contexto");
         (await TrazasAsync()).Should().BeEmpty();
     }
 
@@ -337,9 +322,11 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_Down_sin_reservas_pasa_y_con_una_reserva_falla_sin_dejar_nada_a_medias()
     {
-        // Una lectura v1 deja su traza con las columnas nuevas a NULL: no cuenta como reserva.
+        // Una lectura v1 (la de la ranura anterior) deja su traza con las columnas nuevas a NULL: no cuenta como reserva.
         await using (var contexto = Contexto(_tce.Id, _gestorTce))
-            (await new LectorAsignacionesContratoTceEnBase(contexto).AsignacionesDelContratoAsync(_contrato)).Should().ContainSingle();
+            (await contexto.Database.SqlQueryRaw<Guid>(
+                "SELECT \"AsignacionId\" AS \"Value\" FROM public.app_inbound_tce_asignaciones_del_contrato({0})", _contrato).ToListAsync())
+                .Should().ContainSingle();
         (await TrazasAsync()).Should().ContainSingle("control: la lectura v1 dejó su traza");
 
         (await EjecutarDownAsync()).Should().BeNull("sin reservas el Down pasa (y se deshace con su transacción)");
@@ -448,19 +435,15 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         return ids;
     }
 
-    private async Task<Guid?> ReservarAsync(Guid tenant, Guid usuario, string? tipo, Guid contrato, Guid? documento, bool conceder = true)
+    private async Task<Guid?> ReservarAsync(Guid tenant, Guid usuario, string? tipo, Guid contrato, Guid? documento)
     {
         await using var contexto = Contexto(tenant, usuario);
-        return await ReservarAsync(contexto, tipo, contrato, documento, conceder);
+        return await ReservarAsync(contexto, tipo, contrato, documento);
     }
 
     // Por EF, para que la llamada pase por los interceptores del contexto firmado. El testigo sale como texto: NULL si no hay.
-    // La reserva está sin consumidor y sin EXECUTE: sus reglas se fijan con EXECUTE concedido en esta base
-    // (FuncionesInboundSinConsumidorDePrueba), salvo en la prueba que fija el 42501 del privilegio.
-    private async Task<Guid?> ReservarAsync(CaeManagerDbContext contexto, string? tipo, Guid contrato, Guid? documento, bool conceder = true)
+    private static async Task<Guid?> ReservarAsync(CaeManagerDbContext contexto, string? tipo, Guid contrato, Guid? documento)
     {
-        if (conceder)
-            await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, FuncionesInboundSinConsumidorDePrueba.ReservarLectura);
         var testigo = (await contexto.Database.SqlQueryRaw<string>(
             """SELECT public.app_inbound_reservar_lectura(@tipo, @contrato, @documento)::text AS "Value" """,
             new NpgsqlParameter("tipo", NpgsqlDbType.Text) { Value = (object?)tipo ?? DBNull.Value },

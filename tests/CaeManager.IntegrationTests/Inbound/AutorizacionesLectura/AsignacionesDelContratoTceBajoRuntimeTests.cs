@@ -30,7 +30,8 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 /// <summary>
 /// Asignaciones confirmables, lectura del Tenant TCE, bajo <c>cae_app_runtime</c> con contexto firmado:
-/// <c>app_inbound_tce_asignaciones_del_contrato</c> por su lector (<see cref="LectorAsignacionesContratoTceEnBase"/>). TCE es el
+/// <c>app_inbound_tce_asignaciones_del_contrato</c> y, desde la traza confirmada (PR 2), la reserva y la <c>_v2</c> con su
+/// testigo, que son las que llama su lector (<see cref="LectorAsignacionesContratoTceEnBase"/>). TCE es el
 /// Tenant del Cliente empresarial y dueño del contrato de acceso; TEC, el Tenant de la Empresa contratista, propietario de los
 /// Trabajadores y de las asignaciones; OTRO_TCE, un tercer Tenant con su propio contrato vinculado con TEC. La siembra abre el
 /// gate C1 a C3 para los dos Tenants TCE y asigna Ana, Luis y Eva al contrato de TCE (y Ana también al de OTRO_TCE); las
@@ -45,6 +46,7 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _gestorTce = Guid.NewGuid();
     private readonly Guid _adminTec = Guid.NewGuid();
     private readonly Guid _adminOtroTce = Guid.NewGuid();
+    private readonly Guid _otroGestorTce = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
 
     private const string Pagador = "cus_PagadorAsignacionesDelContratoTce";
@@ -69,6 +71,7 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             Cuenta(contexto, _gestorTce, _tce.Id, roles[Roles.GestorCae]);
             Cuenta(contexto, _adminTec, _tec.Id, roles[Roles.Administrador]);
             Cuenta(contexto, _adminOtroTce, _otroTce.Id, roles[Roles.Administrador]);
+            Cuenta(contexto, _otroGestorTce, _tce.Id, roles[Roles.GestorCae]);
             _contrato = await ContratoVinculadoAsync(contexto, "Cliente empresarial propia", "B10380186", "Centro de trabajo");
         }
 
@@ -462,6 +465,193 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
         excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
     }
 
+    // Traza confirmada antes de entregar datos, PR 2 (AnadeLecturaAsignacionesConTestigo): la v2 solo entrega filas contra un
+    // testigo de app_inbound_reservar_lectura confirmado, sin consumir, con menos de 30 s y del mismo actor, contrato y tipo.
+
+    [Fact]
+    public async Task Por_el_lector_dos_llamadas_en_autocommit_dan_las_filas_y_dejan_una_traza_confirmada_y_consumida()
+    {
+        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Select(a => a.AsignacionId).Should().BeEquivalentTo([_ana, _luis, _eva]);
+
+        var traza = (await TrazasAsync()).Should().ContainSingle("la traza es la de la reserva: la v2 no inserta otra").Subject;
+        (await EstadoDeLaReservaAsync(traza.Id)).Should().Be(("committed", true),
+            "la reserva se confirmó en su propia transacción y la lectura la consumió");
+    }
+
+    [Fact]
+    public async Task Reservar_y_leer_en_la_misma_transaccion_con_rollback_no_da_filas_ni_deja_traza()
+    {
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+        {
+            await contexto.Database.OpenConnectionAsync();
+            await using var transaccion = await contexto.Database.BeginTransactionAsync();
+            var testigo = await ReservarAsync(contexto, _contrato);
+            testigo.Should().NotBeNull("control: el gate está abierto");
+            (await LeerConTestigoAsync(contexto, _contrato, testigo!.Value)).Should().BeEmpty("la xid de la reserva está en curso");
+            await transaccion.RollbackAsync();
+        }
+
+        (await TrazasAsync()).Should().BeEmpty("el rollback se lleva la reserva, y no se entregó nada");
+    }
+
+    [Fact]
+    public async Task Reservar_y_leer_en_la_misma_transaccion_no_da_filas_aunque_se_confirme()
+    {
+        Guid testigo;
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+        {
+            await contexto.Database.OpenConnectionAsync();
+            await using (var transaccion = await contexto.Database.BeginTransactionAsync())
+            {
+                testigo = (await ReservarAsync(contexto, _contrato))!.Value;
+                (await LeerConTestigoAsync(contexto, _contrato, testigo)).Should().BeEmpty("la xid de la reserva está en curso");
+                await transaccion.CommitAsync();
+            }
+
+            // Una sola sentencia en autocommit: la reserva y la lectura van en la misma transacción implícita.
+            (await contexto.Database.SqlQueryRaw<Guid>(
+                """SELECT "AsignacionId" AS "Value" FROM public.app_inbound_tce_asignaciones_del_contrato_v2(@contrato, public.app_inbound_reservar_lectura('Asignaciones', @contrato, NULL))""",
+                new NpgsqlParameter("contrato", _contrato)).ToListAsync()).Should().BeEmpty();
+        }
+
+        var trazas = await TrazasAsync();
+        trazas.Should().HaveCount(2, "control: las dos reservas se confirmaron");
+        foreach (var traza in trazas)
+            (await EstadoDeLaReservaAsync(traza.Id)).Should().Be(("committed", false), "sin filas no hay consumo");
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().HaveCount(3,
+            "control: ya confirmada, la misma reserva da filas en otra transacción");
+    }
+
+    [Fact]
+    public async Task Un_testigo_de_otro_usuario_Tenant_contrato_tipo_o_Tenant_de_origen_no_da_filas_ni_se_consume()
+    {
+        var deTce = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        var deOtroTce = (await ReservarAsync(_otroTce.Id, _adminOtroTce, _deOtroTce))!.Value;
+        var dePerfiles = (await ReservarAsync(_tce.Id, _gestorTce, _contrato, "Perfiles"))!.Value;
+
+        (await LeerConTestigoAsync(_tce.Id, _otroGestorTce, _contrato, deTce)).Should().BeEmpty("es de otro usuario del mismo Tenant TCE");
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, deTce, tenantOrigen: Guid.NewGuid()))
+            .Should().BeEmpty("el contexto lleva otro Tenant de origen");
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, deOtroTce)).Should().BeEmpty("es de otro Tenant TCE y otro contrato");
+        (await LeerConTestigoAsync(_otroTce.Id, _adminOtroTce, _deOtroTce, deTce)).Should().BeEmpty("es de otro Tenant TCE y otro contrato");
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, dePerfiles)).Should().BeEmpty("es de otro tipo de lectura");
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, Guid.NewGuid())).Should().BeEmpty("no existe");
+
+        // Una traza v1, con las columnas de la reserva a NULL, no es un testigo.
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+            (await contexto.Database.SqlQueryRaw<Guid>(
+                "SELECT \"AsignacionId\" AS \"Value\" FROM public.app_inbound_tce_asignaciones_del_contrato({0})", _contrato).ToListAsync())
+                .Should().HaveCount(3, "control: la v1 lee");
+        var deV1 = (await TrazasAsync()).Single(t => t.Id != deTce && t.Id != deOtroTce && t.Id != dePerfiles).Id;
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, deV1)).Should().BeEmpty("una traza v1 no es una reserva");
+
+        foreach (var testigo in new[] { deTce, deOtroTce, dePerfiles })
+            (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", false), "un uso rechazado no consume el testigo");
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, deTce)).Should().HaveCount(3, "control: su dueño lee con él");
+        (await LeerConTestigoAsync(_otroTce.Id, _adminOtroTce, _deOtroTce, deOtroTce)).Should().ContainSingle("y OTRO_TCE con el suyo");
+    }
+
+    [Fact]
+    public async Task Un_testigo_caducado_no_da_filas_y_la_antiguedad_se_mira_antes_que_su_transaccion()
+    {
+        var caducado = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        var reciente = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        await ComoPropietarioAsync("""UPDATE public."AccesosLecturaInbound" SET "MomentoUtc" = "MomentoUtc" - interval '31 seconds' WHERE "Id" = @id""", caducado);
+        await ComoPropietarioAsync("""UPDATE public."AccesosLecturaInbound" SET "MomentoUtc" = "MomentoUtc" - interval '20 seconds' WHERE "Id" = @id""", reciente);
+
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, caducado)).Should().BeEmpty("tiene más de 30 s");
+        (await EstadoDeLaReservaAsync(caducado)).Should().Be(("committed", false));
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, reciente)).Should().HaveCount(3, "control: con menos de 30 s lee");
+
+        // Una xid del futuro, la de una traza de otro clúster restaurado, haría fallar pg_xact_status: si la traza ha
+        // caducado, la v2 ni la mira.
+        var restaurada = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        await ComoPropietarioAsync(
+            """UPDATE public."AccesosLecturaInbound" SET "XidReserva" = (pg_current_xact_id()::text::numeric + 1000000)::text::xid8, "MomentoUtc" = "MomentoUtc" - interval '31 seconds' WHERE "Id" = @id""",
+            restaurada);
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, restaurada)).Should().BeEmpty("caducada, sin llegar a pg_xact_status");
+
+        await ComoPropietarioAsync("""UPDATE public."AccesosLecturaInbound" SET "MomentoUtc" = clock_timestamp() WHERE "Id" = @id""", restaurada);
+        var sinCaducar = () => LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, restaurada);
+        (await sinCaducar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InvalidParameterValue,
+            "control del instrumento: sin caducar, la misma xid llega a pg_xact_status, que falla con una xid del futuro");
+    }
+
+    [Fact]
+    public async Task Un_testigo_ya_consumido_no_da_filas_otra_vez()
+    {
+        var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().HaveCount(3);
+        (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", true));
+
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().BeEmpty("el testigo es de un solo uso");
+        (await TrazasAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Una_revocacion_entre_la_reserva_y_la_lectura_deja_la_traza_sin_datos()
+    {
+        var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            contexto.RevocacionesLecturaTenantTce.Add(RevocacionLecturaTenantTce.Revocar(_tce.Id, _adminTec, DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+        }
+
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().BeEmpty("la v2 vuelve a pasar el gate C1 a C3");
+        (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", false), "residual declarado: queda una traza reservada sin datos");
+    }
+
+    private async Task<Guid?> ReservarAsync(Guid tenant, Guid usuario, Guid contrato, string tipo = "Asignaciones")
+    {
+        await using var contexto = Contexto(tenant, usuario);
+        return await ReservarAsync(contexto, contrato, tipo);
+    }
+
+    // Por EF, para que la llamada pase por los interceptores del contexto firmado. El testigo sale como texto: NULL si no hay.
+    private static async Task<Guid?> ReservarAsync(CaeManagerDbContext contexto, Guid contrato, string tipo = "Asignaciones")
+    {
+        var testigo = (await contexto.Database.SqlQueryRaw<string>(
+            """SELECT public.app_inbound_reservar_lectura(@tipo, @contrato, NULL)::text AS "Value" """,
+            new NpgsqlParameter("tipo", tipo), new NpgsqlParameter("contrato", contrato)).ToListAsync()).Single();
+        return testigo is null ? null : Guid.Parse(testigo);
+    }
+
+    private async Task<List<Guid>> LeerConTestigoAsync(Guid tenant, Guid usuario, Guid contrato, Guid testigo, Guid? tenantOrigen = null)
+    {
+        await using var contexto = Contexto(tenant, usuario, tenantOrigen);
+        return await LeerConTestigoAsync(contexto, contrato, testigo);
+    }
+
+    private static Task<List<Guid>> LeerConTestigoAsync(CaeManagerDbContext contexto, Guid contrato, Guid testigo) =>
+        contexto.Database.SqlQueryRaw<Guid>(
+            """SELECT "AsignacionId" AS "Value" FROM public.app_inbound_tce_asignaciones_del_contrato_v2(@contrato, @testigo)""",
+            new NpgsqlParameter("contrato", contrato), new NpgsqlParameter("testigo", testigo)).ToListAsync();
+
+    // Como propietario (no sujeto a RLS): el estado de la transacción de la reserva y si está consumida.
+    private async Task<(string? Estado, bool Consumida)> EstadoDeLaReservaAsync(Guid testigo)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            """SELECT pg_xact_status("XidReserva")::text, "ConsumidaEnUtc" IS NOT NULL FROM public."AccesosLecturaInbound" WHERE "Id" = @id""",
+            conexion);
+        comando.Parameters.AddWithValue("id", testigo);
+        await using var lector = await comando.ExecuteReaderAsync();
+        (await lector.ReadAsync()).Should().BeTrue("control: la traza existe");
+        return (lector.IsDBNull(0) ? null : lector.GetString(0), lector.GetBoolean(1));
+    }
+
+    // Como propietario: sql es siempre un literal de este fichero que cambia la traza @id.
+    private async Task ComoPropietarioAsync(string sql, Guid testigo)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(sql, conexion);
+        comando.Parameters.AddWithValue("id", testigo);
+        (await comando.ExecuteNonQueryAsync()).Should().Be(1);
+    }
+
     private async Task<IReadOnlyList<AsignacionContratoTceLeida>> LeerAsync(Guid tenant, Guid usuario, Guid contrato)
     {
         await using var contexto = Contexto(tenant, usuario);
@@ -532,9 +722,9 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, Guid? tenantOrigen = null)
     {
-        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId) : null;
+        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantOrigen ?? tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
