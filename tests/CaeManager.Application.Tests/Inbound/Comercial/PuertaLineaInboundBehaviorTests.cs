@@ -67,11 +67,15 @@ public class PuertaLineaInboundBehaviorTests
     }
 
     /// <summary>Todos los <see cref="IComandoInbound"/> del ensamblado, para que ninguno quede fuera de la puerta.</summary>
+    private static List<Type> TiposMarcados() =>
+        typeof(IComandoInbound).Assembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IComandoInbound).IsAssignableFrom(t))
+            .ToList();
+
     public static TheoryData<Type> ComandosInbound()
     {
         var datos = new TheoryData<Type>();
-        foreach (var tipo in typeof(IComandoInbound).Assembly.GetTypes()
-                     .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IComandoInbound).IsAssignableFrom(t)))
+        foreach (var tipo in TiposMarcados())
             datos.Add(tipo);
         return datos;
     }
@@ -80,7 +84,7 @@ public class PuertaLineaInboundBehaviorTests
     public void El_inventario_de_comandos_marcados_no_esta_vacio()
     {
         // Control positivo del instrumento: si la reflexión no viera los comandos, la teoría de abajo pasaría vacía.
-        ComandosInbound().Count().Should().BeGreaterThanOrEqualTo(44);
+        TiposMarcados().Should().HaveCountGreaterThanOrEqualTo(44);
     }
 
     [Theory]
