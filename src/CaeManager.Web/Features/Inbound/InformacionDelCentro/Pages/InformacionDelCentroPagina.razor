@@ -1,7 +1,8 @@
 @page "/inbound/informacion-centro"
-@* Tarjeta 15 · Información del Centro (Inbound). Sin backend fusionado (B-29): el servicio responde «no disponible» y la pantalla no
-   pinta ningún dato. «Añadir», «Editar» y «Publicar» (plazo del acuse, D-14) tampoco existen hasta B-29: los botones salen
-   deshabilitados y la cifra del plazo no se muestra. Es una vista previa: el aviso de la cabecera lo dice (la pantalla es de solo lectura). *@
+@* Tarjeta 15 · Información del Centro (Inbound, B-29 PR 3): documentos por Centro con el acuse de las Empresas contratistas, y la
+   publicación del Tenant TCE (Añadir documento, Editar documento → Publicar versión nueva). Textos de la maqueta FichaCentro con el
+   recorte que Chris aceptó el 2026-12-10: solo PDF, sin vigencia, riesgo grave ni «Solo algunas», plazo fijo de 7 días (D-14) y sin
+   las frases del bloqueo CA-8, del traslado (Q-21) ni del aviso por correo. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -15,28 +16,21 @@
     <CabeceraListado Titulo="Información del Centro" Contador="@(HayDatos ? _todos!.Count : null)">
         <Primaria>
             <SoloConEscritura>
-                @* shortcut: sin backend, cablear cuando entre B-29 (alta de documentos de Información del Centro). *@
-                <Boton Variante="VarianteBoton.Primario" Deshabilitado="true" title="Todavía no disponible">Añadir</Boton>
+                <Boton Variante="VarianteBoton.Primario" OnClick="AbrirAlta" data-accion="anadir-documento">Añadir documento</Boton>
             </SoloConEscritura>
         </Primaria>
     </CabeceraListado>
-    <AvisoVistaPrevia />
-    <p class="inbound-secundario" data-pieza="subtitulo-informacion">Lo que cada Centro entrega a las Empresas contratistas. Una versión nueva vuelve a pedir la firma o la lectura y, hasta tenerla, esa Empresa contratista no puede asignar a nadie más.</p>
+    <p class="inbound-secundario" data-pieza="subtitulo-informacion">Lo que cada Centro entrega a las Empresas contratistas. Una versión nueva vuelve a pedir la firma o la lectura.</p>
 
     @if (_cargando)
     {
         <EstadoCargando Filas="4" />
     }
-    else if (_errorCarga)
+    else if (_errorCarga || _todos is null)
     {
         <EstadoVacio Titulo="No se pudo cargar la información del Centro" Descripcion="Inténtalo de nuevo en unos segundos.">
             <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">Reintentar</Boton></Accion>
         </EstadoVacio>
-    }
-    else if (_todos is null)
-    {
-        <EstadoVacio NombreIcono="vacio" Titulo="La información del Centro no está disponible"
-                     Descripcion="Todavía no se pueden consultar los documentos que cada Centro entrega a las Empresas contratistas. Cuando estén disponibles, aparecerán aquí." />
     }
     else if (_todos.Count == 0)
     {
@@ -105,14 +99,12 @@
                                 <h2>@sel.Nombre</h2>
                                 <div class="icn-meta"><span>@sel.Centro</span>·<span>@sel.Tipo</span>·<Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@(sel.Modalidad == ModalidadInformacion.Firmado ? "Firmado" : "Leído")</Badge></div>
                             </div>
-                            @* shortcut: sin backend, cablear cuando entre B-29 (Editar y Publicar una versión nueva, con el plazo del acuse de D-14). *@
-                            <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="true" title="Todavía no disponible">Editar</Boton></SoloConEscritura>
+                            <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEdicion(sel)" data-accion="editar-documento">Editar documento</Boton></SoloConEscritura>
                         </div>
-                        <div class="inbound-secundario">@sel.Explicacion</div>
                         @if (sel.Pendiente)
                         {
                             var faltan = sel.EmpresasTotal - sel.EmpresasAlDia;
-                            <div class="icn-aviso" role="status">@faltan @(faltan == 1 ? "Empresa contratista no ha" : "Empresas contratistas no han") @(sel.Modalidad == ModalidadInformacion.Firmado ? "firmado" : "leído") la @sel.Version, publicada el @MascaraFecha.Formatear(sel.Fecha). Se les avisa con las Reglas de aviso.</div>
+                            <div class="icn-aviso" role="status">@faltan @(faltan == 1 ? "Empresa contratista no ha" : "Empresas contratistas no han") @(sel.Modalidad == ModalidadInformacion.Firmado ? "firmado" : "leído") la @sel.Version, publicada el @MascaraFecha.Formatear(sel.Fecha).</div>
                         }
                         <h3>Empresas contratistas · versión @sel.Version</h3>
                         <div class="icn-lista">
@@ -120,8 +112,10 @@
                             {
                                 <div class="icn-it">
                                     <div class="icn-it-t"><span class="icn-trunc">@e.Empresa</span><Badge Tono="@(e.AlDia ? TonoBadge.Exito : TonoBadge.Advertencia)" Tamano="TamanoBadge.Pequeno">@e.Estado</Badge></div>
-                                    <div class="icn-it-d">@e.Quien</div>
-                                    <div class="icn-it-d">@e.TrabajadoresInformados</div>
+                                    @if (e.Quien.Length > 0)
+                                    {
+                                        <div class="icn-it-d">@e.Quien</div>
+                                    }
                                 </div>
                             }
                         </div>
@@ -139,4 +133,77 @@
         }
     }
 </div>
+
+<DrawerFormulario @bind-Visible="_drawerVisible" Titulo="@(_edicion is null ? "Añadir documento" : "Editar documento")"
+                  Subtitulo="@SubtituloDrawer" HayCambios="() => HayCambiosFormulario" Guardando="_guardando"
+                  MensajeError="@_errorFormulario" HayErroresDeCampo="HayErroresDeCampo" OnGuardar="GuardarDrawerAsync" OnReintentarGuardado="GuardarDrawerAsync"
+                  TextoGuardar="@(_edicion is null ? "Añadir documento" : "Revisar la publicación")" TextoCancelar="Cancelar documento"
+                  Cargando="@(_edicion is null && _centros is null && !_errorCentros)"
+                  MotivoGuardarDeshabilitado="@(_edicion is null && _errorCentros ? "No se pudo cargar la información del Centro" : null)">
+    @if (_edicion is null)
+    {
+        <div data-campo="centro"><CampoSelect Etiqueta="Centro" Valor="@_centroForm" ValorChanged="v => _centroForm = v">
+            @foreach (var c in _centros ?? [])
+            {
+                <option value="@c.Id">@c.Nombre</option>
+            }
+        </CampoSelect></div>
+        <CampoTexto Etiqueta="Título *" Valor="@_tituloForm" ValorChanged="v => _tituloForm = v" Placeholder="Ej.: Evacuación de la nave de picking"
+                    MensajeError="@_errTitulo" maxlength="200" data-campo="titulo" />
+        <div data-campo="tipo"><CampoSelect Etiqueta="Tipo *" Valor="@_tipoForm.ToString()" ValorChanged="v => _tipoForm = Enum.Parse<TipoInformacion>(v)">
+            @foreach (var (tipo, etiqueta) in Tipos)
+            {
+                <option value="@tipo">@etiqueta</option>
+            }
+        </CampoSelect></div>
+        <div class="campo" role="radiogroup" aria-label="Modalidad del acuse">
+            <span class="campo-label">Modalidad del acuse</span>
+            <div class="icn-opciones">
+                <label class="campo-checkbox"><input type="radio" name="modalidad-informacion" checked="@(_modalidadForm == ModalidadInformacion.Firmado)" @onchange="() => _modalidadForm = ModalidadInformacion.Firmado" />Firmado</label>
+                <label class="campo-checkbox"><input type="radio" name="modalidad-informacion" checked="@(_modalidadForm == ModalidadInformacion.Leido)" @onchange="() => _modalidadForm = ModalidadInformacion.Leido" />Leído</label>
+            </div>
+        </div>
+    }
+    <div class="campo" data-campo="pdf">
+        <span class="campo-label">Documento PDF</span>
+        <div class="icn-pdf">
+            <label class="boton boton-secundario boton-pequeno icn-subir">
+                <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" />Subir documento PDF
+                <InputFile accept=".pdf,application/pdf" OnChange="ElegirArchivoAsync" />
+            </label>
+            @if (_archivo is null)
+            {
+                <span class="inbound-secundario">Ningún documento subido</span>
+            }
+            else
+            {
+                <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@_archivo.Nombre</Badge>
+            }
+        </div>
+        @if (_errPdf is not null)
+        {
+            <p class="campo-error" role="alert">@_errPdf</p>
+        }
+    </div>
+    @if (_edicion is { } ed)
+    {
+        <CampoTexto Etiqueta="@($"Qué cambia en la versión {ed.VersionNueva} *")" Valor="@_cambioForm" ValorChanged="v => _cambioForm = v"
+                    Placeholder="Ej.: Nuevo punto de encuentro" MensajeError="@_errCambio" maxlength="1000" data-campo="cambio" />
+        <div class="icn-aviso" data-pieza="reabre">Al publicar se crea la @ed.VersionNueva: @ed.EmpresasTotal @(ed.EmpresasTotal == 1 ? "Empresa contratista vuelve" : "Empresas contratistas vuelven") a dar su acuse.</div>
+    }
+</DrawerFormulario>
+
+<ModalFormulario @bind-Visible="_modalVisible" Titulo="@(_edicion is null ? string.Empty : $"Publicar la {_edicion.VersionNueva} de «{_edicion.Nombre}»")"
+                 HayCambios="() => false" Guardando="_guardando" MensajeError="@_errorPublicar" OnGuardar="PublicarVersionAsync" OnReintentarGuardado="PublicarVersionAsync"
+                 TextoGuardar="Publicar versión nueva" TextoCancelar="Cancelar publicación">
+    @if (_edicion is { } ped)
+    {
+        <p class="icn-modal-texto">@(ped.EmpresasTotal == 1 ? "La Empresa contratista tendrá" : $"Las {ped.EmpresasTotal} Empresas contratistas tendrán") un plazo para el nuevo acuse.</p>
+        <div class="campo" data-pieza="plazo">
+            <span class="campo-label">Plazo para el nuevo acuse</span>
+            <span class="cifras">@PlazoAcuseDias días</span>
+            <span class="campo-ayuda">Vencería el @MascaraFecha.Formatear(Hoy.AddDays(PlazoAcuseDias)).</span>
+        </div>
+    }
+</ModalFormulario>
 </LimiteDeErrores>

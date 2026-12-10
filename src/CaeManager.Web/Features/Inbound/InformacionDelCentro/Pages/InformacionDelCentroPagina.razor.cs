@@ -1,19 +1,53 @@
+using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Forms;
 
 namespace CaeManager.Web.Features.Inbound.InformacionDelCentro.Pages;
 
 /// <summary>
 /// Información del Centro (tarjeta 15): lista de documentos por Centro con el acuse de las Empresas contratistas y su panel de
-/// detalle. Todo se calcula en memoria sobre <see cref="IInformacionDelCentro"/>; mientras el servicio no esté disponible (B-29)
-/// la pantalla lo dice y no pinta datos.
+/// detalle, y la publicación del Tenant TCE (B-29, PR 3): «Añadir documento» publica la v1 y «Editar documento» lleva a «Revisar
+/// la publicación» y al modal que publica la versión nueva con el plazo fijo de <see cref="PlazoAcuseDias"/> días (D-14). La
+/// lista se calcula en memoria sobre <see cref="IInformacionDelCentro"/>; si la lectura falla, la pantalla lo dice.
 /// </summary>
 public partial class InformacionDelCentroPagina
 {
     private const string ConPendientes = "Pendientes";
     private const string AlDia = "AlDia";
 
+    private const int PlazoAcuseDias = CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro.PlazoAcuseDias;
+
     [Inject] private IInformacionDelCentro Servicio { get; set; } = default!;
+    [Inject] private ToastService ToastService { get; set; } = default!;
+    [Inject] private TimeProvider Reloj { get; set; } = default!;
+
+    private static readonly IReadOnlyList<(TipoInformacion Tipo, string Etiqueta)> Tipos =
+    [
+        (TipoInformacion.InformacionRiesgos, "Información de riesgos"),
+        (TipoInformacion.MedidasEmergencia, "Medidas de emergencia"),
+        (TipoInformacion.OtraInstruccion, "Otra instrucción"),
+    ];
+
+    // Formulario del cajón: alta (_edicion null) o versión nueva de _edicion.
+    private bool _drawerVisible;
+    private bool _modalVisible;
+    private bool _guardando;
+    private DocumentoInformacionCentroVista? _edicion;
+    private IReadOnlyList<CentroInformacion>? _centros;
+    private bool _errorCentros;
+    private string _centroForm = string.Empty;
+    private string _tituloForm = string.Empty;
+    private TipoInformacion _tipoForm = TipoInformacion.InformacionRiesgos;
+    private ModalidadInformacion _modalidadForm = ModalidadInformacion.Firmado;
+    private string _cambioForm = string.Empty;
+    private ArchivoInformacion? _archivo;
+    private string? _errTitulo;
+    private string? _errPdf;
+    private string? _errCambio;
+    private string? _errorFormulario;
+    private string? _errorPublicar;
 
     private IReadOnlyList<DocumentoInformacionCentro>? _todos;
     private IReadOnlyList<DocumentoInformacionCentro> _visibles = [];
@@ -33,6 +67,19 @@ public partial class InformacionDelCentroPagina
     private Guid? _seleccionId;
 
     private bool HayDatos => !_cargando && !_errorCarga && _todos is not null;
+
+    private DateOnly Hoy => DiaDeNegocio.De(Reloj.GetUtcNow());
+
+    private bool HayErroresDeCampo => _errTitulo is not null || _errPdf is not null || _errCambio is not null;
+
+    private bool HayCambiosFormulario =>
+        _archivo is not null || _tituloForm.Trim().Length > 0 || _cambioForm.Trim().Length > 0;
+
+    private string SubtituloDrawer => _edicion is { } ed
+        ? $"{ed.Nombre} · {ed.Version} · {ed.Centro}"
+        : $"{CentroElegido?.Nombre ?? string.Empty} · se publica como v1";
+
+    private CentroInformacion? CentroElegido => (_centros ?? []).FirstOrDefault(c => c.Id.ToString() == _centroForm);
 
     private DocumentoInformacionCentro? Seleccionado =>
         _visibles.FirstOrDefault(d => d.Id == _seleccionId) ?? _visibles.FirstOrDefault();
@@ -63,6 +110,7 @@ public partial class InformacionDelCentroPagina
         try
         {
             _todos = await Servicio.ListarAsync(null);
+            _errorCarga = _todos is null;
             Recalcular();
         }
         catch (Exception)
@@ -120,6 +168,145 @@ public partial class InformacionDelCentroPagina
     }
 
     private void Elegir(DocumentoInformacionCentro documento) => _seleccionId = documento.Id;
+
+    private async Task AbrirAlta()
+    {
+        LimpiarFormulario();
+        _edicion = null;
+        _drawerVisible = true;
+        if (_centros is null)
+        {
+            _centros = await Servicio.CentrosAsync();
+            _errorCentros = _centros is null;
+        }
+
+        // El Centro filtrado, si lo hay; si no, el primero.
+        _centroForm = ((_centros ?? []).FirstOrDefault(c => c.Nombre == _centro) ?? (_centros ?? []).FirstOrDefault())?.Id.ToString()
+            ?? string.Empty;
+    }
+
+    private void AbrirEdicion(DocumentoInformacionCentro documento)
+    {
+        LimpiarFormulario();
+        _edicion = new DocumentoInformacionCentroVista(documento);
+        _drawerVisible = true;
+    }
+
+    private void LimpiarFormulario()
+    {
+        _tituloForm = _cambioForm = string.Empty;
+        _tipoForm = TipoInformacion.InformacionRiesgos;
+        _modalidadForm = ModalidadInformacion.Firmado;
+        _archivo = null;
+        _errTitulo = _errPdf = _errCambio = _errorFormulario = _errorPublicar = null;
+    }
+
+    private async Task ElegirArchivoAsync(InputFileChangeEventArgs e)
+    {
+        _errPdf = null;
+        try
+        {
+            await using var flujo = e.File.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes);
+            using var memoria = new MemoryStream();
+            await flujo.CopyToAsync(memoria);
+            _archivo = new ArchivoInformacion(memoria.ToArray(), e.File.Name);
+        }
+        catch (IOException)
+        {
+            _archivo = null;
+            _errPdf = "El archivo supera el tamaño máximo.";
+        }
+    }
+
+    // Un mensaje por campo, junto a su campo (maqueta).
+    private bool Validar()
+    {
+        _errTitulo = _edicion is null && string.IsNullOrWhiteSpace(_tituloForm) ? "Falta el título." : null;
+        _errPdf = _archivo is null ? "Falta el documento PDF." : null;
+        _errCambio = _edicion is not null && string.IsNullOrWhiteSpace(_cambioForm) ? "Cuenta qué cambia en la versión nueva." : null;
+        return !HayErroresDeCampo;
+    }
+
+    private async Task GuardarDrawerAsync()
+    {
+        _errorFormulario = null;
+        if (!Validar())
+            return;
+
+        if (_edicion is not null)
+        {
+            // «Revisar la publicación»: el modal confirma la versión nueva con su plazo.
+            _errorPublicar = null;
+            _drawerVisible = false;
+            _modalVisible = true;
+            return;
+        }
+
+        if (CentroElegido is not { } centro)
+            return;
+
+        _guardando = true;
+        try
+        {
+            var resultado = await Servicio.PublicarAsync(centro.Id, _tituloForm, _tipoForm, _modalidadForm, _archivo!);
+            if (!resultado.Exito)
+            {
+                _errorFormulario = resultado.Error;
+                return;
+            }
+
+            _drawerVisible = false;
+            _seleccionId = resultado.Id;
+            await CargarAsync();
+            var n = _todos?.FirstOrDefault(d => d.Id == resultado.Id)?.EmpresasTotal ?? 0;
+            ToastService.Mostrar(
+                $"Documento añadido en la v1. Se pide el acuse a {n} {(n == 1 ? "Empresa contratista" : "Empresas contratistas")}.", TonoToast.Exito);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    private async Task PublicarVersionAsync()
+    {
+        if (_edicion is not { } ed || _archivo is null)
+            return;
+
+        _guardando = true;
+        _errorPublicar = null;
+        try
+        {
+            var resultado = await Servicio.PublicarVersionAsync(ed.Id, ed.Token, _archivo, _cambioForm);
+            if (!resultado.Exito)
+            {
+                _errorPublicar = resultado.Error;
+                return;
+            }
+
+            _modalVisible = false;
+            _seleccionId = ed.Id;
+            await CargarAsync();
+            var n = ed.EmpresasTotal;
+            ToastService.Mostrar(
+                $"{ed.VersionNueva} publicada. {(n == 1 ? "La Empresa contratista tiene" : $"Las {n} Empresas contratistas tienen")} hasta el {MascaraFecha.Formatear(Hoy.AddDays(PlazoAcuseDias))} para el nuevo acuse.",
+                TonoToast.Exito);
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+
+    /// <summary>El documento que se edita, fijado al abrir el cajón: la lista puede recargarse sin cambiar lo que se publica.</summary>
+    private sealed record DocumentoInformacionCentroVista(
+        Guid Id, string Nombre, string Centro, string Version, string VersionNueva, Guid Token, int EmpresasTotal)
+    {
+        public DocumentoInformacionCentroVista(DocumentoInformacionCentro d)
+            : this(d.Id, d.Nombre, d.Centro, d.Version, d.VersionNueva, d.Token, d.EmpresasTotal)
+        {
+        }
+    }
 
     private static string TextoAcuse(DocumentoInformacionCentro d) =>
         d.Pendiente
