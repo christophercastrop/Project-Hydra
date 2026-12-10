@@ -1,11 +1,10 @@
 using System.Reflection;
 using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
-using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
-using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Features.Inbound.CentroInbound;
@@ -24,7 +23,7 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// Las pantallas «Centro» (con Aptos hoy), «Centros» e «Información del Centro» de Inbound (tarjetas 14 y 15): rótulos, acciones,
 /// estados y estados vacíos. Los datos ficticios (Logística Delta Sur S.A. y Montajes Moncayo S.L.) viven solo aquí: sin backend
-/// (B-28 y B-29) la pantalla real no pinta ninguno.
+/// (B-28) la pantalla real no pinta ninguno. La pantalla 15 con su publicación se prueba en InformacionDelCentroPaginaTests.
 /// </summary>
 public class CentroInboundPantallasTests : BunitContext
 {
@@ -36,6 +35,9 @@ public class CentroInboundPantallasTests : BunitContext
     private sealed class MediadorDePrueba : IMediator
     {
         public bool CentroNoVisible { get; init; }
+
+        /// <summary>Un segundo Centro visible, para navegar de un Centro a otro.</summary>
+        public Guid? OtroCentro { get; set; }
         public IReadOnlyList<ContratoAccesoDto> Contratos { get; init; } = [];
         public IReadOnlyList<AptoHoyDto> AptosHoy { get; init; } = [];
         public List<ObtenerContratosAccesoQuery> PeticionesContratos { get; } = [];
@@ -60,15 +62,16 @@ public class CentroInboundPantallasTests : BunitContext
             return (TResponse)(request switch
             {
                 // Solo el Centro de prueba es visible: cualquier otro Id (p. ej. Guid.Empty) devuelve null, como la Query real.
-                ObtenerCentroPorIdQuery q => CentroNoVisible || q.Id != CentroId ? null! : (object)new CentroDetalleDto(
-                    q.Id, ClienteId, "Logística Delta Sur S.A.", Guid.NewGuid(), "Logística Delta Sur S.A.", "Planta Zaragoza Norte", null,
+                ObtenerCentroPorIdQuery q => CentroNoVisible || (q.Id != CentroId && q.Id != OtroCentro) ? null! : (object)new CentroDetalleDto(
+                    q.Id, ClienteId, "Logística Delta Sur S.A.", Guid.NewGuid(), "Logística Delta Sur S.A.",
+                    q.Id == CentroId ? "Planta Zaragoza Norte" : "Almacén Sur", null,
                     "Polígono Malpica, calle E, 12 · 50016 Zaragoza", null, null, Guid.NewGuid()),
                 // Registra la petición: sin CentroId (listado) devuelve todos los contratos, así que que la ficha acota por su Centro
                 // se comprueba sobre PeticionesContratos, no sobre los datos devueltos.
                 ObtenerContratosAccesoQuery q => (object)Registrar(q),
                 ObtenerAptosHoyDelCentroQuery q => q.CentroId == CentroId ? (object)AptosHoy : Array.Empty<AptoHoyDto>(),
-                ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
-                ObtenerEmpresaPorIdQuery q => new EmpresaDetalleDto(q.Id, "Montajes Moncayo S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
+                ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
+                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
                 // FichaNoEncontrada lee el conjunto autorizado del usuario: sin ninguna empresa no hay selector de Tenant y pinta el
                 // estado vacío con «Ir a la lista». Antes la respuesta era la excepción de «petición no prevista», que la ficha
                 // también convierte en el estado vacío, de modo que estos tests pasaban por el camino de error.
@@ -100,12 +103,30 @@ public class CentroInboundPantallasTests : BunitContext
     private sealed class InformacionFalsa(IReadOnlyList<DocumentoInformacionCentro>? docs) : IInformacionDelCentro
     {
         public List<Guid?> Consultas { get; } = [];
+        public int Devueltas { get; private set; }
 
-        public Task<IReadOnlyList<DocumentoInformacionCentro>?> ListarAsync(Guid? centroId, CancellationToken cancellationToken = default)
+        /// <summary>Si está puesta, la lectura de este Centro espera a que el test la abra (una carga lenta).</summary>
+        public (Guid CentroId, TaskCompletionSource Puerta)? Lenta { get; set; }
+
+        public async Task<IReadOnlyList<DocumentoInformacionCentro>?> ListarAsync(Guid? centroId, CancellationToken cancellationToken = default)
         {
             Consultas.Add(centroId);
-            return Task.FromResult(docs is null || centroId is null ? docs : (IReadOnlyList<DocumentoInformacionCentro>?)docs.Where(d => d.CentroId == centroId).ToList());
+            if (Lenta is { } lenta && lenta.CentroId == centroId)
+                await lenta.Puerta.Task;
+            Devueltas++;
+            return docs is null || centroId is null ? docs : docs.Where(d => d.CentroId == centroId).ToList();
         }
+
+        public Task<CentrosParaPublicar?> CentrosAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<CentrosParaPublicar?>(CentrosParaPublicar.SinPublicacion);
+
+        public Task<ResultadoPublicacion> PublicarAsync(
+            Guid centroId, string nombre, TipoInformacion tipo, ModalidadInformacion modalidad, ArchivoInformacion archivo,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException("la ficha del Centro no publica");
+
+        public Task<ResultadoPublicacion> PublicarVersionAsync(
+            Guid documentoId, Guid token, ArchivoInformacion archivo, string cambio, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("la ficha del Centro no publica");
     }
 
     public CentroInboundPantallasTests()
@@ -146,8 +167,7 @@ public class CentroInboundPantallasTests : BunitContext
 
     private static DocumentoInformacionCentro Documento(string nombre, bool alDia, string centro = "Planta Zaragoza Norte") =>
         new(Guid.NewGuid(), CentroId, centro, nombre, "Información de riesgos", ModalidadInformacion.Firmado, "v5", new DateOnly(2026, 11, 14),
-            "La Empresa contratista lo firma con nombre y cargo.",
-            [new AcuseEmpresaContratista("Montajes Moncayo S.L.", alDia, alDia ? "Firmado" : "Acuse pendiente", "Jorge Royo Lacasta, gerente", "Trabajadores informados: 6 de 6")],
+            [new AcuseEmpresaContratista("Montajes Moncayo S.L.", alDia, alDia ? "Firmado" : "Acuse pendiente", "Jorge Royo Lacasta, gerente")],
             [new VersionInformacion("v5", new DateOnly(2026, 11, 14), "Nuevo sentido de circulación")]);
 
     // Las esperas de la clase son asíncronas y usan este plazo; las pantallas cargan con awaits reales (el doble cede el hilo
@@ -421,10 +441,44 @@ public class CentroInboundPantallasTests : BunitContext
 
         await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Información del Centro")).ClickAsync(new MouseEventArgs());
 
+        var kpi = cut.Find("[data-kpi=informacion]").TextContent;
+        kpi.Should().Contain("1 documentos").And.Contain("1 con acuses pendientes");
         cut.Markup.Should().Contain("Normas de seguridad del Centro").And.Contain("0 de 1 firmaron").And.Contain("Faltan 1");
+        cut.Markup.Should().NotContain("asignar a nadie", "recorte del 2026-12-10: no hay bloqueo CA-8");
         cut.Find("a[href='/inbound/informacion-centro']").Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task Si_cambia_el_Centro_con_una_carga_en_curso_la_carga_vieja_no_pinta_nada()
+    {
+        var otro = Guid.NewGuid();
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Preparar(docs: [Documento("Normas de seguridad del Centro", alDia: false)], contratos: Contrato());
+        _mediador.OtroCentro = otro;
+        _informacion.Lenta = (CentroId, puerta);
+        var cut = Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId));
+        // La carga bloqueada no renderiza, así que WaitForAssertion no volvería a mirar: se espera la consulta en el doble.
+        for (var i = 0; i < 100 && _informacion.Consultas.Count == 0; i++)
+            await Task.Delay(50);
+        _informacion.Consultas.Should().Equal([(Guid?)CentroId]);
+
+        // Mientras la ficha de «Planta Zaragoza Norte» espera su Información del Centro, se navega a «Almacén Sur».
+        cut.Render(p => p.Add(c => c.CentroId, otro));
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-kpi=informacion]").TextContent.Should().Contain("0 documentos"), Plazo);
+        cut.Find("h1").TextContent.Should().Contain("Almacén Sur");
+
+        var devueltas = _informacion.Devueltas;
+        puerta.SetResult();
+        // La carga vieja termina sin renderizar: se espera a que el doble la devuelva y a que el dispatcher procese su continuación.
+        for (var i = 0; i < 200 && _informacion.Devueltas == devueltas; i++)
+            await Task.Delay(25);
+        _informacion.Devueltas.Should().Be(devueltas + 1, "la carga vieja tiene que haber terminado antes de comprobar que no pinta");
+        await cut.InvokeAsync(() => { });
+
+        cut.Find("h1").TextContent.Should().Contain("Almacén Sur");
+        cut.Find("[data-kpi=informacion]").TextContent.Should().Contain("0 documentos")
+            .And.NotContain("con acuses pendientes", "la Información del Centro del primer Centro no se pinta en la ficha del segundo");
+    }
     [Fact]
     public async Task Un_Centro_que_no_es_visible_dice_que_no_se_encuentra()
     {
@@ -575,95 +629,6 @@ public class CentroInboundPantallasTests : BunitContext
         cut.Markup.Should().Contain("Todavía no hay Centros con contratos de acceso");
     }
 
-    // ---------------------------------------------------------------- Información del Centro (tarjeta 15)
-
-    [Fact]
-    public async Task Informacion_del_Centro_sin_backend_dice_que_no_esta_disponible_y_no_pinta_datos()
-    {
-        Preparar();
-
-        var cut = await CargadaAsync(Render<InformacionDelCentroPagina>());
-
-        cut.Markup.Should().Contain("Información del Centro").And.Contain("La información del Centro no está disponible");
-        cut.FindAll("table").Should().BeEmpty();
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir").HasAttribute("disabled").Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Informacion_del_Centro_lista_los_documentos_con_pendientes_primero_y_su_panel()
-    {
-        Preparar(docs: [Documento("Riesgos de la zona de muelles", alDia: true), Documento("Normas de seguridad del Centro", alDia: false)]);
-
-        var cut = await CargadaAsync(Render<InformacionDelCentroPagina>());
-
-        foreach (var rotulo in new[] { "Documento", "Centro", "Versión", "Empresas", "Con acuses pendientes", "Al día", "Modalidad" })
-            cut.Markup.Should().Contain(rotulo);
-        var filas = cut.FindAll("tbody tr").Select(f => f.TextContent).ToList();
-        filas[0].Should().Contain("Normas de seguridad del Centro").And.Contain("0 de 1 firmaron");
-        filas[1].Should().Contain("Riesgos de la zona de muelles").And.Contain("Todas al día");
-        var panel = cut.Find("[data-pieza=detalle-documento]").TextContent;
-        panel.Should().Contain("Normas de seguridad del Centro").And.Contain("Montajes Moncayo S.L.").And.Contain("Acuse pendiente")
-            .And.Contain("Se les avisa con las Reglas de aviso").And.Contain("(vigente)");
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Editar").HasAttribute("disabled").Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task Informacion_del_Centro_elige_otro_documento_y_dice_cuando_ninguno_coincide()
-    {
-        Preparar(docs: [Documento("Riesgos de la zona de muelles", alDia: true), Documento("Normas de seguridad del Centro", alDia: false)]);
-        var cut = await CargadaAsync(Render<InformacionDelCentroPagina>());
-
-        await cut.FindAll("button.icn-nombre").First(b => b.TextContent.Contains("Riesgos")).ClickAsync(new MouseEventArgs());
-        cut.Find("[data-pieza=detalle-documento]").TextContent.Should().Contain("Riesgos de la zona de muelles");
-
-        // El buscador tiene retardo propio (300 ms): se espera a que se aplique.
-        await cut.Find("input[data-filtro-pantalla]").InputAsync(new ChangeEventArgs { Value = "zzz" });
-
-        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Ningún documento coincide con los filtros"), Plazo);
-    }
-
-    [Fact]
-    public async Task Informacion_del_Centro_sin_documentos_dice_que_ningun_Centro_ha_publicado()
-    {
-        Preparar(docs: []);
-
-        var cut = await CargadaAsync(Render<InformacionDelCentroPagina>());
-
-        cut.Markup.Should().Contain("Ningún Centro ha publicado información");
-    }
-
-    [Fact]
-    public async Task Informacion_del_Centro_marca_la_vista_previa_conserva_la_lectura_y_no_ofrece_guardar()
-    {
-        Preparar(docs: [Documento("Riesgos de la zona de muelles", alDia: true), Documento("Normas de seguridad del Centro", alDia: false)]);
-
-        var cut = await CargadaAsync(Render<InformacionDelCentroPagina>());
-
-        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be("Vista previa: esta pantalla aún no guarda los cambios.");
-        cut.Find("[data-pieza=banda]").GetAttribute("role").Should().Be("status");
-        // Lo que tenía la pantalla sigue: título, subtítulo, filtros, lista y panel de detalle con sus acuses y versiones.
-        cut.Find("h1").TextContent.Should().Contain("Información del Centro");
-        cut.Find("[data-pieza=subtitulo-informacion]").TextContent.Should().Contain("Lo que cada Centro entrega");
-        cut.FindAll("input[data-filtro-pantalla]").Should().ContainSingle();
-        cut.FindAll("tbody tr").Should().HaveCount(2);
-        cut.Find("[data-pieza=detalle-documento]").TextContent.Should().Contain("Acuse pendiente").And.Contain("Versiones");
-        // Las únicas acciones de escritura siguen deshabilitadas, y la pantalla no dice «guardado» en ningún sitio.
-        var escritura = cut.FindAll("button").Where(b => b.TextContent.Trim() is "Añadir" or "Editar").ToList();
-        escritura.Should().HaveCount(2).And.OnlyContain(b => b.HasAttribute("disabled"));
-        cut.Markup.Should().NotContain("uardado").And.NotContain("uardada");
-        Services.GetRequiredService<CaeManager.Web.Components.DesignSystem.ToastService>().Mensajes.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Informacion_del_Centro_sin_backend_tambien_marca_la_vista_previa()
-    {
-        Preparar();
-
-        var cut = await CargadaAsync(Render<InformacionDelCentroPagina>());
-
-        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be("Vista previa: esta pantalla aún no guarda los cambios.");
-    }
-
     // ---------------------------------------------------------------- Alineación con Outbound: cabecera sin antetítulo y barra compartida
 
     [Fact]
@@ -678,14 +643,4 @@ public class CentroInboundPantallasTests : BunitContext
         cut.FindAll(".cabecera-pagina-kicker").Should().BeEmpty("el grupo del menú ya está en las migas: Outbound tampoco pone antetítulo");
     }
 
-    [Fact]
-    public async Task Informacion_del_Centro_usa_la_cabecera_sin_antetitulo()
-    {
-        Preparar(docs: [Documento("Riesgos de la zona de muelles", alDia: true)]);
-
-        var cut = await CargadaAsync(Render<InformacionDelCentroPagina>());
-
-        cut.Find("h1").TextContent.Should().Contain("Información del Centro");
-        cut.FindAll(".cabecera-pagina-kicker").Should().BeEmpty();
-    }
 }

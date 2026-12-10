@@ -32,6 +32,9 @@ public static class ReglaToleranciaRequisito
     public static bool AdmiteTolerancia(TipoDocumento tipo)
     {
         ArgumentNullException.ThrowIfNull(tipo);
-        return tipo.Grupo is { } grupo && !GruposSinTolerancia.Contains(grupo) && !tipo.RevelaSalud;
+        return AdmiteTolerancia(tipo.Grupo, tipo.RevelaSalud);
     }
+
+    public static bool AdmiteTolerancia(GrupoTipoDocumento? grupo, bool revelaSalud) =>
+        grupo is { } conocido && !GruposSinTolerancia.Contains(conocido) && !revelaSalud;
 }

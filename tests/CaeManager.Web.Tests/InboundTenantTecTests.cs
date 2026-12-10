@@ -6,6 +6,7 @@ using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -38,9 +39,9 @@ public sealed class InboundTenantTecTests : BunitContext
         IReadOnlyList<NivelRequerimientoTec>? niveles = null, IReadOnlyList<VersionDocumentoTec>? historial = null) =>
         new(id, cliente, nombre, "Montajes Moncayo S.L.", "Contratista", EntidadRequerimientoTec.Trabajador, "Luis Gómez Ara", "DNI 12345678Z",
             "Planta Zaragoza Norte", estado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 3, 4), 2, motivo, null,
-            "Certificado con resultado «Apto».", accion, conDocumento, aptitud,
+            "Certificado con resultado «Apto».", accion, accion == AccionRequerimientoTec.Subir, conDocumento, aptitud,
             [new CriterioLecturaTec("Fecha de emisión", LecturaCampoTec.Correcto), new CriterioLecturaTec("Firma y sello", LecturaCampoTec.Error)],
-            niveles ?? [new NivelRequerimientoTec("Legal", "Aptitud médica", new DateOnly(2027, 3, 4))],
+            niveles ?? [new NivelRequerimientoTec("Legal")],
             historial ?? []);
 
     private static IReadOnlyList<RequerimientoTec> Datos() =>
@@ -48,8 +49,8 @@ public sealed class InboundTenantTecTests : BunitContext
         Requerimiento(PendienteId, "Logística Delta Sur S.A.", "Aptitud médica", EstadoRequerimientoTec.PendienteDeSubir, AccionRequerimientoTec.Subir,
             aptitud: true, niveles:
             [
-                new NivelRequerimientoTec("Legal", "Aptitud médica", new DateOnly(2027, 3, 4)),
-                new NivelRequerimientoTec("Riesgo", "Aptitud médica", new DateOnly(2027, 3, 4)),
+                new NivelRequerimientoTec("Legal"),
+                new NivelRequerimientoTec("Riesgo"),
             ]),
         Requerimiento(RechazadoId, "Logística Delta Sur S.A.", "Formación en altura", EstadoRequerimientoTec.Rechazado, AccionRequerimientoTec.Subir,
             motivo: "Documento ilegible", conDocumento: true,
@@ -63,7 +64,9 @@ public sealed class InboundTenantTecTests : BunitContext
     {
         public bool Disponible => disponible;
 
-        public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default) => Task.FromResult(datos);
+        public IReadOnlyList<RequerimientoTec> Datos { get; set; } = datos;
+
+        public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default) => Task.FromResult(Datos);
     }
 
     private sealed class SubidaDoble(bool disponible, RespuestaSubidaTec respuesta) : ISubidaDocumentoTenantTec
@@ -324,6 +327,53 @@ public sealed class InboundTenantTecTests : BunitContext
         dialogo.Should().NotContain("Gestor CAE");
         dialogo.Should().Contain("Siguiente pendiente: Formación en altura");
         cut.Find("[role=dialog]").QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Contain(["Más tarde", "Continuar"]);
+    }
+
+    [Fact]
+    public async Task Continuar_recarga_la_lista_y_abre_el_requerimiento_que_ha_pasado_a_admitir_subida()
+    {
+        var actual = Datos()[0];
+        var siguiente = Datos()[2] with { Estado = EstadoRequerimientoTec.PendienteDeSubir };
+        var lista = new RequerimientosDoble(true, [actual, siguiente]);
+        Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true,
+            new RespuestaSubidaTec(ResultadoSubidaTec.Subido, siguiente.Id, siguiente.Nombre)));
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, actual.Id));
+        cut.FindAll($"tr[data-requerimiento='{siguiente.Id}'] .req-accion button").Should().BeEmpty();
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
+
+        lista.Datos =
+        [
+            actual with { Estado = EstadoRequerimientoTec.PendienteDeValidar, Accion = AccionRequerimientoTec.Ninguna, HayDocumento = true },
+            siguiente with { AdmiteSubida = true, Accion = AccionRequerimientoTec.Subir },
+        ];
+        await BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.Find("[role=dialog]").TextContent.Should().Contain($"Siguiente pendiente: {siguiente.Nombre}");
+        await BotonDelDialogo(cut, "Continuar").ClickAsync(new MouseEventArgs());
+
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith($"/inbound/requerimientos/{siguiente.Id}/subir");
+        // El Router entrega el nuevo parámetro a la misma instancia de la página.
+        cut.Render(p => p.Add(x => x.RequerimientoId, siguiente.Id));
+        cut.Find("[role=dialog]").TextContent.Should().Contain(siguiente.Nombre);
+        BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue("el nuevo formulario empieza sin archivo");
+    }
+
+    [Fact]
+    public void La_confirmacion_sin_siguiente_no_dice_que_no_quedan_pendientes_si_queda_un_requerimiento_no_subible()
+    {
+        var actual = Datos()[0];
+        var pendiente = Datos()[2] with { Estado = EstadoRequerimientoTec.PendienteDeSubir };
+        Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, [actual, pendiente]));
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Subido)));
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, actual.Id));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "aptitud.pdf"));
+
+        BotonDelDialogo(cut, "Subir").Click();
+
+        cut.Find($"tr[data-requerimiento='{pendiente.Id}']").TextContent.Should().Contain("Pendiente de subir");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Pendiente de validar")
+            .And.NotContain("Siguiente pendiente:")
+            .And.NotContain("No te quedan más requerimientos pendientes de subir.");
     }
 
     [Fact]

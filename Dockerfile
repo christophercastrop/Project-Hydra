@@ -64,7 +64,7 @@ RUN dotnet restore src/CaeManager.Web/CaeManager.Web.csproj --locked-mode -p:Use
 # donde deciden algo, en el `dotnet build -warnaserror` de CI.
 RUN dotnet publish src/CaeManager.Web/CaeManager.Web.csproj -c Release -o /app/publish -r linux-x64 --self-contained false --no-restore -p:UseSharedCompilation=false -p:RunAnalyzers=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:12b1135f5f8b3c0a214f2a680ff2033dff4f684f445d6c697d9524ceeb303586 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7 AS final
 WORKDIR /app
 ENV ASPNETCORE_ENVIRONMENT=Production
 
@@ -92,6 +92,7 @@ LABEL es.talveg.guarda-correo="1"
 #
 # libssl3t64 y openssl: la imagen base va fijada por digest y puede traer una versión
 # con CVE ya parcheada en el archivo de Ubuntu (CVE-2026-84782, Trivy, 2026-09-30).
+# libc6 y libc-bin, por lo mismo (CVE-2026-136270, Trivy, 2026-12-09).
 # Nombrarlos aquí hace que apt los actualice al instalar; sin ello el escaneo de Trivy
 # (CRITICAL,HIGH, exit-code 1) pone en rojo todas las PRs hasta el siguiente digest.
 #
@@ -145,7 +146,7 @@ RUN if [ -n "$ESPEJO_UBUNTU" ]; then \
         || { echo "No se pudieron apuntar las fuentes de Ubuntu a $ESPEJO_UBUNTU" >&2; exit 1; }; \
     fi \
     && apt-get -o Acquire::Retries=0 update \
-    && apt-get -o Acquire::Retries=0 install -y --no-install-recommends libreoffice-writer curl ca-certificates gosu tzdata libssl3t64 openssl \
+    && apt-get -o Acquire::Retries=0 install -y --no-install-recommends libreoffice-writer curl ca-certificates gosu tzdata libssl3t64 openssl libc6 libc-bin \
     && rm -rf /var/lib/apt/lists/* \
     && dpkg --purge apt libapt-pkg6.0t64 \
     && rm -rf /var/cache/apt /var/log/apt /var/lib/apt \

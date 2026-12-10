@@ -16,15 +16,19 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 /// La credencial de un Trabajador tal como la ve el Gestor CAE del Tenant TCE: la Emitida o, si no hay, la última Revocada o
 /// Caducada. Sin el nombre ni el documento de la instantánea del carné: el nombre de la fila sale de las evidencias.
 /// </summary>
+/// <param name="Version">
+/// La versión de la credencial que se ve: regenerar y revocar la devuelven (<c>VersionEsperada</c>) para no actuar sobre una
+/// serie que el actor no vio.
+/// </param>
 public record CredencialResumenDto(
     Guid Id, EstadoCredencialAcceso Estado, int Serie, DateTime EmitidaEnUtc, DateTime? RevocadaEnUtc,
-    MotivoRevocacionCredencial? Motivo, DateTime? CaducadaEnUtc);
+    MotivoRevocacionCredencial? Motivo, DateTime? CaducadaEnUtc, Guid Version);
 
 /// <param name="TenantOrigenId">El Tenant TEC del Trabajador (procedencia, sin FK), el que piden los comandos de la credencial.</param>
 /// <param name="TieneDocumentoValidado">Tiene alguna evidencia Aceptada en este contrato: sin ella no es acreditable y no se le emite.</param>
 /// <param name="AccesoHoy">
-/// Su estado de «Aptos hoy» en el Centro del contrato, con la misma evaluación (<c>EvaluadorAptitudInbound</c>); nulo si hoy no
-/// cuenta en ningún contrato del Centro. Sin <see cref="CapacidadInbound.ValidarInbound"/>, «en tolerancia» sale como apto, igual
+/// Su estado de «Aptos hoy» en el Centro del contrato, con la misma evaluación (<c>EvaluadorAptitudInbound</c>); nulo si hoy
+/// no cuenta en este contrato. Sin <see cref="CapacidadInbound.ValidarInbound"/>, «en tolerancia» sale como apto, igual
 /// que en la proyección restringida de «Aptos hoy».
 /// </param>
 public record TrabajadorCredencialDto(
@@ -42,8 +46,8 @@ public record ObtenerCredencialesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// <b>Autorización.</b> <see cref="CapacidadInbound.LeerInbound"/>, actor del lado de gestión (un usuario de portal no), y el
 /// contrato dentro de la Asignación de Cartera (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>) con su Centro visible. Sin
 /// la capacidad, fuera del lado de gestión, con un contrato que no existe o que no se ve: <c>null</c>, la misma respuesta para
-/// todo, sin oráculo de qué contratos hay. Solo lee el Tenant TCE actual, con su RLS: contratos, evidencias, credenciales y lo
-/// que necesita la evaluación de «Aptos hoy»; nada del Tenant TEC.
+/// todo, sin oráculo de qué contratos hay. Lee contratos, evidencias y credenciales del Tenant TCE y usa la proyección acotada
+/// de asignaciones individuales de «Aptos hoy».
 ///
 /// <para>
 /// <b>Qué Trabajadores.</b> Los que tienen alguna evidencia de Trabajador en el contrato, uno por Tenant TEC y Trabajador, con
@@ -55,7 +59,8 @@ public record ObtenerCredencialesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// <para>
 /// <b>Huecos declarados.</b> (1) Un Trabajador asignado al contrato sin ninguna evidencia no sale (ver el atajo). (2) El puesto no
 /// sale: es un dato del Tenant TEC que la evidencia no copia. (3) <see cref="TrabajadorCredencialDto.TieneDocumentoValidado"/> no
-/// dice si la emisión pasará: además hace falta el contrato Activo y sin cierre (como en <c>SujetoAcreditable</c>).
+/// dice si la emisión pasará: además hacen falta el contrato de acceso activo y una asignación individual confirmada y
+/// vigente (como en <c>SujetoAcreditable</c>).
 /// </para>
 /// </summary>
 public class ObtenerCredencialesContratoAccesoQueryHandler(
@@ -88,9 +93,8 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
         var puedeGestionar = await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken);
         var completa = await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
 
-        // shortcut: supuesto H5, como SujetoAcreditable. Los Trabajadores salen de las evidencias del contrato y no de sus
-        // asignaciones (AsignacionTrabajadorContratoAcceso): esa tabla es del Tenant TEC y su RLS no deja leerla al Tenant TCE, y
-        // no hay una lectura entre Tenants de las asignaciones. Cuando la haya, sustituye a esta, no se suma.
+        // Las evidencias dan las filas y permiten consultar credenciales ya emitidas tras perder una asignación individual.
+        // La aptitud actual de esas filas sale del evaluador compartido.
         var delContrato = evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => e.ContratoAccesoId == contrato.Id && e.TrabajadorOrigenId != null);
         // Solo una evidencia Aceptada acredita: la regla de EvidenciasInboundProyeccion.AceptadaEnConsulta, la misma de
@@ -138,7 +142,10 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
             {
                 var identidad = g.Where(e => e.Aceptada).OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).FirstOrDefault()
                                 ?? g.OrderByDescending(e => e.CreadoEnUtc).ThenBy(e => e.Id).First();
-                EstadoAptitudInbound? accesoHoy = aptitud.TryGetValue(g.Key.TrabajadorOrigenId, out var estado)
+                EstadoAptitudInbound? accesoHoy =
+                    evaluacion.Identidades.TryGetValue((g.Key.TrabajadorOrigenId, contrato.Id), out var identidadEvaluada)
+                    && identidadEvaluada.TenantOrigenId == g.Key.TenantOrigenId
+                    && aptitud.TryGetValue(g.Key.TrabajadorOrigenId, out var estado)
                     ? completa || estado == EstadoAptitudInbound.NoApto ? estado : EstadoAptitudInbound.Apto
                     : null;
                 return new TrabajadorCredencialDto(
@@ -162,6 +169,6 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
             ? null
             : new CredencialResumenDto(
                 elegida.Id, elegida.Estado, elegida.Serie, elegida.EmitidaEnUtc, elegida.RevocadaEnUtc, elegida.MotivoRevocacion,
-                elegida.CaducadaEnUtc);
+                elegida.CaducadaEnUtc, elegida.Version);
     }
 }

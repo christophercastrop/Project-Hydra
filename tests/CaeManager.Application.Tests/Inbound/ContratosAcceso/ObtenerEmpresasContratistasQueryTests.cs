@@ -189,4 +189,68 @@ public class ObtenerEmpresasContratistasQueryTests
 
         ids.Should().Equal(_sinRol.Id);
     }
+
+    // ── R2-01: un Cliente empresarial o una Subcontrata de Outbound sin ninguna Relación Empresarial no es contraparte libre ──
+    //
+    // Auditoría multi-Tenant de Inbound del 2026-12-10, R2-01: un Cliente empresarial recién dado de alta en Outbound (y una
+    // Subcontrata sin nadie para quien trabaje) no tiene ninguna Relación Empresarial; antes entraba por la rama de la
+    // contraparte libre y su Id, razón social y CIF salían en el selector fuera de la Asignación de Cartera.
+
+    private (Empresa Cliente, Empresa Subcontrata) SembrarOutboundSinRelaciones()
+    {
+        var cliente = TenantDeEntidad.Fijar(
+            Empresa.CrearComoCliente("Kappa Cliente Nuevo S.A.", "B10380285", esCritico: false, notas: null, ejecutivoUsuarioId: null), _tenant);
+        var subcontrata = TenantDeEntidad.Fijar(Empresa.CrearComoSubcontrata("Lambda Subcontrata Suelta S.L.", "B10380293", "Gestionada"), _tenant);
+        _empresas.ListaEmpresas.Add(cliente);
+        _empresas.ListaEmpresas.Add(subcontrata);
+        return (cliente, subcontrata);
+    }
+
+    [Fact]
+    public async Task Con_cartera_solo_sobre_A_un_Cliente_empresarial_o_una_Subcontrata_sin_relaciones_no_salen_y_lo_de_su_cartera_si()
+    {
+        var (cliente, subcontrata) = SembrarOutboundSinRelaciones();
+
+        var ids = await ListarAsync(CarteraSoloA());
+
+        ids.Should().NotContain([cliente.Id, subcontrata.Id], "fuera de su cartera y sin rol de Inbound no son contraparte libre (R2-01)");
+        ids.Should().Equal([_clienteA.Id, _sinRol.Id, _subcontrataA.Id], "lo que sí puede elegir sigue saliendo");
+    }
+
+    [Fact]
+    public async Task Con_papel_Inbound_un_Cliente_empresarial_o_una_Subcontrata_sin_relaciones_no_salen_y_la_contraparte_libre_si()
+    {
+        var (cliente, subcontrata) = SembrarOutboundSinRelaciones();
+
+        var ids = await ListarAsync(new AlcanceDatosServiceFalso(), PapelActivo.Inbound);
+
+        ids.Should().Equal([_sinRol.Id], "con papel Inbound no se nombra ninguna Empresa con rol de Outbound que no sea ya Empresa contratista (R2-01)");
+        ids.Should().NotContain([cliente.Id, subcontrata.Id]);
+    }
+
+    [Fact]
+    public async Task Con_papel_Inbound_un_Cliente_empresarial_sin_relaciones_que_ya_es_Empresa_contratista_de_un_contrato_suyo_si_sale()
+    {
+        // La vía de las participaciones no cambia: una Empresa que ya es Empresa contratista de un contrato de acceso que ve
+        // sigue siendo elegible, tenga o no rol de Outbound.
+        var (cliente, _) = SembrarOutboundSinRelaciones();
+        _contratos.ListaContratos.Add(ContratoAcceso.Crear(_clienteA.Id, Guid.NewGuid(), cliente.Id, Inicio, null, null));
+
+        var ids = await ListarAsync(CarteraSoloA(), PapelActivo.Inbound);
+
+        // Por razón social: Epsilon (C), Kappa (el Cliente empresarial nuevo).
+        ids.Should().Equal(_sinRol.Id, cliente.Id);
+    }
+
+    [Fact]
+    public async Task Control_con_el_Tenant_entero_el_Cliente_empresarial_y_la_Subcontrata_sin_relaciones_si_salen()
+    {
+        // Control positivo: el selector sí puede ver las dos Empresas sembradas; si no salen arriba es por el alcance, no por el
+        // escenario.
+        var (cliente, subcontrata) = SembrarOutboundSinRelaciones();
+
+        var ids = await ListarAsync(new AlcanceDatosServiceFalso());
+
+        ids.Should().Contain([cliente.Id, subcontrata.Id, _sinRol.Id]);
+    }
 }

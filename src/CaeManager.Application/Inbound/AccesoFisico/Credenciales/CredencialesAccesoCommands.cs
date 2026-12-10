@@ -14,28 +14,31 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 
 // Credencial de acceso físico (plan de control de acceso físico, AF-02). Tres comandos del Tenant TCE, todos con
-// GestionarInbound y la puerta IAutorizacionInbound como primera orden. No firman ni generan QR (AF-03), no registran
-// entradas (AF-06) ni tienen pantalla: solo mueven el estado de la credencial.
+// GestionarInbound y la puerta IAutorizacionInbound como primera orden. No firman ni generan QR (AF-03) ni registran
+// entradas (AF-06): solo mueven el estado de la credencial. Su pantalla es PanelCredencialesContrato; regenerar y revocar llevan
+// la versión que se vio en ella y, si ya no es la vigente, responden Conflicto sin escribir.
 //
-// SUPUESTO (H5 del plan): todavía no existe la asignación del Trabajador a un contrato de acceso, así que el sujeto
-// «acreditable» sale de las evidencias: un Trabajador con alguna evidencia en un contrato de acceso Activo y vinculado al
-// Tenant TEC, visible para el actor con su Asignación de Cartera (ContratoAccesoAutorizacion). Cuando la asignación
-// exista pasa a ser el disparador y esta búsqueda se sustituye por ella, no se suma. Quien no tiene evidencias no puede
-// tener credencial. Solo una evidencia Aceptada acredita (como en «Aptos hoy»). La credencial es una por Trabajador y Tenant TCE (M8) y no por Centro:
-// quien tiene cartera sobre el contrato que acredita al Trabajador la emite, regenera o revoca para todos los Centros donde
-// vale, también los de Clientes empresariales fuera de su cartera (consecuencia asumida de M8 con H5, a revisar con la
-// asignación). Lo que no se encuentra o no se ve responde «no encontrado», sin distinguir cuál de las dos cosas falla.
+// Emitir y regenerar requieren una asignación individual confirmada y vigente, una participación vigente y una evidencia
+// Aceptada del mismo Trabajador y Tenant TEC en un contrato de acceso activo y visible para la Asignación de Cartera del actor.
+// La credencial es una por Trabajador y Tenant TCE (M8). Lo que no se encuentra o no se ve responde «no encontrado».
 
 [AreaDelEncargo("ContratosAcceso")]
 public record EmitirCredencialCommand(Guid TenantOrigenId, Guid TrabajadorOrigenId) : ICommand<Guid>, IComandoInbound;
 
 /// <summary>Invalida la serie anterior de la credencial Emitida: sube la serie y refresca la instantánea del sujeto.</summary>
+/// <param name="VersionEsperada">
+/// La <see cref="EntidadBase.Version"/> que se vio en el diálogo (<see cref="CredencialResumenDto.Version"/>). Si otra persona
+/// regeneró o revocó la credencial mientras tanto, la confirmación respondería por una serie que el actor no vio: es conflicto y
+/// no se escribe (<see cref="ConcurrenciaOptimista"/>).
+/// </param>
 [AreaDelEncargo("ContratosAcceso")]
-public record RegenerarCredencialCommand(Guid CredencialId) : ICommand<int>, IComandoInbound;
+public record RegenerarCredencialCommand(Guid CredencialId, Guid VersionEsperada) : ICommand<int>, IComandoInbound;
 
 /// <param name="Motivo">Enum cerrado: la credencial no guarda texto libre.</param>
+/// <param name="VersionEsperada">La versión que se vio en el diálogo, como en <see cref="RegenerarCredencialCommand"/>.</param>
 [AreaDelEncargo("ContratosAcceso")]
-public record RevocarCredencialCommand(Guid CredencialId, MotivoRevocacionCredencial Motivo) : ICommand, IComandoInbound;
+public record RevocarCredencialCommand(Guid CredencialId, MotivoRevocacionCredencial Motivo, Guid VersionEsperada)
+    : ICommand, IComandoInbound;
 
 public class EmitirCredencialCommandValidator : AbstractValidator<EmitirCredencialCommand>
 {
@@ -46,11 +49,21 @@ public class EmitirCredencialCommandValidator : AbstractValidator<EmitirCredenci
     }
 }
 
+public class RegenerarCredencialCommandValidator : AbstractValidator<RegenerarCredencialCommand>
+{
+    public RegenerarCredencialCommandValidator()
+    {
+        // Guid.Empty desactivaría la comprobación de ConcurrenciaOptimista: la versión vista es obligatoria.
+        RuleFor(c => c.VersionEsperada).NotEmpty();
+    }
+}
+
 public class RevocarCredencialCommandValidator : AbstractValidator<RevocarCredencialCommand>
 {
     public RevocarCredencialCommandValidator()
     {
         RuleFor(c => c.Motivo).IsInEnum();
+        RuleFor(c => c.VersionEsperada).NotEmpty();
     }
 }
 
@@ -132,6 +145,8 @@ public class RegenerarCredencialCommandHandler(
             credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, cancellationToken);
         if (sujeto is null)
             return Result.Fallo<int>(CredencialAccesoErrores.NoEncontrada);
+        if (SujetoAcreditable.VersionDistinta(credencial, request.VersionEsperada))
+            return Result.Fallo<int>(CredencialAccesoErrores.Conflicto);
         if (credencial.Estado != EstadoCredencialAcceso.Emitida)
             return Result.Fallo<int>(CredencialAccesoErrores.EstadoNoAdmite);
 
@@ -180,6 +195,8 @@ public class RevocarCredencialCommandHandler(
         if (!await SujetoAcreditable.EsVisibleAsync(
                 credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, cancellationToken))
             return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
+        if (SujetoAcreditable.VersionDistinta(credencial, request.VersionEsperada))
+            return Result.Fallo(CredencialAccesoErrores.Conflicto);
         if (credencial.Estado != EstadoCredencialAcceso.Emitida)
             return Result.Fallo(CredencialAccesoErrores.EstadoNoAdmite);
 
@@ -199,22 +216,33 @@ public class RevocarCredencialCommandHandler(
 }
 
 /// <summary>
-/// El sujeto acreditable por evidencias (supuesto H5, ver arriba). Solo lee de los contextos de consulta del Tenant TCE
-/// actual, con su RLS y su filtro de Tenant: nada del otro Tenant, cuyos ids llegan como procedencia.
+/// El sujeto acreditable por asignación individual y evidencias. La instantánea viene de las evidencias del Tenant TCE actual.
 /// </summary>
 internal static class SujetoAcreditable
 {
     private const string ViolacionDeUnicidad = "23505";
 
     /// <summary>
-    /// La instantánea del Trabajador desde su evidencia más reciente en un contrato de acceso Activo y vinculado a ese Tenant TEC
-    /// que el actor ve; null si no hay ninguna.
+    /// La instantánea de la evidencia Aceptada más reciente de un contrato de acceso activo y visible con asignación individual
+    /// confirmada y vigente para el Trabajador y el Tenant TEC indicados.
     /// </summary>
     public static async Task<CredencialAcceso.Sujeto?> LocalizarAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
     {
-        var contratoIds = await ContratosVisiblesAsync(tenantOrigenId, soloActivos: true, contratosContext, alcanceDatos, cancellationToken);
+        var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
+            tenantOrigenId, null, trabajadorOrigenId, cancellationToken);
+        var paresAsignados = asignaciones.Where(a => a.TrabajadorId == trabajadorOrigenId)
+            .Select(a => (a.ContratoAccesoId, a.CentroId)).ToHashSet();
+        if (paresAsignados.Count == 0)
+            return null;
+
+        var contratosAsignados = paresAsignados.Select(a => a.ContratoAccesoId).Distinct().ToList();
+        var activosAsignados = contratosContext.ContratosAcceso.Where(c => contratosAsignados.Contains(c.Id)
+            && c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null);
+        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(activosAsignados, alcanceDatos, cancellationToken);
+        var centrosPorContrato = await visibles.Select(c => new { c.Id, c.CentroId }).ToListAsync(cancellationToken);
+        var contratoIds = centrosPorContrato.Where(c => paresAsignados.Contains((c.Id, c.CentroId))).Select(c => c.Id).ToList();
         if (contratoIds.Count == 0)
             return null;
 
@@ -238,7 +266,9 @@ internal static class SujetoAcreditable
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
     {
-        var contratoIds = await ContratosVisiblesAsync(tenantOrigenId, soloActivos: false, contratosContext, alcanceDatos, cancellationToken);
+        var consulta = contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId == tenantOrigenId);
+        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(consulta, alcanceDatos, cancellationToken);
+        var contratoIds = await visibles.Select(c => c.Id).ToListAsync(cancellationToken);
         return contratoIds.Count > 0
                && await evidenciasContext.EvidenciasInbound.AnyAsync(
                    e => e.TenantOrigenId == tenantOrigenId && e.TrabajadorOrigenId == trabajadorOrigenId
@@ -246,20 +276,20 @@ internal static class SujetoAcreditable
                    cancellationToken);
     }
 
-    private static async Task<List<Guid>> ContratosVisiblesAsync(
-        Guid tenantOrigenId, bool soloActivos, IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
-        CancellationToken cancellationToken)
-    {
-        var consulta = contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId == tenantOrigenId);
-        if (soloActivos)
-            // Abierto de verdad: un contrato con cierre real cuenta como Finalizado aunque su columna de estado aún diga Activo
-            // (ContratoAcceso.EstadoEfectivo, durante el relevo de la versión anterior).
-            consulta = consulta.Where(c => c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null);
-
-        // La cartera del actor, en la consulta y no contrato a contrato (H-5).
-        var visibles = await ContratoAccesoAutorizacion.VisiblesAsync(consulta, alcanceDatos, cancellationToken);
-        return await visibles.Select(c => c.Id).ToListAsync(cancellationToken);
-    }
+    /// <summary>
+    /// La versión que se vio en el diálogo ya no es la vigente (<see cref="ConcurrenciaOptimista"/>). El token de EF solo choca
+    /// entre dos escrituras simultáneas: el handler recarga la credencial justo antes de escribir, así que sin esta comparación
+    /// una confirmación tardía actuaría sobre una serie que el actor no vio. La versión comparada es la vigente porque
+    /// <see cref="ICredencialAccesoRepository.ObtenerPorIdAsync"/> relee la credencial que el circuito ya tuviera rastreada
+    /// (<c>ConcurrenciaContexto.ObtenerActualAsync</c>, el patrón de los demás agregados versionados); con la copia de una
+    /// lectura anterior el conflicto sería falso y se repetiría. Va después de la visibilidad: una credencial que el actor no
+    /// ve responde NoEncontrada aunque la versión sea vieja, sin revelar que existe. <see cref="ConcurrenciaOptimista.Verificar"/> deja
+    /// pasar <see cref="Guid.Empty"/> («sin comprobación»); aquí la comprobación no es opcional y el vacío también es conflicto,
+    /// aunque el validador ya lo frene.
+    /// </summary>
+    public static bool VersionDistinta(CredencialAcceso credencial, Guid versionEsperada) =>
+        versionEsperada == Guid.Empty
+        || ConcurrenciaOptimista.Verificar(credencial, versionEsperada, "la credencial de acceso") is not null;
 
     // DbException y no PostgresException: Application no depende de Npgsql (FronterasDeCapaTests).
     public static bool EsConflicto(DbUpdateException excepcion) =>

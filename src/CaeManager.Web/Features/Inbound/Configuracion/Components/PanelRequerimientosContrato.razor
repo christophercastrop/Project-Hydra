@@ -1,9 +1,26 @@
-@* Pestaña «Requerimientos» del contrato de acceso (pantalla 19 de la maqueta de Inbound, «No aplica»): la tabla de requerimientos con su
-   estado y, en cada uno que lo admite, el botón «No aplica» (o «Editar» si ya lo tiene). Un requisito legal, preventivo o N1 sale con el
-   botón bloqueado. Sin backend fusionado (B-11 para los requerimientos, B-16 para la excepción): sin datos enseña el estado vacío que
-   enseñaba la pestaña, y no pinta ninguna fila. *@
-@inject IServicioNoAplica Servicio
+@* Pestaña «Requerimientos» del detalle del contrato de acceso (tarjeta 11; DL 2026-11-13: «No aplica» se despliega dentro de la
+   fila del requisito, sin pantalla aparte). Lee los requisitos con su «No aplica» vigente (ObtenerRequisitosNoAplicaContratoQuery)
+   y, en la fila, marca (MarcarNoAplicaRequisitoCommand) o edita (EditarNoAplicaRequisitoCommand, con la Version leída). El
+   respaldo es obligatorio (D-23) y se elige entre los Documentos operativos del Cliente empresarial del contrato
+   (ObtenerRespaldosNoAplicaContratoQuery; DL 2026-12-10). Qué requisito admite «No aplica» lo decide el servidor
+   (AdmiteNoAplica, falso en un N1): la pantalla no añade reglas propias. Vale desde que se marca (DL 2026-11-25). Desde la
+   fila solo se marca para todo el contrato de acceso: marcar para un Trabajador, un vehículo o una máquina concretos (Q-9)
+   espera a una lectura de los sujetos del contrato para el Tenant TCE. *@
+@using CaeManager.Application.Inbound.Autorizacion
+@using CaeManager.Application.Inbound.ContratosAcceso
+@using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito
+@using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato
+@using CaeManager.Domain.Inbound.Requisitos
+@using CaeManager.Web.Features.Inbound.Configuracion.Recursos
+@using CaeManager.Web.Features.Inbound.Plantillas
+@using CaeManager.Web.Features.Inbound.Plantillas.Recursos
+@using Microsoft.Extensions.Localization
+@inject MediatR.IMediator Mediator
 @inject ToastService ToastService
+@inject IStringLocalizer<TextosNoAplica> Textos
+@inject IStringLocalizer<TextosPlantillasRequisitos> TextosPlantillas
 
 @if (_cargando)
 {
@@ -11,97 +28,182 @@
 }
 else if (_error is not null)
 {
-    <EstadoVacio Titulo="No se pudieron cargar los requerimientos" Descripcion="@_error">
-        <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="() => CargarAsync(conEsqueleto: true)">Reintentar</Boton></Accion>
+    <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@_error">
+        <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="() => CargarAsync(conEsqueleto: true)">@Textos["Reintentar"]</Boton></Accion>
     </EstadoVacio>
 }
-else if (_datos is null)
+else if (_datos is not { Requisitos.Count: > 0 } datos)
 {
-    <EstadoVacio NombreIcono="documentos" Titulo="@TituloVacio" Descripcion="@DescripcionVacio" />
-}
-else if (_datos.Requerimientos.Count == 0)
-{
-    <EstadoVacio NombreIcono="documentos" Titulo="Este contrato no tiene requerimientos" Descripcion="Cuando el contrato exija requisitos, aparecerán aquí." />
+    <EstadoVacio NombreIcono="documentos" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]" />
 }
 else
 {
-    <table class="tabla-datos prc-tabla" aria-label="Requerimientos del contrato de acceso" data-pieza="tabla-requerimientos">
+    <table class="tabla-datos prc-tabla" aria-label="@Textos["TablaEtiqueta"]" data-pieza="tabla-requerimientos">
         <thead><tr>
-            <th scope="col">Requisito</th>
-            <th scope="col">Entidad</th>
-            <th scope="col">Origen</th>
-            <th scope="col">Estado</th>
-            <th scope="col"><span class="sr-only">Acción</span></th>
+            <th scope="col">@Textos["ColRequisito"]</th>
+            <th scope="col">@Textos["ColEntidad"]</th>
+            <th scope="col">@Textos["ColOrigen"]</th>
+            <th scope="col">@Textos["ColEstado"]</th>
+            <th scope="col"><span class="sr-only">@Textos["ColAccion"]</span></th>
         </tr></thead>
         <tbody>
-        @foreach (var r in _datos.Requerimientos)
+        @foreach (var r in datos.Requisitos)
         {
-            <tr @key="r.Id" data-requerimiento="@r.Id">
+            <tr @key="r.RequisitoId" data-requisito="@r.RequisitoId">
                 <td>
-                    <span class="prc-nombre" title="@r.Nombre">@r.Nombre</span>
-                    <div class="inbound-secundario">@r.Nota</div>
-                </td>
-                <td>@r.Entidad</td>
-                <td>@r.OrigenTexto</td>
-                <td>
-                    @if (r.Excepcion is { } e && Vigente(e) && e.TrabajadorId is null)
+                    <span class="prc-nombre" title="@r.TipoDocumentoNombre">@r.TipoDocumentoNombre</span>
+                    @foreach (var e in r.NoAplica)
                     {
-                        @* Todo el contrato: el requisito no se exige a nadie, y por eso no cuenta como validado. *@
-                        <Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@DialogoNoAplica.EtiquetaEstado</Badge>
-                        <div class="inbound-secundario">@Alcance(e)</div>
+                        <div class="inbound-secundario" data-pieza="detalle-no-aplica">@Detalle(r, e)</div>
+                    }
+                </td>
+                <td>@TextosPlantillas[PlantillaRequisitosUi.ClaveEntidad(r.Entidad)]</td>
+                <td>@TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)]</td>
+                <td>
+                    @if (TodoElContrato(r) is not null)
+                    {
+                        <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EstadoNoExigido"]</Badge>
                     }
                     else
                     {
-                        @* Sin excepción, con la de un solo Trabajador (los demás siguen obligados) o con una vencida (vuelve a exigirse): el estado real. *@
-                        <Badge Tono="Tono(r.Estado)" Tamano="TamanoBadge.Pequeno">@Texto(r.Estado)</Badge>
-                        @if (!string.IsNullOrWhiteSpace(r.Detalle))
-                        {
-                            <div class="inbound-secundario">@r.Detalle</div>
-                        }
-                        @if (r.Excepcion is { } otra)
-                        {
-                            <div class="inbound-secundario" data-pieza="excepcion-parcial">@(Vigente(otra) ? $"{DialogoNoAplica.EtiquetaEstado}: {Alcance(otra)}" : $"Excepción vencida el {MascaraFecha.Formatear(otra.Hasta)}")</div>
-                        }
+                        <span class="inbound-secundario">@Textos["EstadoSeExige"]</span>
                     }
                 </td>
                 <td class="prc-acciones">
-                    <SoloConEscritura>
-                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(!r.AdmiteNoAplica || SoloLectura)"
-                               title="@(!r.AdmiteNoAplica ? "Requisito legal, preventivo o de nivel N1: no admite No aplica" : SoloLectura ? "El contrato de acceso ya no admite cambios" : null)"
-                               OnClick="() => Abrir(r)">@(r.Excepcion is null ? "No aplica" : "Editar")</Boton>
-                    </SoloConEscritura>
+                    @if (_puedeGestionar)
+                    {
+                        <SoloConEscritura>
+                            @if (TodoElContrato(r) is null)
+                            {
+                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(!PuedeMarcar(r))"
+                                       title="@PorQueNoSeMarca(r)" aria-expanded="@Expandido(r.RequisitoId, null)" data-accion="marcar"
+                                       OnClick="() => AbrirMarcar(r)">@Textos["BotonDejarDeExigir"]</Boton>
+                            }
+                            @foreach (var e in r.NoAplica)
+                            {
+                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@Cerrado"
+                                       title="@TituloSiCerrado" aria-label="@EtiquetaEditar(r, e)"
+                                       aria-expanded="@Expandido(r.RequisitoId, e.ExcepcionId)" data-accion="editar"
+                                       OnClick="() => AbrirEditar(r, e)">@Textos["BotonEditarExcepcion"]</Boton>
+                            }
+                        </SoloConEscritura>
+                    }
                 </td>
             </tr>
+            @if (_form is { } f && f.RequisitoId == r.RequisitoId)
+            {
+                <tr class="prc-na" data-pieza="fila-no-aplica">
+                    <td colspan="5">
+                        <div class="na-form" role="group" aria-label="@Textos["FormularioEtiqueta", r.TipoDocumentoNombre]">
+                            <div class="na-campo">
+                                <span class="na-etiqueta">@Textos["EtqAQuien"]</span>
+                                <span data-pieza="alcance">@AlcanceDelFormulario(r, f)</span>
+                                @if (r.Entidad == EntidadRequisito.Empresa)
+                                {
+                                    <p class="na-ayuda">@Textos["AyudaAlcanceEmpresa"]</p>
+                                }
+                            </div>
+
+                            <div class="na-campo" role="group" aria-label="@Textos["EtqDuracion"]">
+                                <span class="na-etiqueta">@Textos["EtqDuracion"]</span>
+                                <div class="na-segmentos">
+                                    <button type="button" aria-pressed="@Pulsado(!f.ConVigencia)" @onclick="() => Cambiar(() => f.ConVigencia = false)">@Textos["Permanente"]</button>
+                                    <button type="button" aria-pressed="@Pulsado(f.ConVigencia)" @onclick="() => Cambiar(() => f.ConVigencia = true)">@Textos["ConVigencia"]</button>
+                                </div>
+                                @if (f.ConVigencia)
+                                {
+                                    <div class="na-fila">
+                                        <span>@Textos["DesdeFecha", MascaraFecha.Formatear(f.Desde)]</span>
+                                        <CampoFecha Etiqueta="@Textos["EtqHasta"]" Valor="f.Hasta" ValorChanged="v => Cambiar(() => f.Hasta = v)"
+                                                    NoValido="f.HastaNoValida" NoValidoChanged="v => f.HastaNoValida = v" Minimo="datos.Hoy" />
+                                    </div>
+                                    <p class="na-ayuda">@Textos["AyudaVigencia"]</p>
+                                }
+                                else
+                                {
+                                    <p class="na-ayuda">@Textos["AyudaPermanente"]</p>
+                                }
+                            </div>
+
+                            <div class="na-campo" data-pieza="respaldo">
+                                @if (OpcionesRespaldo(f).Count == 0)
+                                {
+                                    <span class="na-etiqueta">@Textos["EtqRespaldo"]</span>
+                                    <p class="na-falta" data-pieza="sin-respaldos">@Textos["SinRespaldos"]</p>
+                                }
+                                else
+                                {
+                                    <CampoSelect Etiqueta="@Textos["EtqRespaldo"]" Valor="@ValorRespaldo(f)" ValorChanged="v => ElegirRespaldo(f, v)">
+                                        <option value="">@Textos["ElegirRespaldo"]</option>
+                                        @foreach (var o in OpcionesRespaldo(f))
+                                        {
+                                            <option value="@o.Id">@o.Texto</option>
+                                        }
+                                    </CampoSelect>
+                                }
+                                <p class="na-ayuda">@Textos["AyudaRespaldo"]</p>
+                            </div>
+
+                            <CampoTextarea Etiqueta="@Textos["EtqMotivo"]" Valor="@f.Motivo" ValorChanged="v => Cambiar(() => f.Motivo = v)"
+                                           Placeholder="@Textos["PlaceholderMotivo"]" Filas="3" />
+
+                            <div class="na-campo">
+                                <div class="na-fila">
+                                    <CampoTexto Etiqueta="@Textos["EtqAutorizaNombre"]" Valor="@f.AutorizaNombre" ValorChanged="v => Cambiar(() => f.AutorizaNombre = v)"
+                                                Placeholder="@Textos["PlaceholderAutorizaNombre"]" />
+                                    <CampoTexto Etiqueta="@Textos["EtqAutorizaCargo"]" Valor="@f.AutorizaCargo" ValorChanged="v => Cambiar(() => f.AutorizaCargo = v)"
+                                                Placeholder="@Textos["PlaceholderAutorizaCargo"]" />
+                                </div>
+                                <p class="na-ayuda">@Textos["AyudaAutoriza"]</p>
+                            </div>
+
+                            @if (f.Error is not null)
+                            {
+                                <p class="campo-error" role="alert" data-pieza="error-no-aplica">@f.Error</p>
+                            }
+
+                            <div class="na-pie">
+                                <span class="na-ayuda">@Textos["PieVeraComo", Empresa]</span>
+                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="Descartar">@Textos["BotonDescartar"]</Boton>
+                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(Falta(f) is not null)"
+                                       Cargando="f.Guardando" title="@Falta(f)" data-accion="registrar" OnClick="GuardarAsync">@Textos["BotonRegistrar"]</Boton>
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+            }
         }
         </tbody>
     </table>
-    <p class="inbound-secundario" data-pieza="nota-no-aplica">Los requisitos legales y preventivos no admiten No aplica. Una excepción la autoriza @_datos.TenantTce; el Gestor CAE solo la registra.</p>
-
-    <DialogoNoAplica Visible="_abierto" VisibleChanged="v => _abierto = v" ContratoId="@ContratoId" Requerimiento="_seleccionado"
-                     Empresa="@_datos.Empresa" Centro="@_datos.Centro" TenantTce="@_datos.TenantTce" Trabajadores="_datos.Trabajadores"
-                     OnGuardado="GuardadoAsync" />
 }
 
 @code {
     [Parameter, EditorRequired] public Guid ContratoId { get; set; }
-    /// <summary>El contrato de acceso ya no admite cambios (Cancelado, Finalizado o Rechazado): la tabla se ve, «No aplica» no se ofrece.</summary>
-    [Parameter] public bool SoloLectura { get; set; }
-    [Parameter] public string TituloVacio { get; set; } = string.Empty;
-    [Parameter] public string DescripcionVacio { get; set; } = string.Empty;
 
-    private RequerimientosDeContrato? _datos;
+    /// <summary>El contrato de acceso ya no admite cambios según la ficha: se suma a lo que dice la lectura (ContratoCerrado).</summary>
+    [Parameter] public bool SoloLectura { get; set; }
+
+    /// <summary>La Empresa contratista del contrato, para el pie «… lo verá como “No exigido en este contrato”».</summary>
+    [Parameter] public string Empresa { get; set; } = string.Empty;
+
+    private RequisitosNoAplicaContratoDto? _datos;
+    private IReadOnlyList<RespaldoNoAplicaDto> _respaldos = [];
+    private bool _puedeGestionar;
     private string? _error;
     private bool _cargando = true;
-    private bool _abierto;
-    private RequerimientoDeContrato? _seleccionado;
-
+    private Formulario? _form;
     private Guid? _cargadoDe;
+
+    private bool Cerrado => SoloLectura || _datos is { ContratoCerrado: true };
+
+    private string? TituloSiCerrado => Cerrado ? Textos["TituloCerrado"].Value : null;
 
     protected override async Task OnParametersSetAsync()
     {
-        // Solo se vuelve a leer si cambia el contrato: un re-render del padre no puede vaciar la tabla ni cerrar el diálogo abierto.
+        // Solo se vuelve a leer si cambia el contrato: un re-render del padre no puede vaciar la tabla ni cerrar la fila abierta.
         if (_cargadoDe == ContratoId) return;
         _cargadoDe = ContratoId;
+        _form = null;
         await CargarAsync(conEsqueleto: true);
     }
 
@@ -109,56 +211,305 @@ else
     {
         _cargando = conEsqueleto;
         _error = null;
+        // Una lectura completa (primera o «Reintentar») parte sin fila abierta: lo que hubiera se leyó con otra Version.
+        if (conEsqueleto) _form = null;
         try
         {
-            var respuesta = await Servicio.ObtenerAsync(ContratoId);
-            _datos = respuesta.Aceptada ? respuesta.Valor : null;
-            // «No disponible» es la pantalla sin backend; un rechazo del servidor es otra cosa y se dice.
-            if (respuesta.Disponible && respuesta.Mensaje is not null) _error = respuesta.Mensaje;
+            _datos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(ContratoId));
+            // Nula si quien lee no puede marcar en este contrato (sin la capacidad de gestionar, desde el portal, fuera de cartera o
+            // con el contrato cerrado): entonces no se ofrece ni marcar ni editar. El servidor vuelve a decidirlo en cada Command.
+            var respaldos = await Mediator.Send(new ObtenerRespaldosNoAplicaContratoQuery(ContratoId));
+            _puedeGestionar = respaldos is not null;
+            _respaldos = respaldos ?? [];
         }
         catch (Exception)
         {
             _datos = null;
-            _error = "Inténtalo de nuevo en unos segundos.";
+            _error = Textos["ErrorCargaDescripcion"];
         }
         _cargando = false;
     }
 
-    private void Abrir(RequerimientoDeContrato requerimiento)
+    private static NoAplicaVigenteDto? TodoElContrato(RequisitoNoAplicaContratoDto r) => r.NoAplica.FirstOrDefault(e => e.SujetoId is null);
+
+    private bool PuedeMarcar(RequisitoNoAplicaContratoDto r) => r.AdmiteNoAplica && !Cerrado;
+
+    private string? PorQueNoSeMarca(RequisitoNoAplicaContratoDto r)
     {
-        if (!requerimiento.AdmiteNoAplica || SoloLectura) return;
-        _seleccionado = requerimiento;
-        _abierto = true;
+        if (!r.AdmiteNoAplica) return Textos["TituloLegal"];
+        return TituloSiCerrado;
     }
 
-    private static bool Vigente(ExcepcionNoAplica e) => e.Hasta is null || e.Hasta >= CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+    private string Expandido(Guid requisitoId, Guid? excepcionId) =>
+        Pulsado(_form is { } f && f.RequisitoId == requisitoId && f.Excepcion?.ExcepcionId == excepcionId);
 
-    private async Task GuardadoAsync(ExcepcionNoAplica excepcion)
+    private static string Pulsado(bool valor) => valor ? "true" : "false";
+
+    private string Alcance(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e)
     {
-        var nombre = _seleccionado?.Nombre;
-        _abierto = false;
+        if (e.SujetoId is null) return Textos["AlcanceTodoEnFrase"];
+        return r.Entidad == EntidadRequisito.VehiculoOMaquina ? Textos["AlcanceUnVehiculo"] : Textos["AlcanceUnTrabajador"];
+    }
+
+    private const int LongitudMotivoEnEtiqueta = 40;
+
+    /// <summary>
+    /// El nombre accesible de «Editar excepción». Con una sola excepción en la fila basta su alcance; con varias, cada botón
+    /// lleva además desde cuándo vale y el comienzo del motivo, y un número si aun así dos coinciden.
+    /// </summary>
+    private string EtiquetaEditar(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e)
+    {
+        if (r.NoAplica.Count <= 1) return Textos["EditarExcepcionDe", Alcance(r, e)];
+        var etiquetas = Distinguir(r.NoAplica
+            .Select(x => Textos["EditarExcepcionDetalle", Alcance(r, x), MascaraFecha.Formatear(x.VigenteDesde), Abreviar(x.Motivo)].Value)
+            .ToList());
+        return etiquetas[r.NoAplica.ToList().IndexOf(e)];
+    }
+
+    private static string Abreviar(string texto) =>
+        texto.Length <= LongitudMotivoEnEtiqueta ? texto : texto[..(LongitudMotivoEnEtiqueta - 1)].TrimEnd() + "…";
+
+    /// <summary>Numera, en el orden en que llegan, las etiquetas que salen iguales: ninguna opción ni botón queda repetido.</summary>
+    private IReadOnlyList<string> Distinguir(IReadOnlyList<string> etiquetas)
+    {
+        var resultado = etiquetas.ToArray();
+        foreach (var grupo in etiquetas.Select((texto, indice) => (texto, indice)).GroupBy(x => x.texto).Where(g => g.Count() > 1))
+        {
+            var numero = 1;
+            foreach (var (texto, indice) in grupo)
+                resultado[indice] = Textos["ConOrdinal", texto, numero++].Value;
+        }
+        return resultado;
+    }
+
+    private string AlcanceDelFormulario(RequisitoNoAplicaContratoDto r, Formulario f) =>
+        f.Excepcion is { } e && e.SujetoId is not null ? Alcance(r, e) : Textos["AlcanceTodo"];
+
+    private string Detalle(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e)
+    {
+        var texto = Textos["DetalleSeAplicaA", Alcance(r, e)].Value;
+        texto += e.VigenteHasta is { } hasta ? Textos["DetalleHasta", MascaraFecha.Formatear(hasta)].Value : Textos["DetallePermanente"].Value;
+        texto += Textos["DetalleAutorizado", e.AutorizadoPorNombre, e.AutorizadoPorCargo].Value;
+        // El tipo del Documento que se registró, que trae la lectura: no depende de que siga siendo elegible ni del contrato abierto.
+        if (!string.IsNullOrWhiteSpace(e.DocumentoRespaldoTipoNombre))
+            texto += Textos["DetalleRespaldo", e.DocumentoRespaldoTipoNombre].Value;
+        return texto;
+    }
+
+    // Mientras una fila guarda no se abre ni se descarta otra: la respuesta cerraría o escondería la que se está escribiendo.
+    private bool GuardandoOtra => _form is { Guardando: true };
+
+    private void AbrirMarcar(RequisitoNoAplicaContratoDto r)
+    {
+        if (!PuedeMarcar(r) || _datos is null || GuardandoOtra) return;
+        _form = new Formulario { RequisitoId = r.RequisitoId, Nombre = r.TipoDocumentoNombre, Desde = _datos.Hoy };
+    }
+
+    private void AbrirEditar(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e)
+    {
+        if (Cerrado || GuardandoOtra) return;
+        _form = FormularioDeEdicion(r, e);
+    }
+
+    // Cada apertura empieza con lo que el «No aplica» tiene hoy y la Version leída: Editar la exige (concurrencia optimista).
+    private static Formulario FormularioDeEdicion(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e) => new()
+    {
+        RequisitoId = r.RequisitoId, Nombre = r.TipoDocumentoNombre, Excepcion = e, Desde = e.VigenteDesde,
+        ConVigencia = e.VigenteHasta is not null, Hasta = e.VigenteHasta, Motivo = e.Motivo,
+        AutorizaNombre = e.AutorizadoPorNombre, AutorizaCargo = e.AutorizadoPorCargo, Respaldo = e.DocumentoRespaldoId,
+    };
+
+    private void Descartar()
+    {
+        if (GuardandoOtra) return;
+        _form = null;
+    }
+
+    private void Cambiar(Action cambio)
+    {
+        cambio();
+        // Un error corregible se borra al cambiar algo; el de una Version que ya no vale, no: solo se resuelve volviendo a abrir.
+        if (_form is { Obsoleto: false }) _form.Error = null;
+    }
+
+    private void ElegirRespaldo(Formulario f, string valor) => Cambiar(() => f.Respaldo = Guid.TryParse(valor, out var id) ? id : null);
+
+    private static string ValorRespaldo(Formulario f) => f.Respaldo?.ToString() ?? string.Empty;
+
+    /// <summary>
+    /// Los Documentos elegibles y, al editar, el respaldo que ya tenía aunque se haya sustituido después: Editar lo conserva sin
+    /// volver a validarlo, así que la pantalla no obliga a cambiarlo. Dos Documentos del mismo tipo y la misma emisión se
+    /// distinguen por su versión del día, el mismo número que les da la pestaña Versiones del Documento 360 (_vN).
+    /// </summary>
+    private IReadOnlyList<(Guid Id, string Texto)> OpcionesRespaldo(Formulario f)
+    {
+        var basicas = _respaldos
+            .Select(d => Textos["OpcionRespaldo", d.TipoDocumentoNombre, MascaraFecha.Formatear(d.FechaEmision)].Value)
+            .ToList();
+        var repetidas = basicas.GroupBy(t => t).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        var textos = Distinguir(_respaldos.Select((d, i) => repetidas.Contains(basicas[i]) ? OpcionAmpliada(d) : basicas[i]).ToList());
+        var opciones = _respaldos.Select((d, i) => (Id: d.DocumentoId, Texto: textos[i])).ToList();
+        if (f.Excepcion is { } e && opciones.All(o => o.Id != e.DocumentoRespaldoId))
+            opciones.Insert(0, (Id: e.DocumentoRespaldoId, Texto: Textos["RespaldoActual"].Value));
+        return opciones;
+    }
+
+    private string OpcionAmpliada(RespaldoNoAplicaDto d) =>
+        Textos["OpcionRespaldoVersion", d.TipoDocumentoNombre, MascaraFecha.Formatear(d.FechaEmision), d.VersionDelDia];
+
+    /// <summary>
+    /// El motivo de negocio de cada fallo de los Commands, con su texto en el idioma de la pantalla (como en
+    /// <c>PanelCredencialesContrato</c>): el mensaje del Command no se enseña. Un código que no está aquí cae al mensaje genérico.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> ClavePorCodigo = new Dictionary<string, string>
+    {
+        [ConcurrenciaOptimista.CodigoConflicto] = "ErrorConflicto",
+        [NoAplicaRequisitoErrores.NoEncontrado.Codigo] = "ErrorNoEncontrado",
+        [ContratoAccesoErrores.NoEncontrado.Codigo] = "ErrorContratoNoEncontrado",
+        [NoAplicaRequisitoErrores.RequisitoNoEncontrado.Codigo] = "ErrorRequisitoNoEncontrado",
+        [NoAplicaRequisitoErrores.RespaldoNoEncontrado.Codigo] = "ErrorRespaldoNoEncontrado",
+        [NoAplicaRequisitoErrores.Duplicado.Codigo] = "ErrorDuplicado",
+        [NoAplicaRequisitoErrores.ContratoCerrado.Codigo] = "TituloCerrado",
+        [NoAplicaRequisitoErrores.CodigoNoPermitido] = "ErrorNoPermitido",
+        [ContratoAccesoErrores.SinCambios.Codigo] = "SinCambios",
+        [AutorizacionInboundErrores.SinCapacidad.Codigo] = "ErrorSinPermiso",
+    };
+
+    /// <summary>
+    /// Los fallos que no se corrigen cambiando lo escrito: tras ellos la fila no deja registrar hasta volver a abrirla. Un
+    /// respaldo que ya no vale, una fecha que la regla rechaza o un guardado sin cambios sí se corrigen en la misma fila.
+    /// </summary>
+    private static readonly IReadOnlySet<string> CodigosQueBloquean = new HashSet<string>
+    {
+        ConcurrenciaOptimista.CodigoConflicto, NoAplicaRequisitoErrores.NoEncontrado.Codigo, ContratoAccesoErrores.NoEncontrado.Codigo,
+        NoAplicaRequisitoErrores.RequisitoNoEncontrado.Codigo, NoAplicaRequisitoErrores.Duplicado.Codigo,
+        NoAplicaRequisitoErrores.ContratoCerrado.Codigo, AutorizacionInboundErrores.SinCapacidad.Codigo,
+    };
+
+    private string TextoError(string codigo) => Textos[ClavePorCodigo.GetValueOrDefault(codigo, "ErrorGuardar")];
+
+    private string? Falta(Formulario f)
+    {
+        if (f.Obsoleto) return f.Error;
+        if (string.IsNullOrWhiteSpace(f.Motivo)) return Textos["FaltaMotivo"];
+        if (f.Motivo.Trim().Length > ExcepcionRequisito.LongitudMaximaMotivo) return Textos["MotivoLargo", ExcepcionRequisito.LongitudMaximaMotivo];
+        if (string.IsNullOrWhiteSpace(f.AutorizaNombre)) return Textos["FaltaAutoriza"];
+        if (string.IsNullOrWhiteSpace(f.AutorizaCargo)) return Textos["FaltaCargo"];
+        if (f.AutorizaNombre.Trim().Length > ExcepcionRequisito.LongitudMaximaAutorizador
+            || f.AutorizaCargo.Trim().Length > ExcepcionRequisito.LongitudMaximaAutorizador)
+            return Textos["AutorizaLargo", ExcepcionRequisito.LongitudMaximaAutorizador];
+        if (f.ConVigencia && (f.HastaNoValida || f.Hasta is null)) return Textos["FaltaHasta"];
+        if (f.ConVigencia && _datos is not null && f.Hasta < _datos.Hoy) return Textos["HastaAnterior"];
+        if (f.Respaldo is null) return Textos["FaltaRespaldo"];
+        if (SinCambios(f)) return Textos["SinCambios"];
+        return null;
+    }
+
+    private static bool SinCambios(Formulario f) =>
+        f.Excepcion is { } e
+        && f.Motivo.Trim() == e.Motivo && f.AutorizaNombre.Trim() == e.AutorizadoPorNombre && f.AutorizaCargo.Trim() == e.AutorizadoPorCargo
+        && f.Respaldo == e.DocumentoRespaldoId && (f.ConVigencia ? f.Hasta : null) == e.VigenteHasta;
+
+    private async Task GuardarAsync()
+    {
+        if (_form is not { } f || Falta(f) is not null || f.Respaldo is not { } respaldo) return;
+
+        f.Guardando = true;
+        f.Error = null;
+        var hasta = f.ConVigencia ? f.Hasta : null;
+        try
+        {
+            string? codigo;
+            if (f.Excepcion is { } e)
+            {
+                var resultado = await Mediator.Send(new EditarNoAplicaRequisitoCommand(
+                    e.ExcepcionId, e.Version, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), respaldo, hasta));
+                codigo = resultado.EsExitoso ? null : resultado.Error.Codigo;
+            }
+            else
+            {
+                var resultado = await Mediator.Send(new MarcarNoAplicaRequisitoCommand(
+                    ContratoId, f.RequisitoId, null, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), respaldo, hasta));
+                codigo = resultado.EsExitoso ? null : resultado.Error.Codigo;
+            }
+
+            if (codigo is not null)
+            {
+                await TrasUnFalloAsync(f, codigo);
+                return;
+            }
+
+            if (ReferenceEquals(_form, f)) _form = null;
+            await CargarAsync(conEsqueleto: false);
+            ToastService.Mostrar(f.Excepcion is null ? Textos["Guardado", f.Nombre] : Textos["GuardadoEdicion", f.Nombre], TonoToast.Exito);
+        }
+        catch (Exception)
+        {
+            f.Error = Textos["ErrorGuardar"];
+        }
+        finally
+        {
+            f.Guardando = false;
+        }
+    }
+
+    /// <summary>
+    /// La fila sigue abierta con lo escrito y el motivo del fallo, y se vuelve a leer. Si otra persona ya registró el «No aplica»
+    /// de todo el contrato que se iba a marcar, la fila pasa a editar ese, con su Version. Si el fallo no se corrige cambiando lo
+    /// escrito (conflicto, duplicado, contrato cerrado, ya no existe) o el «No aplica» que se editaba ya no está o tiene otra
+    /// Version, la fila queda sin poder registrar hasta volver a abrirla: un conflicto no se resuelve guardando encima.
+    /// </summary>
+    private async Task TrasUnFalloAsync(Formulario f, string codigo)
+    {
+        f.Error = TextoError(codigo);
         await CargarAsync(conEsqueleto: false);
-        ToastService.Mostrar($"Guardado: «{nombre}». {Alcance(excepcion)}.", TonoToast.Exito);
+
+        // Solo un duplicado pasa a editar lo que otra persona registró, y solo si la relectura sigue dando permiso para gestionar:
+        // una denegación no se convierte en un formulario de edición.
+        if (codigo == NoAplicaRequisitoErrores.Duplicado.Codigo && f.Excepcion is null && _puedeGestionar && !Cerrado
+            && ReferenceEquals(_form, f)
+            && _datos?.Requisitos.FirstOrDefault(r => r.RequisitoId == f.RequisitoId) is { } requisito
+            && TodoElContrato(requisito) is { } yaRegistrado)
+        {
+            _form = FormularioDeEdicion(requisito, yaRegistrado);
+            _form.Error = Textos["ErrorDuplicadoEditar"];
+            return;
+        }
+
+        // La regla rechaza editar un «No aplica» que ya venció (pasó su último día mientras la fila estaba abierta): no es la
+        // fecha de fin lo que hay que revisar, sino que ya no está vigente.
+        if (codigo == NoAplicaRequisitoErrores.CodigoNoPermitido && f.Excepcion is { } vencida && YaNoVigente(vencida))
+            f.Error = Textos["ErrorVencida"];
+
+        if (CodigosQueBloquean.Contains(codigo) || Cerrado || (f.Excepcion is { } editada && !SigueIgual(editada)))
+            f.Obsoleto = true;
     }
 
-    private static string Alcance(ExcepcionNoAplica e) =>
-        (e.TrabajadorNombre ?? "Todo el contrato") + (e.Hasta is { } h ? $" · hasta el {MascaraFecha.Formatear(h)}" : " · permanente");
+    private bool YaNoVigente(NoAplicaVigenteDto excepcion) =>
+        _datos is not null
+        && (excepcion.VigenteHasta < _datos.Hoy
+            || !_datos.Requisitos.SelectMany(r => r.NoAplica).Any(e => e.ExcepcionId == excepcion.ExcepcionId));
 
-    private static TonoBadge Tono(EstadoRequerimientoContrato estado) => estado switch
-    {
-        EstadoRequerimientoContrato.Validado => TonoBadge.Exito,
-        EstadoRequerimientoContrato.PendienteDeValidar or EstadoRequerimientoContrato.Parcial => TonoBadge.Advertencia,
-        EstadoRequerimientoContrato.Incompleto or EstadoRequerimientoContrato.Rechazado => TonoBadge.Peligro,
-        _ => TonoBadge.Neutro,
-    };
+    private bool SigueIgual(NoAplicaVigenteDto editada) =>
+        _datos is not null && _datos.Requisitos.SelectMany(r => r.NoAplica)
+            .Any(e => e.ExcepcionId == editada.ExcepcionId && e.Version == editada.Version);
 
-    private static string Texto(EstadoRequerimientoContrato estado) => estado switch
+    private sealed class Formulario
     {
-        EstadoRequerimientoContrato.Validado => "Validado",
-        EstadoRequerimientoContrato.PendienteDeValidar => "Pendiente de validar",
-        EstadoRequerimientoContrato.PendienteDeSubir => "Pendiente de subir",
-        EstadoRequerimientoContrato.Parcial => "Parcial",
-        EstadoRequerimientoContrato.Incompleto => "Incompleto",
-        _ => "Rechazado",
-    };
+        /// <summary>La Version con la que se abrió ya no es la vigente: no se puede registrar hasta volver a abrir la fila.</summary>
+        public bool Obsoleto { get; set; }
+        public Guid RequisitoId { get; init; }
+        public string Nombre { get; init; } = string.Empty;
+        public NoAplicaVigenteDto? Excepcion { get; init; }
+        public DateOnly Desde { get; init; }
+        public bool ConVigencia { get; set; }
+        public DateOnly? Hasta { get; set; }
+        public bool HastaNoValida { get; set; }
+        public string Motivo { get; set; } = string.Empty;
+        public string AutorizaNombre { get; set; } = string.Empty;
+        public string AutorizaCargo { get; set; } = string.Empty;
+        public Guid? Respaldo { get; set; }
+        public string? Error { get; set; }
+        public bool Guardando { get; set; }
+    }
 }

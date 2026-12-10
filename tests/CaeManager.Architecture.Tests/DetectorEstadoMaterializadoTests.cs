@@ -94,6 +94,11 @@ public class DetectorEstadoMaterializadoTests
         // en el selector de reclamación (IN-D7); el cálculo del estado documental no lo lee.
         "CaeManager.Domain.Inbound.PendientesValidacion.PendienteValidacionInbound",
         "CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador", // IN-43a2: el cálculo aún no consume el perfil.
+        // B-29: Información del Centro del Tenant TCE y sus versiones. Apuntan al Centro para decir qué Centro entrega la
+        // información, y la versión a su documento de Información del Centro (no a un Documento acreditativo); el cálculo del
+        // estado documental no las lee. El acuse no bloquea todavía nada (CA-8 e IN-24 quedan fuera de B-29).
+        "CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro",
+        "CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro",
         // Plantillas de requisitos del Tenant TCE (B-14): hoy solo se configuran; el cálculo no las lee. Cuando el
         // estado de un contrato de acceso dependa de ellas, salen de aquí y entran en InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos",

@@ -134,8 +134,6 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     ILogger<SubirDocumentoRequerimientoTecCommandHandler> logger)
     : IRequestHandler<SubirDocumentoRequerimientoTecCommand, Result<Guid>>
 {
-    private const string AmbitoGeneralTec = "GeneralTec";
-
     public async Task<Result<Guid>> Handle(SubirDocumentoRequerimientoTecCommand request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))
@@ -151,8 +149,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
 
         // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
-        // máscara de contratación y el «No aplica» de cada nivel ya aplicados).
-        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(), cancellationToken);
+        // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Sin veredictos: aquí solo cuenta la
+        // aplicabilidad, y la subida no depende de lo que el Tenant TCE haya dicho de otro documento.
+        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), cancellationToken);
         var requerimiento = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
                                                       && f.TipoDocumentoId == request.TipoDocumentoId
                                                       && f.Sujeto == request.Sujeto && f.SujetoId == request.SujetoId);
@@ -161,33 +160,23 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         // Un documento general no cubre un nivel específico del Tenant TCE o del Centro (la Query deja el requerimiento
         // pendiente): subirlo no movería el requerimiento, así que falla cerrado.
-        if (requerimiento.Niveles.Any(n => !string.Equals(n.AmbitoDocumento, AmbitoGeneralTec, StringComparison.Ordinal)))
+        if (!CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(requerimiento.Niveles.Select(n => n.AmbitoDocumento)))
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoEspecifico);
 
-        // D1: el tipo propio por el nombre exacto del catálogo del Tenant TCE. La base compara con su intercalación; el
-        // emparejamiento exacto (ordinal), el archivado y el ámbito se deciden en memoria.
+        // D1 y D7: se revalida el catálogo propio con el mismo criterio que proyecta la lectura.
         var nombreTipo = requerimiento.TipoDocumentoNombre;
-        var ambito = request.Sujeto == SujetoRequerimientoTec.Trabajador ? AmbitoAplicacion.Trabajador : AmbitoAplicacion.Empresa;
-        var delNombre = (await tiposDocumentoContext.TiposDocumento
-                .Where(t => t.Nombre == nombreTipo)
-                .ToListAsync(cancellationToken))
-            .Where(t => string.Equals(t.Nombre, nombreTipo, StringComparison.Ordinal))
-            .ToList();
-        var tipos = delNombre.Where(t => !t.Archivado && t.AmbitoAplicacion == ambito).ToList();
-        if (tipos.Count != 1)
-            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.TipoSinCorrespondencia(
-                nombreTipo, tipos.Count, existeNoUtilizable: delNombre.Count > tipos.Count));
+        var candidatos = await tiposDocumentoContext.TiposDocumento
+            .Where(t => t.Nombre == nombreTipo)
+            .Select(TipoPropioParaRequerimientoTec.Proyeccion)
+            .ToListAsync(cancellationToken);
+        var tipo = CriterioSubidaRequerimientoTec.ResolverTipoPropio(candidatos, nombreTipo, request.Sujeto);
+        if (!tipo.EsExitoso)
+            return tipo;
 
-        var tipo = tipos[0];
-
-        // D7: el mismo filtro que la lectura del Tenant TCE y que la Query; no se relaja.
-        if (tipo.Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud && !tipo.SoloConclusionAptitud)
-            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.TipoDeSaludNoLegible);
-
-        var vigente = await DocumentoVigenteAsync(tipo.Id, request, cancellationToken);
+        var vigente = await DocumentoVigenteAsync(tipo.Valor, request, cancellationToken);
         var resultado = vigente is { } anterior
             ? await mediator.Send(Renovacion(anterior.Id, anterior.Version, request), cancellationToken)
-            : await mediator.Send(Alta(tipo.Id, request), cancellationToken);
+            : await mediator.Send(Alta(tipo.Valor, request), cancellationToken);
 
         if (resultado.EsExitoso)
             await SenalarAsync(resultado.Valor);

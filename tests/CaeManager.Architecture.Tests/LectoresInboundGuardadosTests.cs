@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using CaeManager.Architecture.Tests.Soporte;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Plataforma;
 using FluentAssertions;
 using Microsoft.CodeAnalysis;
@@ -15,8 +16,9 @@ namespace CaeManager.Architecture.Tests;
 ///
 /// <para>
 /// Las funciones <c>app_inbound_*</c> que dejan traza en <c>AccesosLecturaInbound</c> la insertan en la misma sentencia que da
-/// la lectura; dentro de una transacción del llamante, su rollback la borraría. <see cref="LectorPerfilesInboundEnBase"/> y
-/// <see cref="LectorDocumentosInboundEnBase"/> lo impiden con <c>ExigirFueraDeTransaccion</c>. El trinquete de texto
+/// la lectura; dentro de una transacción del llamante, su rollback la borraría. <see cref="LectorPerfilesInboundEnBase"/>,
+/// <see cref="LectorDocumentosInboundEnBase"/> y <see cref="LectorAsignacionesContratoTceEnBase"/> lo impiden con
+/// <c>ExigirFueraDeTransaccion</c>. El trinquete de texto
 /// <c>LectorPerfilesInboundFueraDeTransaccionTests</c> ve que se quite la llamada o una de sus dos condiciones, pero no un
 /// <c>return</c> anticipado antes de ella (revisión de la #349). Este trinquete usa Roslyn en Debug y Release para
 /// comprobar esas guardas y las del cotejo y vínculo por CIF y del registro de lectura en Sesión Privilegiada.
@@ -25,9 +27,9 @@ namespace CaeManager.Architecture.Tests;
 /// </para>
 ///
 /// <para>
-/// Además fija que nadie en <c>src</c> instancia los dos lectores entre Tenants fuera de su registro en la inyección de dependencias:
-/// por el fuente (nombre de la clase en código o en una cadena, en .cs y .razor) y por el IL de los ensamblados de
-/// <c>src</c>. Quien las instanciara por su cuenta se saltaría la lista de consumidores de
+/// También vigila que las clases concretas de los lectores entre Tenants y del adaptador de veredictos solo se nombren
+/// en su registro de dependencias. Comprueba los fuentes (.cs y .razor) y el IL de los ensamblados de
+/// <c>src</c>. Instanciarlas directamente se saltaría la lista de consumidores de
 /// <see cref="ConsumidoresDelLectorInboundAcotadosTests"/>, que mira las interfaces.
 /// </para>
 ///
@@ -48,6 +50,13 @@ public class LectoresInboundGuardadosTests
     [
         (typeof(LectorPerfilesInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs"),
         (typeof(LectorDocumentosInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs"),
+        (typeof(LectorAsignacionesContratoTceEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs"),
+    ];
+
+    private static readonly (Type Tipo, string Ruta)[] AdaptadoresAcotados =
+    [
+        .. Lectores,
+        (typeof(SerializacionFechasDocumentoOriginal), "CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs"),
     ];
 
     private static readonly (Type Tipo, string Ruta)[] OperacionesConGuarda =
@@ -100,6 +109,7 @@ public class LectoresInboundGuardadosTests
     [Theory]
     [InlineData(typeof(LectorPerfilesInboundEnBase), new[] { "PerfilesDelContratoAsync" })]
     [InlineData(typeof(LectorDocumentosInboundEnBase), new[] { "DocumentosAutorizadosAsync", "ArchivoAutorizadoAsync" })]
+    [InlineData(typeof(LectorAsignacionesContratoTceEnBase), new[] { "AsignacionesDelContratoAsync" })]
     [InlineData(typeof(CotejoCifInboundEnBase), new[] { nameof(CotejoCifInboundEnBase.CotejarAsync) })]
     [InlineData(typeof(VinculoContratoPorCifEnBase), new[] { nameof(VinculoContratoPorCifEnBase.VincularAsync), "AuditarAsync" })]
     [InlineData(typeof(RegistroLecturaSesionPrivilegiada), new[] { nameof(RegistroLecturaSesionPrivilegiada.RegistrarAsync) })]
@@ -146,6 +156,18 @@ public class LectoresInboundGuardadosTests
             "        ExigirFueraDeTransaccion();\n        var filas",
             "        var filas",
             "sin la llamada a la guarda"
+        },
+        {
+            nameof(LectorAsignacionesContratoTceEnBase),
+            "        ExigirFueraDeTransaccion();\n        var filas",
+            "        var filas",
+            "la lectura de asignaciones del Tenant TCE sin la llamada a la guarda"
+        },
+        {
+            nameof(LectorAsignacionesContratoTceEnBase),
+            "        ExigirFueraDeTransaccion();\n        var filas",
+            "        if (contratoAccesoId == Guid.Empty) return [];\n        ExigirFueraDeTransaccion();\n        var filas",
+            "un return anticipado antes de la guarda en la lectura de asignaciones"
         },
         {
             nameof(LectorPerfilesInboundEnBase),
@@ -285,7 +307,7 @@ public class LectoresInboundGuardadosTests
         {
             var relativa = Path.GetRelativePath(src, fichero).Replace('\\', '/');
             var texto = File.ReadAllText(fichero);
-            foreach (var (tipo, ruta) in Lectores.Where(l => relativa != l.Ruta))
+            foreach (var (tipo, ruta) in AdaptadoresAcotados.Where(l => relativa != l.Ruta))
             {
                 foreach (var linea in Menciones(texto, tipo.Name, razor: fichero.EndsWith(".razor", StringComparison.Ordinal), relativa == RegistroDi))
                 {
@@ -298,7 +320,7 @@ public class LectoresInboundGuardadosTests
         }
 
         infractoras.Should().BeEmpty("solo el registro de dependencias crea los lectores; otro sitio se saltaría a sus consumidores acotados");
-        enElRegistro.Should().Be(Lectores.Length, "control: el registro nombra cada lector una vez, como implementación de su interfaz");
+        enElRegistro.Should().Be(AdaptadoresAcotados.Length, "control: el registro nombra cada implementación concreta una vez");
     }
 
     [Fact]
@@ -307,15 +329,24 @@ public class LectoresInboundGuardadosTests
         string[] ensamblados =
             ["CaeManager.Domain", "CaeManager.Application", "CaeManager.Infrastructure", "CaeManager.Web", "CaeManager.Migrations.PostgreSQL"];
 
-        foreach (var (tipo, _) in Lectores)
+        foreach (var (tipo, _) in AdaptadoresAcotados)
         {
             ensamblados.Select(ReflexionArquitecturaHelper.CargarAssembly)
                 .SelectMany(a => ReflexionArquitecturaHelper.TiposQueNombranTipoEnIl(a, tipo))
+                .Select(Exterior)
                 .Where(t => t != tipo)
+                .Distinct()
                 .Should().BeEquivalentTo(
                     [typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions)],
                     $"{tipo.Name}: un new, un ActivatorUtilities o un typeof fuera del registro crearía el lector sin pasar por él");
         }
+    }
+
+    private static Type Exterior(Type tipo)
+    {
+        while (tipo.DeclaringType is { } contenedor)
+            tipo = contenedor;
+        return tipo;
     }
 
     [Fact]

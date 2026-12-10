@@ -90,6 +90,7 @@ public partial class CaeManagerDbContext(
         CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext,
         CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext,
+        CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion.IPendientesValidacionInboundQueryContext,
         CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext,
         CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext,
@@ -360,6 +361,14 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> AutorizacionesLecturaTrabajadores => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador>();
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaTrabajador> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaTrabajadores => AutorizacionesLecturaTrabajadores;
     public DbSet<CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador> PerfilesTrabajador => Set<CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador>();
+    // B-29: Información del Centro del Tenant TCE, sus versiones y los acuses de las Empresas contratistas (estos solo los
+    // escribe la función definer del Tenant TEC; el runtime solo los lee).
+    public DbSet<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro> DocumentosInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro>();
+    public DbSet<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro> VersionesInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro>();
+    public DbSet<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro> AcusesInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro>();
+    IQueryable<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.DocumentosInformacionCentro => DocumentosInformacionCentro;
+    IQueryable<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.VersionesInformacionCentro => VersionesInformacionCentro;
+    IQueryable<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.AcusesInformacionCentro => AcusesInformacionCentro;
     // B-09a (CA-22, D-5): consentimiento único del Tenant TEC, su confirmación y su revocación por Tenant TCE. Los lee
     // «Quién lee mis documentos» (B-09b, IConsentimientoLecturaQueryContext).
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso>();

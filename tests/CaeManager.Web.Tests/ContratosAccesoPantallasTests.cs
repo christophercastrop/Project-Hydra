@@ -14,6 +14,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasCont
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -69,6 +70,7 @@ public class ContratosAccesoPantallasTests : BunitContext
         public Func<Guid, Task<ContratoAccesoDto?>>? LeerContratoAsync { get; init; }
 
         public bool FallaLaLista { get; init; }
+        public bool NucleoSinAmbitoInbound { get; init; }
 
         /// <summary>Lo que devuelve el selector del paso 1 del alta: por defecto, una Empresa contratista.</summary>
         public IReadOnlyList<EmpresaContratistaOpcionDto> EmpresasContratistas { get; init; } =
@@ -124,8 +126,11 @@ public class ContratosAccesoPantallasTests : BunitContext
                 ObtenerContratosAccesoQuery => (object)Contratos,
                 ObtenerContratoAccesoPorIdQuery q when LeerContratoAsync is { } leer => (await leer(q.Id))!,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
+                ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
+                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
+                ObtenerCentrosParaSelectorQuery when NucleoSinAmbitoInbound => Array.Empty<CentroSelectorDto>(),
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
-                ObtenerEmpresaPorIdQuery q => new EmpresaDetalleDto(q.Id, "Montajes Moncayo S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
+                ObtenerEmpresaPorIdQuery when NucleoSinAmbitoInbound => null!,
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 CerrarContratoAccesoCommand => Result.Exito(),
                 VincularTenantContratistaCommand or VincularComoEnContratoCommand => RespuestaVinculo,
@@ -209,6 +214,19 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.Markup.Should().Contain("Dar de alta").And.Contain("Renovar").And.Contain("Editar");
         cut.Markup.Should().Contain("Pendiente de confirmar", "la franja de estados ofrece los estados de la maqueta");
         cut.Find("a.enlace-nombre-fila").GetAttribute("href").Should().Be($"/inbound/contratos/{ContratoId}");
+    }
+
+    [Fact]
+    public void El_listado_con_papel_Inbound_muestra_los_nombres_aunque_el_Nucleo_no_los_devuelva()
+    {
+        var mediador = Preparar(new MediadorDePrueba { Contratos = [Contrato()], NucleoSinAmbitoInbound = true });
+
+        var cut = Cargada(Render<ContratosAccesoLista>());
+
+        cut.Find("a.enlace-nombre-fila").TextContent.Should().Be("Montajes Moncayo S.L.");
+        cut.Find("tbody").TextContent.Should().Contain("Planta Zaragoza Norte").And.Contain("B12345674");
+        mediador.Enviadas.OfType<ObtenerDatosDeFilasContratoAccesoQuery>().Should()
+            .ContainSingle().Which.ContratoIds.Should().Equal(ContratoId);
     }
 
     [Fact]
@@ -312,7 +330,11 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.Find("[data-pieza=kpis-contrato]").TextContent.Should().Contain("Cupo de 10").And.Contain("Hasta el nivel 1");
         cut.FindAll("[role=tab]").Select(t => t.TextContent).Should().Contain(t => t.Contains("Solicitudes"))
             .And.Contain(t => t.Contains("Trabajadores")).And.Contain(t => t.Contains("Empresas")).And.Contain(t => t.Contains("Requerimientos"));
-        cut.FindAll("[data-pieza=insignia-proximamente]").Should().HaveCountGreaterThanOrEqualTo(4);
+        // Trabajadores ya enseña las credenciales (tablero 3.1) y Requerimientos lee el backend (B-11) y marca «No aplica» en la
+        // fila (B-16): solo Solicitudes y Empresas siguen «Próximamente».
+        cut.FindAll("[data-pieza=insignia-proximamente]").Should().HaveCount(2);
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Requerimientos"))
+            .QuerySelector("[data-pieza=insignia-proximamente]").Should().BeNull();
         cut.Markup.Should().Contain("Aún no se muestran las solicitudes");
         cut.Markup.Should().Contain("Renovar").And.Contain("Finalizar").And.Contain("Editar");
     }

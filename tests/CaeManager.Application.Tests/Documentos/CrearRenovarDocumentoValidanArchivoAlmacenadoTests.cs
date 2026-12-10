@@ -134,6 +134,56 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         resultado.Valor.Should().Be(documento.Id, "corregir fechas no cambia el Id");
     }
 
+    // U+00A0, U+2007, U+202F y U+3000 son espacios para string.IsNullOrWhiteSpace de .NET pero no para el btrim de
+    // Npgsql (solo ASCII): una clave así no puede guardarse como Documento «con archivo».
+    [Theory]
+    [InlineData(" ")]
+    [InlineData(" ")]
+    [InlineData(" ")]
+    [InlineData("　")]
+    [InlineData("   　\t ")]
+    [InlineData("   ")]
+    public async Task Crear_con_una_clave_de_solo_espacios_deja_el_Documento_sin_archivo_y_no_lo_verifica(string claveSoloEspacios)
+    {
+        var (handler, documentos, almacen, trabajador, tipo) = PrepararCrear();
+
+        var resultado = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, claveSoloEspacios), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue("sin archivo no hay contenido que verificar: el Documento nace sin archivo");
+        documentos.Documentos.Should().ContainSingle().Which.ArchivoUrl.Should().BeNull(
+            "una clave de solo espacios no se guarda como archivo, tampoco los Unicode que btrim no recorta");
+        almacen.ArchivosGuardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Crear_con_una_clave_normal_y_otra_de_solo_espacios_distingue_cual_es_archivo()
+    {
+        var (handler, documentos, almacen, trabajador, tipo) = PrepararCrear();
+        var clave = await almacen.GuardarAsync(new MemoryStream(PdfValido), "documento.pdf");
+
+        var conArchivo = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, clave), CancellationToken.None);
+        var sinArchivo = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, "   "), CancellationToken.None);
+
+        conArchivo.EsExitoso.Should().BeTrue();
+        sinArchivo.EsExitoso.Should().BeTrue();
+        documentos.Documentos.Should().HaveCount(2);
+        documentos.Documentos.Single(d => d.Id == conArchivo.Valor).ArchivoUrl.Should().Be(clave);
+        documentos.Documentos.Single(d => d.Id == sinArchivo.Valor).ArchivoUrl.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Renovar_con_una_clave_de_solo_espacios_no_cuenta_como_archivo_nuevo_y_conserva_el_archivo_vigente()
+    {
+        var (handler, documentos, _, documento) = PrepararRenovar();
+        var archivoAntes = documento.ArchivoUrl;
+
+        var resultado = await handler.Handle(NuevoRenovar(documento.Id, " 　"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue("sin archivo nuevo se corrigen las fechas del vigente");
+        documentos.Documentos.Should().ContainSingle("no nace ninguna versión nueva");
+        documento.ArchivoUrl.Should().Be(archivoAntes, "una clave de solo espacios no pisa el archivo vigente");
+    }
+
     [Fact]
     public async Task Crear_no_lee_el_archivo_de_quien_no_ve_al_propietario()
     {
