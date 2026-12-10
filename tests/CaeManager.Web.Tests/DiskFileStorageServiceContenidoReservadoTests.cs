@@ -77,12 +77,13 @@ public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
 
         var clave = await Servicio(presupuesto).GuardarContenidoReservadoAsync(pdf, "informacion.pdf");
 
-        await using (var abierto = await Servicio(presupuesto).AbrirAsync(clave))
-        {
-            using var leido = new MemoryStream();
-            await abierto.CopyToAsync(leido);
-            leido.ToArray().Should().Equal(original, "se guarda el PDF entero, cifrado con la clave del Tenant");
-        }
+        // Se descifra a mano y no con AbrirAsync, que reservaría su propio pico y no cabe junto a los cinco formularios.
+        clave.Should().StartWith($"{_tenant:N}/");
+        var enDisco = await File.ReadAllBytesAsync(FicherosEnDisco().Should().ContainSingle().Subject);
+        var marca = "CAEBLOBv2:"u8.ToArray();
+        enDisco.AsSpan(0, marca.Length).ToArray().Should().Equal(marca);
+        _proteccion.CreateProtector("CaeManager.Archivos.v2", _tenant.ToString("N")).Unprotect(enDisco[marca.Length..])
+            .Should().Equal(original, "se guarda el PDF entero, cifrado con la clave del Tenant");
 
         pdf.Should().Equal(original, "el almacén no pone a cero el PDF de quien publica: lo recupera si se rechaza");
         reservaDeQuienPublica.Bytes.Should().Be(Pdf, "la reserva de quien publica sigue cubriendo su PDF");
