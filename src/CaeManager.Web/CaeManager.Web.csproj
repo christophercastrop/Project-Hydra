@@ -26,6 +26,10 @@
          Microsoft.AspNetCore.OpenApi 10.*) tiene una vulnerabilidad de
          gravedad alta conocida (GHSA-v5pm-xwqc-g5wc). -->
     <PackageReference Include="Microsoft.OpenApi" Version="2.13.0" />
+    <!-- Microsoft.Bcl.Cryptography llega transitivo de Microsoft.IdentityModel.Tokens en 10.0.2,
+         afectado por GHSA-jhxf-6qff-p2jg (2026-12-10). Se fija aquí la versión corregida
+         hasta que IdentityModel la arrastre por sí mismo. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
