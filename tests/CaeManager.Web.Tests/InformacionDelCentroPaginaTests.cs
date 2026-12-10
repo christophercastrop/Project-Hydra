@@ -35,6 +35,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         Services.AddScoped<IInformacionDelCentro>(_ => _servicio);
         Services.AddSingleton<CaeManager.Application.Common.IAlertaOperativa>(_alerta);
         Services.AddSingleton<CaeManager.Application.Common.IPresupuestoMemoriaDocumentos>(_presupuesto);
+        _servicio.Retenido = () => _presupuesto.Retenido;
     }
 
     private readonly PresupuestoQueCuenta _presupuesto = new();
@@ -49,9 +50,12 @@ public class InformacionDelCentroPaginaTests : BunitContext
         public long Maximo => _real.Maximo;
         public long Retenido => _reservas.Sum(r => r.Bytes);
         public int Reservas => _reservas.Count;
+        public bool SinHueco { get; set; }
 
         public async ValueTask<CaeManager.Application.Common.ReservaMemoriaDocumentos> ReservarAsync(long bytes, CancellationToken cancellationToken = default)
         {
+            if (SinHueco)
+                throw new CaeManager.Application.Common.PresupuestoMemoriaAgotadoException();
             var reserva = await _real.ReservarAsync(bytes, cancellationToken);
             _reservas.Add(reserva);
             return reserva;
@@ -96,6 +100,11 @@ public class InformacionDelCentroPaginaTests : BunitContext
 
         public int Lecturas { get; private set; }
 
+        /// <summary>Lo retenido en el presupuesto en el momento de cada publicación: debe ser 0 (el almacén reserva por su cuenta).</summary>
+        public Func<long> Retenido { get; set; } = () => 0;
+        public List<long> RetenidoAlPublicar { get; } = [];
+        public Action? AlPublicar { get; set; }
+
         public Task<IReadOnlyList<DocumentoInformacionCentro>?> ListarAsync(Guid? centroId, CancellationToken cancellationToken = default)
         {
             Lecturas++;
@@ -109,6 +118,8 @@ public class InformacionDelCentroPaginaTests : BunitContext
             Guid centroId, string nombre, TipoInformacion tipo, ModalidadInformacion modalidad, ArchivoInformacion archivo,
             CancellationToken cancellationToken = default)
         {
+            RetenidoAlPublicar.Add(Retenido());
+            AlPublicar?.Invoke();
             Altas.Add((centroId, nombre, tipo, modalidad, archivo));
             return Task.FromResult(Respuesta);
         }
@@ -116,6 +127,8 @@ public class InformacionDelCentroPaginaTests : BunitContext
         public Task<ResultadoPublicacion> PublicarVersionAsync(
             Guid documentoId, Guid token, ArchivoInformacion archivo, string cambio, CancellationToken cancellationToken = default)
         {
+            RetenidoAlPublicar.Add(Retenido());
+            AlPublicar?.Invoke();
             Versiones.Add((documentoId, token, archivo, cambio));
             return Task.FromResult(Respuesta);
         }
@@ -244,6 +257,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         cut.Find("[data-pieza=detalle-documento]").TextContent.Should().Contain("Plan de evacuación");
         _presupuesto.Reservas.Should().Be(1, "el PDF se lee con reserva del presupuesto de memoria");
         _presupuesto.Retenido.Should().Be(0, "publicado el documento, su memoria se devuelve");
+        _servicio.RetenidoAlPublicar.Should().Equal([0L], "la reserva se suelta antes de publicar");
     }
 
     [Fact]
@@ -308,7 +322,9 @@ public class InformacionDelCentroPaginaTests : BunitContext
         cut.Markup.Should().Contain("Publicar la v6", "el modal sigue abierto");
         Toasts.Should().BeEmpty();
         _servicio.Lecturas.Should().Be(2, "un rechazo (p. ej. un conflicto) recarga la lista para reabrir sobre la versión vigente");
-        _presupuesto.Retenido.Should().BePositive("el PDF sigue elegido y vuelve a reservarse tras soltarse para publicar");
+        _servicio.RetenidoAlPublicar.Should().Equal([0L], "la reserva se suelta antes de publicar");
+        _presupuesto.Reservas.Should().Be(2, "tras el rechazo se vuelve a reservar");
+        _presupuesto.Retenido.Should().Be(Pdf.Length, "el PDF sigue elegido con una sola reserva viva, ajustada a su tamaño");
     }
 
     [Fact]
@@ -373,6 +389,48 @@ public class InformacionDelCentroPaginaTests : BunitContext
 
         await cut.WaitForAssertionAsync(() => _presupuesto.Retenido.Should().Be(0), Plazo);
         _servicio.Versiones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_hueco_para_volver_a_reservar_tras_un_rechazo_vuelve_al_cajon_y_pide_el_PDF()
+    {
+        _servicio.Documentos = [Documento("Normas de seguridad del Centro", alDia: true)];
+        _servicio.Respuesta = new ResultadoPublicacion(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario);
+        _servicio.AlPublicar = () => _presupuesto.SinHueco = true;
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=editar-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Qué cambia en la versión v6"), Plazo);
+        await EscribirAsync(cut, "input[data-campo=cambio]", "Nuevo punto de encuentro");
+        await SubirAsync(cut);
+        await GuardarDrawerAsync(cut);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Publicar la v6"), Plazo);
+
+        await PulsarAsync(cut, "Publicar versión nueva");
+
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Qué cambia en la versión v6"), Plazo);
+        cut.Markup.Should().NotContain("Publicar la v6", "el modal se cierra: no queda nada que publicar");
+        cut.Find("[data-error=pdf]").TextContent.Should().Be(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario);
+        cut.Markup.Should().Contain("Ningún documento subido");
+        _presupuesto.Retenido.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_hueco_tras_un_rechazo_al_anadir_lo_dice_en_el_campo_PDF()
+    {
+        _servicio.Respuesta = new ResultadoPublicacion("El archivo no es un PDF válido.");
+        _servicio.AlPublicar = () => _presupuesto.SinHueco = true;
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=anadir-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("se publica como v1"), Plazo);
+        await EscribirAsync(cut, "input[data-campo=titulo]", "Plan de evacuación");
+        await SubirAsync(cut);
+
+        await GuardarDrawerAsync(cut);
+
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-error=pdf]").TextContent.Should()
+            .Be(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario), Plazo);
+        cut.Markup.Should().Contain("Ningún documento subido");
+        _presupuesto.Retenido.Should().Be(0);
     }
 
     [Fact]

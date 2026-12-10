@@ -414,6 +414,14 @@ public partial class InformacionDelCentroPagina : IDisposable
             {
                 _errorPublicar = resultado.Error;
                 await RetenerArchivoAsync(archivo, seleccion);
+                if (_archivo is null && !_desechado)
+                {
+                    // Sin hueco para retener el PDF: el modal no tiene campo donde decirlo ni algo que publicar. Se vuelve al
+                    // cajón, con el aviso en el campo PDF, para elegirlo de nuevo.
+                    _modalVisible = false;
+                    _drawerVisible = true;
+                }
+
                 // Un conflicto (otra persona publicó) deja la versión y el token vistos viejos: la lista se recarga para que
                 // «Editar documento» parta de la vigente.
                 await CargarAsync();
