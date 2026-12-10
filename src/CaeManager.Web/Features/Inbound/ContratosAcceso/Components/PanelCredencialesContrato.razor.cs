@@ -62,12 +62,15 @@ public partial class PanelCredencialesContrato
     private int _serieEmitida;
     private DateTime? _emitidaEnUtc;
 
+    // El guardián del kit: el motivo es el único campo y «Pérdida o extravío» viene elegido.
+    private bool MotivoCambiado() => _motivo != MotivoRevocacionCredencial.PerdidaOExtravio;
+
     private string NombreEmpresa => string.IsNullOrWhiteSpace(Empresa) ? Textos["EmpresaNoDisponible"].Value : Empresa;
 
     private string HoraLectura => _datos is null ? string.Empty : _datos.LeidoEnUtc.EnHoraPeninsular().ToString("HH:mm");
 
     private string FechaHoraEmision => _emitidaEnUtc is { } emitida
-        ? emitida.EnHoraPeninsular().ToString("d 'de' MMMM 'de' yyyy, HH:mm", System.Globalization.CultureInfo.CurrentUICulture)
+        ? Textos["CredFechaHoraEmision", emitida.EnHoraPeninsular()].Value
         : Textos["SinDato"].Value;
 
     protected override async Task OnParametersSetAsync()
@@ -122,7 +125,7 @@ public partial class PanelCredencialesContrato
         if (fila.Credencial is { Estado: EstadoCredencialAcceso.Revocada, RevocadaEnUtc: { } revocada, Motivo: { } motivo })
             return Textos["CredRevocadaDetalle", ContratoAccesoUi.Fecha(DiaDeNegocio.De(revocada)),
                 Textos[ClaveMotivo(motivo)].Value.ToLowerInvariant()];
-        return fila.TieneDocumentoValidado ? null : Textos["CredSinDocumentos"];
+        return fila.TieneDocumentoValidado ? null : Textos["CredSinDocumentos"].Value;
     }
 
     // La serie de la emisión siguiente es la siguiente a la más alta que tuvo el Trabajador (EmitirCredencialCommand): la

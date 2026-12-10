@@ -796,10 +796,10 @@
     <value>Credencial · sèrie {0}</value>
   </data>
   <data name="CredRegenerar" xml:space="preserve">
-    <value>Regenerar credencial</value>
+    <value>Regenera la credencial</value>
   </data>
   <data name="CredRevocar" xml:space="preserve">
-    <value>Revocar credencial</value>
+    <value>Revoca la credencial</value>
   </data>
   <data name="CredEmitir" xml:space="preserve">
     <value>Emetre credencial</value>
@@ -868,7 +868,7 @@
     <value>Acció secundària</value>
   </data>
   <data name="CredRegenerarTitulo" xml:space="preserve">
-    <value>Regenerar la credencial de {0}</value>
+    <value>Regenera la credencial de {0}</value>
   </data>
   <data name="CredVigenteSerie" xml:space="preserve">
     <value>Credencial vigent · sèrie {0}</value>
@@ -889,7 +889,7 @@
     <value>Credencial regenerada: sèrie {0}. La sèrie {1} ja no val.</value>
   </data>
   <data name="CredRevocarTitulo" xml:space="preserve">
-    <value>Revocar la credencial de {0}</value>
+    <value>Revoca la credencial de {0}</value>
   </data>
   <data name="CredRevocarAvisoTitulo" xml:space="preserve">
     <value>No es pot reactivar.</value>
@@ -917,5 +917,8 @@
   </data>
   <data name="CredToastRevocada" xml:space="preserve">
     <value>Credencial revocada per {0}.</value>
+  </data>
+  <data name="CredFechaHoraEmision" xml:space="preserve">
+    <value>{0:d 'de' MMMM 'de' yyyy, HH:mm}</value>
   </data>
 </root>

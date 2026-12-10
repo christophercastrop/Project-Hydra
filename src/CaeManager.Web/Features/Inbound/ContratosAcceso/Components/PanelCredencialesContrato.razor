@@ -3,6 +3,7 @@
    y escribe con EmitirCredencialCommand, RegenerarCredencialCommand y RevocarCredencialCommand: la autoridad (GestionarInbound
    y la Asignación de Cartera) es la de cada Command; la pantalla solo esconde lo que el actor no puede hacer (PuedeGestionar). *@
 @using CaeManager.Application.Inbound.AccesoFisico.Credenciales
+@using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy
 @using CaeManager.Domain.Inbound.AccesoFisico
 
 @if (_errorCarga)
@@ -53,7 +54,7 @@ else
                     {
                         var fila = t;
                         <tr data-trabajador="@fila.TrabajadorOrigenId">
-                            <td class="celda-principal">@fila.Nombre</td>
+                            <td>@fila.Nombre</td>
                             @if (_datos.PuedeGestionar)
                             {
                                 <td>
@@ -124,10 +125,7 @@ else
         <ChildContent>
             @if (_errorEmision)
             {
-                <div class="alerta-formulario alerta-formulario-panel" role="alert" data-pieza="error-emitir">
-                    <Icono Nombre="error-circulo" Tamano="TamanoIcono.Pequeno" />
-                    <div><strong>@Textos["CredErrorEmitirTitulo"]</strong> <span>@Textos["CredErrorEmitirTexto"]</span></div>
-                </div>
+                <p class="inbound-aviso" role="alert" data-pieza="error-emitir"><Icono Nombre="error-circulo" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["CredErrorEmitirTitulo"]</strong> @Textos["CredErrorEmitirTexto"]</span></p>
             }
             else
             {
@@ -187,24 +185,20 @@ else
         </Pie>
     </Modal>
 
-    <Modal Visible="_dialogo == DialogoCredencial.Revocar" VisibleChanged="CerrarDialogo" Sobretitulo="@Textos["CredAccionSecundaria"]"
-           Titulo="@Textos["CredRevocarTitulo", sujeto.Nombre]" Subtitulo="@Textos["CredVigenteSerie", SerieVigente(sujeto)]" Bloqueante="_enProgreso">
-        <ChildContent>
-            <p class="inbound-aviso" role="alert"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["CredRevocarAvisoTitulo"]</strong> @Textos["CredRevocarAvisoTexto"]</span></p>
-            <fieldset data-pieza="motivos-revocacion">
-                <legend>@Textos["CredMotivoLeyenda"]</legend>
-                @foreach (var motivo in Motivos)
-                {
-                    var valor = motivo;
-                    <label><input type="radio" name="motivo-revocacion" value="@valor" checked="@(_motivo == valor)" disabled="@_enProgreso" @onchange="() => _motivo = valor" /> @Textos[ClaveMotivo(valor)]</label>
-                }
-            </fieldset>
-            <p class="inbound-secundario">@Textos["CredMotivoAyuda"]</p>
-            <AvisoFormulario Mensaje="@_error" />
-        </ChildContent>
-        <Pie>
-            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enProgreso" OnClick="() => CerrarDialogo(false)">@Textos["BotonCancelar"]</Boton>
-            <Boton Variante="VarianteBoton.Destructivo" Cargando="_enProgreso" OnClick="RevocarAsync">@Textos["CredRevocar"]</Boton>
-        </Pie>
-    </Modal>
+    @* El motivo es un campo: el kit pone el guardián de «¿Descartar cambios?», el aviso de error y el pie con «Revocar» destructivo. *@
+    <ModalFormulario Visible="_dialogo == DialogoCredencial.Revocar" VisibleChanged="CerrarDialogo" Sobretitulo="@Textos["CredAccionSecundaria"]"
+                     Titulo="@Textos["CredRevocarTitulo", sujeto.Nombre]" Subtitulo="@Textos["CredVigenteSerie", SerieVigente(sujeto)]"
+                     HayCambios="MotivoCambiado" Guardando="_enProgreso" MensajeError="@_error" GuardarDestructivo="true"
+                     TextoGuardar="@Textos["CredRevocar"]" TextoCancelar="@Textos["BotonCancelar"]" OnGuardar="RevocarAsync">
+        <p class="inbound-aviso" role="alert"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["CredRevocarAvisoTitulo"]</strong> @Textos["CredRevocarAvisoTexto"]</span></p>
+        <fieldset data-pieza="motivos-revocacion">
+            <legend>@Textos["CredMotivoLeyenda"]</legend>
+            @foreach (var motivo in Motivos)
+            {
+                var valor = motivo;
+                <label><input type="radio" name="motivo-revocacion" value="@valor" checked="@(_motivo == valor)" disabled="@_enProgreso" @onchange="() => _motivo = valor" /> @Textos[ClaveMotivo(valor)]</label>
+            }
+        </fieldset>
+        <p class="inbound-secundario">@Textos["CredMotivoAyuda"]</p>
+    </ModalFormulario>
 }
