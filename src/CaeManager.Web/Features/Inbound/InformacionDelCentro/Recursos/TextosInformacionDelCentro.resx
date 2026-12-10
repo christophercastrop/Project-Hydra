@@ -213,20 +213,8 @@
   <data name="ToastAlta" xml:space="preserve">
     <value>Documento añadido en la v1.</value>
   </data>
-  <data name="ToastAltaUna" xml:space="preserve">
-    <value>Documento añadido en la v1. Se pide el acuse a 1 Empresa contratista.</value>
-  </data>
-  <data name="ToastAltaVarias" xml:space="preserve">
-    <value>Documento añadido en la v1. Se pide el acuse a {0} Empresas contratistas.</value>
-  </data>
   <data name="ToastVersion" xml:space="preserve">
     <value>{0} publicada.</value>
-  </data>
-  <data name="ToastVersionUna" xml:space="preserve">
-    <value>{0} publicada. La Empresa contratista tiene hasta el {1} para el nuevo acuse.</value>
-  </data>
-  <data name="ToastVersionVarias" xml:space="preserve">
-    <value>{0} publicada. Las {1} Empresas contratistas tienen hasta el {2} para el nuevo acuse.</value>
   </data>
   <data name="ErrorGuardar" xml:space="preserve">
     <value>No pudimos guardar los cambios. Intenta nuevamente en unos segundos.</value>

@@ -51,6 +51,21 @@ public class ObtenerCentrosParaPublicarInformacionQueryTests
     }
 
     [Fact]
+    public async Task Cada_Centro_pasa_el_criterio_del_Command_ademas_de_la_lista_de_gestion()
+    {
+        // La lista de gestión deja pasar los dos Centros (acceso total), pero el criterio Centro a Centro del Command
+        // (CentroParaGestionVisibleAsync) no da ninguno en Comunicaciones de solo Inbound: sin ese filtro, el test falla.
+        IReadOnlyList<CentroParaPublicarInformacionDto>? centros;
+        using (AmbitoComunicacionesSoloInbound.Fijar(acotada: true))
+        {
+            centros = await Handler(new AutorizacionInboundQuePermite(), new AlcanceDatosServiceFalso())
+                .Handle(new ObtenerCentrosParaPublicarInformacionQuery(), CancellationToken.None);
+        }
+
+        centros.Should().NotBeNull().And.BeEmpty("el selector ofrece solo los Centros en los que el Command publicaría");
+    }
+
+    [Fact]
     public async Task Sin_Gestionar_no_ofrece_la_publicacion()
     {
         var sinGestionar = await Handler(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound), new AlcanceDatosServiceFalso())

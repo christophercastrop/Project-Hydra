@@ -103,6 +103,7 @@ public class CentroInboundPantallasTests : BunitContext
     private sealed class InformacionFalsa(IReadOnlyList<DocumentoInformacionCentro>? docs) : IInformacionDelCentro
     {
         public List<Guid?> Consultas { get; } = [];
+        public int Devueltas { get; private set; }
 
         /// <summary>Si está puesta, la lectura de este Centro espera a que el test la abra (una carga lenta).</summary>
         public (Guid CentroId, TaskCompletionSource Puerta)? Lenta { get; set; }
@@ -112,6 +113,7 @@ public class CentroInboundPantallasTests : BunitContext
             Consultas.Add(centroId);
             if (Lenta is { } lenta && lenta.CentroId == centroId)
                 await lenta.Puerta.Task;
+            Devueltas++;
             return docs is null || centroId is null ? docs : docs.Where(d => d.CentroId == centroId).ToList();
         }
 
@@ -465,8 +467,13 @@ public class CentroInboundPantallasTests : BunitContext
         await cut.WaitForAssertionAsync(() => cut.Find("[data-kpi=informacion]").TextContent.Should().Contain("0 documentos"), Plazo);
         cut.Find("h1").TextContent.Should().Contain("Almacén Sur");
 
+        var devueltas = _informacion.Devueltas;
         puerta.SetResult();
-        await Task.Delay(100);
+        // La carga vieja termina sin renderizar: se espera a que el doble la devuelva y a que el dispatcher procese su continuación.
+        for (var i = 0; i < 200 && _informacion.Devueltas == devueltas; i++)
+            await Task.Delay(25);
+        _informacion.Devueltas.Should().Be(devueltas + 1, "la carga vieja tiene que haber terminado antes de comprobar que no pinta");
+        await cut.InvokeAsync(() => { });
 
         cut.Find("h1").TextContent.Should().Contain("Almacén Sur");
         cut.Find("[data-kpi=informacion]").TextContent.Should().Contain("0 documentos")

@@ -101,7 +101,7 @@
                                 <h2>@sel.Nombre</h2>
                                 <div class="icn-meta"><span>@sel.Centro</span>·<span>@sel.Tipo</span>·<Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@EtiquetaModalidad(sel.Modalidad)</Badge></div>
                             </div>
-                            @if (PuedePublicar)
+                            @if (PuedeEditar(sel))
                             {
                                 <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEdicion(sel)" data-accion="editar-documento">@Textos["EditarDocumento"]</Boton></SoloConEscritura>
                             }

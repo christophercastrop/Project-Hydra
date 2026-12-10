@@ -18,18 +18,18 @@ public enum TipoInformacion
 /// <summary>El acuse de una Empresa contratista sobre la versión vigente de un documento.</summary>
 public sealed record AcuseEmpresaContratista(string Empresa, bool AlDia, string Estado, string Quien);
 
-/// <summary>Una versión publicada de un documento, con lo que cambió.</summary>
-public sealed record VersionInformacion(string Version, DateOnly Fecha, string Cambio);
+/// <summary>Una versión publicada de un documento, con lo que cambió; <see cref="Id"/> es el que devuelve su publicación.</summary>
+public sealed record VersionInformacion(string Version, DateOnly Fecha, string Cambio, Guid Id = default);
 
 /// <summary>
 /// Un documento de Información del Centro con su versión vigente y los acuses de las Empresas contratistas a las que se les
 /// pide. <see cref="Token"/> es la versión del documento para la concurrencia optimista al publicar una versión nueva, y
-/// <see cref="Numero"/> el número de la vigente y <see cref="Vence"/> el plazo del acuse que fijó su publicación.
+/// <see cref="Numero"/> el número de la vigente.
 /// </summary>
 public sealed record DocumentoInformacionCentro(
     Guid Id, Guid CentroId, string Centro, string Nombre, string Tipo, ModalidadInformacion Modalidad,
     string Version, DateOnly Fecha, IReadOnlyList<AcuseEmpresaContratista> Empresas,
-    IReadOnlyList<VersionInformacion> Versiones, Guid Token = default, int Numero = 1, DateOnly? Vence = null)
+    IReadOnlyList<VersionInformacion> Versiones, Guid Token = default, int Numero = 1)
 {
     public int EmpresasTotal => Empresas.Count;
 

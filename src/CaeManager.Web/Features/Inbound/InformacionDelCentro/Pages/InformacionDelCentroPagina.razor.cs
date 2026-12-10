@@ -86,8 +86,10 @@ public partial class InformacionDelCentroPagina : IDisposable
     private bool HayFiltrosActivos =>
         _busqueda.Trim().Length > 0 || _centro.Length > 0 || _modalidad.Length > 0 || !string.IsNullOrEmpty(_acuse);
 
-    // Sin poder leerlo, se ofrece: el cajón dice por qué no hay Centros y el Command sigue siendo la barrera.
-    private bool PuedePublicar => _errorCentros || _publicacion?.PuedePublicar == true;
+    private bool PuedePublicar => _publicacion?.PuedePublicar == true;
+
+    // «Editar documento» solo para un documento de un Centro en el que la Query deja publicar (Codex, ronda 2).
+    private bool PuedeEditar(DocumentoInformacionCentro d) => PuedePublicar && _publicacion!.Centros.Any(c => c.Id == d.CentroId);
 
     private DateOnly Hoy => DiaDeNegocio.De(Reloj.GetUtcNow());
 
@@ -337,49 +339,24 @@ public partial class InformacionDelCentroPagina : IDisposable
     }
 
     /// <summary>
-    /// Tras una publicación fallida, vuelve a reservar el PDF que sigue elegido. La espera de hueco se cancela con la X, otra
-    /// elección o el desmontaje, y entonces el PDF no queda retenido (Codex, ronda 1). Sin hueco en el presupuesto, el PDF se
-    /// descarta con aviso (hay que volver a elegirlo) en vez de quedar retenido sin contar (como ConfigurarPlantilla).
+    /// Tras una publicación fallida, vuelve a reservar el PDF que sigue elegido, sin esperar: con hueco, sigue elegido con su
+    /// reserva; sin hueco, se sueltan sus bytes y el formulario queda «sin PDF» (hay que volver a elegirlo). Así nunca hay bytes
+    /// retenidos sin reserva con el formulario abierto (Codex, ronda 2).
     /// </summary>
-    private async Task RetenerArchivoAsync(ArchivoInformacion archivo, int seleccion)
+    private void RetenerArchivo(ArchivoInformacion archivo, int seleccion)
     {
         if (_desechado || seleccion != _seleccionArchivo)
             return;
 
-        var ciclo = EmpezarEspera();
-        ReservaMemoriaDocumentos reserva;
-        try
+        if (PresupuestoMemoria.TryReservar(archivo.Contenido.Length, out var reserva))
         {
-            reserva = await PresupuestoMemoria.ReservarAsync(archivo.Contenido.Length, ciclo.Token);
-        }
-        catch (OperationCanceledException) when (ciclo.IsCancellationRequested)
-        {
-            return;
-        }
-        catch (PresupuestoMemoriaAgotadoException)
-        {
-            if (!_desechado && seleccion == _seleccionArchivo)
-            {
-                _archivo = null;
-                _errPdf = PresupuestoMemoriaAgotadoException.MensajeUsuario;
-            }
-
-            return;
-        }
-        finally
-        {
-            TerminarEspera(ciclo);
-        }
-
-        if (_desechado || seleccion != _seleccionArchivo)
-        {
-            reserva.Dispose();
+            _reserva = reserva;
             return;
         }
 
-        _reserva = reserva;
+        _archivo = null;
+        _errPdf = PresupuestoMemoriaAgotadoException.MensajeUsuario;
     }
-
     // Cerrar el cajón (sin pasar al modal) o el modal descarta el PDF elegido, devuelve su memoria y cierra el formulario.
     private void SoltarSiSeCerro()
     {
@@ -440,7 +417,7 @@ public partial class InformacionDelCentroPagina : IDisposable
             {
                 if (mismoFormulario)
                     _errorFormulario = resultado.Error;
-                await RetenerArchivoAsync(archivo, seleccion);
+                RetenerArchivo(archivo, seleccion);
                 return;
             }
 
@@ -452,13 +429,8 @@ public partial class InformacionDelCentroPagina : IDisposable
 
             _seleccionId = resultado.Id;
             await CargarAsync();
-            var n = _todos?.FirstOrDefault(d => d.Id == resultado.Id)?.EmpresasTotal ?? 0;
-            ToastService.Mostrar(n switch
-            {
-                0 => Textos["ToastAlta"],
-                1 => Textos["ToastAltaUna"],
-                _ => Textos["ToastAltaVarias", n],
-            }, TonoToast.Exito);
+            // Sin cifra de Empresas contratistas: la publicación no la fija, y la de la recarga puede ser otra (Codex, ronda 2).
+            ToastService.Mostrar(Textos["ToastAlta"], TonoToast.Exito);
         }
         finally
         {
@@ -484,7 +456,7 @@ public partial class InformacionDelCentroPagina : IDisposable
             {
                 if (mismoFormulario)
                     _errorPublicar = resultado.Error;
-                await RetenerArchivoAsync(archivo, seleccion);
+                RetenerArchivo(archivo, seleccion);
                 // Un conflicto (otra persona publicó) deja la versión y el token vistos viejos: la lista se recarga para que
                 // «Editar documento» parta de la vigente.
                 await CargarAsync();
@@ -499,7 +471,7 @@ public partial class InformacionDelCentroPagina : IDisposable
 
             _seleccionId = ed.Id;
             await CargarAsync();
-            ToastService.Mostrar(ToastVersionPublicada(ed), TonoToast.Exito);
+            ToastService.Mostrar(ToastVersionPublicada(ed, resultado.Id), TonoToast.Exito);
         }
         finally
         {
@@ -507,21 +479,14 @@ public partial class InformacionDelCentroPagina : IDisposable
         }
     }
 
-    // El plazo y las Empresas contratistas son los de la versión persistida, leídos de la lista recargada; no se recalculan
-    // con el reloj de ahora (que puede haber cruzado la medianoche) ni con lo que se vio al abrir el cajón (Codex, ronda 1).
-    // Sin lectura de la versión publicada, solo se dice que se publicó.
-    private string ToastVersionPublicada(DocumentoInformacionCentroVista ed)
+    // La versión que creó el propio Command (su Id), aunque la recarga traiga otra más nueva publicada por otra persona; sin
+    // cifra de Empresas contratistas, que la publicación no fija (Codex, ronda 2). Sin la recarga, la que se iba a publicar:
+    // el token de concurrencia garantiza que es esa.
+    private string ToastVersionPublicada(DocumentoInformacionCentroVista ed, Guid versionId)
     {
-        var publicada = _todos?.FirstOrDefault(d => d.Id == ed.Id && d.VersionNueva != ed.VersionNueva);
-        if (publicada is not { Vence: { } vence } || publicada.EmpresasTotal == 0)
-            return Textos["ToastVersion", publicada?.Version ?? ed.VersionNueva].Value;
-
-        var fecha = MascaraFecha.Formatear(vence);
-        return publicada.EmpresasTotal == 1
-            ? Textos["ToastVersionUna", publicada.Version, fecha].Value
-            : Textos["ToastVersionVarias", publicada.Version, publicada.EmpresasTotal, fecha].Value;
+        var propia = _todos?.FirstOrDefault(d => d.Id == ed.Id)?.Versiones.FirstOrDefault(v => v.Id == versionId);
+        return Textos["ToastVersion", propia?.Version ?? ed.VersionNueva].Value;
     }
-
     /// <summary>El documento que se edita, fijado al abrir el cajón: la lista puede recargarse sin cambiar lo que se publica.</summary>
     private sealed record DocumentoInformacionCentroVista(
         Guid Id, string Nombre, string Centro, string Version, string VersionNueva, Guid Token, int EmpresasTotal)

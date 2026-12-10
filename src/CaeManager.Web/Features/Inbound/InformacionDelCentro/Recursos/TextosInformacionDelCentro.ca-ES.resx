@@ -213,20 +213,8 @@
   <data name="ToastAlta" xml:space="preserve">
     <value>Document afegit a la v1.</value>
   </data>
-  <data name="ToastAltaUna" xml:space="preserve">
-    <value>Document afegit a la v1. Es demana l'acusament a 1 Empresa contractista.</value>
-  </data>
-  <data name="ToastAltaVarias" xml:space="preserve">
-    <value>Document afegit a la v1. Es demana l'acusament a {0} Empreses contractistes.</value>
-  </data>
   <data name="ToastVersion" xml:space="preserve">
     <value>{0} publicada.</value>
-  </data>
-  <data name="ToastVersionUna" xml:space="preserve">
-    <value>{0} publicada. L'Empresa contractista té fins al {1} per al nou acusament.</value>
-  </data>
-  <data name="ToastVersionVarias" xml:space="preserve">
-    <value>{0} publicada. Les {1} Empreses contractistes tenen fins al {2} per al nou acusament.</value>
   </data>
   <data name="ErrorGuardar" xml:space="preserve">
     <value>No hem pogut desar els canvis. Torna-ho a provar d'aquí a uns segons.</value>

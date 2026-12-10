@@ -97,14 +97,13 @@ public sealed class InformacionDelCentroConBackend(
             .ToList();
         var versiones = d.Versiones
             .Select(v => new VersionInformacion($"v{v.Numero}", DiaDeNegocio.De(v.PublicadaEnUtc),
-                string.IsNullOrWhiteSpace(v.Cambio) ? textosInformacion["PrimeraVersion"].Value : v.Cambio))
+                string.IsNullOrWhiteSpace(v.Cambio) ? textosInformacion["PrimeraVersion"].Value : v.Cambio, v.Id))
             .ToList();
 
         return new DocumentoInformacionCentro(
             d.DocumentoId, d.CentroId, d.Centro, d.Nombre, Etiqueta(d.Tipo),
             firmado ? ModalidadInformacion.Firmado : ModalidadInformacion.Leido,
-            $"v{vigente.Numero}", DiaDeNegocio.De(vigente.PublicadaEnUtc), empresas, versiones, d.Version, vigente.Numero,
-            vigente.PlazoAcuseHasta);
+            $"v{vigente.Numero}", DiaDeNegocio.De(vigente.PublicadaEnUtc), empresas, versiones, d.Version, vigente.Numero);
     }
 
     // Estado y «quién» de la maqueta (FichaCentro, renderVals), sin el bloqueo CA-8 ni el traslado (decisión del 2026-12-10).
