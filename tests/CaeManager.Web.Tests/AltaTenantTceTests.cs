@@ -54,12 +54,144 @@ public class AltaTenantTceTests : BunitContext
     private static void DeclararSoloInbound(IRenderedComponent<AltaTenantTce> cut) =>
         cut.Find("[data-campo='declara-solo-inbound'] input[type='checkbox']").Change(true);
 
-    private static void IrAlPasoProducto(IRenderedComponent<AltaTenantTce> cut)
+    private static void IrAlPasoProducto(IRenderedComponent<AltaTenantTce> cut, string continuar = "Continuar")
     {
-        Pulsar(cut, "Continuar");
-        Pulsar(cut, "Continuar");
+        Pulsar(cut, continuar);
+        Pulsar(cut, continuar);
     }
 
+    private static readonly System.Text.RegularExpressions.Regex Jerga = new(
+        @"\b(Tenants?|TCE|TEC|Inbound|Outbound)\b|De\d+A\d+|Assignaci(ó|ón) d(e|’|')\s?Operaci|Asignaci(ó|ón) de Operaci",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static string TextoPantalla(IRenderedComponent<AltaTenantTce> cut) =>
+        cut.Find("div.contenedor-pagina").TextContent + " " + string.Join(" ", cut.FindAll("option").Select(o => o.TextContent));
+
+    private static void DebeEstarLimpio(string texto, string donde) =>
+        Jerga.IsMatch(texto).Should().BeFalse($"«{donde}» no puede llevar jerga interna ni valores de enum (D2, 2026-11-19): {texto}");
+
+    // Botones por lengua: la pantalla se recorre entera, también en catalán.
+    [Theory]
+    [InlineData("es-ES", "Continuar", "Dar de alta", "Editar", "Organización")]
+    [InlineData("ca-ES", "Continua", "Donar d'alta", "Editar-ho", "Organització")]
+    public void Lo_que_pinta_la_pantalla_de_principio_a_fin_no_dice_jerga_interna_ni_valores_de_enum(
+        string cultura, string continuar, string alta, string editar, string organizacion)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            _mediator.RespuestaContratar = Result.Exito(ProductoId);
+            var cut = RenderConSesion();
+            var visibles = new List<(string Donde, string Texto)> { ("paso 1", TextoPantalla(cut)) };
+            Pulsar(cut, continuar);
+            visibles.Add(("paso 2", TextoPantalla(cut)));
+            Pulsar(cut, continuar);
+            visibles.Add(("paso 3", TextoPantalla(cut)));
+            cut.Find("#alta-pagador").Input("cus_Delta123");
+            cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De11A40));
+            cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Mensual));
+            Pulsar(cut, continuar);
+            visibles.Add(("paso 4", TextoPantalla(cut)));
+            Pulsar(cut, continuar);
+            visibles.Add(("resumen", TextoPantalla(cut)));
+            Pulsar(cut, alta);
+            cut.WaitForAssertion(() => cut.Find(".alta-tce-ok"));
+            visibles.Add(("confirmación", TextoPantalla(cut)));
+            PulsarEnLinea(cut, editar);
+            visibles.Add(("corrección", TextoPantalla(cut)));
+            foreach (var (donde, texto) in visibles)
+                DebeEstarLimpio(texto, donde);
+            visibles[0].Texto.Should().Contain(organizacion, "el objetivo de la sesión se llama organización, no Empresa gestionada");
+            visibles.Where(v => v.Donde is "paso 1" or "paso 2" or "paso 4").Select(v => v.Texto)
+                .Should().OnlyContain(texto => !texto.Contains("Empresa gestionada"), "«Empresa gestionada» es solo el Tenant beneficiario");
+            visibles.Single(v => v.Donde == "confirmación").Texto.Should().Contain("Empresa gestionada");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Continuar", "Dar de alta")]
+    [InlineData("ca-ES", "Continua", "Donar d'alta")]
+    public void Los_errores_de_los_comandos_salen_en_la_lengua_de_la_pantalla_con_Valida(string cultura, string continuar, string alta)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            Error[] errores =
+            [
+                ErroresContratarLineaInbound.NoAutorizado, ErroresContratarLineaInbound.TenantNoEncontrado,
+                ErroresContratarLineaInbound.TenantNoValido, ErroresContratarLineaInbound.PagadorNoValido,
+                ErroresContratarLineaInbound.ContratoNoValido, ErroresContratarLineaInbound.YaContratada,
+                ErroresDarDeBajaLineaInbound.SinLineaVigente, ErroresDarDeBajaLineaInbound.VigenciaAunNoIniciada,
+            ];
+            foreach (var error in errores)
+            {
+                _mediator.RespuestaContratar = Result.Fallo<Guid>(error);
+                var cut = RenderConSesion();
+                IrAlPasoProducto(cut, continuar);
+                cut.Find("#alta-pagador").Input("cus_Delta123");
+                cut.Find("#alta-tramo").Change(nameof(TramoTrabajadoresActivos.De11A40));
+                cut.Find("#alta-modalidad").Change(nameof(ModalidadSuscripcionAlta.Mensual));
+                Pulsar(cut, continuar);
+                Pulsar(cut, continuar);
+                Pulsar(cut, alta);
+
+                var mostrado = cut.Find(".alta-tce-cuerpo [role='alert']").TextContent;
+                DebeEstarLimpio(mostrado, error.Codigo);
+                if (cultura == "ca-ES")
+                    mostrado.Should().NotContain("organización").And.NotContain("línea", "el catalán no mezcla castellano");
+            }
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+    [Theory]
+    [InlineData("es-ES", "Editar", "Guardar", "Dar de baja",
+        "Solo una sesión de aprovisionamiento de la plataforma sobre esta organización puede corregir la línea de Valida.",
+        "Esta organización no tiene la línea de Valida contratada y vigente.")]
+    [InlineData("ca-ES", "Editar-ho", "Desar", "Donar de baixa",
+        "Només una sessió d'aprovisionament de la plataforma sobre aquesta organització pot corregir la línia de Valida.",
+        "Aquesta organització no té la línia de Valida contractada i vigent.")]
+    public void Los_errores_de_correccion_y_de_baja_salen_con_su_texto_localizado_exacto(
+        string cultura, string editar, string guardar, string baja, string textoCorregir, string textoBaja)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(cultura);
+        try
+        {
+            _mediator.RespuestaCorregir = Result.Fallo<Guid>(ErroresCorregirLineaInbound.NoAutorizado);
+            _mediator.RespuestaBaja = Result.Fallo<Guid>(ErroresDarDeBajaLineaInbound.SinLineaVigente);
+            var cut = RenderConSesion();
+
+            PulsarEnLinea(cut, editar);
+            cut.Find("#corr-pagador").Input("cus_Nuevo9");
+            cut.Find("#corr-tramo").Change(nameof(TramoTrabajadoresActivos.De41A80));
+            cut.Find("#corr-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
+            ElegirDeclaracionCorreccion(cut, "conserva");
+            PulsarEnLinea(cut, guardar);
+            var corregir = cut.Find(".alta-tce-linea [role='alert']").TextContent;
+            corregir.Should().Contain(textoCorregir).And.NotContain(ErroresCorregirLineaInbound.NoAutorizado.Mensaje);
+            DebeEstarLimpio(corregir, "error de corrección");
+
+            PulsarEnLinea(cut, cultura == "ca-ES" ? "Cancel·lar" : "Cancelar");
+            PulsarEnLinea(cut, baja);
+            cut.FindAll("button").Last(b => b.TextContent.Trim() == baja).Click();
+            var texto = cut.Find(".alta-tce-linea [role='alert']").TextContent;
+            texto.Should().Contain(textoBaja).And.NotContain(ErroresDarDeBajaLineaInbound.SinLineaVigente.Mensaje);
+            DebeEstarLimpio(texto, "error de baja");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
     [Fact]
     public void Sin_Sesion_Privilegiada_de_Aprovisionamiento_no_ofrece_ninguna_accion()
     {
@@ -67,7 +199,7 @@ public class AltaTenantTceTests : BunitContext
 
         var cut = Render<AltaTenantTce>();
 
-        cut.Markup.Should().Contain("Alta del Tenant TCE").And.Contain("Hace falta una Sesión Privilegiada de Aprovisionamiento");
+        cut.Markup.Should().Contain("Alta de Valida en la organización").And.Contain("Hace falta una Sesión Privilegiada de Aprovisionamiento");
         cut.Find("a[href='/delegaciones']").Should().NotBeNull();
         cut.FindAll("button").Select(b => b.TextContent.Trim())
             .Should().NotContain(["Dar de alta", "Dar de baja", "Editar", "Continuar"]);
@@ -80,7 +212,7 @@ public class AltaTenantTceTests : BunitContext
         var cut = RenderConSesion();
 
         cut.FindAll("header.alta-tce-cab").Should().BeEmpty("la cabecera propia pasó a CabeceraPagina");
-        cut.Find("header.cabecera-pagina h1").TextContent.Should().Contain("Alta del Tenant TCE");
+        cut.Find("header.cabecera-pagina h1").TextContent.Should().Contain("Alta de Valida en la organización");
         cut.Find("header.cabecera-pagina .cabecera-pagina-kicker").TextContent.Should().Contain("Plataforma");
     }
 
@@ -92,7 +224,7 @@ public class AltaTenantTceTests : BunitContext
 
         var cut = Render<AltaTenantTce>();
 
-        cut.Markup.Should().Contain("No encontramos el Tenant activo de la Sesión Privilegiada")
+        cut.Markup.Should().Contain("No encontramos la organización activa de la Sesión Privilegiada")
             .And.NotContain("Hace falta una Sesión Privilegiada", "la sesión existe: no se le pide que abra otra");
         cut.FindAll("button").Select(b => b.TextContent.Trim())
             .Should().NotContain(["Dar de alta", "Dar de baja", "Editar", "Continuar"]);
@@ -156,8 +288,8 @@ public class AltaTenantTceTests : BunitContext
     {
         var cut = RenderConSesion();
 
-        cut.Markup.Should().Contain("Plataforma · Tenants").And.Contain("Alta hecha por el Actor de Plataforma TALVEG.");
-        foreach (var paso in new[] { "Tenant del Cliente", "Operación", "Producto Contratado", "Administrador", "Resumen" })
+        cut.Markup.Should().Contain("Plataforma · Organizaciones").And.Contain("Alta hecha por el Actor de Plataforma TALVEG.");
+        foreach (var paso in new[] { "Organización", "Operación", "Producto Contratado", "Administrador", "Resumen" })
             cut.Find("ol.indicador-pasos").TextContent.Should().Contain(paso);
         cut.Find("[data-campo='tenant']").TextContent.Should().Be("Logística Delta Sur S.A.");
         cut.Find("[data-shortcut='B-04']").Should().NotBeNull();
@@ -168,7 +300,7 @@ public class AltaTenantTceTests : BunitContext
         cut.FindAll("input[name='alta-tce-operacion']").Should().OnlyContain(i => i.HasAttribute("disabled"));
 
         Pulsar(cut, "Continuar");
-        cut.Markup.Should().Contain("Pagador TALVEG ≠ Tenant propietario").And.Contain("Desde que se da de alta");
+        cut.Markup.Should().Contain("pagarlo no le da acceso a los datos de la organización").And.Contain("Desde que se da de alta");
         cut.FindAll("#alta-tramo option").Should().HaveCount(6, "cinco tramos y «Elige una opción», sin tramo por defecto");
         cut.FindAll("#alta-modalidad option").Select(o => o.TextContent).Should().Equal("Elige una opción", "Mensual", "Anual");
     }
@@ -226,8 +358,8 @@ public class AltaTenantTceTests : BunitContext
 
         var casilla = cut.Find("[data-campo='declara-solo-inbound'] input[type='checkbox']");
         casilla.HasAttribute("checked").Should().BeFalse("la declaración nunca viene marcada");
-        cut.Find("[data-campo='declara-solo-inbound']").TextContent.Should().Contain("Declaro que este Tenant no usa Outbound (solo Inbound)")
-            .And.Contain("Opcional").And.Contain("Sin marcar, conserva Outbound");
+        cut.Find("[data-campo='declara-solo-inbound']").TextContent.Should().Contain("Declaro que esta organización no usa Acredita (solo Valida)")
+            .And.Contain("Opcional").And.Contain("Sin marcar, conserva Acredita");
         Pulsar(cut, "Dar de alta");
 
         _mediator.Enviados.OfType<ContratarLineaInboundCommand>().Should().ContainSingle()
@@ -251,7 +383,7 @@ public class AltaTenantTceTests : BunitContext
         Pulsar(cut, "Dar de alta");
 
         cut.Find(".alta-tce-cuerpo [role='alert']").TextContent.Should()
-            .Contain(ErroresContratarLineaInbound.YaContratada.Mensaje).And.Contain("edita la línea Inbound vigente");
+            .Contain("Esta organización ya tiene la línea de Valida contratada y vigente.").And.Contain("edita la línea de Valida vigente").And.NotContain("Inbound");
     }
 
     [Fact]
@@ -273,7 +405,7 @@ public class AltaTenantTceTests : BunitContext
         _mediator.RespuestaCorregir = Result.Exito(ProductoId);
         var cut = RenderConSesion();
 
-        cut.Find(".alta-tce-linea").TextContent.Should().Contain("Línea Inbound vigente");
+        cut.Find(".alta-tce-linea").TextContent.Should().Contain("Línea de Valida vigente");
         cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Editar").Click();
         cut.Find("#corr-pagador").Input("cus_Nuevo9");
         cut.Find("#corr-modalidad").Change(nameof(ModalidadSuscripcionAlta.Anual));
@@ -288,7 +420,7 @@ public class AltaTenantTceTests : BunitContext
 
         _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().ContainSingle()
             .Which.Should().Be(new CorregirLineaInboundCommand("cus_Nuevo9", TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Anual, DeclaraSoloInbound: false));
-        cut.Find(".alta-tce-linea [role='status']").TextContent.Should().Contain("Línea Inbound corregida");
+        cut.Find(".alta-tce-linea [role='status']").TextContent.Should().Contain("Línea de Valida corregida");
     }
 
     private static void ElegirDeclaracionCorreccion(IRenderedComponent<AltaTenantTce> cut, string valor) =>
@@ -324,7 +456,7 @@ public class AltaTenantTceTests : BunitContext
         GuardarCorreccion(cut);
 
         _mediator.Enviados.OfType<CorregirLineaInboundCommand>().Should().BeEmpty("sin elegir la declaración no se envía el comando");
-        cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("solo Inbound");
+        cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("solo Valida");
 
         ElegirDeclaracionCorreccion(cut, "solo");
         GuardarCorreccion(cut);
@@ -412,7 +544,7 @@ public class AltaTenantTceTests : BunitContext
         GuardarCorreccion(cut);
 
         var error = cut.Find(".alta-tce-linea [role='alert']");
-        error.TextContent.Should().Contain("solo Inbound");
+        error.TextContent.Should().Contain("solo Valida");
         error.Id.Should().NotBeNullOrEmpty();
         grupo = cut.Find("[data-campo='declara-solo-inbound-corr']");
         grupo.GetAttribute("aria-invalid").Should().Be("true");
@@ -434,8 +566,8 @@ public class AltaTenantTceTests : BunitContext
     /// «conserva Outbound», no «mantiene»).
     /// </summary>
     [Theory]
-    [InlineData("solo", "Solo Inbound: la organización no usa Outbound", "Con esta declaración y sin línea Outbound, se le cierra Outbound.")]
-    [InlineData("conserva", "Conserva Outbound", "No se declara «solo Inbound»: la organización conserva Outbound.")]
+    [InlineData("solo", "Solo Valida: la organización no usa Acredita", "Con esta declaración y sin línea de Acredita, se le cierra Acredita.")]
+    [InlineData("conserva", "Conserva Acredita", "No se declara «solo Valida»: la organización conserva Acredita.")]
     public void El_nombre_accesible_del_radio_de_la_declaracion_es_solo_su_titulo_y_la_ayuda_lo_describe(
         string valor, string titulo, string ayuda)
     {
@@ -458,10 +590,10 @@ public class AltaTenantTceTests : BunitContext
 
         var radios = cut.FindAll("input[name='alta-tce-operacion']");
         radios.Should().HaveCount(2);
-        DebeNombrarseSoloPorSuTitulo(cut, $"#{radios[0].Id}", "Lo opera un Operador CAE externo Inbound",
-            "Una organización externa gestiona el Tenant TCE con un encargo de administración pleno.");
-        DebeNombrarseSoloPorSuTitulo(cut, $"#{radios[1].Id}", "Sin Operador CAE externo: lo opera el propio Tenant",
-            "El Administrador del Tenant TCE hace la operación; no hay encargo.");
+        DebeNombrarseSoloPorSuTitulo(cut, $"#{radios[0].Id}", "La opera un Operador CAE externo de Valida",
+            "Una organización externa la gestiona con un encargo de administración pleno.");
+        DebeNombrarseSoloPorSuTitulo(cut, $"#{radios[1].Id}", "Sin Operador CAE externo: la opera ella misma",
+            "Su Administrador hace la operación; no hay encargo.");
 
         Pulsar(cut, "Continuar");
         cut.Find("#alta-pagador").Input("cus_Delta123");
@@ -471,8 +603,8 @@ public class AltaTenantTceTests : BunitContext
         Pulsar(cut, "Continuar");
 
         DebeNombrarseSoloPorSuTitulo(cut, "[data-campo='declara-solo-inbound'] input[type='checkbox']",
-            "Declaro que este Tenant no usa Outbound (solo Inbound).",
-            "Opcional. Márcala solo si la organización no usa Outbound: con la declaración y sin línea Outbound, se le cierra Outbound. Sin marcar, conserva Outbound.");
+            "Declaro que esta organización no usa Acredita (solo Valida).",
+            "Opcional. Márcala solo si la organización no usa Acredita: con la declaración y sin línea de Acredita, se le cierra Acredita. Sin marcar, conserva Acredita.");
     }
 
     /// <summary>
@@ -505,11 +637,11 @@ public class AltaTenantTceTests : BunitContext
 
         cut.FindAll(".alta-tce-linea button").First(b => b.TextContent.Trim() == "Dar de baja").Click();
         _mediator.Enviados.OfType<DarDeBajaLineaInboundCommand>().Should().BeEmpty("primero pide confirmación");
-        cut.Markup.Should().Contain("La línea Inbound de Logística Delta Sur S.A. deja de estar vigente desde ahora.");
+        cut.Markup.Should().Contain("La línea de Valida de Logística Delta Sur S.A. deja de estar vigente desde ahora.");
         cut.FindAll("button").Last(b => b.TextContent.Trim() == "Dar de baja").Click();
 
         _mediator.Enviados.OfType<DarDeBajaLineaInboundCommand>().Should().ContainSingle();
-        cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain(ErroresDarDeBajaLineaInbound.SinLineaVigente.Mensaje);
+        cut.Find(".alta-tce-linea [role='alert']").TextContent.Should().Contain("Esta organización no tiene la línea de Valida contratada y vigente.").And.NotContain("Inbound");
     }
 
     [Fact]

@@ -38,7 +38,7 @@ namespace CaeManager.Web.Tests;
 /// plantilla produzca el plan que el doble devuelve (eso es de integración, en CI).
 /// </para>
 /// </summary>
-public class ImportacionEstructuraTests : BunitContext
+public partial class ImportacionEstructuraTests : BunitContext
 {
     /// <summary>
     /// ZonaSoltarArchivo y los módulos de descarga son JS: fuera de lo que se observa salvo donde se prepara el módulo. El

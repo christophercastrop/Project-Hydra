@@ -48,6 +48,17 @@ public static class NombreArchivoDocumento
             : tipo ?? "";
     }
 
+    /// <summary>
+    /// El número de un Documento dentro de su grupo de versiones (mismo propietario y mismo <c>TipoDocumentoId</c>, el grupo
+    /// de la pestaña Versiones de Documento 360): 1 más los de su misma emisión creados antes y, a igual instante, los de Id
+    /// menor. Es el <c>ordinalMismoDia</c> de <see cref="Suelto"/> en esa pestaña y la versión que ofrece el selector de
+    /// respaldo de un «No aplica»; el grupo lo pasa quien llama, ya filtrado.
+    /// </summary>
+    public static int OrdinalMismoDia(
+        Guid id, DateOnly emision, DateTime creadoEnUtc, IEnumerable<(Guid Id, DateOnly Emision, DateTime CreadoEnUtc)> grupo) =>
+        1 + grupo.Count(o => o.Id != id && o.Emision == emision
+            && (o.CreadoEnUtc < creadoEnUtc || (o.CreadoEnUtc == creadoEnUtc && o.Id.CompareTo(id) < 0)));
+
     /// <summary>¿Dos nombres de tipo producen el mismo componente de fichero?</summary>
     public static bool MismoTipo(string? a, string? b) =>
         string.Equals(Limpiar(TipoCorto(a), "Documento"), Limpiar(TipoCorto(b), "Documento"), StringComparison.OrdinalIgnoreCase);

@@ -141,8 +141,8 @@ public class ObtenerFichaDocumento360QueryHandler(
             .Select(d =>
             {
                 // Como en la cabecera: la más antigua del mismo día conserva el nombre sin sufijo, las siguientes llevan _v2, _v3…
-                var ordinal = 1 + mismas.Count(o => o.Id != d.Id && o.FechaEmision == d.FechaEmision
-                    && (o.CreadoEnUtc < d.CreadoEnUtc || (o.CreadoEnUtc == d.CreadoEnUtc && o.Id.CompareTo(d.Id) < 0)));
+                var ordinal = NombreArchivoDocumento.OrdinalMismoDia(
+                    d.Id, d.FechaEmision, d.CreadoEnUtc, mismas.Select(o => (o.Id, o.FechaEmision, o.CreadoEnUtc)));
                 return new VersionDocumentoDto(
                     d.Id,
                     NombreArchivoDocumento.Suelto(nombreEnArchivo, detalle.TipoDocumentoNombre, d.FechaEmision, ordinal),

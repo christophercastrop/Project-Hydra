@@ -157,7 +157,7 @@ public sealed record DocumentoAValidar(
 
 public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Vencimiento, bool ConfirmadoConErrores, IReadOnlyList<Guid> DestinosAdicionales);
 
-public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion);
+public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento);
 
 public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion);
 

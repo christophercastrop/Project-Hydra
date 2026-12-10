@@ -47,6 +47,8 @@ public class ComandosInboundConGuardaDeServicioTests
             "Lado del Tenant TEC (DN-2): del marcador lo eximió que también lo hacía el Operador CAE externo que lo opera en Outbound, y la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec; desde B9-2 exige además rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, así que el Operador CAE externo ya no lo hace",
         ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec.SubirDocumentoRequerimientoTecCommand"] =
             "Lado del Tenant TEC (DN-2): lo hace su Administrador propio o el Operador CAE externo que lo opera en Outbound; con el marcador, la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec",
+        ["CaeManager.Application.Inbound.InformacionCentro.AcusarInformacionCentroCommand"] =
+            "Lado del Tenant TEC (DN-2, B-29): acusa la Información del Centro su Administrador propio o el Operador CAE externo que lo opera en Outbound (el acuse guarda su Tenant de origen); con el marcador, la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec y rol efectivo Administrador",
         ["CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador.DeclararPerfilTrabajadorCommand"] =
             "Lado del Tenant TEC (IN-43a2, D-8): lo declara su Administrador o el del Operador CAE externo Outbound; " +
             "lo autorizan ParticipanteTec y el rol efectivo Administrador; la consulta de cartera se conserva como defensa en profundidad, pero con rol Administrador el alcance es total y no recorta",

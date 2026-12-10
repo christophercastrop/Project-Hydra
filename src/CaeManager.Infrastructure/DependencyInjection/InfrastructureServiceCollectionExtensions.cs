@@ -641,7 +641,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<IRestauracionCambiosDeComando>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<IDescarteCambiosPendientes>(sp => sp.GetRequiredService<CaeManagerDbContext>());
-        services.AddScoped<ITransaccionDeComando, TransaccionDeComando>();
+        services.AddScoped<TransaccionDeComando>();
+        services.AddScoped<ITransaccionDeComando>(sp => sp.GetRequiredService<TransaccionDeComando>());
         services.AddScoped<CaeManager.Application.Clientes.IBloqueoCarteraUsuario, BloqueoCarteraUsuario>();
         services.AddScoped<CaeManager.Application.Comercial.Common.IBloqueoSuscripcionStripe, BloqueoSuscripcionStripe>();
         services.AddScoped<CaeManager.Application.Tenants.IBloqueoEstadoOperativoTenant, BloqueoEstadoOperativoTenant>();
@@ -809,6 +810,8 @@ public static class InfrastructureServiceCollectionExtensions
         // Encargo pleno (2026-10-15): si el Tenant propietario tiene Administrador propio que pueda actuar.
         services.AddScoped<CaeManager.Application.Tenants.ITenantConAdministradorPropio, TenantConAdministradorPropioEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorDocumentosInbound, LectorDocumentosInboundEnBase>();
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.ISerializacionFechasDocumentoOriginal,
+            SerializacionFechasDocumentoOriginal>();
         // IN-43b: el perfil de los Trabajadores del contrato que lee el Tenant TCE, app_inbound_perfiles_del_contrato, fuera de transacción.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorPerfilesInbound, LectorPerfilesInboundEnBase>();
         // Señal sin datos X-3 (B-12): app_inbound_senalar, la emite el Tenant TEC tras subir un Documento o declarar un perfil.
@@ -819,6 +822,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IVinculoContratoPorCif, VinculoContratoPorCifEnBase>();
         // Asignaciones confirmables, PR 2: el Tenant TCE confirma o rechaza una asignación por app_inbound_tce_decidir_asignacion (DEFINER).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.IDecisorAsignacionTrabajadorTce, DecisorAsignacionTrabajadorTceEnBase>();
+        // Asignaciones confirmables: el Tenant TCE lee las asignaciones de su contrato por app_inbound_tce_asignaciones_del_contrato (DEFINER, STABLE).
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ILectorAsignacionesContratoTce, LectorAsignacionesContratoTceEnBase>();
         // Elegibilidad del Tenant TEC de la referencia del atajo (DN-1 (a)): app_inbound_tenant_tec_elegible_para_contrato, solo un booleano.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.ITenantTecDeReferenciaElegible, TenantTecDeReferenciaElegibleEnBase>();
         // Bloqueo del atajo (DECISION_LOG 2026-12-06): FOR SHARE de la Empresa contratista frente al FOR UPDATE del cambio de CIF.
@@ -840,7 +845,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<CaeManager.Infrastructure.FileStorage.IContribucionReferenciasArchivo,
             CaeManager.Infrastructure.Inbound.FileStorage.ReferenciasArchivoInbound>();
         // Lectura inversa X-2 (demo Inbound, P0b): el veredicto de los Tenants TCE sobre los Documentos del Tenant TEC del
-        // contexto firmado. Sin consumidor todavía: la Query del Tenant TEC lo cablea en su PR.
+        // contexto firmado (LecturaVeredictosTecPorAsignacion). Lo consume ObtenerRequerimientosTecQuery.
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.ILectorVeredictosTec, LectorVeredictosTecEnBase>();
         // Carné del Trabajador (AF-04): las credenciales que los Tenants TCE emitieron a los Trabajadores del Tenant TEC del
         // contexto firmado. Lo pide ObtenerCarnesTecQuery.
@@ -852,6 +857,11 @@ public static class InfrastructureServiceCollectionExtensions
         // Mis ingresos (AF-15): las entradas y salidas que los Tenants TCE registraron de los Trabajadores del Tenant TEC del
         // contexto firmado. Lo pide ObtenerIngresosTecQuery.
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.IngresosTec.ILectorIngresosTec, LectorIngresosTecEnBase>();
+        // B-29: Información del Centro. El Tenant TCE la escribe y la lee en su propio Tenant; el Tenant TEC la lista, la
+        // descarga y la acusa por las funciones definer app_inbound_tec_*informacion_centro.
+        services.AddScoped<CaeManager.Domain.Inbound.InformacionCentro.IDocumentoInformacionCentroRepository, DocumentoInformacionCentroRepository>();
+        services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.ILectorInformacionCentroTec, LectorInformacionCentroTecEnBase>();
         services.AddScoped<CaeManager.Application.Tenants.Logo.IAutorizacionLogoTenant,
             CaeManager.Application.Tenants.Logo.AutorizacionLogoTenant>();
         // Encargo de administración (D-8): el perfil de Propiedad de la cuenta en su Tenant de
@@ -920,6 +930,11 @@ public static class InfrastructureServiceCollectionExtensions
         // ADR-013 M2 (K-3) la implementa un adaptador del módulo Inbound sobre el almacén del Núcleo, no el almacén de
         // disco; solo la consumen los handlers que deciden antes la autoridad (ConsumidoresDelLectorInboundAcotadosTests).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IAlmacenOriginalesInbound,
+            CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound>();
+        // B-29 (opción (a) de Chris, «Puerta revisada (a)»): el mismo adaptador abre el PDF de la Información del Centro
+        // del Tenant TCE para el Tenant TEC, solo con el DTO de la función definer. Solo lo consume
+        // DescargarInformacionCentroTecQueryHandler (ConsumidoresDeLaInformacionCentroTecTests).
+        services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.IAlmacenInformacionCentroInbound,
             CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound>();
 
         // El despliegue real vive en un .env que no está en el repositorio, así

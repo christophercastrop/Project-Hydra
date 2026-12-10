@@ -113,7 +113,6 @@ public partial class ContratoAccesoDetalle
     {
         PestanaTrabajadores => Textos["VacioTrabajadoresTitulo"],
         PestanaEmpresas => Textos["VacioEmpresasTitulo"],
-        PestanaRequerimientos => Textos["VacioRequerimientosTitulo"],
         _ => Textos["VacioSolicitudesTitulo"],
     };
 
@@ -121,9 +120,11 @@ public partial class ContratoAccesoDetalle
     {
         PestanaTrabajadores => Textos["VacioTrabajadoresDescripcion"],
         PestanaEmpresas => Textos["VacioEmpresasDescripcion"],
-        PestanaRequerimientos => Textos["VacioRequerimientosDescripcion"],
         _ => Textos["VacioSolicitudesDescripcion"],
     };
+
+    /// <summary>La Empresa contratista del contrato, para el pie de «No aplica» en la pestaña «Requerimientos».</summary>
+    private string EmpresaDelContrato => _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
 
     private string TituloAccion => _accion switch
     {
@@ -159,9 +160,10 @@ public partial class ContratoAccesoDetalle
             _pestanas =
             [
                 new PestanaDefinicion(PestanaSolicitudes, Textos["PestanaSolicitudes"]) { Proximamente = true },
-                new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]) { Proximamente = true },
+                // Trabajadores con su credencial (tablero 3.1): lee ObtenerCredencialesContratoAccesoQuery.
+                new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]),
                 new PestanaDefinicion(PestanaEmpresas, Textos["PestanaEmpresas"]) { Proximamente = true },
-                new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]) { Proximamente = true },
+                new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]),
             ];
         }
 

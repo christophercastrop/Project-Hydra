@@ -43,8 +43,8 @@ namespace CaeManager.Architecture.Tests;
 /// <c>tools/</c>). La contención real de la lectura entre Tenants es la guarda de carpeta que aplica el adaptador sobre
 /// la referencia que devolvió la base (y que el almacén repite), no estos trinquetes, que solo hacen visible en la PR un
 /// consumidor nuevo. Tampoco fijan qué hace el adaptador por dentro: su test de comportamiento
-/// (<c>AdaptadorAlmacenOriginalesInboundTests</c>) cubre <c>AbrirOriginalAsync</c>, y un método nuevo en el adaptador solo
-/// lo vería la revisión de la PR.
+/// (<c>AdaptadorAlmacenOriginalesInboundTests</c>) cubre <c>AbrirOriginalAsync</c> y la apertura de la Información del Centro
+/// (B-29), que pasan por la misma guarda; un método nuevo en el adaptador solo lo vería la revisión de la PR.
 /// </para>
 /// </summary>
 public class AlmacenDeDiscoSoloPorSusPuertosTests

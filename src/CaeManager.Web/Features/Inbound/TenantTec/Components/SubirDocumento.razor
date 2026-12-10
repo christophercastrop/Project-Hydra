@@ -37,10 +37,6 @@
                 {
                     <p><strong>@Textos["SbSiguiente", hecho.SiguientePendiente]</strong></p>
                 }
-                else
-                {
-                    <p class="det-sub">@Textos["SbNoQuedan"]</p>
-                }
             </section>
         }
         else if (_respuesta is { Resultado: ResultadoSubidaTec.NoAceptadoPorDatosDeSalud })
@@ -64,7 +60,11 @@
             @if (r.Estado == EstadoRequerimientoTec.Rechazado && r.Historial.Count > 0)
             {
                 var ultimo = r.Historial[0];
-                <p class="det-motivo">@Textos["SbRechazado", PresentacionTenantTec.Fecha(DateOnly.FromDateTime(ultimo.Fecha.DateTime)), r.Motivo ?? ultimo.Motivo ?? string.Empty]</p>
+                var motivo = r.Motivo ?? ultimo.Motivo;
+                @if (!string.IsNullOrWhiteSpace(motivo))
+                {
+                    <p class="det-motivo">@Textos["SbRechazado", PresentacionTenantTec.Fecha(DateOnly.FromDateTime(ultimo.Fecha.DateTime)), motivo]</p>
+                }
             }
 
             @if (r.EsAptitudMedica)

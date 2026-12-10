@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
@@ -33,6 +34,8 @@ namespace CaeManager.IntegrationTests.Inbound.Requisitos;
 /// cambia solo columnas concedidas, retirar es editar con fin hoy, otro Tenant TCE no ve ni edita la fila, y la base rechaza un
 /// «No aplica» N1 aunque se salte el dominio. La exclusión por periodo <c>EX_ExcepcionesRequisito_UnNoAplicaVigente</c>
 /// (migración <c>ExcluyeDosNoAplicaVigentes</c>) rechaza el segundo de dos Marcar simultáneos, que responde el duplicado.
+/// La lectura de B-11 (<c>ObtenerRequisitosNoAplicaContratoQuery</c>) trae bajo el runtime la Version guardada, y otro Tenant
+/// TCE recibe nulo.
 /// </summary>
 public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
 {
@@ -155,6 +158,43 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
                 new EditarNoAplicaRequisitoCommand(excepcionId, versionReal, "Intento", "Otro", "Otro", _respaldo, Hoy),
                 CancellationToken.None);
             ajeno.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.NoEncontrado.Codigo, "el Tenant Y no ve el «No aplica» del X");
+        }
+    }
+
+    [Fact]
+    public async Task La_lectura_de_No_aplica_bajo_el_runtime_trae_la_Version_guardada_y_otro_Tenant_recibe_nulo()
+    {
+        Guid excepcionId;
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            var marcado = await Marcar(contexto).Handle(
+                new MarcarNoAplicaRequisitoCommand(_contrato, _requisitoN2, null, "No aplica en este contrato", "Ana Ruiz",
+                    "Directora de PRL", _respaldo),
+                CancellationToken.None);
+            marcado.EsExitoso.Should().BeTrue(marcado.Error.Mensaje);
+            excepcionId = marcado.Valor;
+        }
+
+        await using (var contexto = Contexto(_tceX.Id, _usuarioX))
+        {
+            (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+            var guardada = await contexto.ExcepcionesRequisito.AsNoTracking().SingleAsync(e => e.Id == excepcionId);
+            var lectura = await Leer(contexto).Handle(new ObtenerRequisitosNoAplicaContratoQuery(_contrato), CancellationToken.None);
+
+            lectura.Should().NotBeNull();
+            lectura!.Requisitos.Select(r => r.RequisitoId).Should().BeEquivalentTo(new[] { _requisitoN2, _requisitoN1 });
+            lectura.Requisitos.Single(r => r.RequisitoId == _requisitoN1).AdmiteNoAplica.Should().BeFalse();
+            var noAplica = lectura.Requisitos.Single(r => r.RequisitoId == _requisitoN2).NoAplica.Should().ContainSingle().Subject;
+            noAplica.ExcepcionId.Should().Be(excepcionId);
+            noAplica.Version.Should().Be(guardada.Version);
+            noAplica.VigenteDesde.Should().Be(Hoy);
+            noAplica.DocumentoRespaldoId.Should().Be(_respaldo);
+        }
+
+        await using (var contexto = Contexto(_tceY.Id, _usuarioY))
+        {
+            (await Leer(contexto).Handle(new ObtenerRequisitosNoAplicaContratoQuery(_contrato), CancellationToken.None))
+                .Should().BeNull("el Tenant Y no ve el contrato de acceso del X");
         }
     }
 
@@ -292,6 +332,9 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     private static EditarNoAplicaRequisitoCommandHandler Editar(CaeManagerDbContext contexto) =>
         new(new ExcepcionRequisitoRepository(contexto), new ContratoAccesoRepository(contexto), contexto, new AlcanceDatosServiceFalso(),
             new TransaccionDeComando(contexto), contexto, Reloj, new AutorizacionQuePermite());
+
+    private static ObtenerRequisitosNoAplicaContratoQueryHandler Leer(CaeManagerDbContext contexto) =>
+        new(contexto, contexto, contexto, new AlcanceDatosServiceFalso(), Reloj, new AutorizacionQuePermite(), contexto);
 
     private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
     {

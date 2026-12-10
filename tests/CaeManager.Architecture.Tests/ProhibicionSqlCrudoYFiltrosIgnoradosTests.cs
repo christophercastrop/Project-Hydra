@@ -219,6 +219,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
             """var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaArchivo>($"SELECT * FROM app_inbound_archivo_autorizado({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);""")] = 1,
+        // El veredicto bloquea el Documento original autorizado. Los dos identificadores y la referencia van parametrizados.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs",
+            """var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);""")] = 1,
 
         // IN-43b: app_inbound_perfiles_del_contrato de la migración AnadeLecturaPerfilesDelContratoInbound. El perfil es del
         // Tenant TEC y RLS lo oculta, como debe, a la conexión del Tenant TCE; la función toma el Tenant lector y el usuario del
@@ -267,9 +270,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Senales/SenalizadorInboundEnBase.cs",
             """dbContext.Database.ExecuteSqlAsync($"SELECT app_inbound_senalar({tipo}, {objetoId})", cancellationToken);""")] = 1,
 
-        // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos() de la migración AnadeLecturaVeredictosTec.
+        // Lectura inversa X-2 de la demo Inbound (P0b): app_inbound_tec_veredictos(), vigente desde LecturaVeredictosTecPorAsignacion.
         // Las evidencias son del Tenant TCE y RLS las oculta, como debe, a la conexión del Tenant TEC; la función toma el Tenant
-        // TEC del contexto firmado, exige el gate D10 y no devuelve ninguna identidad de Gestor CAE. Sin parámetros.
+        // TEC del contexto firmado, exige el gate D10 con la participación vigente y, para un Trabajador, la asignación
+        // Confirmada (C4), y no devuelve ninguna identidad de Gestor CAE. Sin parámetros.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorVeredictosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaVeredicto>($"SELECT * FROM app_inbound_tec_veredictos()").ToListAsync(cancellationToken);""")] = 1,
 
@@ -293,6 +297,17 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // son solo el rango de fechas y van interpolados como parámetros de la consulta, no como texto.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorIngresosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaIngreso>($"SELECT * FROM app_inbound_tec_ingresos({desde}, {hasta})").ToListAsync(cancellationToken);""")] = 1,
+
+        // B-29, PR 2: las tres funciones SECURITY DEFINER de la Información del Centro (AnadeInformacionCentroConAcuse). Documentos,
+        // versiones y acuses son del Tenant TCE y RLS los oculta a la conexión del Tenant TEC; las funciones toman el Tenant TEC, el
+        // usuario y el Tenant de origen del contexto firmado y exigen la lectura efectiva de hoy en un contrato de acceso del Centro.
+        // Solo la versión y el firmante van interpolados como parámetros de la consulta, no como texto.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorInformacionCentroTecEnBase.cs",
+            """.SqlQuery<FilaInformacion>($"SELECT * FROM app_inbound_tec_informacion_centro()")""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorInformacionCentroTecEnBase.cs",
+            """.SqlQuery<FilaArchivo>($"SELECT * FROM app_inbound_tec_archivo_informacion_centro({versionId})")""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorInformacionCentroTecEnBase.cs",
+            """.SqlQuery<Guid>($"SELECT app_inbound_tec_acusar_informacion_centro({versionId}, {firmanteNombre}, {firmanteCargo}) AS \"Value\"")""")] = 1,
 
         // Quién lee mis documentos (B-09b): app_inbound_tec_contratos_vinculados() de la migración
         // AnadeAsignacionYCorteLecturaInbound. Los contratos de acceso son de los Tenants TCE y RLS los oculta a la conexión
@@ -323,6 +338,14 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // devuelve un texto enumerado. Los cuatro parámetros van interpolados como parámetros de la consulta, no como texto.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/DecisorAsignacionTrabajadorTceEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<string>($"SELECT app_inbound_tce_decidir_asignacion({contratoAccesoId}, {asignacionId}, {confirmar}, {superarCupo}) AS \"Value\"").ToListAsync(cancellationToken);""")] = 1,
+
+        // Leer las asignaciones de Trabajadores del Tenant TEC a un contrato del Tenant TCE (asignaciones confirmables, D2 y
+        // D7): app_inbound_tce_asignaciones_del_contrato de AnadeAsignacionesDelContratoParaTce. Asignación y Trabajador son
+        // del Tenant TEC y RLS los oculta a la conexión del Tenant TCE; la función toma el Tenant TCE del contexto firmado,
+        // exige el gate C1 a C3 del contrato y solo da el DNI de una asignación Confirmada. El contrato va interpolado como
+        // parámetro de la consulta, no como texto.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
 
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la

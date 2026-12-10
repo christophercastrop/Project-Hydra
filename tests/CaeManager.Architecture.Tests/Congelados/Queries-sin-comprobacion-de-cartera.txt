@@ -81,6 +81,12 @@ Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec :: ObtenerCarnesTecQueryHand
 # capacidad ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), cuyo alcance de datos es el Tenant entero; no
 # recorta por cartera. Si la autoridad se abre a otro rol, la Query tiene que recortar por IAlcanceDatosService y esta linea sale.
 Inbound.AccesoFisico.IngresosTec :: ObtenerIngresosTecQueryHandler[Inbound.AccesoFisico.IngresosTec.ObtenerIngresosTecQuery] = 1
+# Informacion del Centro del Tenant TEC (B-29): la lista y la descarga del PDF leen la informacion de los Tenants TCE por la
+# lectura entre Tenants ILectorInformacionCentroTec (lectura efectiva de hoy en un contrato de acceso del Centro). Como
+# ObtenerCarnesTec, solo para la capacidad ParticipanteTec y el rol Administrador, cuyo alcance es el Tenant entero; no recorta
+# por cartera. Si la autoridad se abre a otro rol, tienen que recortar por IAlcanceDatosService y estas lineas salen.
+Inbound.InformacionCentro :: DescargarInformacionCentroTecQueryHandler[Inbound.InformacionCentro.DescargarInformacionCentroTecQuery] = 1
+Inbound.InformacionCentro :: ObtenerInformacionCentroTecQueryHandler[Inbound.InformacionCentro.ObtenerInformacionCentroTecQuery] = 1
 Bandeja.Queries.ObtenerBandejaAgrupada :: ObtenerBandejaAgrupadaQueryHandler[Bandeja.Queries.ObtenerBandejaAgrupada.ObtenerBandejaAgrupadaQuery] = 1
 Bandeja.Queries.ObtenerBandejaGestor :: ObtenerBandejaGestorQueryHandler[Bandeja.Queries.ObtenerBandejaGestor.ObtenerBandejaGestorQuery] = 1
 BusquedaGlobal.Queries.ObtenerRecientes :: ObtenerRecientesQueryHandler[BusquedaGlobal.Queries.ObtenerRecientes.ObtenerRecientesQuery] = 1

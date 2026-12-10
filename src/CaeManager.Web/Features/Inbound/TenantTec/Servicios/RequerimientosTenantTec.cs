@@ -49,11 +49,11 @@ public enum LecturaCampoTec
 public sealed record CriterioLecturaTec(string Campo, LecturaCampoTec Resultado);
 
 /// <summary>Un nivel (Legal, Actividad, Centro, Riesgo) que pide el mismo documento.</summary>
-public sealed record NivelRequerimientoTec(string Nivel, string Exige, DateOnly? Vence);
+public sealed record NivelRequerimientoTec(string Nivel);
 
 /// <summary>
-/// Un documento anterior del requerimiento. <paramref name="Origen"/> es el texto ya resuelto de quién lo
-/// aportó; <paramref name="AportadoPorAutorizacionUnica"/> distingue el que llegó solo desde la
+/// Un documento del historial del requerimiento. <paramref name="SubidoPor"/> identifica a quien lo aportó cuando se conoce;
+/// <paramref name="AportadoPorAutorizacionUnica"/> distingue el que llegó solo desde la
 /// documentación de la Empresa.
 /// </summary>
 public sealed record VersionDocumentoTec(
@@ -87,6 +87,7 @@ public sealed record RequerimientoTec(
     string? Falta,
     string? Criterio,
     AccionRequerimientoTec Accion,
+    bool AdmiteSubida,
     bool HayDocumento,
     bool EsAptitudMedica,
     IReadOnlyList<CriterioLecturaTec> Lectura,
@@ -98,7 +99,7 @@ public sealed record RequerimientoTec(
 /// </summary>
 /// <remarks>
 /// En ejecución lo implementa <see cref="RequerimientosTenantTecConBackend"/> (lectura inversa X-2, sin identidad del
-/// Gestor CAE). Todavía sin veredictos ni motivos (P0b) ni información del Centro.
+/// Gestor CAE), con el veredicto del Tenant TCE y su motivo de rechazo (callado en salud). Todavía sin información del Centro.
 /// </remarks>
 public interface IRequerimientosTenantTec
 {

@@ -14,17 +14,14 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// Las tres pantallas de configuración del Tenant TCE de Inbound (pantallas 19, 18 y 20 de la maqueta): rótulos, acciones, estados y
+/// Las pantallas de configuración del Tenant TCE de Inbound (pantallas 18 y 20 de la maqueta; «No aplica», la 19, vive ya en la fila del requisito y la prueba PanelRequerimientosContratoTests): rótulos, acciones, estados y
 /// estados vacíos. Los datos ficticios viven solo aquí: la pantalla real, sin backend fusionado, no pinta ninguno.
 /// </summary>
 public class InboundConfiguracionTests : BunitContext
 {
-    private static readonly Guid ContratoId = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
-    private static readonly Guid TrabajadorPilar = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
     private static readonly Guid TenantConservas = Guid.Parse("00000000-0000-0000-0000-0000000000b1");
     private static readonly Guid TenantPlasticos = Guid.Parse("00000000-0000-0000-0000-0000000000b2");
 
-    private readonly NoAplicaFalso _noAplica = new();
     private readonly ReglasFalso _reglas = new();
     private readonly GobiernoFalso _gobierno = new();
 
@@ -33,103 +30,9 @@ public class InboundConfiguracionTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
-        Services.AddScoped<IServicioNoAplica>(_ => _noAplica);
         Services.AddScoped<IServicioReglasAviso>(_ => _reglas);
         Services.AddScoped<IServicioGobiernoInbound>(_ => _gobierno);
         this.ConRolDeEscritura(Roles.Administrador);
-    }
-
-    // ---------------------------------------------------------------- «No aplica» (pantalla 19)
-
-    private static RequerimientoDeContrato Req(string nombre, OrigenRequerimiento origen, string entidad = "Empresa", bool n1 = false,
-        ExcepcionNoAplica? excepcion = null) =>
-        new(Guid.NewGuid(), nombre, "Sin vencimiento", entidad, entidad == "Trabajadores", origen, origen.ToString(), n1, EstadoRequerimientoContrato.PendienteDeSubir, string.Empty, excepcion);
-
-    private static RequerimientosDeContrato Contrato(params RequerimientoDeContrato[] filas) =>
-        new("Montajes Moncayo S.L.", "Planta Zaragoza Norte", "Logística Delta Sur S.A.", filas,
-            [new TrabajadorDelContrato(TrabajadorPilar, "Pilar Sanjuán Aznar", false), new TrabajadorDelContrato(Guid.NewGuid(), "Marta Gimeno Royo", true)]);
-
-    private IRenderedComponent<PanelRequerimientosContrato> RenderPanel() =>
-        Render<PanelRequerimientosContrato>(p => p
-            .Add(c => c.ContratoId, ContratoId).Add(c => c.TituloVacio, "Aún no se muestran los Requerimientos").Add(c => c.DescripcionVacio, "Llegarán con B-11."));
-
-    [Fact]
-    public void Los_requerimientos_sin_backend_enseñan_el_estado_vacio_y_ninguna_fila()
-    {
-        var cut = RenderPanel();
-
-        cut.Markup.Should().Contain("Aún no se muestran los Requerimientos");
-        cut.FindAll("table").Should().BeEmpty("sin backend no se inventa ninguna fila");
-    }
-
-    [Fact]
-    public void Los_requerimientos_pintan_rotulos_y_bloquean_No_aplica_en_legales_preventivos_y_N1()
-    {
-        var excepcion = new ExcepcionNoAplica(null, null, new DateOnly(2026, 12, 31), "Cubierta por la póliza del grupo", "Ricardo Ainsa Bel, director de operaciones");
-        _noAplica.Datos = Contrato(
-            Req("Certificado de estar al corriente con la TGSS", OrigenRequerimiento.Legal),
-            Req("Evaluación de riesgos", OrigenRequerimiento.Preventivo),
-            Req("Seguro propio de nivel uno", OrigenRequerimiento.ExigenciaDelCliente, n1: true),
-            Req("Permiso de trabajos en caliente", OrigenRequerimiento.Centro),
-            Req("Póliza de responsabilidad civil", OrigenRequerimiento.ExigenciaDelCliente, excepcion: excepcion));
-
-        var cut = RenderPanel();
-
-        foreach (var rotulo in new[] { "Requisito", "Entidad", "Origen", "Estado" })
-            cut.Markup.Should().Contain(rotulo);
-        var botones = cut.FindAll("tbody tr").Select(f => f.QuerySelector("button")!).ToList();
-        botones.Select(b => b.HasAttribute("disabled")).Should().Equal(true, true, true, false, false);
-        botones[3].TextContent.Trim().Should().Be("No aplica");
-        botones[4].TextContent.Trim().Should().Be("Editar");
-        cut.Markup.Should().Contain("No exigido en este contrato").And.Contain("hasta el 31/12/2026");
-        cut.Find("[data-pieza=nota-no-aplica]").TextContent.Should().Contain("Logística Delta Sur S.A.");
-    }
-
-    [Fact]
-    public async Task El_dialogo_No_aplica_exige_motivo_y_quien_autoriza_y_guarda_la_excepcion()
-    {
-        _noAplica.Datos = Contrato(Req("Aptitud médica", OrigenRequerimiento.Actividad, "Trabajadores"));
-        var cut = RenderPanel();
-
-        cut.Find("tbody button").Click();
-
-        cut.Markup.Should().Contain("Aptitud médica · Montajes Moncayo S.L. · Planta Zaragoza Norte");
-        foreach (var rotulo in new[] { "A quién se aplica", "Todos los Trabajadores del contrato", "Un Trabajador", "Duración", "Permanente", "Con vigencia", "Motivo", "Autorizado por, en Logística Delta Sur S.A.", "Así se verá" })
-            cut.Markup.Should().Contain(rotulo);
-        cut.Markup.Should().Contain("No exigido en este contrato");
-        Guardar(cut).HasAttribute("disabled").Should().BeTrue("falta el motivo");
-
-        cut.Find("textarea").Input("No maneja plataformas elevadoras");
-        Guardar(cut).HasAttribute("disabled").Should().BeTrue("falta quién lo autoriza");
-        Escribir(cut, "input[placeholder='Nombre y cargo']", "Ricardo Ainsa Bel, director de operaciones");
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Un Trabajador").Click();
-        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Elige un Trabajador"));
-        Guardar(cut).HasAttribute("disabled").Should().BeTrue("falta elegir el Trabajador: " + Guardar(cut).OuterHtml);
-        cut.Find("select").Change(TrabajadorPilar.ToString());
-        cut.Markup.Should().Contain("este requisito no bloquea a Pilar Sanjuán Aznar");
-        Guardar(cut).HasAttribute("disabled").Should().BeFalse(Guardar(cut).OuterHtml);
-
-        Guardar(cut).Click();
-        await cut.WaitForAssertionAsync(() => _noAplica.Guardadas.Should().ContainSingle());
-
-        var solicitud = _noAplica.Guardadas.Single();
-        solicitud.ContratoId.Should().Be(ContratoId);
-        solicitud.Excepcion.TrabajadorId.Should().Be(TrabajadorPilar);
-        solicitud.Excepcion.Hasta.Should().BeNull("es permanente");
-        solicitud.Excepcion.Motivo.Should().Be("No maneja plataformas elevadoras");
-    }
-
-    [Fact]
-    public void El_dialogo_No_aplica_no_ofrece_nada_sobre_un_requisito_que_no_lo_admite()
-    {
-        var legal = Req("Certificado TGSS", OrigenRequerimiento.Legal);
-        _noAplica.Datos = Contrato(legal);
-
-        var cut = Render<DialogoNoAplica>(p => p.Add(c => c.Visible, true).Add(c => c.Requerimiento, legal).Add(c => c.TenantTce, "Logística Delta Sur S.A."));
-
-        cut.Markup.Should().Contain("no admite «No aplica»");
-        cut.FindAll("textarea").Should().BeEmpty();
-        Guardar(cut).HasAttribute("disabled").Should().BeTrue();
     }
 
     // CampoTexto retrasa ValorChanged mientras se escribe y lo entrega al perder el foco.
@@ -358,62 +261,11 @@ public class InboundConfiguracionTests : BunitContext
     // ---------------------------------------------------------------- Revisión del revisor-puente: propiedades que faltaban
 
     [Fact]
-    public void Editar_una_excepcion_de_un_Trabajador_que_ya_no_esta_en_el_contrato_exige_elegir_otro_y_no_la_ensancha()
-    {
-        var ausente = new ExcepcionNoAplica(Guid.NewGuid(), "Sergio Abadía Tena", null, "No maneja plataformas", "Ricardo Ainsa Bel, director de operaciones");
-        _noAplica.Datos = Contrato(Req("Aptitud médica", OrigenRequerimiento.Actividad, "Trabajadores", excepcion: ausente));
-        var cut = RenderPanel();
-
-        cut.FindAll("tbody button").Single().Click();
-
-        cut.Markup.Should().Contain("Elige un Trabajador");
-        Guardar(cut).HasAttribute("disabled").Should().BeTrue("el Trabajador ya no está en el contrato: no se degrada a «todo el contrato»");
-        Guardar(cut).GetAttribute("title").Should().Contain("Falta elegir el Trabajador");
-    }
-
-    [Fact]
-    public void Una_excepcion_de_un_solo_Trabajador_o_vencida_no_sustituye_el_estado_real_del_requerimiento()
-    {
-        var soloUno = new ExcepcionNoAplica(TrabajadorPilar, "Pilar Sanjuán Aznar", null, "No maneja plataformas", "Ricardo Ainsa Bel, director de operaciones");
-        var vencida = new ExcepcionNoAplica(null, null, new DateOnly(2020, 1, 1), "Cubierta por la póliza del grupo", "Ricardo Ainsa Bel, director de operaciones");
-        var todo = new ExcepcionNoAplica(null, null, null, "Cubierta por la póliza del grupo", "Ricardo Ainsa Bel, director de operaciones");
-        _noAplica.Datos = Contrato(
-            Req("Aptitud médica", OrigenRequerimiento.Actividad, "Trabajadores", excepcion: soloUno),
-            Req("Seguro propio", OrigenRequerimiento.ExigenciaDelCliente, excepcion: vencida),
-            Req("Póliza de responsabilidad civil", OrigenRequerimiento.ExigenciaDelCliente, excepcion: todo));
-
-        var cut = RenderPanel();
-
-        var filas = cut.FindAll("tbody tr");
-        filas[0].TextContent.Should().Contain("Pendiente de subir").And.Contain("No exigido en este contrato: Pilar Sanjuán Aznar");
-        filas[1].TextContent.Should().Contain("Pendiente de subir").And.Contain("Excepción vencida el 01/01/2020").And.NotContain("No exigido en este contrato");
-        filas[2].TextContent.Should().Contain("No exigido en este contrato").And.NotContain("Pendiente de subir");
-    }
-
-    [Fact]
-    public void Reabrir_el_dialogo_de_una_excepcion_la_precarga_y_Editar_guarda_con_los_mismos_datos()
-    {
-        var existente = new ExcepcionNoAplica(null, null, new DateOnly(2099, 12, 31), "Cubierta por la póliza del grupo", "Ricardo Ainsa Bel, director de operaciones");
-        _noAplica.Datos = Contrato(Req("Póliza de responsabilidad civil", OrigenRequerimiento.ExigenciaDelCliente, excepcion: existente));
-        var cut = RenderPanel();
-
-        cut.Find("tbody button").Click();
-
-        cut.Find("textarea").GetAttribute("value").Should().BeNull();
-        cut.Find("textarea").TextContent.Should().Contain("Cubierta por la póliza del grupo");
-        cut.Find("input[placeholder='Nombre y cargo']").GetAttribute("value").Should().Be("Ricardo Ainsa Bel, director de operaciones");
-        cut.Markup.Should().Contain("Al vencer, el requisito vuelve a exigirse");
-        Guardar(cut).HasAttribute("disabled").Should().BeFalse();
-    }
-
-    [Fact]
     public void Un_rechazo_del_servidor_no_se_confunde_con_la_pantalla_sin_backend()
     {
-        _noAplica.Rechazo = "Sin permiso sobre este contrato";
         _reglas.Rechazo = "Sin permiso sobre las reglas";
         _gobierno.Rechazo = "Sin permiso sobre el gobierno";
 
-        RenderPanel().Markup.Should().Contain("No se pudieron cargar los requerimientos").And.Contain("Sin permiso sobre este contrato").And.Contain("Reintentar");
         Render<ReglasAvisoInbound>().Markup.Should().Contain("No se pudieron cargar las reglas").And.Contain("Sin permiso sobre las reglas").And.NotContain("no están disponibles");
         Render<GobiernoDeInbound>().Markup.Should().Contain("No se pudieron cargar las reglas de validación").And.Contain("Sin permiso sobre el gobierno").And.NotContain("no está disponible");
     }
@@ -466,13 +318,12 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Las_tres_pantallas_se_registran_con_su_implementacion_sin_backend_y_la_pestana_del_contrato_monta_el_panel()
+    public void Las_pantallas_de_configuracion_se_registran_con_su_implementacion_sin_backend_y_la_pestana_del_contrato_monta_el_panel()
     {
         var servicios = new ServiceCollection();
         CaeManager.Web.Features.Inbound.InboundServicios.Registrar(servicios);
         using var proveedor = servicios.BuildServiceProvider();
 
-        proveedor.GetRequiredService<IServicioNoAplica>().Should().BeOfType<ServicioNoAplicaSinBackend>();
         proveedor.GetRequiredService<IServicioReglasAviso>().Should().BeOfType<ServicioReglasAvisoSinBackend>();
         proveedor.GetRequiredService<IServicioGobiernoInbound>().Should().BeOfType<ServicioGobiernoInboundSinBackend>();
 
@@ -492,17 +343,6 @@ public class InboundConfiguracionTests : BunitContext
     [Fact]
     public async Task Un_rechazo_al_escribir_se_dice_dentro_y_no_se_da_por_guardado()
     {
-        // «No aplica»
-        _noAplica.Datos = Contrato(Req("Permiso de trabajos en caliente", OrigenRequerimiento.Centro));
-        _noAplica.RechazoAlGuardar = "El contrato ya no admite cambios";
-        var panel = RenderPanel();
-        panel.Find("tbody button").Click();
-        panel.Find("textarea").Input("Lo emite el Centro");
-        Escribir(panel, "input[placeholder='Nombre y cargo']", "Ricardo Ainsa Bel, director de operaciones");
-        Guardar(panel).Click();
-        await panel.WaitForAssertionAsync(() => panel.Markup.Should().Contain("El contrato ya no admite cambios"));
-        panel.Markup.Should().Contain("Autorizado por", "el diálogo sigue abierto");
-
         // Reglas de aviso: guardar y pausar
         _reglas.Datos = ReglasEjemplo();
         _reglas.RechazoAlEscribir = "Sin permiso para escribir";
@@ -522,28 +362,6 @@ public class InboundConfiguracionTests : BunitContext
         await gobierno.WaitForAssertionAsync(() => gobierno.Markup.Should().Contain("Sin permiso sobre el gobierno"));
         gobierno.Markup.Should().Contain("Hay cambios sin guardar.", "no se da por guardado");
         gobierno.FindAll("[role=switch]").Should().NotBeEmpty("la pantalla sigue con sus datos");
-    }
-
-    [Fact]
-    public void El_alcance_por_Trabajador_lo_decide_el_discriminador_y_no_el_texto_de_la_columna()
-    {
-        var porTrabajador = Req("Aptitud médica", OrigenRequerimiento.Actividad, "Trabajador") with { AplicaATrabajadores = true };
-        _noAplica.Datos = Contrato(porTrabajador);
-        var cut = RenderPanel();
-
-        cut.Find("tbody button").Click();
-
-        cut.Markup.Should().Contain("Todos los Trabajadores del contrato").And.Contain("Un Trabajador");
-    }
-
-    [Fact]
-    public void Con_un_contrato_que_ya_no_admite_cambios_No_aplica_no_se_ofrece()
-    {
-        _noAplica.Datos = Contrato(Req("Permiso de trabajos en caliente", OrigenRequerimiento.Centro));
-
-        var cut = Render<PanelRequerimientosContrato>(p => p.Add(c => c.ContratoId, ContratoId).Add(c => c.SoloLectura, true));
-
-        cut.Find("tbody button").HasAttribute("disabled").Should().BeTrue();
     }
 
     [Fact]
@@ -750,28 +568,6 @@ public class InboundConfiguracionTests : BunitContext
     {
         public override Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState> GetAuthenticationStateAsync() =>
             Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(principal));
-    }
-
-    private sealed class NoAplicaFalso : IServicioNoAplica
-    {
-        public RequerimientosDeContrato? Datos { get; set; }
-
-        public string? Rechazo { get; set; }
-
-        public List<SolicitudNoAplica> Guardadas { get; } = [];
-
-        public Task<RespuestaConfiguracion<RequerimientosDeContrato>> ObtenerAsync(Guid contratoId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Rechazo is not null ? RespuestaConfiguracion<RequerimientosDeContrato>.Rechazada(Rechazo)
-                : Datos is null ? RespuestaConfiguracion<RequerimientosDeContrato>.NoDisponible : RespuestaConfiguracion<RequerimientosDeContrato>.Correcta(Datos));
-
-        public string? RechazoAlGuardar { get; set; }
-
-        public Task<RespuestaConfiguracion<ExcepcionNoAplica>> GuardarAsync(SolicitudNoAplica solicitud, CancellationToken cancellationToken = default)
-        {
-            Guardadas.Add(solicitud);
-            if (RechazoAlGuardar is not null) return Task.FromResult(RespuestaConfiguracion<ExcepcionNoAplica>.Rechazada(RechazoAlGuardar));
-            return Task.FromResult(RespuestaConfiguracion<ExcepcionNoAplica>.Correcta(solicitud.Excepcion));
-        }
     }
 
     private sealed class ReglasFalso : IServicioReglasAviso

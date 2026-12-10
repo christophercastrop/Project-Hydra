@@ -22,9 +22,10 @@ public record ObtenerEmpresasContratistasQuery : IRequest<IReadOnlyList<EmpresaC
 /// <summary>
 /// Pide la misma capacidad que dar de alta el contrato de acceso (<see cref="CapacidadInbound.GestionarInbound"/>): la lista
 /// solo sirve para elegir la Empresa contratista de un alta, y sin esa capacidad sale vacía. Con papel Inbound, solo las
-/// contraparte sin Relación Empresarial y las Empresas contratistas de sus contratos de acceso; con otro papel y una Asignación de
-/// Cartera acotada, solo las Empresas de su cartera y las contraparte sin Relación Empresarial
-/// (<see cref="AlcanceEmpresasContratistas"/>): un Cliente empresarial o una Subcontrata fuera de ese conjunto no se nombran aquí.
+/// contraparte libres (sin rol de Outbound ni Relación Empresarial) y las Empresas contratistas de sus contratos de acceso; con
+/// otro papel y una Asignación de Cartera acotada, solo las Empresas de su cartera y las contraparte libres
+/// (<see cref="AlcanceEmpresasContratistas"/>): un Cliente empresarial o una Subcontrata fuera de ese conjunto no se nombran aquí,
+/// tampoco recién dados de alta y sin ninguna Relación Empresarial (R2-01).
 /// El Tenant lo deciden el filtro global de EF y la RLS de <c>Empresas</c>, y además se comprueba aquí contra
 /// <see cref="ITenantActual"/>, igual que en el alta (<c>CrearContratoAccesoCommand</c>): sin Tenant resuelto, la lista sale
 /// vacía. Aquí no se ignora ningún filtro.

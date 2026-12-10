@@ -9,18 +9,14 @@
 {
     var accion = r.Accion == AccionRequerimientoTec.Subir;
     <Drawer Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@r.Nombre"
-            Subtitulo="@($"{r.Empresa} · {r.Centro}")" Ancho="@(r.HayDocumento ? AnchoDrawer.Ancho : AnchoDrawer.Estandar)">
+            Subtitulo="@($"{r.Empresa} · {r.Centro}")" Ancho="@AnchoDe(r)">
         <ChildContent>
-            <div class="det-cuerpo @(r.HayDocumento ? "det-con-documento" : null)">
+            <div class="@ClaseCuerpo(r)">
                 @if (r.HayDocumento)
                 {
-                    <section class="det-visor" aria-label="@(_verAnterior is null ? Textos["DetUltimo"] : Textos["DetAnterior"])">
+                    <section class="det-visor" aria-label="@Textos["DetUltimo"]">
                         <div class="det-visor-cabecera">
-                            <strong>@(_verAnterior is null ? Textos["DetUltimo"] : Textos["DetAnterior"])</strong>
-                            @if (_verAnterior is not null)
-                            {
-                                <button type="button" class="det-enlace" @onclick="() => _verAnterior = null">@Textos["DetVolver"]</button>
-                            }
+                            <strong>@Textos["DetUltimo"]</strong>
                         </div>
                         @* shortcut: sin backend, cablear cuando entre B-11 (la URL del visor llega con el documento). *@
                         <p class="det-sub">@Textos["DetVisorNoDisponible"]</p>
@@ -38,7 +34,14 @@
 
                     @if (!r.HayDocumento)
                     {
-                        <p class="det-sub">@(accion ? Textos["DetSinDocumento"] : Textos["DetNoHayQueSubir"])</p>
+                        @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)
+                        {
+                            <p class="det-sub">@Textos["DetSinDocumento"]</p>
+                        }
+                        else
+                        {
+                            <p class="det-sub">@Textos["DetNoHayQueSubir"]</p>
+                        }
                     }
                     @if (!string.IsNullOrWhiteSpace(r.Motivo) && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
                     {
@@ -82,7 +85,6 @@
                                 {
                                     <li>
                                         <strong>@nivel.Nivel</strong>
-                                        <span class="det-sub">@Textos["DetNivelExige", nivel.Exige, nivel.Vence is { } vence ? PresentacionTenantTec.Fecha(vence) : "—"]</span>
                                     </li>
                                 }
                             </ul>
@@ -109,7 +111,14 @@
                                             <span class="det-sub">@PresentacionTenantTec.FechaHora(version.Fecha)</span>
                                             <Badge Tono="PresentacionTenantTec.TonoEstado(version.Estado)" Tamano="TamanoBadge.Pequeno">@PresentacionTenantTec.Estado(Textos, version.Estado)</Badge>
                                         </div>
-                                        <span>@(version.AportadoPorAutorizacionUnica ? Textos["DetAportado"] : Textos["DetSubidoPor", version.SubidoPor ?? string.Empty])</span>
+                                        @if (version.AportadoPorAutorizacionUnica)
+                                        {
+                                            <span>@Textos["DetAportado"]</span>
+                                        }
+                                        else if (!string.IsNullOrWhiteSpace(version.SubidoPor))
+                                        {
+                                            <span>@Textos["DetSubidoPor", version.SubidoPor]</span>
+                                        }
                                         @if (!string.IsNullOrWhiteSpace(version.Motivo))
                                         {
                                             <span class="det-sub">@version.Motivo</span>
@@ -117,14 +126,6 @@
                                         @if (version.Emision is { } emision)
                                         {
                                             <span class="det-sub">@Textos["DetEmision", PresentacionTenantTec.Fecha(emision)]</span>
-                                        }
-                                        @if (_verAnterior == version.Id)
-                                        {
-                                            <span class="det-sub">@Textos["DetALaVista"]</span>
-                                        }
-                                        else
-                                        {
-                                            <button type="button" class="det-enlace" @onclick="() => _verAnterior = version.Id">@Textos["DetVer"]</button>
                                         }
                                     </li>
                                 }
@@ -145,14 +146,16 @@
 }
 
 @code {
-    private Guid? _verAnterior;
-
     [Parameter] public RequerimientoTec? Requerimiento { get; set; }
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
 
     /// <summary>La persona pide subir el documento que falta: lleva a «Subir documento» de ese requerimiento.</summary>
     [Parameter] public EventCallback<Guid> OnSubir { get; set; }
+
+    private static AnchoDrawer AnchoDe(RequerimientoTec r) => r.HayDocumento ? AnchoDrawer.Ancho : AnchoDrawer.Estandar;
+
+    private static string ClaseCuerpo(RequerimientoTec r) => r.HayDocumento ? "det-cuerpo det-con-documento" : "det-cuerpo";
 
     private static string Signo(LecturaCampoTec resultado) => resultado switch
     {

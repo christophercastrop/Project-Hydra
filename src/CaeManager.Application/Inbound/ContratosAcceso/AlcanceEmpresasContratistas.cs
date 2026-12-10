@@ -9,9 +9,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 /// <summary>
 /// Qué Empresas puede elegir o reutilizar como Empresa contratista un Gestor CAE en el alta de un contrato de acceso (B-06,
 /// decisiones de la subcoordinadora de Inbound del 2026-11-24, pendientes de que Chris las confirme). Siempre entran las
-/// Empresas contraparte sin ninguna Relación Empresarial, ni como proveedora ni como cliente, vigente o cerrada: las que da de
-/// alta Inbound (<see cref="Empresa.CrearComoContraparte"/>) y no cuelgan de ningún Cliente empresarial. Además, según el papel
-/// y el alcance de quien mira:
+/// Empresas contraparte libres: las que da de alta Inbound (<see cref="Empresa.CrearComoContraparte"/>), sin rol de Outbound en
+/// la fila (ni Cliente empresarial ni Subcontrata) y sin ninguna Relación Empresarial, ni como proveedora ni como cliente,
+/// vigente o cerrada. Además, según el papel y el alcance de quien mira:
 /// <list type="bullet">
 /// <item><b>Papel Inbound</b> (<see cref="PapelActivo.Inbound"/>, opción 2): el papel Inbound no abre los lectores de Outbound
 /// del Tenant TCE (la regla de B-03 que sigue <c>AlcanceDatosService</c>), así que su cartera, aunque sea la del Tenant entero
@@ -30,18 +30,21 @@ namespace CaeManager.Application.Inbound.ContratosAcceso;
 /// <see cref="IAlcanceDatosService.ObtenerSubcontrataIdsVisiblesAsync"/>). Una lista <c>null</c> sin el Tenant entero cuenta
 /// como vacía: falla cerrado.</item>
 /// </list>
-/// El papel se lee en la Relación Empresarial y no en la nulidad de <c>EsCritico</c> o <c>NivelServicio</c>
-/// (ADR-011 § 2.3; trinquete <c>RolDeEmpresaPorDiscriminadorNoCreceTests</c>). Una relación cerrada también cuenta como rol, para
-/// que una Subcontrata que dejó de trabajar para un Cliente empresarial fuera de cartera no reaparezca como contraparte libre. Lo que
-/// esta regla no ve: un Cliente empresarial o una Subcontrata sin ninguna Relación Empresarial (recién dados de alta, sin nadie
-/// que trabaje para ellos ni Cliente empresarial para el que trabajen) cuentan como contraparte sin rol. El Tenant lo deciden el
-/// filtro global de EF y la RLS de <c>Empresas</c>, <c>RelacionesEmpresariales</c>, <c>ContratosAcceso</c> y <c>ParticipacionesContratoAcceso</c>; aquí no se ignora
-/// ningún filtro.
+/// Una contraparte libre no tiene rol de Outbound por ninguna de las dos vías con que hoy se reconoce: ni por la Relación
+/// Empresarial (una cerrada también cuenta, para que una Subcontrata que dejó de trabajar para un Cliente empresarial fuera de
+/// cartera no reaparezca como contraparte libre) ni por el discriminador de la fila (<c>EsCritico</c> o <c>NivelServicio</c>
+/// no nulos), que es lo único que distingue un Cliente empresarial o una Subcontrata recién dados de alta, sin ninguna Relación
+/// Empresarial, de una contraparte de Inbound (R2-01 de la auditoría multi-Tenant de Inbound del 2026-12-10). Es la misma
+/// definición de Cliente empresarial y de Subcontrata con la que <c>AlcanceDatosService</c> arma la cartera del Tenant entero; la
+/// lectura del discriminador es deuda de ADR-011 § 2.3, listada en el trinquete <c>RolDeEmpresaPorDiscriminadorNoCreceTests</c>,
+/// y pasa al puerto de clasificación cuando exista. El Tenant lo deciden el filtro global de EF y la RLS de <c>Empresas</c>,
+/// <c>RelacionesEmpresariales</c>, <c>ContratosAcceso</c> y <c>ParticipacionesContratoAcceso</c>; aquí no se ignora ningún
+/// filtro.
 /// </summary>
 internal static class AlcanceEmpresasContratistas
 {
     /// <summary>
-    /// Las Empresas que, además de las contraparte sin rol, puede elegir quien mira, o <c>null</c> si no se recorta nada (otro
+    /// Las Empresas que, además de las contraparte libres, puede elegir quien mira, o <c>null</c> si no se recorta nada (otro
     /// papel con el Tenant entero).
     /// </summary>
     internal static async Task<IReadOnlyList<Guid>?> IdsElegiblesAsync(
@@ -74,7 +77,8 @@ internal static class AlcanceEmpresasContratistas
         idsElegibles is null
             ? empresas
             : empresas.Where(e => idsElegibles.Contains(e.Id)
-                || (!e.EsPropia && !relaciones.Any(r => r.ProveedoraId == e.Id || r.ClienteId == e.Id)));
+                || (!e.EsPropia && e.EsCritico == null && e.NivelServicio == null
+                    && !relaciones.Any(r => r.ProveedoraId == e.Id || r.ClienteId == e.Id)));
 
     /// <summary>
     /// El universo entre el que se elige la Empresa contratista de un alta: las Empresas contraparte (<c>EsPropia = false</c>)
@@ -96,7 +100,7 @@ internal static class AlcanceEmpresasContratistas
         if (idsElegibles is null || idsElegibles.Contains(empresa.Id))
             return true;
 
-        return !empresa.EsPropia
+        return !empresa.EsPropia && empresa.EsCritico == null && empresa.NivelServicio == null
             && !await relaciones.AnyAsync(r => r.ProveedoraId == empresa.Id || r.ClienteId == empresa.Id, cancellationToken);
     }
 }
