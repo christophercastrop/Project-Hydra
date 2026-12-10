@@ -338,7 +338,7 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // exige el gate C1 a C3 del contrato y solo da el DNI de una asignación Confirmada. El contrato va interpolado como
         // parámetro de la consulta, no como texto.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM app_inbound_tce_asignaciones_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
+            """var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
 
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la

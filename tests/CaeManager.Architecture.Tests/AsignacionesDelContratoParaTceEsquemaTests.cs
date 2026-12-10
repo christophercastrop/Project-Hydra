@@ -24,7 +24,9 @@ public class AsignacionesDelContratoParaTceEsquemaTests
             .And.Contain("IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN")
             .And.Contain("USING ERRCODE = '25000'")
             .And.Contain("v_tce := public.app_ctx_tenant_id();")
-            .And.Contain("AT TIME ZONE 'Europe/Madrid'")
+            // El día del gate sale del reloj, no del inicio de la transacción (now()), que podría ser el día anterior.
+            .And.Contain("v_hoy := (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date;")
+            .And.NotContain("pg_catalog.now()")
             .And.Contain("SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, v_hoy);")
             // La sentencia que lee y traza vuelve a pasar el gate con el mismo Tenant TEC, consentimiento y Centro.
             .And.Contain("FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, v_hoy) l")
@@ -49,7 +51,7 @@ public class AsignacionesDelContratoParaTceEsquemaTests
         Sql.Should().Contain("WITH lec AS MATERIALIZED (")
             .And.Contain("""INSERT INTO public."AccesosLecturaInbound" """)
             .And.Contain("SELECT public.app_inbound_nuevo_id(), v_lec.tenant_contratista, NULL::uuid, v_lec.consentimiento_id, p_contrato,")
-            .And.Contain("v_tce, NULLIF(public.app_ctx_tenant_origen_id(), v_tce), v_usuario, NULL::uuid, 'Asignaciones', pg_catalog.now()")
+            .And.Contain("v_tce, NULLIF(public.app_ctx_tenant_origen_id(), v_tce), v_usuario, NULL::uuid, 'Asignaciones', pg_catalog.clock_timestamp()")
             .And.Contain("v_usuario := public.app_ctx_usuario_id();");
         System.Text.RegularExpressions.Regex.Matches(Sql, "INSERT ").Should().HaveCount(1, "la traza es la única escritura");
     }

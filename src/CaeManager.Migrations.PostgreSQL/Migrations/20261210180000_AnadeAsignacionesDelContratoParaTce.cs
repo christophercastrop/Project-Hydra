@@ -48,6 +48,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// transacción antes de llamar (<c>ExigirFueraDeTransaccion</c>).
     /// </para>
     /// <para>
+    /// <b>Fecha del gate.</b> El día de Madrid sale de <c>clock_timestamp()</c> y no de <c>now()</c>: en una transacción que
+    /// cruce la medianoche, <c>now()</c> seguiría dando el día anterior y alargaría la vigencia del contrato o de la
+    /// participación. La traza lleva el mismo instante de reloj.
+    /// </para>
+    /// <para>
     /// <b>Down.</b> Borra la función y devuelve el CHECK anterior. El CHECK se valida contra todas las filas, sin RLS: con
     /// una traza <c>Asignaciones</c> el Down falla y la transacción de la migración lo deshace todo, como en
     /// <c>AnadeLecturaPerfilesDelContratoInbound</c>.
@@ -82,7 +87,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
                 v_tce := public.app_ctx_tenant_id();
                 v_usuario := public.app_ctx_usuario_id();
-                v_hoy := (pg_catalog.now() AT TIME ZONE 'Europe/Madrid')::date;
+                v_hoy := (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date;
                 SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, v_hoy);
                 IF NOT FOUND THEN
                     RETURN;
@@ -98,7 +103,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         INSERT INTO public."AccesosLecturaInbound" ("Id", "TenantId", "AutorizacionId", "ConsentimientoId", "ContratoAccesoId",
                                                                     "TenantLectorId", "TenantOrigenLectorId", "UsuarioId", "DocumentoId", "Tipo", "MomentoUtc")
                         SELECT public.app_inbound_nuevo_id(), v_lec.tenant_contratista, NULL::uuid, v_lec.consentimiento_id, p_contrato,
-                               v_tce, NULLIF(public.app_ctx_tenant_origen_id(), v_tce), v_usuario, NULL::uuid, 'Asignaciones', pg_catalog.now()
+                               v_tce, NULLIF(public.app_ctx_tenant_origen_id(), v_tce), v_usuario, NULL::uuid, 'Asignaciones', pg_catalog.clock_timestamp()
                           FROM lec)
                     SELECT a."Id", a."TrabajadorId", t."Nombre"::text, t."Apellidos"::text,
                            CASE WHEN a."Estado" = 'Confirmada' THEN t."Dni"::text END,

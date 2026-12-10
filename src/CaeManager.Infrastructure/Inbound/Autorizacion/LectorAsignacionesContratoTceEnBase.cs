@@ -18,7 +18,7 @@ public class LectorAsignacionesContratoTceEnBase(CaeManagerDbContext dbContext) 
         Guid contratoAccesoId, CancellationToken cancellationToken = default)
     {
         ExigirFueraDeTransaccion();
-        var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM app_inbound_tce_asignaciones_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);
+        var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);
         return filas
             .Select(f => new AsignacionContratoTceLeida(
                 f.AsignacionId, f.TrabajadorId, f.Nombre, f.Apellidos, f.Dni, f.Estado, f.CentroId, f.AsignadaEnUtc, f.DecididaEnUtc))
