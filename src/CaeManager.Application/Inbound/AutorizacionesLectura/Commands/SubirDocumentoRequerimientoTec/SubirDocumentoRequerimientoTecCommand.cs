@@ -149,8 +149,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
 
         // D8: la clave tiene que ser una de las filas que la Query calcula, la única definición de sujeto asignado (con la
-        // máscara de contratación y el «No aplica» de cada nivel ya aplicados).
-        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(), cancellationToken);
+        // máscara de contratación y el «No aplica» de cada nivel ya aplicados). Sin veredictos: aquí solo cuenta la
+        // aplicabilidad, y la subida no depende de lo que el Tenant TCE haya dicho de otro documento.
+        var filas = await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), cancellationToken);
         var requerimiento = filas.FirstOrDefault(f => f.ContratoAccesoId == request.ContratoAccesoId
                                                       && f.TipoDocumentoId == request.TipoDocumentoId
                                                       && f.Sujeto == request.Sujeto && f.SujetoId == request.SujetoId);

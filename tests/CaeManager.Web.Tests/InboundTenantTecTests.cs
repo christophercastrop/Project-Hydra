@@ -41,7 +41,7 @@ public sealed class InboundTenantTecTests : BunitContext
             "Planta Zaragoza Norte", estado, VigenciaRequerimientoTec.Vigente, new DateOnly(2027, 3, 4), 2, motivo, null,
             "Certificado con resultado «Apto».", accion, accion == AccionRequerimientoTec.Subir, conDocumento, aptitud,
             [new CriterioLecturaTec("Fecha de emisión", LecturaCampoTec.Correcto), new CriterioLecturaTec("Firma y sello", LecturaCampoTec.Error)],
-            niveles ?? [new NivelRequerimientoTec("Legal", "Aptitud médica", new DateOnly(2027, 3, 4))],
+            niveles ?? [new NivelRequerimientoTec("Legal")],
             historial ?? []);
 
     private static IReadOnlyList<RequerimientoTec> Datos() =>
@@ -49,8 +49,8 @@ public sealed class InboundTenantTecTests : BunitContext
         Requerimiento(PendienteId, "Logística Delta Sur S.A.", "Aptitud médica", EstadoRequerimientoTec.PendienteDeSubir, AccionRequerimientoTec.Subir,
             aptitud: true, niveles:
             [
-                new NivelRequerimientoTec("Legal", "Aptitud médica", new DateOnly(2027, 3, 4)),
-                new NivelRequerimientoTec("Riesgo", "Aptitud médica", new DateOnly(2027, 3, 4)),
+                new NivelRequerimientoTec("Legal"),
+                new NivelRequerimientoTec("Riesgo"),
             ]),
         Requerimiento(RechazadoId, "Logística Delta Sur S.A.", "Formación en altura", EstadoRequerimientoTec.Rechazado, AccionRequerimientoTec.Subir,
             motivo: "Documento ilegible", conDocumento: true,
