@@ -1,9 +1,9 @@
-using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.InformacionCentro;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.InformacionDelCentro;
+using CaeManager.Web.Features.Inbound.InformacionDelCentro.Recursos;
 using FluentAssertions;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +26,7 @@ public class InformacionDelCentroConBackendTests
         public IReadOnlyList<InformacionCentroDto> Documentos { get; init; } = [];
         public Result<Guid> Respuesta { get; init; } = Result.Exito(Guid.NewGuid());
         public Exception? Excepcion { get; init; }
+        public bool PuedePublicar { get; init; } = true;
         public List<object> Peticiones { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -36,8 +37,9 @@ public class InformacionDelCentroConBackendTests
             return Task.FromResult((TResponse)(request switch
             {
                 ObtenerInformacionCentroQuery => (object)Documentos,
-                ObtenerCentrosParaSelectorQuery => (IReadOnlyList<CentroSelectorDto>)
-                    [new(Guid.NewGuid(), "Planta Zaragoza Norte", "", ""), new(Guid.NewGuid(), "Almacén Sur", "", "")],
+                ObtenerCentrosParaPublicarInformacionQuery => PuedePublicar
+                    ? (IReadOnlyList<CentroParaPublicarInformacionDto>)[new(Guid.NewGuid(), "Planta Zaragoza Norte"), new(Guid.NewGuid(), "Almacén Sur")]
+                    : null!,
                 PublicarInformacionCentroCommand or PublicarVersionInformacionCentroCommand => Respuesta,
                 _ => throw new NotSupportedException(request.GetType().Name),
             }));
@@ -51,9 +53,12 @@ public class InformacionDelCentroConBackendTests
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default) where TNotification : INotification => Task.CompletedTask;
     }
 
-    private static InformacionDelCentroConBackend Adaptador(MediadorFalso mediador) =>
-        new(mediador, new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider()
-            .GetRequiredService<IStringLocalizer<TextosContratosAcceso>>());
+    private static InformacionDelCentroConBackend Adaptador(MediadorFalso mediador)
+    {
+        var servicios = new ServiceCollection().AddLogging().AddLocalization().BuildServiceProvider();
+        return new(mediador, servicios.GetRequiredService<IStringLocalizer<TextosContratosAcceso>>(),
+            servicios.GetRequiredService<IStringLocalizer<TextosInformacionDelCentro>>());
+    }
 
     private static VersionInformacionCentroDto Version(int numero, string? cambio, DateTime publicada) =>
         new(Guid.NewGuid(), numero, "normas.pdf", new string('a', 64), cambio, publicada, DateOnly.FromDateTime(publicada).AddDays(7), null);
@@ -127,11 +132,27 @@ public class InformacionDelCentroConBackendTests
     }
 
     [Fact]
-    public async Task Los_Centros_salen_ordenados_por_nombre()
+    public async Task Los_Centros_salen_de_una_peticion_de_Inbound_ordenados_por_nombre()
     {
-        var centros = await Adaptador(new MediadorFalso()).CentrosAsync();
+        var mediador = new MediadorFalso();
 
-        centros!.Select(c => c.Nombre).Should().Equal("Almacén Sur", "Planta Zaragoza Norte");
+        var centros = await Adaptador(mediador).CentrosAsync();
+
+        centros!.PuedePublicar.Should().BeTrue();
+        centros.Centros.Select(c => c.Nombre).Should().Equal("Almacén Sur", "Planta Zaragoza Norte");
+        // La frontera: con papel Inbound, el alcance de gestión solo existe dentro de una petición de Inbound (Codex, ronda 1);
+        // el selector del Núcleo corre fuera y no da Centros al Gestor CAE de un Operador CAE externo.
+        var peticion = mediador.Peticiones.Should().ContainSingle().Which;
+        peticion.Should().BeOfType<ObtenerCentrosParaPublicarInformacionQuery>();
+        CaeManager.Application.Common.AmbitoPeticionInbound.EsDeInbound(peticion.GetType()).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Sin_la_capacidad_de_publicar_no_hay_publicacion()
+    {
+        var centros = await Adaptador(new MediadorFalso { PuedePublicar = false }).CentrosAsync();
+
+        centros.Should().Be(CentrosParaPublicar.SinPublicacion);
     }
 
     [Theory]

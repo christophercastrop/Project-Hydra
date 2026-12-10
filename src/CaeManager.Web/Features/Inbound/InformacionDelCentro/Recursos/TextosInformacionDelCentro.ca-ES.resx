@@ -16,7 +16,246 @@
     <value>Editar document</value>
   </data>
   <data name="VuelveAElegirPdf" xml:space="preserve">
-    <comment>{0}: el rótulo del botón EditarDocumento.</comment>
     <value>Torna a triar el document PDF: tanca i obre «{0}».</value>
+  </data>
+  <data name="TituloPagina" xml:space="preserve">
+    <value>Informació del Centre</value>
+  </data>
+  <data name="TituloPestana" xml:space="preserve">
+    <value>Informació del Centre — {0}</value>
+  </data>
+  <data name="AnadirDocumento" xml:space="preserve">
+    <value>Afegir document</value>
+  </data>
+  <data name="Subtitulo" xml:space="preserve">
+    <value>El que cada Centre lliura a les Empreses contractistes. Una versió nova torna a demanar la signatura o la lectura.</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No s'ha pogut carregar la informació del Centre</value>
+  </data>
+  <data name="ErrorCargaDescripcion" xml:space="preserve">
+    <value>Torna-ho a provar d'aquí a uns segons.</value>
+  </data>
+  <data name="VacioTitulo" xml:space="preserve">
+    <value>Cap Centre no ha publicat informació</value>
+  </data>
+  <data name="VacioDescripcion" xml:space="preserve">
+    <value>Quan s'afegeixi un document, apareixerà aquí amb l'acusament de cada Empresa contractista.</value>
+  </data>
+  <data name="FiltrarAria" xml:space="preserve">
+    <value>Filtrar Informació del Centre</value>
+  </data>
+  <data name="FiltrarBuscador" xml:space="preserve">
+    <value>Filtrar: document o Centre</value>
+  </data>
+  <data name="FiltrarAcuses" xml:space="preserve">
+    <value>Filtrar per acusaments</value>
+  </data>
+  <data name="Centro" xml:space="preserve">
+    <value>Centre</value>
+  </data>
+  <data name="Modalidad" xml:space="preserve">
+    <value>Modalitat</value>
+  </data>
+  <data name="SinCoincidenciasTitulo" xml:space="preserve">
+    <value>Cap document no coincideix amb els filtres</value>
+  </data>
+  <data name="SinCoincidenciasDescripcion" xml:space="preserve">
+    <value>Prova amb una altra cerca o treu algun filtre.</value>
+  </data>
+  <data name="QuitarFiltros" xml:space="preserve">
+    <value>Treure filtres</value>
+  </data>
+  <data name="Documento" xml:space="preserve">
+    <value>Document</value>
+  </data>
+  <data name="Version" xml:space="preserve">
+    <value>Versió</value>
+  </data>
+  <data name="Empresas" xml:space="preserve">
+    <value>Empreses</value>
+  </data>
+  <data name="Firmado" xml:space="preserve">
+    <value>Signat</value>
+  </data>
+  <data name="Leido" xml:space="preserve">
+    <value>Llegit</value>
+  </data>
+  <data name="DetalleDocumento" xml:space="preserve">
+    <value>Detall del document</value>
+  </data>
+  <data name="PendientesFirmaUna" xml:space="preserve">
+    <value>{0} Empresa contractista no ha signat la {1}, publicada el {2}.</value>
+  </data>
+  <data name="PendientesFirmaVarias" xml:space="preserve">
+    <value>{0} Empreses contractistes no han signat la {1}, publicada el {2}.</value>
+  </data>
+  <data name="PendientesLecturaUna" xml:space="preserve">
+    <value>{0} Empresa contractista no ha llegit la {1}, publicada el {2}.</value>
+  </data>
+  <data name="PendientesLecturaVarias" xml:space="preserve">
+    <value>{0} Empreses contractistes no han llegit la {1}, publicada el {2}.</value>
+  </data>
+  <data name="EmpresasDeLaVersion" xml:space="preserve">
+    <value>Empreses contractistes · versió {0}</value>
+  </data>
+  <data name="Versiones" xml:space="preserve">
+    <value>Versions</value>
+  </data>
+  <data name="CambioVigente" xml:space="preserve">
+    <value>{0} (vigent)</value>
+  </data>
+  <data name="RevisarPublicacion" xml:space="preserve">
+    <value>Revisar la publicació</value>
+  </data>
+  <data name="CancelarDocumento" xml:space="preserve">
+    <value>Cancel·lar document</value>
+  </data>
+  <data name="CampoTitulo" xml:space="preserve">
+    <value>Títol *</value>
+  </data>
+  <data name="PlaceholderTitulo" xml:space="preserve">
+    <value>Ex.: Evacuació de la nau de picking</value>
+  </data>
+  <data name="CampoTipo" xml:space="preserve">
+    <value>Tipus *</value>
+  </data>
+  <data name="ModalidadAcuse" xml:space="preserve">
+    <value>Modalitat de l'acusament</value>
+  </data>
+  <data name="DocumentoPdf" xml:space="preserve">
+    <value>Document PDF</value>
+  </data>
+  <data name="SubirPdf" xml:space="preserve">
+    <value>Pujar document PDF</value>
+  </data>
+  <data name="NingunDocumento" xml:space="preserve">
+    <value>Cap document pujat</value>
+  </data>
+  <data name="CampoCambio" xml:space="preserve">
+    <value>Què canvia en la versió {0} *</value>
+  </data>
+  <data name="PlaceholderCambio" xml:space="preserve">
+    <value>Ex.: Nou punt de trobada</value>
+  </data>
+  <data name="ReabreUna" xml:space="preserve">
+    <value>En publicar es crea la {0}: {1} Empresa contractista torna a donar el seu acusament.</value>
+  </data>
+  <data name="ReabreVarias" xml:space="preserve">
+    <value>En publicar es crea la {0}: {1} Empreses contractistes tornen a donar el seu acusament.</value>
+  </data>
+  <data name="TituloModal" xml:space="preserve">
+    <value>Publicar la {0} de «{1}»</value>
+  </data>
+  <data name="PublicarVersionNueva" xml:space="preserve">
+    <value>Publicar versió nova</value>
+  </data>
+  <data name="CancelarPublicacion" xml:space="preserve">
+    <value>Cancel·lar publicació</value>
+  </data>
+  <data name="PlazoUna" xml:space="preserve">
+    <value>L'Empresa contractista tindrà un termini per al nou acusament.</value>
+  </data>
+  <data name="PlazoVarias" xml:space="preserve">
+    <value>Les {0} Empreses contractistes tindran un termini per al nou acusament.</value>
+  </data>
+  <data name="PlazoEtiqueta" xml:space="preserve">
+    <value>Termini per al nou acusament</value>
+  </data>
+  <data name="PlazoDias" xml:space="preserve">
+    <value>{0} dies</value>
+  </data>
+  <data name="Venceria" xml:space="preserve">
+    <value>Venceria el {0}.</value>
+  </data>
+  <data name="TipoRiesgos" xml:space="preserve">
+    <value>Informació de riscos</value>
+  </data>
+  <data name="TipoEmergencia" xml:space="preserve">
+    <value>Mesures d'emergència</value>
+  </data>
+  <data name="TipoOtra" xml:space="preserve">
+    <value>Altra instrucció</value>
+  </data>
+  <data name="ConAcusesPendientes" xml:space="preserve">
+    <value>Amb acusaments pendents</value>
+  </data>
+  <data name="AlDia" xml:space="preserve">
+    <value>Al dia</value>
+  </data>
+  <data name="TodasAlDia" xml:space="preserve">
+    <value>Totes al dia</value>
+  </data>
+  <data name="AcuseParcialFirma" xml:space="preserve">
+    <value>{0} de {1} han signat</value>
+  </data>
+  <data name="AcuseParcialLectura" xml:space="preserve">
+    <value>{0} de {1} han llegit</value>
+  </data>
+  <data name="SubtituloAlta" xml:space="preserve">
+    <value>{0} · es publica com a v1</value>
+  </data>
+  <data name="ErrorCentros" xml:space="preserve">
+    <value>No s'han pogut carregar els Centres</value>
+  </data>
+  <data name="SinCentros" xml:space="preserve">
+    <value>No hi ha Centres donats d'alta.</value>
+  </data>
+  <data name="FaltaTitulo" xml:space="preserve">
+    <value>Falta el títol.</value>
+  </data>
+  <data name="FaltaPdf" xml:space="preserve">
+    <value>Falta el document PDF.</value>
+  </data>
+  <data name="FaltaCambio" xml:space="preserve">
+    <value>Explica què canvia en la versió nova.</value>
+  </data>
+  <data name="ToastAlta" xml:space="preserve">
+    <value>Document afegit a la v1.</value>
+  </data>
+  <data name="ToastAltaUna" xml:space="preserve">
+    <value>Document afegit a la v1. Es demana l'acusament a 1 Empresa contractista.</value>
+  </data>
+  <data name="ToastAltaVarias" xml:space="preserve">
+    <value>Document afegit a la v1. Es demana l'acusament a {0} Empreses contractistes.</value>
+  </data>
+  <data name="ToastVersion" xml:space="preserve">
+    <value>{0} publicada.</value>
+  </data>
+  <data name="ToastVersionUna" xml:space="preserve">
+    <value>{0} publicada. L'Empresa contractista té fins al {1} per al nou acusament.</value>
+  </data>
+  <data name="ToastVersionVarias" xml:space="preserve">
+    <value>{0} publicada. Les {1} Empreses contractistes tenen fins al {2} per al nou acusament.</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No hem pogut desar els canvis. Torna-ho a provar d'aquí a uns segons.</value>
+  </data>
+  <data name="PrimeraVersion" xml:space="preserve">
+    <value>Primera versió</value>
+  </data>
+  <data name="QuienFirmo" xml:space="preserve">
+    <value>Ho va signar {0} · {1}</value>
+  </data>
+  <data name="QuienLeyo" xml:space="preserve">
+    <value>Ho va llegir {0} · {1}</value>
+  </data>
+  <data name="EstadoFirmado" xml:space="preserve">
+    <value>Signat {0}</value>
+  </data>
+  <data name="EstadoLeido" xml:space="preserve">
+    <value>Llegit {0}</value>
+  </data>
+  <data name="AcusePendienteVence" xml:space="preserve">
+    <value>Acusament pendent · venç el {0}</value>
+  </data>
+  <data name="SinFirmar" xml:space="preserve">
+    <value>Sense signar</value>
+  </data>
+  <data name="SinLeer" xml:space="preserve">
+    <value>Sense llegir</value>
+  </data>
+  <data name="SinFirmante" xml:space="preserve">
+    <value>No hi consta nom ni càrrec</value>
   </data>
 </root>

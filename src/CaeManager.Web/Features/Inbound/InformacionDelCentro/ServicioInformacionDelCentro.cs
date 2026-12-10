@@ -24,12 +24,12 @@ public sealed record VersionInformacion(string Version, DateOnly Fecha, string C
 /// <summary>
 /// Un documento de Información del Centro con su versión vigente y los acuses de las Empresas contratistas a las que se les
 /// pide. <see cref="Token"/> es la versión del documento para la concurrencia optimista al publicar una versión nueva, y
-/// <see cref="Numero"/> el número de la vigente.
+/// <see cref="Numero"/> el número de la vigente y <see cref="Vence"/> el plazo del acuse que fijó su publicación.
 /// </summary>
 public sealed record DocumentoInformacionCentro(
     Guid Id, Guid CentroId, string Centro, string Nombre, string Tipo, ModalidadInformacion Modalidad,
     string Version, DateOnly Fecha, IReadOnlyList<AcuseEmpresaContratista> Empresas,
-    IReadOnlyList<VersionInformacion> Versiones, Guid Token = default, int Numero = 1)
+    IReadOnlyList<VersionInformacion> Versiones, Guid Token = default, int Numero = 1, DateOnly? Vence = null)
 {
     public int EmpresasTotal => Empresas.Count;
 
@@ -44,6 +44,15 @@ public sealed record DocumentoInformacionCentro(
 
 /// <summary>Un Centro en el que el usuario puede añadir un documento.</summary>
 public sealed record CentroInformacion(Guid Id, string Nombre);
+
+/// <summary>
+/// Si el usuario puede publicar (la capacidad Gestionar del lado del Tenant TCE, que no tiene con papel Outbound ni con un rol
+/// sin escritura) y, si puede, los Centros en los que el Command publicaría.
+/// </summary>
+public sealed record CentrosParaPublicar(bool PuedePublicar, IReadOnlyList<CentroInformacion> Centros)
+{
+    public static CentrosParaPublicar SinPublicacion { get; } = new(false, []);
+}
 
 /// <summary>Un PDF elegido en el formulario, con su nombre original.</summary>
 public sealed record ArchivoInformacion(byte[] Contenido, string Nombre);
@@ -66,8 +75,8 @@ public interface IInformacionDelCentro
     /// <param name="centroId">Solo los documentos de este Centro; null para los de todos los Centros.</param>
     Task<IReadOnlyList<DocumentoInformacionCentro>?> ListarAsync(Guid? centroId, CancellationToken cancellationToken = default);
 
-    /// <summary>Los Centros del alcance del usuario, para elegir dónde añadir un documento.</summary>
-    Task<IReadOnlyList<CentroInformacion>?> CentrosAsync(CancellationToken cancellationToken = default);
+    /// <summary>Si el usuario puede publicar y en qué Centros; null si no se pudo leer.</summary>
+    Task<CentrosParaPublicar?> CentrosAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Añade un documento y publica su v1.</summary>
     Task<ResultadoPublicacion> PublicarAsync(

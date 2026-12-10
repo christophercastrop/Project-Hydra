@@ -52,8 +52,25 @@ public class InformacionDelCentroPaginaTests : BunitContext
         public int Reservas => _reservas.Count;
         public bool SinHueco { get; set; }
 
+        /// <summary>Si está puesta, cada reserva espera a que el test la abra: el presupuesto está lleno y la cola avanza despacio.</summary>
+        public TaskCompletionSource? Espera { get; set; }
+        public int EsperasCanceladas { get; private set; }
+
         public async ValueTask<CaeManager.Application.Common.ReservaMemoriaDocumentos> ReservarAsync(long bytes, CancellationToken cancellationToken = default)
         {
+            if (Espera is { } espera)
+            {
+                try
+                {
+                    await espera.Task.WaitAsync(cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    EsperasCanceladas++;
+                    throw;
+                }
+            }
+
             if (SinHueco)
                 throw new CaeManager.Application.Common.PresupuestoMemoriaAgotadoException();
             var reserva = await _real.ReservarAsync(bytes, cancellationToken);
@@ -94,6 +111,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         public IReadOnlyList<DocumentoInformacionCentro>? Documentos { get; set; } = [];
         public IReadOnlyList<CentroInformacion>? Centros { get; set; } =
             [new(CentroSur, "Almacén Sur"), new(CentroNorte, "Planta Zaragoza Norte")];
+        public bool PuedePublicar { get; set; } = true;
         public ResultadoPublicacion Respuesta { get; set; } = ResultadoPublicacion.Publicada(Guid.NewGuid());
         public List<(Guid CentroId, string Nombre, TipoInformacion Tipo, ModalidadInformacion Modalidad, ArchivoInformacion Archivo)> Altas { get; } = [];
         public List<(Guid DocumentoId, Guid Token, ArchivoInformacion Archivo, string Cambio)> Versiones { get; } = [];
@@ -105,7 +123,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         public List<long> RetenidoAlPublicar { get; } = [];
         public Action? AlPublicar { get; set; }
 
-        /// <summary>Si está puesta, la publicación de una versión espera a que el test la abra (respuesta tardía del servidor).</summary>
+        /// <summary>Si está puesta, la publicación espera a que el test la abra (respuesta tardía del servidor).</summary>
         public TaskCompletionSource? Puerta { get; set; }
 
         public Task<IReadOnlyList<DocumentoInformacionCentro>?> ListarAsync(Guid? centroId, CancellationToken cancellationToken = default)
@@ -114,17 +132,19 @@ public class InformacionDelCentroPaginaTests : BunitContext
             return Task.FromResult(Documentos);
         }
 
-        public Task<IReadOnlyList<CentroInformacion>?> CentrosAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Centros);
+        public Task<CentrosParaPublicar?> CentrosAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(Centros is null ? null : PuedePublicar ? new CentrosParaPublicar(true, Centros) : CentrosParaPublicar.SinPublicacion);
 
-        public Task<ResultadoPublicacion> PublicarAsync(
+        public async Task<ResultadoPublicacion> PublicarAsync(
             Guid centroId, string nombre, TipoInformacion tipo, ModalidadInformacion modalidad, ArchivoInformacion archivo,
             CancellationToken cancellationToken = default)
         {
             RetenidoAlPublicar.Add(Retenido());
             AlPublicar?.Invoke();
             Altas.Add((centroId, nombre, tipo, modalidad, archivo));
-            return Task.FromResult(Respuesta);
+            if (Puerta is { } puerta)
+                await puerta.Task;
+            return Respuesta;
         }
 
         public async Task<ResultadoPublicacion> PublicarVersionAsync(
@@ -271,6 +291,16 @@ public class InformacionDelCentroPaginaTests : BunitContext
         var token = Guid.NewGuid();
         var documento = Documento("Normas de seguridad del Centro", alDia: true, token);
         _servicio.Documentos = [documento];
+        // Lo persistido: la v6 con su plazo (el 16/12, no el de «hoy + 7» con el reloj de ahora) y dos Empresas contratistas,
+        // no la que se vio al abrir el cajón (Codex, ronda 1).
+        var persistida = documento with
+        {
+            Version = "v6",
+            Numero = 6,
+            Vence = new DateOnly(2026, 12, 16),
+            Empresas = [.. documento.Empresas, new AcuseEmpresaContratista("Electro Aragón S.L.", false, "Acuse pendiente", "")],
+        };
+        _servicio.AlPublicar = () => _servicio.Documentos = [persistida];
         var cut = await CargadaAsync();
 
         await cut.Find("[data-accion=editar-documento]").ClickAsync(new MouseEventArgs());
@@ -303,7 +333,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         version.Cambio.Should().Be("Nuevo punto de encuentro");
         version.Archivo.Contenido.Should().Equal(Pdf);
         await cut.WaitForAssertionAsync(() => Toasts.Select(t => t.Mensaje).Should()
-            .Contain("v6 publicada. La Empresa contratista tiene hasta el 17/12/2026 para el nuevo acuse."), Plazo);
+            .Contain("v6 publicada. Las 2 Empresas contratistas tienen hasta el 16/12/2026 para el nuevo acuse."), Plazo);
         _presupuesto.Retenido.Should().Be(0);
     }
 
@@ -562,5 +592,101 @@ public class InformacionDelCentroPaginaTests : BunitContext
 
         cut.Find("h1").TextContent.Should().Contain("Información del Centro");
         cut.FindAll(".cabecera-pagina-kicker").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Sin_poder_publicar_no_ofrece_anadir_ni_editar()
+    {
+        // Papel Outbound o rol sin escritura en el lado del Tenant TCE: la Query de Centros responde sin publicación.
+        _servicio.PuedePublicar = false;
+        _servicio.Documentos = [Documento("Normas de seguridad del Centro", alDia: true)];
+
+        var cut = await CargadaAsync();
+
+        cut.FindAll("[data-accion=anadir-documento]").Should().BeEmpty();
+        cut.FindAll("[data-accion=editar-documento]").Should().BeEmpty();
+        cut.Find("[data-pieza=detalle-documento]").TextContent.Should().Contain("Normas de seguridad del Centro");
+    }
+
+    [Fact]
+    public async Task Cerrar_el_modal_con_la_X_mientras_se_espera_hueco_tras_un_rechazo_cancela_la_espera_y_no_retiene_el_PDF()
+    {
+        _servicio.Documentos = [Documento("Normas de seguridad del Centro", alDia: true)];
+        _servicio.Respuesta = new ResultadoPublicacion("Otra persona ha publicado una versión: recarga el documento.");
+        var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Tras el rechazo, el presupuesto está lleno: volver a reservar el PDF espera hueco.
+        _servicio.AlPublicar = () => _presupuesto.Espera = espera;
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=editar-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Qué cambia en la versión v6"), Plazo);
+        await EscribirAsync(cut, "input[data-campo=cambio]", "Nuevo punto de encuentro");
+        await SubirAsync(cut);
+        await GuardarDrawerAsync(cut);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Publicar la v6"), Plazo);
+
+        var publicacion = PulsarAsync(cut, "Publicar versión nueva");
+        await cut.WaitForAssertionAsync(() => _servicio.Versiones.Should().ContainSingle(), Plazo);
+        _presupuesto.Retenido.Should().Be(0, "mientras espera hueco, el PDF no tiene reserva");
+
+        await cut.Find(".modal-cerrar").ClickAsync(new MouseEventArgs());
+        await DescartarAsync(cut);
+
+        await cut.WaitForAssertionAsync(() => _presupuesto.EsperasCanceladas.Should().Be(1, "la X cancela la espera de hueco"), Plazo);
+        espera.SetResult();
+        await publicacion;
+        _presupuesto.Reservas.Should().Be(1, "solo la lectura inicial reservó: la espera cancelada no reserva al abrirse hueco");
+        _presupuesto.Retenido.Should().Be(0);
+        _alerta.Excepciones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Desmontar_la_pagina_mientras_se_espera_hueco_tras_un_rechazo_cancela_la_espera()
+    {
+        _servicio.Respuesta = new ResultadoPublicacion("El archivo no es un PDF válido.");
+        _servicio.AlPublicar = () => _presupuesto.Espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=anadir-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("se publica como v1"), Plazo);
+        await EscribirAsync(cut, "input[data-campo=titulo]", "Plan de evacuación");
+        await SubirAsync(cut);
+        var guardado = GuardarDrawerAsync(cut);
+        await cut.WaitForAssertionAsync(() => _servicio.Altas.Should().ContainSingle(), Plazo);
+
+        await cut.InvokeAsync(() => cut.Instance.Dispose());
+
+        await guardado;
+        _presupuesto.EsperasCanceladas.Should().Be(1, "el desmontaje cancela la espera de hueco");
+        _presupuesto.Retenido.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_alta_que_termina_tras_cerrar_y_abrir_otro_cajon_no_toca_el_formulario_nuevo()
+    {
+        _servicio.Puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=anadir-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("se publica como v1"), Plazo);
+        await EscribirAsync(cut, "input[data-campo=titulo]", "Plan de evacuación");
+        await SubirAsync(cut);
+        var primero = GuardarDrawerAsync(cut);
+        await cut.WaitForAssertionAsync(() => _servicio.Altas.Should().ContainSingle(), Plazo);
+
+        // Se cierra con la X mientras se guarda y se abre otro «Añadir documento» con otro PDF.
+        await cut.Find(".drawer-cerrar").ClickAsync(new MouseEventArgs());
+        await DescartarAsync(cut);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().NotContain("se publica como v1"), Plazo);
+        await cut.Find("[data-accion=anadir-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("se publica como v1"), Plazo);
+        await SubirAsync(cut);
+        var retenidoNuevo = _presupuesto.Retenido;
+        retenidoNuevo.Should().BePositive();
+
+        _servicio.Puerta.SetResult();
+        await primero;
+
+        await cut.WaitForAssertionAsync(() => Toasts.Should().ContainSingle(), Plazo);
+        cut.Markup.Should().Contain("se publica como v1", "el cajón nuevo sigue abierto");
+        cut.Markup.Should().Contain("normas.pdf", "y conserva su PDF");
+        _presupuesto.Retenido.Should().Be(retenidoNuevo, "con su reserva");
     }
 }

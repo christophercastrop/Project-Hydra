@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Documentos;
+using CaeManager.Web.Features.Inbound.InformacionDelCentro.Recursos;
 using CaeManager.Web.Recursos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
@@ -13,7 +14,8 @@ namespace CaeManager.Web.Features.Inbound.InformacionDelCentro.Pages;
 /// Información del Centro (tarjeta 15): lista de documentos por Centro con el acuse de las Empresas contratistas y su panel de
 /// detalle, y la publicación del Tenant TCE (B-29, PR 3): «Añadir documento» publica la v1 y «Editar documento» lleva a «Revisar
 /// la publicación» y al modal que publica la versión nueva con el plazo fijo de <see cref="PlazoAcuseDias"/> días (D-14). La
-/// lista se calcula en memoria sobre <see cref="IInformacionDelCentro"/>; si la lectura falla, la pantalla lo dice.
+/// lista se calcula en memoria sobre <see cref="IInformacionDelCentro"/>; si la lectura falla, la pantalla lo dice. La
+/// publicación solo se ofrece a quien puede publicar (<see cref="CentrosParaPublicar.PuedePublicar"/>).
 /// </summary>
 public partial class InformacionDelCentroPagina : IDisposable
 {
@@ -26,14 +28,14 @@ public partial class InformacionDelCentroPagina : IDisposable
     [Inject] private ToastService ToastService { get; set; } = default!;
     [Inject] private TimeProvider Reloj { get; set; } = default!;
     [Inject] private IPresupuestoMemoriaDocumentos PresupuestoMemoria { get; set; } = default!;
-    [Inject] private IStringLocalizer<TextosComunes> TextosArchivo { get; set; } = default!;
-    [Inject] private IStringLocalizer<Recursos.TextosInformacionDelCentro> TextosInformacion { get; set; } = default!;
+    [Inject] private IStringLocalizer<TextosComunes> Comunes { get; set; } = default!;
+    [Inject] private IStringLocalizer<TextosInformacionDelCentro> Textos { get; set; } = default!;
 
-    private static readonly IReadOnlyList<(TipoInformacion Tipo, string Etiqueta)> Tipos =
+    private static readonly IReadOnlyList<(TipoInformacion Tipo, string Clave)> Tipos =
     [
-        (TipoInformacion.InformacionRiesgos, "Información de riesgos"),
-        (TipoInformacion.MedidasEmergencia, "Medidas de emergencia"),
-        (TipoInformacion.OtraInstruccion, "Otra instrucción"),
+        (TipoInformacion.InformacionRiesgos, "TipoRiesgos"),
+        (TipoInformacion.MedidasEmergencia, "TipoEmergencia"),
+        (TipoInformacion.OtraInstruccion, "TipoOtra"),
     ];
 
     // Formulario del cajón: alta (_edicion null) o versión nueva de _edicion.
@@ -41,7 +43,7 @@ public partial class InformacionDelCentroPagina : IDisposable
     private bool _modalVisible;
     private bool _guardando;
     private DocumentoInformacionCentroVista? _edicion;
-    private IReadOnlyList<CentroInformacion>? _centros;
+    private CentrosParaPublicar? _publicacion;
     private bool _errorCentros;
     private string _centroForm = string.Empty;
     private string _tituloForm = string.Empty;
@@ -50,11 +52,16 @@ public partial class InformacionDelCentroPagina : IDisposable
     private string _cambioForm = string.Empty;
     private ArchivoInformacion? _archivo;
 
+    // Cada apertura del cajón y cada cierre cuentan una generación del formulario: un guardado que termina tras cerrar (con la X)
+    // y abrir otro formulario no toca el nuevo (Codex, ronda 1): ni lo cierra ni suelta su PDF ni le pone su error.
+    private int _formulario;
+
     // El PDF elegido se retiene con su reserva del presupuesto de memoria (compartido entre Tenants) hasta sustituirlo, cerrar
     // el cajón o el modal, o desmontar la página. Se suelta ANTES de publicar: el almacenamiento reserva por su cuenta y
-    // esperaría a esta reserva (ArchivoSubidoReservado); si la publicación falla, se vuelve a reservar.
+    // esperaría a esta reserva (ArchivoSubidoReservado); si la publicación falla, se vuelve a reservar. Tanto la lectura como
+    // esa nueva reserva esperan con _enVuelo, que cancelan la X, otra elección y el desmontaje.
     private ReservaMemoriaDocumentos? _reserva;
-    private CancellationTokenSource? _lecturaEnVuelo;
+    private CancellationTokenSource? _enVuelo;
     private int _seleccionArchivo;
     private bool _desechado;
     private string? _errTitulo;
@@ -65,13 +72,6 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     private IReadOnlyList<DocumentoInformacionCentro>? _todos;
     private IReadOnlyList<DocumentoInformacionCentro> _visibles = [];
-    private IReadOnlyList<OpcionFranjaEstado> _opcionesAcuse =
-    [
-        new("Con acuses pendientes", TonoBadge.Advertencia, ConPendientes),
-        new("Al día", TonoBadge.Exito, AlDia),
-    ];
-    private readonly IReadOnlyList<OpcionEstado> _opcionesModalidad =
-        [new(nameof(ModalidadInformacion.Firmado), "Firmado"), new(nameof(ModalidadInformacion.Leido), "Leído")];
     private bool _cargando = true;
     private bool _errorCarga;
     private string _busqueda = string.Empty;
@@ -82,7 +82,19 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     private bool HayDatos => !_cargando && !_errorCarga && _todos is not null;
 
+    // Sin poder leerlo, se ofrece: el cajón dice por qué no hay Centros y el Command sigue siendo la barrera.
+    private bool PuedePublicar => _errorCentros || _publicacion?.PuedePublicar == true;
+
     private DateOnly Hoy => DiaDeNegocio.De(Reloj.GetUtcNow());
+
+    private IReadOnlyList<OpcionFranjaEstado> OpcionesAcuse =>
+    [
+        new(Textos["ConAcusesPendientes"], TonoBadge.Advertencia, ConPendientes),
+        new(Textos["AlDia"], TonoBadge.Exito, AlDia),
+    ];
+
+    private IReadOnlyList<OpcionEstado> OpcionesModalidad =>
+        [new(nameof(ModalidadInformacion.Firmado), Textos["Firmado"]), new(nameof(ModalidadInformacion.Leido), Textos["Leido"])];
 
     private bool HayErroresDeCampo => _errTitulo is not null || _errPdf is not null || _errCambio is not null;
 
@@ -91,20 +103,20 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     private string SubtituloDrawer => _edicion is { } ed
         ? $"{ed.Nombre} · {ed.Version} · {ed.Centro}"
-        : $"{CentroElegido?.Nombre ?? string.Empty} · se publica como v1";
+        : Textos["SubtituloAlta", CentroElegido?.Nombre ?? string.Empty];
 
-    private string? MotivoSinCentro => _edicion is not null || _centros is null && !_errorCentros
+    private string? MotivoSinCentro => _edicion is not null || _publicacion is null && !_errorCentros
         ? null
-        : _errorCentros ? "No se pudieron cargar los Centros" : _centros!.Count == 0 ? "No hay Centros dados de alta." : null;
+        : _errorCentros ? Textos["ErrorCentros"] : _publicacion!.Centros.Count == 0 ? Textos["SinCentros"] : null;
 
     // Sin hueco para volver a reservar el PDF tras un rechazo, el modal se queda sin nada que publicar: «Publicar versión nueva»
     // se deshabilita y el motivo se ve en el modal; se cierra y se vuelve a «Editar documento», que parte de la lista recargada.
     // Texto aprobado por Chris el 2026-12-10.
     private string? MotivoSinPdf => _archivo is null
-        ? TextosInformacion["VuelveAElegirPdf", TextosInformacion["EditarDocumento"].Value].Value
+        ? Textos["VuelveAElegirPdf", Textos["EditarDocumento"].Value].Value
         : null;
 
-    private CentroInformacion? CentroElegido => (_centros ?? []).FirstOrDefault(c => c.Id.ToString() == _centroForm);
+    private CentroInformacion? CentroElegido => (_publicacion?.Centros ?? []).FirstOrDefault(c => c.Id.ToString() == _centroForm);
 
     private DocumentoInformacionCentro? Seleccionado =>
         _visibles.FirstOrDefault(d => d.Id == _seleccionId) ?? _visibles.FirstOrDefault();
@@ -126,7 +138,11 @@ public partial class InformacionDelCentroPagina : IDisposable
         }
     }
 
-    protected override Task OnInitializedAsync() => CargarAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        await CargarAsync();
+        await CargarCentrosAsync();
+    }
 
     private async Task CargarAsync()
     {
@@ -146,6 +162,12 @@ public partial class InformacionDelCentroPagina : IDisposable
         {
             _cargando = false;
         }
+    }
+
+    private async Task CargarCentrosAsync()
+    {
+        _publicacion = await Servicio.CentrosAsync();
+        _errorCentros = _publicacion is null;
     }
 
     // Con acuses pendientes primero (maqueta), después el orden del servicio.
@@ -194,20 +216,19 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     private void Elegir(DocumentoInformacionCentro documento) => _seleccionId = documento.Id;
 
+    private void ElegirTipo(string valor) => _tipoForm = Enum.Parse<TipoInformacion>(valor);
+
     private async Task AbrirAlta()
     {
         LimpiarFormulario();
         _edicion = null;
         _drawerVisible = true;
-        if (_centros is null)
-        {
-            _centros = await Servicio.CentrosAsync();
-            _errorCentros = _centros is null;
-        }
+        if (_publicacion is null)
+            await CargarCentrosAsync();
 
         // El Centro filtrado, por su Id, si el filtro señala uno solo; si no, el primero.
         var filtrados = _centro.Length == 0 ? [] : (_todos ?? []).Where(d => d.Centro == _centro).Select(d => d.CentroId).Distinct().ToList();
-        var centros = _centros ?? [];
+        var centros = _publicacion?.Centros ?? [];
         _centroForm = ((filtrados.Count == 1 ? centros.FirstOrDefault(c => c.Id == filtrados[0]) : null) ?? centros.FirstOrDefault())?.Id.ToString()
             ?? string.Empty;
     }
@@ -221,6 +242,7 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     private void LimpiarFormulario()
     {
+        _formulario++;
         _tituloForm = _cambioForm = string.Empty;
         _tipoForm = TipoInformacion.InformacionRiesgos;
         _modalidadForm = ModalidadInformacion.Firmado;
@@ -238,12 +260,11 @@ public partial class InformacionDelCentroPagina : IDisposable
         var archivo = e.File;
         if (archivo.Size > LimitesArchivoSubido.TamanoMaximoBytes)
         {
-            _errPdf = TextosArchivo["ArchivoSubidoSuperaMaximo", archivo.Name, LimitesArchivoSubido.TamanoMaximoMb].Value;
+            _errPdf = Comunes["ArchivoSubidoSuperaMaximo", archivo.Name, LimitesArchivoSubido.TamanoMaximoMb].Value;
             return;
         }
 
-        var ciclo = new CancellationTokenSource();
-        _lecturaEnVuelo = ciclo;
+        var ciclo = EmpezarEspera();
         ArchivoSubidoReservado lectura;
         try
         {
@@ -262,14 +283,12 @@ public partial class InformacionDelCentroPagina : IDisposable
         catch (IOException)
         {
             if (seleccion == _seleccionArchivo)
-                _errPdf = TextosArchivo["ArchivoSubidoNoLeido", archivo.Name].Value;
+                _errPdf = Comunes["ArchivoSubidoNoLeido", archivo.Name].Value;
             return;
         }
         finally
         {
-            if (ReferenceEquals(_lecturaEnVuelo, ciclo))
-                _lecturaEnVuelo = null;
-            ciclo.Dispose();
+            TerminarEspera(ciclo);
         }
 
         // Otra elección, el cierre del cajón o el desmontaje llegaron mientras se leía: esta lectura ya no vale.
@@ -283,12 +302,26 @@ public partial class InformacionDelCentroPagina : IDisposable
         _archivo = new ArchivoInformacion(lectura.Contenido, archivo.Name);
     }
 
-    /// <summary>Suelta el PDF elegido y su reserva, y cancela e invalida cualquier lectura en vuelo.</summary>
+    private CancellationTokenSource EmpezarEspera()
+    {
+        var ciclo = new CancellationTokenSource();
+        _enVuelo = ciclo;
+        return ciclo;
+    }
+
+    private void TerminarEspera(CancellationTokenSource ciclo)
+    {
+        if (ReferenceEquals(_enVuelo, ciclo))
+            _enVuelo = null;
+        ciclo.Dispose();
+    }
+
+    /// <summary>Suelta el PDF elegido y su reserva, y cancela e invalida cualquier lectura o nueva reserva en vuelo.</summary>
     private void SoltarArchivo()
     {
         _seleccionArchivo++;
-        _lecturaEnVuelo?.Cancel();
-        _lecturaEnVuelo = null;
+        _enVuelo?.Cancel();
+        _enVuelo = null;
         _archivo = null;
         SoltarReserva();
     }
@@ -300,7 +333,8 @@ public partial class InformacionDelCentroPagina : IDisposable
     }
 
     /// <summary>
-    /// Tras una publicación fallida, vuelve a reservar el PDF que sigue elegido. Sin hueco en el presupuesto, el PDF se
+    /// Tras una publicación fallida, vuelve a reservar el PDF que sigue elegido. La espera de hueco se cancela con la X, otra
+    /// elección o el desmontaje, y entonces el PDF no queda retenido (Codex, ronda 1). Sin hueco en el presupuesto, el PDF se
     /// descarta con aviso (hay que volver a elegirlo) en vez de quedar retenido sin contar (como ConfigurarPlantilla).
     /// </summary>
     private async Task RetenerArchivoAsync(ArchivoInformacion archivo, int seleccion)
@@ -308,10 +342,15 @@ public partial class InformacionDelCentroPagina : IDisposable
         if (_desechado || seleccion != _seleccionArchivo)
             return;
 
+        var ciclo = EmpezarEspera();
         ReservaMemoriaDocumentos reserva;
         try
         {
-            reserva = await PresupuestoMemoria.ReservarAsync(archivo.Contenido.Length);
+            reserva = await PresupuestoMemoria.ReservarAsync(archivo.Contenido.Length, ciclo.Token);
+        }
+        catch (OperationCanceledException) when (ciclo.IsCancellationRequested)
+        {
+            return;
         }
         catch (PresupuestoMemoriaAgotadoException)
         {
@@ -323,6 +362,10 @@ public partial class InformacionDelCentroPagina : IDisposable
 
             return;
         }
+        finally
+        {
+            TerminarEspera(ciclo);
+        }
 
         if (_desechado || seleccion != _seleccionArchivo)
         {
@@ -333,11 +376,14 @@ public partial class InformacionDelCentroPagina : IDisposable
         _reserva = reserva;
     }
 
-    // Cerrar el cajón (sin pasar al modal) o el modal descarta el PDF elegido y devuelve su memoria.
+    // Cerrar el cajón (sin pasar al modal) o el modal descarta el PDF elegido, devuelve su memoria y cierra el formulario.
     private void SoltarSiSeCerro()
     {
         if (!_drawerVisible && !_modalVisible)
+        {
+            _formulario++;
             SoltarArchivo();
+        }
     }
 
     public void Dispose()
@@ -350,9 +396,9 @@ public partial class InformacionDelCentroPagina : IDisposable
     // Un mensaje por campo, junto a su campo (maqueta).
     private bool Validar()
     {
-        _errTitulo = _edicion is null && string.IsNullOrWhiteSpace(_tituloForm) ? "Falta el título." : null;
-        _errPdf = _archivo is null ? "Falta el documento PDF." : null;
-        _errCambio = _edicion is not null && string.IsNullOrWhiteSpace(_cambioForm) ? "Cuenta qué cambia en la versión nueva." : null;
+        _errTitulo = _edicion is null && string.IsNullOrWhiteSpace(_tituloForm) ? Textos["FaltaTitulo"] : null;
+        _errPdf = _archivo is null ? Textos["FaltaPdf"] : null;
+        _errCambio = _edicion is not null && string.IsNullOrWhiteSpace(_cambioForm) ? Textos["FaltaCambio"] : null;
         return !HayErroresDeCampo;
     }
 
@@ -379,26 +425,36 @@ public partial class InformacionDelCentroPagina : IDisposable
             return;
 
         _guardando = true;
+        var formulario = _formulario;
         var seleccion = _seleccionArchivo;
         SoltarReserva();
         try
         {
             var resultado = await Servicio.PublicarAsync(centro.Id, _tituloForm, _tipoForm, _modalidadForm, archivo);
+            var mismoFormulario = formulario == _formulario;
             if (!resultado.Exito)
             {
-                _errorFormulario = resultado.Error;
+                if (mismoFormulario)
+                    _errorFormulario = resultado.Error;
                 await RetenerArchivoAsync(archivo, seleccion);
                 return;
             }
 
-            _drawerVisible = false;
-            SoltarArchivo();
+            if (mismoFormulario)
+            {
+                _drawerVisible = false;
+                SoltarArchivo();
+            }
+
             _seleccionId = resultado.Id;
             await CargarAsync();
             var n = _todos?.FirstOrDefault(d => d.Id == resultado.Id)?.EmpresasTotal ?? 0;
-            ToastService.Mostrar(n == 0
-                ? "Documento añadido en la v1."
-                : $"Documento añadido en la v1. Se pide el acuse a {n} {(n == 1 ? "Empresa contratista" : "Empresas contratistas")}.", TonoToast.Exito);
+            ToastService.Mostrar(n switch
+            {
+                0 => Textos["ToastAlta"],
+                1 => Textos["ToastAltaUna"],
+                _ => Textos["ToastAltaVarias", n],
+            }, TonoToast.Exito);
         }
         finally
         {
@@ -413,14 +469,17 @@ public partial class InformacionDelCentroPagina : IDisposable
 
         _guardando = true;
         _errorPublicar = null;
+        var formulario = _formulario;
         var seleccion = _seleccionArchivo;
         SoltarReserva();
         try
         {
             var resultado = await Servicio.PublicarVersionAsync(ed.Id, ed.Token, archivo, _cambioForm);
+            var mismoFormulario = formulario == _formulario;
             if (!resultado.Exito)
             {
-                _errorPublicar = resultado.Error;
+                if (mismoFormulario)
+                    _errorPublicar = resultado.Error;
                 await RetenerArchivoAsync(archivo, seleccion);
                 // Un conflicto (otra persona publicó) deja la versión y el token vistos viejos: la lista se recarga para que
                 // «Editar documento» parta de la vigente.
@@ -428,20 +487,35 @@ public partial class InformacionDelCentroPagina : IDisposable
                 return;
             }
 
-            _modalVisible = false;
-            SoltarArchivo();
+            if (mismoFormulario)
+            {
+                _modalVisible = false;
+                SoltarArchivo();
+            }
+
             _seleccionId = ed.Id;
             await CargarAsync();
-            var n = ed.EmpresasTotal;
-            ToastService.Mostrar(n == 0
-                ? $"{ed.VersionNueva} publicada."
-                : $"{ed.VersionNueva} publicada. {(n == 1 ? "La Empresa contratista tiene" : $"Las {n} Empresas contratistas tienen")} hasta el {MascaraFecha.Formatear(Hoy.AddDays(PlazoAcuseDias))} para el nuevo acuse.",
-                TonoToast.Exito);
+            ToastService.Mostrar(ToastVersionPublicada(ed), TonoToast.Exito);
         }
         finally
         {
             _guardando = false;
         }
+    }
+
+    // El plazo y las Empresas contratistas son los de la versión persistida, leídos de la lista recargada; no se recalculan
+    // con el reloj de ahora (que puede haber cruzado la medianoche) ni con lo que se vio al abrir el cajón (Codex, ronda 1).
+    // Sin lectura de la versión publicada, solo se dice que se publicó.
+    private string ToastVersionPublicada(DocumentoInformacionCentroVista ed)
+    {
+        var publicada = _todos?.FirstOrDefault(d => d.Id == ed.Id && d.VersionNueva != ed.VersionNueva);
+        if (publicada is not { Vence: { } vence } || publicada.EmpresasTotal == 0)
+            return Textos["ToastVersion", publicada?.Version ?? ed.VersionNueva];
+
+        var fecha = MascaraFecha.Formatear(vence);
+        return publicada.EmpresasTotal == 1
+            ? Textos["ToastVersionUna", publicada.Version, fecha]
+            : Textos["ToastVersionVarias", publicada.Version, publicada.EmpresasTotal, fecha];
     }
 
     /// <summary>El documento que se edita, fijado al abrir el cajón: la lista puede recargarse sin cambiar lo que se publica.</summary>
@@ -454,8 +528,24 @@ public partial class InformacionDelCentroPagina : IDisposable
         }
     }
 
-    private static string TextoAcuse(DocumentoInformacionCentro d) =>
+    private string EtiquetaModalidad(ModalidadInformacion modalidad) =>
+        Textos[modalidad == ModalidadInformacion.Firmado ? "Firmado" : "Leido"];
+
+    private string AvisoPendientes(DocumentoInformacionCentro d)
+    {
+        var faltan = d.EmpresasTotal - d.EmpresasAlDia;
+        var clave = (d.Modalidad == ModalidadInformacion.Firmado, faltan == 1) switch
+        {
+            (true, true) => "PendientesFirmaUna",
+            (true, false) => "PendientesFirmaVarias",
+            (false, true) => "PendientesLecturaUna",
+            (false, false) => "PendientesLecturaVarias",
+        };
+        return Textos[clave, faltan, d.Version, MascaraFecha.Formatear(d.Fecha)];
+    }
+
+    private string TextoAcuse(DocumentoInformacionCentro d) =>
         d.Pendiente
-            ? $"{d.EmpresasAlDia} de {d.EmpresasTotal} {(d.Modalidad == ModalidadInformacion.Firmado ? "firmaron" : "leyeron")}"
-            : "Todas al día";
+            ? Textos[d.Modalidad == ModalidadInformacion.Firmado ? "AcuseParcialFirma" : "AcuseParcialLectura", d.EmpresasAlDia, d.EmpresasTotal]
+            : Textos["TodasAlDia"];
 }

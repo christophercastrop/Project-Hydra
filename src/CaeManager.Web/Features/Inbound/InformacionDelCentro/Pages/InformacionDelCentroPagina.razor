@@ -9,18 +9,21 @@
 @using CaeManager.Web.Features.Inbound.Components
 
 <LimiteDeErrores Pagina="this">
-<PageTitle>Información del Centro — @Marca.Nombre</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@($"Información del Centro — {Marca.Nombre}")" />
+<PageTitle>@Textos["TituloPestana", Marca.Nombre]</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@Textos["TituloPestana", Marca.Nombre].Value" />
 
 <div class="contenedor-pagina lista-design icn">
-    <CabeceraListado Titulo="Información del Centro" Contador="@(HayDatos ? _todos!.Count : null)">
+    <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(HayDatos ? _todos!.Count : null)">
         <Primaria>
-            <SoloConEscritura>
-                <Boton Variante="VarianteBoton.Primario" OnClick="AbrirAlta" data-accion="anadir-documento">Añadir documento</Boton>
-            </SoloConEscritura>
+            @if (PuedePublicar)
+            {
+                <SoloConEscritura>
+                    <Boton Variante="VarianteBoton.Primario" OnClick="AbrirAlta" data-accion="anadir-documento">@Textos["AnadirDocumento"]</Boton>
+                </SoloConEscritura>
+            }
         </Primaria>
     </CabeceraListado>
-    <p class="inbound-secundario" data-pieza="subtitulo-informacion">Lo que cada Centro entrega a las Empresas contratistas. Una versión nueva vuelve a pedir la firma o la lectura.</p>
+    <p class="inbound-secundario" data-pieza="subtitulo-informacion">@Textos["Subtitulo"]</p>
 
     @if (_cargando)
     {
@@ -28,35 +31,34 @@
     }
     else if (_errorCarga || _todos is null)
     {
-        <EstadoVacio Titulo="No se pudo cargar la información del Centro" Descripcion="Inténtalo de nuevo en unos segundos.">
-            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">Reintentar</Boton></Accion>
+        <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDescripcion"]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Comunes["Reintentar"]</Boton></Accion>
         </EstadoVacio>
     }
     else if (_todos.Count == 0)
     {
-        <EstadoVacio NombreIcono="vacio" Titulo="Ningún Centro ha publicado información"
-                     Descripcion="Cuando se añada un documento, aparecerá aquí con el acuse de cada Empresa contratista." />
+        <EstadoVacio NombreIcono="vacio" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]" />
     }
     else
     {
-        <section class="barra-filtros-pastillas" aria-label="Filtrar Información del Centro">
+        <section class="barra-filtros-pastillas" aria-label="@Textos["FiltrarAria"]">
             <div class="barra-filtros-pastillas-fila">
                 <div class="barra-filtros-buscador-pantalla">
                     <span class="barra-filtros-buscador-icono" aria-hidden="true"><Icono Nombre="buscar" Tamano="TamanoIcono.Pequeno" /></span>
-                    <CampoTexto Placeholder="Filtrar: documento o Centro" Valor="@_busqueda" ValorChanged="BuscarAsync"
-                                aria-label="Filtrar: documento o Centro" data-filtro-pantalla="" />
+                    <CampoTexto Placeholder="@Textos["FiltrarBuscador"]" Valor="@_busqueda" ValorChanged="BuscarAsync"
+                                aria-label="@Textos["FiltrarBuscador"]" data-filtro-pantalla="" />
                 </div>
-                <PastillaFiltro Etiqueta="Centro" TextoTodos="Todos" Valor="@_centro" ValorChanged="v => Cambiar(() => _centro = v)" Opciones="OpcionesCentro" />
-                <PastillaFiltro Etiqueta="Modalidad" TextoTodos="Todos" Valor="@_modalidad" ValorChanged="v => Cambiar(() => _modalidad = v)" Opciones="_opcionesModalidad" />
+                <PastillaFiltro Etiqueta="@Textos["Centro"]" TextoTodos="@Comunes["OpcionTodos"]" Valor="@_centro" ValorChanged="v => Cambiar(() => _centro = v)" Opciones="OpcionesCentro" />
+                <PastillaFiltro Etiqueta="@Textos["Modalidad"]" TextoTodos="@Comunes["OpcionTodos"]" Valor="@_modalidad" ValorChanged="v => Cambiar(() => _modalidad = v)" Opciones="OpcionesModalidad" />
             </div>
-            <FranjaEstado Opciones="_opcionesAcuse" Valor="@_acuse" ValorChanged="v => Cambiar(() => _acuse = v)" Recuentos="Recuentos"
-                          EtiquetaAccesible="Filtrar por acuses" />
+            <FranjaEstado Opciones="OpcionesAcuse" Valor="@_acuse" ValorChanged="v => Cambiar(() => _acuse = v)" Recuentos="Recuentos"
+                          EtiquetaAccesible="@Textos["FiltrarAcuses"]" />
         </section>
 
         @if (_visibles.Count == 0)
         {
-            <EstadoVacio NombreIcono="vacio" Titulo="Ningún documento coincide con los filtros" Descripcion="Prueba con otra búsqueda o quita algún filtro.">
-                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarAsync">Quitar filtros</Boton></Accion>
+            <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinCoincidenciasTitulo"]" Descripcion="@Textos["SinCoincidenciasDescripcion"]">
+                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarAsync">@Textos["QuitarFiltros"]</Boton></Accion>
             </EstadoVacio>
         }
         else
@@ -65,12 +67,12 @@
                 <div class="icn-tabla">
                     <TarjetaListado>
                         <Contenido>
-                            <table class="tabla-datos" aria-label="Información del Centro">
+                            <table class="tabla-datos" aria-label="@Textos["TituloPagina"]">
                                 <thead><tr>
-                                    <th scope="col">Documento</th>
-                                    <th scope="col">Centro</th>
-                                    <th scope="col">Versión</th>
-                                    <th scope="col">Empresas</th>
+                                    <th scope="col">@Textos["Documento"]</th>
+                                    <th scope="col">@Textos["Centro"]</th>
+                                    <th scope="col">@Textos["Version"]</th>
+                                    <th scope="col">@Textos["Empresas"]</th>
                                 </tr></thead>
                                 <tbody>
                                 @foreach (var d in _visibles)
@@ -78,7 +80,7 @@
                                     <tr @key="d.Id" data-documento="@d.Id" aria-selected="@(d.Id == Seleccionado?.Id ? "true" : "false")" class="@(d.Id == Seleccionado?.Id ? "icn-fila-sel" : null)">
                                         <td>
                                             <button type="button" class="icn-nombre" title="@d.Nombre" @onclick="() => Elegir(d)">@d.Nombre</button>
-                                            <div class="inbound-secundario">@d.Tipo · @(d.Modalidad == ModalidadInformacion.Firmado ? "Firmado" : "Leído")</div>
+                                            <div class="inbound-secundario">@d.Tipo · @EtiquetaModalidad(d.Modalidad)</div>
                                         </td>
                                         <td>@d.Centro</td>
                                         <td>@d.Version<div class="inbound-secundario">@MascaraFecha.Formatear(d.Fecha)</div></td>
@@ -93,20 +95,22 @@
 
                 @if (Seleccionado is { } sel)
                 {
-                    <aside class="icn-panel" aria-label="Detalle del documento" data-pieza="detalle-documento">
+                    <aside class="icn-panel" aria-label="@Textos["DetalleDocumento"]" data-pieza="detalle-documento">
                         <div class="icn-panel-cab">
                             <div class="icn-panel-titulo">
                                 <h2>@sel.Nombre</h2>
-                                <div class="icn-meta"><span>@sel.Centro</span>·<span>@sel.Tipo</span>·<Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@(sel.Modalidad == ModalidadInformacion.Firmado ? "Firmado" : "Leído")</Badge></div>
+                                <div class="icn-meta"><span>@sel.Centro</span>·<span>@sel.Tipo</span>·<Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@EtiquetaModalidad(sel.Modalidad)</Badge></div>
                             </div>
-                            <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEdicion(sel)" data-accion="editar-documento">@TextosInformacion["EditarDocumento"]</Boton></SoloConEscritura>
+                            @if (PuedePublicar)
+                            {
+                                <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEdicion(sel)" data-accion="editar-documento">@Textos["EditarDocumento"]</Boton></SoloConEscritura>
+                            }
                         </div>
                         @if (sel.Pendiente)
                         {
-                            var faltan = sel.EmpresasTotal - sel.EmpresasAlDia;
-                            <div class="icn-aviso" role="status">@faltan @(faltan == 1 ? "Empresa contratista no ha" : "Empresas contratistas no han") @(sel.Modalidad == ModalidadInformacion.Firmado ? "firmado" : "leído") la @sel.Version, publicada el @MascaraFecha.Formatear(sel.Fecha).</div>
+                            <div class="icn-aviso" role="status">@AvisoPendientes(sel)</div>
                         }
-                        <h3>Empresas contratistas · versión @sel.Version</h3>
+                        <h3>@Textos["EmpresasDeLaVersion", sel.Version]</h3>
                         <div class="icn-lista">
                             @foreach (var e in sel.Empresas)
                             {
@@ -119,12 +123,12 @@
                                 </div>
                             }
                         </div>
-                        <h3>Versiones</h3>
+                        <h3>@Textos["Versiones"]</h3>
                         <div class="icn-ver">
                             @for (var i = 0; i < sel.Versiones.Count; i++)
                             {
                                 var v = sel.Versiones[i];
-                                <b>@v.Version</b><span>@MascaraFecha.Formatear(v.Fecha) · @v.Cambio@(i == 0 ? " (vigente)" : "")</span>
+                                <b>@v.Version</b><span>@MascaraFecha.Formatear(v.Fecha) · @(i == 0 ? Textos["CambioVigente", v.Cambio].Value : v.Cambio)</span>
                             }
                         </div>
                     </aside>
@@ -134,46 +138,46 @@
     }
 </div>
 
-<DrawerFormulario @bind-Visible="_drawerVisible" @bind-Visible:after="SoltarSiSeCerro" Titulo="@(_edicion is null ? "Añadir documento" : TextosInformacion["EditarDocumento"].Value)"
+<DrawerFormulario @bind-Visible="_drawerVisible" @bind-Visible:after="SoltarSiSeCerro" Titulo="@Textos[_edicion is null ? "AnadirDocumento" : "EditarDocumento"].Value"
                   Subtitulo="@SubtituloDrawer" HayCambios="() => HayCambiosFormulario" Guardando="_guardando"
                   MensajeError="@_errorFormulario" HayErroresDeCampo="HayErroresDeCampo" OnGuardar="GuardarDrawerAsync"
-                  TextoGuardar="@(_edicion is null ? "Añadir documento" : "Revisar la publicación")" TextoCancelar="Cancelar documento"
-                  Cargando="@(_edicion is null && _centros is null && !_errorCentros)"
+                  TextoGuardar="@Textos[_edicion is null ? "AnadirDocumento" : "RevisarPublicacion"].Value" TextoCancelar="@Textos["CancelarDocumento"]"
+                  Cargando="@(_edicion is null && _publicacion is null && !_errorCentros)"
                   MotivoGuardarDeshabilitado="@MotivoSinCentro">
     @if (_edicion is null)
     {
-        <div data-campo="centro"><CampoSelect Etiqueta="Centro" Valor="@_centroForm" ValorChanged="v => _centroForm = v">
-            @foreach (var c in _centros ?? [])
+        <div data-campo="centro"><CampoSelect Etiqueta="@Textos["Centro"]" Valor="@_centroForm" ValorChanged="v => _centroForm = v">
+            @foreach (var c in _publicacion?.Centros ?? [])
             {
                 <option value="@c.Id">@c.Nombre</option>
             }
         </CampoSelect></div>
-        <CampoTexto Etiqueta="Título *" Valor="@_tituloForm" ValorChanged="v => _tituloForm = v" Placeholder="Ej.: Evacuación de la nave de picking"
+        <CampoTexto Etiqueta="@Textos["CampoTitulo"]" Valor="@_tituloForm" ValorChanged="v => _tituloForm = v" Placeholder="@Textos["PlaceholderTitulo"]"
                     MensajeError="@_errTitulo" maxlength="200" data-campo="titulo" />
-        <div data-campo="tipo"><CampoSelect Etiqueta="Tipo *" Valor="@_tipoForm.ToString()" ValorChanged="v => _tipoForm = Enum.Parse<TipoInformacion>(v)">
-            @foreach (var (tipo, etiqueta) in Tipos)
+        <div data-campo="tipo"><CampoSelect Etiqueta="@Textos["CampoTipo"]" Valor="@_tipoForm.ToString()" ValorChanged="ElegirTipo">
+            @foreach (var (tipo, clave) in Tipos)
             {
-                <option value="@tipo">@etiqueta</option>
+                <option value="@tipo">@Textos[clave]</option>
             }
         </CampoSelect></div>
-        <div class="campo" role="radiogroup" aria-label="Modalidad del acuse">
-            <span class="icn-etiqueta">Modalidad del acuse</span>
+        <div class="campo" role="radiogroup" aria-label="@Textos["ModalidadAcuse"]">
+            <span class="icn-etiqueta">@Textos["ModalidadAcuse"]</span>
             <div class="icn-opciones">
-                <label class="campo-checkbox"><input type="radio" name="modalidad-informacion" checked="@(_modalidadForm == ModalidadInformacion.Firmado)" @onchange="() => _modalidadForm = ModalidadInformacion.Firmado" />Firmado</label>
-                <label class="campo-checkbox"><input type="radio" name="modalidad-informacion" checked="@(_modalidadForm == ModalidadInformacion.Leido)" @onchange="() => _modalidadForm = ModalidadInformacion.Leido" />Leído</label>
+                <label class="campo-checkbox"><input type="radio" name="modalidad-informacion" checked="@(_modalidadForm == ModalidadInformacion.Firmado)" @onchange="() => _modalidadForm = ModalidadInformacion.Firmado" />@Textos["Firmado"]</label>
+                <label class="campo-checkbox"><input type="radio" name="modalidad-informacion" checked="@(_modalidadForm == ModalidadInformacion.Leido)" @onchange="() => _modalidadForm = ModalidadInformacion.Leido" />@Textos["Leido"]</label>
             </div>
         </div>
     }
     <div class="campo" data-campo="pdf">
-        <span class="icn-etiqueta">Documento PDF</span>
+        <span class="icn-etiqueta">@Textos["DocumentoPdf"]</span>
         <div class="icn-pdf">
             <label class="icn-subir">
-                <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" />Subir documento PDF
+                <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" />@Textos["SubirPdf"]
                 <InputFile accept=".pdf,application/pdf" OnChange="ElegirArchivoAsync" />
             </label>
             @if (_archivo is null)
             {
-                <span class="inbound-secundario">Ningún documento subido</span>
+                <span class="inbound-secundario">@Textos["NingunDocumento"]</span>
             }
             else
             {
@@ -187,18 +191,18 @@
     </div>
     @if (_edicion is { } ed)
     {
-        <CampoTexto Etiqueta="@($"Qué cambia en la versión {ed.VersionNueva} *")" Valor="@_cambioForm" ValorChanged="v => _cambioForm = v"
-                    Placeholder="Ej.: Nuevo punto de encuentro" MensajeError="@_errCambio" maxlength="1000" data-campo="cambio" />
+        <CampoTexto Etiqueta="@Textos["CampoCambio", ed.VersionNueva].Value" Valor="@_cambioForm" ValorChanged="v => _cambioForm = v"
+                    Placeholder="@Textos["PlaceholderCambio"]" MensajeError="@_errCambio" maxlength="1000" data-campo="cambio" />
         @if (ed.EmpresasTotal > 0)
         {
-            <div class="icn-aviso" data-pieza="reabre">Al publicar se crea la @ed.VersionNueva: @ed.EmpresasTotal @(ed.EmpresasTotal == 1 ? "Empresa contratista vuelve" : "Empresas contratistas vuelven") a dar su acuse.</div>
+            <div class="icn-aviso" data-pieza="reabre">@Textos[ed.EmpresasTotal == 1 ? "ReabreUna" : "ReabreVarias", ed.VersionNueva, ed.EmpresasTotal]</div>
         }
     }
 </DrawerFormulario>
 
-<ModalFormulario @bind-Visible="_modalVisible" @bind-Visible:after="SoltarSiSeCerro" Titulo="@(_edicion is null ? string.Empty : $"Publicar la {_edicion.VersionNueva} de «{_edicion.Nombre}»")"
+<ModalFormulario @bind-Visible="_modalVisible" @bind-Visible:after="SoltarSiSeCerro" Titulo="@(_edicion is null ? string.Empty : Textos["TituloModal", _edicion.VersionNueva, _edicion.Nombre].Value)"
                  HayCambios="() => _archivo is not null" Guardando="_guardando" MensajeError="@_errorPublicar" MotivoGuardarDeshabilitado="@MotivoSinPdf" OnGuardar="PublicarVersionAsync"
-                 TextoGuardar="Publicar versión nueva" TextoCancelar="Cancelar publicación">
+                 TextoGuardar="@Textos["PublicarVersionNueva"]" TextoCancelar="@Textos["CancelarPublicacion"]">
     @if (_edicion is { } ped)
     {
         @if (MotivoSinPdf is { } sinPdf)
@@ -207,12 +211,12 @@
         }
         @if (ped.EmpresasTotal > 0)
         {
-            <p class="icn-modal-texto">@(ped.EmpresasTotal == 1 ? "La Empresa contratista tendrá" : $"Las {ped.EmpresasTotal} Empresas contratistas tendrán") un plazo para el nuevo acuse.</p>
+            <p class="icn-modal-texto">@(ped.EmpresasTotal == 1 ? Textos["PlazoUna"] : Textos["PlazoVarias", ped.EmpresasTotal])</p>
         }
         <div class="campo" data-pieza="plazo">
-            <span class="icn-etiqueta">Plazo para el nuevo acuse</span>
-            <span class="cifras">@PlazoAcuseDias días</span>
-            <span class="icn-ayuda">Vencería el @MascaraFecha.Formatear(Hoy.AddDays(PlazoAcuseDias)).</span>
+            <span class="icn-etiqueta">@Textos["PlazoEtiqueta"]</span>
+            <span class="cifras">@Textos["PlazoDias", PlazoAcuseDias]</span>
+            <span class="icn-ayuda">@Textos["Venceria", MascaraFecha.Formatear(Hoy.AddDays(PlazoAcuseDias))]</span>
         </div>
     }
 </ModalFormulario>
