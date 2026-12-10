@@ -133,7 +133,7 @@ public class PanelCredencialesContratoTests : BunitContext
 
         var cut = Panel();
 
-        cut.Find("[data-pieza=credenciales-sin-permiso]").TextContent.Should()
+        cut.Find("[data-pieza=credenciales-sin-permiso] span").TextContent.Should()
             .Be("Puedes consultar las credenciales, pero emitirlas, regenerarlas y revocarlas requiere el permiso de gestión de Valida. Pídeselo a un Gestor CAE con ese permiso.");
         cut.FindAll("th").Select(t => t.TextContent).Should().Equal("Trabajador", "Credencial");
         cut.FindAll("tbody button").Should().BeEmpty("no ve botones, ni deshabilitados, en cada fila");
