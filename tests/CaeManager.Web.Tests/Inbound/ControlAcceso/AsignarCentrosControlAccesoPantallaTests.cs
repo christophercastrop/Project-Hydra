@@ -474,6 +474,35 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
     }
 
     [Fact]
+    public async Task Tras_guardar_con_exito_vuelve_a_la_gestion_de_usuarios_sin_preguntar_por_cambios()
+    {
+        var cut = await AbrirAsync();
+        await AlternarAsync(cut, Huesca, true);
+
+        await PulsarAsync(Guardar(cut));
+
+        Enviadas<AsignarCentrosControlAccesoCommand>().Should().ContainSingle();
+        Navegacion.Uri.Should().EndWith("/usuarios", "lo guardado ya no es un cambio que perder");
+        cut.Markup.Should().NotContain("Salir y descartar");
+        Pregunta(cut, "¿Descartar cambios?").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Cancelar_con_cambios_y_descartar_vuelve_a_la_gestion_de_usuarios_sin_preguntar_otra_vez()
+    {
+        var cut = await AbrirAsync();
+        await AlternarAsync(cut, Zaragoza, true);
+        await PulsarAsync(Cancelar(cut));
+        Pregunta(cut, "¿Descartar cambios?").Should().BeTrue();
+
+        await PulsarAsync(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Descartar cambios"));
+
+        Navegacion.Uri.Should().EndWith("/usuarios", "descartar es salir, no volver a preguntar");
+        cut.Markup.Should().NotContain("Salir y descartar");
+        Enviadas<AsignarCentrosControlAccesoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Salir_por_la_aplicacion_con_Centros_sin_guardar_pregunta()
     {
         var cut = await AbrirAsync();
