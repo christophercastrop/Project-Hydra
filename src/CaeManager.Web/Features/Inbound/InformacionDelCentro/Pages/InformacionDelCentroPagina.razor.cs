@@ -96,6 +96,11 @@ public partial class InformacionDelCentroPagina : IDisposable
         ? null
         : _errorCentros ? "No se pudieron cargar los Centros" : _centros!.Count == 0 ? "No hay Centros dados de alta." : null;
 
+    // Sin hueco para volver a reservar el PDF tras un rechazo, el modal se queda sin nada que publicar: «Publicar versión nueva»
+    // se deshabilita con el motivo y el rechazo sigue a la vista; se cierra y se vuelve a «Editar documento», que parte de la
+    // lista recargada.
+    private string? MotivoSinPdf => _archivo is null ? PresupuestoMemoriaAgotadoException.MensajeUsuario : null;
+
     private CentroInformacion? CentroElegido => (_centros ?? []).FirstOrDefault(c => c.Id.ToString() == _centroForm);
 
     private DocumentoInformacionCentro? Seleccionado =>
@@ -414,14 +419,6 @@ public partial class InformacionDelCentroPagina : IDisposable
             {
                 _errorPublicar = resultado.Error;
                 await RetenerArchivoAsync(archivo, seleccion);
-                if (_archivo is null && !_desechado)
-                {
-                    // Sin hueco para retener el PDF: el modal no tiene campo donde decirlo ni algo que publicar. Se vuelve al
-                    // cajón, con el aviso en el campo PDF, para elegirlo de nuevo.
-                    _modalVisible = false;
-                    _drawerVisible = true;
-                }
-
                 // Un conflicto (otra persona publicó) deja la versión y el token vistos viejos: la lista se recarga para que
                 // «Editar documento» parta de la vigente.
                 await CargarAsync();

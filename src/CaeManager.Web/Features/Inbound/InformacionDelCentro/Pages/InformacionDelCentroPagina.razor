@@ -197,7 +197,7 @@
 </DrawerFormulario>
 
 <ModalFormulario @bind-Visible="_modalVisible" @bind-Visible:after="SoltarSiSeCerro" Titulo="@(_edicion is null ? string.Empty : $"Publicar la {_edicion.VersionNueva} de «{_edicion.Nombre}»")"
-                 HayCambios="() => _archivo is not null" Guardando="_guardando" MensajeError="@_errorPublicar" OnGuardar="PublicarVersionAsync"
+                 HayCambios="() => _archivo is not null" Guardando="_guardando" MensajeError="@_errorPublicar" MotivoGuardarDeshabilitado="@MotivoSinPdf" OnGuardar="PublicarVersionAsync"
                  TextoGuardar="Publicar versión nueva" TextoCancelar="Cancelar publicación">
     @if (_edicion is { } ped)
     {

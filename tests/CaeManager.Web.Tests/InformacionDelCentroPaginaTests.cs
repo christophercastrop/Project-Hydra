@@ -392,10 +392,10 @@ public class InformacionDelCentroPaginaTests : BunitContext
     }
 
     [Fact]
-    public async Task Sin_hueco_para_volver_a_reservar_tras_un_rechazo_vuelve_al_cajon_y_pide_el_PDF()
+    public async Task Sin_hueco_para_volver_a_reservar_tras_un_rechazo_el_modal_conserva_el_motivo_y_no_publica()
     {
         _servicio.Documentos = [Documento("Normas de seguridad del Centro", alDia: true)];
-        _servicio.Respuesta = new ResultadoPublicacion(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario);
+        _servicio.Respuesta = new ResultadoPublicacion("Otra persona ha publicado una versión: recarga el documento.");
         _servicio.AlPublicar = () => _presupuesto.SinHueco = true;
         var cut = await CargadaAsync();
         await cut.Find("[data-accion=editar-documento]").ClickAsync(new MouseEventArgs());
@@ -407,11 +407,14 @@ public class InformacionDelCentroPaginaTests : BunitContext
 
         await PulsarAsync(cut, "Publicar versión nueva");
 
-        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Qué cambia en la versión v6"), Plazo);
-        cut.Markup.Should().NotContain("Publicar la v6", "el modal se cierra: no queda nada que publicar");
-        cut.Find("[data-error=pdf]").TextContent.Should().Be(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario);
-        cut.Markup.Should().Contain("Ningún documento subido");
+        await cut.WaitForAssertionAsync(
+            () => cut.Markup.Should().Contain("Otra persona ha publicado una versión: recarga el documento."), Plazo);
+        cut.Markup.Should().Contain("Publicar la v6", "el modal no se cierra ni reabre el cajón por su cuenta");
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Publicar versión nueva").HasAttribute("disabled")
+            .Should().BeTrue("sin PDF retenido no hay nada que publicar");
+        cut.Markup.Should().Contain(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario);
         _presupuesto.Retenido.Should().Be(0);
+        _servicio.Versiones.Should().ContainSingle();
     }
 
     [Fact]
