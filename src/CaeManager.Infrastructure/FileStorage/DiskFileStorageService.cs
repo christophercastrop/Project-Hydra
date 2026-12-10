@@ -31,7 +31,9 @@ namespace CaeManager.Infrastructure.FileStorage;
 /// sistema están acotados a 10 MB (ver <c>LimitesArchivoSubido.TamanoMaximoBytes</c>
 /// en Application). Las lecturas y escrituras descuentan del presupuesto de memoria
 /// del proceso (<see cref="IPresupuestoMemoriaDocumentos"/>); la lectura conserva
-/// su reserva hasta que se cierra el flujo devuelto.
+/// su reserva hasta que se cierra el flujo devuelto. Un contenido que quien llama ya
+/// retiene con su propia reserva se cifra sin copiarlo
+/// (<see cref="GuardarContenidoReservadoAsync"/>), y solo se reserva lo que añade el cifrado.
 ///
 /// <b>Formato versionado (v2)</b>: todo archivo nuevo se escribe con la marca
 /// <c>CAEBLOBv2</c> delante del payload protegido. Existe para deshacer una
@@ -118,18 +120,7 @@ public class DiskFileStorageService : IFileStorageService
 
     public async Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
     {
-        var tenantId = _tenantActual.TenantId
-            ?? throw new InvalidOperationException("No se puede guardar un archivo sin un tenant resuelto.");
-
-        var carpetaTenant = CarpetaDeTenant(tenantId);
-        Directory.CreateDirectory(Path.Combine(_rutaBase, carpetaTenant));
-
-        // Un nombre recibido puede conservar sufijos de una escritura temporal.
-        // Ese espacio de nombres queda reservado al temporal, nunca al definitivo.
-        var extension = NombreArchivoDefinitivo.Extension(nombreArchivoOriginal);
-        var nombreArchivo = $"{Guid.NewGuid():N}{extension}";
-        var identificador = $"{carpetaTenant}/{nombreArchivo}";
-        var rutaCompleta = Path.Combine(_rutaBase, carpetaTenant, nombreArchivo);
+        var tenantId = TenantParaGuardar();
 
         // Seguimiento de S-C-3 (ASVS 4.0.3 V12.1.1): el claro y el cifrado viven a
         // la vez en memoria —Data Protection no cifra en flujo y el formato v2 es
@@ -157,6 +148,63 @@ public class DiskFileStorageService : IFileStorageService
                 CryptographicOperations.ZeroMemory(claro);
         }
 
+        try
+        {
+            return await EscribirCifradoAsync(tenantId, nombreArchivoOriginal, cifrado, cancellationToken);
+        }
+        finally
+        {
+            LiberarReservas(reservas);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>: cifra el propio <paramref name="contenido"/>, que
+    /// quien llama retiene con su reserva, sin copiarlo ni ponerlo a cero, así que solo reserva el cifrado y la copia
+    /// intermedia del cifrador (<see cref="FactorCifradoSinCopia"/>). Lo reserva sin esperar
+    /// (<see cref="IPresupuestoMemoriaDocumentos.TryReservar"/>), igual que <see cref="AbrirHastaAsync"/>: quien llama ya
+    /// retiene la suya. Con el presupuesto al mínimo (80 MiB) y cinco formularios reteniendo un PDF de 10 MiB cada uno, la
+    /// publicación de uno de ellos pide 20 MiB más 4 KiB y cabe; por <see cref="GuardarAsync"/> pediría 30 MiB más 4 KiB y
+    /// esperaría hasta rechazarse.
+    /// </summary>
+    public async Task<string> GuardarContenidoReservadoAsync(
+        byte[] contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(contenido);
+        var tenantId = TenantParaGuardar();
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!_presupuestoMemoria.TryReservar(FactorCifradoSinCopia * contenido.LongLength + MargenCifradoBytes, out var reserva))
+            throw new PresupuestoMemoriaAgotadoException();
+
+        try
+        {
+            var cifrado = ProtectorDeTenant(tenantId).Protect(contenido);
+            return await EscribirCifradoAsync(tenantId, nombreArchivoOriginal, cifrado, cancellationToken);
+        }
+        finally
+        {
+            reserva.Dispose();
+        }
+    }
+
+    private Guid TenantParaGuardar() => _tenantActual.TenantId
+        ?? throw new InvalidOperationException("No se puede guardar un archivo sin un tenant resuelto.");
+
+    /// <summary>Escribe la marca y el cifrado en una clave nueva de la carpeta del Tenant y devuelve el identificador.</summary>
+    private async Task<string> EscribirCifradoAsync(
+        Guid tenantId, string nombreArchivoOriginal, byte[] cifrado, CancellationToken cancellationToken)
+    {
+        var carpetaTenant = CarpetaDeTenant(tenantId);
+        Directory.CreateDirectory(Path.Combine(_rutaBase, carpetaTenant));
+
+        // Un nombre recibido puede conservar sufijos de una escritura temporal.
+        // Ese espacio de nombres queda reservado al temporal, nunca al definitivo.
+        var extension = NombreArchivoDefinitivo.Extension(nombreArchivoOriginal);
+        var nombreArchivo = $"{Guid.NewGuid():N}{extension}";
+        var identificador = $"{carpetaTenant}/{nombreArchivo}";
+        var rutaCompleta = Path.Combine(_rutaBase, carpetaTenant, nombreArchivo);
+
         // Marca delante: lo que hace que al leerlo se sepa que está cifrado
         // sin tener que deducirlo de que el descifrado funcione. Se escriben una
         // detrás de otra en el temporal, sin componerlas antes en un tercer
@@ -178,8 +226,11 @@ public class DiskFileStorageService : IFileStorageService
         var rutaTemporal = $"{rutaCompleta}.tmp-{Guid.NewGuid():N}";
         try
         {
+            // Sin búfer (bufferSize 0): la marca y el cifrado ya están enteros en memoria y se escriben directamente. Un búfer
+            // de escritura sería memoria fuera de la reserva del guardado (80 KiB con el tamaño habitual), que con un PDF
+            // pequeño pasaría de todo lo reservado (revisión Codex de la #446).
             await using (var salida = new FileStream(rutaTemporal, FileMode.CreateNew, FileAccess.Write,
-                FileShare.None, 81920, FileOptions.Asynchronous))
+                FileShare.None, bufferSize: 0, FileOptions.Asynchronous))
             {
                 await salida.WriteAsync(MarcaFormatoV2, cancellationToken);
                 await salida.WriteAsync(cifrado, cancellationToken);
@@ -195,10 +246,6 @@ public class DiskFileStorageService : IFileStorageService
             try { if (File.Exists(rutaTemporal)) File.Delete(rutaTemporal); }
             catch { /* best-effort: el temporal queda huérfano, no se enmascara el error original */ }
             throw;
-        }
-        finally
-        {
-            LiberarReservas(reservas);
         }
 
         return identificador;
@@ -216,6 +263,11 @@ public class DiskFileStorageService : IFileStorageService
     /// Linux) puede hacer antes de componer su salida. Es una cota, no una medida.
     /// </summary>
     private const int FactorClaroYCifrado = 3;
+
+    /// <summary>
+    /// Lo mismo sin el claro, para un contenido que ya cubre la reserva de quien llama: el cifrado y la copia intermedia.
+    /// </summary>
+    private const int FactorCifradoSinCopia = FactorClaroYCifrado - 1;
 
     /// <summary>Paso de reserva cuando el origen no dice cuánto trae.</summary>
     private const int TrozoReservaBytes = 1024 * 1024;

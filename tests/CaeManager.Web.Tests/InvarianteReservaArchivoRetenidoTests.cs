@@ -105,4 +105,29 @@ public class InvarianteReservaArchivoRetenidoTests
         observador.Observar();
         observador.DebeSerCero("CrearAlgo");
     }
+
+    [Fact]
+    public async Task Un_Command_que_guarda_el_contenido_reservado_pasa_solo_con_la_reserva_exacta_del_archivo()
+    {
+        var observador = new InvarianteReservaArchivoRetenido.RetenidoEnLaLlamada(_presupuesto);
+
+        var sinLlamada = () => observador.DebeSerSoloElArchivo("Publicar", 500);
+        sinLlamada.Should().Throw<Exception>().WithMessage("*sin llamada*");
+
+        using (await _presupuesto.ReservarAsync(500))
+            observador.Observar();
+        observador.DebeSerSoloElArchivo("Publicar", 500);
+
+        // Sin la reserva del archivo falla, y con otra además de ella también.
+        var sinReserva = new InvarianteReservaArchivoRetenido.RetenidoEnLaLlamada(_presupuesto);
+        sinReserva.Observar();
+        var soltada = () => sinReserva.DebeSerSoloElArchivo("Publicar", 500);
+        soltada.Should().Throw<Exception>().WithMessage("*Publicar*");
+
+        var conOtra = new InvarianteReservaArchivoRetenido.RetenidoEnLaLlamada(_presupuesto);
+        using (await _presupuesto.ReservarAsync(600))
+            conOtra.Observar();
+        var deMas = () => conOtra.DebeSerSoloElArchivo("Publicar", 500);
+        deMas.Should().Throw<Exception>().WithMessage("*Publicar*");
+    }
 }

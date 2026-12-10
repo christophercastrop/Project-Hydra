@@ -257,6 +257,45 @@ public class InformacionCentroHandlersTests
         _almacen.ArchivosGuardados.Should().Be(1, "el PDF de la publicación cancelada se borra; queda solo el publicado");
     }
 
+    /// <summary>
+    /// Quien publica retiene el PDF con su reserva durante el Command: el guardado va por la vía que no lo copia ni espera
+    /// con esa reserva retenida (<see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>), con el mismo array, sin
+    /// tocarlo.
+    /// </summary>
+    [Fact]
+    public async Task El_pdf_publicado_se_guarda_por_la_via_del_contenido_reservado_sin_copiarlo_ni_tocarlo()
+    {
+        var almacen = new AlmacenQueAnotaLaVia { TenantId = _tce };
+        var pdf = Pdf;
+        var original = pdf.ToArray();
+
+        var archivo = await ArchivosInformacionCentro.GuardarSiEsValidoAsync(pdf, "v2.pdf", _tce, almacen, CancellationToken.None);
+
+        archivo.Should().NotBeNull();
+        almacen.ContenidosReservados.Should().ContainSingle().Which.Should().BeSameAs(pdf);
+        almacen.GuardadosPorFlujo.Should().Be(0, "el flujo obligaría al almacén real a copiar el PDF y a esperar hueco");
+        pdf.Should().Equal(original, "el PDF sigue siendo de quien publica, que lo recupera si la publicación se rechaza");
+    }
+
+    private sealed class AlmacenQueAnotaLaVia : FileStorageServiceFalso, IFileStorageService
+    {
+        public List<byte[]> ContenidosReservados { get; } = [];
+        public int GuardadosPorFlujo { get; private set; }
+
+        Task<string> IFileStorageService.GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken)
+        {
+            GuardadosPorFlujo++;
+            return GuardarAsync(contenido, nombreArchivoOriginal, cancellationToken);
+        }
+
+        Task<string> IFileStorageService.GuardarContenidoReservadoAsync(
+            byte[] contenido, string nombreArchivoOriginal, CancellationToken cancellationToken)
+        {
+            ContenidosReservados.Add(contenido);
+            return GuardarAsync(new MemoryStream(contenido, writable: false), nombreArchivoOriginal, cancellationToken);
+        }
+    }
+
     [Fact]
     public async Task Una_version_nueva_sustituye_la_vigente_y_exige_la_version_vista()
     {
