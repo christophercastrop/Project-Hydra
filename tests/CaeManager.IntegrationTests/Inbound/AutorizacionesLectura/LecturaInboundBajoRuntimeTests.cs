@@ -654,6 +654,12 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // cae_app_runtime llega en la PR 2b con el primer handler que decide la cartera (decisión del 2026-12-08: sin
             // consumidor, sin EXECUTE). Al darlo, la entrada pasa a «publicas».
             ["app_inbound_perfiles_del_contrato"] = "p_contrato uuid",
+            // Traza confirmada antes de entregar datos, PR 1 (AnadeReservaDeLecturaInbound): la reserva del testigo, con el gate
+            // de la lectura del mismo tipo. El Tenant lector y el usuario salen del contexto firmado; el tipo, el contrato y el
+            // Documento no los eligen. Sin consumidor y sin EXECUTE: con el permiso y sin lector, el runtime confirmaría reservas
+            // que nadie consume y que el Tenant propietario vería como lecturas. El GRANT llega en la PR 2 con su primer lector,
+            // y entonces la entrada pasa a «publicas».
+            ["app_inbound_reservar_lectura"] = "p_tipo text, p_contrato uuid, p_documento uuid",
         };
         var auxiliares = new[]
         {
@@ -785,6 +791,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_informacion_centro()", "SELECT * FROM public.app_inbound_tec_informacion_centro()")]
     [InlineData("app_inbound_tec_archivo_informacion_centro(uuid)", "SELECT * FROM public.app_inbound_tec_archivo_informacion_centro(NULL)")]
     [InlineData("app_inbound_tec_acusar_informacion_centro(uuid,text,text)", "SELECT public.app_inbound_tec_acusar_informacion_centro(NULL, NULL, NULL)")]
+    [InlineData("app_inbound_reservar_lectura(text,uuid,uuid)", "SELECT public.app_inbound_reservar_lectura('Listado', NULL, NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);

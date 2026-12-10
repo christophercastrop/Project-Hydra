@@ -252,8 +252,10 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
 
         // Control de acceso (Inbound AF-01): los Centros que se asignan salen del alcance de quien asigna.
         "ControlAcceso.AsignarCentrosControlAccesoCommandHandler",
-        // Credencial de acceso físico (AF-02): el sujeto es acreditable solo si el actor ve el contrato de acceso de su evidencia
-        // (ContratoAccesoAutorizacion.VisiblesAsync, por el Cliente empresarial del contrato, en la consulta).
+        // Credencial de acceso físico (AF-02): emitir, regenerar y revocar exigen un contrato de acceso de la Asignación de Cartera
+        // del actor que sostenga la credencial; revocar, si ya no la sostiene ninguno, uno de la cartera con evidencia Aceptada
+        // (SujetoAcreditable.AccionesAsync, R4-01; ContratoAccesoAutorizacion.VisiblesAsync, por el Cliente empresarial del
+        // contrato, en la consulta).
         "AccesoFisico.EmitirCredencialCommandHandler",
         "AccesoFisico.RegenerarCredencialCommandHandler",
         "AccesoFisico.RevocarCredencialCommandHandler",
