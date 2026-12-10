@@ -342,8 +342,8 @@ public class DiskFileStorageService : IFileStorageService
     /// <see cref="LecturaDeDiscoDelTenantPropietario"/> como <see cref="IAlmacenArchivosDelTenantPropietario"/>, una
     /// instancia distinta, para que quien tenga este almacén por <see cref="IFileStorageService"/> no pueda alcanzarla con
     /// un cast, ni con <c>dynamic</c> desde fuera de Infrastructure (dentro, lo impide el barrido de identificadores de
-    /// <c>AlmacenDeDiscoSoloPorSusPuertosTests</c>). Hoy solo la usa el adaptador de Inbound que abre originales del Tenant de la Empresa
-    /// contratista (ADR-013, K-3; hasta M2 era <c>AbrirOriginalAsync</c> de este mismo tipo, con el mismo cuerpo). La
+    /// <c>AlmacenDeDiscoSoloPorSusPuertosTests</c>). Hoy solo la usa el adaptador de Inbound, que abre los originales del Tenant de la Empresa
+    /// contratista y el PDF de la Información del Centro del Tenant TCE para el Tenant TEC (B-29) (ADR-013, K-3; hasta M2 era <c>AbrirOriginalAsync</c> de este mismo tipo, con el mismo cuerpo). La
     /// referencia tiene que empezar por la carpeta del Tenant indicado (<see cref="ClavesDeAlmacen.EsDeLaCarpetaDelTenant"/>,
     /// la misma regla a la que delega <c>OriginalesInbound.EsDelTenant</c>) y resolver dentro de ella (si no, «no existe»,
     /// igual que <see cref="AbrirAsync"/>), y se descifra con la clave derivada de ese Tenant, nunca con la del Tenant

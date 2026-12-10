@@ -855,6 +855,11 @@ public static class InfrastructureServiceCollectionExtensions
         // Mis ingresos (AF-15): las entradas y salidas que los Tenants TCE registraron de los Trabajadores del Tenant TEC del
         // contexto firmado. Lo pide ObtenerIngresosTecQuery.
         services.AddScoped<CaeManager.Application.Inbound.AccesoFisico.IngresosTec.ILectorIngresosTec, LectorIngresosTecEnBase>();
+        // B-29: Información del Centro. El Tenant TCE la escribe y la lee en su propio Tenant; el Tenant TEC la lista, la
+        // descarga y la acusa por las funciones definer app_inbound_tec_*informacion_centro.
+        services.AddScoped<CaeManager.Domain.Inbound.InformacionCentro.IDocumentoInformacionCentroRepository, DocumentoInformacionCentroRepository>();
+        services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
+        services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.ILectorInformacionCentroTec, LectorInformacionCentroTecEnBase>();
         services.AddScoped<CaeManager.Application.Tenants.Logo.IAutorizacionLogoTenant,
             CaeManager.Application.Tenants.Logo.AutorizacionLogoTenant>();
         // Encargo de administración (D-8): el perfil de Propiedad de la cuenta en su Tenant de
@@ -923,6 +928,11 @@ public static class InfrastructureServiceCollectionExtensions
         // ADR-013 M2 (K-3) la implementa un adaptador del módulo Inbound sobre el almacén del Núcleo, no el almacén de
         // disco; solo la consumen los handlers que deciden antes la autoridad (ConsumidoresDelLectorInboundAcotadosTests).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IAlmacenOriginalesInbound,
+            CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound>();
+        // B-29 (opción (a) de Chris, «Puerta revisada (a)»): el mismo adaptador abre el PDF de la Información del Centro
+        // del Tenant TCE para el Tenant TEC, solo con el DTO de la función definer. Solo lo consume
+        // DescargarInformacionCentroTecQueryHandler (ConsumidoresDeLaInformacionCentroTecTests).
+        services.AddScoped<CaeManager.Application.Inbound.InformacionCentro.IAlmacenInformacionCentroInbound,
             CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound>();
 
         // El despliegue real vive en un .env que no está en el repositorio, así
