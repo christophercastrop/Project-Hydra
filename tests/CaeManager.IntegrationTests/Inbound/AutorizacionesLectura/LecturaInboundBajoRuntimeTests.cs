@@ -634,10 +634,6 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tec_informacion_centro"] = "",
             ["app_inbound_tec_archivo_informacion_centro"] = "p_version uuid",
             ["app_inbound_tec_acusar_informacion_centro"] = "p_version uuid, p_firmante_nombre text, p_firmante_cargo text",
-            // Traza confirmada antes de entregar datos, PR 1 (AnadeReservaDeLecturaInbound): la reserva del testigo, con el gate
-            // de la lectura del mismo tipo. El Tenant lector y el usuario salen del contexto firmado; el tipo, el contrato y el
-            // Documento no los eligen. EXECUTE para el runtime desde la PR 1: no entrega datos, y sus lectores llegan en la PR 2 a 4.
-            ["app_inbound_reservar_lectura"] = "p_tipo text, p_contrato uuid, p_documento uuid",
         };
         // SECURITY DEFINER sin consumidor en la aplicación (EndureceFuncionesDefinerInbound): existen con el mismo contrato que
         // las públicas, pero ningún rol de aplicación las ejecuta. Darles un consumidor es moverlas a «publicas» con la
@@ -658,6 +654,12 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // cae_app_runtime llega en la PR 2b con el primer handler que decide la cartera (decisión del 2026-12-08: sin
             // consumidor, sin EXECUTE). Al darlo, la entrada pasa a «publicas».
             ["app_inbound_perfiles_del_contrato"] = "p_contrato uuid",
+            // Traza confirmada antes de entregar datos, PR 1 (AnadeReservaDeLecturaInbound): la reserva del testigo, con el gate
+            // de la lectura del mismo tipo. El Tenant lector y el usuario salen del contexto firmado; el tipo, el contrato y el
+            // Documento no los eligen. Sin consumidor y sin EXECUTE: con el permiso y sin lector, el runtime confirmaría reservas
+            // que nadie consume y que el Tenant propietario vería como lecturas. El GRANT llega en la PR 2 con su primer lector,
+            // y entonces la entrada pasa a «publicas».
+            ["app_inbound_reservar_lectura"] = "p_tipo text, p_contrato uuid, p_documento uuid",
         };
         var auxiliares = new[]
         {

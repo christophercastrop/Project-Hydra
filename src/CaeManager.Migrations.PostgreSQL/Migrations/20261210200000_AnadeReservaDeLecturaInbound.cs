@@ -25,7 +25,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <b>Reserva.</b> <c>app_inbound_reservar_lectura(p_tipo, p_contrato, p_documento)</c> con el contrato de las vecinas
     /// <c>app_inbound_*</c>: propietario de las migraciones, <c>search_path</c> fijo, guardia de FalloCerradoLecturaInbound
     /// justo tras el BEGIN, 42501 sin contexto firmado, 25000 fuera de READ COMMITTED (como la lectura de perfiles y la de
-    /// asignaciones), <c>EXECUTE</c> solo para <c>cae_app_runtime</c>. El Tenant lector y el usuario salen del contexto firmado,
+    /// asignaciones), y sin <c>EXECUTE</c> para ningún rol de aplicación en esta PR. El Tenant lector y el usuario salen del contexto firmado,
     /// nunca de un parámetro. El tipo es uno de los cuatro del CHECK <c>CK_AccesosLecturaInbound_DocumentoSegunTipo</c>, y solo la
     /// <c>Apertura</c> lleva Documento, siempre (22023 si no). El gate es el de la lectura del mismo tipo: C1 a C3 de
     /// <c>app_inbound_lectura_del_contrato</c>, la auxiliar de X-1, que se llama y no se copia, para los cuatro; y para la
@@ -47,20 +47,23 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// <b>Commit duradero.</b> «Confirmada» para <c>pg_xact_status</c> no es «en disco» si la sesión tiene
     /// <c>synchronous_commit = off</c>, que cualquier rol puede poner: la reserva saldría confirmada antes de escribirse el WAL, y
-    /// una caída después de entregar los datos perdería la traza. Por eso, si lo encuentra en <c>off</c>, lo sube a
+    /// una caída después de entregar los datos perdería la traza. Por eso, una vez insertada la fila, si lo encuentra en <c>off</c>, lo sube a
     /// <c>local</c> hasta el final de la transacción (<c>set_config(..., true)</c>; una cláusula <c>SET</c> de la función se
     /// desharía antes del commit). <c>local</c> exige el volcado local y no rebaja los modos remotos. Residual: dentro de una
     /// transacción explícita, quien llama puede volver a bajarlo antes del <c>COMMIT</c>; el lector de la PR 2 llama en
     /// autocommit.
     /// </para>
     /// <para>
-    /// <b>EXECUTE sin consumidor.</b> El runtime puede llamarla desde esta PR aunque ningún lector lo haga todavía. Lo que
-    /// expone ya lo exponen las lecturas v1 con <c>EXECUTE</c>: si el gate está abierto (la autorización del contrato) y si un
-    /// Documento está en el alcance (la lectura del archivo). Lo único nuevo es una traza sin datos, el residual que el diseño
-    /// declara: la traza pasa a significar «lectura autorizada y pedida».
+    /// <b>Sin EXECUTE hasta su primer consumidor.</b> <c>REVOKE ALL</c> también a <c>cae_app_runtime</c>, como la lectura de
+    /// perfiles en su PR 1 (decisión del 2026-12-08: sin consumidor, sin <c>EXECUTE</c>). Con el permiso y sin lector, el
+    /// runtime podría confirmar reservas que nadie consume: el Tenant propietario las vería como «Última lectura» en
+    /// <c>ObtenerQuienLeeQuery</c>, y una sola reserva bloquearía el Down (revisión de Codex sobre 89b45299e). El
+    /// <c>GRANT EXECUTE</c> a <c>cae_app_runtime</c> llega en la PR 2, con el primer lector que la llama.
     /// </para>
     /// <para>
-    /// <b>Down.</b> Se niega si alguna traza tiene <c>"XidReserva"</c> o <c>"ConsumidaEnUtc"</c>: quitar las columnas haría
+    /// <b>Down.</b> Exige READ COMMITTED (25000 si no): con la instantánea fijada de REPEATABLE READ o SERIALIZABLE, el
+    /// <c>EXISTS</c> no vería una reserva confirmada antes del candado. Se niega si alguna traza tiene <c>"XidReserva"</c> o
+    /// <c>"ConsumidaEnUtc"</c>: quitar las columnas haría
     /// pasar una reserva por una lectura entregada. La tabla tiene RLS forzada, así que antes exige un rol que la evite, y el
     /// candado impide que entre una reserva entre la comprobación y el borrado (forma de
     /// <c>AnadeAsignacionYCorteLecturaInbound</c>). Después borra la función y las dos columnas.
@@ -112,9 +115,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 IF NOT FOUND THEN
                     RETURN NULL;
                 END IF;
-                IF pg_catalog.current_setting('synchronous_commit') = 'off' THEN
-                    PERFORM pg_catalog.set_config('synchronous_commit', 'local', true);
-                END IF;
                 v_testigo := public.app_inbound_nuevo_id();
                 WITH lec AS MATERIALIZED (
                     SELECT 1 AS ok
@@ -135,18 +135,28 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 IF NOT FOUND THEN
                     RETURN NULL;
                 END IF;
+                IF pg_catalog.current_setting('synchronous_commit') = 'off' THEN
+                    PERFORM pg_catalog.set_config('synchronous_commit', 'local', true);
+                END IF;
                 RETURN v_testigo;
             END;
             $$;
-            REVOKE ALL ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;
-            GRANT EXECUTE ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) TO cae_app_runtime;
+            REVOKE ALL ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
             """.ReplaceLineEndings("\n");
 
-        // El Down no borra la reserva de nadie: si alguna traza ya tiene XidReserva o ConsumidaEnUtc, se niega. La tabla tiene
+        // El Down solo corre en READ COMMITTED: con una instantánea fijada antes del candado, el EXISTS no vería una reserva
+        // confirmada entre medias. No borra la reserva de nadie: si alguna traza ya tiene XidReserva o ConsumidaEnUtc, se niega. La tabla tiene
         // RLS forzada: un propietario que no la evite vería el EXISTS vacío, así que antes se exige un rol que la evite. El
         // candado impide que entre una reserva entre la comprobación y el borrado de las columnas.
         public static readonly string NegarDownConReservas =
             """
+            DO $aislamiento$
+            BEGIN
+                IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+                    RAISE EXCEPTION 'AnadeReservaDeLecturaInbound solo se revierte en READ COMMITTED: con otra instantánea no vería las reservas confirmadas antes del candado.' USING ERRCODE = '25000';
+                END IF;
+            END
+            $aislamiento$;
             LOCK TABLE public."AccesosLecturaInbound" IN SHARE ROW EXCLUSIVE MODE;
             DO $migracion$
             BEGIN

@@ -17,6 +17,9 @@ internal static class FuncionesInboundSinConsumidorDePrueba
     public const string TenantsTecConLectura = "public.app_inbound_tce_tenants_tec_con_lectura()";
     public const string CupoContrato = "public.app_inbound_tec_cupo_contrato(uuid)";
 
+    // Traza confirmada, PR 1 (AnadeReservaDeLecturaInbound): la reserva nace sin EXECUTE; su GRANT llega con su primer lector.
+    public const string ReservarLectura = "public.app_inbound_reservar_lectura(text, uuid, uuid)";
+
     public static async Task ConcederAlRuntimeAsync(string cadena, string firma)
     {
         await using var conexion = new NpgsqlConnection(cadena);

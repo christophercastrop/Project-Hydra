@@ -98,22 +98,24 @@ public class ReservaDeLecturaInboundEsquemaTests
     }
 
     [Fact]
-    public void Con_synchronous_commit_off_la_reserva_lo_sube_a_local_hasta_el_commit_y_antes_de_insertar()
+    public void Con_synchronous_commit_off_la_reserva_lo_sube_a_local_hasta_el_commit_solo_tras_insertar()
     {
         const string sube = "IF pg_catalog.current_setting('synchronous_commit') = 'off' THEN\n        PERFORM pg_catalog.set_config('synchronous_commit', 'local', true);\n    END IF;";
         Sql.Should().Contain(sube, "is_local = true dura hasta el final de la transacción; una cláusula SET de la función no llegaría al commit")
             .And.NotContain("SET synchronous_commit");
-        Sql.IndexOf("'synchronous_commit', 'local', true", StringComparison.Ordinal).Should().BeLessThan(
-            Sql.IndexOf("INSERT ", StringComparison.Ordinal));
+        // Solo si hubo fila: una reserva denegada no toca el ajuste de la transacción del llamante.
+        Sql.IndexOf("'synchronous_commit', 'local', true", StringComparison.Ordinal).Should().BeGreaterThan(
+            Sql.LastIndexOf("IF NOT FOUND THEN", StringComparison.Ordinal));
+        Sql.LastIndexOf("IF NOT FOUND THEN", StringComparison.Ordinal).Should().BeGreaterThan(Sql.IndexOf("INSERT ", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void Solo_el_runtime_ejecuta_la_reserva()
+    public void Ningun_rol_de_aplicacion_ejecuta_la_reserva_hasta_su_primer_consumidor()
     {
         Sql.Should().EndWith(
-            "REVOKE ALL ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;\n" +
-            "GRANT EXECUTE ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) TO cae_app_runtime;");
-        Regex.Matches(Sql, "GRANT ").Should().HaveCount(1);
+            "REVOKE ALL ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;",
+            "el GRANT a cae_app_runtime llega en la PR 2 con su primer lector");
+        Sql.Should().NotContain("GRANT ");
     }
 
     [Fact]
@@ -123,7 +125,9 @@ public class ReservaDeLecturaInboundEsquemaTests
         operaciones.Should().AllBeOfType<SqlOperation>().And.HaveCount(2);
         var sqls = operaciones.OfType<SqlOperation>().Select(o => o.Sql).ToList();
 
-        sqls[0].Should().StartWith("LOCK TABLE public.\"AccesosLecturaInbound\" IN SHARE ROW EXCLUSIVE MODE;\nDO $migracion$\nBEGIN\n    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles")
+        // Lo primero, READ COMMITTED: con una instantánea fijada antes del candado el EXISTS no vería una reserva confirmada.
+        sqls[0].Should().StartWith("DO $aislamiento$\nBEGIN\n    IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN\n")
+            .And.Contain("USING ERRCODE = '25000';\n    END IF;\nEND\n$aislamiento$;\nLOCK TABLE public.\"AccesosLecturaInbound\" IN SHARE ROW EXCLUSIVE MODE;\nDO $migracion$\nBEGIN\n    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles")
             .And.Contain("""IF EXISTS (SELECT 1 FROM public."AccesosLecturaInbound" WHERE "XidReserva" IS NOT NULL OR "ConsumidaEnUtc" IS NOT NULL) THEN""");
         sqls[1].Should().Be(
             "DROP FUNCTION IF EXISTS public.app_inbound_reservar_lectura(text, uuid, uuid);\n" +
