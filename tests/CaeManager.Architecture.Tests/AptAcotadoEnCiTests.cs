@@ -251,6 +251,43 @@ public class AptAcotadoEnCiTests
     }
 
     /// <summary>
+    /// actions/runner-images#15501 (2026-12-10): la imagen ubuntu26/20261207.23 arranca
+    /// en algunos runners con <c>ubuntu.sources</c> vacío, y apt solo veía
+    /// packages.microsoft.com. La acción rehace las dos estrofas de Ubuntu antes de la
+    /// sonda de Azure y de cualquier camino que ejecute apt, falla cerrada si no puede, y
+    /// cada estrofa lleva el Signed-By del llavero de Ubuntu: rehacer las fuentes no puede
+    /// abrir la puerta a un InRelease sin firma verificada.
+    ///
+    /// <para>
+    /// Este test lee el texto de la acción; no ejecuta bash.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Unas_fuentes_de_Ubuntu_vacias_se_rehacen_firmadas_antes_de_ejecutar_apt()
+    {
+        var accion = LineasSinComentario(Path.Combine(
+            RaizDelRepositorio(), ".github", "actions", "apt-acotado", "action.yml"));
+
+        var indiceConfiguracion = accion.FindIndex(l => l.StartsWith("escribir_conf_apt || {", StringComparison.Ordinal));
+        var indiceFuentes = accion.FindIndex(l => l.StartsWith("asegurar_fuentes_ubuntu || {", StringComparison.Ordinal));
+        var indiceSondaAzure = accion.FindIndex(l => l.StartsWith("if ! responde_200 \"$sonda\"", StringComparison.Ordinal));
+
+        indiceFuentes.Should().BeGreaterThan(indiceConfiguracion,
+            "las fuentes se rehacen ya con la configuración acotada escrita");
+        indiceFuentes.Should().BeLessThan(indiceSondaAzure,
+            "las fuentes se rehacen antes de cualquier camino que llegue a ejecutar apt");
+        accion[indiceFuentes].Should().Contain("exit 1", "sin fuentes de Ubuntu no se ejecuta apt");
+        accion.Should().Contain("llavero=/usr/share/keyrings/ubuntu-archive-keyring.gpg",
+            "las fuentes rehechas usan el llavero de Ubuntu de la imagen");
+        accion.Count(l => l.Contains("\"Signed-By: ${llavero}\"", StringComparison.Ordinal)).Should().Be(2,
+            "cada una de las dos estrofas, la principal y la de security, lleva su firma");
+        accion.Should().Contain(l => l.StartsWith("[ -s \"$llavero\" ] ||", StringComparison.Ordinal) && l.Contains("return 1", StringComparison.Ordinal),
+            "sin el llavero no se escriben unas fuentes que apt no podría verificar");
+        accion.Should().Contain("[ \"$(grep -c '^URIs:' \"$fuentes\")\" = 2 ] && [ \"$(grep -c '^Signed-By:' \"$fuentes\")\" = 2 ]",
+            "se comprueba que quedaron las dos estrofas, cada una con su firma");
+    }
+
+    /// <summary>
     /// Codex r2 (#2168): <c>curl -f</c> sin <c>-L</c> da por buena una respuesta 3xx, así
     /// que se podía elegir un espejo cuyos InRelease no se habían alcanzado. Cada sonda
     /// (la de Azure en la acción, la lista de espejos y la del job de imagen) exige un
