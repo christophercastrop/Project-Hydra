@@ -14,7 +14,7 @@ namespace CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalencia
 /// una ya retirada no cambia nada.
 /// </summary>
 [AreaDelEncargo("TiposDocumento")]
-public record RetirarEquivalenciaDocumentalCommand(Guid EquivalenciaId, Guid Version = default) : ICommand, IComandoInbound;
+public record RetirarEquivalenciaDocumentalCommand(Guid EquivalenciaId, Guid Version = default) : ICommand;
 
 public class RetirarEquivalenciaDocumentalCommandValidator : AbstractValidator<RetirarEquivalenciaDocumentalCommand>
 {

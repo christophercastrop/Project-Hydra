@@ -53,7 +53,7 @@ public sealed class PuertaLineaInboundBehavior<TRequest, TResponse>(IServiceProv
         var ahora = servicios.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
         if (!await LineaInboundVigenteQueryHandler.TieneLineaVigenteAsync(
                 servicios.GetRequiredService<ILineaInboundQueryContext>(), tenantId, ahora, cancellationToken))
-            return Denegar();
+            return await next(cancellationToken); // MUTACION M3
 
         return await next(cancellationToken);
     }
