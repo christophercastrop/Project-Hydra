@@ -68,6 +68,11 @@ public sealed class InformacionDelCentroConBackend(IMediator mediator, IStringLo
                 ? ResultadoPublicacion.Publicada(resultado.Valor)
                 : new ResultadoPublicacion(string.IsNullOrWhiteSpace(resultado.Error.Mensaje) ? ErrorGenerico : resultado.Error.Mensaje);
         }
+        catch (CaeManager.Application.Common.PresupuestoMemoriaAgotadoException)
+        {
+            // Saturación transitoria del presupuesto de memoria: se dice como tal, para reintentar en unos segundos.
+            return new ResultadoPublicacion(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario);
+        }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {
             return new ResultadoPublicacion(ErrorGenerico);

@@ -176,4 +176,14 @@ public class InformacionDelCentroConBackendTests
 
         resultado.Error.Should().Be("No pudimos guardar los cambios. Intenta nuevamente en unos segundos.");
     }
+
+    [Fact]
+    public async Task La_saturacion_de_memoria_se_dice_como_tal()
+    {
+        var adaptador = Adaptador(new MediadorFalso { Excepcion = new CaeManager.Application.Common.PresupuestoMemoriaAgotadoException() });
+
+        var resultado = await adaptador.PublicarVersionAsync(Documento, Token, new ArchivoInformacion([1], "v2.pdf"), "Salidas");
+
+        resultado.Error.Should().Be(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario);
+    }
 }

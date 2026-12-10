@@ -49,9 +49,11 @@ public partial class InformacionDelCentroPagina : IDisposable
     private string _cambioForm = string.Empty;
     private ArchivoInformacion? _archivo;
 
-    // El PDF elegido se retiene con su reserva del presupuesto de memoria (compartido entre Tenants) hasta publicarlo,
-    // sustituirlo, cerrar el cajón o el modal, o desmontar la página.
-    private ArchivoSubidoReservado? _lectura;
+    // El PDF elegido se retiene con su reserva del presupuesto de memoria (compartido entre Tenants) hasta sustituirlo, cerrar
+    // el cajón o el modal, o desmontar la página. Se suelta ANTES de publicar: el almacenamiento reserva por su cuenta y
+    // esperaría a esta reserva (ArchivoSubidoReservado); si la publicación falla, se vuelve a reservar.
+    private ReservaMemoriaDocumentos? _reserva;
+    private CancellationTokenSource? _lecturaEnVuelo;
     private int _seleccionArchivo;
     private bool _desechado;
     private string? _errTitulo;
@@ -92,7 +94,7 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     private string? MotivoSinCentro => _edicion is not null || _centros is null && !_errorCentros
         ? null
-        : _errorCentros ? "No se pudo cargar la información del Centro" : _centros!.Count == 0 ? "No hay Centros dados de alta." : null;
+        : _errorCentros ? "No se pudieron cargar los Centros" : _centros!.Count == 0 ? "No hay Centros dados de alta." : null;
 
     private CentroInformacion? CentroElegido => (_centros ?? []).FirstOrDefault(c => c.Id.ToString() == _centroForm);
 
@@ -220,7 +222,8 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     private async Task ElegirArchivoAsync(InputFileChangeEventArgs e)
     {
-        // El anterior se suelta ANTES de leer el nuevo: retenido, la lectura esperaría a la memoria de esta misma página.
+        // El anterior se suelta ANTES de leer el nuevo (retenido, la lectura esperaría a la memoria de esta misma página), y su
+        // lectura en vuelo se cancela: no sigue en la cola del presupuesto ni lee un archivo que ya se ha descartado.
         SoltarArchivo();
         _errPdf = null;
         var seleccion = _seleccionArchivo;
@@ -231,20 +234,34 @@ public partial class InformacionDelCentroPagina : IDisposable
             return;
         }
 
+        var ciclo = new CancellationTokenSource();
+        _lecturaEnVuelo = ciclo;
         ArchivoSubidoReservado lectura;
         try
         {
-            lectura = await ArchivoSubidoReservado.LeerAsync(archivo, PresupuestoMemoria);
+            lectura = await ArchivoSubidoReservado.LeerAsync(archivo, PresupuestoMemoria, ciclo.Token);
+        }
+        catch (OperationCanceledException) when (ciclo.IsCancellationRequested)
+        {
+            return;
         }
         catch (PresupuestoMemoriaAgotadoException)
         {
-            _errPdf = PresupuestoMemoriaAgotadoException.MensajeUsuario;
+            if (seleccion == _seleccionArchivo)
+                _errPdf = PresupuestoMemoriaAgotadoException.MensajeUsuario;
             return;
         }
         catch (IOException)
         {
-            _errPdf = TextosArchivo["ArchivoSubidoNoLeido", archivo.Name].Value;
+            if (seleccion == _seleccionArchivo)
+                _errPdf = TextosArchivo["ArchivoSubidoNoLeido", archivo.Name].Value;
             return;
+        }
+        finally
+        {
+            if (ReferenceEquals(_lecturaEnVuelo, ciclo))
+                _lecturaEnVuelo = null;
+            ciclo.Dispose();
         }
 
         // Otra elección, el cierre del cajón o el desmontaje llegaron mientras se leía: esta lectura ya no vale.
@@ -254,17 +271,58 @@ public partial class InformacionDelCentroPagina : IDisposable
             return;
         }
 
-        _lectura = lectura;
+        _reserva = lectura.Reserva;
         _archivo = new ArchivoInformacion(lectura.Contenido, archivo.Name);
     }
 
-    /// <summary>Suelta el PDF elegido y su reserva, e invalida cualquier lectura en vuelo.</summary>
+    /// <summary>Suelta el PDF elegido y su reserva, y cancela e invalida cualquier lectura en vuelo.</summary>
     private void SoltarArchivo()
     {
         _seleccionArchivo++;
+        _lecturaEnVuelo?.Cancel();
+        _lecturaEnVuelo = null;
         _archivo = null;
-        _lectura?.Dispose();
-        _lectura = null;
+        SoltarReserva();
+    }
+
+    private void SoltarReserva()
+    {
+        _reserva?.Dispose();
+        _reserva = null;
+    }
+
+    /// <summary>
+    /// Tras una publicación fallida, vuelve a reservar el PDF que sigue elegido. Sin hueco en el presupuesto, el PDF se
+    /// descarta con aviso (hay que volver a elegirlo) en vez de quedar retenido sin contar (como ConfigurarPlantilla).
+    /// </summary>
+    private async Task RetenerArchivoAsync(ArchivoInformacion archivo, int seleccion)
+    {
+        if (_desechado || seleccion != _seleccionArchivo)
+            return;
+
+        ReservaMemoriaDocumentos reserva;
+        try
+        {
+            reserva = await PresupuestoMemoria.ReservarAsync(archivo.Contenido.Length);
+        }
+        catch (PresupuestoMemoriaAgotadoException)
+        {
+            if (!_desechado && seleccion == _seleccionArchivo)
+            {
+                _archivo = null;
+                _errPdf = PresupuestoMemoriaAgotadoException.MensajeUsuario;
+            }
+
+            return;
+        }
+
+        if (_desechado || seleccion != _seleccionArchivo)
+        {
+            reserva.Dispose();
+            return;
+        }
+
+        _reserva = reserva;
     }
 
     // Cerrar el cajón (sin pasar al modal) o el modal descarta el PDF elegido y devuelve su memoria.
@@ -309,16 +367,19 @@ public partial class InformacionDelCentroPagina : IDisposable
             return;
         }
 
-        if (CentroElegido is not { } centro)
+        if (CentroElegido is not { } centro || _archivo is not { } archivo)
             return;
 
         _guardando = true;
+        var seleccion = _seleccionArchivo;
+        SoltarReserva();
         try
         {
-            var resultado = await Servicio.PublicarAsync(centro.Id, _tituloForm, _tipoForm, _modalidadForm, _archivo!);
+            var resultado = await Servicio.PublicarAsync(centro.Id, _tituloForm, _tipoForm, _modalidadForm, archivo);
             if (!resultado.Exito)
             {
                 _errorFormulario = resultado.Error;
+                await RetenerArchivoAsync(archivo, seleccion);
                 return;
             }
 
@@ -339,17 +400,23 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     private async Task PublicarVersionAsync()
     {
-        if (_guardando || _edicion is not { } ed || _archivo is null)
+        if (_guardando || _edicion is not { } ed || _archivo is not { } archivo)
             return;
 
         _guardando = true;
         _errorPublicar = null;
+        var seleccion = _seleccionArchivo;
+        SoltarReserva();
         try
         {
-            var resultado = await Servicio.PublicarVersionAsync(ed.Id, ed.Token, _archivo, _cambioForm);
+            var resultado = await Servicio.PublicarVersionAsync(ed.Id, ed.Token, archivo, _cambioForm);
             if (!resultado.Exito)
             {
                 _errorPublicar = resultado.Error;
+                await RetenerArchivoAsync(archivo, seleccion);
+                // Un conflicto (otra persona publicó) deja la versión y el token vistos viejos: la lista se recarga para que
+                // «Editar documento» parta de la vigente.
+                await CargarAsync();
                 return;
             }
 

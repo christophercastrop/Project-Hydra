@@ -94,8 +94,13 @@ public class InformacionDelCentroPaginaTests : BunitContext
         public List<(Guid CentroId, string Nombre, TipoInformacion Tipo, ModalidadInformacion Modalidad, ArchivoInformacion Archivo)> Altas { get; } = [];
         public List<(Guid DocumentoId, Guid Token, ArchivoInformacion Archivo, string Cambio)> Versiones { get; } = [];
 
-        public Task<IReadOnlyList<DocumentoInformacionCentro>?> ListarAsync(Guid? centroId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Documentos);
+        public int Lecturas { get; private set; }
+
+        public Task<IReadOnlyList<DocumentoInformacionCentro>?> ListarAsync(Guid? centroId, CancellationToken cancellationToken = default)
+        {
+            Lecturas++;
+            return Task.FromResult(Documentos);
+        }
 
         public Task<IReadOnlyList<CentroInformacion>?> CentrosAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(Centros);
@@ -149,6 +154,14 @@ public class InformacionDelCentroPaginaTests : BunitContext
     private static Task SubirAsync(IRenderedComponent<InformacionDelCentroPagina> cut) =>
         cut.InvokeAsync(() => cut.FindComponent<InputFile>().UploadFiles(
             InputFileContent.CreateFromBinary(Pdf, "normas.pdf", contentType: "application/pdf")));
+
+    // «Descartar» de ConfirmarDescartarCambios, por su texto localizado.
+    private async Task DescartarAsync(IRenderedComponent<InformacionDelCentroPagina> cut)
+    {
+        var texto = Services.GetRequiredService<Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes>>()["DescartarCambiosConfirmar"].Value;
+        await cut.WaitForAssertionAsync(() => cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == texto), Plazo);
+        await PulsarAsync(cut, texto);
+    }
 
     private IReadOnlyList<ToastMensaje> Toasts => Services.GetRequiredService<ToastService>().Mensajes;
 
@@ -254,7 +267,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         await EscribirAsync(cut, "input[data-campo=cambio]", "Nuevo punto de encuentro");
         await SubirAsync(cut);
         await GuardarDrawerAsync(cut);
-        cut.Markup.Should().NotContain("campo-error", "con el cambio y el PDF no queda ningún error de campo");
+        cut.Markup.Should().NotContain("campo-mensaje-error", "con el cambio y el PDF no queda ningún error de campo");
 
         await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Publicar la v6 de «Normas de seguridad del Centro»"), Plazo);
         cut.Markup.Should().Contain("La Empresa contratista tendrá un plazo para el nuevo acuse.").And.Contain("7 días")
@@ -294,6 +307,8 @@ public class InformacionDelCentroPaginaTests : BunitContext
             () => cut.Markup.Should().Contain("Otra persona ha publicado una versión: recarga el documento."), Plazo);
         cut.Markup.Should().Contain("Publicar la v6", "el modal sigue abierto");
         Toasts.Should().BeEmpty();
+        _servicio.Lecturas.Should().Be(2, "un rechazo (p. ej. un conflicto) recarga la lista para reabrir sobre la versión vigente");
+        _presupuesto.Retenido.Should().BePositive("el PDF sigue elegido y vuelve a reservarse tras soltarse para publicar");
     }
 
     [Fact]
@@ -316,6 +331,48 @@ public class InformacionDelCentroPaginaTests : BunitContext
         await cut.InvokeAsync(() => cut.Instance.Dispose());
 
         _presupuesto.Retenido.Should().Be(0, "al desmontar la página se devuelve la memoria del PDF");
+    }
+
+    [Fact]
+    public async Task Cancelar_el_cajon_devuelve_la_memoria_del_PDF_y_otra_eleccion_suelta_la_anterior()
+    {
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=anadir-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("se publica como v1"), Plazo);
+        await SubirAsync(cut);
+        var una = _presupuesto.Retenido;
+        una.Should().BePositive();
+
+        await SubirAsync(cut);
+
+        _presupuesto.Reservas.Should().Be(2);
+        _presupuesto.Retenido.Should().Be(una, "la segunda elección suelta la reserva de la primera");
+
+        await PulsarAsync(cut, "Cancelar documento");
+        await DescartarAsync(cut);
+
+        await cut.WaitForAssertionAsync(() => _presupuesto.Retenido.Should().Be(0), Plazo);
+        cut.Markup.Should().NotContain("se publica como v1");
+    }
+
+    [Fact]
+    public async Task Cancelar_el_modal_devuelve_la_memoria_del_PDF()
+    {
+        _servicio.Documentos = [Documento("Normas de seguridad del Centro", alDia: true)];
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=editar-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Qué cambia en la versión v6"), Plazo);
+        await EscribirAsync(cut, "input[data-campo=cambio]", "Nuevo punto de encuentro");
+        await SubirAsync(cut);
+        await GuardarDrawerAsync(cut);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Publicar la v6"), Plazo);
+        _presupuesto.Retenido.Should().BePositive("pasar del cajón al modal conserva el PDF");
+
+        await PulsarAsync(cut, "Cancelar publicación");
+        await DescartarAsync(cut);
+
+        await cut.WaitForAssertionAsync(() => _presupuesto.Retenido.Should().Be(0), Plazo);
+        _servicio.Versiones.Should().BeEmpty();
     }
 
     [Fact]

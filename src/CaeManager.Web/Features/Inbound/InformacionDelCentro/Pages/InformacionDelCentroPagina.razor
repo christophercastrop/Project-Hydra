@@ -182,7 +182,7 @@
         </div>
         @if (_errPdf is not null)
         {
-            <p class="campo-error" role="alert">@_errPdf</p>
+            <span class="campo-mensaje-error" aria-live="polite" data-error="pdf">@_errPdf</span>
         }
     </div>
     @if (_edicion is { } ed)
