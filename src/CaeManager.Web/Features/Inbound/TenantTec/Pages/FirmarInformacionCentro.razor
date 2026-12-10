@@ -14,7 +14,6 @@
 @inject IInformacionCentroTenantTec Servicio
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 @inject IStringLocalizer<TextosInformacionDelCentro> TextosTipo
-@inject ToastService ToastService
 @inject IJSRuntime JS
 @inject ILogger<FirmarInformacionCentro> Registro
 
@@ -106,7 +105,7 @@
 
             @if (_errorDescarga)
             {
-                <p role="alert" class="det-motivo" data-pieza="error-descarga">@Textos["IcErrorDescarga"]</p>
+                <p role="alert" class="det-motivo" data-pieza="error-descarga">@Textos["ErrorCarga"]</p>
             }
         </section>
     }
@@ -193,15 +192,13 @@
                 fila.VersionId, firmado ? _nombre.Trim() : null, firmado ? _cargo.Trim() : null);
             if (!resultado.Exito)
             {
-                // Texto propio y localizado, nunca el del Command (que puede hablar de otra pantalla). Se recarga la lista: si el acuse
+                // Texto genérico ya existente (ErrorGuardar), nunca el del Command (que puede hablar de otra pantalla). Se recarga la lista: si el acuse
                 // falló porque ya hay una versión nueva, la pantalla pasa a enseñarla en vez de repetir el mismo error.
-                _errorAcuse = Textos["IcErrorAcuse"].Value;
+                _errorAcuse = TextosTipo["ErrorGuardar"].Value;
                 _leido = false;
                 await CargarAsync();
                 return;
             }
-
-            ToastService.Mostrar(Textos["IcToastAcuse"], TonoToast.Exito);
             _version = fila.VersionId;
             _nombre = string.Empty;
             _cargo = string.Empty;
@@ -211,7 +208,7 @@
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
             Registro.LogWarning(excepcion, "No se ha podido registrar el acuse de la versión {VersionId}.", fila.VersionId);
-            _errorAcuse = Textos["IcErrorAcuse"].Value;
+            _errorAcuse = TextosTipo["ErrorGuardar"].Value;
         }
         finally
         {

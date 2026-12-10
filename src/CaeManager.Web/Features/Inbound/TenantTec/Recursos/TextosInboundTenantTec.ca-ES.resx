@@ -1011,13 +1011,4 @@
   <data name="IcFirmar" xml:space="preserve">
     <value>Signar informació</value>
   </data>
-  <data name="IcToastAcuse" xml:space="preserve">
-    <value>Acusament registrat.</value>
-  </data>
-  <data name="IcErrorAcuse" xml:space="preserve">
-    <value>No s&apos;ha pogut registrar l&apos;acusament. Torna-ho a provar.</value>
-  </data>
-  <data name="IcErrorDescarga" xml:space="preserve">
-    <value>No s&apos;ha pogut descarregar el document. Torna-ho a provar.</value>
-  </data>
 </root>

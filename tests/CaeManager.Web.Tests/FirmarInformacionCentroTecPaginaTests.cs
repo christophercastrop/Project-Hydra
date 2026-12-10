@@ -1,7 +1,6 @@
 using Bunit;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Domain.Inbound.InformacionCentro;
-using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using FluentAssertions;
@@ -34,7 +33,6 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
-        Services.AddScoped<ToastService>();
         Services.AddScoped<IInformacionCentroTenantTec>(_ => _servicio);
     }
 
@@ -88,8 +86,6 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         await cut.Find(selector).BlurAsync(new FocusEventArgs());
     }
 
-    private IReadOnlyList<ToastMensaje> Toasts => Services.GetRequiredService<ToastService>().Mensajes;
-
     [Fact]
     public void Sin_informacion_publicada_lo_dice_sin_formulario()
     {
@@ -125,7 +121,6 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
         await cut.WaitForAssertionAsync(() => _servicio.Acuses.Should().ContainSingle(), Plazo);
         _servicio.Acuses.Single().Should().Be((fila.VersionId, "Javier Lacasa Pérez", "Administrador"));
-        await cut.WaitForAssertionAsync(() => Toasts.Select(t => t.Mensaje).Should().Contain("Acuse registrado."), Plazo);
         await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado el 05/12/2026"), Plazo);
         cut.FindAll("[data-pieza=formulario-acuse]").Should().BeEmpty("un acuse registrado no se vuelve a firmar");
     }
@@ -199,10 +194,9 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         cut.Find("input[data-campo=leido]").Change(true);
         await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
 
-        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("No se ha podido registrar el acuse"), Plazo);
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("No pudimos guardar los cambios"), Plazo);
         cut.Find("[data-pieza=error-acuse]").TextContent.Should().NotContain("La versión ya no es la vigente", "el texto del Command no se enseña tal cual");
         cut.Find("[data-pieza=formulario-acuse]").Should().NotBeNull();
-        Toasts.Should().BeEmpty();
     }
 
     [Fact]
@@ -258,7 +252,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
 
         await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("versión 2"), Plazo);
-        cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("No se ha podido registrar el acuse");
+        cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("No pudimos guardar los cambios");
         cut.Find("input[data-campo=leido]").HasAttribute("checked").Should().BeFalse("la versión nueva se vuelve a leer antes de firmarla");
     }
 
@@ -294,7 +288,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         _servicio.Descarga = null;
         await cut.Find("[data-accion=descargar-documento]").ClickAsync(new MouseEventArgs());
         await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-descarga]").TextContent.Should()
-            .Contain("No se ha podido descargar el documento"), Plazo);
+            .Contain("No se han podido cargar los datos"), Plazo);
         modulo.Invocations["descargarPdf"].Should().ContainSingle("un documento no encontrado no entrega nada");
     }
 
