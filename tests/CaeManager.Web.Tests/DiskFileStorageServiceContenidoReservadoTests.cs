@@ -118,6 +118,24 @@ public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
     }
 
     [Fact]
+    public async Task Si_falla_la_escritura_devuelve_la_reserva_del_cifrado_y_no_toca_la_de_quien_llama()
+    {
+        var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200));
+        await RetenerFormulariosAsync(presupuesto, 1);
+        var servicio = Servicio(presupuesto);
+        // Un fichero donde iría la carpeta del Tenant: la escritura falla después de reservar y cifrar.
+        await File.WriteAllBytesAsync(Path.Combine(_ruta, _tenant.ToString("N")), [0]);
+        var pdf = "%PDF-1.4 contenido"u8.ToArray();
+
+        await FluentActions.Awaiting(() => servicio.GuardarContenidoReservadoAsync(pdf, "informacion.pdf"))
+            .Should().ThrowAsync<IOException>();
+
+        presupuesto.Reservado.Should().Be(Pdf, "solo la del formulario: la del cifrado se devolvió");
+        _formularios[0].Bytes.Should().Be(Pdf);
+        pdf.Should().Equal("%PDF-1.4 contenido"u8.ToArray());
+    }
+
+    [Fact]
     public async Task Sin_tenant_resuelto_no_reserva_ni_escribe()
     {
         var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200));

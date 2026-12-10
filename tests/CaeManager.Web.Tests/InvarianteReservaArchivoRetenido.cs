@@ -10,7 +10,10 @@ namespace CaeManager.Web.Tests;
 /// cerrar el modal o el cajón, descartarlo, desmontar la página, publicar o guardar— la reserva del archivo queda devuelta, y
 /// en el momento de llamar al Command (cuyo almacenamiento reserva por su cuenta el claro y el cifrado) no queda retenida
 /// ninguna: si siguiera, el guardado esperaría a la propia página y, con una petición mayor en cola entre las dos, se
-/// bloquearían hasta rechazarse (OWASP API4:2023, ASVS 4.0.3 V12.1.1, CWE-400).
+/// bloquearían hasta rechazarse (OWASP API4:2023, ASVS 4.0.3 V12.1.1, CWE-400). La excepción es un Command que guarda con
+/// <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/> (la publicación de la Información del Centro): ese
+/// almacenamiento no copia el archivo ni espera, así que la página lo conserva con su reserva durante la llamada, y se
+/// afirma con <see cref="RetenidoEnLaLlamada.DebeSerSoloElArchivo"/>.
 ///
 /// <para>
 /// <b>Cómo adoptarlo en una página nueva.</b> Un <c>[Fact]</c> por salida, con el presupuesto REAL de la prueba (no un doble:
@@ -101,6 +104,18 @@ internal static class InvarianteReservaArchivoRetenido
             Observados.Should().OnlyContain(
                 reservado => reservado == 0,
                 $"al llamar a «{llamada}» el almacenamiento reserva por su cuenta: la reserva del archivo retenido no puede seguir viva");
+        }
+
+        /// <summary>
+        /// Para un Command que guarda con <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>: hubo al menos una
+        /// llamada y en todas seguía viva la reserva del archivo, y solo ella (<paramref name="bytesArchivo"/>).
+        /// </summary>
+        public void DebeSerSoloElArchivo(string llamada, long bytesArchivo)
+        {
+            Observados.Should().NotBeEmpty($"la página tenía que llamar a «{llamada}»: sin llamada no hay nada que observar");
+            Observados.Should().OnlyContain(
+                reservado => reservado == bytesArchivo,
+                $"«{llamada}» guarda sin copiar el archivo retenido: su reserva sigue cubriéndolo, y no queda ninguna otra");
         }
     }
 }
