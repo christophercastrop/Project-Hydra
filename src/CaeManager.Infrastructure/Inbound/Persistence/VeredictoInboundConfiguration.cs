@@ -23,7 +23,8 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
             t.HasCheckConstraint("CK_VeredictosInbound_HuellaOriginal", "\"HuellaOriginalSha256\" IS NULL OR \"HuellaOriginalSha256\" ~ '^[0-9a-f]{64}$'");
             t.HasCheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado', 'Descartado')");
             // Con IS NOT NULL explícito: una causa NULL dejaría el IN en UNKNOWN, que un CHECK acepta. El motivo exige algún carácter
-            // que no sea espacio en blanco (también tabuladores y saltos), no solo un btrim de espacios.
+            // que no sea espacio en blanco (también tabuladores, saltos y los espacios Unicode que string.IsNullOrWhiteSpace
+            // descarta y que [:space:] no cubre con todos los ctype), no solo un btrim de espacios.
             // Las causas de CausaRechazoEvidenciaInbound y «Incompleto», que «Marcar incompleto» registra como causa propia de un
             // rechazo (DECISION_LOG 2026-12-10, B-22); el valor del enum llega con la PR de Application.
             t.HasCheckConstraint(
@@ -31,7 +32,7 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
                 "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL) " +
                 "OR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN ('Ilegible', 'DocumentoEquivocado', 'DatosErroneos', " +
                 "'CaducadoAlPresentar', 'FaltaFirmaOSello', 'FormatoNoAdmitido', 'Otro', 'Incompleto') " +
-                "AND \"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '\\S')");
+                "AND \"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '[^[:space:]\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]')");
             t.HasCheckConstraint(
                 "CK_VeredictosInbound_VencimientoNoAnteriorAEmision",
                 "\"FechaVencimientoVista\" IS NULL OR \"FechaVencimientoVista\" >= \"FechaEmisionVista\"");

@@ -12,10 +12,13 @@ using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Xunit;
 
@@ -23,9 +26,12 @@ namespace CaeManager.IntegrationTests.Inbound.EvidenciasInbound;
 
 /// <summary>
 /// El veredicto previo a la copia (B-22) bajo <c>cae_app_runtime</c> con contexto firmado: RLS forzada con una política,
-/// privilegios exactos (sin DELETE y UPDATE solo de la transición), el disparador <c>TR_VeredictosInbound_SoloAvanza</c>
-/// (nace en ventana, lo registra y lo deshace el usuario del contexto, una sola transición) y los CHECK de la ventana y de
-/// cada estado. El Tenant TCE es el Tenant propietario del veredicto; el otro Tenant no lo ve ni lo cambia.
+/// privilegios tal como los deja la migración (sin consumidor, runtime solo lee), el disparador
+/// <c>TR_VeredictosInbound_SoloAvanza</c> (nace en ventana, lo registra y lo deshace el usuario del contexto, una sola
+/// transición, cada guarda con su propio error), los CHECK de la ventana, del rechazo y de cada estado, y el Down. Para fijar
+/// las reglas de escritura, cada prueba se concede el INSERT y el UPDATE de la transición en su propia base
+/// (<see cref="VeredictosInboundSinConsumidorDePrueba"/>). El Tenant TCE es el Tenant propietario del veredicto; el otro
+/// Tenant no lo ve ni lo cambia.
 /// </summary>
 public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
 {
@@ -141,7 +147,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         var deshacer = () => otro.Database.ExecuteSqlInterpolatedAsync(
             $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" WHERE "Id" = {id}""");
 
-        (await deshacer.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        (await deshacer.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_Autor");
     }
 
     [Fact]
@@ -152,6 +158,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
 
         var excepcion = ErrorDePostgres((await tce.Invoking(c => c.SaveChangesAsync()).Should().ThrowAsync<Exception>()).Which);
         excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_Autor");
     }
 
     [Fact]
@@ -223,6 +230,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData(null, "No se lee la fecha.")]
     [InlineData("Ilegible", "\t\t")]
     [InlineData("Ilegible", " \n ")]
+    [InlineData("Ilegible", "   ")]
     public async Task Un_rechazo_sin_causa_o_con_un_motivo_solo_de_espacios_en_blanco_no_se_registra(string? causa, string motivo)
     {
         // Mata: un CHECK con la causa en un IN sin IS NOT NULL (NULL deja el IN en UNKNOWN y se acepta) o un btrim que solo
@@ -265,6 +273,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
 
         var excepcion = ErrorDePostgres((await tce.Invoking(c => c.SaveChangesAsync()).Should().ThrowAsync<Exception>()).Which);
         excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_Autor");
     }
 
     [Fact]
@@ -275,10 +284,10 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         await using var sinUsuario = Contexto(_tce.Id, _gestora, new CurrentUserServiceFalso(null, Roles.GestorCae, tenantOrigenId: _tce.Id));
 
         var insertar = () => InsertarAsync(sinUsuario, _tce.Id, _gestora, DateTime.UtcNow, TimeSpan.FromSeconds(10));
-        (await insertar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        (await insertar.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_Autor");
         var deshacer = () => sinUsuario.Database.ExecuteSqlInterpolatedAsync(
             $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" WHERE "Id" = {id}""");
-        (await deshacer.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        (await deshacer.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_Autor");
     }
 
     [Fact]
@@ -386,6 +395,105 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         var revertir = () => otraVez.Database.ExecuteSqlInterpolatedAsync(
             $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = clock_timestamp(), "MaterializadoEnUtc" = NULL, "EvidenciaId" = NULL WHERE "Id" = {id}""");
         (await revertir.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_Terminal");
+    }
+
+    [Fact]
+    public async Task Ni_el_propietario_inserta_un_veredicto_fuera_de_su_ventana_ni_cambia_lo_decidido()
+    {
+        // Como propietario, con UPDATE de tabla, para llegar a las guardas que runtime no alcanza por privilegio.
+        // Mata: quitar NaceEnVentana (entraría un Materializado que nunca tuvo Deshacer) o romper la cadena de OR de
+        // Congelado (cambiar el Tenant propietario o el tipo de lo decidido).
+        var id = await RegistrarAsync(_gestora);
+        await using var propietario = new NpgsqlConnection(_cadena);
+        await propietario.OpenAsync();
+
+        var ahora = DateTime.UtcNow;
+        await using var insertar = new NpgsqlCommand(
+            """
+            INSERT INTO "VeredictosInbound"
+                ("Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "Tipo", "Via",
+                 "FechaEmisionVista", "RegistradoPorUsuarioId", "RegistradoEnUtc", "EfectivoDesdeUtc", "Estado", "DeshechoEnUtc")
+            VALUES (@id, @tenant, @contrato, @origen, @documento, @tipo, 'Validado', 'Manual',
+                    DATE '2026-01-01', @usuario, @ahora, @efectivo, 'Deshecho', @ahora)
+            """, propietario);
+        insertar.Parameters.AddWithValue("id", Guid.NewGuid());
+        insertar.Parameters.AddWithValue("tenant", _tce.Id);
+        insertar.Parameters.AddWithValue("contrato", _contrato);
+        insertar.Parameters.AddWithValue("origen", _otro.Id);
+        insertar.Parameters.AddWithValue("documento", Guid.NewGuid());
+        insertar.Parameters.AddWithValue("tipo", _tipo);
+        insertar.Parameters.AddWithValue("usuario", _gestora);
+        insertar.Parameters.AddWithValue("ahora", ahora);
+        insertar.Parameters.AddWithValue("efectivo", ahora + VeredictoInbound.VentanaDeshacer);
+        (await insertar.Invoking(c => c.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>())
+            .Which.ConstraintName.Should().Be("TR_VeredictosInbound_NaceEnVentana");
+
+        foreach (var cambio in new[] { "\"Tipo\" = 'Validado', \"CausaRechazo\" = NULL, \"MotivoRechazo\" = NULL", $"\"TenantId\" = '{_otro.Id}'" })
+        {
+            await using var cambiar = new NpgsqlCommand($"UPDATE \"VeredictosInbound\" SET {cambio} WHERE \"Id\" = @id", propietario);
+            cambiar.Parameters.AddWithValue("id", id);
+            (await cambiar.Invoking(c => c.ExecuteNonQueryAsync()).Should().ThrowAsync<PostgresException>(cambio))
+                .Which.ConstraintName.Should().Be("TR_VeredictosInbound_Congelado", cambio);
+        }
+    }
+
+    [Fact]
+    public async Task El_Down_sin_veredictos_pasa_y_con_uno_se_niega_sin_dejar_nada_a_medias()
+    {
+        (await EjecutarDownAsync()).Should().BeNull("sin veredictos el Down pasa (y se deshace con su transacción)");
+
+        var id = await RegistrarAsync(_gestora);
+        var fallo = await EjecutarDownAsync();
+        fallo.Should().NotBeNull("con un veredicto el Down se niega");
+        fallo!.SqlState.Should().Be(PostgresErrorCodes.RaiseException);
+        fallo.MessageText.Should().Contain("hay veredictos", "se niega por el veredicto y no por el rol, que sí evita la RLS");
+
+        await using var lectura = Contexto(_tce.Id, _gestora);
+        (await lectura.VeredictosInbound.AnyAsync(v => v.Id == id)).Should().BeTrue("el rollback conserva el veredicto");
+    }
+
+    [Theory]
+    [InlineData(System.Data.IsolationLevel.RepeatableRead)]
+    [InlineData(System.Data.IsolationLevel.Serializable)]
+    public async Task El_Down_fuera_de_READ_COMMITTED_responde_25000_antes_de_mirar_los_veredictos(System.Data.IsolationLevel aislamiento)
+    {
+        var fallo = await EjecutarDownAsync(aislamiento);
+
+        fallo.Should().NotBeNull("con una instantánea fijada el EXISTS no vería un veredicto confirmado antes del candado");
+        fallo!.SqlState.Should().Be("25000");
+        (await EjecutarDownAsync()).Should().BeNull("control: sin veredictos y en READ COMMITTED el mismo Down pasa");
+    }
+
+    // El SQL que EF genera para el Down, en una transacción que se deshace siempre, como propietario. Devuelve el fallo, o null
+    // si pasó entero (y entonces comprueba que quitó la tabla y la función del disparador).
+    private async Task<PostgresException?> EjecutarDownAsync(System.Data.IsolationLevel aislamiento = System.Data.IsolationLevel.ReadCommitted)
+    {
+        await using var contexto = Contexto(_tce.Id);
+        var comandos = contexto.GetService<IMigrationsSqlGenerator>()
+            .Generate(new AnadeVeredictosInbound().DownOperations, contexto.Model);
+        comandos.Should().HaveCountGreaterThanOrEqualTo(3, "control: la guarda, el disparador y el borrado");
+        comandos.Should().OnlyContain(c => !c.TransactionSuppressed,
+            "el migrador ejecuta el Down en una sola transacción solo si ningún comando la suprime");
+        await contexto.Database.OpenConnectionAsync();
+        await using var transaccion = await contexto.Database.BeginTransactionAsync(aislamiento);
+        try
+        {
+            foreach (var comando in comandos)
+                await contexto.Database.ExecuteSqlRawAsync(comando.CommandText);
+            (await contexto.Database.SqlQueryRaw<string>("""
+                SELECT (to_regclass('public."VeredictosInbound"') IS NULL)::text || '|' ||
+                       (to_regprocedure('public.veredicto_inbound_solo_avanza()') IS NULL)::text AS "Value"
+                """).ToListAsync()).Single().Should().Be("true|true", "el Down que pasa quita la tabla y la función");
+            return null;
+        }
+        catch (PostgresException fallo)
+        {
+            return fallo;
+        }
+        finally
+        {
+            await transaccion.RollbackAsync();
+        }
     }
 
     private VeredictoInbound.Objeto Objeto(Guid? documento = null) =>

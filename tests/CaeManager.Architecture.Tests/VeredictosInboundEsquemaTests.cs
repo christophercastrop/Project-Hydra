@@ -153,7 +153,7 @@ public class VeredictosInboundEsquemaTests
         // Mata: una causa NULL (el IN quedaría en UNKNOWN, que el CHECK acepta) o un motivo solo de tabuladores.
         tabla.CheckConstraints.Single(c => c.Name == "CK_VeredictosInbound_Rechazo").Sql
             .Should().Contain("\"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN (")
-            .And.Contain("\"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '\\S'")
+            .And.Contain("\"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '[^[:space:]\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]'")
             .And.NotContain("btrim");
         up.OfType<CreateIndexOperation>().Should().ContainSingle(i => i.Name == "IX_VeredictosInbound_UnoEnVentana" && i.IsUnique
             && i.Filter == "\"Estado\" = 'EnVentana'"
