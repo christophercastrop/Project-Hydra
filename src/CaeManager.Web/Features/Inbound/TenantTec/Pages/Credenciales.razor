@@ -5,16 +5,18 @@
 @implements IAsyncDisposable
 @using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec
 @using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using Microsoft.Extensions.Localization
 @using Microsoft.Extensions.Logging
 @inject ICarnesTenantTec Carnes
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IStringLocalizer<TextosContratosAcceso> TextosContratos
 @inject IJSRuntime JS
 @inject ILogger<Credenciales> Registro
 
-@* Tarjeta 40 (AF-04): el carné de cada Trabajador, uno por Cliente y nunca compartido entre Clientes. Los QR firmados solo
+@* Tarjeta 40 (AF-04): el carné de cada Trabajador, uno por Tenant TCE. Los QR firmados solo
    viajan dentro del PDF: la página no los pinta. Un carné no disponible no dice por qué. *@
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["CrTitulo"] — @Marca.Nombre</PageTitle>
@@ -52,22 +54,24 @@
             <tbody>
                 @foreach (var c in _carnes)
                 {
+                    var validezPorCentro = PresentacionTenantTec.MuestraValidezQrPorCentro(c.Centros);
+                    var rotuloFin = TextosContratos["AltaFin"].Value;
                     <tr @key="c.CredencialId" data-credencial="@c.CredencialId">
                         <td>
                             @c.TrabajadorNombre
                             <div class="req-sub">@c.EmpresaNombre</div>
                         </td>
                         <td>@c.ClienteNombre</td>
-                        <td>@string.Join(" · ", c.Centros)</td>
+                        <td>@CentrosDelCarne(c, rotuloFin, validezPorCentro)</td>
                         <td>@FechaDatos(c)</td>
                         <td>
-                            @if (c.Disponible && c.ValidoHasta is { } hasta)
-                            {
-                                <Badge Tono="TonoBadge.Exito">@Textos["CrValidoHasta", PresentacionTenantTec.Fecha(hasta)]</Badge>
-                            }
-                            else
+                            @if (!c.Disponible || c.ValidoHasta is not { } hasta)
                             {
                                 <Badge Tono="TonoBadge.Neutro">@Textos["CrNoDisponible"]</Badge>
+                            }
+                            else if (!validezPorCentro)
+                            {
+                                <Badge Tono="TonoBadge.Exito">@TextoValidezQr(hasta)</Badge>
                             }
                         </td>
                         <td class="req-accion">
@@ -118,6 +122,14 @@
     private static string FechaDatos(CarneTecDto c) =>
         PresentacionTenantTec.FechaHora(new DateTimeOffset(DateTime.SpecifyKind(c.FechaDatosUtc, DateTimeKind.Utc).EnHoraPeninsular(), TimeSpan.Zero));
 
+    private string CentrosDelCarne(CarneTecDto c, string rotuloFin, bool validezPorCentro)
+    {
+        Func<DateOnly, string>? validez = validezPorCentro ? TextoValidezQr : null;
+        return string.Join(" · ", c.Centros.Select(centro => PresentacionTenantTec.CentroDelCarne(centro, rotuloFin, validez)));
+    }
+
+    private string TextoValidezQr(DateOnly fecha) => Textos["CrValidoHasta", PresentacionTenantTec.Fecha(fecha)].Value;
+
     private async Task DescargarAsync(Guid credencialId)
     {
         if (_descargando)
@@ -131,7 +143,7 @@
         {
             _carnes = await Carnes.ListarAsync();
             var carne = _carnes.SingleOrDefault(c => c.CredencialId == credencialId);
-            if (carne is not { Disponible: true, ValidoHasta: { } hasta })
+            if (carne is not { Disponible: true, ValidoHasta: not null })
             {
                 return;
             }
@@ -142,7 +154,8 @@
                 Textos["CrPdfPuesto"],
                 Textos["CrColCentros"],
                 Textos["CrPdfFechaDatos", FechaDatos(carne)],
-                Textos["CrValidoHasta", PresentacionTenantTec.Fecha(hasta)],
+                TextosContratos["AltaFin"],
+                TextoValidezQr,
                 Textos["CrAvisoPresencia"]));
             _modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/descarga-pdf-unido.js");
             using var referencia = new DotNetStreamReference(new MemoryStream(pdf, writable: false));
