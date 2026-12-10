@@ -822,6 +822,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IVinculoContratoPorCif, VinculoContratoPorCifEnBase>();
         // Asignaciones confirmables, PR 2: el Tenant TCE confirma o rechaza una asignación por app_inbound_tce_decidir_asignacion (DEFINER).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.IDecisorAsignacionTrabajadorTce, DecisorAsignacionTrabajadorTceEnBase>();
+        // Asignaciones confirmables: el Tenant TCE lee las asignaciones de su contrato por app_inbound_tce_asignaciones_del_contrato (DEFINER, STABLE).
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ILectorAsignacionesContratoTce, LectorAsignacionesContratoTceEnBase>();
         // Elegibilidad del Tenant TEC de la referencia del atajo (DN-1 (a)): app_inbound_tenant_tec_elegible_para_contrato, solo un booleano.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.ITenantTecDeReferenciaElegible, TenantTecDeReferenciaElegibleEnBase>();
         // Bloqueo del atajo (DECISION_LOG 2026-12-06): FOR SHARE de la Empresa contratista frente al FOR UPDATE del cambio de CIF.
