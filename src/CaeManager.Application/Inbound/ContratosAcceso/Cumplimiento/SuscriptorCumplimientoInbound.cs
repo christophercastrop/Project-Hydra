@@ -43,6 +43,7 @@ public sealed class SuscriptorCumplimientoInbound(
             ? RecalcularCumplimientoInbound.Leer(evento.Payload) : null;
         var historicos = new Dictionary<(Guid Participacion, Guid Trabajador, Guid Tipo), Reconstruido>();
         var siguientes = new Dictionary<Guid, CambioCumplimientoInbound>();
+        var retiradasPorRechazo = new Dictionary<(Guid Participacion, Guid Trabajador, Guid Tipo), DateOnly>();
         var contrato = await contratos.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones).Include(c => c.HistorialVigencia)
             .SingleOrDefaultAsync(c => c.Id == evento.AgregadoId, cancellationToken);
         var cortes = ultimos;
@@ -56,11 +57,13 @@ public sealed class SuscriptorCumplimientoInbound(
             if (avisoV1SinDetalle)
                 veredicto = RecuperarVeredictoV1(contrato.Id, evento.OcurridoEnUtc, delContrato);
 
-            if (veredicto is { Aceptada: not null, InstanteVeredictoUtc: { } instante, FechaEfectiva: { } fecha }
+            if (veredicto is { Aceptada: { } aceptada, InstanteVeredictoUtc: { } instante, FechaEfectiva: { } fecha }
                 && veredicto.ContratoAccesoId == contrato.Id && fecha <= hoy && fecha == DiaDeNegocio.De(instante)
-                && VigenciaCumplimientoInbound.ContratoEn(contrato, fecha)
+                && (VigenciaCumplimientoInbound.ContratoEn(contrato, fecha)
+                    || VigenciaCumplimientoInbound.RechazoQueRetira(contrato, aceptada, fecha))
                 && delContrato.SingleOrDefault(e => e.Id == veredicto.EvidenciaId) is { SoloConclusionAptitud: false } origen)
             {
+                var soloRetirar = !VigenciaCumplimientoInbound.ContratoEn(contrato, fecha);
                 var exigencias = await ExigenciasAsync(contrato, fecha);
                 var delSujeto = delContrato.Where(e => e.TrabajadorOrigenId == origen.TrabajadorOrigenId).ToList();
                 var exigidos = RecalcularCumplimientoInbound.AdmiteDetalleDelVeredicto(exigencias.Tipo(origen.TipoDocumentoId)?.Sensibilidad)
@@ -144,6 +147,15 @@ public sealed class SuscriptorCumplimientoInbound(
                                 && !(cambioDelDia?.FechaEfecto == fecha && valor != Valor(cambioDelDia)))
                                 continue;
 
+                            if (soloRetirar)
+                            {
+                                // Sin saber si el contrato contaba ese día no se reconstruye: si el historial de ese día no
+                                // coincide con el veredicto, la fila se retira desde el día del rechazo.
+                                if (fila is not null && valor != Valor(cambioDelDia))
+                                    retiradasPorRechazo[clave] = fecha;
+                                continue;
+                            }
+
                             if (fila is null)
                                 actuales.Add(clave, NuevaFila(contrato, participacion, sujeto, tipo));
                             historicos.Add(clave, new Reconstruido(fecha, valorado.Resultado, EnDiaAsync,
@@ -159,13 +171,16 @@ public sealed class SuscriptorCumplimientoInbound(
         }
 
         // shortcut: solo el hecho de la finalización fecha la retirada de un contrato finalizado; cualquier otro aviso procesado
-        // después la fecha el día en que se observa, porque el contrato no guarda cuándo se finalizó.
+        // después la fecha el día en que se observa, porque el contrato no guarda cuándo se finalizó; solo un rechazo que
+        // retira (VigenciaCumplimientoInbound.RechazoQueRetira) la adelanta, a su día, para las filas que cambia.
         var diaDeFinalizacion = evento.Tipo == ContratoAccesoFinalizado.TipoEstable ? DiaDeNegocio.De(evento.OcurridoEnUtc) : (DateOnly?)null;
-        DateOnly FechaDeRetirada(Guid participacionId) =>
+        DateOnly FechaDeRetirada((Guid, Guid, Guid) clave, Guid participacionId) =>
             contrato?.Participaciones.SingleOrDefault(p => p.Id == participacionId) is { } participacion
-                ? VigenciaCumplimientoInbound.FechaDeRetirada(contrato, participacion, hoy, diaDeFinalizacion) : hoy;
+                ? VigenciaCumplimientoInbound.FechaDeRetirada(contrato, participacion, hoy, diaDeFinalizacion,
+                    retiradasPorRechazo.TryGetValue(clave, out var rechazo) ? rechazo : (DateOnly?)null)
+                : hoy;
 
-        foreach (var grupo in actuales.GroupBy(f => FechaDeRetirada(f.Value.ParticipacionId)))
+        foreach (var grupo in actuales.GroupBy(f => FechaDeRetirada(f.Key, f.Value.ParticipacionId)))
         {
             var alRetirar = grupo.Key < hoy ? await UltimosCambiosAsync(grupo.Key) : ultimos;
             foreach (var (clave, retirado) in grupo)

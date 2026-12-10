@@ -701,10 +701,13 @@ public class CaducidadesInboundTests
         contexto.Actuales.Should().NotContain(f => f.Estado != null);
     }
 
-    [Fact]
-    public async Task La_finalizacion_retira_la_proyeccion_el_dia_del_hecho_y_no_la_retrofecha_al_cierre_real()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_finalizacion_retira_la_proyeccion_el_dia_del_hecho_y_no_la_retrofecha_al_cierre_real(bool hechoALas2330Utc)
     {
-        // Entre el cierre real y la finalización el contrato seguía Activo y la aptitud lo contaba.
+        // Entre el cierre real y la finalización el contrato seguía Activo y la aptitud lo contaba. Las 23:30 UTC de la
+        // víspera ya son el día de la finalización en Madrid.
         var cierreReal = Hoy.AddDays(2);
         var finalizacion = cierreReal.AddDays(3);
         var contexto = new CumplimientoFalso();
@@ -713,14 +716,129 @@ public class CaducidadesInboundTests
             .ProcesarAsync(Aviso(contexto, _evidencias.Single(), aceptada: true), CancellationToken.None);
 
         _contrato.Finalizar(cierreReal, finalizacion);
+        var instanteDelHecho = hechoALas2330Utc
+            ? finalizacion.AddDays(-1).ToDateTime(new TimeOnly(23, 30), DateTimeKind.Utc)
+            : DiaDeNegocio.InicioEnUtc(finalizacion).AddHours(10);
+        DiaDeNegocio.De(instanteDelHecho).Should().Be(finalizacion);
         var cierre = new EventoBandejaSalidaLeido(Guid.NewGuid(), ContratoAccesoFinalizado.TipoEstable,
-            1, _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(finalizacion).AddHours(10));
+            1, _contrato.Id, "{}", instanteDelHecho);
         await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(finalizacion.AddDays(2))).ProcesarAsync(cierre, CancellationToken.None);
 
         var fila = contexto.Actuales.Should().ContainSingle().Which;
         fila.Estado.Should().BeNull();
         contexto.Historial.OrderBy(c => c.FechaEfecto).Select(c => (c.Estado, c.FechaEfecto)).Should().Equal(
             (nameof(EstadoAptitudInbound.Apto), cierreReal), (null, finalizacion));
+    }
+
+    [Fact]
+    public async Task El_hecho_de_la_finalizacion_lleva_a_su_dia_la_retirada_que_otro_aviso_fecho_el_dia_en_que_la_observo()
+    {
+        var acreditacion = Hoy.AddDays(1);
+        var finalizacion = acreditacion.AddDays(2);
+        var observacion = finalizacion.AddDays(2);
+        var contexto = new CumplimientoFalso();
+        Dar(_seguro, venc: observacion.AddDays(30), validadaEnUtc: DiaDeNegocio.InicioEnUtc(acreditacion));
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(acreditacion))
+            .ProcesarAsync(Aviso(contexto, _evidencias.Single(), aceptada: true), CancellationToken.None);
+        _contrato.Finalizar(finalizacion, finalizacion);
+        var recuento = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(observacion));
+        var hecho = new EventoBandejaSalidaLeido(Guid.NewGuid(), ContratoAccesoFinalizado.TipoEstable,
+            1, _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(finalizacion).AddHours(10));
+        var suscriptor = CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(observacion));
+
+        await suscriptor.ProcesarAsync(recuento, CancellationToken.None);
+        contexto.CambioAFecha(_seguro.Id, finalizacion)!.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        await suscriptor.ProcesarAsync(hecho, CancellationToken.None);
+
+        contexto.CambioAFecha(_seguro.Id, finalizacion.AddDays(-1))!.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        foreach (var dia in new[] { finalizacion, observacion })
+            (contexto.CambioAFecha(_seguro.Id, dia)?.Estado).Should().BeNull();
+        contexto.Actuales.Should().ContainSingle().Which.Estado.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_rechazo_despachado_tras_la_finalizacion_no_deja_apto_su_dia_ni_los_siguientes(bool hechoPrimero)
+    {
+        // El seguro se valida el día 1, el Tenant TCE lo rechaza el día 3 y el contrato se finaliza el día 4. La bandeja de
+        // salida, detenida desde el día 3, despacha el día 6 el rechazo, el recuento y el hecho de la finalización.
+        var dia1 = Hoy.AddDays(1);
+        var dia3 = dia1.AddDays(2);
+        var dia4 = dia3.AddDays(1);
+        var dia6 = dia4.AddDays(2);
+        var otroTipo = Tipo("Licencia", AmbitoAplicacion.Empresa, GrupoTipoDocumento.HabilitacionesYOficios);
+        Requisito(otroTipo, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        var contexto = new CumplimientoFalso();
+        Dar(_seguro, venc: dia6.AddDays(30), validadaEnUtc: DiaDeNegocio.InicioEnUtc(dia1));
+        var seguro = _evidencias[^1];
+        Dar(otroTipo, venc: dia6.AddDays(30), validadaEnUtc: DiaDeNegocio.InicioEnUtc(dia1));
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(dia1).AddHours(1))
+            .ProcesarAsync(Aviso(contexto, seguro, aceptada: true), CancellationToken.None);
+        contexto.Actuales.Should().HaveCount(2).And.OnlyContain(f => f.Estado == nameof(EstadoAptitudInbound.Apto));
+
+        seguro.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario,
+            DiaDeNegocio.InicioEnUtc(dia3).AddHours(10));
+        var rechazo = Aviso(contexto, seguro, aceptada: false);
+        var recuento = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
+            1, _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(dia3));
+        _contrato.Finalizar(dia4, dia4);
+        var hecho = new EventoBandejaSalidaLeido(Guid.NewGuid(), ContratoAccesoFinalizado.TipoEstable,
+            1, _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(dia4).AddHours(10));
+        var suscriptor = CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(dia6));
+
+        foreach (var evento in hechoPrimero ? new[] { hecho, recuento, rechazo } : new[] { rechazo, recuento, hecho })
+            await suscriptor.ProcesarAsync(evento, CancellationToken.None);
+
+        contexto.CambioAFecha(_seguro.Id, dia3.AddDays(-1))!.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        foreach (var dia in new[] { dia3, dia4, dia6 })
+            (contexto.CambioAFecha(_seguro.Id, dia)?.Estado).Should().BeNull();
+        // Solo se adelanta la retirada de lo que el rechazo cambia.
+        contexto.CambioAFecha(otroTipo.Id, dia3)!.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        (contexto.CambioAFecha(otroTipo.Id, dia4)?.Estado).Should().BeNull();
+        contexto.Actuales.Should().OnlyContain(f => f.Estado == null);
+    }
+
+    [Fact]
+    public async Task La_finalizacion_de_un_suspendido_lo_retira_como_tarde_el_dia_siguiente_a_su_cierre_real()
+    {
+        // Un Suspendido no contaba desde la suspensión, que el modelo no guarda: el cierre real es la única cota conocida.
+        var cierreReal = Hoy.AddDays(2);
+        var finalizacion = cierreReal.AddDays(3);
+        var contexto = new CumplimientoFalso();
+        Dar(_seguro, venc: finalizacion.AddDays(30), validadaEnUtc: DiaDeNegocio.InicioEnUtc(cierreReal));
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(cierreReal))
+            .ProcesarAsync(Aviso(contexto, _evidencias.Single(), aceptada: true), CancellationToken.None);
+
+        _contrato.Suspender();
+        _contrato.Finalizar(cierreReal, finalizacion);
+        var cierre = new EventoBandejaSalidaLeido(Guid.NewGuid(), ContratoAccesoFinalizado.TipoEstable,
+            1, _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(finalizacion).AddHours(10));
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(finalizacion.AddDays(2))).ProcesarAsync(cierre, CancellationToken.None);
+
+        contexto.Historial.OrderBy(c => c.FechaEfecto).Select(c => (c.Estado, c.FechaEfecto)).Should().Equal(
+            (nameof(EstadoAptitudInbound.Apto), cierreReal), (null, cierreReal.AddDays(1)));
+    }
+
+    [Fact]
+    public async Task Un_veredicto_del_hueco_entre_el_fin_pactado_y_la_renovacion_no_acredita_el_hueco()
+    {
+        var finPactado = Hoy.AddDays(2);
+        var hueco = finPactado.AddDays(1);
+        var renovacion = hueco.AddDays(2);
+        var despacho = renovacion.AddDays(1);
+        _contrato.Actualizar(finPactado, null, _usuario, AhoraUtc);
+        _contrato.Actualizar(despacho.AddDays(30), null, _usuario, DiaDeNegocio.InicioEnUtc(renovacion));
+        var contexto = new CumplimientoFalso();
+        Dar(_seguro, venc: despacho.AddDays(30), validadaEnUtc: DiaDeNegocio.InicioEnUtc(hueco));
+
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(despacho))
+            .ProcesarAsync(Aviso(contexto, _evidencias.Single(), aceptada: true), CancellationToken.None);
+
+        foreach (var dia in new[] { hueco, hueco.AddDays(1) })
+            (contexto.CambioAFecha(_seguro.Id, dia)?.Estado).Should().BeNull();
+        contexto.Actuales.Should().ContainSingle().Which.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
     }
 
     [Fact]

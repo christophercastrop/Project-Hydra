@@ -5,14 +5,26 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 
 internal static class VigenciaCumplimientoInbound
 {
+    // shortcut: un vencimiento por tiempo de los días anteriores a la finalización (un DocumentoCaducado despachado
+    // después) no se reconstruye ni adelanta la retirada; mejorarlo acotando la retirada con el vencimiento de la última
+    // fila Apto, o cuando el contrato guarde desde cuándo dejó de contar.
     /// <summary>
     /// ¿Cuenta el contrato en <paramref name="dia"/> para el cumplimiento? Con el mismo predicado que la aptitud
-    /// (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>): Activo y vigente ese día. Un Finalizado no cuenta
-    /// en ningún día: el modelo no guarda desde cuándo está finalizado, así que tampoco se reconstruyen sus días
-    /// anteriores a la finalización (falla cerrado; ver <see cref="FechaDeRetirada"/>).
+    /// (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>): Activo y vigente ese día. Un contrato que ya no está
+    /// Activo no cuenta en ningún día: el modelo no guarda desde cuándo dejó de estarlo, así que no se reconstruyen sus días
+    /// anteriores. Ante un veredicto procesado después falla cerrado: una validación sin reconstruir solo puede dejar días no
+    /// aptos de más, y un rechazo de un día de la ventana del contrato adelanta a ese día la retirada de lo que cambia
+    /// (<see cref="RechazoQueRetira"/>, <see cref="FechaDeRetirada"/>), porque degradar antes nunca anticipa una acreditación.
     /// </summary>
     public static bool ContratoEn(ContratoAcceso contrato, DateOnly dia) =>
         contrato.Estado == EstadoContratoAcceso.Activo && VentanaDelContratoIncluye(contrato, dia);
+
+    /// <summary>
+    /// Un rechazo de <paramref name="dia"/> en un contrato que ya no está Activo y cuya ventana incluye ese día: no se sabe si
+    /// el contrato aún contaba entonces, así que no se reconstruye, pero lo que cambia se retira desde ese día.
+    /// </summary>
+    public static bool RechazoQueRetira(ContratoAcceso contrato, bool aceptada, DateOnly dia) =>
+        !aceptada && contrato.Estado != EstadoContratoAcceso.Activo && VentanaDelContratoIncluye(contrato, dia);
 
     public static bool VentanaDelContratoIncluye(ContratoAcceso contrato, DateOnly dia) =>
         !contrato.EstaEliminado
@@ -24,17 +36,26 @@ internal static class VigenciaCumplimientoInbound
         participacion.TenantContratistaId is { } tec && contrato.ParticipacionVigenteDe(tec, dia)?.Id == participacion.Id;
 
     /// <summary>
-    /// Desde qué día deja de contar una participación que hoy no cuenta. Un contrato que ya no está Activo deja de contar
-    /// el día del hecho de su finalización (<paramref name="diaDeFinalizacion"/>, solo al procesar ese hecho), no al día
-    /// siguiente de su cierre real: hasta finalizarlo seguía Activo y la aptitud lo contaba. Sin ese hecho se usa
-    /// <paramref name="hoy"/>, el día en que se observa.
+    /// Desde qué día deja de contar una participación que hoy no cuenta; sin otro dato, <paramref name="hoy"/>, el día en
+    /// que se observa. Un Finalizado venía de Activo y deja de contar el día del hecho de su finalización
+    /// (<paramref name="diaDeFinalizacion"/>, solo al procesar ese hecho), no al día siguiente de su cierre real: hasta
+    /// finalizarlo la aptitud lo contaba. Un Suspendido con cierre real (finalizado desde Suspendido) no contaba desde su
+    /// suspensión, y como tarde desde el día siguiente al cierre real. Un rechazo que retira
+    /// (<see cref="RechazoQueRetira"/>) adelanta la retirada de su fila al día del rechazo (<paramref name="diaDeRechazo"/>).
     /// </summary>
     public static DateOnly FechaDeRetirada(ContratoAcceso contrato, ParticipacionContratoAcceso participacion, DateOnly hoy,
-        DateOnly? diaDeFinalizacion = null)
+        DateOnly? diaDeFinalizacion = null, DateOnly? diaDeRechazo = null)
     {
         var fecha = participacion.FechaRetirada is { } retirada && retirada <= hoy ? retirada : hoy;
         if (contrato.Estado != EstadoContratoAcceso.Activo && diaDeFinalizacion is { } finalizado && finalizado < fecha)
             fecha = finalizado;
+        // shortcut: el modelo no guarda cuándo se suspendió un contrato, así que la retirada de un Suspendido se acota con
+        // su cierre real y no con la suspensión; mejorarlo cuando Suspender tenga comando y hecho fechados (B-18; hoy solo
+        // lo llama InboundDemoSeeder).
+        if (contrato.Estado == EstadoContratoAcceso.Suspendido && contrato.FechaCierreReal is { } cierre && cierre.AddDays(1) < fecha)
+            fecha = cierre.AddDays(1);
+        if (diaDeRechazo is { } rechazo && rechazo < fecha)
+            fecha = rechazo;
         if (FinContratadoEn(contrato, hoy) is { } fin && fin < hoy)
         {
             var primerDiaFuera = fin.AddDays(1);
