@@ -26,6 +26,7 @@
                  Cargando="_cargando" MotivoCargando="@Textos["AsignarCargando"].Value"
                  SinContenido="@(_asignables.Count == 0 ? SinAsignables : null)"
                  MotivoGuardarDeshabilitado="@MotivoGuardarDeshabilitado"
+                 CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="DescartarPorNavegacion"
                  OnGuardar="GuardarAsync" TextoGuardar="@Textos["AsignarGuardar"]" TextoCancelar="@Textos["AsignarVolver"]">
     <div class="campo" role="group">
         <div class="lista-seleccion-multiple lista-seleccion-multiple-natural">
@@ -135,6 +136,10 @@
         _visible = false;
         Navegacion.NavigateTo(RutaUsuarios);
     }
+
+    // «Salir y descartar» del aviso de navegación: el aviso lleva él al destino que se quiso. El kit no llama a VisibleChanged
+    // (CierraNavegandoAOtraRuta), así que Cerrar() no navega antes a /usuarios; aquí solo se cierra la pantalla.
+    private void DescartarPorNavegacion() => _visible = false;
 
     private async Task GuardarAsync()
     {

@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using AngleSharp.Dom;
 using Bunit;
+using Bunit.TestDoubles;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario;
@@ -41,6 +43,12 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
     private const string ClienteDelta = "Logística Delta Sur S.A.";
     private const string ClienteArcos = "Frigoríficos Arcos S.A.";
 
+    // La Empresa del Centro es otra persona jurídica que el Cliente empresarial: valores distintos para que el rótulo no pueda
+    // pintar uno por el otro sin que el test lo note.
+    private const string EmpresaZaragoza = "Instalaciones Ebro S.L.";
+    private const string EmpresaHuesca = "Mantenimientos Pirineo S.L.";
+    private const string EmpresaCalatayud = "Servicios Jalón S.L.";
+
     private const string MotivoSinCambios = "Marca o desmarca algún Centro";
     private const string MotivoCargando = "Cargando Centros…";
     private const string MensajeVacio = "No hay ningún Centro que se pueda asignar.";
@@ -67,9 +75,9 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
 
         public IReadOnlyList<CentroSelectorDto> Centros { get; set; } =
         [
-            new(CentroZaragozaId, Zaragoza, ClienteDelta, ClienteDelta),
-            new(CentroHuescaId, Huesca, ClienteArcos, ClienteArcos),
-            new(CentroCalatayudId, Calatayud, ClienteDelta, ClienteDelta),
+            new(CentroZaragozaId, Zaragoza, ClienteDelta, EmpresaZaragoza),
+            new(CentroHuescaId, Huesca, ClienteArcos, EmpresaHuesca),
+            new(CentroCalatayudId, Calatayud, ClienteDelta, EmpresaCalatayud),
         ];
 
         public IReadOnlyList<CentroDeControlAccesoDto> Asignados { get; set; } = [];
@@ -87,11 +95,23 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         public ListaSegura<object> Enviadas { get; } = [];
         public ListaSegura<(object Peticion, CancellationToken Token)> Tokens { get; } = [];
 
+        // Una señal por tipo de petición, completada al registrarla (antes de retenerla o responderla). Los tests esperan la señal en
+        // vez de apoyarse en un re-render de la pantalla: el doble registra tras ceder el hilo, y si el primer intento de una espera
+        // por render precede al registro no hay otro render que la reevalúe.
+        private readonly ConcurrentDictionary<Type, TaskCompletionSource> _entradas = new();
+
+        private TaskCompletionSource Entrada(Type peticion) =>
+            _entradas.GetOrAdd(peticion, _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
+        /// <summary>Se completa cuando el doble ya ha registrado una petición de ese tipo (en Enviadas y en Tokens).</summary>
+        public Task EntroAsync<TPeticion>() => Entrada(typeof(TPeticion)).Task.WaitAsync(Plazo);
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
             Enviadas.Add(request);
             Tokens.Add((request, cancellationToken));
+            Entrada(request.GetType()).TrySetResult();
             if (request.GetType() == FallaEn)
                 throw new InvalidOperationException("fallo de prueba");
             if (request is ObtenerCentrosParaSelectorQuery && RetenerCentros is { } carga)
@@ -185,13 +205,22 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
     [Fact]
     public void Solo_la_abren_quienes_gestionan_cuentas_Administrador_y_Direccion_CAE()
     {
-        var admitidos = RolesDe(typeof(PaginaAsignar));
+        var pagina = typeof(PaginaAsignar);
+        var admitidos = RolesDe(pagina);
 
+        // Lista exacta, con los nombres literales: cambiar un rol (o añadir otro) rompe aquí aunque Roles y la autoridad sobre cuentas
+        // se cambien a la vez.
+        admitidos.Should().BeEquivalentTo(new[] { "Administrador", "DireccionCae" });
         admitidos.Should().BeEquivalentTo(new[] { Roles.Administrador, Roles.DireccionCae });
         admitidos.Should().BeEquivalentTo(AutoridadSobreCuentas.RolesQueGestionanCuentas,
             "la query de la cuenta exige la misma autoridad: pantalla y query dicen lo mismo");
-        foreach (var rol in Roles.Todos.Except(admitidos))
-            admitidos.Should().NotContain(rol, $"el rol {rol} no gestiona cuentas");
+
+        // Los metadatos que abrirían la pantalla a otros: un segundo Authorize (se suman como «y»), una política, o un AllowAnonymous
+        // en la página o en la base de la que hereda.
+        var autorizaciones = pagina.GetCustomAttributes<AuthorizeAttribute>(true).ToList();
+        autorizaciones.Should().ContainSingle("un solo Authorize, el de los roles");
+        autorizaciones.Single().Policy.Should().BeNullOrEmpty("la pantalla se rige por roles, no por una política que los sustituya");
+        pagina.GetCustomAttributes<AllowAnonymousAttribute>(true).Should().BeEmpty("la pantalla de asignación no es pública");
     }
 
     // ------------------------------------------------------------------ cargando
@@ -202,7 +231,8 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         _mediador.RetenerCentros = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cut = await AbrirAsync(esperarCarga: false);
 
-        await cut.WaitForAssertionAsync(() => Enviadas<ObtenerCentrosParaSelectorQuery>().Should().ContainSingle(), Plazo);
+        await _mediador.EntroAsync<ObtenerCentrosParaSelectorQuery>();
+        Enviadas<ObtenerCentrosParaSelectorQuery>().Should().ContainSingle();
         cut.FindAll(".esqueleto-lista").Should().ContainSingle();
         Casillas(cut).Should().BeEmpty();
         var guardar = Guardar(cut);
@@ -242,6 +272,8 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
             .QuerySelector("small")!.TextContent.Trim().Should().Be($"({ClienteArcos})");
         cut.FindAll("label.campo-checkbox").Single(l => l.TextContent.Contains(Zaragoza, StringComparison.Ordinal))
             .QuerySelector("small")!.TextContent.Trim().Should().Be($"({ClienteDelta})");
+        // El rótulo es el del Cliente empresarial del Centro, no el de su Empresa (el doble les da valores distintos).
+        cut.Markup.Should().NotContain(EmpresaZaragoza).And.NotContain(EmpresaHuesca).And.NotContain(EmpresaCalatayud);
         cut.Find("p.texto-ayuda-campo").TextContent.Trim()
             .Should().Be("Solo abrirá la portería de los Centros que marques. Al desmarcar uno, deja de verlo.");
         Cancelar(cut).TextContent.Trim().Should().Be("Cancelar");
@@ -364,17 +396,22 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         var cut = await AbrirAsync();
         await AlternarAsync(cut, Zaragoza, true);
 
-        _ = PulsarAsync(Guardar(cut));
+        var primerClic = PulsarAsync(Guardar(cut));
+        await _mediador.EntroAsync<AsignarCentrosControlAccesoCommand>();
 
-        await cut.WaitForAssertionAsync(() =>
-        {
-            Enviadas<AsignarCentrosControlAccesoCommand>().Should().ContainSingle();
-            Casillas(cut).Should().OnlyContain(c => c.HasAttribute("disabled"), "no se cambia la lista mientras se guarda");
-            Cancelar(cut).HasAttribute("disabled").Should().BeTrue("no se sale a mitad de un guardado");
-            Guardar(cut).HasAttribute("disabled").Should().BeTrue("sin doble envío");
-        }, Plazo);
+        Enviadas<AsignarCentrosControlAccesoCommand>().Should().ContainSingle();
+        Casillas(cut).Should().OnlyContain(c => c.HasAttribute("disabled"), "no se cambia la lista mientras se guarda");
+        Cancelar(cut).HasAttribute("disabled").Should().BeTrue("no se sale a mitad de un guardado");
+        Guardar(cut).HasAttribute("disabled").Should().BeTrue("sin doble envío");
+
+        // Segundo evento con el primero aún en vuelo: el clic sobre el botón ya deshabilitado y la orden de guardar entregada a la
+        // pantalla sin pasar por el botón (un navegador que le quitó el `disabled`). Esta última cae sobre la guarda de la pantalla:
+        // sin ella, esperaría al guardado retenido y la espera agotaría el plazo.
+        await PulsarAsync(Guardar(cut));
+        await cut.InvokeAsync(() => cut.FindComponent<ModalFormulario>().Instance.OnGuardar.InvokeAsync()).WaitAsync(Plazo);
 
         _mediador.RetenerGuardado!.SetResult();
+        await primerClic.WaitAsync(Plazo);
         await cut.WaitForAssertionAsync(() =>
         {
             AlertaDelFormulario(cut).Should().Be("No se pudo guardar.");
@@ -512,6 +549,27 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
     }
 
     [Fact]
+    public async Task Salir_por_la_aplicacion_con_cambios_y_confirmar_Salir_y_descartar_va_al_destino_sin_pasar_por_la_gestion_de_usuarios()
+    {
+        var cut = await AbrirAsync();
+        await AlternarAsync(cut, Huesca, true);
+        await cut.SalirYComprobarQuePreguntaAsync(Navegacion);
+
+        await cut.PulsarEnElAvisoAsync("Salir y descartar");
+
+        Navegacion.Uri.Should().EndWith(AvisoCambiosSinGuardarPrueba.DestinoFuera);
+        var llegadas = ((BunitNavigationManager)Navegacion).History.Where(h => h.State == NavigationState.Succeeded)
+            .Select(h => h.Uri).ToList();
+        llegadas.Should().ContainSingle("solo el aviso navega: una sola llegada, la del destino que se quiso")
+            .Which.Should().EndWith(AvisoCambiosSinGuardarPrueba.DestinoFuera);
+        llegadas.Should().NotContain(u => u.EndsWith("/usuarios", StringComparison.Ordinal),
+            "cerrar la pantalla por el aviso no pasa antes por la ruta de vuelta de «Cancelar»");
+        cut.FindAll(".modal-contenido").Should().BeEmpty("la pantalla queda cerrada");
+        cut.Markup.Should().NotContain("Salir y descartar", "descartar no vuelve a preguntar");
+        Enviadas<AsignarCentrosControlAccesoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Salir_por_la_aplicacion_sin_cambios_no_pregunta()
     {
         _mediador.Asignados = [new CentroDeControlAccesoDto(CentroHuescaId, Huesca)];
@@ -527,7 +585,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
     {
         _mediador.RetenerCentros = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cut = await AbrirAsync(esperarCarga: false);
-        await cut.WaitForAssertionAsync(() => Enviadas<ObtenerCentrosParaSelectorQuery>().Should().ContainSingle(), Plazo);
+        await _mediador.EntroAsync<ObtenerCentrosParaSelectorQuery>();
         var token = _mediador.Tokens.Single(t => t.Peticion is ObtenerCentrosParaSelectorQuery).Token;
         token.IsCancellationRequested.Should().BeFalse("la pantalla sigue abierta");
 
