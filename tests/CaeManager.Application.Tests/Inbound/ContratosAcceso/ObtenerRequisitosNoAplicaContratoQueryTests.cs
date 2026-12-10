@@ -236,6 +236,28 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
         lectura.Requisitos.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task El_tipo_del_respaldo_registrado_sale_aunque_se_haya_sustituido_y_el_contrato_este_cerrado()
+    {
+        // El tipo sale del Documento registrado, no de los respaldos elegibles: con el contrato cerrado no hay elegibles, y un
+        // Documento sustituido ya no lo es.
+        var acta = new TipoDocumento("Acta de autorización", null, aplicaVencimientoAutomatico: false, orden: 9, AmbitoAplicacion.Empresa);
+        _tipos.ListaTiposDocumento.Add(acta);
+        var registrado = Documento.DeEmpresa(_cliente, acta.Id, new DateOnly(2026, 11, 2), VigenciaDocumento.NoCaduca, "acta.pdf");
+        var nuevo = Documento.DeEmpresa(_cliente, acta.Id, new DateOnly(2026, 11, 10), VigenciaDocumento.NoCaduca, "acta-v2.pdf");
+        _documentos.ListaDocumentos.AddRange([registrado, nuevo]);
+        var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
+        (await Marcar().Handle(Peticion(requisito.Id) with { DocumentoRespaldoId = registrado.Id }, CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        registrado.SustituirPor(nuevo, MotivoSustitucionDocumento.SubidaNueva, new DateTime(2026, 11, 10, 9, 0, 0, DateTimeKind.Utc));
+        _contrato.Finalizar(Hoy, Hoy);
+
+        var noAplica = (await Leer())!.Requisitos.Single().NoAplica.Should().ContainSingle().Subject;
+
+        noAplica.DocumentoRespaldoId.Should().Be(registrado.Id);
+        noAplica.DocumentoRespaldoTipoNombre.Should().Be("Acta de autorización");
+    }
+
     // ── Alcance y Tenant ─────────────────────────────────────────────────────────────
 
     [Fact]
@@ -291,7 +313,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     private Task<RequisitosNoAplicaContratoDto?> Leer(AlcanceDatosServiceFalso? alcance = null, Guid? contratoId = null) =>
         new ObtenerRequisitosNoAplicaContratoQueryHandler(
                 _contratosConsulta, _plantillasConsulta, _tipos, alcance ?? new AlcanceDatosServiceFalso(), new RelojFijo(Ahora),
-                new AutorizacionInboundQuePermite())
+                new AutorizacionInboundQuePermite(), _documentos)
             .Handle(new ObtenerRequisitosNoAplicaContratoQuery(contratoId ?? _contrato.Id), CancellationToken.None);
 
     private PlantillaRequisitos ConActividad(PlantillaRequisitos plantilla)

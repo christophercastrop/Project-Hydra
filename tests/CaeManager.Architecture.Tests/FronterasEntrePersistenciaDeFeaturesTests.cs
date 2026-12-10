@@ -943,6 +943,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // vigente en los contratos de acceso del Centro, con la razón social de la Empresa contraparte.
         ("InformacionCentro.PublicarInformacionCentroCommandHandler", "ICentrosQueryContext"),
         ("InformacionCentro.PublicarVersionInformacionCentroCommandHandler", "ICentrosQueryContext"),
+        ("InformacionCentro.ObtenerCentrosParaPublicarInformacionQueryHandler", "ICentrosQueryContext"), // los Centros de «Añadir documento», con el criterio del Command
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ICentrosQueryContext"),
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "IContratosAccesoQueryContext"),
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "IEmpresasQueryContext"),
@@ -1011,6 +1012,12 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // universo que Marcar), sus «No aplica» vigentes y el nombre de su tipo de documento. Todo del Tenant TCE.
         ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "ITiposDocumentoQueryContext"),
+        // Y el tipo del Documento de respaldo de cada «No aplica» vigente, resuelto por Id aunque se haya sustituido.
+        ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "IDocumentosQueryContext"),
+        // Respaldos elegibles de un «No aplica» (D-23, DL 2026-12-10): los Documentos operativos del Cliente empresarial del
+        // contrato que Marcar y Editar aceptan (RespaldoNoAplica.Candidatos) y el nombre de su tipo. Todo del Tenant TCE.
+        ("ContratosAcceso.ObtenerRespaldosNoAplicaContratoQueryHandler", "IDocumentosQueryContext"),
+        ("ContratosAcceso.ObtenerRespaldosNoAplicaContratoQueryHandler", "ITiposDocumentoQueryContext"),
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),

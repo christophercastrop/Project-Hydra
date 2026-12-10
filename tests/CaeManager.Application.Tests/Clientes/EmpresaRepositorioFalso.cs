@@ -67,6 +67,13 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
             && e.RazonSocial == razonSocial.Trim() && e.Id != excluirId));
     }
 
+    public Task<IReadOnlyList<Empresa>> ListarPorRazonSocialIncluyendoBajasAsync(string razonSocial, CancellationToken cancellationToken = default)
+    {
+        ConsultasDeDuplicadoUnitarias++;
+        return Task.FromResult<IReadOnlyList<Empresa>>(Empresas.Where(e => e.TenantId == TenantPropietarioId
+            && string.Equals(e.RazonSocial, razonSocial.Trim(), StringComparison.OrdinalIgnoreCase)).ToList());
+    }
+
     public Task<Empresa?> ObtenerDuplicadaPorCifAsync(string cif, Guid? excluirId = null, CancellationToken cancellationToken = default)
     {
         ConsultasDeDuplicadoUnitarias++;
