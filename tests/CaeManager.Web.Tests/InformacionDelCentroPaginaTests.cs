@@ -34,6 +34,36 @@ public class InformacionDelCentroPaginaTests : BunitContext
         Services.AddSingleton<TimeProvider>(new RelojFijo(new DateTimeOffset(2026, 12, 10, 10, 0, 0, TimeSpan.Zero)));
         Services.AddScoped<IInformacionDelCentro>(_ => _servicio);
         Services.AddSingleton<CaeManager.Application.Common.IAlertaOperativa>(_alerta);
+        Services.AddSingleton<CaeManager.Application.Common.IPresupuestoMemoriaDocumentos>(_presupuesto);
+    }
+
+    private readonly PresupuestoQueCuenta _presupuesto = new();
+
+    /// <summary>El presupuesto real, con las reservas que entregó a la vista: lo retenido es la suma de las vivas.</summary>
+    private sealed class PresupuestoQueCuenta : CaeManager.Application.Common.IPresupuestoMemoriaDocumentos
+    {
+        private readonly CaeManager.Application.Common.PresupuestoMemoriaDocumentos _real = new(
+            Microsoft.Extensions.Options.Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+        private readonly List<CaeManager.Application.Common.ReservaMemoriaDocumentos> _reservas = [];
+
+        public long Maximo => _real.Maximo;
+        public long Retenido => _reservas.Sum(r => r.Bytes);
+        public int Reservas => _reservas.Count;
+
+        public async ValueTask<CaeManager.Application.Common.ReservaMemoriaDocumentos> ReservarAsync(long bytes, CancellationToken cancellationToken = default)
+        {
+            var reserva = await _real.ReservarAsync(bytes, cancellationToken);
+            _reservas.Add(reserva);
+            return reserva;
+        }
+
+        public bool TryReservar(long bytes, out CaeManager.Application.Common.ReservaMemoriaDocumentos reserva)
+        {
+            if (!_real.TryReservar(bytes, out reserva))
+                return false;
+            _reservas.Add(reserva);
+            return true;
+        }
     }
 
     private readonly AlertaQueGuarda _alerta = new();
@@ -199,6 +229,8 @@ public class InformacionDelCentroPaginaTests : BunitContext
         await cut.WaitForAssertionAsync(() => Toasts.Select(t => t.Mensaje).Should()
             .Contain("Documento añadido en la v1. Se pide el acuse a 1 Empresa contratista."), Plazo);
         cut.Find("[data-pieza=detalle-documento]").TextContent.Should().Contain("Plan de evacuación");
+        _presupuesto.Reservas.Should().Be(1, "el PDF se lee con reserva del presupuesto de memoria");
+        _presupuesto.Retenido.Should().Be(0, "publicado el documento, su memoria se devuelve");
     }
 
     [Fact]
@@ -240,6 +272,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         version.Archivo.Contenido.Should().Equal(Pdf);
         await cut.WaitForAssertionAsync(() => Toasts.Select(t => t.Mensaje).Should()
             .Contain("v6 publicada. La Empresa contratista tiene hasta el 17/12/2026 para el nuevo acuse."), Plazo);
+        _presupuesto.Retenido.Should().Be(0);
     }
 
     [Fact]
@@ -278,6 +311,42 @@ public class InformacionDelCentroPaginaTests : BunitContext
         await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("El archivo no es un PDF válido."), Plazo);
         cut.Markup.Should().Contain("se publica como v1", "el cajón sigue abierto");
         Toasts.Should().BeEmpty();
+        _presupuesto.Retenido.Should().BePositive("el PDF elegido sigue en el cajón");
+
+        await cut.InvokeAsync(() => cut.Instance.Dispose());
+
+        _presupuesto.Retenido.Should().Be(0, "al desmontar la página se devuelve la memoria del PDF");
+    }
+
+    [Fact]
+    public async Task Sin_Centros_Anadir_documento_dice_por_que_no_se_puede_guardar()
+    {
+        _servicio.Centros = [];
+        var cut = await CargadaAsync();
+
+        await cut.Find("[data-accion=anadir-documento]").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("No hay Centros dados de alta."), Plazo);
+        cut.Find(".drawer-pie .boton-primario").HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Sin_Empresas_contratistas_no_habla_de_cero_Empresas()
+    {
+        _servicio.Documentos = [Documento("Normas de seguridad del Centro", alDia: true) with { Empresas = [] }];
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=editar-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Qué cambia en la versión v6"), Plazo);
+        cut.FindAll("[data-pieza=reabre]").Should().BeEmpty();
+        await EscribirAsync(cut, "input[data-campo=cambio]", "Nuevo punto de encuentro");
+        await SubirAsync(cut);
+        await GuardarDrawerAsync(cut);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Publicar la v6"), Plazo);
+        cut.Markup.Should().NotContain("0 Empresas");
+
+        await PulsarAsync(cut, "Publicar versión nueva");
+
+        await cut.WaitForAssertionAsync(() => Toasts.Select(t => t.Mensaje).Should().Contain("v6 publicada."), Plazo);
     }
 
     [Fact]

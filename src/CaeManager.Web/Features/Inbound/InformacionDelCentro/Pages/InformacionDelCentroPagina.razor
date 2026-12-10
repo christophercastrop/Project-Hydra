@@ -134,12 +134,12 @@
     }
 </div>
 
-<DrawerFormulario @bind-Visible="_drawerVisible" Titulo="@(_edicion is null ? "Añadir documento" : "Editar documento")"
+<DrawerFormulario @bind-Visible="_drawerVisible" @bind-Visible:after="SoltarSiSeCerro" Titulo="@(_edicion is null ? "Añadir documento" : "Editar documento")"
                   Subtitulo="@SubtituloDrawer" HayCambios="() => HayCambiosFormulario" Guardando="_guardando"
-                  MensajeError="@_errorFormulario" HayErroresDeCampo="HayErroresDeCampo" OnGuardar="GuardarDrawerAsync" OnReintentarGuardado="GuardarDrawerAsync"
+                  MensajeError="@_errorFormulario" HayErroresDeCampo="HayErroresDeCampo" OnGuardar="GuardarDrawerAsync"
                   TextoGuardar="@(_edicion is null ? "Añadir documento" : "Revisar la publicación")" TextoCancelar="Cancelar documento"
                   Cargando="@(_edicion is null && _centros is null && !_errorCentros)"
-                  MotivoGuardarDeshabilitado="@(_edicion is null && _errorCentros ? "No se pudo cargar la información del Centro" : null)">
+                  MotivoGuardarDeshabilitado="@MotivoSinCentro">
     @if (_edicion is null)
     {
         <div data-campo="centro"><CampoSelect Etiqueta="Centro" Valor="@_centroForm" ValorChanged="v => _centroForm = v">
@@ -189,16 +189,22 @@
     {
         <CampoTexto Etiqueta="@($"Qué cambia en la versión {ed.VersionNueva} *")" Valor="@_cambioForm" ValorChanged="v => _cambioForm = v"
                     Placeholder="Ej.: Nuevo punto de encuentro" MensajeError="@_errCambio" maxlength="1000" data-campo="cambio" />
-        <div class="icn-aviso" data-pieza="reabre">Al publicar se crea la @ed.VersionNueva: @ed.EmpresasTotal @(ed.EmpresasTotal == 1 ? "Empresa contratista vuelve" : "Empresas contratistas vuelven") a dar su acuse.</div>
+        @if (ed.EmpresasTotal > 0)
+        {
+            <div class="icn-aviso" data-pieza="reabre">Al publicar se crea la @ed.VersionNueva: @ed.EmpresasTotal @(ed.EmpresasTotal == 1 ? "Empresa contratista vuelve" : "Empresas contratistas vuelven") a dar su acuse.</div>
+        }
     }
 </DrawerFormulario>
 
-<ModalFormulario @bind-Visible="_modalVisible" Titulo="@(_edicion is null ? string.Empty : $"Publicar la {_edicion.VersionNueva} de «{_edicion.Nombre}»")"
-                 HayCambios="() => false" Guardando="_guardando" MensajeError="@_errorPublicar" OnGuardar="PublicarVersionAsync" OnReintentarGuardado="PublicarVersionAsync"
+<ModalFormulario @bind-Visible="_modalVisible" @bind-Visible:after="SoltarSiSeCerro" Titulo="@(_edicion is null ? string.Empty : $"Publicar la {_edicion.VersionNueva} de «{_edicion.Nombre}»")"
+                 HayCambios="() => _archivo is not null" Guardando="_guardando" MensajeError="@_errorPublicar" OnGuardar="PublicarVersionAsync"
                  TextoGuardar="Publicar versión nueva" TextoCancelar="Cancelar publicación">
     @if (_edicion is { } ped)
     {
-        <p class="icn-modal-texto">@(ped.EmpresasTotal == 1 ? "La Empresa contratista tendrá" : $"Las {ped.EmpresasTotal} Empresas contratistas tendrán") un plazo para el nuevo acuse.</p>
+        @if (ped.EmpresasTotal > 0)
+        {
+            <p class="icn-modal-texto">@(ped.EmpresasTotal == 1 ? "La Empresa contratista tendrá" : $"Las {ped.EmpresasTotal} Empresas contratistas tendrán") un plazo para el nuevo acuse.</p>
+        }
         <div class="campo" data-pieza="plazo">
             <span class="campo-label">Plazo para el nuevo acuse</span>
             <span class="cifras">@PlazoAcuseDias días</span>

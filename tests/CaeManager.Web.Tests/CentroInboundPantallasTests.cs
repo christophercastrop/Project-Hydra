@@ -431,6 +431,7 @@ public class CentroInboundPantallasTests : BunitContext
         await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Información del Centro")).ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("Normas de seguridad del Centro").And.Contain("0 de 1 firmaron").And.Contain("Faltan 1");
+        cut.Markup.Should().NotContain("asignar a nadie", "recorte del 2026-12-10: no hay bloqueo CA-8");
         cut.Find("a[href='/inbound/informacion-centro']").Should().NotBeNull();
     }
 

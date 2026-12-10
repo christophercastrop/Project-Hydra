@@ -1,8 +1,11 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Documentos;
+using CaeManager.Web.Recursos;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Inbound.InformacionDelCentro.Pages;
 
@@ -12,7 +15,7 @@ namespace CaeManager.Web.Features.Inbound.InformacionDelCentro.Pages;
 /// la publicación» y al modal que publica la versión nueva con el plazo fijo de <see cref="PlazoAcuseDias"/> días (D-14). La
 /// lista se calcula en memoria sobre <see cref="IInformacionDelCentro"/>; si la lectura falla, la pantalla lo dice.
 /// </summary>
-public partial class InformacionDelCentroPagina
+public partial class InformacionDelCentroPagina : IDisposable
 {
     private const string ConPendientes = "Pendientes";
     private const string AlDia = "AlDia";
@@ -22,6 +25,8 @@ public partial class InformacionDelCentroPagina
     [Inject] private IInformacionDelCentro Servicio { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
     [Inject] private TimeProvider Reloj { get; set; } = default!;
+    [Inject] private IPresupuestoMemoriaDocumentos PresupuestoMemoria { get; set; } = default!;
+    [Inject] private IStringLocalizer<TextosComunes> TextosArchivo { get; set; } = default!;
 
     private static readonly IReadOnlyList<(TipoInformacion Tipo, string Etiqueta)> Tipos =
     [
@@ -43,6 +48,12 @@ public partial class InformacionDelCentroPagina
     private ModalidadInformacion _modalidadForm = ModalidadInformacion.Firmado;
     private string _cambioForm = string.Empty;
     private ArchivoInformacion? _archivo;
+
+    // El PDF elegido se retiene con su reserva del presupuesto de memoria (compartido entre Tenants) hasta publicarlo,
+    // sustituirlo, cerrar el cajón o el modal, o desmontar la página.
+    private ArchivoSubidoReservado? _lectura;
+    private int _seleccionArchivo;
+    private bool _desechado;
     private string? _errTitulo;
     private string? _errPdf;
     private string? _errCambio;
@@ -78,6 +89,10 @@ public partial class InformacionDelCentroPagina
     private string SubtituloDrawer => _edicion is { } ed
         ? $"{ed.Nombre} · {ed.Version} · {ed.Centro}"
         : $"{CentroElegido?.Nombre ?? string.Empty} · se publica como v1";
+
+    private string? MotivoSinCentro => _edicion is not null || _centros is null && !_errorCentros
+        ? null
+        : _errorCentros ? "No se pudo cargar la información del Centro" : _centros!.Count == 0 ? "No hay Centros dados de alta." : null;
 
     private CentroInformacion? CentroElegido => (_centros ?? []).FirstOrDefault(c => c.Id.ToString() == _centroForm);
 
@@ -180,8 +195,10 @@ public partial class InformacionDelCentroPagina
             _errorCentros = _centros is null;
         }
 
-        // El Centro filtrado, si lo hay; si no, el primero.
-        _centroForm = ((_centros ?? []).FirstOrDefault(c => c.Nombre == _centro) ?? (_centros ?? []).FirstOrDefault())?.Id.ToString()
+        // El Centro filtrado, por su Id, si el filtro señala uno solo; si no, el primero.
+        var filtrados = _centro.Length == 0 ? [] : (_todos ?? []).Where(d => d.Centro == _centro).Select(d => d.CentroId).Distinct().ToList();
+        var centros = _centros ?? [];
+        _centroForm = ((filtrados.Count == 1 ? centros.FirstOrDefault(c => c.Id == filtrados[0]) : null) ?? centros.FirstOrDefault())?.Id.ToString()
             ?? string.Empty;
     }
 
@@ -197,25 +214,71 @@ public partial class InformacionDelCentroPagina
         _tituloForm = _cambioForm = string.Empty;
         _tipoForm = TipoInformacion.InformacionRiesgos;
         _modalidadForm = ModalidadInformacion.Firmado;
-        _archivo = null;
+        SoltarArchivo();
         _errTitulo = _errPdf = _errCambio = _errorFormulario = _errorPublicar = null;
     }
 
     private async Task ElegirArchivoAsync(InputFileChangeEventArgs e)
     {
+        // El anterior se suelta ANTES de leer el nuevo: retenido, la lectura esperaría a la memoria de esta misma página.
+        SoltarArchivo();
         _errPdf = null;
+        var seleccion = _seleccionArchivo;
+        var archivo = e.File;
+        if (archivo.Size > LimitesArchivoSubido.TamanoMaximoBytes)
+        {
+            _errPdf = TextosArchivo["ArchivoSubidoSuperaMaximo", archivo.Name, LimitesArchivoSubido.TamanoMaximoMb].Value;
+            return;
+        }
+
+        ArchivoSubidoReservado lectura;
         try
         {
-            await using var flujo = e.File.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes);
-            using var memoria = new MemoryStream();
-            await flujo.CopyToAsync(memoria);
-            _archivo = new ArchivoInformacion(memoria.ToArray(), e.File.Name);
+            lectura = await ArchivoSubidoReservado.LeerAsync(archivo, PresupuestoMemoria);
+        }
+        catch (PresupuestoMemoriaAgotadoException)
+        {
+            _errPdf = PresupuestoMemoriaAgotadoException.MensajeUsuario;
+            return;
         }
         catch (IOException)
         {
-            _archivo = null;
-            _errPdf = "El archivo supera el tamaño máximo.";
+            _errPdf = TextosArchivo["ArchivoSubidoNoLeido", archivo.Name].Value;
+            return;
         }
+
+        // Otra elección, el cierre del cajón o el desmontaje llegaron mientras se leía: esta lectura ya no vale.
+        if (_desechado || seleccion != _seleccionArchivo)
+        {
+            lectura.Dispose();
+            return;
+        }
+
+        _lectura = lectura;
+        _archivo = new ArchivoInformacion(lectura.Contenido, archivo.Name);
+    }
+
+    /// <summary>Suelta el PDF elegido y su reserva, e invalida cualquier lectura en vuelo.</summary>
+    private void SoltarArchivo()
+    {
+        _seleccionArchivo++;
+        _archivo = null;
+        _lectura?.Dispose();
+        _lectura = null;
+    }
+
+    // Cerrar el cajón (sin pasar al modal) o el modal descarta el PDF elegido y devuelve su memoria.
+    private void SoltarSiSeCerro()
+    {
+        if (!_drawerVisible && !_modalVisible)
+            SoltarArchivo();
+    }
+
+    public void Dispose()
+    {
+        _desechado = true;
+        SoltarArchivo();
+        GC.SuppressFinalize(this);
     }
 
     // Un mensaje por campo, junto a su campo (maqueta).
@@ -229,6 +292,10 @@ public partial class InformacionDelCentroPagina
 
     private async Task GuardarDrawerAsync()
     {
+        // Guarda de reentrada: una publicación en curso no se lanza dos veces.
+        if (_guardando)
+            return;
+
         _errorFormulario = null;
         if (!Validar())
             return;
@@ -256,11 +323,13 @@ public partial class InformacionDelCentroPagina
             }
 
             _drawerVisible = false;
+            SoltarArchivo();
             _seleccionId = resultado.Id;
             await CargarAsync();
             var n = _todos?.FirstOrDefault(d => d.Id == resultado.Id)?.EmpresasTotal ?? 0;
-            ToastService.Mostrar(
-                $"Documento añadido en la v1. Se pide el acuse a {n} {(n == 1 ? "Empresa contratista" : "Empresas contratistas")}.", TonoToast.Exito);
+            ToastService.Mostrar(n == 0
+                ? "Documento añadido en la v1."
+                : $"Documento añadido en la v1. Se pide el acuse a {n} {(n == 1 ? "Empresa contratista" : "Empresas contratistas")}.", TonoToast.Exito);
         }
         finally
         {
@@ -270,7 +339,7 @@ public partial class InformacionDelCentroPagina
 
     private async Task PublicarVersionAsync()
     {
-        if (_edicion is not { } ed || _archivo is null)
+        if (_guardando || _edicion is not { } ed || _archivo is null)
             return;
 
         _guardando = true;
@@ -285,11 +354,13 @@ public partial class InformacionDelCentroPagina
             }
 
             _modalVisible = false;
+            SoltarArchivo();
             _seleccionId = ed.Id;
             await CargarAsync();
             var n = ed.EmpresasTotal;
-            ToastService.Mostrar(
-                $"{ed.VersionNueva} publicada. {(n == 1 ? "La Empresa contratista tiene" : $"Las {n} Empresas contratistas tienen")} hasta el {MascaraFecha.Formatear(Hoy.AddDays(PlazoAcuseDias))} para el nuevo acuse.",
+            ToastService.Mostrar(n == 0
+                ? $"{ed.VersionNueva} publicada."
+                : $"{ed.VersionNueva} publicada. {(n == 1 ? "La Empresa contratista tiene" : $"Las {n} Empresas contratistas tienen")} hasta el {MascaraFecha.Formatear(Hoy.AddDays(PlazoAcuseDias))} para el nuevo acuse.",
                 TonoToast.Exito);
         }
         finally
