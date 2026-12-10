@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
@@ -6,6 +7,9 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.InformacionCentro;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.FileStorage;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.FileStorage;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -13,20 +17,22 @@ using CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.InformacionCentro;
 
 /// <summary>
-/// B-29, PR 1: Información del Centro con acuse bajo <c>cae_app_runtime</c> con el contexto firmado. El Tenant TCE es el Tenant
-/// propietario de documentos, versiones y acuses; el Tenant TEC lee y acusa por las funciones <c>SECURITY DEFINER</c> solo los
-/// documentos de un Centro donde tiene hoy la lectura efectiva de un contrato de acceso (Participación vigente). Otro Tenant TEC
-/// no ve ni acusa, y el Tenant TCE ve los acuses pero no puede escribirlos.
+/// B-29: Información del Centro con acuse bajo <c>cae_app_runtime</c> con el contexto firmado. El Tenant TCE es el Tenant
+/// propietario de documentos, versiones y acuses; el Tenant TEC lee, descarga y acusa por las funciones <c>SECURITY DEFINER</c>
+/// solo los documentos de un Centro donde tiene hoy la lectura efectiva de un contrato de acceso (Participación vigente). Otro
+/// Tenant TEC no ve, no descarga ni acusa, y el Tenant TCE ve los acuses pero no puede escribirlos.
 /// <para>
-/// Las funciones nacen sin <c>EXECUTE</c> (sin consumidor): cada prueba que las usa lo concede al runtime solo en su propia base
-/// (<see cref="FuncionesInboundSinConsumidorDePrueba"/>), y <see cref="Sin_consumidor_el_runtime_no_las_ejecuta"/> fija el
-/// estado recién migrado.
+/// Desde la PR 2 las funciones tienen consumidor (<c>LectorInformacionCentroTecEnBase</c>) y la migración
+/// <c>ConcedeInformacionCentroTec</c> da <c>EXECUTE</c> solo a <c>cae_app_runtime</c>. La descarga del PDF recorre la cadena
+/// real: handler, lector, función definer, adaptador (opción (a) de Chris, «Puerta revisada (a)») y almacén de disco.
 /// </para>
 /// </summary>
 public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
@@ -40,6 +46,8 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _usuarioTec = Guid.NewGuid();
     private readonly Guid _usuarioOtroTec = Guid.NewGuid();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+    private readonly string _rutaArchivos = Path.Combine(Path.GetTempPath(), $"caemanager-informacion-centro-{Guid.NewGuid():N}");
+    private readonly IDataProtectionProvider _proteccion = new EphemeralDataProtectionProvider();
 
     private Guid _clienteId;
     private Guid _centroNorte;
@@ -81,28 +89,159 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         (_documentoSur, _versionSur) = (documentoSur.Id, documentoSur.VersionVigente.Id);
     }
 
-    public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+    public async Task DisposeAsync()
+    {
+        if (Directory.Exists(_rutaArchivos)) Directory.Delete(_rutaArchivos, recursive: true);
+        await BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+    }
+
+    /// <summary>
+    /// Con consumidor (PR 2), <c>EXECUTE</c> solo para <c>cae_app_runtime</c>: ni <c>PUBLIC</c>, ni Soporte TALVEG, ni el
+    /// aprovisionamiento. Y el <c>Down</c> de la migración lo retira.
+    /// </summary>
+    [Fact]
+    public async Task Solo_el_runtime_las_ejecuta_y_el_Down_lo_retira()
+    {
+        var firmas = new[]
+        {
+            "public.app_inbound_tec_informacion_centro()",
+            "public.app_inbound_tec_archivo_informacion_centro(uuid)",
+            "public.app_inbound_tec_acusar_informacion_centro(uuid,text,text)",
+        };
+
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        foreach (var firma in firmas)
+            (await PrivilegiosAsync(conexion, transaccion, firma)).Should().Be((true, false, false, false), firma);
+
+        var migracion = new CaeManager.Migrations.PostgreSQL.Migrations.ConcedeInformacionCentroTec();
+        await EjecutarAsync(conexion, transaccion,
+            migracion.DownOperations.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>().Single().Sql);
+        foreach (var firma in firmas)
+            (await PrivilegiosAsync(conexion, transaccion, firma)).Should().Be((false, false, false, false), $"{firma} tras el Down");
+        await transaccion.RollbackAsync();
+    }
+
+    private static async Task<(bool Runtime, bool Soporte, bool Aprovisionamiento, bool Public)> PrivilegiosAsync(
+        NpgsqlConnection conexion, NpgsqlTransaction transaccion, string firma)
+    {
+        await using var comando = new NpgsqlCommand(
+            """
+            SELECT has_function_privilege('cae_app_runtime', @f::regprocedure, 'EXECUTE'),
+                   has_function_privilege('cae_app_soporte', @f::regprocedure, 'EXECUTE'),
+                   has_function_privilege('cae_app_aprovisionamiento', @f::regprocedure, 'EXECUTE'),
+                   EXISTS (SELECT 1 FROM pg_proc p, aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+                           WHERE p.oid = @f::regprocedure AND a.grantee = 0 AND a.privilege_type = 'EXECUTE');
+            """, conexion, transaccion);
+        comando.Parameters.AddWithValue("f", firma);
+        await using var lector = await comando.ExecuteReaderAsync();
+        await lector.ReadAsync();
+        return (lector.GetBoolean(0), lector.GetBoolean(1), lector.GetBoolean(2), lector.GetBoolean(3));
+    }
+
+    /// <summary>
+    /// La descarga de punta a punta (opción (a) de Chris): el Tenant TCE guarda el PDF cifrado en su carpeta y lo publica; el
+    /// handler del Tenant TEC, con el lector real sobre la función definer y el adaptador real sobre el almacén de disco, lo
+    /// devuelve descifrado con la clave del Tenant TCE y con la huella publicada.
+    /// </summary>
+    [Fact]
+    public async Task El_Tenant_TEC_descarga_el_PDF_de_la_version_vigente_por_la_puerta_revisada()
+    {
+        var (version, contenido) = await PublicarPdfRealAsync();
+
+        var descargado = await DescargarAsync(_tec.Id, _usuarioTec, version);
+
+        descargado.Should().NotBeNull();
+        descargado!.Contenido.Should().Equal(contenido, "es el PDF que publicó el Tenant TCE, descifrado con su clave");
+        descargado.NombreArchivo.Should().Be("Normas de seguridad.pdf");
+        descargado.TipoMime.Should().Be("application/pdf");
+    }
 
     [Fact]
-    public async Task Sin_consumidor_el_runtime_no_las_ejecuta()
+    public async Task Otro_Tenant_TEC_no_descarga_el_PDF()
     {
-        foreach (var consulta in new[]
-                 {
-                     "SELECT * FROM public.app_inbound_tec_informacion_centro()",
-                     $"SELECT * FROM public.app_inbound_tec_archivo_informacion_centro('{_versionNorte}')",
-                     $"SELECT public.app_inbound_tec_acusar_informacion_centro('{_versionNorte}', 'Ana', 'Gerente')",
-                 })
+        var (version, _) = await PublicarPdfRealAsync();
+
+        (await DescargarAsync(_otroTec.Id, _usuarioOtroTec, version)).Should().BeNull(
+            "el otro Tenant TEC no tiene contrato de acceso en el Centro norte");
+        (await DescargarAsync(_tec.Id, _usuarioTec, version)).Should().NotBeNull("el control: el Tenant TEC del contrato sí descarga");
+    }
+
+    /// <summary>
+    /// Participación vencida: el contrato de acceso sigue vigente, pero la Participación del Tenant TEC se retiró hoy (el día de
+    /// la retirada ya no cuenta) y otra Empresa contratista sigue en el contrato. Sin lectura efectiva hoy, no descarga, no lista
+    /// y no acusa.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_Participacion_vencida_el_Tenant_TEC_no_descarga_ni_acusa()
+    {
+        var (version, _) = await PublicarPdfRealAsync();
+        (await DescargarAsync(_tec.Id, _usuarioTec, version)).Should().NotBeNull("antes de retirar la Participación descarga");
+
+        await using (var contexto = Contexto(_tce.Id))
         {
-            var error = await Assert.ThrowsAsync<PostgresException>(() => ComoRuntimeAsync(_tec.Id, _usuarioTec, (c, t) => EjecutarAsync(c, t, consulta)));
-            error.SqlState.Should().Be("42501", consulta);
+            var relevo = new Empresa("Relevo del contratista norte", "B10380228");
+            contexto.Empresas.Add(relevo);
+            await contexto.SaveChangesAsync();
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.CentroId == _centroNorte);
+            var delTec = contrato.Participaciones.Single(p => p.EmpresaContratistaId == contrato.EmpresaContratistaId);
+            contrato.AnadirParticipacion(relevo.Id, _hoy.AddDays(-5));
+            contrato.RetirarParticipacionPorId(delTec.Id, _hoy, _usuarioTce, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
         }
+
+        (await DescargarAsync(_tec.Id, _usuarioTec, version)).Should().BeNull();
+        (await ListarAsync(_tec.Id, _usuarioTec)).Should().BeEmpty();
+        (await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_tec.Id, _usuarioTec, version, "Ana", "Gerente")))
+            .SqlState.Should().Be("P0002");
+    }
+
+    /// <summary>
+    /// La guarda del adaptador, con el almacén real: aunque llegara un DTO con el Tenant TCE y una referencia de otra carpeta
+    /// (la del Tenant TEC, donde sí hay un archivo), no se abre. La base ya lo impide con
+    /// <c>CK_VersionesInformacionCentro_ArchivoDelTenant</c>; esta es la segunda barrera.
+    /// </summary>
+    [Fact]
+    public async Task El_adaptador_rechaza_una_clave_fuera_de_la_carpeta_del_Tenant_TCE()
+    {
+        string claveDelTec;
+        await using (var flujo = new MemoryStream(PdfMinimo()))
+            claveDelTec = await Almacen(_tec.Id).GuardarAsync(flujo, "propio.pdf");
+        claveDelTec.Should().StartWith($"{_tec.Id:N}/");
+
+        IAlmacenInformacionCentroInbound puerta = Adaptador(_tec.Id);
+        var abrir = () => puerta.AbrirAsync(new ArchivoInformacionCentroDto(_tce.Id, claveDelTec, "propio.pdf", new string('a', 64)));
+
+        await abrir.Should().ThrowAsync<FileNotFoundException>();
+        var conTenantVacio = () => puerta.AbrirAsync(new ArchivoInformacionCentroDto(Guid.Empty, claveDelTec, "propio.pdf", new string('a', 64)));
+        await conTenantVacio.Should().ThrowAsync<FileNotFoundException>();
+    }
+
+    [Fact]
+    public async Task El_lector_de_Infrastructure_traduce_las_filas_y_los_errores_de_las_funciones()
+    {
+        var listado = await ConLectorAsync(_tec.Id, _usuarioTec, l => l.ListarAsync());
+        listado.Should().ContainSingle().Which.Should().Match<InformacionCentroTecFilaDto>(f =>
+            f.VersionId == _versionNorte && f.TenantPropietarioId == _tce.Id && f.Tipo == TipoInformacionCentro.InformacionRiesgos
+            && f.Modalidad == ModalidadAcuseInformacion.Firmado && f.Numero == 1 && f.AcusadoEnUtc == null);
+
+        var sinFirmante = await ConLectorAsync(_tec.Id, _usuarioTec, l => l.AcusarAsync(_versionNorte, "Ana", null));
+        sinFirmante.EsFallido.Should().BeTrue();
+        sinFirmante.Error.Should().Be(InformacionCentroErrores.FaltaFirmante);
+
+        var ajena = await ConLectorAsync(_otroTec.Id, _usuarioOtroTec, l => l.AcusarAsync(_versionNorte, "Eva", "Jefa"));
+        ajena.Error.Should().Be(InformacionCentroErrores.VersionNoEncontrada);
+
+        var acuse = await ConLectorAsync(_tec.Id, _usuarioTec, l => l.AcusarAsync(_versionNorte, "Ana", "Gerente"));
+        acuse.EsExitoso.Should().BeTrue();
+        (await ConLectorAsync(_tec.Id, _usuarioTec, l => l.ListarAsync())).Single().FirmanteNombre.Should().Be("Ana");
+        (await ConLectorAsync(_tec.Id, _usuarioTec, l => l.ArchivoAsync(Guid.NewGuid()))).Should().BeNull();
     }
 
     [Fact]
     public async Task Cada_Tenant_TEC_ve_solo_la_informacion_de_los_Centros_de_sus_contratos()
     {
-        await ConcederAsync();
-
         var delTec = await ListarAsync(_tec.Id, _usuarioTec);
         delTec.Should().ContainSingle().Which.Should().Match<FilaInformacion>(f =>
             f.DocumentoId == _documentoNorte && f.VersionId == _versionNorte && f.TenantPropietarioId == _tce.Id
@@ -117,8 +256,6 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_Tenant_TEC_acusa_con_nombre_y_cargo_y_el_acuse_es_del_Tenant_TCE()
     {
-        await ConcederAsync();
-
         var acuse = await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "  Ana Pérez ", "Gerente");
         (await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Otra persona", "Otro cargo")).Should().Be(acuse,
             "acusar dos veces la misma versión es idempotente y conserva el primer acuse");
@@ -146,7 +283,6 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_acuse_de_un_Operador_CAE_externo_guarda_su_Tenant_de_origen()
     {
-        await ConcederAsync();
         var gestora = Guid.NewGuid();
 
         await ComoRuntimeAsync(_tec.Id, gestora, async (conexion, transaccion) =>
@@ -166,8 +302,6 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task La_firma_exige_nombre_y_cargo_y_la_lectura_no_los_guarda()
     {
-        await ConcederAsync();
-
         var sinCargo = await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana", " "));
         sinCargo.SqlState.Should().Be("22023");
 
@@ -180,8 +314,6 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Otro_Tenant_TEC_no_descarga_ni_acusa_y_recibe_el_mismo_error_que_una_version_inexistente()
     {
-        await ConcederAsync();
-
         (await ArchivoAsync(_otroTec.Id, _usuarioOtroTec, _versionNorte)).Should().BeNull();
         var ajena = await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_otroTec.Id, _usuarioOtroTec, _versionNorte, "Eva", "Jefa"));
         var inexistente = await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_otroTec.Id, _usuarioOtroTec, Guid.NewGuid(), "Eva", "Jefa"));
@@ -265,7 +397,6 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Una_version_nueva_reabre_el_acuse_y_la_sustituida_ya_no_se_acusa()
     {
-        await ConcederAsync();
         await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Ana", "Gerente");
 
         Guid nueva;
@@ -292,7 +423,6 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Dos_Tenants_TEC_de_la_misma_version_ven_cada_uno_solo_su_acuse()
     {
-        await ConcederAsync();
         var segundoTec = new Tenant("Segundo Tenant TEC del Centro norte");
         var usuarioSegundoTec = Guid.NewGuid();
         await using (var contexto = Contexto(_tce.Id))
@@ -327,7 +457,6 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Un_Centro_dado_de_baja_cierra_las_tres_vias_del_Tenant_TEC()
     {
-        await ConcederAsync();
         (await ListarAsync(_tec.Id, _usuarioTec)).Should().ContainSingle("antes de la baja el Tenant TEC lee el Centro");
 
         await using (var contexto = Contexto(_tce.Id))
@@ -368,8 +497,6 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Con_EXECUTE_y_sin_contexto_firmado_fallan_cerradas()
     {
-        await ConcederAsync();
-
         foreach (var consulta in new[]
                  {
                      "SELECT * FROM public.app_inbound_tec_informacion_centro()",
@@ -390,18 +517,70 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     private VersionInformacionCentro.ArchivoPublicado Archivo(char huella) =>
         new($"{_tce.Id:N}/{Guid.NewGuid():N}.pdf", "Normas de seguridad.pdf", new string(huella, 64));
 
-    private async Task ConcederAsync()
+    // Ruta absoluta: el entorno de host no se usa. Una por prueba, borrada en DisposeAsync.
+    private DiskFileStorageService Almacen(Guid tenantId) =>
+        new(Options.Create(new DiskFileStorageServiceOptions { Ruta = _rutaArchivos }), null!,
+            new TenantActualAmbiental { TenantId = tenantId }, _proteccion, new CaeManager.Application.Common.AlertaOperativaInerte(),
+            NullLogger<DiskFileStorageService>.Instance,
+            new CaeManager.Application.Common.PresupuestoMemoriaDocumentos(
+                Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
+
+    /// <summary>El adaptador real, sobre el almacén del Tenant activo (el Tenant TEC que pide), como en la aplicación.</summary>
+    private AdaptadorAlmacenOriginalesInbound Adaptador(Guid tenantActivo) =>
+        new(new LecturaDeDiscoDelTenantPropietario(Almacen(tenantActivo)));
+
+    private static byte[] PdfMinimo() => "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"u8.ToArray();
+
+    /// <summary>
+    /// Guarda un PDF cifrado en la carpeta del Tenant TCE y publica con él una versión nueva del documento del Centro norte, con
+    /// la huella del contenido: la versión que el Tenant TEC descargará.
+    /// </summary>
+    private async Task<(Guid Version, byte[] Contenido)> PublicarPdfRealAsync()
     {
-        foreach (var firma in new[]
-                 {
-                     FuncionesInboundSinConsumidorDePrueba.InformacionCentroTec,
-                     FuncionesInboundSinConsumidorDePrueba.ArchivoInformacionCentroTec,
-                     FuncionesInboundSinConsumidorDePrueba.AcusarInformacionCentroTec,
-                 })
-        {
-            await FuncionesInboundSinConsumidorDePrueba.ConcederAlRuntimeAsync(_cadena, firma);
-        }
+        var contenido = PdfMinimo();
+        string clave;
+        await using (var flujo = new MemoryStream(contenido))
+            clave = await Almacen(_tce.Id).GuardarAsync(flujo, "normas.pdf");
+        var huella = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(contenido)).ToLowerInvariant();
+
+        await using var contexto = Contexto(_tce.Id);
+        var documento = await contexto.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+        var version = documento.PublicarVersion(new VersionInformacionCentro.ArchivoPublicado(clave, "Normas de seguridad.pdf", huella),
+            "PDF real", _usuarioTce, DateTime.UtcNow, _hoy);
+        await contexto.SaveChangesAsync();
+        return (version.Id, contenido);
     }
+
+    /// <summary>El lector de Infrastructure con un DbContext bajo el runtime y el contexto firmado del Tenant TEC.</summary>
+    private async Task<T> ConLectorAsync<T>(Guid tenant, Guid usuario, Func<LectorInformacionCentroTecEnBase, Task<T>> accion)
+    {
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario,
+            local: true, transaccion: transaccion);
+        var tenantActual = new TenantActualAmbiental { TenantId = tenant };
+        await using var contexto = new CaeManagerDbContext(
+            new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(), tenantActual);
+        await contexto.Database.UseTransactionAsync(transaccion);
+
+        var resultado = await accion(new LectorInformacionCentroTecEnBase(contexto));
+        await transaccion.CommitAsync();
+        return resultado;
+    }
+
+    /// <summary>
+    /// <see cref="DescargarInformacionCentroTecQueryHandler"/> con el lector y el adaptador reales; la capacidad y el rol se
+    /// conceden con dobles (su matriz se prueba en Application.Tests): aquí se prueba la base y el almacén.
+    /// </summary>
+    private Task<ArchivoInformacionCentroDescargado?> DescargarAsync(Guid tenant, Guid usuario, Guid version) =>
+        ConLectorAsync(tenant, usuario, lector => new DescargarInformacionCentroTecQueryHandler(
+                new AutorizacionInboundQuePermite(),
+                new CurrentUserServiceFalso(usuario, "Administrador", tenant),
+                lector,
+                Adaptador(tenant),
+                NullLogger<DescargarInformacionCentroTecQueryHandler>.Instance)
+            .Handle(new DescargarInformacionCentroTecQuery(version), CancellationToken.None));
 
     private sealed record FilaInformacion(
         Guid DocumentoId, Guid VersionId, Guid TenantPropietarioId, Guid CentroId, string Centro, string Nombre, string Tipo,

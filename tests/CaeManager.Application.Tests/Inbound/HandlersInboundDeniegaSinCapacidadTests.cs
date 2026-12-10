@@ -63,6 +63,14 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["ConsentimientoLectura.Queries.ObtenerQuienLee.ObtenerQuienLeeQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ConsentimientoLectura.Queries.TieneContratoAccesoVinculado.TieneContratoAccesoVinculadoQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["CredencialesAcceso.Queries.ObtenerCarnesTec.ObtenerCarnesTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
+        // B-29: el Tenant TCE publica (Gestionar) y lee (Leer) su Información del Centro; el Tenant TEC la lista, la acusa y la
+        // descarga (ParticipanteTec, y además Administrador).
+        ["InformacionCentro.PublicarInformacionCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["InformacionCentro.PublicarVersionInformacionCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
+        ["InformacionCentro.ObtenerInformacionCentroQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["InformacionCentro.ObtenerInformacionCentroTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
+        ["InformacionCentro.AcusarInformacionCentroCommandHandler"] = CapacidadInbound.ParticipanteTec,
+        ["InformacionCentro.DescargarInformacionCentroTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["ControlAcceso.Commands.AsignarCentrosControlAcceso.AsignarCentrosControlAccesoCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario.ObtenerCentrosDeControlAccesoDeUsuarioQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso.ObtenerMisCentrosDeControlAccesoQueryHandler"] = CapacidadInbound.ControlarAcceso,

@@ -239,6 +239,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.EditarNoAplicaRequisitoCommandHandler",
         // Asignaciones confirmables, PR 2: la cartera del contrato antes de llamar a la función, que exige que la asignación sea suya.
         "ContratosAcceso.DecidirAsignacionTrabajadorCommandHandler",
+        // B-29: publicar la Información del Centro y una versión nueva comprueban el Centro con CentroParaGestionVisibleAsync.
+        "InformacionCentro.PublicarInformacionCentroCommandHandler",
+        "InformacionCentro.PublicarVersionInformacionCentroCommandHandler",
         "ContratosAcceso.EliminarContratoAccesoCommandHandler",
         "ContratosAcceso.FijarCondicionesContratoAccesoCommandHandler",
         "ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler",
@@ -532,6 +535,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "mismo motivo que CrearTarifaClienteCommandHandler", Guardas: TarifasPorRol),
 
         // ── Configuración del Tenant, no filas de una cartera ───────────────────────────────────
+        ["InformacionCentro.AcusarInformacionCentroCommandHandler"] = new(
+            "lado del Tenant TEC (B-29): el acuse es del Tenant TCE y lo escribe la función definer con el Tenant TEC, el usuario y " +
+            "el Tenant de origen del contexto firmado; su alcance es la lectura efectiva de hoy en un contrato de acceso del Centro, " +
+            "no una Asignación de Cartera del Tenant TEC. Solo ParticipanteTec y rol efectivo Administrador, sin restricción de cartera",
+            Guardas: SoloAdministrador),
         ["TiposDocumento.ActualizarDeteccionTrabajadoresGlobalCommandHandler"] = new(
             "interruptor de un Tipo de documento para todo el Tenant; solo rol Administrador, que no tiene " +
             "restricción de cartera, y excluido del encargo de administración no pleno (ActosExcluidosDelEncargo)",
@@ -634,7 +642,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// Tope de <see cref="Exentos"/>: una exención nueva tiene que subir este número en el diff, para que
     /// la revisión la vea. Si bajan, baja también.
     /// </summary>
-    private const int MaximoDeExentos = 53;
+    private const int MaximoDeExentos = 54;
 
     /// <summary>De <see cref="Exentos"/>, los que no tienen nada verificable: solo su motivo escrito.</summary>
     private const int MaximoDeExentosSoloConMotivo = 4;
