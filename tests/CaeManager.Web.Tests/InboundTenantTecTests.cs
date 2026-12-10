@@ -112,6 +112,18 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task Requerimientos_ofrece_el_enlace_a_firmar_la_informacion_del_Centro_y_lleva_a_su_pantalla()
+    {
+        UsarSinBackend();
+
+        var cut = Render<Requerimientos>();
+        var enlace = cut.Find("[data-accion=firmar-informacion-centro]");
+
+        enlace.TextContent.Trim().Should().Be("Firmar información del Centro");
+        await enlace.ClickAsync(new MouseEventArgs());
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/informacion-centro-tec");
+    }
+    [Fact]
     public void Requerimientos_pinta_pestañas_por_Cliente_empresarial_franja_de_estados_y_las_acciones_de_cada_fila()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));

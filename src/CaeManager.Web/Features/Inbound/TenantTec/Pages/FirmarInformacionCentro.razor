@@ -193,7 +193,11 @@
                 fila.VersionId, firmado ? _nombre.Trim() : null, firmado ? _cargo.Trim() : null);
             if (!resultado.Exito)
             {
-                _errorAcuse = string.IsNullOrWhiteSpace(resultado.Error) ? Textos["IcErrorAcuse"].Value : resultado.Error;
+                // Texto propio y localizado, nunca el del Command (que puede hablar de otra pantalla). Se recarga la lista: si el acuse
+                // falló porque ya hay una versión nueva, la pantalla pasa a enseñarla en vez de repetir el mismo error.
+                _errorAcuse = Textos["IcErrorAcuse"].Value;
+                _leido = false;
+                await CargarAsync();
                 return;
             }
 

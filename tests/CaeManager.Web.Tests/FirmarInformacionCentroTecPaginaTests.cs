@@ -199,9 +199,67 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         cut.Find("input[data-campo=leido]").Change(true);
         await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
 
-        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("La versión ya no es la vigente."), Plazo);
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("No se ha podido registrar el acuse"), Plazo);
+        cut.Find("[data-pieza=error-acuse]").TextContent.Should().NotContain("La versión ya no es la vigente", "el texto del Command no se enseña tal cual");
         cut.Find("[data-pieza=formulario-acuse]").Should().NotBeNull();
         Toasts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Firmar_exige_nombre_y_cargo_con_texto_cada_uno_ademas_de_la_casilla()
+    {
+        var cut = Mostrar(Fila());
+        cut.Find("input[data-campo=leido]").Change(true);
+
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("falta el cargo");
+
+        await EscribirAsync(cut, "input[data-campo=nombre]", string.Empty);
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("falta el nombre");
+
+        await EscribirAsync(cut, "input[data-campo=nombre]", "   ");
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("un nombre de solo espacios no cuenta");
+
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeFalse();
+        _servicio.Acuses.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cambiar_de_pestana_no_arrastra_nombre_cargo_ni_la_casilla_al_otro_documento()
+    {
+        var cut = Mostrar(Fila("Información de riesgos"), Fila("Medidas de emergencia"));
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        cut.Find("input[data-campo=leido]").Change(true);
+
+        cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
+
+        cut.WaitForAssertion(() => cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Medidas de emergencia"));
+        cut.Find("input[data-campo=nombre]").GetAttribute("value").Should().BeNullOrEmpty();
+        cut.Find("input[data-campo=cargo]").GetAttribute("value").Should().BeNullOrEmpty();
+        cut.Find("input[data-campo=leido]").HasAttribute("checked").Should().BeFalse("firmar el otro documento exige leerlo");
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_el_acuse_falla_por_una_version_nueva_la_pantalla_recarga_y_enseña_la_vigente()
+    {
+        var cut = Mostrar(Fila(numero: 1));
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        cut.Find("input[data-campo=leido]").Change(true);
+
+        // Mientras tanto se publicó la v2: el Command rechaza la v1 y la lectura ya devuelve la v2.
+        _servicio.ErrorAlAcusar = "Esta versión ya no está vigente.";
+        _servicio.Filas = [Fila(numero: 2)];
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("versión 2"), Plazo);
+        cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("No se ha podido registrar el acuse");
+        cut.Find("input[data-campo=leido]").HasAttribute("checked").Should().BeFalse("la versión nueva se vuelve a leer antes de firmarla");
     }
 
     [Fact]
