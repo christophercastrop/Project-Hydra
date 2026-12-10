@@ -996,6 +996,10 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler", "IDocumentosQueryContext"),
         ("ContratosAcceso.EditarNoAplicaRequisitoCommandHandler", "IExcepcionRequisitoRepository"),
         ("ContratosAcceso.EditarNoAplicaRequisitoCommandHandler", "IDocumentosQueryContext"),
+        // Lectura de «No aplica» de un contrato (B-11): los requisitos de plantillas visibles que alcanzan al contrato (el mismo
+        // universo que Marcar), sus «No aplica» vigentes y el nombre de su tipo de documento. Todo del Tenant TCE.
+        ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "IPlantillasRequisitosQueryContext"),
+        ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "ITiposDocumentoQueryContext"),
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),
