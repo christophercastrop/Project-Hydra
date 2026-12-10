@@ -623,6 +623,11 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
             ["app_inbound_tce_asignaciones_confirmadas"] = "p_tec uuid, p_centro uuid, p_trabajador uuid",
+            // B-29: la Información del Centro que lee el Tenant TEC, el PDF de una versión y su acuse. El Tenant TEC y el usuario
+            // salen del contexto firmado; la versión no los elige. Las consume LectorInformacionCentroTecEnBase (PR 2).
+            ["app_inbound_tec_informacion_centro"] = "",
+            ["app_inbound_tec_archivo_informacion_centro"] = "p_version uuid",
+            ["app_inbound_tec_acusar_informacion_centro"] = "p_version uuid, p_firmante_nombre text, p_firmante_cargo text",
         };
         // SECURITY DEFINER sin consumidor en la aplicación (EndureceFuncionesDefinerInbound): existen con el mismo contrato que
         // las públicas, pero ningún rol de aplicación las ejecuta. Darles un consumidor es moverlas a «publicas» con la
@@ -645,11 +650,6 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // cae_app_runtime llega en la PR 2b con el primer handler que decide la cartera (decisión del 2026-12-08: sin
             // consumidor, sin EXECUTE). Al darlo, la entrada pasa a «publicas».
             ["app_inbound_perfiles_del_contrato"] = "p_contrato uuid",
-            // B-29, PR 1: la Información del Centro que lee el Tenant TEC, el PDF de una versión y su acuse. El Tenant TEC y el
-            // usuario salen del contexto firmado; la versión no los elige. El GRANT llega con el consumidor (PR de Application).
-            ["app_inbound_tec_informacion_centro"] = "",
-            ["app_inbound_tec_archivo_informacion_centro"] = "p_version uuid",
-            ["app_inbound_tec_acusar_informacion_centro"] = "p_version uuid, p_firmante_nombre text, p_firmante_cargo text",
         };
         var auxiliares = new[]
         {

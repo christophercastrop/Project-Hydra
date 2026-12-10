@@ -38,6 +38,7 @@ ActualizarSeguridadAccesoCommand	no-aplica
 ActualizarTarifaClienteCommand	no-aplica	Facturación: configuración comercial propia sobre Empresas del Tenant; fuera del cierre por decisión T-2 (a), DECISION_LOG 2026-11-19 punto 4
 ActualizarVerificacionExternaSubcontrataCommand	abierto	D5: Subcontratas abiertas al Tenant TEC (DECISION_LOG 2026-11-19, «Pantallas de Inbound y Outbound», D5; RegistroLimiteTenantTec.AbiertasAlTenantTec)
 ActualizarVerificacionIaGlobalCommand	no-aplica
+AcusarInformacionCentroCommand	no-aplica
 AgregarTurnoTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 AgregarVersionPlantillaCommand	no-aplica
 AnadirActividadContratoCommand	no-aplica
@@ -299,6 +300,8 @@ ProponerContactoSeguridadCommand	no-aplica
 ProponerPlanDeTareaAsistenteCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 ProponerSubencargadoCommand	no-aplica
 ProrrogarSolicitudDerechoCommand	no-aplica
+PublicarInformacionCentroCommand	no-aplica
+PublicarVersionInformacionCentroCommand	no-aplica
 QuitarActividadContratoCommand	no-aplica
 QuitarMarcaDocumentacionGestionadaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 QuitarRequisitoEventoCommand	abierto	DN-7: baja de Outbound, se permite (RegistroLimiteTenantTec.BajasAbiertasDeOutbound)

@@ -79,12 +79,29 @@ public class InformacionCentroEsquemaTests
             .And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
     }
 
+    /// <summary>
+    /// Nacen sin <c>EXECUTE</c> (decisión del 2026-12-08: sin consumidor, sin EXECUTE) y lo reciben solo para
+    /// <c>cae_app_runtime</c> en <see cref="ConcedeInformacionCentroTec"/>, con su consumidor (PR 2). El Down lo retira.
+    /// </summary>
+    [Fact]
+    public void El_EXECUTE_llega_solo_al_runtime_con_su_consumidor()
+    {
+        var concede = new ConcedeInformacionCentroTec();
+        var subida = Normalizar(concede.UpOperations.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>().Single().Sql);
+        var bajada = Normalizar(concede.DownOperations.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>().Single().Sql);
+        const string Firmas = "public.app_inbound_tec_informacion_centro(), public.app_inbound_tec_archivo_informacion_centro(uuid), "
+            + "public.app_inbound_tec_acusar_informacion_centro(uuid, text, text)";
+
+        subida.Trim().Should().Be($"GRANT EXECUTE ON FUNCTION {Firmas} TO cae_app_runtime;");
+        bajada.Trim().Should().Be($"REVOKE EXECUTE ON FUNCTION {Firmas} FROM cae_app_runtime;");
+    }
+
     [Fact]
     public void Nacen_sin_EXECUTE_para_ningun_rol_de_aplicacion()
     {
         var sql = Normalizar(AnadeInformacionCentroConAcuse.FuncionesTec);
 
-        sql.Should().NotContain("GRANT ", "sin consumidor, sin EXECUTE (decisión del 2026-12-08); el GRANT llega con la PR de Application");
+        sql.Should().NotContain("GRANT ", "sin consumidor, sin EXECUTE (decisión del 2026-12-08); el GRANT llega con ConcedeInformacionCentroTec");
         sql.Should()
             .Contain("REVOKE ALL ON FUNCTION public.app_inbound_tec_informacion_centro() FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;")
             .And.Contain("REVOKE ALL ON FUNCTION public.app_inbound_tec_archivo_informacion_centro(uuid) FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;")
