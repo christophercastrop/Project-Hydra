@@ -15,6 +15,24 @@ public interface IFileStorageService
     Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Como <see cref="GuardarAsync"/>, para un contenido que quien llama ya tiene entero en memoria y cubierto por su propia
+    /// reserva del presupuesto (<see cref="IPresupuestoMemoriaDocumentos"/>), que conserva durante toda la llamada: el PDF de
+    /// un formulario que se publica y que se vuelve a usar si la publicación se rechaza. La implementación real cifra el propio
+    /// <paramref name="contenido"/>, sin copiarlo ni ponerlo a cero (sigue siendo de quien llama, que lo retiene con su
+    /// reserva), así que solo reserva lo que añade el cifrado. Y no espera hueco: esperar con la reserva de quien llama
+    /// retenida haría que varias operaciones se esperasen entre sí hasta agotar el plazo. Esta implementación por defecto, que
+    /// solo usan los dobles de prueba, lo guarda como un flujo con <see cref="GuardarAsync"/>.
+    /// </summary>
+    /// <exception cref="PresupuestoMemoriaAgotadoException">Sin hueco ahora mismo para el cifrado: no se escribe nada.</exception>
+    async Task<string> GuardarContenidoReservadoAsync(
+        byte[] contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(contenido);
+        await using var flujo = new MemoryStream(contenido, writable: false);
+        return await GuardarAsync(flujo, nombreArchivoOriginal, cancellationToken);
+    }
+
+    /// <summary>
     /// Abre el archivo descifrado. El flujo devuelto retiene memoria del presupuesto del proceso
     /// (<see cref="IPresupuestoMemoriaDocumentos"/>) hasta que se cierra: quien lo abre lo cierra
     /// en todos los caminos (<c>await using</c>, o <c>Results.File</c>, que lo cierra al servirlo),
