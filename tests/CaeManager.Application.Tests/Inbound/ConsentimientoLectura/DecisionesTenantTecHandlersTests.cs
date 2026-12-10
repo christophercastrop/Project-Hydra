@@ -275,6 +275,65 @@ public class DecisionesTenantTecHandlersTests
         _transaccion.Deshechas.Should().Be(1);
     }
 
+    /// <summary>
+    /// Regla n.º 2 (R1-05, Chris, 2026-12-10): con el par rechazado («Cliente declinado») no se acepta un contrato suelto.
+    /// No se llama a la base, no hay auditoría y la transacción se deshace.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_par_rechazado_no_se_acepta_un_contrato_suelto()
+    {
+        _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Rechazar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
+
+        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, DecisionContratoTec.Aceptar), default))
+            .Error.Should().Be(DecisionesTenantTecErrores.ConfirmaAntesAlCliente);
+
+        _decisor.Llamadas.Should().BeEmpty();
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    /// <summary>
+    /// La regla solo mira el rechazo vigente del par de ese Tenant TCE y solo al aceptar: con el par confirmado, con un
+    /// rechazo ya sustituido por una confirmación o con el rechazo de otro Tenant TCE se acepta; y rechazar el contrato con
+    /// el par rechazado sigue llegando a la base.
+    /// </summary>
+    [Theory]
+    [InlineData("Confirmado", true)]
+    [InlineData("RechazoRevertido", true)]
+    [InlineData("RechazoDeOtroTce", true)]
+    [InlineData("Rechazado", false)]
+    public async Task Fuera_de_la_regla_n2_la_decision_llega_a_la_base(string par, bool aceptar)
+    {
+        var ahora = DateTime.UtcNow;
+        switch (par)
+        {
+            case "Confirmado":
+                _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, Guid.NewGuid(), ahora));
+                break;
+            case "RechazoRevertido":
+                var rechazo = ConfirmacionTenantTce.Rechazar(_tenantTce, Guid.NewGuid(), ahora);
+                _repositorio.Confirmaciones.AddRange([rechazo, rechazo.CambiarDecision(Guid.NewGuid(), ahora.AddMinutes(1))]);
+                break;
+            case "RechazoDeOtroTce":
+                _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Rechazar(_otroTce, Guid.NewGuid(), ahora));
+                break;
+            default:
+                _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Rechazar(_tenantTce, Guid.NewGuid(), ahora));
+                break;
+        }
+
+        var esperado = aceptar ? ResultadoDecisionContratoTec.Aceptado : ResultadoDecisionContratoTec.Rechazado;
+        _decisor.Respuestas[_pendiente.ContratoAccesoId] = esperado;
+
+        var resultado = await Decidir().Handle(new DecidirContratoAccesoTecCommand(
+            _pendiente.ContratoAccesoId, aceptar ? DecisionContratoTec.Aceptar : DecisionContratoTec.Rechazar), default);
+
+        resultado.Valor.Should().Be(esperado);
+        _decisor.Llamadas.Should().Equal((_pendiente.ContratoAccesoId, aceptar));
+        _transaccion.Confirmadas.Should().Be(1);
+    }
+
     // ── Decidir el par ────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -600,7 +659,7 @@ public class DecisionesTenantTecHandlersTests
     private DecidirContratoAccesoTecCommandHandler Decidir(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
         new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
-            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, _decisor, _auditoria, _transaccion);
+            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, _repositorio, _decisor, _auditoria, _transaccion);
 
     private DecidirTenantTceCommandHandler Par(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>

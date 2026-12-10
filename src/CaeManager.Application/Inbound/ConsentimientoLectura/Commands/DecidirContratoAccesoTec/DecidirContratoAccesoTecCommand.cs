@@ -5,6 +5,7 @@ using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using FluentValidation;
 using MediatR;
 
@@ -38,6 +39,14 @@ public class DecidirContratoAccesoTecCommandValidator : AbstractValidator<Decidi
 /// <see cref="IDecisorContratoAccesoTec"/>, y su fila de auditoría van en una sola transacción: si la auditoría no se
 /// guarda, el contrato no cambia. Si entre la lectura y la decisión otro lo decidió, la función devuelve NULL y se responde
 /// <see cref="DecisionesTenantTecErrores.ContratoNoPendiente"/> sin escribir nada.
+/// <para>
+/// <b>Regla n.º 2 (R1-05, decisión de Chris del 2026-12-10, regla de negocio):</b> con el par Tenant TEC–Tenant TCE
+/// rechazado («Cliente declinado» en la pantalla), el Administrador no acepta un contrato suelto: antes confirma al Cliente
+/// (<c>DecidirTenantTceCommand</c>, que al confirmar acepta los que esperan). Solo afecta a Aceptar; rechazar un contrato
+/// concreto sigue igual, y un par sin decidir no lo impide. Se comprueba aquí, dentro de la transacción y con
+/// <see cref="DecisionesTenantTecErrores.ConfirmaAntesAlCliente"/>, y la repite la función de la base
+/// (migración <c>ExigeParNoRechazadoYContratoAbiertoInbound</c>), que con el par rechazado no acepta y devuelve NULL.
+/// </para>
 /// </summary>
 public class DecidirContratoAccesoTecCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -47,6 +56,7 @@ public class DecidirContratoAccesoTecCommandHandler(
     ITenantActual tenantActual,
     IAdministradorDelTenantPropietario administradorDelTenant,
     ILectorContratosVinculadosTec contratosVinculados,
+    IDecisionesTenantTecRepository confirmaciones,
     IDecisorContratoAccesoTec decisor,
     IRegistroAccesoDatoSensibleRepository auditoria,
     ITransaccionDeComando transaccion)
@@ -75,6 +85,10 @@ public class DecidirContratoAccesoTecCommandHandler(
         var decidido = ResultadoDecisionContratoTec.NadaQueDecidir;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
+            if (request.Decision == DecisionContratoTec.Aceptar
+                && (await confirmaciones.ObtenerConfirmacionVigenteAsync(contrato.TenantTceId, ct))?.Estado == EstadoConfirmacionTenantTce.Rechazado)
+                return Result.Fallo(DecisionesTenantTecErrores.ConfirmaAntesAlCliente);
+
             decidido = await decisor.DecidirAsync(contrato.ContratoAccesoId, request.Decision == DecisionContratoTec.Aceptar, ct);
             switch (decidido)
             {

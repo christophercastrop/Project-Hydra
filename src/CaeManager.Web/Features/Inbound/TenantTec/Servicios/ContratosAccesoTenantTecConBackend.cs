@@ -27,6 +27,8 @@ public sealed class ContratosAccesoTenantTecConBackend(IMediator mediator, IStri
         [DecisionesTenantTecErrores.ContratoNoPendiente.Codigo] = "McErrorNoPendiente",
         [DecisionesTenantTecErrores.YaDecidido.Codigo] = "McErrorYaConfirmado",
         [DecisionesTenantTecErrores.DecididoALaVez.Codigo] = "McErrorALaVez",
+        // Regla n.º 2 (R1-05): el par se rechazó con la vista abierta. El mismo texto que la fila del contrato declinado.
+        [DecisionesTenantTecErrores.ConfirmaAntesAlCliente.Codigo] = "McConfirmaAntes",
         // Solo lo devuelve confirmar al Cliente: habla del Cliente, no de un contrato.
         [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "McErrorClienteSinContrato",
         // Sesión Privilegiada o impersonación: no se decide en nombre de otro. No es «otra organización» ni deja la lista en

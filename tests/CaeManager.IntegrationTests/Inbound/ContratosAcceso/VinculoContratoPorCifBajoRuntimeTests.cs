@@ -118,6 +118,39 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
     }
 
+    /// <summary>
+    /// R3-02 (Chris, 2026-12-10) bajo <c>cae_app_runtime</c>: un contrato Cancelado o Finalizado del propio Tenant TCE, con la
+    /// Version correcta y una Empresa contratista cuyo CIF sí es de un Tenant TEC elegible, no se vincula: «sin coincidencia»
+    /// sin cotejar, sin contar para los límites y sin escribir. Control: el contrato abierto con el mismo CIF sí se vincula.
+    /// </summary>
+    [Theory]
+    [InlineData("Finalizado")]
+    [InlineData("Cancelado")]
+    public async Task Un_contrato_cerrado_no_se_vincula_por_CIF_ni_gasta_cotejo(string caso)
+    {
+        // Un Tenant TCE propio, con la línea Inbound: el CIF de la Empresa contratista es único por Tenant, y _tce ya lo usa.
+        var tceCerrado = new Tenant($"Tenant TCE con un contrato {caso}");
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            contexto.Tenants.Add(tceCerrado);
+            await contexto.SaveChangesAsync();
+        }
+        var hoy = DiaDeNegocio.Hoy();
+        var cerrado = caso == "Finalizado"
+            ? await ContratoAsync(tceCerrado.Id, "B10380186", CifTec, conLineaInbound: true, cerrar: c => c.Finalizar(hoy, hoy))
+            : await ContratoAsync(tceCerrado.Id, "B10380186", CifTec, conLineaInbound: true, diasHastaElInicio: 10,
+                cerrar: c => c.Cancelar(hoy, tieneActividad: false));
+        (await EscalarAsync($"""SELECT "Estado"::text FROM "ContratosAcceso" WHERE "Id" = '{cerrado}'""")).Should().Be(caso, "control de la siembra");
+
+        (await VincularComoRuntimeAsync(tceCerrado.Id, cerrado, await VersionAsync(cerrado))).Valor.Should().Be("SinCoincidencia");
+
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{cerrado}'""")).Should().BeNull();
+        (await ContarTrazaAsync(tceCerrado.Id)).Should().Be(0, "un contrato cerrado no coteja ni cuenta para los límites");
+
+        (await VincularComoRuntimeAsync(_tce.Id, _contrato, await VersionAsync(_contrato))).Valor.Should().Be("Vinculado",
+            "control positivo: el contrato abierto con la misma Empresa contratista sí se vincula");
+    }
+
     [Fact]
     public async Task Los_limites_del_cotejo_cuentan_tambien_para_el_vinculo()
     {
@@ -394,7 +427,10 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         return (columnas, valor);
     }
 
-    private async Task<Guid> ContratoAsync(Guid tenant, string cifCliente, string cifContratista, bool conLineaInbound)
+    /// <param name="cerrar">Si tiene valor, cierra el contrato en dominio antes de guardarlo (R3-02).</param>
+    private async Task<Guid> ContratoAsync(
+        Guid tenant, string cifCliente, string cifContratista, bool conLineaInbound, int diasHastaElInicio = -10,
+        Action<ContratoAcceso>? cerrar = null)
     {
         await using var contexto = Contexto(tenant);
         if (conLineaInbound)
@@ -409,7 +445,8 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
         contexto.Centros.Add(centro);
         await contexto.SaveChangesAsync();
-        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(-10), null, null);
+        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(diasHastaElInicio), null, null);
+        cerrar?.Invoke(contrato);
         contexto.ContratosAcceso.Add(contrato);
         await contexto.SaveChangesAsync();
         return contrato.Id;
