@@ -14,8 +14,9 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 
 // Credencial de acceso físico (plan de control de acceso físico, AF-02). Tres comandos del Tenant TCE, todos con
-// GestionarInbound y la puerta IAutorizacionInbound como primera orden. No firman ni generan QR (AF-03), no registran
-// entradas (AF-06) ni tienen pantalla: solo mueven el estado de la credencial.
+// GestionarInbound y la puerta IAutorizacionInbound como primera orden. No firman ni generan QR (AF-03) ni registran
+// entradas (AF-06): solo mueven el estado de la credencial. Su pantalla es PanelCredencialesContrato; regenerar y revocar llevan
+// la versión que se vio en ella y, si ya no es la vigente, responden Conflicto sin escribir.
 //
 // Emitir y regenerar requieren una asignación individual confirmada y vigente, una participación vigente y una evidencia
 // Aceptada del mismo Trabajador y Tenant TEC en un contrato de acceso activo y visible para la Asignación de Cartera del actor.
@@ -25,12 +26,19 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 public record EmitirCredencialCommand(Guid TenantOrigenId, Guid TrabajadorOrigenId) : ICommand<Guid>, IComandoInbound;
 
 /// <summary>Invalida la serie anterior de la credencial Emitida: sube la serie y refresca la instantánea del sujeto.</summary>
+/// <param name="VersionEsperada">
+/// La <see cref="EntidadBase.Version"/> que se vio en el diálogo (<see cref="CredencialResumenDto.Version"/>). Si otra persona
+/// regeneró o revocó la credencial mientras tanto, la confirmación respondería por una serie que el actor no vio: es conflicto y
+/// no se escribe (<see cref="ConcurrenciaOptimista"/>).
+/// </param>
 [AreaDelEncargo("ContratosAcceso")]
-public record RegenerarCredencialCommand(Guid CredencialId) : ICommand<int>, IComandoInbound;
+public record RegenerarCredencialCommand(Guid CredencialId, Guid VersionEsperada) : ICommand<int>, IComandoInbound;
 
 /// <param name="Motivo">Enum cerrado: la credencial no guarda texto libre.</param>
+/// <param name="VersionEsperada">La versión que se vio en el diálogo, como en <see cref="RegenerarCredencialCommand"/>.</param>
 [AreaDelEncargo("ContratosAcceso")]
-public record RevocarCredencialCommand(Guid CredencialId, MotivoRevocacionCredencial Motivo) : ICommand, IComandoInbound;
+public record RevocarCredencialCommand(Guid CredencialId, MotivoRevocacionCredencial Motivo, Guid VersionEsperada)
+    : ICommand, IComandoInbound;
 
 public class EmitirCredencialCommandValidator : AbstractValidator<EmitirCredencialCommand>
 {
@@ -41,11 +49,21 @@ public class EmitirCredencialCommandValidator : AbstractValidator<EmitirCredenci
     }
 }
 
+public class RegenerarCredencialCommandValidator : AbstractValidator<RegenerarCredencialCommand>
+{
+    public RegenerarCredencialCommandValidator()
+    {
+        // Guid.Empty desactivaría la comprobación de ConcurrenciaOptimista: la versión vista es obligatoria.
+        RuleFor(c => c.VersionEsperada).NotEmpty();
+    }
+}
+
 public class RevocarCredencialCommandValidator : AbstractValidator<RevocarCredencialCommand>
 {
     public RevocarCredencialCommandValidator()
     {
         RuleFor(c => c.Motivo).IsInEnum();
+        RuleFor(c => c.VersionEsperada).NotEmpty();
     }
 }
 
@@ -127,6 +145,8 @@ public class RegenerarCredencialCommandHandler(
             credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, cancellationToken);
         if (sujeto is null)
             return Result.Fallo<int>(CredencialAccesoErrores.NoEncontrada);
+        if (SujetoAcreditable.VersionDistinta(credencial, request.VersionEsperada))
+            return Result.Fallo<int>(CredencialAccesoErrores.Conflicto);
         if (credencial.Estado != EstadoCredencialAcceso.Emitida)
             return Result.Fallo<int>(CredencialAccesoErrores.EstadoNoAdmite);
 
@@ -175,6 +195,8 @@ public class RevocarCredencialCommandHandler(
         if (!await SujetoAcreditable.EsVisibleAsync(
                 credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, cancellationToken))
             return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
+        if (SujetoAcreditable.VersionDistinta(credencial, request.VersionEsperada))
+            return Result.Fallo(CredencialAccesoErrores.Conflicto);
         if (credencial.Estado != EstadoCredencialAcceso.Emitida)
             return Result.Fallo(CredencialAccesoErrores.EstadoNoAdmite);
 
@@ -253,6 +275,17 @@ internal static class SujetoAcreditable
                         && contratoIds.Contains(e.ContratoAccesoId),
                    cancellationToken);
     }
+
+    /// <summary>
+    /// La versión que se vio en el diálogo ya no es la vigente (<see cref="ConcurrenciaOptimista"/>). El token de EF solo choca
+    /// entre dos escrituras simultáneas: el handler recarga la credencial justo antes de escribir, así que sin esta comparación
+    /// una confirmación tardía actuaría sobre una serie que el actor no vio. <see cref="ConcurrenciaOptimista.Verificar"/> deja
+    /// pasar <see cref="Guid.Empty"/> («sin comprobación»); aquí la comprobación no es opcional y el vacío también es conflicto,
+    /// aunque el validador ya lo frene.
+    /// </summary>
+    public static bool VersionDistinta(CredencialAcceso credencial, Guid versionEsperada) =>
+        versionEsperada == Guid.Empty
+        || ConcurrenciaOptimista.Verificar(credencial, versionEsperada, "la credencial de acceso") is not null;
 
     // DbException y no PostgresException: Application no depende de Npgsql (FronterasDeCapaTests).
     public static bool EsConflicto(DbUpdateException excepcion) =>

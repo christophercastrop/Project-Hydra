@@ -3,10 +3,14 @@ using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
+using CaeManager.Web.Features.Inbound.Validacion;
+using CaeManager.Web.Features.Inbound.Validacion.Pages;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +35,7 @@ public class PanelCredencialesContratoTests : BunitContext
     private static readonly Guid Elena = Guid.Parse("cccccccc-0000-0000-0000-000000000004");
     private static readonly Guid Marina = Guid.Parse("cccccccc-0000-0000-0000-000000000005");
     private static readonly Guid CredencialSara = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
+    private static readonly Guid VersionSara = Guid.Parse("eeeeeeee-0000-0000-0000-000000000001");
 
     private readonly MediadorDePrueba _mediador = new();
 
@@ -43,11 +48,12 @@ public class PanelCredencialesContratoTests : BunitContext
     }
 
     private static CredencialResumenDto Emitida(Guid id, int serie) =>
-        new(id, EstadoCredencialAcceso.Emitida, serie, Leido.AddDays(-3), null, null, null);
+        new(id, EstadoCredencialAcceso.Emitida, serie, Leido.AddDays(-3), null, null, null,
+            id == CredencialSara ? VersionSara : Guid.NewGuid());
 
     private static CredencialResumenDto Revocada(int serie) =>
         new(Guid.NewGuid(), EstadoCredencialAcceso.Revocada, serie, Leido.AddDays(-30), new DateTime(2026, 11, 28, 9, 0, 0, DateTimeKind.Utc),
-            MotivoRevocacionCredencial.PerdidaOExtravio, null);
+            MotivoRevocacionCredencial.PerdidaOExtravio, null, Guid.NewGuid());
 
     private static TrabajadorCredencialDto Fila(
         Guid trabajador, string nombre, EstadoAptitudInbound? acceso, CredencialResumenDto? credencial, bool validado = true) =>
@@ -144,6 +150,7 @@ public class PanelCredencialesContratoTests : BunitContext
     [Fact]
     public async Task Sin_Trabajadores_lo_dice_y_lleva_a_Por_validar()
     {
+        AddAuthorization().SetAuthorized("gestora@tce.es").SetRoles(Roles.GestorCae);
         _mediador.Lectura = new CredencialesContratoDto(true, Leido, []);
         var cut = Panel();
 
@@ -152,6 +159,36 @@ public class PanelCredencialesContratoTests : BunitContext
         await PulsarAsync(cut, "Ir a Por validar");
 
         Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/validacion");
+    }
+
+    /// <summary>
+    /// «Por validar» exige los roles de su ruta: Consulta, Control de acceso o un usuario sin rol no la abren, y el estado vacío
+    /// no se la ofrece aunque la lectura diga que gestiona.
+    /// </summary>
+    [Theory]
+    [InlineData(Roles.Consulta)]
+    [InlineData(Roles.ControlAcceso)]
+    [InlineData(null)]
+    public void Sin_un_rol_de_la_ruta_de_Por_validar_el_estado_vacio_no_la_ofrece(string? rol)
+    {
+        var autorizacion = AddAuthorization().SetAuthorized("consulta@tce.es");
+        if (rol is not null)
+            autorizacion.SetRoles(rol);
+        _mediador.Lectura = new CredencialesContratoDto(true, Leido, []);
+
+        var cut = Panel();
+
+        cut.Markup.Should().Contain("Todavía no hay Trabajadores a los que emitir credencial");
+        cut.FindAll("button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Los_roles_que_ofrecen_Por_validar_son_los_de_su_ruta()
+    {
+        var ruta = typeof(DocumentosPorValidar).GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true)
+            .Cast<AuthorizeAttribute>().Single();
+
+        ruta.Roles.Should().Be(ArchivoValidacionInboundEndpoints.RolesQueValidan);
     }
 
     [Fact]
@@ -269,7 +306,8 @@ public class PanelCredencialesContratoTests : BunitContext
 
         await PulsarAsync(cut, "Regenerar credencial");
 
-        _mediador.Enviadas.OfType<RegenerarCredencialCommand>().Should().ContainSingle().Which.CredencialId.Should().Be(CredencialSara);
+        _mediador.Enviadas.OfType<RegenerarCredencialCommand>().Should().ContainSingle()
+            .Which.Should().Be(new RegenerarCredencialCommand(CredencialSara, VersionSara), "lleva la versión que vio el diálogo");
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
         Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle()
             .Which.Mensaje.Should().Be("Credencial regenerada: serie 2. La serie 1 ya no vale.");
@@ -298,7 +336,7 @@ public class PanelCredencialesContratoTests : BunitContext
         await PulsarAsync(cut, "Revocar credencial");
 
         _mediador.Enviadas.OfType<RevocarCredencialCommand>().Should().ContainSingle()
-            .Which.Should().Be(new RevocarCredencialCommand(CredencialSara, MotivoRevocacionCredencial.UsoIndebido));
+            .Which.Should().Be(new RevocarCredencialCommand(CredencialSara, MotivoRevocacionCredencial.UsoIndebido, VersionSara));
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
         var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
         aviso.Mensaje.Should().Be("Credencial revocada por uso indebido.");
@@ -325,27 +363,228 @@ public class PanelCredencialesContratoTests : BunitContext
         Services.GetRequiredService<ToastService>().Mensajes.Should().BeEmpty();
     }
 
+    private async Task AbrirMenuYElegirAsync(IRenderedComponent<PanelCredencialesContrato> cut, Guid trabajador, string accion)
+    {
+        await FilaDe(cut, trabajador).QuerySelector("button[aria-haspopup=menu]")!.ClickAsync(new MouseEventArgs());
+        await cut.FindAll("[role=menuitem]").First(i => i.TextContent.Trim() == accion).ClickAsync(new MouseEventArgs());
+    }
+
+    // ------------------------------------------------------------ Permiso perdido, operación en vuelo y textos de error
+
+    /// <summary>
+    /// Si la relectura que sigue a un fallo dice que el actor ya no gestiona (o no se ve la ficha), la confirmación de regenerar o
+    /// revocar se cierra: no queda un botón que el Command va a denegar.
+    /// </summary>
+    [Theory]
+    [InlineData("Regenerar credencial", false)]
+    [InlineData("Regenerar credencial", true)]
+    [InlineData("Revocar credencial", false)]
+    [InlineData("Revocar credencial", true)]
+    public async Task Si_tras_un_fallo_la_relectura_quita_el_permiso_la_confirmacion_se_cierra(string accion, bool lecturaNula)
+    {
+        _mediador.Lectura = Ficha();
+        _mediador.RespuestaRegenerar = Result.Fallo<int>(CredencialAccesoErrores.Conflicto);
+        _mediador.RespuestaRevocar = Result.Fallo(CredencialAccesoErrores.Conflicto);
+        _mediador.TrasComando = () => _mediador.Lectura = lecturaNula ? null : Ficha(puedeGestionar: false);
+        var cut = Panel();
+        await AbrirMenuYElegirAsync(cut, Sara, accion);
+
+        await PulsarAsync(cut, accion);
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+        if (lecturaNula)
+            cut.Markup.Should().Contain("No se pudieron cargar las credenciales");
+        else
+            cut.FindAll("[data-pieza=credenciales-sin-permiso]").Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// El aviso de revocación con «Emitir credencial» sigue a la vista; una relectura posterior que quita el permiso lo retira junto
+    /// con la confirmación abierta.
+    /// </summary>
+    [Fact]
+    public async Task Una_relectura_sin_permiso_retira_el_aviso_que_ofrecia_emitir()
+    {
+        _mediador.Lectura = Ficha();
+        _mediador.AlRevocar = () => _mediador.Lectura = Ficha() with
+        {
+            Trabajadores = [Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Revocada(1)),
+                Fila(Elena, "Elena Marco Usón", EstadoAptitudInbound.EnTolerancia, Emitida(Guid.NewGuid(), 2))],
+        };
+        var cut = Panel();
+        await AbrirMenuYElegirAsync(cut, Sara, "Revocar credencial");
+        await PulsarAsync(cut, "Revocar credencial");
+        var toasts = Services.GetRequiredService<ToastService>();
+        cut.WaitForAssertion(() => toasts.Mensajes.Should().ContainSingle().Which.TextoAccion.Should().Be("Emitir credencial"));
+
+        _mediador.AlRevocar = null;
+        _mediador.RespuestaRevocar = Result.Fallo(CredencialAccesoErrores.Conflicto);
+        _mediador.TrasComando = () => _mediador.Lectura = Ficha(puedeGestionar: false);
+        await AbrirMenuYElegirAsync(cut, Elena, "Revocar credencial");
+        await PulsarAsync(cut, "Revocar credencial");
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+        toasts.Mensajes.Should().BeEmpty("el aviso ofrecía una emisión que ya no se puede hacer");
+    }
+
+    /// <summary>Si la relectura que sigue a la revocación no deja emitir a ese Trabajador, el aviso no ofrece «Emitir credencial».</summary>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Si_no_se_puede_emitir_el_aviso_de_revocacion_no_lo_ofrece(bool puedeGestionar, bool documentoValidado)
+    {
+        _mediador.Lectura = Ficha();
+        _mediador.AlRevocar = () => _mediador.Lectura = new CredencialesContratoDto(puedeGestionar, Leido,
+            [Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Revocada(1), documentoValidado)]);
+        var cut = Panel();
+        await AbrirMenuYElegirAsync(cut, Sara, "Revocar credencial");
+
+        await PulsarAsync(cut, "Revocar credencial");
+
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
+        aviso.Mensaje.Should().Be("Credencial revocada por pérdida o extravío.");
+        aviso.TextoAccion.Should().BeNull();
+        aviso.OnAccion.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Con una emisión en vuelo, la acción del aviso de revocación de otro Trabajador no cambia el Trabajador del diálogo, y el
+    /// diálogo de éxito habla del Trabajador emitido.
+    /// </summary>
+    [Fact]
+    public async Task Con_una_emision_en_vuelo_el_aviso_de_revocacion_no_cambia_el_Trabajador()
+    {
+        _mediador.Lectura = Ficha();
+        _mediador.AlRevocar = () => _mediador.Lectura = Ficha() with
+        {
+            Trabajadores = [Fila(Ivan, "Iván Sanz Lacasa", EstadoAptitudInbound.NoApto, null),
+                Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Revocada(1))],
+        };
+        var cut = Panel();
+        await AbrirMenuYElegirAsync(cut, Sara, "Revocar credencial");
+        await PulsarAsync(cut, "Revocar credencial");
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
+        aviso.TextoAccion.Should().Be("Emitir credencial");
+
+        await FilaDe(cut, Ivan).QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+        var puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.PuertaEmitir = puerta;
+        _mediador.AlEmitir = () => _mediador.Lectura = Ficha() with
+        {
+            Trabajadores = [Fila(Ivan, "Iván Sanz Lacasa", EstadoAptitudInbound.NoApto, Emitida(Guid.NewGuid(), 1)),
+                Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Revocada(1))],
+        };
+        var emision = PulsarAsync(cut, "Emitir credencial");
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<EmitirCredencialCommand>().Should().ContainSingle());
+
+        await cut.InvokeAsync(aviso.OnAccion!);
+
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Emitir credencial a Iván Sanz Lacasa").And.NotContain("Sara");
+        puerta.SetResult();
+        await emision;
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=credencial-emitida]").TextContent.Should().Contain("Iván Sanz Lacasa").And.NotContain("Sara"));
+    }
+
+    /// <summary>
+    /// Los fallos de los Commands se enseñan con su texto de los recursos, no con el de Application: el castellano coincide con el
+    /// mensaje de Application y un código sin texto propio cae al genérico.
+    /// </summary>
+    [Theory]
+    [InlineData("CredencialAcceso.NoEncontrada", "No encontramos al Trabajador o su credencial de acceso.")]
+    [InlineData("CredencialAcceso.EstadoNoAdmite", "La credencial no está en un estado que admita este cambio.")]
+    [InlineData("CredencialAcceso.Conflicto", "La credencial cambió mientras la modificabas. Vuelve a abrirla e inténtalo de nuevo.")]
+    [InlineData("AutorizacionInbound.SinCapacidad", "No tienes permiso para esta acción de Valida en esta organización.")]
+    [InlineData("Validacion.Desconocida", "No se pudo completar la acción. Inténtalo de nuevo.")]
+    public async Task Un_error_al_revocar_se_enseña_con_el_texto_de_los_recursos(string codigo, string texto)
+    {
+        _mediador.Lectura = Ficha();
+        _mediador.RespuestaRevocar = Result.Fallo(Error.Crear(codigo, "mensaje de Application que no se enseña"));
+        var cut = Panel();
+        await AbrirMenuYElegirAsync(cut, Sara, "Revocar credencial");
+
+        await PulsarAsync(cut, "Revocar credencial");
+
+        cut.Find("[role=dialog] [role=alert].alerta-formulario").TextContent.Trim().Should().Be(texto);
+    }
+
+    [Fact]
+    public void Los_textos_de_error_en_castellano_son_los_mensajes_de_Application()
+    {
+        var textos = Services.GetRequiredService<Microsoft.Extensions.Localization.IStringLocalizer<
+            CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos.TextosContratosAcceso>>();
+        var cultura = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+            textos["CredErrorNoEncontrada"].Value.Should().Be(CredencialAccesoErrores.NoEncontrada.Mensaje);
+            textos["CredErrorEstadoNoAdmite"].Value.Should().Be(CredencialAccesoErrores.EstadoNoAdmite.Mensaje);
+            textos["CredErrorConflicto"].Value.Should().Be(CredencialAccesoErrores.Conflicto.Mensaje);
+            textos["CredErrorSinPermiso"].Value.Should().Be(
+                CaeManager.Application.Inbound.Autorizacion.AutorizacionInboundErrores.SinCapacidad.Mensaje);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = cultura;
+        }
+    }
+
+    [Fact]
+    public async Task Bajo_ca_ES_un_conflicto_al_regenerar_sale_en_catalan()
+    {
+        var cultura = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            _mediador.Lectura = Ficha();
+            _mediador.RespuestaRegenerar = Result.Fallo<int>(CredencialAccesoErrores.Conflicto);
+            var cut = Panel();
+            await AbrirMenuYElegirAsync(cut, Sara, "Regenera la credencial");
+
+            await PulsarAsync(cut, "Regenera la credencial");
+
+            cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent
+                .Should().Contain("La credencial ha canviat mentre la modificaves. Torna-la a obrir i torna-ho a provar.")
+                .And.NotContain(CredencialAccesoErrores.Conflicto.Mensaje));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = cultura;
+        }
+    }
+
     private sealed class MediadorDePrueba : IMediator
     {
         public CredencialesContratoDto? Lectura { get; set; }
         public Result<Guid> RespuestaEmitir { get; set; } = Result.Exito(Guid.NewGuid());
+        public Result<int> RespuestaRegenerar { get; set; } = Result.Exito(2);
         public Result RespuestaRevocar { get; set; } = Result.Exito();
         public Action? AlEmitir { get; set; }
         public Action? AlRevocar { get; set; }
+
+        /// <summary>Tras cualquier comando, con éxito o sin él: la lectura que verá la relectura siguiente.</summary>
+        public Action? TrasComando { get; set; }
+
+        /// <summary>Retiene la emisión hasta que el test la suelta: deja una operación en vuelo.</summary>
+        public TaskCompletionSource? PuertaEmitir { get; set; }
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
             Enviadas.Add(request);
+            if (request is EmitirCredencialCommand && PuertaEmitir is { } puerta)
+                await puerta.Task;
             object respuesta = request switch
             {
                 ObtenerCredencialesContratoAccesoQuery => Lectura!,
                 EmitirCredencialCommand => Emitir(),
-                RegenerarCredencialCommand => Result.Exito(2),
+                RegenerarCredencialCommand => RespuestaRegenerar,
                 RevocarCredencialCommand => Revocar(),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             };
+            if (request is not ObtenerCredencialesContratoAccesoQuery)
+                TrasComando?.Invoke();
             return (TResponse)respuesta;
         }
 

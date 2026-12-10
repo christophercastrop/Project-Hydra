@@ -921,4 +921,16 @@
   <data name="CredFechaHoraEmision" xml:space="preserve">
     <value>{0:d 'de' MMMM 'de' yyyy, HH:mm}</value>
   </data>
+  <data name="CredErrorNoEncontrada" xml:space="preserve">
+    <value>No encontramos al Trabajador o su credencial de acceso.</value>
+  </data>
+  <data name="CredErrorEstadoNoAdmite" xml:space="preserve">
+    <value>La credencial no está en un estado que admita este cambio.</value>
+  </data>
+  <data name="CredErrorConflicto" xml:space="preserve">
+    <value>La credencial cambió mientras la modificabas. Vuelve a abrirla e inténtalo de nuevo.</value>
+  </data>
+  <data name="CredErrorSinPermiso" xml:space="preserve">
+    <value>No tienes permiso para esta acción de Valida en esta organización.</value>
+  </data>
 </root>

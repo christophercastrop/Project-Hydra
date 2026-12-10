@@ -18,9 +18,17 @@ else if (_cargando || _datos is null)
 }
 else if (_datos.Trabajadores.Count == 0)
 {
-    <EstadoVacio NombreIcono="seguridad" Titulo="@Textos["CredVacioTitulo"]" Descripcion="@Textos["CredVacioTexto", NombreEmpresa]">
-        <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="IrAPorValidar">@Textos["CredIrAPorValidar"]</Boton></Accion>
-    </EstadoVacio>
+    @* «Por validar» solo con los roles que exige su ruta: a quien no puede abrirla no se le ofrece. *@
+    @if (_puedeIrAPorValidar)
+    {
+        <EstadoVacio NombreIcono="seguridad" Titulo="@Textos["CredVacioTitulo"]" Descripcion="@Textos["CredVacioTexto", NombreEmpresa]">
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="IrAPorValidar">@Textos["CredIrAPorValidar"]</Boton></Accion>
+        </EstadoVacio>
+    }
+    else
+    {
+        <EstadoVacio NombreIcono="seguridad" Titulo="@Textos["CredVacioTitulo"]" Descripcion="@Textos["CredVacioTexto", NombreEmpresa]" />
+    }
 }
 else
 {
@@ -158,7 +166,7 @@ else
     <Modal Visible="_dialogo == DialogoCredencial.Emitida" VisibleChanged="CerrarDialogo" Sobretitulo="@Textos["CredHecho"]" Titulo="@Textos["CredEmitidaTitulo"]">
         <ChildContent>
             <dl class="inbound-vinculo-datos" data-pieza="credencial-emitida">
-                <dt>@Textos["CredDatoTrabajador"]</dt><dd>@sujeto.Nombre</dd>
+                <dt>@Textos["CredDatoTrabajador"]</dt><dd>@_nombreEmitido</dd>
                 <dt>@Textos["CredDatoSerie"]</dt><dd>@_serieEmitida</dd>
                 <dt>@Textos["CredDatoEmitida"]</dt><dd>@FechaHoraEmision</dd>
             </dl>

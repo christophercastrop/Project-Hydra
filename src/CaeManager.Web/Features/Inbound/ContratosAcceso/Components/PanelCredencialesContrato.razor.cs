@@ -1,10 +1,13 @@
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
+using CaeManager.Web.Features.Inbound.Validacion;
 using MediatR;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
@@ -12,7 +15,14 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 /// <summary>
 /// Credenciales de los Trabajadores de un contrato de acceso (tableros 3.1, 3.3, 3.4 y 3.5). Emitir es la acción de la fila;
 /// regenerar y revocar viven en su menú y solo valen para una credencial Emitida. Un error de «ya emitida» o de cambio
-/// simultáneo no pisa nada: se pide actualizar la ficha.
+/// simultáneo no pisa nada: se pide actualizar la ficha. Regenerar y revocar mandan la versión que se vio en el diálogo: si
+/// otra persona cambió la credencial mientras tanto, el Command responde conflicto sin escribir.
+///
+/// <para>
+/// <b>Lo que la pantalla deja de ofrecer.</b> Si una relectura dice que el actor ya no gestiona (o no se ve la ficha), se cierran
+/// la confirmación abierta y el aviso de revocación con «Emitir credencial»; ese aviso solo ofrece emitir si la fila se puede
+/// emitir, y mientras hay una operación en vuelo no cambia de Trabajador. La decisión de verdad sigue siendo de cada Command.
+/// </para>
 ///
 /// <para>
 /// <b>Huecos declarados frente a la maqueta.</b> La lectura no da el puesto ni el documento del Trabajador ni los Centros
@@ -38,10 +48,24 @@ public partial class PanelCredencialesContrato
         MotivoRevocacionCredencial.Otro,
     ];
 
+    /// <summary>
+    /// El motivo de negocio de cada fallo de los Commands, con su texto en el idioma de la pantalla (como en
+    /// <c>QuienLeeTenantTecConBackend</c> y <c>AltaTenantTce</c>). Un código que no está aquí cae al mensaje genérico.
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> ClavePorCodigo = new Dictionary<string, string>
+    {
+        [CredencialAccesoErrores.NoEncontrada.Codigo] = "CredErrorNoEncontrada",
+        [CredencialAccesoErrores.EstadoNoAdmite.Codigo] = "CredErrorEstadoNoAdmite",
+        [CredencialAccesoErrores.Conflicto.Codigo] = "CredErrorConflicto",
+        [AutorizacionInboundErrores.SinCapacidad.Codigo] = "CredErrorSinPermiso",
+    };
+
     [Parameter] public Guid ContratoId { get; set; }
 
     /// <summary>La razón social de la Empresa contratista del contrato, para los textos que la nombran.</summary>
     [Parameter] public string? Empresa { get; set; }
+
+    [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private IStringLocalizer<TextosContratosAcceso> Textos { get; set; } = default!;
@@ -53,14 +77,21 @@ public partial class PanelCredencialesContrato
     private bool _errorCarga;
     private Guid _contratoCargado;
 
+    // «Por validar» exige los roles de su [Authorize] (ArchivoValidacionInboundEndpoints.RolesQueValidan): sin ellos no se ofrece.
+    private bool _puedeIrAPorValidar;
+
     private DialogoCredencial _dialogo = DialogoCredencial.Ninguno;
     private TrabajadorCredencialDto? _sujeto;
     private bool _enProgreso;
     private string? _error;
     private bool _errorEmision;
     private MotivoRevocacionCredencial _motivo = MotivoRevocacionCredencial.PerdidaOExtravio;
+    private string? _nombreEmitido;
     private int _serieEmitida;
     private DateTime? _emitidaEnUtc;
+
+    // El aviso de revocación con «Emitir credencial» que sigue a la vista, para retirarlo si una relectura quita el permiso.
+    private Guid? _avisoRevocacion;
 
     // El guardián del kit: el motivo es el único campo y «Pérdida o extravío» viene elegido.
     private bool MotivoCambiado() => _motivo != MotivoRevocacionCredencial.PerdidaOExtravio;
@@ -78,8 +109,22 @@ public partial class PanelCredencialesContrato
         if (_contratoCargado != ContratoId)
         {
             _contratoCargado = ContratoId;
+            _puedeIrAPorValidar = await TieneAlgunRolAsync(ArchivoValidacionInboundEndpoints.RolesQueValidan);
             await CargarAsync();
         }
+    }
+
+    /// <summary>
+    /// El mismo criterio que <c>[Authorize(Roles = …)]</c>: basta uno de los roles del ClaimsPrincipal del circuito. Sin estado
+    /// de autenticación, no.
+    /// </summary>
+    private async Task<bool> TieneAlgunRolAsync(string roles)
+    {
+        if (EstadoAutenticacion is null)
+            return false;
+
+        var usuario = (await EstadoAutenticacion).User;
+        return roles.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Any(usuario.IsInRole);
     }
 
     private async Task CargarAsync()
@@ -100,9 +145,41 @@ public partial class PanelCredencialesContrato
         }
         catch (Exception)
         {
+            _datos = null;
             _errorCarga = true;
         }
+
+        RetirarAccionesSinPermiso();
     }
+
+    /// <summary>
+    /// Tras cada lectura: si ya no se gestiona (o no se ve la ficha), se cierran la confirmación de emitir, regenerar o revocar
+    /// y el aviso de revocación que ofrecía emitir. El diálogo de «Credencial emitida» se queda: solo informa de lo hecho.
+    /// </summary>
+    private void RetirarAccionesSinPermiso()
+    {
+        if (_datos is { PuedeGestionar: true })
+            return;
+
+        if (_dialogo is DialogoCredencial.Emitir or DialogoCredencial.Regenerar or DialogoCredencial.Revocar)
+            _dialogo = DialogoCredencial.Ninguno;
+        RetirarAvisoRevocacion();
+    }
+
+    private void RetirarAvisoRevocacion()
+    {
+        if (_avisoRevocacion is { } aviso)
+            ToastService.Descartar(aviso);
+        _avisoRevocacion = null;
+    }
+
+    /// <summary>Se puede emitir a la fila: el actor gestiona, tiene un documento validado y no hay una credencial Emitida.</summary>
+    private bool PuedeEmitir(TrabajadorCredencialDto fila) =>
+        _datos is { PuedeGestionar: true }
+        && fila.TieneDocumentoValidado
+        && fila.Credencial is not { Estado: EstadoCredencialAcceso.Emitida };
+
+    private string TextoError(Error error) => Textos[ClavePorCodigo.GetValueOrDefault(error.Codigo, "ErrorAccion")];
 
     internal static string ClaveEstado(CredencialResumenDto? credencial) => credencial?.Estado switch
     {
@@ -136,6 +213,10 @@ public partial class PanelCredencialesContrato
 
     private void Abrir(TrabajadorCredencialDto fila, DialogoCredencial dialogo)
     {
+        // Con una operación en vuelo no se cambia de Trabajador: su resultado se enseñaría con el nombre de otro.
+        if (_enProgreso)
+            return;
+
         _sujeto = fila;
         _error = null;
         _errorEmision = false;
@@ -177,13 +258,15 @@ public partial class PanelCredencialesContrato
                 if (resultado.Error.Equals(CredencialAccesoErrores.YaEmitida) || resultado.Error.Equals(CredencialAccesoErrores.Conflicto))
                     _errorEmision = true;
                 else
-                    _error = resultado.Error.Mensaje;
+                    _error = TextoError(resultado.Error);
                 return;
             }
 
             await LeerAsync();
             var emitida = _datos?.Trabajadores.FirstOrDefault(t =>
                 t.TenantOrigenId == sujeto.TenantOrigenId && t.TrabajadorOrigenId == sujeto.TrabajadorOrigenId)?.Credencial;
+            // El diálogo de éxito habla del Trabajador de esta emisión, capturado al empezarla, no del que haya en _sujeto.
+            _nombreEmitido = sujeto.Nombre;
             _serieEmitida = emitida?.Serie ?? SerieSiguiente(sujeto);
             _emitidaEnUtc = emitida?.EmitidaEnUtc;
             _dialogo = DialogoCredencial.Emitida;
@@ -197,10 +280,11 @@ public partial class PanelCredencialesContrato
 
         await EjecutarAsync(async () =>
         {
-            var resultado = await Mediator.Send(new RegenerarCredencialCommand(credencial.Id));
+            // La versión que vio el diálogo: si ya no es la vigente, el Command responde conflicto y no regenera otra serie.
+            var resultado = await Mediator.Send(new RegenerarCredencialCommand(credencial.Id, credencial.Version));
             if (!resultado.EsExitoso)
             {
-                _error = resultado.Error.Mensaje;
+                _error = TextoError(resultado.Error);
                 await LeerAsync();
                 return;
             }
@@ -219,28 +303,45 @@ public partial class PanelCredencialesContrato
         var motivo = _motivo;
         await EjecutarAsync(async () =>
         {
-            var resultado = await Mediator.Send(new RevocarCredencialCommand(credencial.Id, motivo));
+            var resultado = await Mediator.Send(new RevocarCredencialCommand(credencial.Id, motivo, credencial.Version));
             if (!resultado.EsExitoso)
             {
-                _error = resultado.Error.Mensaje;
+                _error = TextoError(resultado.Error);
                 await LeerAsync();
                 return;
             }
 
             _dialogo = DialogoCredencial.Ninguno;
             await LeerAsync();
-            ToastService.Mostrar(
-                Textos["CredToastRevocada", Textos[ClaveMotivo(motivo)].Value.ToLowerInvariant()], TonoToast.Exito,
-                Textos["CredEmitir"], () => EmitirTrasRevocarAsync(sujeto));
+            var mensaje = Textos["CredToastRevocada", Textos[ClaveMotivo(motivo)].Value.ToLowerInvariant()];
+            RetirarAvisoRevocacion();
+            // «Emitir credencial» solo si la relectura deja emitir a ese Trabajador; si no, el aviso no ofrece nada.
+            if (FilaDe(sujeto) is { } fila && PuedeEmitir(fila))
+            {
+                ToastService.Mostrar(mensaje, TonoToast.Exito, Textos["CredEmitir"], () => EmitirTrasRevocarAsync(sujeto));
+                _avisoRevocacion = ToastService.Mensajes.LastOrDefault()?.Id;
+            }
+            else
+            {
+                ToastService.Mostrar(mensaje, TonoToast.Exito);
+            }
         });
     }
 
-    /// <summary>La acción del aviso de revocación: abre la emisión del mismo Trabajador con la lectura ya actualizada.</summary>
+    private TrabajadorCredencialDto? FilaDe(TrabajadorCredencialDto sujeto) => _datos?.Trabajadores.FirstOrDefault(t =>
+        t.TenantOrigenId == sujeto.TenantOrigenId && t.TrabajadorOrigenId == sujeto.TrabajadorOrigenId);
+
+    /// <summary>
+    /// La acción del aviso de revocación: abre la emisión del mismo Trabajador con la lectura ya actualizada. Con una operación
+    /// en vuelo no hace nada (el diálogo abierto es el de esa operación), ni si la lectura ya no deja emitirle.
+    /// </summary>
     private Task EmitirTrasRevocarAsync(TrabajadorCredencialDto sujeto) => InvokeAsync(() =>
     {
-        var fila = _datos?.Trabajadores.FirstOrDefault(t =>
-            t.TenantOrigenId == sujeto.TenantOrigenId && t.TrabajadorOrigenId == sujeto.TrabajadorOrigenId);
-        if (fila is not null && _datos!.PuedeGestionar)
+        _avisoRevocacion = null;
+        if (_enProgreso)
+            return;
+
+        if (FilaDe(sujeto) is { } fila && PuedeEmitir(fila))
             AbrirEmitir(fila);
         StateHasChanged();
     });
