@@ -1,8 +1,7 @@
 @page "/inbound/centros/{CentroId:guid}"
 @* Tarjeta 14 · Centro (Inbound), vista del Gestor CAE del Tenant TCE. Sigue la línea de Centro 360: cabecera, indicadores y pestañas.
    Cableado: ficha del Centro (ObtenerCentroPorIdQuery), Empresas contratistas con su contrato (B-05) y Aptos hoy
-   (ObtenerAptosHoyDelCentroQuery, por su puerto). Información del Centro (B-29) va tras su puerto, sin datos mientras no hay
-   backend. Requisitos del Centro depende de B-15. Las pestañas
+   (ObtenerAptosHoyDelCentroQuery, por su puerto). Información del Centro (B-29) va tras su puerto, con datos reales desde la PR 3. Requisitos del Centro depende de B-15. Las pestañas
    Concurrencia, Coordinación e Incidencias no entran en esta pantalla. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
@@ -90,9 +89,8 @@
                 <span class="inbound-kpi-etiqueta">Información del Centro</span>
                 @if (_informacion is null)
                 {
-                    @* shortcut: sin backend, cablear cuando entre B-29 (Información del Centro). *@
                     <span class="inbound-kpi-valor" title="@SinDatoTitulo">@SinDato</span>
-                    <span class="inbound-secundario">Todavía no disponible</span>
+                    <span class="inbound-secundario">No se pudo cargar</span>
                 }
                 else
                 {
@@ -271,11 +269,10 @@
     private RenderFragment PanelInformacion() => __builder =>
     {
         <div class="cin-panel" data-pieza="informacion-centro">
-            <span class="inbound-secundario">Lo que este Centro entrega a cada Empresa contratista. «Firmado» exige firma; «Leído», acuse de lectura. Una versión nueva vuelve a pedirlo y, sin él, no se puede asignar a nadie más. Se gestiona en <a href="/inbound/informacion-centro">Información del Centro</a>.</span>
+            <span class="inbound-secundario">Lo que este Centro entrega a cada Empresa contratista. «Firmado» exige firma; «Leído», acuse de lectura. Una versión nueva vuelve a pedirlo. Se gestiona en <a href="/inbound/informacion-centro">Información del Centro</a>.</span>
             @if (_informacion is null)
             {
-                <EstadoVacio NombreIcono="vacio" Titulo="La información del Centro no está disponible"
-                             Descripcion="Todavía no se puede consultar lo que este Centro entrega a las Empresas contratistas. Cuando esté disponible, aparecerá aquí." />
+                <EstadoVacio NombreIcono="vacio" Titulo="No se pudo cargar la información del Centro" Descripcion="Inténtalo de nuevo en unos segundos." />
             }
             else if (_informacion.Count == 0)
             {
@@ -301,7 +298,7 @@
                                     <td>@(d.Modalidad == ModalidadInformacion.Firmado ? "Firmado" : "Leído")</td>
                                     <td>@d.Version<div class="inbound-secundario">Publicada el @MascaraFecha.Formatear(d.Fecha)</div></td>
                                     <td>@d.EmpresasAlDia de @d.EmpresasTotal @(d.Modalidad == ModalidadInformacion.Firmado ? "firmaron" : "leyeron")
-                                        <div class="inbound-secundario @(d.Pendiente ? "cin-ambar" : null)">@(d.Pendiente ? $"Faltan {d.EmpresasTotal - d.EmpresasAlDia}: no pueden asignar a nadie más" : "Todas al día")</div></td>
+                                        <div class="inbound-secundario @(d.Pendiente ? "cin-ambar" : null)">@(d.Pendiente ? $"Faltan {d.EmpresasTotal - d.EmpresasAlDia}" : "Todas al día")</div></td>
                                 </tr>
                             }
                             </tbody>

@@ -943,6 +943,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // vigente en los contratos de acceso del Centro, con la razón social de la Empresa contraparte.
         ("InformacionCentro.PublicarInformacionCentroCommandHandler", "ICentrosQueryContext"),
         ("InformacionCentro.PublicarVersionInformacionCentroCommandHandler", "ICentrosQueryContext"),
+        ("InformacionCentro.ObtenerCentrosParaPublicarInformacionQueryHandler", "ICentrosQueryContext"), // los Centros de «Añadir documento», con el criterio del Command
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ICentrosQueryContext"),
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "IContratosAccesoQueryContext"),
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "IEmpresasQueryContext"),
