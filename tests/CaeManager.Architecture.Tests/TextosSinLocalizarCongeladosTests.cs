@@ -125,7 +125,9 @@ public class TextosSinLocalizarCongeladosTests
         // TextosValidacionInbound.resx (SubidoPorTi y SubidoPorTiQuienValida, con su .ca-ES.resx); recuento medido.
         // 550 → 497 el 2026-12-10 (B-16): «No aplica» pasa a la fila del requisito con sus textos en TextosNoAplica.resx (con su
         // .ca-ES.resx); se retiran DialogoNoAplica y los literales del panel antiguo. Recuento medido.
-        ["Inbound"] = 497,
+        // 497 → 470 el 2026-12-10 (B-29, PR 3): «Información del Centro» deja de ser vista previa y sus textos (pantalla y
+        // adaptador) se localizan en TextosInformacionDelCentro.resx, con su .ca-ES.resx, en lugar de nacer en el marcado.
+        ["Inbound"] = 470,
         ["Integraciones"] = 85, // 86 → 85 el 2026-11-17 al extraer de Conexiones a CamposPropietarioBuzon los campos de propietario del buzón (cifra medida); 87 → 86 el 2026-11-17 al migrar a TextosConexiones.resx el aviso de «autenticacion» del callback (ErrorAutenticacion); 93 → 87 el 2026-11-10 al migrar a TextosConexiones.resx el subtítulo y el pie de Buzones; 91 → 93 el 2026-11-09 SIN migrar a .resx: TituloDePaginaSinPrerender repite en C# el literal del PageTitle (páginas InteractiveServer sin prerender); baja cuando el título se localice.
         ["Plantillas"] = 158, // 159 → 158 el 2026-11-14 (PR9): el tipo que produce la plantilla y la entradilla pasan a TextosDocumentos; «Quitar los filtros» sigue sin migrar. Antes: 158 → 159 el 2026-11-09 SIN migrar a .resx: TituloDePaginaSinPrerender repite en C# el literal del PageTitle (páginas InteractiveServer sin prerender); baja cuando el título se localice.
         ["Plataforma"] = 75, // 74 → 75 el 2026-11-30 (R-01) SIN migrar a .resx: TituloDePaginaSinPrerender repite en C# el literal del PageTitle al pasar a prerender: false; baja cuando el título se localice.
