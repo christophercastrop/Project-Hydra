@@ -116,9 +116,9 @@ public class LecturaAsignacionesConTestigoEsquemaTests
     [Fact]
     public void La_sentencia_que_lee_repite_el_gate_y_solo_entrega_filas_si_consumio_el_testigo()
     {
+        // La sentencia final toma su propio día y su propia hora, después de los bloqueos de tabla que pudiera esperar.
         Sql.Should().Contain("SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, v_hoy);")
             .And.Contain("WITH lec AS MATERIALIZED (")
-            // La sentencia final toma su propio día, después de los bloqueos de tabla que pudiera esperar.
             .And.Contain("FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date) l")
             .And.Contain("AND l.centro_id = v_lec.centro_id),")
             .And.Contain("""
