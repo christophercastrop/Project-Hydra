@@ -5,9 +5,12 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 
 internal static class VigenciaCumplimientoInbound
 {
-    // shortcut: un vencimiento por tiempo de los días anteriores a la finalización (un DocumentoCaducado despachado
-    // después) no se reconstruye ni adelanta la retirada; mejorarlo acotando la retirada con el vencimiento de la última
-    // fila Apto, o cuando el contrato guarde desde cuándo dejó de contar.
+    // shortcut: un vencimiento por tiempo de los días anteriores a la finalización no se reconstruye ni adelanta la
+    // retirada, así que la fila puede seguir Apto desde el día siguiente al vencimiento hasta la finalización. No es un caso
+    // de despacho tardío: con la configuración por omisión (C-1 Apagada) no se emite ningún DocumentoCaducado, y si no llega
+    // otro aviso del contrato mientras sigue Activo, el primero en procesarse es el hecho de la finalización. main retiraba
+    // aún más tarde (el día de proceso). Mejorarlo reconstruyendo los vencimientos anteriores al día del hecho, que prueba
+    // que el contrato contaba hasta entonces, o al menos acotando la retirada con el vencimiento + 1 de la última fila Apto.
     /// <summary>
     /// ¿Cuenta el contrato en <paramref name="dia"/> para el cumplimiento? Con el mismo predicado que la aptitud
     /// (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>): Activo y vigente ese día. Un contrato que ya no está
