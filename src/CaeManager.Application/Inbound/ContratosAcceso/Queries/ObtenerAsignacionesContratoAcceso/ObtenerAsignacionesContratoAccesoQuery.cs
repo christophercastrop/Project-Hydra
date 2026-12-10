@@ -30,7 +30,8 @@ public record ObtenerAsignacionesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// no ve a quién se asignó antes de confirmarlo), actor del lado de gestión (un usuario de portal no) y el contrato dentro de la
 /// Asignación de Cartera (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>) con su Centro visible, como
 /// <c>ObtenerCredencialesContratoAccesoQuery</c>. Sin la capacidad, fuera del lado de gestión, con un contrato que no existe o
-/// que no se ve: <c>null</c>, la misma respuesta para todo, sin oráculo de qué contratos hay. No escribe nada.
+/// que no se ve: <c>null</c>, la misma respuesta para todo, sin oráculo de qué contratos hay, y sin llamar a la base del
+/// Tenant TEC. Lo único que escribe es la traza de la lectura (DN-c), y la escribe la función, no este handler.
 /// <para>
 /// <b>Qué devuelve.</b> Lo que da <see cref="ILectorAsignacionesContratoTce"/>: con el gate C1 a C3 del contrato, las
 /// asignaciones al Centro actual del contrato, de Trabajadores no eliminados ni anonimizados, en los tres estados, con
@@ -42,7 +43,12 @@ public record ObtenerAsignacionesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// <b>Huecos declarados.</b> (1) Vehículos y máquinas no tienen modelo de asignación: no salen. (2) Una asignación por
 /// confirmar o Confirmada que el Tenant TEC retira deja de salir, y la lista no dice si una Rechazada se retiró después.
 /// (3) El gate C1 a C3 incluye el contrato en curso: antes de su <c>FechaInicio</c> la lista sale vacía aunque la decisión
-/// sí se pueda tomar. (4) La lectura no deja traza en el Tenant TEC (decisión abierta).
+/// sí se pueda tomar.
+/// </para>
+/// <para>
+/// <b>Traza (DN-c).</b> Cada lectura que el gate da deja una fila <c>Asignaciones</c> en <c>AccesosLecturaInbound</c> del
+/// Tenant TEC, como la lectura de perfiles. Por eso el lector rechaza toda transacción del llamante: este handler no puede
+/// ir dentro de una.
 /// </para>
 /// </summary>
 public class ObtenerAsignacionesContratoAccesoQueryHandler(

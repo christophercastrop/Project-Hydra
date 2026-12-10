@@ -5,6 +5,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
@@ -241,6 +242,94 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Cada_lectura_deja_traza_que_ve_el_Tenant_TEC_y_no_el_Tenant_TCE()
+    {
+        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().HaveCount(3);
+
+        Guid consentimiento;
+        await using (var tec = Contexto(_tec.Id, _adminTec))
+        {
+            consentimiento = (await tec.ConsentimientosLecturaDocumental.SingleAsync()).Id;
+            var traza = (await tec.AccesosLecturaInbound.ToListAsync()).Should().ContainSingle(
+                "DN-c: una fila por lectura, que el Tenant TEC, propietario del dato, lee bajo el runtime").Subject;
+            (traza.TenantId, traza.Tipo, traza.ConsentimientoId, traza.AutorizacionId, traza.ContratoAccesoId, traza.TenantLectorId,
+                    traza.TenantOrigenLectorId, traza.UsuarioId, traza.DocumentoId)
+                .Should().Be((_tec.Id, TipoAccesoLecturaInbound.Asignaciones, (Guid?)consentimiento, (Guid?)null, _contrato, _tce.Id,
+                    (Guid?)null, _gestorTce, (Guid?)null));
+        }
+
+        await using (var tce = Contexto(_tce.Id, _gestorTce))
+            (await tce.AccesosLecturaInbound.IgnoreQueryFilters().CountAsync())
+                .Should().Be(0, "la traza vive en el Tenant TEC: la RLS se la oculta al Tenant TCE que leyó");
+
+        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().HaveCount(3);
+        (await LeerAsync(_otroTce.Id, _adminOtroTce, _deOtroTce)).Should().HaveCount(1);
+        (await TrazasAsync()).Select(a => (a.TenantLectorId, a.ContratoAccesoId)).Should().BeEquivalentTo(
+            [(_tce.Id, _contrato), (_tce.Id, _contrato), (_otroTce.Id, _deOtroTce)], "cada lectura deja la suya, con su Tenant lector");
+    }
+
+    [Fact]
+    public async Task Una_lectura_que_el_gate_niega_no_deja_traza()
+    {
+        (await LeerAsync(_tce.Id, _gestorTce, _deOtroTce)).Should().BeEmpty();
+        (await LeerAsync(_tce.Id, _gestorTce, Guid.NewGuid())).Should().BeEmpty();
+        (await LeerAsync(_tec.Id, _adminTec, _contrato)).Should().BeEmpty();
+        (await TrazasAsync()).Should().BeEmpty("ninguna de esas llamadas dio lectura");
+
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            contexto.RevocacionesLecturaTenantTce.Add(RevocacionLecturaTenantTce.Revocar(_tce.Id, _adminTec, DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+        }
+
+        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().BeEmpty();
+        (await TrazasAsync()).Should().BeEmpty("C2: sin el gate no hay lectura ni traza");
+    }
+
+    [Fact]
+    public async Task Dentro_de_una_transaccion_el_lector_se_niega_antes_de_llamar_a_la_base()
+    {
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+        {
+            var lector = new LectorAsignacionesContratoTceEnBase(contexto);
+            await using (var transaccion = await contexto.Database.BeginTransactionAsync())
+            {
+                await FluentActions.Awaiting(() => lector.AsignacionesDelContratoAsync(_contrato))
+                    .Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
+                await transaccion.RollbackAsync();
+            }
+
+            using (new System.Transactions.TransactionScope(System.Transactions.TransactionScopeAsyncFlowOption.Enabled))
+            {
+                await FluentActions.Awaiting(() => lector.AsignacionesDelContratoAsync(_contrato))
+                    .Should().ThrowAsync<InvalidOperationException>("también una transacción ambiental, en la que Npgsql se alista");
+            }
+
+            (await TrazasAsync()).Should().BeEmpty("las rechazadas no llegaron a la base");
+            (await lector.AsignacionesDelContratoAsync(_contrato)).Should().HaveCount(3, "control: fuera de la transacción se lee");
+        }
+
+        (await TrazasAsync()).Should().ContainSingle("solo la lectura de fuera de la transacción");
+    }
+
+    [Theory]
+    [InlineData(System.Data.IsolationLevel.RepeatableRead)]
+    [InlineData(System.Data.IsolationLevel.Serializable)]
+    public async Task Fuera_de_READ_COMMITTED_la_funcion_responde_25000(System.Data.IsolationLevel aislamiento)
+    {
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+        {
+            await using var transaccion = await contexto.Database.BeginTransactionAsync(aislamiento);
+            var llamada = () => contexto.Database.SqlQueryRaw<Guid>(
+                "SELECT \"AsignacionId\" AS \"Value\" FROM public.app_inbound_tce_asignaciones_del_contrato({0})", _contrato).ToListAsync();
+            (await llamada.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("25000",
+                "con la instantánea de la transacción no vería una revocación del par ya confirmada");
+        }
+
+        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().HaveCount(3, "control: en READ COMMITTED la misma lectura da filas");
+    }
+
+    [Fact]
     public async Task Sin_contexto_firmado_la_funcion_se_niega()
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
@@ -257,6 +346,13 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(tenant, usuario);
         return await new LectorAsignacionesContratoTceEnBase(contexto).AsignacionesDelContratoAsync(contrato);
+    }
+
+    // Identidad propietaria (no sujeta a RLS) con el filtro de EF del Tenant TEC: todas las trazas del Tenant propietario.
+    private async Task<List<AccesoLecturaInbound>> TrazasAsync()
+    {
+        await using var contexto = Contexto(_tec.Id);
+        return await contexto.AccesosLecturaInbound.ToListAsync();
     }
 
     private async Task<string> DecidirAsync(Guid asignacion, bool confirmar)

@@ -8464,7 +8464,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("AccesosLecturaInbound", null, t =>
                         {
-                            t.HasCheckConstraint("CK_AccesosLecturaInbound_DocumentoSegunTipo", "(\"Tipo\" IN ('Listado', 'Perfiles') AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_AccesosLecturaInbound_DocumentoSegunTipo", "(\"Tipo\" IN ('Listado', 'Perfiles', 'Asignaciones') AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_AccesosLecturaInbound_UnAmparo", "num_nonnulls(\"AutorizacionId\", \"ConsentimientoId\") = 1");
                         });

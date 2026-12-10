@@ -627,7 +627,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
             ["app_inbound_tce_asignaciones_confirmadas"] = "p_tec uuid, p_centro uuid, p_trabajador uuid",
             // Asignaciones confirmables (D2 y D7): las asignaciones de un contrato del Tenant TCE en los tres estados, con el gate
-            // C1 a C3; el Tenant TCE sale del contexto firmado y el contrato no lo elige.
+            // C1 a C3 y traza Asignaciones (DN-c); el Tenant TCE sale del contexto firmado y el contrato no lo elige.
             ["app_inbound_tce_asignaciones_del_contrato"] = "p_contrato uuid",
             // B-29: la Información del Centro que lee el Tenant TEC, el PDF de una versión y su acuse. El Tenant TEC y el usuario
             // salen del contexto firmado; la versión no los elige. Las consume LectorInformacionCentroTecEnBase (PR 2).
@@ -695,7 +695,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Soporte.Should().BeFalse(nombre);
             f.Aprovisionamiento.Should().BeFalse(nombre);
             f.Public.Should().BeFalse($"{nombre}: REVOKE ALL ... FROM PUBLIC");
-            f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas" or "app_inbound_tce_asignaciones_del_contrato" ? 's' : 'v', nombre);
+            f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas" ? 's' : 'v', nombre);
         }
 
         foreach (var nombre in auxiliares)
