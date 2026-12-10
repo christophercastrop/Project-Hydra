@@ -92,7 +92,11 @@ public sealed record RequerimientoTecDto(
     DateOnly? DocumentoVencimiento,
     int DocumentosVigentes,
     bool EsAptitudMedica,
-    IReadOnlyList<string>? TiposEquivalentesNombres = null);
+    IReadOnlyList<string>? TiposEquivalentesNombres = null)
+{
+    /// <summary>Los niveles y el catálogo del Tenant TEC admiten la subida directa para este sujeto.</summary>
+    public bool AdmiteSubida { get; init; }
+}
 
 /// <summary>
 /// Lo que cada Tenant TCE pide al Tenant TEC activo por contrato de acceso: tipo de documento × sujeto asignado × documento
@@ -158,7 +162,6 @@ public class ObtenerRequerimientosTecQueryHandler(
 {
     private const string EntidadEmpresa = "Empresa";
     private const string EntidadTrabajador = "Trabajador";
-    private const string AmbitoGeneralTec = "GeneralTec";
 
     public async Task<IReadOnlyList<RequerimientoTecDto>> Handle(ObtenerRequerimientosTecQuery request, CancellationToken cancellationToken)
     {
@@ -216,16 +219,13 @@ public class ObtenerRequerimientosTecQueryHandler(
 
         // D1: el tipo propio se empareja por el nombre exacto del catálogo del Tenant TCE.
         var nombresTipo = requisitos.Select(r => r.TipoDocumentoNombre).Distinct().ToList();
-        // La base compara con su intercalación; el emparejamiento exacto (ordinal) lo repite Evaluar en memoria.
+        // La base compara con su intercalación; el emparejamiento exacto se hace en memoria.
         var tiposPropios = await tiposDocumentoContext.TiposDocumento
             .Where(t => nombresTipo.Contains(t.Nombre))
-            .Select(t => new { t.Id, t.Nombre, t.Sensibilidad, t.SoloConclusionAptitud })
+            .Select(TipoPropioParaRequerimientoTec.Proyeccion)
             .ToListAsync(cancellationToken);
         var tipoIds = tiposPropios.Select(t => t.Id).ToList();
-        var tiposLegibles = tiposPropios
-            .Where(t => t.Sensibilidad != SensibilidadDocumental.CategoriaEspecialSalud || t.SoloConclusionAptitud)
-            .Select(t => t.Id)
-            .ToHashSet();
+        var tiposPorNombre = tiposPropios.ToLookup(t => t.Nombre, StringComparer.Ordinal);
 
         var sujetoTrabajadorIds = trabajadoresPorId.Keys.ToList();
         var empresaPropiaId = empresaPropia?.Id;
@@ -255,12 +255,10 @@ public class ObtenerRequerimientosTecQueryHandler(
         Documental? Evaluar(IReadOnlyList<RequisitoTecDto> niveles, Guid? trabajadorId, Guid? empresaId)
         {
             // Un documento general no cubre un nivel que pide uno específico, así que tampoco el requerimiento que lo fusiona.
-            if (!niveles.All(n => string.Equals(n.AmbitoDocumento, AmbitoGeneralTec, StringComparison.Ordinal)))
+            if (!CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento)))
                 return null;
 
-            var nombreTipo = niveles[0].TipoDocumentoNombre;
-            var delTipo = tiposPropios.Where(t => string.Equals(t.Nombre, nombreTipo, StringComparison.Ordinal)
-                                                  && tiposLegibles.Contains(t.Id))
+            var delTipo = tiposPorNombre[niveles[0].TipoDocumentoNombre].Where(t => t.EsLegible)
                 .Select(t => t.Id).ToHashSet();
             // Vale hoy: no vencido y no en renuncia (la definición única de DocumentoEfectivo.ValidoHoy).
             var vigentes = documentos
@@ -281,16 +279,13 @@ public class ObtenerRequerimientosTecQueryHandler(
                 vigentes.Count);
         }
 
-        bool EsAptitud(string nombre) =>
-            tiposPropios.Any(t => string.Equals(t.Nombre, nombre, StringComparison.Ordinal) && t.SoloConclusionAptitud);
-
         // «Cubre N niveles»: un requerimiento por (contrato de acceso, tipo de documento del Tenant TCE, sujeto). Cada nivel
         // se filtra por sujeto antes de fusionar, para que un nivel que no se le pide no endurezca ni quite nada.
         var resultado = new List<RequerimientoTecDto>();
         foreach (var porTipo in requisitos.GroupBy(r => (r.ContratoAccesoId, r.TipoDocumentoId)))
         {
             var contrato = porTipo.Key.ContratoAccesoId;
-            var esAptitud = EsAptitud(porTipo.First().TipoDocumentoNombre);
+            var tiposDelNombre = tiposPorNombre[porTipo.First().TipoDocumentoNombre];
 
             // SePideA ya lo aplicó la lectura X-2 con el país de la Empresa contratista del contrato (sin país, se pide todo),
             // y el «No aplica» de la Empresa solo puede ser para todos, que la base ya quitó.
@@ -298,7 +293,7 @@ public class ObtenerRequerimientosTecQueryHandler(
             if (deEmpresa.Count > 0 && empresaPropia is not null)
             {
                 resultado.Add(Fila(deEmpresa, SujetoRequerimientoTec.Empresa, empresaPropia.Id, empresaPropia.RazonSocial,
-                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id), esAptitud));
+                    empresaPropia.RazonSocial, Evaluar(deEmpresa, null, empresaPropia.Id), tiposDelNombre));
             }
 
             var deTrabajador = porTipo.Where(r => string.Equals(r.Entidad, EntidadTrabajador, StringComparison.Ordinal)).ToList();
@@ -323,7 +318,7 @@ public class ObtenerRequerimientosTecQueryHandler(
 
                 var empresa = trabajador.EmpresaId is { } id ? nombresEmpresa.GetValueOrDefault(id) ?? string.Empty : string.Empty;
                 resultado.Add(Fila(niveles, SujetoRequerimientoTec.Trabajador, trabajadorId,
-                    $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), esAptitud));
+                    $"{trabajador.Nombre} {trabajador.Apellidos}".Trim(), empresa, Evaluar(niveles, trabajadorId, null), tiposDelNombre));
             }
             // VehiculoOMaquina u otro valor: no hay sujeto asignado (D8), no sale.
         }
@@ -337,7 +332,7 @@ public class ObtenerRequerimientosTecQueryHandler(
     /// </summary>
     private static RequerimientoTecDto Fila(
         IReadOnlyList<RequisitoTecDto> niveles, SujetoRequerimientoTec sujeto, Guid sujetoId, string sujetoNombre, string empresaNombre,
-        Documental? documento, bool esAptitud)
+        Documental? documento, IEnumerable<TipoPropioParaRequerimientoTec> tiposDelNombre)
     {
         var ordenados = niveles.OrderBy(n => OrdenDeCapa(n.CapaPlantilla)).ThenBy(n => n.RequisitoId).ToList();
         var primero = ordenados[0];
@@ -354,7 +349,12 @@ public class ObtenerRequerimientosTecQueryHandler(
             ordenados.Select(n => new NivelRequerimientoTecDto(n.RequisitoId, n.CapaPlantilla, n.AmbitoDocumento)).ToList(),
             ordenados.Any(n => n.BloqueaAcceso), empresaNombre, sujetoNombre,
             documento is null ? EstadoRequerimientoTecSinVeredicto.PendienteDeSubir : EstadoRequerimientoTecSinVeredicto.PendienteDeValidar,
-            documento?.Estado, documento?.Vencimiento, documento?.Cuantos ?? 0, esAptitud, equivalentes);
+            documento?.Estado, documento?.Vencimiento, documento?.Cuantos ?? 0,
+            tiposDelNombre.Any(t => t.SoloConclusionAptitud), equivalentes)
+        {
+            AdmiteSubida = CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento))
+                && CriterioSubidaRequerimientoTec.ResolverTipoPropio(tiposDelNombre, primero.TipoDocumentoNombre, sujeto).EsExitoso,
+        };
     }
 
     /// <summary>
