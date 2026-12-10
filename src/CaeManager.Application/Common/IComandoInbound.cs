@@ -3,7 +3,10 @@ namespace CaeManager.Application.Common;
 /// <summary>
 /// Marcador: este comando es propio del servicio Inbound (DN-21, punto 3). <see cref="GuardaPorServicioBehavior{TRequest,TResponse}"/>
 /// solo lo deja pasar en el Tenant de origen o con papel <see cref="PapelActivo.Inbound"/>; con papel Outbound, por la
-/// vía heredada o sin papel, falla cerrado.
+/// vía heredada o sin papel, falla cerrado. Además, la puerta por producto de Inbound
+/// (<c>Inbound.Comercial.PuertaLineaInboundBehavior</c>, ADR-013 N-5) solo lo deja pasar si el Tenant activo tiene la
+/// línea Inbound vigente en su Producto Contratado; la registra y la vigila <c>PuertaLineaInboundEnElPipelineTests</c>
+/// (Architecture.Tests).
 ///
 /// <para>
 /// Lo llevan todos los comandos de escritura del lado del Tenant TCE de <c>CaeManager.Application.Inbound</c>, y ninguno

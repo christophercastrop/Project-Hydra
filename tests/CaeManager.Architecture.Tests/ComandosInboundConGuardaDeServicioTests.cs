@@ -12,7 +12,9 @@ namespace CaeManager.Architecture.Tests;
 /// (<see cref="ICommandBase"/>) de <c>CaeManager.Application.Inbound</c> lleva <see cref="IComandoInbound"/>, salvo los
 /// de <see cref="Exentos"/> con su motivo; ninguno de fuera lo lleva; y la guarda que lo comprueba
 /// (<see cref="GuardaPorServicioBehavior{TRequest,TResponse}"/>) está registrada en el pipeline. Así un comando Inbound
-/// nuevo no puede ejecutarse con papel Outbound por olvido.
+/// nuevo no puede ejecutarse con papel Outbound por olvido. El mismo marcador lo somete a la puerta por producto de
+/// Inbound (ADR-013 N-5, <c>PuertaLineaInboundBehavior</c>; su registro lo vigila <see cref="PuertaLineaInboundEnElPipelineTests"/>):
+/// sin él, también se ejecutaría en un Tenant sin la línea Inbound vigente.
 ///
 /// <para>
 /// Mide por reflexión sobre el ensamblado compilado, no sobre el texto. Lo que no demuestra: que la guarda falle cerrada
@@ -95,7 +97,7 @@ public class ComandosInboundConGuardaDeServicioTests
             .ToList();
 
         sinMarcador.Should().BeEmpty(
-            "un comando de Inbound sin IComandoInbound se ejecutaría con papel Outbound; márcalo o exímelo con motivo");
+            "un comando de Inbound sin IComandoInbound se ejecutaría con papel Outbound y sin la línea Inbound vigente; márcalo o exímelo con motivo");
     }
 
     [Fact]
