@@ -121,6 +121,9 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("Asignaciones")]
     public async Task En_autocommit_la_reserva_deja_una_traza_confirmada_sin_consumir_con_su_testigo(string tipo)
     {
+        // Listado y Perfiles aún no tienen v2: su forma de traza se fija con la reserva de la PR 1 en esta base.
+        if (tipo != "Asignaciones")
+            await ConLaReservaDeLaPr1Async();
         var testigo = await ReservarAsync(_tce.Id, _gestorTce, tipo, _contrato, null);
 
         testigo.Should().NotBeNull("el gate C1 a C3 está abierto para TCE");
@@ -172,7 +175,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         {
             await contexto.Database.OpenConnectionAsync();
             await using var transaccion = await contexto.Database.BeginTransactionAsync();
-            testigo = (await ReservarAsync(contexto, "Listado", _contrato, null))!.Value;
+            testigo = (await ReservarAsync(contexto, "Asignaciones", _contrato, null))!.Value;
             xidPropia = await EscalarAsync(contexto, "SELECT pg_current_xact_id()::text AS \"Value\"");
             await transaccion.RollbackAsync();
         }
@@ -188,7 +191,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         var operadorExterno = Guid.NewGuid();
         Guid? testigo;
         await using (var contexto = Contexto(_tce.Id, _gestorTce, tenantOrigen: operadorExterno))
-            testigo = await ReservarAsync(contexto, "Listado", _contrato, null);
+            testigo = await ReservarAsync(contexto, "Asignaciones", _contrato, null);
 
         testigo.Should().NotBeNull("control: el gate está abierto para el Tenant beneficiario");
         var traza = await ReservaAsync(testigo!.Value);
@@ -206,7 +209,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         await using (var transaccion = await contexto.Database.BeginTransactionAsync())
         {
             (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit') AS \"Value\"")).Should().Be("off", "control: la sesión lo tiene apagado");
-            (await ReservarAsync(contexto, "Listado", _contrato, null)).Should().NotBeNull();
+            (await ReservarAsync(contexto, "Asignaciones", _contrato, null)).Should().NotBeNull();
             (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit') AS \"Value\""))
                 .Should().Be("local", "el cambio sobrevive a la salida de la función y llega al commit de la reserva");
             await transaccion.CommitAsync();
@@ -214,7 +217,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
 
         (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit') AS \"Value\""))
             .Should().Be("off", "es local a la transacción: la sesión vuelve a su valor");
-        (await ReservarAsync(contexto, "Listado", Guid.NewGuid(), null)).Should().BeNull();
+        (await ReservarAsync(contexto, "Asignaciones", Guid.NewGuid(), null)).Should().BeNull();
         (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit') AS \"Value\""))
             .Should().Be("off", "sin gate no hay inserción y no lo toca");
     }
@@ -237,9 +240,9 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Un_actor_sin_autorizacion_no_obtiene_testigo_ni_deja_traza()
     {
-        (await ReservarAsync(_otroTce.Id, _adminOtroTce, "Listado", _contrato, null)).Should().BeNull("el contrato no es de OTRO_TCE");
-        (await ReservarAsync(_tce.Id, _gestorTce, "Listado", _deOtroTce, null)).Should().BeNull("el contrato es de OTRO_TCE");
-        (await ReservarAsync(_tce.Id, _gestorTce, "Listado", Guid.NewGuid(), null)).Should().BeNull("el contrato no existe");
+        (await ReservarAsync(_otroTce.Id, _adminOtroTce, "Asignaciones", _contrato, null)).Should().BeNull("el contrato no es de OTRO_TCE");
+        (await ReservarAsync(_tce.Id, _gestorTce, "Asignaciones", _deOtroTce, null)).Should().BeNull("el contrato es de OTRO_TCE");
+        (await ReservarAsync(_tce.Id, _gestorTce, "Asignaciones", Guid.NewGuid(), null)).Should().BeNull("el contrato no existe");
         (await ReservarAsync(_tec.Id, _adminTec, "Asignaciones", _contrato, null)).Should().BeNull("el Tenant TEC no lee por aquí");
         (await TrazasAsync()).Should().BeEmpty("ninguna de esas llamadas pasó el gate");
 
@@ -249,9 +252,9 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        (await ReservarAsync(_tce.Id, _gestorTce, "Perfiles", _contrato, null)).Should().BeNull("C2: TEC revocó la lectura de TCE");
+        (await ReservarAsync(_tce.Id, _gestorTce, "Asignaciones", _contrato, null)).Should().BeNull("C2: TEC revocó la lectura de TCE");
         (await TrazasAsync()).Should().BeEmpty();
-        (await ReservarAsync(_otroTce.Id, _adminOtroTce, "Perfiles", _deOtroTce, null)).Should().NotBeNull(
+        (await ReservarAsync(_otroTce.Id, _adminOtroTce, "Asignaciones", _deOtroTce, null)).Should().NotBeNull(
             "control positivo: la revocación es solo del par");
     }
 
@@ -264,13 +267,15 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         (await EscalarAsync(contexto, "SELECT current_setting('app.tenant_id') AS \"Value\""))
             .Should().Be(_tce.Id.ToString(), "control: la GUC quedó con el Tenant TCE del contrato");
 
-        (await ReservarAsync(contexto, "Listado", _contrato, null)).Should().BeNull("el Tenant lector sale del token firmado, no de la GUC");
+        (await ReservarAsync(contexto, "Asignaciones", _contrato, null)).Should().BeNull("el Tenant lector sale del token firmado, no de la GUC");
         (await TrazasAsync()).Should().BeEmpty();
     }
 
     [Fact]
     public async Task La_Apertura_solo_da_testigo_para_un_Documento_del_alcance()
     {
+        // La Apertura no tiene v2 hasta la PR 4: su regla de alcance se fija con la reserva de la PR 1 en esta base.
+        await ConLaReservaDeLaPr1Async();
         (await ReservarAsync(_tce.Id, _gestorTce, "Apertura", _contrato, _documentoAna))
             .Should().BeNull("C4: la asignación de Ana está por confirmar");
         (await ReservarAsync(_tce.Id, _gestorTce, "Apertura", _contrato, Guid.NewGuid())).Should().BeNull("el Documento no existe");
@@ -303,6 +308,21 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         (await TrazasAsync()).Should().BeEmpty();
     }
 
+    // AnadeLecturaAsignacionesConTestigo: solo se reservan los tipos con una v2 que los consuma; los demás tipos conocidos
+    // responden 0A000 sin pasar por el gate ni dejar fila, aunque el gate esté abierto y el Documento esté en el alcance.
+    [Theory]
+    [InlineData("Listado", false)]
+    [InlineData("Perfiles", false)]
+    [InlineData("Apertura", true)]
+    public async Task Un_tipo_sin_lectura_que_lo_consuma_responde_0A000_y_no_deja_traza(string tipo, bool conDocumento)
+    {
+        var llamada = () => ReservarAsync(_tce.Id, _gestorTce, tipo, _contrato, conDocumento ? _documentoEmpresa : null);
+
+        (await llamada.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.FeatureNotSupported);
+        (await TrazasAsync()).Should().BeEmpty();
+        (await ReservarAsync(_tce.Id, _gestorTce, "Asignaciones", _contrato, null)).Should().NotBeNull("control: Asignaciones sí reserva");
+    }
+
     [Theory]
     [InlineData(System.Data.IsolationLevel.RepeatableRead)]
     [InlineData(System.Data.IsolationLevel.Serializable)]
@@ -311,12 +331,12 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_tce.Id, _gestorTce))
         {
             await using var transaccion = await contexto.Database.BeginTransactionAsync(aislamiento);
-            var llamada = () => ReservarAsync(contexto, "Listado", _contrato, null);
+            var llamada = () => ReservarAsync(contexto, "Asignaciones", _contrato, null);
             (await llamada.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("25000",
                 "con la instantánea de la transacción no vería una revocación del par ya confirmada");
         }
 
-        (await ReservarAsync(_tce.Id, _gestorTce, "Listado", _contrato, null)).Should().NotBeNull("control: en READ COMMITTED sí reserva");
+        (await ReservarAsync(_tce.Id, _gestorTce, "Asignaciones", _contrato, null)).Should().NotBeNull("control: en READ COMMITTED sí reserva");
     }
 
     [Fact]
@@ -331,7 +351,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
 
         (await EjecutarDownAsync()).Should().BeNull("sin reservas el Down pasa (y se deshace con su transacción)");
 
-        var testigo = await ReservarAsync(_tce.Id, _gestorTce, "Listado", _contrato, null);
+        var testigo = await ReservarAsync(_tce.Id, _gestorTce, "Asignaciones", _contrato, null);
         testigo.Should().NotBeNull();
         var fallo = await EjecutarDownAsync();
         fallo.Should().NotBeNull("con una reserva el Down se niega");
@@ -339,7 +359,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         fallo.MessageText.Should().Contain("hay trazas reservadas", "se niega por la reserva y no por el rol, que sí evita la RLS");
 
         (await ReservaAsync(testigo!.Value)).Should().NotBeNull("el rollback conserva la reserva y sus columnas");
-        (await ReservarAsync(_tce.Id, _gestorTce, "Listado", _contrato, null)).Should().NotBeNull("y la función");
+        (await ReservarAsync(_tce.Id, _gestorTce, "Asignaciones", _contrato, null)).Should().NotBeNull("y la función");
     }
 
     [Theory]
@@ -450,6 +470,18 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
             new NpgsqlParameter("contrato", NpgsqlDbType.Uuid) { Value = contrato },
             new NpgsqlParameter("documento", NpgsqlDbType.Uuid) { Value = (object?)documento ?? DBNull.Value }).ToListAsync()).Single();
         return testigo is null ? null : Guid.Parse(testigo);
+    }
+
+    // Como propietario, solo en la base de esta prueba: la definición de la reserva de la PR 1 (los cuatro tipos), con el
+    // EXECUTE del runtime que la migración de la PR 2 le da. Fija las reglas de los tipos que aún no tienen v2.
+    private async Task ConLaReservaDeLaPr1Async()
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            AnadeLecturaAsignacionesConTestigo.RestauraReservaDeLaPr1 +
+            "\nGRANT EXECUTE ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) TO cae_app_runtime;", conexion);
+        await comando.ExecuteNonQueryAsync();
     }
 
     // sql es siempre un literal de este fichero, con la columna "Value".

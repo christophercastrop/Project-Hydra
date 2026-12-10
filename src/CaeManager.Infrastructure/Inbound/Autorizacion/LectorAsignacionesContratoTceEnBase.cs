@@ -13,7 +13,9 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// sentencia en autocommit que la confirma, y después lee con <c>app_inbound_tce_asignaciones_del_contrato_v2</c> y el
 /// testigo, que solo entrega filas si la reserva ya está confirmada y la consume. El testigo no sale de este método. Las dos
 /// llamadas tienen que ir en transacciones distintas, así que, como <see cref="LectorPerfilesInboundEnBase"/>, rechaza toda
-/// transacción del llamante (<c>LectoresInboundGuardadosTests</c>).
+/// transacción del llamante (<c>LectoresInboundGuardadosTests</c>). Hueco declarado: las dos llamadas van por la estrategia de
+/// reintentos de EF; si se pierde la respuesta de una lectura que ya consumió el testigo, el reintento lo encuentra consumido
+/// y la lista sale vacía. Falla cerrado: una lista vacía, una traza confirmada y ningún dato de más.
 /// </remarks>
 public class LectorAsignacionesContratoTceEnBase(CaeManagerDbContext dbContext) : ILectorAsignacionesContratoTce
 {

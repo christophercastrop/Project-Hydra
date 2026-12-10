@@ -17,15 +17,42 @@ public class LecturaAsignacionesConTestigoEsquemaTests
     private static string Cuerpo => Sql[(Sql.IndexOf("BEGIN", StringComparison.Ordinal) + "BEGIN".Length)..].TrimStart();
 
     [Fact]
-    public void El_Up_es_una_sola_sentencia_y_el_Down_quita_el_GRANT_y_la_v2()
+    public void El_Up_restringe_la_reserva_y_crea_la_v2_y_el_Down_quita_el_GRANT_la_v2_y_restaura_la_reserva()
     {
         var migracion = new AnadeLecturaAsignacionesConTestigo();
-        migracion.UpOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>().Which.Sql.Should().Be(Sql);
-        migracion.DownOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>().Which.Sql.Should().Be(
+        migracion.UpOperations.Should().AllBeOfType<SqlOperation>().And.HaveCount(2);
+        migracion.UpOperations.OfType<SqlOperation>().Select(o => o.Sql).Should().Equal(
+            AnadeLecturaAsignacionesConTestigo.ReservaSoloConConsumidor, Sql);
+        migracion.DownOperations.Should().AllBeOfType<SqlOperation>().And.HaveCount(2);
+        migracion.DownOperations.OfType<SqlOperation>().Select(o => o.Sql).Should().Equal(
             "REVOKE EXECUTE ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) FROM cae_app_runtime;\n" +
-            "DROP FUNCTION IF EXISTS public.app_inbound_tce_asignaciones_del_contrato_v2(uuid, uuid);");
+            "DROP FUNCTION IF EXISTS public.app_inbound_tce_asignaciones_del_contrato_v2(uuid, uuid);",
+            AnadeLecturaAsignacionesConTestigo.RestauraReservaDeLaPr1);
         Sql.Should().NotContain("\r", "el texto no depende del fin de línea de la compilación")
             .And.NotContain("DROP FUNCTION", "la v1 sigue para la ranura anterior; se retira en la PR 5");
+    }
+
+    [Fact]
+    public void La_reserva_solo_admite_los_tipos_con_consumidor_y_el_Down_vuelve_a_la_de_la_PR_1()
+    {
+        var pr1 = AnadeReservaDeLecturaInbound.CreaReserva;
+        var comoReemplazo = "CREATE OR REPLACE " + pr1["CREATE ".Length..];
+        var reserva = AnadeLecturaAsignacionesConTestigo.ReservaSoloConConsumidor;
+        const string tipos =
+            "    IF p_tipo <> 'Asignaciones' THEN\n" +
+            "        RAISE EXCEPTION 'La reserva de lectura Inbound de tipo % todavía no tiene una lectura que la consuma.', p_tipo USING ERRCODE = '0A000';\n" +
+            "    END IF;\n";
+        AnadeLecturaAsignacionesConTestigo.TiposConConsumidor.Should().Be(tipos);
+
+        // Misma firma, DEFINER, search_path, guardas, gate, traza y REVOKE: la única diferencia es el bloque de tipos.
+        reserva.Should().StartWith("CREATE OR REPLACE FUNCTION public.app_inbound_reservar_lectura(p_tipo text, p_contrato uuid, p_documento uuid)\n");
+        Regex.Matches(reserva, Regex.Escape(tipos)).Should().HaveCount(1);
+        var inicio = reserva.IndexOf(tipos, StringComparison.Ordinal);
+        reserva.Remove(inicio, tipos.Length).Should().Be(comoReemplazo);
+        inicio.Should().BeGreaterThan(reserva.LastIndexOf("ERRCODE = '22023'", StringComparison.Ordinal), "un tipo desconocido sigue dando 22023")
+            .And.BeLessThan(reserva.IndexOf("app_inbound_lectura_del_contrato", StringComparison.Ordinal), "antes del gate y de la traza");
+
+        AnadeLecturaAsignacionesConTestigo.RestauraReservaDeLaPr1.Should().Be(comoReemplazo);
     }
 
     [Fact]
@@ -51,7 +78,7 @@ public class LecturaAsignacionesConTestigoEsquemaTests
     [Fact]
     public void El_testigo_se_bloquea_y_tiene_que_ser_una_reserva_sin_consumir_del_mismo_actor_y_contrato()
     {
-        Sql.Should().Contain("WHERE r.\"Id\" = p_testigo\n       FOR UPDATE;")
+        Sql.Should().Contain("WHERE r.\"Id\" = p_testigo\n       FOR UPDATE SKIP LOCKED;")
             .And.Contain("IF v_reserva.\"XidReserva\" IS NULL")
             .And.Contain("OR v_reserva.\"ConsumidaEnUtc\" IS NOT NULL")
             .And.Contain("OR v_reserva.\"Tipo\" IS DISTINCT FROM 'Asignaciones'")
@@ -63,6 +90,16 @@ public class LecturaAsignacionesConTestigoEsquemaTests
             .And.Contain("OR NOT (v_reserva.\"MomentoUtc\" > v_ahora - interval '30 seconds' AND v_reserva.\"MomentoUtc\" <= v_ahora) THEN")
             .And.Contain("IF v_lec.tenant_contratista IS DISTINCT FROM v_reserva.\"TenantId\"")
             .And.Contain("OR v_lec.consentimiento_id IS DISTINCT FROM v_reserva.\"ConsentimientoId\" THEN");
+    }
+
+    [Fact]
+    public void La_hora_se_toma_despues_del_bloqueo_sin_esperar_por_el()
+    {
+        Regex.Matches(Sql, "FOR UPDATE").Should().HaveCount(1);
+        Sql.Should().NotContain("NOWAIT");
+        Posicion("FOR UPDATE SKIP LOCKED;").Should().BeLessThan(Posicion("v_ahora := pg_catalog.clock_timestamp();"),
+            "una hora tomada antes de esperar el bloqueo dejaría pasar un testigo caducado o el día anterior");
+        Regex.Matches(Sql, "clock_timestamp").Should().HaveCount(2, "la hora de las comprobaciones y la del consumo");
     }
 
     [Fact]

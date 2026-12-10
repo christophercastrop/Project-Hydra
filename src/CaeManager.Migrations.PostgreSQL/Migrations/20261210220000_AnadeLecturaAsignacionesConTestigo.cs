@@ -15,10 +15,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <c>app_inbound_tce_asignaciones_del_contrato_v2(p_contrato, p_testigo)</c>, con el contrato de las vecinas
     /// <c>app_inbound_*</c>: propietario de las migraciones, <c>search_path</c> fijo, guardia de FalloCerradoLecturaInbound justo
     /// tras el BEGIN, 42501 sin contexto firmado, 25000 fuera de READ COMMITTED y <c>EXECUTE</c> solo para
-    /// <c>cae_app_runtime</c>. La v1 sigue existiendo para la ranura anterior del relevo azul/verde; se retira en la PR 5.
+    /// <c>cae_app_runtime</c>. (3) La reserva (<c>CREATE OR REPLACE</c>, misma firma, DEFINER y <c>search_path</c>) solo admite
+    /// los tipos que ya tienen una <c>_v2</c> que los consuma, hoy <c>Asignaciones</c>; <c>Listado</c>, <c>Apertura</c> y
+    /// <c>Perfiles</c> responden 0A000 sin dejar fila (revisión de Codex sobre c8fe04e38: una reserva sin consumidor adelanta la
+    /// «Última lectura» que ve el Tenant TEC sin entregar datos). Las PR 3 y 4 amplían la lista con su <c>_v2</c>. La v1 sigue
+    /// existiendo para la ranura anterior del relevo azul/verde; se retira en la PR 5.
     /// </para>
     /// <para>
-    /// <b>El testigo.</b> La v2 no inserta traza: toma con <c>FOR UPDATE</c> la que dejó la reserva y exige, en este orden, que
+    /// <b>El testigo.</b> La v2 no inserta traza: toma con <c>FOR UPDATE SKIP LOCKED</c> la que dejó la reserva (si otra
+    /// lectura la tiene bloqueada, no espera y no devuelve filas; esperar y leer la hora antes del bloqueo dejaba pasar un testigo
+    /// caducado o el día anterior, revisión de Codex). La hora y el día de las comprobaciones salen de <c>clock_timestamp()</c>
+    /// después de tomar el bloqueo. Exige, en este orden, que
     /// exista y sea una reserva (<c>"XidReserva"</c> no nulo), que no esté consumida, que sea de tipo <c>Asignaciones</c> sin
     /// Documento, del mismo contrato, del mismo Tenant lector, usuario y Tenant de origen del contexto firmado, y que tenga menos
     /// de 30 s; después, que <c>pg_xact_status("XidReserva")</c> sea <c>committed</c>. La antigüedad va antes que
@@ -32,11 +39,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// <b>Residual declarado (diseño).</b> Si la transacción de la lectura hace rollback, el consumo también se deshace y el
     /// testigo sirve otra vez durante sus 30 s; cada uso sigue teniendo una traza confirmada. La traza pasa a significar «lectura
-    /// autorizada y pedida»: si una revocación cae entre la reserva y la lectura, queda una traza sin datos. Con el GRANT, el
-    /// runtime puede reservar también los otros tres tipos, que aún no consume nadie: quedarían trazas reservadas sin consumir.
+    /// autorizada y pedida»: si una revocación cae entre la reserva y la lectura, queda una traza sin datos.
     /// </para>
     /// <para>
-    /// <b>Down.</b> Quita el <c>EXECUTE</c> de la reserva al runtime y borra la v2. No toca filas: las trazas reservadas o
+    /// <b>Down.</b> Quita el <c>EXECUTE</c> de la reserva al runtime, borra la v2 y devuelve la reserva a la definición de la
+    /// PR 1. No toca filas: las trazas reservadas o
     /// consumidas las protege el Down de <c>AnadeReservaDeLecturaInbound</c>.
     /// </para>
     /// </summary>
@@ -71,17 +78,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
                 v_tce := public.app_ctx_tenant_id();
                 v_usuario := public.app_ctx_usuario_id();
-                v_ahora := pg_catalog.clock_timestamp();
-                v_hoy := (v_ahora AT TIME ZONE 'Europe/Madrid')::date;
                 SELECT r."TenantId", r."ConsentimientoId", r."ContratoAccesoId", r."TenantLectorId", r."TenantOrigenLectorId", r."UsuarioId",
                        r."DocumentoId", r."Tipo", r."MomentoUtc", r."XidReserva", r."ConsumidaEnUtc"
                   INTO v_reserva
                   FROM public."AccesosLecturaInbound" r
                  WHERE r."Id" = p_testigo
-                   FOR UPDATE;
+                   FOR UPDATE SKIP LOCKED;
                 IF NOT FOUND THEN
                     RETURN;
                 END IF;
+                v_ahora := pg_catalog.clock_timestamp();
+                v_hoy := (v_ahora AT TIME ZONE 'Europe/Madrid')::date;
                 IF v_reserva."XidReserva" IS NULL
                    OR v_reserva."ConsumidaEnUtc" IS NOT NULL
                    OR v_reserva."Tipo" IS DISTINCT FROM 'Asignaciones'
@@ -135,15 +142,46 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             GRANT EXECUTE ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) TO cae_app_runtime;
             """.ReplaceLineEndings("\n");
 
+        /// <summary>
+        /// La reserva de la PR 1 con una sola diferencia: después de las dos comprobaciones 22023, solo admite los tipos que ya
+        /// tienen una <c>_v2</c> que los consuma, hoy <c>Asignaciones</c>; los demás tipos conocidos responden 0A000 y no dejan
+        /// fila. Se deriva del texto de <c>AnadeReservaDeLecturaInbound</c> y falla al cargar si el ancla ya no está.
+        /// </summary>
+        public static readonly string ReservaSoloConConsumidor = SoloConConsumidor(AnadeReservaDeLecturaInbound.CreaReserva);
+
+        public const string TiposConConsumidor =
+            "    IF p_tipo <> 'Asignaciones' THEN\n" +
+            "        RAISE EXCEPTION 'La reserva de lectura Inbound de tipo % todavía no tiene una lectura que la consuma.', p_tipo USING ERRCODE = '0A000';\n" +
+            "    END IF;\n";
+
+        private const string AnclaTiposConConsumidor = "    v_lector := public.app_ctx_tenant_id();\n";
+
         public static readonly string QuitaLecturaConTestigo =
             """
             REVOKE EXECUTE ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) FROM cae_app_runtime;
             DROP FUNCTION IF EXISTS public.app_inbound_tce_asignaciones_del_contrato_v2(uuid, uuid);
             """.ReplaceLineEndings("\n");
 
+        /// <summary>El Down devuelve la reserva a la definición de la PR 1, que admite los cuatro tipos y no tiene EXECUTE.</summary>
+        public static readonly string RestauraReservaDeLaPr1 = Reemplazable(AnadeReservaDeLecturaInbound.CreaReserva);
+
+        private static string Reemplazable(string crea) =>
+            crea.StartsWith("CREATE FUNCTION ", StringComparison.Ordinal)
+                ? "CREATE OR REPLACE FUNCTION " + crea["CREATE FUNCTION ".Length..]
+                : throw new InvalidOperationException("La reserva de la PR 1 ya no empieza por CREATE FUNCTION.");
+
+        private static string SoloConConsumidor(string crea)
+        {
+            var indice = crea.IndexOf(AnclaTiposConConsumidor, StringComparison.Ordinal);
+            if (indice < 0 || crea.IndexOf(AnclaTiposConConsumidor, indice + 1, StringComparison.Ordinal) >= 0)
+                throw new InvalidOperationException("La reserva de la PR 1 no tiene una sola vez el ancla de los tipos con consumidor.");
+            return Reemplazable(crea.Insert(indice, TiposConConsumidor));
+        }
+
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(ReservaSoloConConsumidor);
             migrationBuilder.Sql(CreaLecturaConTestigo);
         }
 
@@ -151,6 +189,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(QuitaLecturaConTestigo);
+            migrationBuilder.Sql(RestauraReservaDeLaPr1);
         }
     }
 }

@@ -546,18 +546,16 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Un_testigo_de_otro_usuario_otro_Tenant_TCE_otro_tipo_u_otro_Tenant_de_origen_no_da_filas_ni_se_consume()
+    public async Task Un_testigo_de_otro_usuario_otro_Tenant_TCE_u_otro_Tenant_de_origen_no_da_filas_ni_se_consume()
     {
         var deTce = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
         var deOtroTce = (await ReservarAsync(_otroTce.Id, _adminOtroTce, _deOtroTce))!.Value;
-        var dePerfiles = (await ReservarAsync(_tce.Id, _gestorTce, _contrato, "Perfiles"))!.Value;
 
         (await LeerConTestigoAsync(_tce.Id, _otroGestorTce, _contrato, deTce)).Should().BeEmpty("es de otro usuario del mismo Tenant TCE");
         (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, deTce, tenantOrigen: Guid.NewGuid()))
             .Should().BeEmpty("el contexto lleva otro Tenant de origen");
         (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, deOtroTce)).Should().BeEmpty("es de otro Tenant TCE y otro contrato");
         (await LeerConTestigoAsync(_otroTce.Id, _adminOtroTce, _deOtroTce, deTce)).Should().BeEmpty("es de otro Tenant TCE y otro contrato");
-        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, dePerfiles)).Should().BeEmpty("es de otro tipo de lectura");
         (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, Guid.NewGuid())).Should().BeEmpty("no existe");
 
         // Una traza v1, con las columnas de la reserva a NULL, no es un testigo.
@@ -565,10 +563,10 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             (await contexto.Database.SqlQueryRaw<Guid>(
                 "SELECT \"AsignacionId\" AS \"Value\" FROM public.app_inbound_tce_asignaciones_del_contrato({0})", _contrato).ToListAsync())
                 .Should().HaveCount(3, "control: la v1 lee");
-        var deV1 = (await TrazasAsync()).Single(t => t.Id != deTce && t.Id != deOtroTce && t.Id != dePerfiles).Id;
+        var deV1 = (await TrazasAsync()).Single(t => t.Id != deTce && t.Id != deOtroTce).Id;
         (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, deV1)).Should().BeEmpty("una traza v1 no es una reserva");
 
-        foreach (var testigo in new[] { deTce, deOtroTce, dePerfiles })
+        foreach (var testigo in new[] { deTce, deOtroTce })
             (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", false), "un uso rechazado no consume el testigo");
         (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, deTce)).Should().HaveCount(3, "control: su dueño lee con él");
         (await LeerConTestigoAsync(_otroTce.Id, _adminOtroTce, _deOtroTce, deOtroTce)).Should().ContainSingle("y OTRO_TCE con el suyo");
@@ -576,16 +574,21 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
 
     // Cada caso cambia una sola coordenada de la traza, como propietario: el gate, el Tenant TEC y el consentimiento siguen
     // coincidiendo, así que solo la rechaza la comprobación de esa coordenada (un Tenant TCE con dos contratos con el mismo
-    // Tenant TEC; un usuario de un Operador CAE externo que opera para dos Tenants beneficiarios).
+    // Tenant TEC; un usuario de un Operador CAE externo que opera para dos Tenants beneficiarios; una reserva Perfiles, que
+    // desde esta PR la reserva ya no admite hasta la PR 3).
     [Theory]
     [InlineData("ContratoAccesoId")]
     [InlineData("TenantLectorId")]
-    public async Task Un_testigo_que_solo_difiere_en_el_contrato_o_el_Tenant_lector_no_da_filas_ni_se_consume(string columna)
+    [InlineData("Tipo")]
+    public async Task Un_testigo_que_solo_difiere_en_el_contrato_el_Tenant_lector_o_el_tipo_no_da_filas_ni_se_consume(string columna)
     {
         var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
-        var sql = columna == "ContratoAccesoId"
-            ? """UPDATE public."AccesosLecturaInbound" SET "ContratoAccesoId" = gen_random_uuid() WHERE "Id" = @id"""
-            : """UPDATE public."AccesosLecturaInbound" SET "TenantLectorId" = gen_random_uuid() WHERE "Id" = @id""";
+        var sql = columna switch
+        {
+            "ContratoAccesoId" => """UPDATE public."AccesosLecturaInbound" SET "ContratoAccesoId" = gen_random_uuid() WHERE "Id" = @id""",
+            "TenantLectorId" => """UPDATE public."AccesosLecturaInbound" SET "TenantLectorId" = gen_random_uuid() WHERE "Id" = @id""",
+            _ => """UPDATE public."AccesosLecturaInbound" SET "Tipo" = 'Perfiles' WHERE "Id" = @id""",
+        };
         await ComoPropietarioAsync(sql, testigo);
 
         (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().BeEmpty($"la traza dice otro {columna}");
@@ -646,6 +649,35 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
 
         (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().BeEmpty("el testigo es de un solo uso");
         (await TrazasAsync()).Should().ContainSingle();
+    }
+
+    // Revisión de Codex sobre c8fe04e38: esperar el bloqueo con la hora ya tomada dejaba pasar, tras el rollback de quien lo
+    // tenía, un testigo caducado. Con SKIP LOCKED la segunda conexión ni espera ni devuelve filas.
+    [Fact]
+    public async Task Con_el_testigo_bloqueado_por_otra_conexion_la_lectura_no_espera_ni_da_filas()
+    {
+        var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+
+        await using (var otra = new NpgsqlConnection(_cadena))
+        {
+            await otra.OpenAsync();
+            await using var transaccion = await otra.BeginTransactionAsync();
+            await using (var bloquear = new NpgsqlCommand(
+                """SELECT 1 FROM public."AccesosLecturaInbound" WHERE "Id" = @id FOR UPDATE""", otra, transaccion))
+            {
+                bloquear.Parameters.AddWithValue("id", testigo);
+                (await bloquear.ExecuteScalarAsync()).Should().Be(1, "control: la otra conexión retiene el bloqueo de la traza");
+            }
+
+            var reloj = System.Diagnostics.Stopwatch.StartNew();
+            (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().BeEmpty("la traza está bloqueada");
+            reloj.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "no espera al bloqueo (el comando esperaría hasta su timeout)");
+            await transaccion.RollbackAsync();
+        }
+
+        (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", false));
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().HaveCount(3,
+            "control: sin el bloqueo, el mismo testigo lee");
     }
 
     [Fact]
