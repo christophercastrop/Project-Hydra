@@ -5,7 +5,7 @@ namespace CaeManager.Application.Common;
 /// solo lo deja pasar en el Tenant de origen o con papel <see cref="PapelActivo.Inbound"/>; con papel Outbound, por la
 /// vía heredada o sin papel, falla cerrado. Además, la puerta por producto de Inbound
 /// (<c>Inbound.Comercial.PuertaLineaInboundBehavior</c>, ADR-013 N-5) solo lo deja pasar si el Tenant activo tiene la
-/// línea Inbound vigente en su Producto Contratado; la registra y la vigila <c>PuertaLineaInboundEnElPipelineTests</c>
+/// línea Inbound vigente en su Producto Contratado (salvo la salida de portería, O0-3); la registra y la vigila <c>PuertaLineaInboundEnElPipelineTests</c>
 /// (Architecture.Tests).
 ///
 /// <para>

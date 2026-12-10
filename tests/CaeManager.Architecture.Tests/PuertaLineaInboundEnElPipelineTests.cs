@@ -40,15 +40,22 @@ public class PuertaLineaInboundEnElPipelineTests
     public void La_puerta_va_despues_del_papel_y_antes_del_handler()
     {
         var behaviors = Behaviors();
-        var puerta = behaviors.IndexOf(typeof(PuertaLineaInboundBehavior<,>));
+        int Indice(Type tipo)
+        {
+            var indice = behaviors.IndexOf(tipo);
+            indice.Should().BeGreaterThanOrEqualTo(0, $"{tipo.Name} tiene que estar registrado para comparar el orden");
+            return indice;
+        }
 
-        puerta.Should().BeGreaterThanOrEqualTo(0, "la puerta tiene que estar registrada");
-        puerta.Should().BeGreaterThan(behaviors.IndexOf(typeof(AutorizacionEscrituraBehavior<,>)));
-        puerta.Should().BeGreaterThan(behaviors.IndexOf(typeof(GuardaPorServicioBehavior<,>)),
+        var puerta = Indice(typeof(PuertaLineaInboundBehavior<,>));
+        puerta.Should().BeGreaterThan(Indice(typeof(AutorizacionEscrituraBehavior<,>)));
+        puerta.Should().BeGreaterThan(Indice(typeof(GuardaPorServicioBehavior<,>)),
             "un comando con el papel equivocado ni siquiera lee la línea");
-        puerta.Should().BeGreaterThan(behaviors.IndexOf(typeof(LimiteTenantTecBehavior<,>)));
-        puerta.Should().BeLessThan(behaviors.IndexOf(typeof(ValidationBehavior<,>)), "antes de llegar al handler");
-        puerta.Should().BeLessThan(behaviors.IndexOf(typeof(ElevacionEscrituraAprovisionamientoBehavior<,>)),
+        puerta.Should().BeGreaterThan(Indice(typeof(LimiteTenantTecBehavior<,>)));
+        puerta.Should().BeLessThan(Indice(typeof(AmbitoInboundBehavior<,>)),
+            "el ámbito de petición de Inbound se abre después, solo alrededor del handler");
+        puerta.Should().BeLessThan(Indice(typeof(ValidationBehavior<,>)), "antes de llegar al handler");
+        puerta.Should().BeLessThan(Indice(typeof(ElevacionEscrituraAprovisionamientoBehavior<,>)),
             "la línea se lee con el rol de la petición, nunca elevado");
     }
 }

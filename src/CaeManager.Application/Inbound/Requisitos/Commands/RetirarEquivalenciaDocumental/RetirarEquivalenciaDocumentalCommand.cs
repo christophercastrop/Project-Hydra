@@ -14,7 +14,7 @@ namespace CaeManager.Application.Inbound.Requisitos.Commands.RetirarEquivalencia
 /// una ya retirada no cambia nada.
 /// </summary>
 [AreaDelEncargo("TiposDocumento")]
-public record RetirarEquivalenciaDocumentalCommand(Guid EquivalenciaId, Guid Version = default) : ICommand;
+public record RetirarEquivalenciaDocumentalCommand(Guid EquivalenciaId, Guid Version = default) : ICommand, IComandoInbound;
 
 public class RetirarEquivalenciaDocumentalCommandValidator : AbstractValidator<RetirarEquivalenciaDocumentalCommand>
 {
@@ -61,3 +61,6 @@ public class RetirarEquivalenciaDocumentalCommandHandler(
         return Result.Exito();
     }
 }
+
+// MUTACION M1b: un comando nuevo de Inbound que olvida el marcador.
+public record OlvidaElMarcadorMutacionCommand(Guid Id) : ICommand;
