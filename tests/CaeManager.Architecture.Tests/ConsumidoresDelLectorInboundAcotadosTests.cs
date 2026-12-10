@@ -312,6 +312,11 @@ public class ConsumidoresDelLectorInboundAcotadosTests
                 typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
             ],
             "otro consumidor leería Trabajadores del Tenant TEC sin la capacidad ni la cartera del Gestor CAE");
+
+        var adaptador = typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorAsignacionesContratoTceEnBase);
+        NombranEnIl(adaptador).Select(Exterior).Where(t => t != adaptador).Distinct().Should().BeEquivalentTo(
+            [typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions)],
+            "construir el adaptador concreto esquivaría el puerto reservado al handler");
     }
 
     /// <summary>P-4: nada de lo que lee el Tenant TEC lleva la identidad de un Gestor CAE ni de ningún usuario.</summary>

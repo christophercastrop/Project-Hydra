@@ -189,6 +189,30 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_Rechazada_retirada_sigue_y_la_retirada_por_confirmar_no()
+    {
+        (await DecidirAsync(_luis, confirmar: false)).Should().Be("Rechazada");
+        Guid luisOtraVez;
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            (await contexto.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == _eva)).Retirar(_adminTec, DateTime.UtcNow);
+            (await contexto.AsignacionesTrabajadorContratoAcceso.SingleAsync(a => a.Id == _luis)).Retirar(_adminTec, DateTime.UtcNow);
+            var otraVez = AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, _contrato, await CentroDelContratoAsync(_contrato), _trabajadorLuis, _adminTec, DateTime.UtcNow);
+            contexto.AsignacionesTrabajadorContratoAcceso.Add(otraVez);
+            await contexto.SaveChangesAsync();
+            luisOtraVez = otraVez.Id;
+        }
+
+        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Select(a => (a.AsignacionId, a.Estado)).Should().BeEquivalentTo(
+        [
+            (_ana, "PendienteDeConfirmar"),
+            (_luis, "Rechazada"),
+            (luisOtraVez, "PendienteDeConfirmar"),
+        ], "D2: el Gestor CAE conserva lo que rechazó aunque el Tenant TEC lo retire y vuelva a asignar; Eva, retirada sin decidir, no sale");
+    }
+
+    [Fact]
     public async Task Ni_la_retirada_ni_el_Trabajador_anonimizado_o_eliminado_salen()
     {
         await using (var contexto = Contexto(_tec.Id, _adminTec))

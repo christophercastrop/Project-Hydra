@@ -18,9 +18,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// confirmación del Tenant TCE vigente, con el contrato del Tenant TCE en curso, su participación vigente y la línea Inbound
     /// vigente del Tenant TCE) lo decide <c>app_inbound_lectura_del_contrato</c>, la misma auxiliar de X-1, que se llama y no se
     /// copia. Sin él no devuelve nada, sin decir el motivo (B9-3: «Sin consentimiento, nada»). Un contrato de otro Tenant, uno
-    /// que no existe o uno sin el gate dan la misma lista vacía. Solo las asignaciones vigentes (sin retirar) que nombran a
-    /// este Tenant TCE, a ese contrato y al Centro que el contrato tiene hoy, de Trabajadores no eliminados ni anonimizados,
-    /// como la decisión: una fila inventada no aparece. La capacidad <c>GestionarInbound</c>, el lado de gestión y la cartera
+    /// que no existe o uno sin el gate dan la misma lista vacía. Solo las asignaciones que nombran a este Tenant TCE, a ese
+    /// contrato y al Centro que el contrato tiene hoy, de Trabajadores no eliminados ni anonimizados, como la decisión: una
+    /// fila inventada no aparece. Sin retirar, o Rechazadas aunque el Tenant TEC las haya retirado después (D2: el Tenant TCE
+    /// conserva en su lista lo que rechazó); una retirada por confirmar o Confirmada ya no sale. La capacidad <c>GestionarInbound</c>, el lado de gestión y la cartera
     /// los comprueba la aplicación (<c>ObtenerAsignacionesContratoAccesoQuery</c>): la base no conoce las Asignaciones de
     /// Cartera.
     /// </para>
@@ -31,7 +32,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// </para>
     /// <para>
     /// <b>Sin traza.</b> STABLE y sin escritura, como <c>app_inbound_tce_asignaciones_confirmadas</c>: no inserta en
-    /// <c>AccesosLecturaInbound</c>. Por eso no exige READ COMMITTED ni lector fuera de transacción: una única sentencia lee y
+    /// <c>AccesosLecturaInbound</c>. Decisión abierta: el listado de Documentos y la lectura de perfiles (DN-c) sí trazan. Por eso no exige READ COMMITTED ni lector fuera de transacción: una única sentencia lee y
     /// comprueba el gate en la misma instantánea.
     /// </para>
     /// <para>
@@ -73,7 +74,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         ON a."TenantId" = lec.tenant_contratista AND a."TenantTceId" = v_tce
                        AND a."ContratoAccesoId" = p_contrato AND a."CentroId" = lec.centro_id
                       JOIN public."Trabajadores" t ON t."TenantId" = a."TenantId" AND t."Id" = a."TrabajadorId"
-                     WHERE a."RetiradaEnUtc" IS NULL
+                     WHERE (a."RetiradaEnUtc" IS NULL OR a."Estado" = 'Rechazada')
                        AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL
                      ORDER BY t."Apellidos", t."Nombre", a."AsignadaEnUtc", a."Id";
             END;

@@ -24,7 +24,8 @@ public class AsignacionesDelContratoParaTceEsquemaTests
             .And.Contain("FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, v_hoy) l")
             .And.Contain("""ON a."TenantId" = lec.tenant_contratista AND a."TenantTceId" = v_tce""")
             .And.Contain("""AND a."ContratoAccesoId" = p_contrato AND a."CentroId" = lec.centro_id""")
-            .And.Contain("""WHERE a."RetiradaEnUtc" IS NULL""")
+            // D2: una Rechazada sigue saliendo aunque el Tenant TEC la retire; una retirada en otro estado, no.
+            .And.Contain("""WHERE (a."RetiradaEnUtc" IS NULL OR a."Estado" = 'Rechazada')""")
             .And.Contain("""AND NOT t."EstaEliminado" AND t."AnonimizadoEnUtc" IS NULL""")
             .And.NotContain("SET ROLE").And.NotContain("POLICY").And.NotContain("ALTER ").And.NotContain("INSERT ")
             .And.NotContain("UPDATE ");

@@ -33,15 +33,16 @@ public record ObtenerAsignacionesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// que no se ve: <c>null</c>, la misma respuesta para todo, sin oráculo de qué contratos hay. No escribe nada.
 /// <para>
 /// <b>Qué devuelve.</b> Lo que da <see cref="ILectorAsignacionesContratoTce"/>: con el gate C1 a C3 del contrato, las
-/// asignaciones vigentes al Centro actual del contrato, de Trabajadores no eliminados ni anonimizados, en los tres estados
-/// (las Rechazadas siguen en la lista, D2), con nombre y apellidos; sin el gate, una lista vacía, sin decir el motivo. El DNI
+/// asignaciones al Centro actual del contrato, de Trabajadores no eliminados ni anonimizados, en los tres estados, con
+/// nombre y apellidos: las sin retirar y las Rechazadas aunque el Tenant TEC las haya retirado después (D2); sin el gate, una lista vacía, sin decir el motivo. El DNI
 /// solo de una Confirmada (D7): lo filtra la función y aquí se vuelve a filtrar, así que un DNI de una asignación por confirmar
 /// o rechazada no sale aunque la base lo devolviera.
 /// </para>
 /// <para>
-/// <b>Huecos declarados.</b> (1) Vehículos y máquinas no tienen modelo de asignación: no salen. (2) Una asignación retirada
-/// por el Tenant TEC deja de salir, también la Rechazada. (3) El gate C1 a C3 incluye el contrato en curso: antes de su
-/// <c>FechaInicio</c> la lista sale vacía aunque la decisión sí se pueda tomar.
+/// <b>Huecos declarados.</b> (1) Vehículos y máquinas no tienen modelo de asignación: no salen. (2) Una asignación por
+/// confirmar o Confirmada que el Tenant TEC retira deja de salir, y la lista no dice si una Rechazada se retiró después.
+/// (3) El gate C1 a C3 incluye el contrato en curso: antes de su <c>FechaInicio</c> la lista sale vacía aunque la decisión
+/// sí se pueda tomar. (4) La lectura no deja traza en el Tenant TEC (decisión abierta).
 /// </para>
 /// </summary>
 public class ObtenerAsignacionesContratoAccesoQueryHandler(
