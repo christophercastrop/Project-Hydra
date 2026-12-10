@@ -126,9 +126,11 @@ public class ObtenerRespaldosNoAplicaContratoQueryTests
     }
 
     [Fact]
-    public async Task Un_contrato_de_otro_Tenant_o_que_no_existe_responde_nulo()
+    public async Task Un_contrato_que_la_sesion_no_ve_responde_nulo()
     {
-        // El filtro global de Tenant y la RLS no dejan ver el contrato de otro Tenant TCE: no está en el contexto de la sesión.
+        // Un contrato que no está en el contexto de la sesión (no existe o lo esconden el filtro global de Tenant y la RLS) responde
+        // nulo, igual que uno fuera de cartera. El aislamiento entre Tenants en sí no se observa aquí: lo prueban Infrastructure y la
+        // suite de integración con PostgreSQL.
         (await Leer(contratoId: Guid.NewGuid())).Should().BeNull();
         (await Leer()).Should().NotBeNull("control: el contrato del Tenant de la sesión sí se lee");
     }

@@ -238,25 +238,71 @@ public class PanelRequerimientosContratoTests : BunitContext
 
         var select = cut.Find("[data-pieza=respaldo] select");
         select.QuerySelectorAll("option").Select(o => o.TextContent).Should().Contain("El documento que ya tenía");
+        cut.Find("textarea").Input("La póliza del grupo sigue cubriéndolo");
         Boton(cut, "registrar").HasAttribute("disabled").Should().BeFalse("el respaldo anterior se conserva sin volver a elegirlo");
     }
 
     [Fact]
-    public async Task Un_conflicto_de_Version_se_dice_en_la_fila_no_se_da_por_guardado_y_se_vuelve_a_leer()
+    public void Editar_sin_cambiar_nada_no_deja_registrar()
     {
-        Contrato(requisitos: Requisito("Póliza de responsabilidad civil", noAplica: NoAplica(_acta.DocumentoId)));
-        _mediador.RespuestaEditar = Result.Fallo(Error.Crear("Concurrencia.Conflicto", "Otra persona ha cambiado este «No aplica». Vuelve a abrirlo."));
+        Contrato(requisitos: Requisito("Póliza de responsabilidad civil", noAplica: NoAplica(_acta.DocumentoId, hasta: new DateOnly(2026, 12, 31))));
+        var cut = Panel();
+
+        Boton(cut, "editar").Click();
+
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        Boton(cut, "registrar").GetAttribute("title").Should().Be("No hay cambios que registrar.");
+        cut.Find("textarea").Input("Otro motivo");
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public void Un_motivo_mas_largo_de_lo_que_admite_el_servidor_se_dice_antes_de_enviar()
+    {
+        Contrato(requisitos: Requisito("Permiso de trabajos en caliente"));
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        Rellenar(cut, _acta.DocumentoId);
+
+        cut.Find("textarea").Input(new string('a', ExcepcionRequisito.LongitudMaximaMotivo + 1));
+
+        Boton(cut, "registrar").GetAttribute("title").Should().Be($"El motivo no puede pasar de {ExcepcionRequisito.LongitudMaximaMotivo} caracteres.");
+        cut.Find("textarea").Input(new string('a', ExcepcionRequisito.LongitudMaximaMotivo));
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeFalse("el límite es el del servidor, inclusive");
+    }
+
+    [Fact]
+    public async Task Un_conflicto_de_Version_se_dice_en_la_fila_bloquea_registrar_y_reabrir_toma_la_Version_vigente()
+    {
+        const string conflicto = "Otra persona ha cambiado este «No aplica». Vuelve a abrirlo.";
+        var leida = NoAplica(_acta.DocumentoId);
+        var requisito = Requisito("Póliza de responsabilidad civil", noAplica: leida);
+        Contrato(requisitos: requisito);
+        _mediador.RespuestaEditar = Result.Fallo(Error.Crear("Concurrencia.Conflicto", conflicto));
         var cut = Panel();
         Boton(cut, "editar").Click();
         cut.Find("textarea").Input("Otro motivo");
+        // Otra persona guarda antes: la relectura trae el mismo «No aplica» con otra Version.
+        var vigente = leida with { Version = Guid.NewGuid(), Motivo = "Motivo de la otra persona" };
+        _mediador.Lectura = _mediador.Lectura! with { Requisitos = [requisito with { NoAplica = [vigente] }] };
 
         Boton(cut, "registrar").Click();
 
-        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-no-aplica]").TextContent
-            .Should().Be("Otra persona ha cambiado este «No aplica». Vuelve a abrirlo."));
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-no-aplica]").TextContent.Should().Be(conflicto));
         cut.FindAll("[data-pieza=fila-no-aplica]").Should().ContainSingle("la fila sigue abierta con lo escrito");
-        _mediador.Enviados.OfType<EditarNoAplicaRequisitoCommand>().Single().Motivo.Should().Be("Otro motivo");
-        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(2, "se relee para tener la Version vigente");
+        _mediador.Enviados.OfType<EditarNoAplicaRequisitoCommand>().Single().Should().Match<EditarNoAplicaRequisitoCommand>(
+            c => c.Version == leida.Version && c.Motivo == "Otro motivo");
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue("guardar otra vez enviaría la Version que ya no vale");
+        cut.Find("textarea").Input("Otro motivo más");
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue("cambiar un campo no resuelve el conflicto");
+
+        Boton(cut, "editar").Click();
+        _mediador.RespuestaEditar = Result.Exito();
+        cut.Find("textarea").Input("Motivo acordado");
+        Boton(cut, "registrar").Click();
+
+        await cut.WaitForAssertionAsync(() => _mediador.Enviados.OfType<EditarNoAplicaRequisitoCommand>().Should().HaveCount(2));
+        _mediador.Enviados.OfType<EditarNoAplicaRequisitoCommand>().Last().Version.Should().Be(vigente.Version);
     }
 
     // ── Errores ──────────────────────────────────────────────────────────────────────

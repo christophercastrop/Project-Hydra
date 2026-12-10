@@ -192,4 +192,13 @@
   <data name="VacioTitulo" xml:space="preserve">
     <value>Aquest contracte no té requeriments</value>
   </data>
+  <data name="AutorizaLargo" xml:space="preserve">
+    <value>El nom i el càrrec de qui autoritza no poden passar de {0} caràcters.</value>
+  </data>
+  <data name="MotivoLargo" xml:space="preserve">
+    <value>El motiu no pot passar de {0} caràcters.</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>No hi ha canvis per registrar.</value>
+  </data>
 </root>

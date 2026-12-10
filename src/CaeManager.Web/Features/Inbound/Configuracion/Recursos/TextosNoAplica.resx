@@ -192,4 +192,13 @@
   <data name="VacioTitulo" xml:space="preserve">
     <value>Este contrato no tiene requerimientos</value>
   </data>
+  <data name="AutorizaLargo" xml:space="preserve">
+    <value>El nombre y el cargo de quien autoriza no pueden pasar de {0} caracteres.</value>
+  </data>
+  <data name="MotivoLargo" xml:space="preserve">
+    <value>El motivo no puede pasar de {0} caracteres.</value>
+  </data>
+  <data name="SinCambios" xml:space="preserve">
+    <value>No hay cambios que registrar.</value>
+  </data>
 </root>

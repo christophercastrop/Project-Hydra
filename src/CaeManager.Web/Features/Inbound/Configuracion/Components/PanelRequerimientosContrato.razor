@@ -207,6 +207,8 @@ else
     {
         _cargando = conEsqueleto;
         _error = null;
+        // Una lectura completa (primera o «Reintentar») parte sin fila abierta: lo que hubiera se leyó con otra Version.
+        if (conEsqueleto) _form = null;
         try
         {
             _datos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(ContratoId));
@@ -258,15 +260,18 @@ else
         return texto;
     }
 
+    // Mientras una fila guarda no se abre ni se descarta otra: la respuesta cerraría o escondería la que se está escribiendo.
+    private bool GuardandoOtra => _form is { Guardando: true };
+
     private void AbrirMarcar(RequisitoNoAplicaContratoDto r)
     {
-        if (!PuedeMarcar(r) || _datos is null) return;
+        if (!PuedeMarcar(r) || _datos is null || GuardandoOtra) return;
         _form = new Formulario { RequisitoId = r.RequisitoId, Nombre = r.TipoDocumentoNombre, Desde = _datos.Hoy };
     }
 
     private void AbrirEditar(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e)
     {
-        if (Cerrado) return;
+        if (Cerrado || GuardandoOtra) return;
         // Cada apertura empieza con lo que el «No aplica» tiene hoy y la Version leída: Editar la exige (concurrencia optimista).
         _form = new Formulario
         {
@@ -276,12 +281,17 @@ else
         };
     }
 
-    private void Descartar() => _form = null;
+    private void Descartar()
+    {
+        if (GuardandoOtra) return;
+        _form = null;
+    }
 
     private void Cambiar(Action cambio)
     {
         cambio();
-        if (_form is not null) _form.Error = null;
+        // Un error corregible se borra al cambiar algo; el de una Version que ya no vale, no: solo se resuelve volviendo a abrir.
+        if (_form is { Obsoleto: false }) _form.Error = null;
     }
 
     private void ElegirRespaldo(Formulario f, string valor) => Cambiar(() => f.Respaldo = Guid.TryParse(valor, out var id) ? id : null);
@@ -304,14 +314,25 @@ else
 
     private string? Falta(Formulario f)
     {
+        if (f.Obsoleto) return f.Error;
         if (string.IsNullOrWhiteSpace(f.Motivo)) return Textos["FaltaMotivo"];
+        if (f.Motivo.Trim().Length > ExcepcionRequisito.LongitudMaximaMotivo) return Textos["MotivoLargo", ExcepcionRequisito.LongitudMaximaMotivo];
         if (string.IsNullOrWhiteSpace(f.AutorizaNombre)) return Textos["FaltaAutoriza"];
         if (string.IsNullOrWhiteSpace(f.AutorizaCargo)) return Textos["FaltaCargo"];
+        if (f.AutorizaNombre.Trim().Length > ExcepcionRequisito.LongitudMaximaAutorizador
+            || f.AutorizaCargo.Trim().Length > ExcepcionRequisito.LongitudMaximaAutorizador)
+            return Textos["AutorizaLargo", ExcepcionRequisito.LongitudMaximaAutorizador];
         if (f.ConVigencia && (f.HastaNoValida || f.Hasta is null)) return Textos["FaltaHasta"];
         if (f.ConVigencia && _datos is not null && f.Hasta < _datos.Hoy) return Textos["HastaAnterior"];
         if (f.Respaldo is null) return Textos["FaltaRespaldo"];
+        if (SinCambios(f)) return Textos["SinCambios"];
         return null;
     }
+
+    private static bool SinCambios(Formulario f) =>
+        f.Excepcion is { } e
+        && f.Motivo.Trim() == e.Motivo && f.AutorizaNombre.Trim() == e.AutorizadoPorNombre && f.AutorizaCargo.Trim() == e.AutorizadoPorCargo
+        && f.Respaldo == e.DocumentoRespaldoId && (f.ConVigencia ? f.Hasta : null) == e.VigenteHasta;
 
     private async Task GuardarAsync()
     {
@@ -338,14 +359,16 @@ else
 
             if (error is not null)
             {
-                // La fila sigue abierta con lo escrito y el motivo; se vuelve a leer para que «Descartar cambios» y abrir de nuevo
-                // tomen la Version vigente (un conflicto no se resuelve guardando encima).
+                // La fila sigue abierta con lo escrito y el motivo, y se vuelve a leer. Si el «No aplica» que se editaba ya no está o
+                // tiene otra Version, la fila queda sin poder registrar hasta volver a abrirla, que toma la Version vigente: un conflicto
+                // no se resuelve guardando encima.
                 f.Error = error;
                 await CargarAsync(conEsqueleto: false);
+                if (f.Excepcion is { } editada && !SigueIgual(editada)) f.Obsoleto = true;
                 return;
             }
 
-            _form = null;
+            if (ReferenceEquals(_form, f)) _form = null;
             await CargarAsync(conEsqueleto: false);
             ToastService.Mostrar(f.Excepcion is null ? Textos["Guardado", f.Nombre] : Textos["GuardadoEdicion", f.Nombre], TonoToast.Exito);
         }
@@ -359,8 +382,14 @@ else
         }
     }
 
+    private bool SigueIgual(NoAplicaVigenteDto editada) =>
+        _datos is not null && _datos.Requisitos.SelectMany(r => r.NoAplica)
+            .Any(e => e.ExcepcionId == editada.ExcepcionId && e.Version == editada.Version);
+
     private sealed class Formulario
     {
+        /// <summary>La Version con la que se abrió ya no es la vigente: no se puede registrar hasta volver a abrir la fila.</summary>
+        public bool Obsoleto { get; set; }
         public Guid RequisitoId { get; init; }
         public string Nombre { get; init; } = string.Empty;
         public NoAplicaVigenteDto? Excepcion { get; init; }
