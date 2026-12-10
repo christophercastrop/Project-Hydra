@@ -1,7 +1,26 @@
 .prc-tabla { width: 100%; table-layout: fixed; }
 .prc-nombre { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.prc-acciones { text-align: right; white-space: nowrap; }
-.prc-tabla th:nth-child(2) { width: 120px; }
-.prc-tabla th:nth-child(3) { width: 210px; }
-.prc-tabla th:nth-child(4) { width: 230px; }
-.prc-tabla th:nth-child(5) { width: 136px; }
+.prc-acciones { text-align: right; }
+.prc-acciones ::deep .boton + .boton { margin-left: 6px; }
+.prc-tabla th:nth-child(2) { width: 140px; }
+.prc-tabla th:nth-child(3) { width: 170px; }
+.prc-tabla th:nth-child(4) { width: 200px; }
+.prc-tabla th:nth-child(5) { width: 220px; }
+.prc-na > td { background: var(--color-surface-subtle); }
+
+/* «No aplica» dentro de la fila del requisito (tarjetas 3 y 11). */
+.na-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; padding: 4px 0; }
+.na-campo { display: flex; flex-direction: column; gap: 6px; }
+.na-etiqueta { font-size: 13px; line-height: 18px; font-weight: 600; }
+.na-ayuda { margin: 0; font-size: 12px; line-height: 16px; color: var(--color-text-muted); }
+.na-fila { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.na-falta { margin: 0; font-size: 12px; line-height: 16px; color: var(--color-warning-700); }
+.na-form > .campo-error { grid-column: 1 / -1; margin: 0; }
+.na-pie { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.na-pie > .na-ayuda { margin-right: auto; }
+
+.na-segmentos { display: inline-flex; align-self: flex-start; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); overflow: hidden; }
+.na-segmentos button { border: 0; border-left: 1px solid var(--color-border-strong); background: var(--color-surface); color: var(--color-text); padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.na-segmentos button:first-child { border-left: 0; }
+.na-segmentos button[aria-pressed="true"] { background: var(--color-primary-50); color: var(--color-primary-700); font-weight: 600; }
+.na-segmentos button:focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: -2px; }

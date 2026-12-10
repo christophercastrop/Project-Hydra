@@ -16,8 +16,9 @@ namespace CaeManager.Architecture.Tests;
 ///
 /// <para>
 /// Las funciones <c>app_inbound_*</c> que dejan traza en <c>AccesosLecturaInbound</c> la insertan en la misma sentencia que da
-/// la lectura; dentro de una transacción del llamante, su rollback la borraría. <see cref="LectorPerfilesInboundEnBase"/> y
-/// <see cref="LectorDocumentosInboundEnBase"/> lo impiden con <c>ExigirFueraDeTransaccion</c>. El trinquete de texto
+/// la lectura; dentro de una transacción del llamante, su rollback la borraría. <see cref="LectorPerfilesInboundEnBase"/>,
+/// <see cref="LectorDocumentosInboundEnBase"/> y <see cref="LectorAsignacionesContratoTceEnBase"/> lo impiden con
+/// <c>ExigirFueraDeTransaccion</c>. El trinquete de texto
 /// <c>LectorPerfilesInboundFueraDeTransaccionTests</c> ve que se quite la llamada o una de sus dos condiciones, pero no un
 /// <c>return</c> anticipado antes de ella (revisión de la #349). Este trinquete usa Roslyn en Debug y Release para
 /// comprobar esas guardas y las del cotejo y vínculo por CIF y del registro de lectura en Sesión Privilegiada.
@@ -49,6 +50,7 @@ public class LectoresInboundGuardadosTests
     [
         (typeof(LectorPerfilesInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs"),
         (typeof(LectorDocumentosInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs"),
+        (typeof(LectorAsignacionesContratoTceEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs"),
     ];
 
     private static readonly (Type Tipo, string Ruta)[] AdaptadoresAcotados =
@@ -107,6 +109,7 @@ public class LectoresInboundGuardadosTests
     [Theory]
     [InlineData(typeof(LectorPerfilesInboundEnBase), new[] { "PerfilesDelContratoAsync" })]
     [InlineData(typeof(LectorDocumentosInboundEnBase), new[] { "DocumentosAutorizadosAsync", "ArchivoAutorizadoAsync" })]
+    [InlineData(typeof(LectorAsignacionesContratoTceEnBase), new[] { "AsignacionesDelContratoAsync" })]
     [InlineData(typeof(CotejoCifInboundEnBase), new[] { nameof(CotejoCifInboundEnBase.CotejarAsync) })]
     [InlineData(typeof(VinculoContratoPorCifEnBase), new[] { nameof(VinculoContratoPorCifEnBase.VincularAsync), "AuditarAsync" })]
     [InlineData(typeof(RegistroLecturaSesionPrivilegiada), new[] { nameof(RegistroLecturaSesionPrivilegiada.RegistrarAsync) })]
@@ -153,6 +156,18 @@ public class LectoresInboundGuardadosTests
             "        ExigirFueraDeTransaccion();\n        var filas",
             "        var filas",
             "sin la llamada a la guarda"
+        },
+        {
+            nameof(LectorAsignacionesContratoTceEnBase),
+            "        ExigirFueraDeTransaccion();\n        var filas",
+            "        var filas",
+            "la lectura de asignaciones del Tenant TCE sin la llamada a la guarda"
+        },
+        {
+            nameof(LectorAsignacionesContratoTceEnBase),
+            "        ExigirFueraDeTransaccion();\n        var filas",
+            "        if (contratoAccesoId == Guid.Empty) return [];\n        ExigirFueraDeTransaccion();\n        var filas",
+            "un return anticipado antes de la guarda en la lectura de asignaciones"
         },
         {
             nameof(LectorPerfilesInboundEnBase),

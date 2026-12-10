@@ -332,6 +332,14 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/DecisorAsignacionTrabajadorTceEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<string>($"SELECT app_inbound_tce_decidir_asignacion({contratoAccesoId}, {asignacionId}, {confirmar}, {superarCupo}) AS \"Value\"").ToListAsync(cancellationToken);""")] = 1,
 
+        // Leer las asignaciones de Trabajadores del Tenant TEC a un contrato del Tenant TCE (asignaciones confirmables, D2 y
+        // D7): app_inbound_tce_asignaciones_del_contrato de AnadeAsignacionesDelContratoParaTce. Asignación y Trabajador son
+        // del Tenant TEC y RLS los oculta a la conexión del Tenant TCE; la función toma el Tenant TCE del contexto firmado,
+        // exige el gate C1 a C3 del contrato y solo da el DNI de una asignación Confirmada. El contrato va interpolado como
+        // parámetro de la consulta, no como texto.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
+
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la
         // revalidación de la cookie buscan una cuenta antes de que exista
