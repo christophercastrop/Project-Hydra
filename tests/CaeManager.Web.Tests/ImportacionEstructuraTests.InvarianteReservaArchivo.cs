@@ -1,6 +1,8 @@
+using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Importacion.Commands.EjecutarImportacionMaestra;
 using CaeManager.Application.Importacion.Maestra;
+using CaeManager.Application.Importacion.Queries;
 using CaeManager.Domain.Common;
 using FluentAssertions;
 using Xunit;
@@ -180,7 +182,17 @@ public partial class ImportacionEstructuraTests
         await InvarianteReservaArchivoRetenido.ComprobarSalidaAsync(
             _presupuesto, "un análisis que falla por un motivo ajeno al archivo",
             () => Subir(cut, tamano: 1000), 1000,
-            () => Pulsar(Primario(cut)),
+            async () =>
+            {
+                await Pulsar(Primario(cut));
+
+                // El análisis se ejecutó de verdad (un clic sin efecto también dejaría 1000 retenidos) y la página volvió a la
+                // subida con el archivo a mano para reintentar.
+                servidor.De<AnalizarPlantillaMaestraQuery>().Should().ContainSingle("el clic tiene que lanzar el análisis");
+                Fase(cut).Should().Be("Subir");
+                cut.FindAll("[data-testid='est-archivo-listo']").Should().ContainSingle("el archivo sigue elegido");
+                Primario(cut).HasAttribute("disabled").Should().BeFalse("se puede reintentar sin volver a subirlo");
+            },
             // El archivo sigue retenido para reintentar sin volver a subirlo: es deliberado y lo suelta la salida siguiente.
             quedaEsperado: 1000);
 

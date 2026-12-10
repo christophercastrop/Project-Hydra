@@ -116,20 +116,30 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         var retener = new TaskCompletionSource();
         Task? lenta = null;
 
-        await InvarianteReservaArchivoRetenido.ComprobarSalidaAsync(
-            _presupuesto, "desmontar la página con la lectura del PDF en vuelo",
-            () =>
-            {
-                lenta = ElegirArchivoAsync(cut, new ArchivoNavegadorFalso("lenta.pdf", PdfDeUnaPagina()) { Retener = retener });
-                return Task.CompletedTask;
-            },
-            4 * LongitudPdfDelAlta,
-            async () =>
-            {
-                await cut.Instance.DisposeAsync();
-                retener.TrySetResult();
-                await lenta!;
-            });
+        try
+        {
+            await InvarianteReservaArchivoRetenido.ComprobarSalidaAsync(
+                _presupuesto, "desmontar la página con la lectura del PDF en vuelo",
+                () =>
+                {
+                    lenta = ElegirArchivoAsync(cut, new ArchivoNavegadorFalso("lenta.pdf", PdfDeUnaPagina()) { Retener = retener });
+                    return Task.CompletedTask;
+                },
+                4 * LongitudPdfDelAlta,
+                async () =>
+                {
+                    await cut.Instance.DisposeAsync();
+
+                    // La puerta del flujo sigue CERRADA: la lectura solo puede terminar si la página le pasó su token
+                    // (_ciclo.Token) y el desmontaje lo canceló. Con plazo: si no lo hizo, el test falla en vez de colgarse.
+                    await lenta!.WaitAsync(TimeSpan.FromSeconds(10));
+                });
+        }
+        finally
+        {
+            // Solo ahora se abre la puerta: abrirla antes dejaría que la lectura tardía terminara sola y se descartara.
+            retener.TrySetResult();
+        }
     }
 
     [Fact]
