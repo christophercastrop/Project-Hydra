@@ -230,7 +230,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData(null, "No se lee la fecha.")]
     [InlineData("Ilegible", "\t\t")]
     [InlineData("Ilegible", " \n ")]
-    [InlineData("Ilegible", "   ")]
+    [InlineData("Ilegible", "\u00a0\u2007\u202f")]
     public async Task Un_rechazo_sin_causa_o_con_un_motivo_solo_de_espacios_en_blanco_no_se_registra(string? causa, string motivo)
     {
         // Mata: un CHECK con la causa en un IN sin IS NOT NULL (NULL deja el IN en UNKNOWN y se acepta) o un btrim que solo
