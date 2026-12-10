@@ -27,6 +27,7 @@ public partial class InformacionDelCentroPagina : IDisposable
     [Inject] private TimeProvider Reloj { get; set; } = default!;
     [Inject] private IPresupuestoMemoriaDocumentos PresupuestoMemoria { get; set; } = default!;
     [Inject] private IStringLocalizer<TextosComunes> TextosArchivo { get; set; } = default!;
+    [Inject] private IStringLocalizer<Recursos.TextosInformacionDelCentro> TextosInformacion { get; set; } = default!;
 
     private static readonly IReadOnlyList<(TipoInformacion Tipo, string Etiqueta)> Tipos =
     [
@@ -97,9 +98,11 @@ public partial class InformacionDelCentroPagina : IDisposable
         : _errorCentros ? "No se pudieron cargar los Centros" : _centros!.Count == 0 ? "No hay Centros dados de alta." : null;
 
     // Sin hueco para volver a reservar el PDF tras un rechazo, el modal se queda sin nada que publicar: «Publicar versión nueva»
-    // se deshabilita con el motivo y el rechazo sigue a la vista; se cierra y se vuelve a «Editar documento», que parte de la
-    // lista recargada.
-    private string? MotivoSinPdf => _archivo is null ? PresupuestoMemoriaAgotadoException.MensajeUsuario : null;
+    // se deshabilita y el motivo se ve en el modal; se cierra y se vuelve a «Editar documento», que parte de la lista recargada.
+    // Texto aprobado por Chris el 2026-12-10.
+    private string? MotivoSinPdf => _archivo is null
+        ? TextosInformacion["VuelveAElegirPdf", TextosInformacion["EditarDocumento"].Value].Value
+        : null;
 
     private CentroInformacion? CentroElegido => (_centros ?? []).FirstOrDefault(c => c.Id.ToString() == _centroForm);
 

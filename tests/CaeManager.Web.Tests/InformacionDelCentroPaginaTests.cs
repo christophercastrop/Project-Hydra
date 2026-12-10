@@ -417,7 +417,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         cut.Markup.Should().Contain("Publicar la v6", "el modal no se cierra ni reabre el cajón por su cuenta");
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Publicar versión nueva").HasAttribute("disabled")
             .Should().BeTrue("sin PDF retenido no hay nada que publicar");
-        cut.Find("[data-pieza=sin-pdf]").TextContent.Should().Be(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario,
+        cut.Find("[data-pieza=sin-pdf]").TextContent.Should().Be("Vuelve a elegir el documento PDF: cierra y abre «Editar documento».",
             "el motivo se ve como texto, no solo en el title del botón");
         _presupuesto.Retenido.Should().Be(0);
         _servicio.Versiones.Should().ContainSingle();

@@ -99,7 +99,7 @@
                                 <h2>@sel.Nombre</h2>
                                 <div class="icn-meta"><span>@sel.Centro</span>·<span>@sel.Tipo</span>·<Badge Tono="TonoBadge.Info" Tamano="TamanoBadge.Pequeno">@(sel.Modalidad == ModalidadInformacion.Firmado ? "Firmado" : "Leído")</Badge></div>
                             </div>
-                            <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEdicion(sel)" data-accion="editar-documento">Editar documento</Boton></SoloConEscritura>
+                            <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEdicion(sel)" data-accion="editar-documento">@TextosInformacion["EditarDocumento"]</Boton></SoloConEscritura>
                         </div>
                         @if (sel.Pendiente)
                         {
@@ -134,7 +134,7 @@
     }
 </div>
 
-<DrawerFormulario @bind-Visible="_drawerVisible" @bind-Visible:after="SoltarSiSeCerro" Titulo="@(_edicion is null ? "Añadir documento" : "Editar documento")"
+<DrawerFormulario @bind-Visible="_drawerVisible" @bind-Visible:after="SoltarSiSeCerro" Titulo="@(_edicion is null ? "Añadir documento" : TextosInformacion["EditarDocumento"].Value)"
                   Subtitulo="@SubtituloDrawer" HayCambios="() => HayCambiosFormulario" Guardando="_guardando"
                   MensajeError="@_errorFormulario" HayErroresDeCampo="HayErroresDeCampo" OnGuardar="GuardarDrawerAsync"
                   TextoGuardar="@(_edicion is null ? "Añadir documento" : "Revisar la publicación")" TextoCancelar="Cancelar documento"
