@@ -16,9 +16,9 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 /// <summary>
 /// El alta de un contrato de acceso aplica en el servidor el mismo universo de Empresas contratistas que el selector del alta
-/// (AlcanceEmpresasContratistas, B-06): con Asignación de Cartera, su cartera más las contraparte sin Relación Empresarial; con
-/// papel Inbound, las contraparte sin rol y las Empresas contratistas de sus contratos de acceso, nunca un Cliente empresarial ni
-/// una Subcontrata de Outbound. Fuera de ese universo responde el mismo «no encontrado» que un Centro inexistente, sin el Id ni
+/// (AlcanceEmpresasContratistas, B-06): con Asignación de Cartera, su cartera más las contraparte libres (sin rol de Outbound en
+/// la fila ni Relación Empresarial); con papel Inbound, las contraparte libres y las Empresas contratistas de sus contratos de
+/// acceso, nunca un Cliente empresarial ni una Subcontrata de Outbound, tampoco sin relaciones (R2-01). Fuera de ese universo responde el mismo «no encontrado» que un Centro inexistente, sin el Id ni
 /// la razón social de la Empresa. El aislamiento de verdad entre Tenants (filtro de EF y RLS) no se prueba aquí: el doble de
 /// Empresas no filtra por Tenant, y por eso el caso de otro Tenant prueba que la comprobación de Application falla sola.
 /// <para>
@@ -262,5 +262,40 @@ public class CrearContratoAccesoAlcanceContratistaTests
     {
         // El selector no la ofrece y el alta mínima de Empresa contratista tampoco la reutiliza (EsEmpresaPropia).
         DebeRechazarseSinNombrarla(await CrearAsync(_propia, new AlcanceDatosServiceFalso()), _propia);
+    }
+
+    // ── R2-01: un Cliente empresarial o una Subcontrata sin ninguna Relación Empresarial no es contraparte libre ───────────
+
+    private Empresa SembrarSinRelaciones(bool cliente)
+    {
+        var empresa = cliente
+            ? Empresa.CrearComoCliente("Kappa Cliente Nuevo S.A.", "B10380285", esCritico: false, notas: null, ejecutivoUsuarioId: null)
+            : Empresa.CrearComoSubcontrata("Lambda Subcontrata Suelta S.L.", "B10380293", "Gestionada");
+        _empresas.ListaEmpresas.Add(TenantDeEntidad.Fijar(empresa, _tenant));
+        return empresa;
+    }
+
+    [Theory]
+    [InlineData(true, PapelActivo.TenantDeOrigen)]
+    [InlineData(false, PapelActivo.TenantDeOrigen)]
+    [InlineData(true, PapelActivo.Inbound)]
+    [InlineData(false, PapelActivo.Inbound)]
+    public async Task Un_Cliente_empresarial_o_una_Subcontrata_sin_relaciones_fuera_de_su_alcance_se_rechaza_sin_nombrarla(
+        bool cliente, PapelActivo papel)
+    {
+        var contratista = SembrarSinRelaciones(cliente);
+        IAlcanceDatosService alcance = papel == PapelActivo.Inbound ? new AlcanceDatosServiceFalso() : CarteraSoloA();
+
+        DebeRechazarseSinNombrarla(await CrearAsync(contratista, alcance, papel), contratista);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Control_con_el_Tenant_entero_un_Cliente_empresarial_o_una_Subcontrata_sin_relaciones_se_acepta(bool cliente)
+    {
+        var contratista = SembrarSinRelaciones(cliente);
+
+        DebeGuardarse(await CrearAsync(contratista, new AlcanceDatosServiceFalso()), contratista);
     }
 }

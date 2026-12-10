@@ -77,6 +77,38 @@ public class GestionarParticipacionesContratoAccesoTests
         _unidadDeTrabajo.VecesGuardado.Should().Be(1);
     }
 
+    /// <summary>
+    /// R2-01: un Cliente empresarial o una Subcontrata de Outbound sin ninguna Relación Empresarial no es contraparte libre. Con
+    /// la cartera acotada se rechaza; con el Tenant entero (control) se acepta, así que el rechazo viene del alcance.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Anadir_un_Cliente_empresarial_o_una_Subcontrata_sin_relaciones_solo_se_acepta_si_estan_en_su_alcance(
+        bool cliente, bool tenantEntero)
+    {
+        var outbound = TenantDeEntidad.Fijar(cliente
+            ? Empresa.CrearComoCliente("Kappa Cliente Nuevo S.A.", "B10380285", esCritico: false, notas: null, ejecutivoUsuarioId: null)
+            : Empresa.CrearComoSubcontrata("Lambda Subcontrata Suelta S.L.", "B10380293", "Gestionada"), _tenant);
+        _empresas.ListaEmpresas.Add(outbound);
+
+        var resultado = await AnadirAsync(_hoy, tenantEntero ? new AlcanceDatosServiceFalso() : _cartera, empresaContratistaId: outbound.Id);
+
+        if (tenantEntero)
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            _contrato.Participaciones.Should().Contain(p => p.EmpresaContratistaId == outbound.Id);
+        }
+        else
+        {
+            resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+            _contrato.Participaciones.Should().NotContain(p => p.EmpresaContratistaId == outbound.Id);
+            _unidadDeTrabajo.VecesGuardado.Should().Be(0);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
