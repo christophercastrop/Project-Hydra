@@ -27,8 +27,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// migración repite los privilegios.</item>
     /// <item>Devuelve la emisión y el vencimiento transcritos en la evidencia para aplicar los plazos del contrato de acceso.</item>
     /// <item>Indica si el tipo adjudicado del catálogo del Tenant TCE admite tolerancia (R-6) al valorar una evidencia Aceptada.</item>
-    /// <item>En las filas Aceptadas indica si hay algún rechazo de solo conclusión en el mismo contrato, tipo adjudicado y
-    /// sujeto, para aplicar R-6 al requisito entero. El indicador no identifica la evidencia rechazada.</item>
     /// <item>Una evidencia de solo conclusión de aptitud Aceptada no sale: el Tenant TCE la acepta también con la conclusión
     /// «No apto», que la función nunca revela, así que leerla como «Validado» daría al Tenant TEC un verde falso y leer la
     /// conclusión revelaría un dato de salud. Hasta que se decida cómo enseñarla, ese requerimiento sigue «Pendiente de
@@ -74,8 +72,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             CREATE FUNCTION public.app_inbound_tec_veredictos()
                 RETURNS TABLE("ContratoAccesoId" uuid, "DocumentoOrigenId" uuid, "TipoDocumentoId" uuid, "Estado" text,
                               "CausaRechazo" text, "MotivoRechazo" text, "FechaVeredictoUtc" timestamp with time zone,
-                              "FechaEmision" date, "FechaVencimiento" date, "TipoTceAdmiteTolerancia" boolean,
-                              "RequisitoTieneRechazoDeSoloConclusion" boolean)
+                              "FechaEmision" date, "FechaVencimiento" date, "TipoTceAdmiteTolerancia" boolean)
                 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
                 SET search_path TO 'pg_catalog', 'pg_temp'
                 AS $$
@@ -109,10 +106,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                            CASE WHEN e."Estado" = 'Aceptada'
                                   AND td."Grupo" NOT IN ('FormacionPrl', 'SegurosYMutua', 'VigilanciaDeLaSalud')
                                   AND td."Sensibilidad" IN ('SinDatosPersonales', 'DatosPersonales')
-                                THEN true ELSE false END,
-                           e."Estado" = 'Aceptada'
-                               AND pg_catalog.bool_or(e."Estado" = 'Rechazada' AND e."SoloConclusionAptitud") OVER (
-                                   PARTITION BY e."TenantId", e."ContratoAccesoId", e."TipoDocumentoId", e."TrabajadorOrigenId")
+                                THEN true ELSE false END
                       FROM public."EvidenciasInbound" e
                       JOIN public."ContratosAcceso" c ON c."TenantId" = e."TenantId" AND c."Id" = e."ContratoAccesoId"
                       JOIN public."TiposDocumento" td ON td."TenantId" = e."TenantId" AND td."Id" = e."TipoDocumentoId"

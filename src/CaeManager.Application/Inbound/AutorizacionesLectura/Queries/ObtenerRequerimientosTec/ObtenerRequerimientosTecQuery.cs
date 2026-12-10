@@ -320,7 +320,6 @@ public class ObtenerRequerimientosTecQueryHandler(
             if (aceptados.Count > 0)
             {
                 var bloqueantes = niveles.Where(nivel => nivel.BloqueaAcceso).ToList();
-                var hayRechazoDeSoloConclusion = aceptados.Any(d => d.Veredicto!.RequisitoTieneRechazoDeSoloConclusion);
                 // La tolerancia del catálogo del Tenant TCE permite el acceso sin prorrogar el vencimiento que ve el Tenant TEC.
                 var porNivel = (bloqueantes.Count > 0 ? bloqueantes : niveles).Select(nivel =>
                 {
@@ -328,7 +327,6 @@ public class ObtenerRequerimientosTecQueryHandler(
                     return ValoradorRequisitoInbound.MejorEvidencia(aceptados, candidata =>
                         ValoradorRequisitoInbound.ValorarVigencias(
                             plazos, candidata.Veredicto!.TipoTceAdmiteTolerancia ? nivel.ToleranciaDias ?? 0 : 0,
-                            requisitoRevelaSalud: hayRechazoDeSoloConclusion,
                             candidata.Veredicto.FechaEmision!.Value, candidata.Veredicto.FechaVencimiento, hoy));
                 });
                 var (evidencia, valoracion) = ValoradorRequisitoInbound.PeorNivel(porNivel, n => n.Resultado);

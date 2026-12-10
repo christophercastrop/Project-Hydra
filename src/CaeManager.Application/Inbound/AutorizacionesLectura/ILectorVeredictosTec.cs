@@ -33,8 +33,6 @@ public enum EstadoVeredictoTec
 /// Ambas se omiten en los rechazos de salud.
 /// <see cref="TipoTceAdmiteTolerancia"/> indica si el tipo adjudicado del catálogo del Tenant TCE admite tolerancia (R-6)
 /// para una evidencia Aceptada.
-/// <see cref="RequisitoTieneRechazoDeSoloConclusion"/> se informa en las filas Aceptadas para valorar el requisito completo
-/// (contrato, tipo adjudicado y sujeto), sin identificar qué evidencia de solo conclusión fue rechazada.
 /// </summary>
 public sealed record VeredictoTecDto(
     Guid ContratoAccesoId,
@@ -46,5 +44,4 @@ public sealed record VeredictoTecDto(
     DateTime FechaVeredictoUtc,
     DateOnly? FechaEmision,
     DateOnly? FechaVencimiento,
-    bool TipoTceAdmiteTolerancia,
-    bool RequisitoTieneRechazoDeSoloConclusion = false);
+    bool TipoTceAdmiteTolerancia);

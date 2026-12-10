@@ -360,7 +360,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     {
         (await ColumnasAsync(Funcion)).Should().Equal(
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
-            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia", "RequisitoTieneRechazoDeSoloConclusion");
+            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia");
     }
 
     [Fact]
@@ -442,14 +442,10 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             TipoTceAdmiteTolerancia: false));
         veredictos.Single(v => v.DocumentoOrigenId == _docAceptado).Should().Be(new VeredictoTecDto(
             _activo, _docAceptado, _formacion, EstadoVeredictoTec.Aceptada, null, null, Validada, EmisionEvidencia, VencimientoEvidencia,
-            TipoTceAdmiteTolerancia: false, RequisitoTieneRechazoDeSoloConclusion: true));
-        veredictos.Single(v => v.DocumentoOrigenId == _docRevalidado).RequisitoTieneRechazoDeSoloConclusion.Should().BeTrue();
-        veredictos.Single(v => v.DocumentoOrigenId == _docEmpresa).RequisitoTieneRechazoDeSoloConclusion.Should()
-            .BeFalse("el rechazo de un Trabajador no afecta al requisito de la Empresa contratista aunque coincidan el tipo y el contrato");
+            TipoTceAdmiteTolerancia: false));
         veredictos.Where(v => _deSalud.ContainsValue(v.DocumentoOrigenId)).Should().HaveCount(_deSalud.Count).And.OnlyContain(
             v => v.Estado == EstadoVeredictoTec.Rechazada && v.CausaRechazo == null && v.MotivoRechazo == null
-                && v.FechaEmision == null && v.FechaVencimiento == null && !v.TipoTceAdmiteTolerancia
-                && !v.RequisitoTieneRechazoDeSoloConclusion);
+                && v.FechaEmision == null && v.FechaVencimiento == null && !v.TipoTceAdmiteTolerancia);
     }
 
     private sealed record Fila(
