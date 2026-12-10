@@ -337,18 +337,28 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     {
         (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().HaveCount(3, "control positivo");
 
-        // Solo C3: la confirmación del par TEC–TCE deja de estar vigente; consentimiento (C1) y revocación del par (C2) intactos.
-        await using (var conexion = new NpgsqlConnection(_cadena))
+        var trazasPrevias = (await TrazasAsync()).Count;
+
+        // Solo C3: el Tenant TEC cambia su decisión sobre este Tenant TCE a un rechazo (primero cierra la vigente, una por
+        // par en todo instante, y luego da de alta la contraria), como en LecturaInboundBajoRuntimeTests.
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
         {
-            await conexion.OpenAsync();
-            await using var sustituir = new NpgsqlCommand(
-                """UPDATE public."ConfirmacionesTenantTce" SET "SustituidaEnUtc" = now() WHERE "TenantId" = @tec AND "TenantTceId" = @tce""", conexion);
-            sustituir.Parameters.AddWithValue("tec", _tec.Id);
-            sustituir.Parameters.AddWithValue("tce", _tce.Id);
-            (await sustituir.ExecuteNonQueryAsync()).Should().Be(1, "control: solo la confirmación de este par");
+            var vigente = await contexto.ConfirmacionesTenantTce.SingleAsync(c => c.TenantTceId == _tce.Id && c.SustituidaEnUtc == null);
+            var rechazo = vigente.CambiarDecision(_adminTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+            contexto.ConfirmacionesTenantTce.Add(rechazo);
+            await contexto.SaveChangesAsync();
+        }
+
+        // C1 y C2 siguen intactos: el consentimiento sin revocar y ninguna revocación del par.
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            (await contexto.ConsentimientosLecturaDocumental.CountAsync(c => c.RevocadoEnUtc == null)).Should().Be(1, "C1 sigue vigente");
+            (await contexto.RevocacionesLecturaTenantTce.CountAsync()).Should().Be(0, "C2: el par no tiene revocación");
         }
 
         (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().BeEmpty("C3: sin confirmación vigente del Tenant TCE, nada");
+        (await TrazasAsync()).Should().HaveCount(trazasPrevias, "una lectura que C3 niega no deja traza");
         (await LeerAsync(_otroTce.Id, _adminOtroTce, _deOtroTce)).Should().HaveCount(1, "la confirmación de OTRO_TCE sigue vigente");
     }
 
@@ -421,6 +431,8 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             var comandos = contexto.GetService<IMigrationsSqlGenerator>()
                 .Generate(new AnadeAsignacionesDelContratoParaTce().DownOperations, contexto.Model);
             comandos.Should().HaveCountGreaterThanOrEqualTo(3, "control: borra la función, quita el CHECK y lo vuelve a poner");
+            comandos.Should().OnlyContain(c => !c.TransactionSuppressed,
+                "el migrador ejecuta el Down en una sola transacción solo si ningún comando la suprime; si no, el borrado de la función sobreviviría al fallo del CHECK");
             await contexto.Database.OpenConnectionAsync();
             await using var transaccion = await contexto.Database.BeginTransactionAsync();
             var down = async () =>
