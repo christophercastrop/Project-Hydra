@@ -1,0 +1,262 @@
+using Bunit;
+using CaeManager.Application.Inbound.InformacionCentro;
+using CaeManager.Domain.Inbound.InformacionCentro;
+using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.TenantTec.Pages;
+using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
+using FluentAssertions;
+using Microsoft.AspNetCore.Components.Web;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
+using Xunit;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>
+/// «Firmar información del Centro» del Tenant TEC (tarjeta 24, B-29 PR 4), un test por estado: sin información publicada,
+/// publicada sin acuse, con acuse y versión nueva tras el acuse; y las dos modalidades (firmado con nombre y cargo, o de
+/// lectura). Recorte aprobado por Chris el 2026-12-10: sin bloqueo CA-8, sin declaración por Trabajador (Q-21) y sin «Guardar
+/// firmas» global. Qué Centros ve y quién puede acusar lo deciden los Commands y las consultas (Application e integración).
+/// </summary>
+public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
+{
+    private static readonly TimeSpan Plazo = TimeSpan.FromSeconds(5);
+    private static readonly byte[] Pdf = "%PDF-1.4 prueba"u8.ToArray();
+    private static readonly DateTime Publicada = new(2026, 12, 3, 9, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime Acusada = new(2026, 12, 5, 10, 30, 0, DateTimeKind.Utc);
+    private static readonly DateOnly Vence = new(2026, 12, 10);
+
+    private readonly ServicioFalso _servicio = new();
+
+    public FirmarInformacionCentroTecPaginaTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        Services.AddLogging();
+        Services.AddScoped<ToastService>();
+        Services.AddScoped<IInformacionCentroTenantTec>(_ => _servicio);
+    }
+
+    private sealed class ServicioFalso : IInformacionCentroTenantTec
+    {
+        public IReadOnlyList<InformacionCentroTecFilaDto> Filas { get; set; } = [];
+        public List<(Guid Version, string? Nombre, string? Cargo)> Acuses { get; } = [];
+        public string? ErrorAlAcusar { get; set; }
+        public bool FallaLaLectura { get; set; }
+        public PdfInformacionCentro? Descarga { get; set; } = new(Pdf, "normas.pdf");
+
+        public Task<IReadOnlyList<InformacionCentroTecFilaDto>> ListarAsync(CancellationToken ct = default) =>
+            FallaLaLectura ? throw new InvalidOperationException("detalle-interno-del-fallo") : Task.FromResult(Filas);
+
+        public Task<ResultadoAcuseInformacion> AcusarAsync(Guid versionId, string? firmanteNombre, string? firmanteCargo, CancellationToken ct = default)
+        {
+            Acuses.Add((versionId, firmanteNombre, firmanteCargo));
+            if (ErrorAlAcusar is not null)
+                return Task.FromResult(new ResultadoAcuseInformacion(ErrorAlAcusar));
+
+            // Como la base: la misma fila, ahora con su acuse.
+            Filas = Filas.Select(f => f.VersionId == versionId
+                ? f with { AcusadoEnUtc = Acusada, FirmanteNombre = firmanteNombre, FirmanteCargo = firmanteCargo }
+                : f).ToList();
+            return Task.FromResult(new ResultadoAcuseInformacion(null));
+        }
+
+        public Task<PdfInformacionCentro?> DescargarAsync(Guid versionId, CancellationToken ct = default) => Task.FromResult(Descarga);
+    }
+
+    private static InformacionCentroTecFilaDto Fila(
+        string nombre = "Información de riesgos", int numero = 1, ModalidadAcuseInformacion modalidad = ModalidadAcuseInformacion.Firmado,
+        DateTime? acusadoEnUtc = null, string? firmante = null, string? cargo = null, Guid? version = null) =>
+        new(Guid.NewGuid(), version ?? Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Planta Zaragoza Norte", nombre,
+            TipoInformacionCentro.InformacionRiesgos, modalidad, numero, Publicada, Vence, new string('a', 64),
+            acusadoEnUtc, firmante, cargo);
+
+    private IRenderedComponent<FirmarInformacionCentro> Mostrar(params InformacionCentroTecFilaDto[] filas)
+    {
+        _servicio.Filas = filas;
+        var cut = Render<FirmarInformacionCentro>();
+        if (filas.Length > 0)
+            cut.WaitForAssertion(() => cut.FindAll("[data-version]").Should().ContainSingle(), Plazo);
+        return cut;
+    }
+
+    // CampoTexto aplica lo escrito con retardo o al perder el foco, como al pulsar un botón.
+    private static async Task EscribirAsync(IRenderedComponent<FirmarInformacionCentro> cut, string selector, string texto)
+    {
+        await cut.Find(selector).InputAsync(new ChangeEventArgs { Value = texto });
+        await cut.Find(selector).BlurAsync(new FocusEventArgs());
+    }
+
+    private IReadOnlyList<ToastMensaje> Toasts => Services.GetRequiredService<ToastService>().Mensajes;
+
+    [Fact]
+    public void Sin_informacion_publicada_lo_dice_sin_formulario()
+    {
+        var cut = Mostrar();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Todavía no hay información del Centro publicada"));
+        cut.FindAll("[data-pieza=formulario-acuse]").Should().BeEmpty();
+        cut.FindAll("[data-accion=acusar]").Should().BeEmpty();
+        cut.FindAll("[data-accion=descargar-documento]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Publicada_sin_acuse_pide_nombre_cargo_y_lectura_antes_de_poder_firmar()
+    {
+        var fila = Fila();
+        var cut = Mostrar(fila);
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should()
+            .Contain("Pendiente de firmar · vence el 10/12/2026"));
+        cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("Planta Zaragoza Norte")
+            .And.Contain("Información de riesgos").And.Contain("versión 1").And.Contain("publicada el 03/12/2026");
+        cut.FindAll("[data-pieza=version-nueva]").Should().BeEmpty("la v1 no reabre ningún acuse anterior");
+        cut.Find("[data-accion=acusar]").TextContent.Trim().Should().Be("Firmar información");
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("falta todo");
+
+        await EscribirAsync(cut, "input[data-campo=nombre]", "  Javier Lacasa Pérez ");
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("falta marcar «He leído y recibido la información»");
+
+        cut.Find("input[data-campo=leido]").Change(true);
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeFalse();
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => _servicio.Acuses.Should().ContainSingle(), Plazo);
+        _servicio.Acuses.Single().Should().Be((fila.VersionId, "Javier Lacasa Pérez", "Administrador"));
+        await cut.WaitForAssertionAsync(() => Toasts.Select(t => t.Mensaje).Should().Contain("Acuse registrado."), Plazo);
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado el 05/12/2026"), Plazo);
+        cut.FindAll("[data-pieza=formulario-acuse]").Should().BeEmpty("un acuse registrado no se vuelve a firmar");
+    }
+
+    [Fact]
+    public void Con_acuse_enseña_quien_firmo_y_cuando_y_no_ofrece_firmar()
+    {
+        var cut = Mostrar(Fila(acusadoEnUtc: Acusada, firmante: "Javier Lacasa Pérez", cargo: "Administrador"));
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado el 05/12/2026"));
+        cut.Find("[data-pieza=firmante]").TextContent.Should().Contain("Firmado por Javier Lacasa Pérez, Administrador");
+        cut.FindAll("[data-pieza=formulario-acuse]").Should().BeEmpty();
+        cut.FindAll("[data-accion=acusar]").Should().BeEmpty();
+        cut.FindAll("[data-pieza=version-nueva]").Should().BeEmpty();
+        cut.Find("[data-accion=descargar-documento]").Should().NotBeNull("el documento acusado se puede volver a leer");
+    }
+
+    [Fact]
+    public async Task Una_version_nueva_tras_el_acuse_vuelve_a_pedir_la_firma()
+    {
+        // La v1 estaba acusada; la versión vigente es ya la v2 y, al ser otra versión, llega sin acuse.
+        var fila = Fila(numero: 2);
+        var cut = Mostrar(fila);
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=version-nueva]").TextContent.Should()
+            .Contain("Versión 2 publicada el 03/12/2026: vuelve a firmar."));
+        cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Pendiente de firmar · vence el 10/12/2026");
+        cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("versión 2");
+        cut.FindAll("[data-pieza=firmante]").Should().BeEmpty("el firmante de la versión anterior no se arrastra a la nueva");
+        cut.Find("[data-pieza=formulario-acuse]").Should().NotBeNull();
+        cut.Markup.Should().NotContain("Tu acuse anterior");
+
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => _servicio.Acuses.Should().ContainSingle().Which.Version.Should().Be(fila.VersionId), Plazo);
+    }
+
+    [Fact]
+    public async Task En_modalidad_de_lectura_no_pide_firmante_y_acusa_sin_nombre_ni_cargo()
+    {
+        var fila = Fila(modalidad: ModalidadAcuseInformacion.Leido);
+        var cut = Mostrar(fila);
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should()
+            .Contain("Pendiente de leer · vence el 10/12/2026"));
+        cut.FindAll("input[data-campo=nombre]").Should().BeEmpty();
+        cut.FindAll("input[data-campo=cargo]").Should().BeEmpty();
+        cut.Find("[data-accion=acusar]").TextContent.Trim().Should().Be("Confirmar la lectura");
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue();
+
+        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => _servicio.Acuses.Should().ContainSingle(), Plazo);
+        _servicio.Acuses.Single().Should().Be((fila.VersionId, null, null));
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Leído el 05/12/2026"), Plazo);
+        cut.FindAll("[data-pieza=firmante]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_el_acuse_falla_lo_dice_y_conserva_el_formulario()
+    {
+        _servicio.ErrorAlAcusar = "La versión ya no es la vigente.";
+        var cut = Mostrar(Fila());
+
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        cut.Find("input[data-campo=leido]").Change(true);
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("La versión ya no es la vigente."), Plazo);
+        cut.Find("[data-pieza=formulario-acuse]").Should().NotBeNull();
+        Toasts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Con_varios_documentos_hay_una_pestana_por_documento_y_cada_uno_conserva_su_estado()
+    {
+        var riesgos = Fila("Información de riesgos", acusadoEnUtc: Acusada, firmante: "Javier Lacasa Pérez", cargo: "Administrador");
+        var emergencia = Fila("Medidas de emergencia", modalidad: ModalidadAcuseInformacion.Leido);
+        var cut = Mostrar(riesgos, emergencia);
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
+        var pestanas = cut.FindAll("[role=tab]");
+        pestanas.Select(p => p.TextContent.Trim()).Should().BeEquivalentTo("Información de riesgos", "Medidas de emergencia");
+        cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado el 05/12/2026");
+
+        pestanas.Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Pendiente de leer"));
+    }
+
+    [Fact]
+    public async Task Descargar_el_documento_entrega_el_PDF_al_navegador_y_si_no_existe_lo_dice()
+    {
+        var modulo = JSInterop.SetupModule("./js/descarga-pdf-unido.js");
+        modulo.SetupVoid("descargarPdf", _ => true);
+        var cut = Mostrar(Fila());
+
+        await cut.Find("[data-accion=descargar-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => modulo.Invocations["descargarPdf"].Should().ContainSingle(), Plazo);
+        cut.FindAll("[data-pieza=error-descarga]").Should().BeEmpty();
+
+        _servicio.Descarga = null;
+        await cut.Find("[data-accion=descargar-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-descarga]").TextContent.Should()
+            .Contain("No se ha podido descargar el documento"), Plazo);
+        modulo.Invocations["descargarPdf"].Should().ContainSingle("un documento no encontrado no entrega nada");
+    }
+
+    [Fact]
+    public void Si_la_carga_falla_lo_dice_sin_detalle_del_error_ni_formulario()
+    {
+        _servicio.FallaLaLectura = true;
+        var cut = Render<FirmarInformacionCentro>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se han podido cargar los datos"));
+        cut.Markup.Should().NotContain("detalle-interno-del-fallo");
+        cut.FindAll("[data-pieza=formulario-acuse]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_pantalla_no_promete_el_bloqueo_ni_el_traslado_ni_usa_jerga_interna()
+    {
+        var cut = Mostrar(Fila(numero: 2));
+
+        cut.WaitForAssertion(() => cut.FindAll("[data-pieza=formulario-acuse]").Should().ContainSingle());
+        var texto = cut.Find(".contenedor-pagina").TextContent;
+        texto.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound", "Outbound", "InformacionRiesgos");
+        texto.Should().NotContainAny("no aptos", "asignar Trabajadores", "Declaración por Trabajador", "Guardar firmas", "Aplicar traslado");
+    }
+}

@@ -20,7 +20,12 @@
 
 <div class="contenedor-pagina lista-design">
     <CabeceraListado Titulo="@Textos["ReqTitulo"]"
-                     Contador="@(_cargando || _error || !_disponible ? null : _delCliente.Count)" />
+                     Contador="@(_cargando || _error || !_disponible ? null : _delCliente.Count)">
+        <Primaria>
+            @* B-29 PR 4 (tarjeta 24): la Información del Centro se lee y se firma en su propia pantalla. *@
+            <Boton Variante="VarianteBoton.Secundario" OnClick="IrAInformacionDelCentro" data-accion="firmar-informacion-centro">@Textos["IcTitulo"]</Boton>
+        </Primaria>
+    </CabeceraListado>
 
     @if (_cargando)
     {
@@ -309,6 +314,8 @@
             _detalle = null;
         }
     }
+
+    private void IrAInformacionDelCentro() => Navegacion.NavigateTo("/inbound/informacion-centro-tec");
 
     private void IrASubir(Guid id)
     {

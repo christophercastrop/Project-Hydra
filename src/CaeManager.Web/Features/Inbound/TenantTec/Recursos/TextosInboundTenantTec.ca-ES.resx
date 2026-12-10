@@ -963,4 +963,70 @@
   <data name="AvVigenciaDesde" xml:space="preserve">
     <value>Des del {0}</value>
   </data>
+  <data name="IcTitulo" xml:space="preserve">
+    <value>Signar informació del Centre</value>
+  </data>
+  <data name="IcSubtitulo" xml:space="preserve">
+    <value>Llegeix el document i signa l&apos;acusament com a Empresa contractista.</value>
+  </data>
+  <data name="IcVacioTitulo" xml:space="preserve">
+    <value>Encara no hi ha informació del Centre publicada</value>
+  </data>
+  <data name="IcVacioDescripcion" xml:space="preserve">
+    <value>Quan el titular del Centre la publiqui, podràs llegir-la i signar-la aquí.</value>
+  </data>
+  <data name="IcEtiquetaDocumentos" xml:space="preserve">
+    <value>Documents a signar</value>
+  </data>
+  <data name="IcDatosVersion" xml:space="preserve">
+    <value>{0} · {1} · versió {2} · publicada el {3}</value>
+  </data>
+  <data name="IcDescargar" xml:space="preserve">
+    <value>Descarrega el document</value>
+  </data>
+  <data name="IcEstadoFirmado" xml:space="preserve">
+    <value>Signat el {0}</value>
+  </data>
+  <data name="IcEstadoLeido" xml:space="preserve">
+    <value>Llegit el {0}</value>
+  </data>
+  <data name="IcFirmadoPor" xml:space="preserve">
+    <value>Signat per {0}</value>
+  </data>
+  <data name="IcPendienteFirmar" xml:space="preserve">
+    <value>Pendent de signar · venç el {0}</value>
+  </data>
+  <data name="IcPendienteLeer" xml:space="preserve">
+    <value>Pendent de llegir · venç el {0}</value>
+  </data>
+  <data name="IcVersionNuevaFirmar" xml:space="preserve">
+    <value>Versió {0} publicada el {1}: torna a signar.</value>
+  </data>
+  <data name="IcVersionNuevaLeer" xml:space="preserve">
+    <value>Versió {0} publicada el {1}: torna a llegir-la.</value>
+  </data>
+  <data name="IcNombre" xml:space="preserve">
+    <value>Nom de qui signa</value>
+  </data>
+  <data name="IcCargo" xml:space="preserve">
+    <value>Càrrec</value>
+  </data>
+  <data name="IcHeLeido" xml:space="preserve">
+    <value>He llegit i rebut la informació</value>
+  </data>
+  <data name="IcFirmar" xml:space="preserve">
+    <value>Signar informació</value>
+  </data>
+  <data name="IcConfirmarLectura" xml:space="preserve">
+    <value>Confirmar la lectura</value>
+  </data>
+  <data name="IcToastAcuse" xml:space="preserve">
+    <value>Acusament registrat.</value>
+  </data>
+  <data name="IcErrorAcuse" xml:space="preserve">
+    <value>No s&apos;ha pogut registrar l&apos;acusament. Torna-ho a provar.</value>
+  </data>
+  <data name="IcErrorDescarga" xml:space="preserve">
+    <value>No s&apos;ha pogut descarregar el document. Torna-ho a provar.</value>
+  </data>
 </root>

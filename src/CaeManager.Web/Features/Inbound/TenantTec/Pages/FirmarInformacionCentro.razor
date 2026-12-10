@@ -1,0 +1,264 @@
+@page "/inbound/informacion-centro-tec"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
+@implements IAsyncDisposable
+@using CaeManager.Application.Inbound.InformacionCentro
+@using CaeManager.Domain.Common
+@using CaeManager.Domain.Inbound.InformacionCentro
+@using CaeManager.Web.Features.Inbound.InformacionDelCentro.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@inject IInformacionCentroTenantTec Servicio
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IStringLocalizer<TextosInformacionDelCentro> TextosTipo
+@inject ToastService ToastService
+@inject IJSRuntime JS
+@inject ILogger<FirmarInformacionCentro> Registro
+
+@* Tarjeta 24 · Firmar información del Centro (Inbound, B-29 PR 4): el Tenant TEC lee la versión vigente de cada documento que el
+   Tenant TCE publicó y registra su acuse (firmado con nombre y cargo, o de lectura). Textos de la maqueta FirmarInfo con el recorte
+   que Chris aprobó el 2026-12-10 («Aprobado tal cual»): sin bloqueo CA-8 ni avisos de asignación, sin la declaración por
+   Trabajador (Q-21) y sin «Guardar firmas» global (cada acuse se guarda al firmar). El plazo es fijo, de 7 días (D-14). *@
+<LimiteDeErrores Pagina="this">
+<PageTitle>@Textos["IcTitulo"] — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{Textos["IcTitulo"]} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design">
+    <CabeceraListado Titulo="@Textos["IcTitulo"]" />
+    <p class="det-sub" data-pieza="subtitulo">@Textos["IcSubtitulo"]</p>
+
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="3" />
+    }
+    else if (_filas is null)
+    {
+        <EstadoVacio Titulo="@Textos["ErrorCarga"]" />
+    }
+    else if (_filas.Count == 0)
+    {
+        <EstadoVacio NombreIcono="documentos" Titulo="@Textos["IcVacioTitulo"]" Descripcion="@Textos["IcVacioDescripcion"]" />
+    }
+    else if (Seleccionada is { } fila)
+    {
+        @if (_filas.Count > 1)
+        {
+            <Pestanas Definiciones="_pestanas" PestanaActiva="@fila.VersionId.ToString()" PestanaActivaChanged="Elegir"
+                      EtiquetaGrupo="@Textos["IcEtiquetaDocumentos"]" Envolver="true" />
+        }
+
+        <section class="ic-documento" data-version="@fila.VersionId" aria-label="@fila.Nombre">
+            <div class="ic-cabecera">
+                <div>
+                    <strong>@fila.Nombre</strong>
+                    <div class="req-sub" data-pieza="datos-version">@Textos["IcDatosVersion", fila.Centro, EtiquetaTipo(fila.Tipo), fila.Numero, Fecha(DiaDeNegocio.De(fila.PublicadaEnUtc))]</div>
+                </div>
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado"
+                       OnClick="() => DescargarAsync(fila)" data-accion="descargar-documento">@Textos["IcDescargar"]</Boton>
+            </div>
+
+            <div class="ic-estado" data-pieza="estado-acuse">
+                @if (fila.AcusadoEnUtc is { } acusado)
+                {
+                    <Badge Tono="TonoBadge.Exito">@Textos[Firmado(fila) ? "IcEstadoFirmado" : "IcEstadoLeido", Fecha(DiaDeNegocio.De(acusado))]</Badge>
+                    @if (Firmado(fila) && !string.IsNullOrWhiteSpace(fila.FirmanteNombre))
+                    {
+                        <span class="req-sub" data-pieza="firmante">@Textos["IcFirmadoPor", string.IsNullOrWhiteSpace(fila.FirmanteCargo) ? fila.FirmanteNombre : $"{fila.FirmanteNombre}, {fila.FirmanteCargo}"]</span>
+                    }
+                }
+                else
+                {
+                    <Badge Tono="TonoBadge.Advertencia">@Textos[Firmado(fila) ? "IcPendienteFirmar" : "IcPendienteLeer", Fecha(fila.PlazoAcuseHasta)]</Badge>
+                }
+            </div>
+
+            @if (fila.AcusadoEnUtc is null)
+            {
+                @if (fila.Numero > 1)
+                {
+                    <div class="ic-aviso" role="status" data-pieza="version-nueva">@Textos[Firmado(fila) ? "IcVersionNuevaFirmar" : "IcVersionNuevaLeer", fila.Numero, Fecha(DiaDeNegocio.De(fila.PublicadaEnUtc))]</div>
+                }
+
+                <div class="ic-formulario" data-pieza="formulario-acuse">
+                    @if (Firmado(fila))
+                    {
+                        <div class="ic-dos">
+                            <CampoTexto Etiqueta="@Textos["IcNombre"].Value" Valor="@_nombre" ValorChanged="v => _nombre = v" data-campo="nombre" />
+                            <CampoTexto Etiqueta="@Textos["IcCargo"].Value" Valor="@_cargo" ValorChanged="v => _cargo = v" data-campo="cargo" />
+                        </div>
+                    }
+                    <label class="campo-checkbox">
+                        <input type="checkbox" checked="@_leido" @onchange="e => _leido = e.Value is true" data-campo="leido" />@Textos["IcHeLeido"]
+                    </label>
+                    @if (_errorAcuse is not null)
+                    {
+                        <p role="alert" class="det-motivo" data-pieza="error-acuse">@_errorAcuse</p>
+                    }
+                    <div>
+                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_ocupado || !PuedeAcusar(fila))"
+                               OnClick="() => AcusarAsync(fila)" data-accion="acusar">@Textos[Firmado(fila) ? "IcFirmar" : "IcConfirmarLectura"]</Boton>
+                    </div>
+                </div>
+            }
+
+            @if (_errorDescarga)
+            {
+                <p role="alert" class="det-motivo" data-pieza="error-descarga">@Textos["IcErrorDescarga"]</p>
+            }
+        </section>
+    }
+</div>
+</LimiteDeErrores>
+
+@code {
+    private IReadOnlyList<InformacionCentroTecFilaDto>? _filas;
+    private IReadOnlyList<PestanaDefinicion> _pestanas = [];
+    private bool _cargando = true;
+    private bool _ocupado;
+    private bool _errorDescarga;
+    private string? _errorAcuse;
+    private Guid _version;
+    private string _nombre = string.Empty;
+    private string _cargo = string.Empty;
+    private bool _leido;
+    private IJSObjectReference? _modulo;
+
+    private InformacionCentroTecFilaDto? Seleccionada =>
+        _filas?.FirstOrDefault(f => f.VersionId == _version) ?? _filas?.FirstOrDefault();
+
+    protected override async Task OnInitializedAsync() => await CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        try
+        {
+            _filas = await Servicio.ListarAsync();
+            _pestanas = _filas.Select(f => new PestanaDefinicion(f.VersionId.ToString(), f.Nombre)).ToList();
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            Registro.LogError(excepcion, "No se ha podido cargar la Información del Centro del Tenant TEC.");
+            _filas = null;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    private static bool Firmado(InformacionCentroTecFilaDto fila) => fila.Modalidad == ModalidadAcuseInformacion.Firmado;
+
+    private static string Fecha(DateOnly fecha) => PresentacionTenantTec.Fecha(fecha);
+
+    private string EtiquetaTipo(TipoInformacionCentro tipo) => TextosTipo[tipo switch
+    {
+        TipoInformacionCentro.InformacionRiesgos => "TipoRiesgos",
+        TipoInformacionCentro.MedidasEmergencia => "TipoEmergencia",
+        _ => "TipoOtra",
+    }].Value;
+
+    // Firmado pide nombre, cargo y la casilla; Leído, solo la casilla (sin firmante).
+    private bool PuedeAcusar(InformacionCentroTecFilaDto fila) =>
+        _leido && (!Firmado(fila) || (!string.IsNullOrWhiteSpace(_nombre) && !string.IsNullOrWhiteSpace(_cargo)));
+
+    private void Elegir(string id)
+    {
+        if (Guid.TryParse(id, out var version))
+        {
+            _version = version;
+            _errorAcuse = null;
+            _errorDescarga = false;
+            _nombre = string.Empty;
+            _cargo = string.Empty;
+            _leido = false;
+        }
+    }
+
+    private async Task AcusarAsync(InformacionCentroTecFilaDto fila)
+    {
+        if (_ocupado || !PuedeAcusar(fila))
+        {
+            return;
+        }
+
+        _ocupado = true;
+        _errorAcuse = null;
+        try
+        {
+            var firmado = Firmado(fila);
+            var resultado = await Servicio.AcusarAsync(
+                fila.VersionId, firmado ? _nombre.Trim() : null, firmado ? _cargo.Trim() : null);
+            if (!resultado.Exito)
+            {
+                _errorAcuse = string.IsNullOrWhiteSpace(resultado.Error) ? Textos["IcErrorAcuse"].Value : resultado.Error;
+                return;
+            }
+
+            ToastService.Mostrar(Textos["IcToastAcuse"], TonoToast.Exito);
+            _version = fila.VersionId;
+            _nombre = string.Empty;
+            _cargo = string.Empty;
+            _leido = false;
+            await CargarAsync();
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            Registro.LogWarning(excepcion, "No se ha podido registrar el acuse de la versión {VersionId}.", fila.VersionId);
+            _errorAcuse = Textos["IcErrorAcuse"].Value;
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+
+    private async Task DescargarAsync(InformacionCentroTecFilaDto fila)
+    {
+        if (_ocupado)
+        {
+            return;
+        }
+
+        _ocupado = true;
+        _errorDescarga = false;
+        try
+        {
+            var pdf = await Servicio.DescargarAsync(fila.VersionId);
+            if (pdf is null)
+            {
+                _errorDescarga = true;
+                return;
+            }
+
+            _modulo ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/descarga-pdf-unido.js");
+            using var referencia = new DotNetStreamReference(new MemoryStream(pdf.Contenido, writable: false));
+            await _modulo.InvokeVoidAsync("descargarPdf", pdf.Nombre, referencia);
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            Registro.LogWarning(excepcion, "No se ha podido descargar la versión {VersionId} de la Información del Centro.", fila.VersionId);
+            _errorDescarga = true;
+        }
+        finally
+        {
+            _ocupado = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_modulo is not null)
+        {
+            try
+            {
+                await _modulo.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+}
