@@ -21,7 +21,7 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
             t.HasCheckConstraint("CK_VeredictosInbound_Via", "\"Via\" IN ('Manual', 'Lote')");
             t.HasCheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
             t.HasCheckConstraint("CK_VeredictosInbound_HuellaOriginal", "\"HuellaOriginalSha256\" IS NULL OR \"HuellaOriginalSha256\" ~ '^[0-9a-f]{64}$'");
-            t.HasCheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado')");
+            t.HasCheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado', 'Descartado')");
             // Las causas de CausaRechazoEvidenciaInbound y «Incompleto», que «Marcar incompleto» registra como causa propia de un
             // rechazo (DECISION_LOG 2026-12-10, B-22); el valor del enum llega con la PR de Application.
             t.HasCheckConstraint(
@@ -36,11 +36,14 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
             t.HasCheckConstraint("CK_VeredictosInbound_Ventana", "\"EfectivoDesdeUtc\" = \"RegistradoEnUtc\" + interval '10 seconds'");
             t.HasCheckConstraint(
                 "CK_VeredictosInbound_EstadoCoherente",
-                "(\"Estado\" = 'EnVentana' AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL) " +
+                "(\"Estado\" = 'EnVentana' AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL " +
+                "AND \"DescartadoEnUtc\" IS NULL) " +
                 "OR (\"Estado\" = 'Deshecho' AND \"DeshechoEnUtc\" IS NOT NULL AND \"DeshechoEnUtc\" < \"EfectivoDesdeUtc\" " +
-                "AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL) " +
+                "AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL AND \"DescartadoEnUtc\" IS NULL) " +
                 "OR (\"Estado\" = 'Materializado' AND \"MaterializadoEnUtc\" IS NOT NULL AND \"MaterializadoEnUtc\" >= \"EfectivoDesdeUtc\" " +
-                "AND \"EvidenciaId\" IS NOT NULL AND \"DeshechoEnUtc\" IS NULL)");
+                "AND \"EvidenciaId\" IS NOT NULL AND \"DeshechoEnUtc\" IS NULL AND \"DescartadoEnUtc\" IS NULL) " +
+                "OR (\"Estado\" = 'Descartado' AND \"DescartadoEnUtc\" IS NOT NULL AND \"DescartadoEnUtc\" >= \"EfectivoDesdeUtc\" " +
+                "AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL)");
         });
         builder.HasKey(v => v.Id);
 
@@ -81,11 +84,8 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
             .HasConstraintName("FK_VeredictosInbound_EvidenciasInbound_DelMismoPar")
             .OnDelete(DeleteBehavior.Restrict);
 
-        // Una evidencia sale de un solo veredicto.
-        builder.HasIndex(v => new { v.TenantId, v.EvidenciaId })
-            .IsUnique()
-            .HasFilter("\"EvidenciaId\" IS NOT NULL")
-            .HasDatabaseName("IX_VeredictosInbound_UnoPorEvidencia");
+        // Sin índice único por evidencia: EvidenciasInbound ya admite una sola evidencia por par, y revalidarla (B-23) es otro
+        // veredicto del mismo par que se materializa sobre la misma evidencia.
 
         // Filtro global de Tenant centralizado en CaeManagerDbContext.OnModelCreating.
     }

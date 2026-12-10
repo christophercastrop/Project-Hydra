@@ -107,7 +107,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         privilegios.Should().BeEquivalentTo(
             "cae_app_runtime:SELECT", "cae_app_runtime:INSERT", "cae_app_soporte:SELECT",
             "cae_app_runtime:UPDATE:Estado", "cae_app_runtime:UPDATE:DeshechoEnUtc",
-            "cae_app_runtime:UPDATE:MaterializadoEnUtc", "cae_app_runtime:UPDATE:EvidenciaId");
+            "cae_app_runtime:UPDATE:MaterializadoEnUtc", "cae_app_runtime:UPDATE:DescartadoEnUtc", "cae_app_runtime:UPDATE:EvidenciaId");
     }
 
     [Fact]
@@ -199,17 +199,18 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_CHECK_rechaza_deshacer_cuando_ya_acabo_la_ventana()
+    public async Task Deshacer_dentro_de_la_ventana_con_una_hora_que_no_es_la_de_ahora_no_pasa()
     {
+        // Mata: aceptar la hora de la transición que escribe la aplicación (la Auditoría registraría una hora falsa).
         var id = await RegistrarAsync(_gestora);
         await using var tce = Contexto(_tce.Id, _gestora);
 
-        var tarde = () => tce.Database.ExecuteSqlInterpolatedAsync(
+        var falsificada = () => tce.Database.ExecuteSqlInterpolatedAsync(
             $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "EfectivoDesdeUtc" WHERE "Id" = {id}""");
 
-        var excepcion = (await tarde.Should().ThrowAsync<PostgresException>()).Which;
+        var excepcion = (await falsificada.Should().ThrowAsync<PostgresException>()).Which;
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
-        excepcion.ConstraintName.Should().Be("CK_VeredictosInbound_EstadoCoherente");
+        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
     }
 
     [Theory]
@@ -264,6 +265,31 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         var excepcion = (await pronto.Should().ThrowAsync<PostgresException>()).Which;
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
         excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+
+        // Mata: descartar en ventana, que quitaría a la gestora su Deshacer.
+        var descartar = () => tce.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Descartado', "DescartadoEnUtc" = "EfectivoDesdeUtc" WHERE "Id" = {id}""");
+        (await descartar.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+    }
+
+    [Fact]
+    public async Task Pasada_la_ventana_un_veredicto_sin_efectos_se_descarta_y_libera_su_par()
+    {
+        // Mata: un veredicto que ya no puede materializarse se queda en ventana para siempre y bloquea su par.
+        var documento = Guid.NewGuid();
+        var id = await RegistrarAsync(_gestora, documento);
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+
+        await using (var tce = Contexto(_tce.Id, _gestora))
+        {
+            var veredicto = await tce.VeredictosInbound.SingleAsync(v => v.Id == id);
+            veredicto.Descartar(DateTime.UtcNow);
+            await tce.SaveChangesAsync();
+        }
+
+        await RegistrarAsync(_gestora, documento);
+        await using var lectura = Contexto(_tce.Id, _gestora);
+        (await lectura.VeredictosInbound.SingleAsync(v => v.Id == id)).Estado.Should().Be(EstadoVeredictoInbound.Descartado);
     }
 
     [Fact]
@@ -290,6 +316,11 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
             var conOtra = () => tarde.Database.ExecuteSqlInterpolatedAsync(
                 $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = now(), "EvidenciaId" = {deOtroPar} WHERE "Id" = {id}""");
             (await conOtra.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+
+            // Mata: materializar con una hora inventada, que la Auditoría registraría como cierta.
+            var conOtraHora = () => tarde.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = TIMESTAMPTZ '9999-12-31 00:00:00+00', "EvidenciaId" = {propia} WHERE "Id" = {id}""");
+            (await conOtraHora.Should().ThrowAsync<PostgresException>()).Which.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
         }
 
         await using (var tce = Contexto(_tce.Id, _gestora))

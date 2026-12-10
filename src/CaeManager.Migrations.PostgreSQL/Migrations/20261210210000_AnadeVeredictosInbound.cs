@@ -11,17 +11,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// 10 s son la PR siguiente.
     /// <para>
     /// <c>VeredictosInbound</c> vive en el Tenant TCE. Runtime: SELECT, INSERT y UPDATE solo de las columnas de la transición
-    /// (<c>Estado</c>, <c>DeshechoEnUtc</c>, <c>MaterializadoEnUtc</c>, <c>EvidenciaId</c>); sin DELETE, como
+    /// (<c>Estado</c>, <c>DeshechoEnUtc</c>, <c>MaterializadoEnUtc</c>, <c>DescartadoEnUtc</c>, <c>EvidenciaId</c>); sin DELETE, como
     /// <c>EvidenciasInbound</c>: un veredicto deshecho se conserva como hecho. Soporte TALVEG: SELECT dentro del Tenant de su
     /// contexto, como en <c>EvidenciasInbound</c>. Aprovisionamiento: nada.
     /// </para>
     /// <para>
     /// El disparador <c>TR_VeredictosInbound_SoloAvanza</c>, sin SECURITY DEFINER y para cualquier rol: la fila nace en
-    /// ventana, avanza una sola vez a Deshecho o a Materializado y no cambia nada más. El veredicto lo registra el usuario
+    /// ventana, avanza una sola vez a Deshecho, a Materializado o a Descartado y no cambia nada más. El veredicto lo registra el usuario
     /// del contexto firmado, y solo ese usuario lo deshace (el «mismo Gestor CAE» del plan); sin usuario en el contexto,
     /// falla cerrado. La ventana se mide con el reloj de la base (<c>clock_timestamp()</c>): el veredicto nace con la hora de
     /// ahora, con 5 s de tolerancia por el desfase entre la aplicación y la base; deshacerlo exige llegar antes de
-    /// <c>EfectivoDesdeUtc</c> y materializarlo, haberlo pasado. Los CHECK fijan la ventana de 10 s y la coherencia de cada
+    /// <c>EfectivoDesdeUtc</c>, y materializarlo o descartarlo, haberlo pasado; la hora de cada transición es también la de
+    /// ahora, con la misma tolerancia. Descartado es la salida de un veredicto cuyos efectos ya no pueden aplicarse: sin ella
+    /// quedaría en ventana y bloquearía su par. Los CHECK fijan la ventana de 10 s y la coherencia de cada
     /// estado, y la FK hacia la evidencia lleva el par (contrato, Documento original): la evidencia es la del mismo par.
     /// </para>
     /// </summary>
@@ -36,7 +38,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id()));
             REVOKE ALL ON TABLE public."VeredictosInbound" FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
             GRANT SELECT, INSERT ON TABLE public."VeredictosInbound" TO cae_app_runtime;
-            GRANT UPDATE ("Estado", "DeshechoEnUtc", "MaterializadoEnUtc", "EvidenciaId") ON TABLE public."VeredictosInbound" TO cae_app_runtime;
+            GRANT UPDATE ("Estado", "DeshechoEnUtc", "MaterializadoEnUtc", "DescartadoEnUtc", "EvidenciaId") ON TABLE public."VeredictosInbound" TO cae_app_runtime;
             GRANT SELECT ON TABLE public."VeredictosInbound" TO cae_app_soporte;
 
             CREATE FUNCTION public.veredicto_inbound_solo_avanza() RETURNS trigger
@@ -82,7 +84,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                    OR NEW."RegistradoEnUtc" IS DISTINCT FROM OLD."RegistradoEnUtc"
                    OR NEW."EfectivoDesdeUtc" IS DISTINCT FROM OLD."EfectivoDesdeUtc"
                 THEN
-                    RAISE EXCEPTION 'El veredicto % solo cambia al deshacerse o al materializarse.', OLD."Id"
+                    RAISE EXCEPTION 'El veredicto % solo cambia al deshacerse, al materializarse o al descartarse.', OLD."Id"
                         USING ERRCODE = 'check_violation';
                 END IF;
                 IF NEW."Estado" = 'Deshecho' THEN
@@ -95,9 +97,25 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         RAISE EXCEPTION 'El plazo para deshacer el veredicto % ha pasado.', OLD."Id"
                             USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase';
                     END IF;
-                ELSIF NEW."Estado" = 'Materializado' AND NOT (pg_catalog.clock_timestamp() >= OLD."EfectivoDesdeUtc") THEN
-                    RAISE EXCEPTION 'El veredicto % no se materializa antes de que acabe su ventana.', OLD."Id"
-                        USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase';
+                    IF NEW."DeshechoEnUtc" < pg_catalog.clock_timestamp() - interval '5 seconds'
+                       OR NEW."DeshechoEnUtc" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN
+                        RAISE EXCEPTION 'El veredicto % se deshace con la hora de ahora.', OLD."Id"
+                            USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase';
+                    END IF;
+                ELSIF NEW."Estado" = 'Materializado' THEN
+                    IF NOT (pg_catalog.clock_timestamp() >= OLD."EfectivoDesdeUtc")
+                       OR NEW."MaterializadoEnUtc" < pg_catalog.clock_timestamp() - interval '5 seconds'
+                       OR NEW."MaterializadoEnUtc" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN
+                        RAISE EXCEPTION 'El veredicto % se materializa al acabar su ventana y con la hora de ahora.', OLD."Id"
+                            USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase';
+                    END IF;
+                ELSIF NEW."Estado" = 'Descartado' THEN
+                    IF NOT (pg_catalog.clock_timestamp() >= OLD."EfectivoDesdeUtc")
+                       OR NEW."DescartadoEnUtc" < pg_catalog.clock_timestamp() - interval '5 seconds'
+                       OR NEW."DescartadoEnUtc" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN
+                        RAISE EXCEPTION 'El veredicto % se descarta al acabar su ventana y con la hora de ahora.', OLD."Id"
+                            USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase';
+                    END IF;
                 END IF;
                 RETURN NEW;
             END;
@@ -162,14 +180,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     Estado = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     DeshechoEnUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     MaterializadoEnUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    DescartadoEnUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
                     EvidenciaId = table.Column<Guid>(type: "uuid", nullable: true),
                     TenantId = table.Column<Guid>(type: "uuid", nullable: false)
                 },
                 constraints: table =>
                 {
                     table.PrimaryKey("PK_VeredictosInbound", x => x.Id);
-                    table.CheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado')");
-                    table.CheckConstraint("CK_VeredictosInbound_EstadoCoherente", "(\"Estado\" = 'EnVentana' AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL) OR (\"Estado\" = 'Deshecho' AND \"DeshechoEnUtc\" IS NOT NULL AND \"DeshechoEnUtc\" < \"EfectivoDesdeUtc\" AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL) OR (\"Estado\" = 'Materializado' AND \"MaterializadoEnUtc\" IS NOT NULL AND \"MaterializadoEnUtc\" >= \"EfectivoDesdeUtc\" AND \"EvidenciaId\" IS NOT NULL AND \"DeshechoEnUtc\" IS NULL)");
+                    table.CheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado', 'Descartado')");
+                    table.CheckConstraint("CK_VeredictosInbound_EstadoCoherente", "(\"Estado\" = 'EnVentana' AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL AND \"DescartadoEnUtc\" IS NULL) OR (\"Estado\" = 'Deshecho' AND \"DeshechoEnUtc\" IS NOT NULL AND \"DeshechoEnUtc\" < \"EfectivoDesdeUtc\" AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL AND \"DescartadoEnUtc\" IS NULL) OR (\"Estado\" = 'Materializado' AND \"MaterializadoEnUtc\" IS NOT NULL AND \"MaterializadoEnUtc\" >= \"EfectivoDesdeUtc\" AND \"EvidenciaId\" IS NOT NULL AND \"DeshechoEnUtc\" IS NULL AND \"DescartadoEnUtc\" IS NULL) OR (\"Estado\" = 'Descartado' AND \"DescartadoEnUtc\" IS NOT NULL AND \"DescartadoEnUtc\" >= \"EfectivoDesdeUtc\" AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL)");
                     table.CheckConstraint("CK_VeredictosInbound_HuellaOriginal", "\"HuellaOriginalSha256\" IS NULL OR \"HuellaOriginalSha256\" ~ '^[0-9a-f]{64}$'");
                     table.CheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
                     table.CheckConstraint("CK_VeredictosInbound_Rechazo", "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL) OR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IN ('Ilegible', 'DocumentoEquivocado', 'DatosErroneos', 'CaducadoAlPresentar', 'FaltaFirmaOSello', 'FormatoNoAdmitido', 'Otro', 'Incompleto') AND \"MotivoRechazo\" IS NOT NULL AND btrim(\"MotivoRechazo\") <> '')");
@@ -219,13 +238,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 columns: new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId" },
                 unique: true,
                 filter: "\"Estado\" = 'EnVentana'");
-
-            migrationBuilder.CreateIndex(
-                name: "IX_VeredictosInbound_UnoPorEvidencia",
-                table: "VeredictosInbound",
-                columns: new[] { "TenantId", "EvidenciaId" },
-                unique: true,
-                filter: "\"EvidenciaId\" IS NOT NULL");
 
             migrationBuilder.Sql(TablaVeredictos);
         }

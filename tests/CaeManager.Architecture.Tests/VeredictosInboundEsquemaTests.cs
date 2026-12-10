@@ -50,7 +50,7 @@ public class VeredictosInboundEsquemaTests
         var normalizado = Normalizar(AnadeVeredictosInbound.TablaVeredictos);
 
         normalizado.Should().Contain($"GRANT SELECT, INSERT ON TABLE {Veredictos} TO cae_app_runtime;")
-            .And.Contain($"GRANT UPDATE (\"Estado\", \"DeshechoEnUtc\", \"MaterializadoEnUtc\", \"EvidenciaId\") ON TABLE {Veredictos} TO cae_app_runtime;")
+            .And.Contain($"GRANT UPDATE (\"Estado\", \"DeshechoEnUtc\", \"MaterializadoEnUtc\", \"DescartadoEnUtc\", \"EvidenciaId\") ON TABLE {Veredictos} TO cae_app_runtime;")
             .And.Contain($"CREATE TRIGGER \"TR_VeredictosInbound_SoloAvanza\" BEFORE INSERT OR UPDATE ON {Veredictos}");
         Regex.Matches(normalizado, @"GRANT [^;]*DELETE").Should().BeEmpty("un veredicto deshecho se conserva como hecho");
         Regex.Matches(normalizado, @"GRANT [^;]*UPDATE ON TABLE").Should().BeEmpty("el UPDATE es por columnas");
@@ -85,15 +85,21 @@ public class VeredictosInboundEsquemaTests
         Cuerpo.Should().Contain("OR NEW.\"RegistradoEnUtc\" < pg_catalog.clock_timestamp() - interval '5 seconds' " +
                 "OR NEW.\"RegistradoEnUtc\" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN RAISE EXCEPTION")
             .And.Contain("IF NOT (pg_catalog.clock_timestamp() < OLD.\"EfectivoDesdeUtc\") OR NOT (NEW.\"DeshechoEnUtc\" >= OLD.\"RegistradoEnUtc\") THEN RAISE EXCEPTION")
-            .And.Contain("ELSIF NEW.\"Estado\" = 'Materializado' AND NOT (pg_catalog.clock_timestamp() >= OLD.\"EfectivoDesdeUtc\") THEN RAISE EXCEPTION");
-        Regex.Matches(Cuerpo, "CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase'").Count.Should().Be(3);
+            .And.Contain("IF NEW.\"DeshechoEnUtc\" < pg_catalog.clock_timestamp() - interval '5 seconds' " +
+                "OR NEW.\"DeshechoEnUtc\" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN RAISE EXCEPTION");
+        foreach (var (estado, columna) in new[] { ("Materializado", "MaterializadoEnUtc"), ("Descartado", "DescartadoEnUtc") })
+            Cuerpo.Should().Contain($"ELSIF NEW.\"Estado\" = '{estado}' THEN IF NOT (pg_catalog.clock_timestamp() >= OLD.\"EfectivoDesdeUtc\") " +
+                $"OR NEW.\"{columna}\" < pg_catalog.clock_timestamp() - interval '5 seconds' " +
+                $"OR NEW.\"{columna}\" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN RAISE EXCEPTION");
+        Regex.Matches(Cuerpo, "CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase'").Count.Should().Be(5);
         Cuerpo.Should().NotContain(" now()").And.NotContain("current_timestamp");
     }
 
     [Fact]
-    public void Un_veredicto_solo_se_materializa_con_una_evidencia_de_su_par_y_cada_evidencia_tiene_un_veredicto()
+    public void Un_veredicto_solo_se_materializa_con_una_evidencia_de_su_par()
     {
-        // Mata: una FK solo a EvidenciaId (otra evidencia del mismo Tenant valdría) o quitar el índice único por evidencia.
+        // Mata: una FK solo a EvidenciaId (otra evidencia del mismo Tenant valdría). Sin índice único por evidencia: revalidar
+        // (B-23) es otro veredicto del mismo par sobre la misma evidencia.
         var up = new AnadeVeredictosInbound().UpOperations;
         var tabla = up.OfType<CreateTableOperation>().Single(t => t.Name == "VeredictosInbound");
 
@@ -101,8 +107,7 @@ public class VeredictosInboundEsquemaTests
             && f.PrincipalTable == "EvidenciasInbound"
             && f.Columns.SequenceEqual(new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EvidenciaId" })
             && f.PrincipalColumns!.SequenceEqual(new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "Id" }));
-        up.OfType<CreateIndexOperation>().Should().ContainSingle(i => i.Name == "IX_VeredictosInbound_UnoPorEvidencia" && i.IsUnique
-            && i.Filter == "\"EvidenciaId\" IS NOT NULL");
+        up.OfType<CreateIndexOperation>().Should().NotContain(i => i.Table == "VeredictosInbound" && i.IsUnique && i.Columns.Contains("EvidenciaId"));
     }
 
     [Fact]
@@ -110,7 +115,7 @@ public class VeredictosInboundEsquemaTests
     {
         // Mata: dejar una columna nueva fuera de la lista de inmutables. La lista sale de la tabla creada, no de memoria.
         var tabla = new AnadeVeredictosInbound().UpOperations.OfType<CreateTableOperation>().Single(t => t.Name == "VeredictosInbound");
-        string[] transicion = ["Estado", "DeshechoEnUtc", "MaterializadoEnUtc", "EvidenciaId"];
+        string[] transicion = ["Estado", "DeshechoEnUtc", "MaterializadoEnUtc", "DescartadoEnUtc", "EvidenciaId"];
 
         foreach (var columna in tabla.Columns.Select(c => c.Name).Except(transicion))
             Cuerpo.Should().Contain($"NEW.\"{columna}\" IS DISTINCT FROM OLD.\"{columna}\"", $"«{columna}» no cambia tras nacer");
@@ -130,7 +135,8 @@ public class VeredictosInboundEsquemaTests
              "CK_VeredictosInbound_EstadoCoherente", "CK_VeredictosInbound_VencimientoNoAnteriorAEmision"]);
         tabla.CheckConstraints.Single(c => c.Name == "CK_VeredictosInbound_EstadoCoherente").Sql
             .Should().Contain("\"DeshechoEnUtc\" < \"EfectivoDesdeUtc\"")
-            .And.Contain("\"MaterializadoEnUtc\" >= \"EfectivoDesdeUtc\"");
+            .And.Contain("\"MaterializadoEnUtc\" >= \"EfectivoDesdeUtc\"")
+            .And.Contain("\"Estado\" = 'Descartado' AND \"DescartadoEnUtc\" IS NOT NULL AND \"DescartadoEnUtc\" >= \"EfectivoDesdeUtc\"");
         up.OfType<CreateIndexOperation>().Should().ContainSingle(i => i.Name == "IX_VeredictosInbound_UnoEnVentana" && i.IsUnique
             && i.Filter == "\"Estado\" = 'EnVentana'"
             && i.Columns.SequenceEqual(new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId" }));

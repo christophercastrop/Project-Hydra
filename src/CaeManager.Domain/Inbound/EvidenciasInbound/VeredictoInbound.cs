@@ -36,6 +36,13 @@ public enum EstadoVeredictoInbound
 
     /// <summary>Pasada la ventana, sus efectos ya se aplicaron: la evidencia existe y la fila la nombra.</summary>
     Materializado,
+
+    /// <summary>
+    /// Pasada la ventana, sus efectos ya no pueden aplicarse (el original cambió o ya no se puede leer): no deja evidencia,
+    /// ni copia, ni aviso, y libera el par para un veredicto nuevo. Sin esta salida, el veredicto quedaría en ventana para
+    /// siempre y bloquearía su par.
+    /// </summary>
+    Descartado,
 }
 
 /// <summary>
@@ -64,8 +71,8 @@ public enum EstadoVeredictoInbound
 /// el momento del reloj de la base (con una tolerancia de <c>5 s</c> por el desfase entre la aplicación y la base) y a nombre
 /// del usuario del contexto firmado, avanza una sola vez desde <see cref="EstadoVeredictoInbound.EnVentana"/>, deshacer exige
 /// el mismo usuario y llegar antes de <see cref="EfectivoDesdeUtc"/> según el reloj de la base, y materializar exige haberlo
-/// pasado, también según el reloj de la base. La evidencia de la materialización es del mismo par (contrato, Documento
-/// original) y de un solo veredicto.
+/// pasado, también según el reloj de la base, igual que descartarlo. La hora de cada transición es la del reloj de la base,
+/// con la misma tolerancia. La evidencia de la materialización es del mismo par (contrato, Documento original).
 /// </para>
 /// </summary>
 public class VeredictoInbound : EntidadConTenant
@@ -113,6 +120,7 @@ public class VeredictoInbound : EntidadConTenant
     public EstadoVeredictoInbound Estado { get; private set; }
     public DateTime? DeshechoEnUtc { get; private set; }
     public DateTime? MaterializadoEnUtc { get; private set; }
+    public DateTime? DescartadoEnUtc { get; private set; }
 
     /// <summary>La evidencia que dejó la materialización (FK compuesta). Solo en <see cref="EstadoVeredictoInbound.Materializado"/>.</summary>
     public Guid? EvidenciaId { get; private set; }
@@ -212,6 +220,22 @@ public class VeredictoInbound : EntidadConTenant
         Estado = EstadoVeredictoInbound.Materializado;
         MaterializadoEnUtc = ahoraUtc;
         EvidenciaId = evidenciaId;
+    }
+
+    /// <summary>
+    /// Anota que, pasada la ventana, los efectos ya no pueden aplicarse: el veredicto no deja evidencia y el par queda libre
+    /// para decidir de nuevo. Quien lo descarta explica el motivo en la Auditoría.
+    /// </summary>
+    public void Descartar(DateTime ahoraUtc)
+    {
+        ExigirUtc(ahoraUtc);
+        if (Estado != EstadoVeredictoInbound.EnVentana)
+            throw new InvalidOperationException("Solo un veredicto en su ventana se descarta.");
+        if (ahoraUtc < EfectivoDesdeUtc)
+            throw new InvalidOperationException("El veredicto no se descarta antes de que acabe su ventana: dentro de ella se deshace.");
+
+        Estado = EstadoVeredictoInbound.Descartado;
+        DescartadoEnUtc = ahoraUtc;
     }
 
     private static void ExigirUtc(DateTime momento)

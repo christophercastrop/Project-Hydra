@@ -176,6 +176,33 @@ public class VeredictoInboundTests
 
         veredicto.Invoking(v => v.Deshacer(Gestor, DateTime.SpecifyKind(Ahora.AddSeconds(1), DateTimeKind.Local))).Should().Throw<ArgumentException>();
         veredicto.Invoking(v => v.Materializar(Guid.NewGuid(), local)).Should().Throw<ArgumentException>();
+        veredicto.Invoking(v => v.Descartar(local)).Should().Throw<ArgumentException>();
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
+
+    [Fact]
+    public void Pasada_la_ventana_se_descarta_sin_evidencia_y_ya_no_cambia()
+    {
+        var veredicto = Validado();
+
+        veredicto.Descartar(Ahora.AddSeconds(10));
+
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+        veredicto.DescartadoEnUtc.Should().Be(Ahora.AddSeconds(10));
+        veredicto.EvidenciaId.Should().BeNull();
+        veredicto.Invoking(v => v.Materializar(Guid.NewGuid(), Ahora.AddSeconds(11))).Should().Throw<InvalidOperationException>();
+        veredicto.Invoking(v => v.Descartar(Ahora.AddSeconds(11))).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Dentro_de_la_ventana_no_se_descarta_ni_un_deshecho_se_descarta()
+    {
+        // Mata: descartar en ventana, que quitaría a quien lo dio su Deshacer.
+        var veredicto = Validado();
+        veredicto.Invoking(v => v.Descartar(Ahora.AddSeconds(9.999))).Should().Throw<InvalidOperationException>().WithMessage("*antes de que acabe*");
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+
+        veredicto.Deshacer(Gestor, Ahora.AddSeconds(1));
+        veredicto.Invoking(v => v.Descartar(Ahora.AddSeconds(11))).Should().Throw<InvalidOperationException>();
     }
 }
