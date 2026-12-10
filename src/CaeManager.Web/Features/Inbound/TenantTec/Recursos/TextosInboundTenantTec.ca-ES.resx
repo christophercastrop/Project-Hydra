@@ -1018,7 +1018,7 @@
     <value>Signar informació</value>
   </data>
   <data name="IcConfirmarLectura" xml:space="preserve">
-    <value>Confirmar la lectura</value>
+    <value>Confirma la lectura</value>
   </data>
   <data name="IcToastAcuse" xml:space="preserve">
     <value>Acusament registrat.</value>
