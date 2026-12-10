@@ -51,25 +51,20 @@ public sealed class SalidaDelNavegador
     }
 
     /// <summary>
-    /// ¿Algún aviso detiene esta navegación del navegador? <c>true</c>: ya está preguntando y el navegador no navega (un
-    /// recorrido del historial lo deshace). <c>false</c>: nada que perder, sigue su camino.
+    /// ¿Algún aviso detiene esta navegación del navegador? Se decide aquí, de una vez, y el navegador no navega salvo con
+    /// <see cref="ResultadoConsultaSalida.Sigue"/> (un recorrido del historial detenido se deshace). Distingue la pregunta que
+    /// abre esta navegación de la que ya estaba abierta, para que el navegador no cambie el recorrido que espera respuesta
+    /// por el que llega después.
     /// </summary>
     [JSInvokable]
-    public bool ConsultarSalida(string destino, bool esRecorrido) =>
+    public ResultadoConsultaSalida ConsultarSalida(string destino, bool esRecorrido) =>
         // El destino lo dice el navegador: solo se atiende el que está dentro de la aplicación, porque «Salir y
         // descartar» navega a él desde el servidor.
         Uri.TryCreate(destino, UriKind.Absolute, out var uri)
         && uri.AbsoluteUri.StartsWith(_navegacion.BaseUri, StringComparison.OrdinalIgnoreCase)
-        && AvisoCambiosSinGuardar.DetenerSalidaDelNavegador(
-            _navegacion, destino, esRecorrido ? ReanudarRecorridoAsync : null, []);
-
-    /// <summary>
-    /// ¿Hay ahora mismo una pregunta de «cambios sin guardar» abierta en el circuito? El navegador lo consulta antes de
-    /// atender otro «atrás»/«adelante» cuando tiene un recorrido detenido esperando respuesta: «Seguir editando» cierra esa
-    /// pregunta sin avisarle, y solo con la pregunta aún abierta el recorrido nuevo se deshace sin sustituir al que espera.
-    /// </summary>
-    [JSInvokable]
-    public bool HayPreguntaAbierta() => AvisoCambiosSinGuardar.HayPreguntaAbierta(_navegacion);
+            ? AvisoCambiosSinGuardar.DetenerSalidaDelNavegador(
+                _navegacion, destino, esRecorrido ? ReanudarRecorridoAsync : null, [])
+            : ResultadoConsultaSalida.Sigue;
 
     private async Task ReanudarRecorridoAsync()
     {
@@ -82,4 +77,23 @@ public sealed class SalidaDelNavegador
             // El navegador ya no está: no queda recorrido que repetir.
         }
     }
+}
+
+/// <summary>
+/// Lo que contesta <see cref="SalidaDelNavegador.ConsultarSalida"/> al navegador (wwwroot/js/aviso-salida-navegador.js: los
+/// valores numéricos son parte del acuerdo).
+/// </summary>
+public enum ResultadoConsultaSalida
+{
+    /// <summary>Nada que perder: el navegador sigue su camino.</summary>
+    Sigue = 0,
+
+    /// <summary>Esta navegación abrió la pregunta: el recorrido que la abrió es el que repite «Salir y descartar».</summary>
+    Detenida = 1,
+
+    /// <summary>
+    /// Ya había una pregunta abierta (o un descarte resolviéndose): el navegador no navega, y el recorrido que espera
+    /// respuesta no cambia.
+    /// </summary>
+    YaPreguntaba = 2
 }

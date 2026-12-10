@@ -101,6 +101,13 @@
     [CascadingParameter(Name = AmbitoCambiosSinGuardar.NombreAmbitoFicha)] public AmbitoCambiosSinGuardar? AmbitoFicha { get; set; }
 
     private bool _preguntando;
+
+    /// <summary>
+    /// La pregunta ya se respondió «Salir y descartar» y la salida aún se está resolviendo (AlDescartar, los avisos adheridos,
+    /// la repetición del recorrido). Sigue contando como pregunta abierta para el navegador (<see cref="DetenerSalidaDelNavegador"/>):
+    /// un «atrás»/«adelante» que llegue en ese hueco ni se atiende ni sustituye al recorrido confirmado.
+    /// </summary>
+    private bool _descartando;
     private string? _destinoPendiente;
     private bool _salidaConfirmada;
 
@@ -213,22 +220,11 @@
     }
 
     /// <summary>
-    /// ¿Hay ahora mismo una pregunta abierta en algún aviso del circuito? La usa el navegador para saber si un recorrido
-    /// del historial que tiene detenido sigue esperando respuesta (ver <see cref="SalidaDelNavegador.HayPreguntaAbierta"/>).
-    /// </summary>
-    internal static bool HayPreguntaAbierta(NavigationManager navegacion)
-    {
-        if (!Montados.TryGetValue(navegacion, out var montados))
-            return false;
-
-        lock (montados)
-            return montados.Any(a => a._preguntando);
-    }
-
-    /// <summary>
     /// El navegador va a atender un clic en un enlace interno o un «atrás»/«adelante», que no pasan por el NavigationLock
     /// (ver la cabecera). Si algún aviso del circuito la detendría, pregunta él y se devuelve <c>true</c>: el navegador
-    /// no navega. Con una pregunta ya abierta tampoco navega: sigue pendiente la primera.
+    /// no navega. Con una pregunta ya abierta (o un descarte a medias) tampoco navega y se dice aparte
+    /// (<see cref="ResultadoConsultaSalida.YaPreguntaba"/>): el navegador no sustituye por esta navegación el recorrido que espera
+    /// la respuesta. Lo decide todo de una vez, aquí, para que dos navegaciones seguidas no se pisen en el cliente.
     ///
     /// <para>
     /// <paramref name="reanudarRecorrido"/> solo viene en un recorrido del historial: es lo que «Salir y descartar» hace en
@@ -236,18 +232,20 @@
     /// que no se adhirió a la pregunta); <paramref name="yaDescartaron"/> evita preguntar dos veces al mismo.
     /// </para>
     /// </summary>
-    internal static bool DetenerSalidaDelNavegador(
-        NavigationManager navegacion, string destino, Func<Task>? reanudarRecorrido, HashSet<AvisoCambiosSinGuardar> yaDescartaron)
+    internal static ResultadoConsultaSalida DetenerSalidaDelNavegador(
+        NavigationManager navegacion, string destino, Func<Task>? reanudarRecorrido, HashSet<AvisoCambiosSinGuardar> yaDescartaron,
+        AvisoCambiosSinGuardar? quienDescarta = null)
     {
         if (!Montados.TryGetValue(navegacion, out var montados))
-            return false;
+            return ResultadoConsultaSalida.Sigue;
 
         List<AvisoCambiosSinGuardar> avisos;
         lock (montados)
             avisos = [.. montados];
 
-        if (avisos.Any(a => a._preguntando))
-            return true;
+        // Quien está repitiendo el recorrido (quienDescarta) puede abrir la pregunta de otro aviso: él mismo no cuenta.
+        if (avisos.Any(a => !ReferenceEquals(a, quienDescarta) && (a._preguntando || a._descartando)))
+            return ResultadoConsultaSalida.YaPreguntaba;
 
         var contexto = new LocationChangingContext
         {
@@ -256,10 +254,10 @@
         };
         var primero = avisos.FirstOrDefault(a => !yaDescartaron.Contains(a) && a.DebeDetener(contexto));
         if (primero is null)
-            return false;
+            return ResultadoConsultaSalida.Sigue;
 
         primero.Preguntar(contexto, reanudarRecorrido, yaDescartaron);
-        return true;
+        return ResultadoConsultaSalida.Detenida;
     }
 
     /// <summary>
@@ -337,6 +335,20 @@
 
     private async Task SalirDescartandoAsync()
     {
+        // Hasta que termine (también si AlDescartar falla), el navegador ve una pregunta abierta: ver _descartando.
+        _descartando = true;
+        try
+        {
+            await ResolverSalidaDescartandoAsync();
+        }
+        finally
+        {
+            _descartando = false;
+        }
+    }
+
+    private async Task ResolverSalidaDescartandoAsync()
+    {
         _preguntando = false;
         if (_abandonoPendiente is { } abandono)
         {
@@ -365,7 +377,7 @@
             var yaDescartaron = _yaDescartaronEnElRecorrido;
             yaDescartaron.Add(this);
             yaDescartaron.UnionWith(adheridos);
-            if (!DetenerSalidaDelNavegador(Navegacion, destino, reanudarRecorrido, yaDescartaron))
+            if (DetenerSalidaDelNavegador(Navegacion, destino, reanudarRecorrido, yaDescartaron, quienDescarta: this) == ResultadoConsultaSalida.Sigue)
                 await reanudarRecorrido();
             return;
         }
