@@ -22,8 +22,9 @@ description: >
 # Nunca trusted=yes ni verificación desactivada: AptAcotadoEnCiTests lo vigila.
 #
 # Desde el 2026-12-10 hay runners con la imagen ubuntu26/20261207.23 cuyo
-# ubuntu.sources llega vacío (actions/runner-images#15501): antes de nada se
-# rehacen sus dos estrofas, con el mismo Signed-By (asegurar_fuentes_ubuntu).
+# ubuntu.sources llega vacío (actions/runner-images#15501): antes de nada,
+# fuentes-ubuntu.sh comprueba con apt que hay una fuente de Ubuntu activa y, si
+# no, rehace las dos estrofas con el mismo Signed-By (fuentes-ubuntu.tests.sh).
 #
 # Cada comando con apt del CI pasa por aquí: AptAcotadoEnCiTests lo exige. Los
 # que llaman a apt por dentro (`playwright install --with-deps`) heredan las
@@ -103,52 +104,14 @@ runs:
         # nunca corre sin esta configuración ni con unas fuentes a medio reescribir.
         escribir_conf_apt || { echo "::error::No se pudo escribir la configuración de apt."; exit 1; }
 
-        # Desde la imagen ubuntu26/20261207.23 hay runners (vistos en AWS) que
-        # arrancan con ubuntu.sources vacío: cloud-init registra que escribió el
-        # fichero, pero queda en 0 bytes (actions/runner-images#15501). Sin ninguna
-        # estrofa de Ubuntu, `apt-get update` solo lee packages.microsoft.com,
-        # cualquier paquete de Ubuntu da «Unable to locate package» y
-        # apuntar_fuentes_a no encuentra ningún URIs: que reescribir, así que los
-        # reintentos fallaban sin llegar a ejecutar apt (runs 48630739015 y
-        # 48632023822). Se rehacen las dos estrofas que la misma imagen trae en una
-        # máquina sana: mismo mirror+file, mismas suites, mismos componentes y el
-        # mismo Signed-By, así que apt sigue verificando cada InRelease con el
-        # llavero de Ubuntu de la imagen. Si ese llavero falta, falla cerrada.
-        llavero=/usr/share/keyrings/ubuntu-archive-keyring.gpg
-        asegurar_fuentes_ubuntu() {
-          local uri
-          grep -q '^URIs:' "$fuentes" 2>/dev/null && return 0
-          # Un runner propio con las fuentes clásicas en sources.list queda como
-          # antes: si Azure no responde, apuntar_fuentes_a falla cerrada.
-          grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null && return 0
-          [ -s "$llavero" ] || { echo "::error::No está el llavero ${llavero}: no se rehacen las fuentes de Ubuntu."; return 1; }
-          # El mirror+file de la imagen si existe; si no, la base de Azure, que la
-          # sonda de abajo comprueba y apuntar_fuentes_a cambia si no responde.
-          if [ -s /etc/apt/apt-mirrors.txt ]; then
-            uri=mirror+file:/etc/apt/apt-mirrors.txt
-          else
-            uri=http://azure.archive.ubuntu.com/ubuntu/
-          fi
-          echo "::warning::${fuentes} no tiene ninguna fuente de Ubuntu (actions/runner-images#15501): se rehace con ${uri}."
-          printf '%s\n' \
-            'Types: deb' \
-            "URIs: ${uri}" \
-            "Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-backports" \
-            'Components: main universe restricted multiverse' \
-            "Signed-By: ${llavero}" \
-            '' \
-            'Types: deb' \
-            "URIs: ${uri}" \
-            "Suites: ${VERSION_CODENAME}-security" \
-            'Components: main universe restricted multiverse' \
-            "Signed-By: ${llavero}" \
-            | sudo tee "$fuentes" > /dev/null || return 1
-          cat "$fuentes"
-          # Las dos estrofas, cada una con su firma: sin la de security la imagen
-          # se quedaría sin las correcciones de seguridad.
-          [ "$(grep -c '^URIs:' "$fuentes")" = 2 ] && [ "$(grep -c '^Signed-By:' "$fuentes")" = 2 ]
-        }
-        asegurar_fuentes_ubuntu || { echo "::error::No se pudieron rehacer las fuentes de Ubuntu: no se ejecuta apt."; exit 1; }
+        # Desde la imagen ubuntu26/20261207.23 hay runners (vistos en AWS) con
+        # ubuntu.sources vacío (actions/runner-images#15501): apt solo ve
+        # packages.microsoft.com y apuntar_fuentes_a no tiene ningún URIs: que
+        # reescribir. fuentes-ubuntu.sh pregunta a apt qué fuentes activas de
+        # origen Ubuntu ve y, si no hay ninguna, rehace las dos estrofas firmadas de
+        # la imagen; falla cerrada si apt sigue sin ver el codename y su -security.
+        bash "$GITHUB_ACTION_PATH/fuentes-ubuntu.sh" "$VERSION_CODENAME" \
+          || { echo "::error::No se pudieron rehacer las fuentes de Ubuntu: no se ejecuta apt."; exit 1; }
 
         # Apunta cada URI de Ubuntu de las fuentes deb822 (el mirror+file de
         # Azure, archive, security o un espejo elegido antes, todos acabados en

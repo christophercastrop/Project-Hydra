@@ -2492,6 +2492,11 @@ jobs:
       - name: deploy/resolve-deploy-sha.tests.sh
         run: bash deploy/resolve-deploy-sha.tests.sh
 
+      # apt de verdad (indextargets, sin red ni root) sobre fuentes temporales:
+      # #15501, Enabled: no, terceros, duplicados y dos mutaciones del guion.
+      - name: .github/actions/apt-acotado/fuentes-ubuntu.tests.sh
+        run: bash .github/actions/apt-acotado/fuentes-ubuntu.tests.sh
+
       - name: deploy/liberar-disco.tests.sh
         run: bash deploy/liberar-disco.tests.sh
 
