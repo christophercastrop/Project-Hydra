@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using CaeManager.Architecture.Tests.Soporte;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Plataforma;
 using FluentAssertions;
 using Microsoft.CodeAnalysis;
@@ -25,9 +26,9 @@ namespace CaeManager.Architecture.Tests;
 /// </para>
 ///
 /// <para>
-/// Además fija que nadie en <c>src</c> instancia los dos lectores entre Tenants fuera de su registro en la inyección de dependencias:
-/// por el fuente (nombre de la clase en código o en una cadena, en .cs y .razor) y por el IL de los ensamblados de
-/// <c>src</c>. Quien las instanciara por su cuenta se saltaría la lista de consumidores de
+/// También vigila que las clases concretas de los lectores entre Tenants y del adaptador de veredictos solo se nombren
+/// en su registro de dependencias. Comprueba los fuentes (.cs y .razor) y el IL de los ensamblados de
+/// <c>src</c>. Instanciarlas directamente se saltaría la lista de consumidores de
 /// <see cref="ConsumidoresDelLectorInboundAcotadosTests"/>, que mira las interfaces.
 /// </para>
 ///
@@ -48,6 +49,12 @@ public class LectoresInboundGuardadosTests
     [
         (typeof(LectorPerfilesInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs"),
         (typeof(LectorDocumentosInboundEnBase), "CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs"),
+    ];
+
+    private static readonly (Type Tipo, string Ruta)[] AdaptadoresAcotados =
+    [
+        .. Lectores,
+        (typeof(SerializacionFechasDocumentoOriginal), "CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs"),
     ];
 
     private static readonly (Type Tipo, string Ruta)[] OperacionesConGuarda =
@@ -285,7 +292,7 @@ public class LectoresInboundGuardadosTests
         {
             var relativa = Path.GetRelativePath(src, fichero).Replace('\\', '/');
             var texto = File.ReadAllText(fichero);
-            foreach (var (tipo, ruta) in Lectores.Where(l => relativa != l.Ruta))
+            foreach (var (tipo, ruta) in AdaptadoresAcotados.Where(l => relativa != l.Ruta))
             {
                 foreach (var linea in Menciones(texto, tipo.Name, razor: fichero.EndsWith(".razor", StringComparison.Ordinal), relativa == RegistroDi))
                 {
@@ -298,7 +305,7 @@ public class LectoresInboundGuardadosTests
         }
 
         infractoras.Should().BeEmpty("solo el registro de dependencias crea los lectores; otro sitio se saltaría a sus consumidores acotados");
-        enElRegistro.Should().Be(Lectores.Length, "control: el registro nombra cada lector una vez, como implementación de su interfaz");
+        enElRegistro.Should().Be(AdaptadoresAcotados.Length, "control: el registro nombra cada implementación concreta una vez");
     }
 
     [Fact]
@@ -307,15 +314,24 @@ public class LectoresInboundGuardadosTests
         string[] ensamblados =
             ["CaeManager.Domain", "CaeManager.Application", "CaeManager.Infrastructure", "CaeManager.Web", "CaeManager.Migrations.PostgreSQL"];
 
-        foreach (var (tipo, _) in Lectores)
+        foreach (var (tipo, _) in AdaptadoresAcotados)
         {
             ensamblados.Select(ReflexionArquitecturaHelper.CargarAssembly)
                 .SelectMany(a => ReflexionArquitecturaHelper.TiposQueNombranTipoEnIl(a, tipo))
+                .Select(Exterior)
                 .Where(t => t != tipo)
+                .Distinct()
                 .Should().BeEquivalentTo(
                     [typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions)],
                     $"{tipo.Name}: un new, un ActivatorUtilities o un typeof fuera del registro crearía el lector sin pasar por él");
         }
+    }
+
+    private static Type Exterior(Type tipo)
+    {
+        while (tipo.DeclaringType is { } contenedor)
+            tipo = contenedor;
+        return tipo;
     }
 
     [Fact]

@@ -641,7 +641,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<IRestauracionCambiosDeComando>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<IDescarteCambiosPendientes>(sp => sp.GetRequiredService<CaeManagerDbContext>());
-        services.AddScoped<ITransaccionDeComando, TransaccionDeComando>();
+        services.AddScoped<TransaccionDeComando>();
+        services.AddScoped<ITransaccionDeComando>(sp => sp.GetRequiredService<TransaccionDeComando>());
         services.AddScoped<CaeManager.Application.Clientes.IBloqueoCarteraUsuario, BloqueoCarteraUsuario>();
         services.AddScoped<CaeManager.Application.Comercial.Common.IBloqueoSuscripcionStripe, BloqueoSuscripcionStripe>();
         services.AddScoped<CaeManager.Application.Tenants.IBloqueoEstadoOperativoTenant, BloqueoEstadoOperativoTenant>();
@@ -809,6 +810,8 @@ public static class InfrastructureServiceCollectionExtensions
         // Encargo pleno (2026-10-15): si el Tenant propietario tiene Administrador propio que pueda actuar.
         services.AddScoped<CaeManager.Application.Tenants.ITenantConAdministradorPropio, TenantConAdministradorPropioEnBase>();
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorDocumentosInbound, LectorDocumentosInboundEnBase>();
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.ISerializacionFechasDocumentoOriginal,
+            SerializacionFechasDocumentoOriginal>();
         // IN-43b: el perfil de los Trabajadores del contrato que lee el Tenant TCE, app_inbound_perfiles_del_contrato, fuera de transacción.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound.ILectorPerfilesInbound, LectorPerfilesInboundEnBase>();
         // Señal sin datos X-3 (B-12): app_inbound_senalar, la emite el Tenant TEC tras subir un Documento o declarar un perfil.
