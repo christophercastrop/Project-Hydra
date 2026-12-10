@@ -92,6 +92,7 @@ LABEL es.talveg.guarda-correo="1"
 #
 # libssl3t64 y openssl: la imagen base va fijada por digest y puede traer una versión
 # con CVE ya parcheada en el archivo de Ubuntu (CVE-2026-84782, Trivy, 2026-09-30).
+# libc6 y libc-bin, por lo mismo (CVE-2026-136270, Trivy, 2026-12-09).
 # Nombrarlos aquí hace que apt los actualice al instalar; sin ello el escaneo de Trivy
 # (CRITICAL,HIGH, exit-code 1) pone en rojo todas las PRs hasta el siguiente digest.
 #
@@ -145,7 +146,7 @@ RUN if [ -n "$ESPEJO_UBUNTU" ]; then \
         || { echo "No se pudieron apuntar las fuentes de Ubuntu a $ESPEJO_UBUNTU" >&2; exit 1; }; \
     fi \
     && apt-get -o Acquire::Retries=0 update \
-    && apt-get -o Acquire::Retries=0 install -y --no-install-recommends libreoffice-writer curl ca-certificates gosu tzdata libssl3t64 openssl \
+    && apt-get -o Acquire::Retries=0 install -y --no-install-recommends libreoffice-writer curl ca-certificates gosu tzdata libssl3t64 openssl libc6 libc-bin \
     && rm -rf /var/lib/apt/lists/* \
     && dpkg --purge apt libapt-pkg6.0t64 \
     && rm -rf /var/cache/apt /var/log/apt /var/lib/apt \

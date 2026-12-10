@@ -1,4 +1,5 @@
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Domain.Common;
@@ -94,7 +95,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var cola = await servicio.ObtenerColaAsync();
         var documento = await servicio.ObtenerDocumentoAsync(id);
         var validar = await servicio.ValidarAsync(new SolicitudValidar(id, null, null, ConfirmadoConErrores: true, []));
-        var rechazar = await servicio.RechazarAsync(new SolicitudRechazar(id, "Otro", "Falta la firma."));
+        var rechazar = await servicio.RechazarAsync(new SolicitudRechazar(id, "Otro", "Falta la firma.", null, null));
 
         cola.Should().Be(RespuestaValidacion<ColaValidacion>.NoDisponible);
         documento.Should().Be(RespuestaValidacion<DocumentoAValidar>.NoDisponible);
@@ -174,6 +175,8 @@ public class ValidacionInboundConBackendTests : BunitContext
         var comando = _mediador.Comandos.Should().ContainSingle().Subject;
         (comando.ContratoAccesoId, comando.DocumentoOrigenId, comando.TipoDocumentoId, comando.Conclusion, comando.Rechazo)
             .Should().Be((Contrato, DocA, TipoTce, (ConclusionAptitud?)null, (RechazoInicialEvidenciaInbound?)null));
+        comando.FechasVistas.Should().Be(new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)),
+            "el Command solo registra la evidencia si el original conserva las fechas que vio el Gestor CAE");
         cut.Markup.Should().NotContain("Deshacer (", "sin B-22 el veredicto es firme");
         cut.FindAll("button").Where(b => b.TextContent.Trim() == "Validar").Should().OnlyContain(b => b.HasAttribute("disabled"),
             "el documento ya tiene veredicto");
@@ -195,7 +198,23 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         var comando = _mediador.Comandos.Should().ContainSingle().Subject;
         comando.Rechazo.Should().Be(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.CaducadoAlPresentar, "La fecha de emisión es de 2019."));
+        comando.FechasVistas.Should().Be(new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)));
         cut.Markup.Should().NotContain("Deshacer (");
+    }
+
+    [Fact]
+    public void Rechazar_con_el_vencimiento_editado_en_la_ficha_no_registra_el_veredicto()
+    {
+        var cut = Detalle(DocA);
+        cut.FindAll("section.vd-bloque input.campo-fecha-input").Last().Input("01/06/2027");
+
+        Pulsar(cut, "Rechazar");
+        cut.Find("textarea").Input("Falta la firma.");
+        Pulsar(cut, "Rechazar");
+
+        _mediador.Comandos.Should().BeEmpty("el rechazo debe exigir las fechas mostradas en la ficha");
+        Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
+            .Should().Contain(mensaje => mensaje.Contains("deja las del documento original", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -281,6 +300,25 @@ public class ValidacionInboundConBackendTests : BunitContext
         Services.GetRequiredService<ToastService>().Mensajes.Select(m => m.Mensaje)
             .Should().Contain("Indica el motivo del rechazo.", "no cae al límite de errores de la página");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Validar").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_conflicto_de_fechas_se_dice_y_la_fila_se_relee_con_las_del_original()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        _mediador.Respuesta = Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
+        var vencimientoCorregido = new DateOnly(2027, 6, 1);
+        var corregido = Pendiente(DocA, "Ana Pérez") with { FechaVencimiento = vencimientoCorregido };
+        _mediador.Cola[_mediador.Cola.FindIndex(p => p.DocumentoOrigenId == DocA)] = corregido;
+
+        var veredicto = await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), new DateOnly(2026, 3, 1),
+            new DateOnly(2027, 3, 1), ConfirmadoConErrores: false, DestinosAdicionales: []));
+
+        veredicto.Valor.Should().BeNull("el veredicto no se registró");
+        var documento = await servicio.ObtenerDocumentoAsync(Fila(DocA));
+        documento.Valor!.Vencimiento.Should().Be(vencimientoCorregido,
+            "la ficha vuelve a leer el original en vez de seguir mostrando el vencimiento anterior");
     }
 
     [Fact]

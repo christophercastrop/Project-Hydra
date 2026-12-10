@@ -82,10 +82,13 @@ public class ObtenerCarnesTecQueryTests
         var sinFin = Guid.NewGuid();
         var acabaHoy = Guid.NewGuid();
         var acabaMasTarde = Guid.NewGuid();
-        var lector = new LectorFalso([
-            Fila(credencial, true, sinFin, null), Fila(credencial, true, acabaHoy, _hoy),
+        var filas = new[]
+        {
+            Fila(credencial, true, sinFin, null),
+            Fila(credencial, true, acabaHoy, _hoy),
             Fila(credencial, true, acabaMasTarde, _hoy.AddDays(30)),
-        ]);
+        };
+        var lector = new LectorFalso(filas);
 
         var carnes = await Handler(lector).Handle(new ObtenerCarnesTecQuery(), default);
 
@@ -103,7 +106,10 @@ public class ObtenerCarnesTecQueryTests
         carne.TrabajadorNombre.Should().Be("Luis Gómez Ara", "el nombre es el del Trabajador propio, no la instantánea del Tenant TCE");
         carne.EmpresaNombre.Should().Be("Montajes Moncayo S.L.");
         carne.ClienteNombre.Should().Be("Logística Delta Sur");
-        carne.Centros.Should().HaveCount(3);
+        carne.Centros.Should().Equal(
+            new CentroCarneTecDto(filas[0].CentroNombre, null, tope),
+            new CentroCarneTecDto(filas[1].CentroNombre, _hoy, _hoy),
+            new CentroCarneTecDto(filas[2].CentroNombre, _hoy.AddDays(30), tope));
     }
 
     [Fact]
@@ -122,6 +128,7 @@ public class ObtenerCarnesTecQueryTests
         carne.Disponible.Should().BeFalse();
         carne.Tokens.Should().BeEmpty();
         carne.ValidoHasta.Should().BeNull();
+        carne.Centros.Should().OnlyContain(c => c.FinAcceso == null && c.ValidoHastaQr == null);
         _firmante.Firmadas.Should().BeEmpty();
     }
 

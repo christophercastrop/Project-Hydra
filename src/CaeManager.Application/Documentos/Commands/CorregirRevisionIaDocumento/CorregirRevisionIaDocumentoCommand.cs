@@ -88,6 +88,8 @@ public class CorregirRevisionIaDocumentoCommandHandler(
             : null;
         auditoria?.RegistrarDecisionHumana(DecisionHumanaIa.DescartadaManual, usuarioId.Value);
 
+        // El UPDATE de EF bloquea la fila del Documento en la misma transacción que resuelve la revisión.
+        // Los veredictos Inbound esperan a esa transacción antes de comparar las fechas.
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await publisher.Publish(new DocumentacionCambiadaEvent(revision.DocumentoId), cancellationToken);
 

@@ -16,7 +16,7 @@ namespace CaeManager.Architecture.Tests;
 /// no saben qué Clientes empresariales tiene asignados el Gestor CAE. Esa mitad la pone
 /// <see cref="LecturaInboundAutoridad"/> en los handlers de <c>ObtenerLecturaInboundQueries</c>, en
 /// <c>ObtenerColaValidacionInboundQueryHandler</c>, en <c>RegistrarEvidenciaInboundCommandHandler</c> y en
-/// <c>ValidarEvidenciaInboundCommandHandler</c>. Un consumidor nuevo que
+/// <c>ValidarEvidenciaInboundCommandHandler</c> a través de <see cref="ISerializacionFechasDocumentoOriginal"/>. Un consumidor nuevo que
 /// inyectara el lector directamente leería los Documentos de otro Tenant de cualquier contrato del Tenant lector, fuera de
 /// la cartera del usuario, y ningún test de comportamiento lo vería: la base respondería igual.
 /// </para>
@@ -27,6 +27,8 @@ namespace CaeManager.Architecture.Tests;
 /// </summary>
 public class ConsumidoresDelLectorInboundAcotadosTests
 {
+    private static readonly Type AdaptadorFechas = typeof(CaeManager.Infrastructure.Inbound.Persistence.SerializacionFechasDocumentoOriginal);
+
     private static readonly Type[] ConsumidoresAutorizados =
     [
         typeof(ObtenerAutorizacionInboundQueryHandler),
@@ -42,10 +44,6 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         // Demo Inbound P6: el archivo pedido desde la cola de validación. Pide ValidarInbound y LeerInbound y luego abre con
         // la misma apertura que ObtenerArchivoInboundQueryHandler, que decide la cartera con LecturaInboundAutoridad.
         typeof(ObtenerArchivoParaValidarInboundQueryHandler),
-        // D-12 (decisión del módulo Inbound, 2026-11-18, opción a): volver a validar una evidencia rechazada lee la marca de
-        // quién subió el original. Decide antes la cartera con LecturaInboundAutoridad sobre el contrato de la evidencia
-        // (EvidenciaVisible) y solo lista; no abre ningún archivo.
-        typeof(ValidarEvidenciaInboundCommandHandler),
     ];
 
     /// <summary>
@@ -77,9 +75,9 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             .Distinct()
             .ToList();
 
-        consumidores.Should().BeEquivalentTo(ConsumidoresAutorizados,
+        consumidores.Should().BeEquivalentTo([.. ConsumidoresAutorizados, AdaptadorFechas],
             "las funciones app_inbound_* garantizan el Tenant, el contrato y la autorización, pero no la cartera; solo estos " +
-            "handlers la deciden antes con LecturaInboundAutoridad, y otro consumidor leería Documentos de otro Tenant " +
+            "handlers y su adaptador de veredictos comprueban LecturaInboundAutoridad, y otro consumidor leería Documentos de otro Tenant " +
             "fuera de la cartera del usuario");
     }
 
@@ -137,10 +135,32 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         NombranEnIl(typeof(ILectorDocumentosInbound)).Should().BeEquivalentTo(
             [
                 .. ConsumidoresAutorizados,
+                AdaptadorFechas,
                 typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorDocumentosInboundEnBase),
                 typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
             ],
             "el lector entre Tenants sin la cartera solo lo piden los handlers que la deciden antes");
+    }
+
+    [Fact]
+    public void Solo_los_handlers_de_veredicto_piden_el_bloqueo_del_Documento_original()
+    {
+        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler)];
+        var registroDi = typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions);
+        NombranEnIl(typeof(ISerializacionFechasDocumentoOriginal)).Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                .. handlers,
+                AdaptadorFechas,
+                registroDi,
+            ],
+            "la relectura deja traza en el Tenant propietario y solo se pide después de decidir la cartera");
+
+        NombranEnIl(AdaptadorFechas).Select(Exterior).Where(t => t != AdaptadorFechas).Distinct().Should().BeEquivalentTo([registroDi],
+            "una dependencia del adaptador concreto también debe pasar por el puerto reservado a los handlers de veredicto");
+
+        foreach (var handler in handlers)
+            handler.GetConstructors().Single().GetParameters().Select(p => p.ParameterType)
+                .Should().Contain(typeof(CaeManager.Application.Common.IAlcanceDatosService));
     }
 
     /// <summary>

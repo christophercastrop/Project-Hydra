@@ -95,7 +95,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         try
         {
             return (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
-                .FirstOrDefault(f => f.Id != subidoId && f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+                .FirstOrDefault(f => f.Id != subidoId && f.AdmiteSubida
+                    && f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
         }
         catch (Exception excepcion)
         {
