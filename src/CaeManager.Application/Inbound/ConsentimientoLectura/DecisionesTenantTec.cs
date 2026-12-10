@@ -85,8 +85,9 @@ public static class DecisionesTenantTecErrores
         "Este contrato de acceso ya no espera tu respuesta: ya se aceptó, se rechazó (un rechazo no se puede deshacer) o se dio de baja.");
 
     /// <summary>
-    /// Regla n.º 2 (R1-05): con el par rechazado no se acepta un contrato suelto. El texto es el de la pantalla
-    /// («McConfirmaAntes»), que es la que lo muestra.
+    /// Regla n.º 2 (R1-05): con el par Tenant TEC–Tenant TCE rechazado no se acepta un contrato suelto; antes se confirma el
+    /// par. El texto es el de la pantalla («McConfirmaAntes»), que es la que lo muestra; «Cliente» es su etiqueta heredada para
+    /// el Tenant TCE (deuda terminológica, como el resto de esta clase).
     /// </summary>
     public static readonly Error ConfirmaAntesAlCliente = Error.Crear(
         "DecisionesTenantTec.ConfirmaAntesAlCliente", "Confirma antes al Cliente.");

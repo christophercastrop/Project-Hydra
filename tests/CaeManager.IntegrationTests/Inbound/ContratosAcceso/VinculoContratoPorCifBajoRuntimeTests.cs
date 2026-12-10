@@ -124,9 +124,11 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
     /// sin cotejar, sin contar para los límites y sin escribir. Control: el contrato abierto con el mismo CIF sí se vincula.
     /// </summary>
     [Theory]
-    [InlineData("Finalizado")]
-    [InlineData("Cancelado")]
-    public async Task Un_contrato_cerrado_no_se_vincula_por_CIF_ni_gasta_cotejo(string caso)
+    [InlineData("Finalizado", "Finalizado")]
+    [InlineData("Cancelado", "Cancelado")]
+    // Solo lo decide el cierre real: la columna se queda en Suspendido y su estado efectivo es Finalizado.
+    [InlineData("SuspendidoFinalizado", "Suspendido")]
+    public async Task Un_contrato_cerrado_no_se_vincula_por_CIF_ni_gasta_cotejo(string caso, string columnaEstado)
     {
         // Un Tenant TCE propio, con la línea Inbound: el CIF de la Empresa contratista es único por Tenant, y _tce ya lo usa.
         var tceCerrado = new Tenant($"Tenant TCE con un contrato {caso}");
@@ -136,11 +138,24 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
         var hoy = DiaDeNegocio.Hoy();
-        var cerrado = caso == "Finalizado"
-            ? await ContratoAsync(tceCerrado.Id, "B10380186", CifTec, conLineaInbound: true, cerrar: c => c.Finalizar(hoy, hoy))
-            : await ContratoAsync(tceCerrado.Id, "B10380186", CifTec, conLineaInbound: true, diasHastaElInicio: 10,
-                cerrar: c => c.Cancelar(hoy, tieneActividad: false));
-        (await EscalarAsync($"""SELECT "Estado"::text FROM "ContratosAcceso" WHERE "Id" = '{cerrado}'""")).Should().Be(caso, "control de la siembra");
+        var cerrado = caso switch
+        {
+            "Finalizado" => await ContratoAsync(tceCerrado.Id, "B10380186", CifTec, conLineaInbound: true, cerrar: c => c.Finalizar(hoy, hoy)),
+            "Cancelado" => await ContratoAsync(tceCerrado.Id, "B10380186", CifTec, conLineaInbound: true, diasHastaElInicio: 10,
+                cerrar: c => c.Cancelar(hoy, tieneActividad: false)),
+            _ => await ContratoAsync(tceCerrado.Id, "B10380186", CifTec, conLineaInbound: true, cerrar: c =>
+            {
+                c.Suspender();
+                c.Finalizar(hoy, hoy);
+            }),
+        };
+        // Control de la siembra: el estado guardado y que la Empresa contratista del contrato tiene el CIF del Tenant TEC
+        // elegible, así que sin la regla el contrato se vincularía.
+        (await EscalarAsync($"""SELECT "Estado"::text FROM "ContratosAcceso" WHERE "Id" = '{cerrado}'""")).Should().Be(columnaEstado);
+        (await EscalarAsync($"""
+            SELECT e."Cif"::text FROM "ContratosAcceso" c JOIN "Empresas" e ON e."Id" = c."EmpresaContratistaId" AND e."TenantId" = c."TenantId"
+             WHERE c."Id" = '{cerrado}' AND NOT e."EstaEliminado"
+            """)).Should().Be(CifTec);
 
         (await VincularComoRuntimeAsync(tceCerrado.Id, cerrado, await VersionAsync(cerrado))).Valor.Should().Be("SinCoincidencia");
 

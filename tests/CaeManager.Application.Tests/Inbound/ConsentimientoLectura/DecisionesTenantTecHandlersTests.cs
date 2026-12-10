@@ -294,6 +294,23 @@ public class DecisionesTenantTecHandlersTests
     }
 
     /// <summary>
+    /// La carrera: el par se rechaza entre la lectura del handler y la función, que no acepta y devuelve NULL. La respuesta
+    /// dice el motivo real (confirmar antes el par), no «ya no espera tu respuesta», porque el contrato sigue esperando.
+    /// </summary>
+    [Fact]
+    public async Task Si_el_par_se_rechaza_a_la_vez_la_respuesta_es_confirmar_antes_y_no_que_ya_no_espera()
+    {
+        _decisor.ALaVez = () => _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Rechazar(_tenantTce, Guid.NewGuid(), DateTime.UtcNow));
+
+        (await Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente.ContratoAccesoId, DecisionContratoTec.Aceptar), default))
+            .Error.Should().Be(DecisionesTenantTecErrores.ConfirmaAntesAlCliente);
+
+        _decisor.Llamadas.Should().ContainSingle();
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
+    /// <summary>
     /// La regla solo mira el rechazo vigente del par de ese Tenant TCE y solo al aceptar: con el par confirmado, con un
     /// rechazo ya sustituido por una confirmación o con el rechazo de otro Tenant TCE se acepta; y rechazar el contrato con
     /// el par rechazado sigue llegando a la base.
@@ -757,9 +774,13 @@ public class DecisionesTenantTecHandlersTests
         public Dictionary<Guid, ResultadoDecisionContratoTec> Respuestas { get; } = [];
         public List<(Guid Contrato, bool Aceptar)> Llamadas { get; } = [];
 
+        /// <summary>Lo que pasa en la base mientras decide: otra sesión que cambia algo a la vez.</summary>
+        public Action? ALaVez { get; set; }
+
         public Task<ResultadoDecisionContratoTec> DecidirAsync(Guid contratoAccesoId, bool aceptar, CancellationToken cancellationToken = default)
         {
             Llamadas.Add((contratoAccesoId, aceptar));
+            ALaVez?.Invoke();
             return Task.FromResult(Respuestas.GetValueOrDefault(contratoAccesoId, ResultadoDecisionContratoTec.NadaQueDecidir));
         }
     }

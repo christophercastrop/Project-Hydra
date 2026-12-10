@@ -27,7 +27,8 @@ public sealed class ContratosAccesoTenantTecConBackend(IMediator mediator, IStri
         [DecisionesTenantTecErrores.ContratoNoPendiente.Codigo] = "McErrorNoPendiente",
         [DecisionesTenantTecErrores.YaDecidido.Codigo] = "McErrorYaConfirmado",
         [DecisionesTenantTecErrores.DecididoALaVez.Codigo] = "McErrorALaVez",
-        // Regla n.º 2 (R1-05): el par se rechazó con la vista abierta. El mismo texto que la fila del contrato declinado.
+        // Regla n.º 2 (R1-05): el par Tenant TEC–Tenant TCE se rechazó con la vista abierta. El mismo texto que la fila con el
+        // par rechazado («Cliente declinado», etiqueta heredada de la pantalla).
         [DecisionesTenantTecErrores.ConfirmaAntesAlCliente.Codigo] = "McConfirmaAntes",
         // Solo lo devuelve confirmar al Cliente: habla del Cliente, no de un contrato.
         [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "McErrorClienteSinContrato",
