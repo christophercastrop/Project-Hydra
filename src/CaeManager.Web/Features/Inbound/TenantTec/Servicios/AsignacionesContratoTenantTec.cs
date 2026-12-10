@@ -29,7 +29,7 @@ public sealed record DetalleContratoTec(
     DateOnly? FechaFin,
     IReadOnlyList<AsignacionTec> Asignaciones,
     IReadOnlyList<TrabajadorAsignableTec> Trabajadores,
-    bool PuedeAsignar = true)
+    bool PuedeAsignar = false)
 {
     public int Pendientes => Asignaciones.Count(a => !a.Confirmada);
 }

@@ -55,7 +55,8 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
                 new TrabajadorAsignableTec(LuciaId, "Lucía Pérez Gil", "Soldadora", YaAsignado: true),
                 new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", YaAsignado: false),
                 new TrabajadorAsignableTec(AnaId, "Ana Ruiz Sanz", null, YaAsignado: false),
-            ]);
+            ],
+            PuedeAsignar: true);
 
     private sealed class AsignacionesDoble(DetalleContratoTec? detalle) : IAsignacionesContratoTenantTec
     {

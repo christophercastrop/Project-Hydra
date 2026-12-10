@@ -12,7 +12,9 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// <para>
 /// La operación tiene que leer dentro lo que decide (los Trabajadores y las asignaciones vigentes) y guardar dentro. Puede
 /// repetirse si la estrategia de ejecución reintenta. Solo bloquea filas del Tenant activo, bajo su RLS, sin otra identidad ni
-/// función de la base. Mismo patrón que <c>IBloqueoEmpresaContratistaDelAtajo</c>.
+/// función de la base. Mismo patrón que <c>IBloqueoEmpresaContratistaDelAtajo</c>. No bloquea nada del Tenant TCE (el
+/// contrato ni la Participación): un cambio suyo confirmado durante la operación no se ve (residual declarado en
+/// <see cref="AsignacionTrabajadoresTec"/>).
 /// </para>
 /// </summary>
 public interface IBloqueoTrabajadoresAsignables

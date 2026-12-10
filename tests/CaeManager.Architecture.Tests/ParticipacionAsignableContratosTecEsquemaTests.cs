@@ -52,6 +52,8 @@ public class ParticipacionAsignableContratosTecEsquemaTests
             .And.Contain("c.\"FechaCierreReal\" IS NULL")
             .And.Contain("pa.\"TenantContratistaId\" = v_tec")
             .And.Contain("pa.\"Estado\" = 'Activa'")
+            .And.Contain("WHERE c.\"TenantContratistaId\" = v_tec AND c.\"TenantId\" <> v_tec AND NOT c.\"EstaEliminado\"")
+            .And.Contain("AND NOT pa.\"EstaEliminado\"")
             .And.Contain("pc.\"Linea\" = 'Inbound'")
             .And.NotContainAny(["\"FechaInicio\" <=", "\"FechaAlta\" <=", "v_hoy"], "no exige que el contrato ni la Participación hayan empezado")
             .And.NotContainAny(["\"Trabajadores\"", "\"Documentos\"", "\"Empresas\""]);

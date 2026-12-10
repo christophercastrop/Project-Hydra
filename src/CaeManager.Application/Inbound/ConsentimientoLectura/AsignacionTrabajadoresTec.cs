@@ -48,14 +48,18 @@ internal static class AsignacionTrabajadoresTec
             return Result.Fallo<IReadOnlyList<Guid>>(DecisionesTenantTecErrores.ContratoNoEncontrado);
         if (contrato.CentroId != centroId)
             return Result.Fallo<IReadOnlyList<Guid>>(DecisionesTenantTecErrores.CentroNoEsDelContrato);
-        // Hallazgo 1 de Codex (PR #483): el vínculo no basta. Hace falta una Participación Activa del Tenant TEC y un contrato
-        // no terminal (app_inbound_tec_participacion_asignable), sin exigir que haya empezado.
-        if (!(await contratosVinculados.ContratosAsignablesAsync(cancellationToken)).Contains(contratoAccesoId))
-            return Result.Fallo<IReadOnlyList<Guid>>(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones);
 
         IReadOnlyList<Guid> asignadas = [];
         var resultado = await bloqueo.EjecutarConTrabajadoresBloqueadosAsync(trabajadorIds, async ct =>
         {
+            // Hallazgo 1 de Codex (PR #483): el vínculo no basta. Hace falta una Participación Activa del Tenant TEC y un
+            // contrato no terminal (app_inbound_tec_participacion_asignable), sin exigir que haya empezado. Dentro de la
+            // transacción y en cada intento, para estrechar la ventana. Residual declarado: el Tenant TEC no puede bloquear filas
+            // del Tenant TCE, así que una finalización o una retirada confirmada entre esta lectura y el COMMIT no se ve. Esa
+            // asignación no da lectura, porque la decide app_inbound_tenant_contratista_del_contrato.
+            if (!(await contratosVinculados.ContratosAsignablesAsync(ct)).Contains(contratoAccesoId))
+                return Result.Fallo(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones);
+
             var pedidos = trabajadorIds.ToList();
             var validos = await trabajadoresContext.Trabajadores
                 .Where(t => pedidos.Contains(t.Id) && t.TenantId == tenantPropio && !t.EstaEliminado && t.AnonimizadoEnUtc == null)

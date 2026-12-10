@@ -518,7 +518,6 @@ public class DecisionesTenantTecHandlersTests
         (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, ana.Id), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo);
 
-        _bloqueo.Pedidos.Should().BeEmpty();
         _repositorio.Asignaciones.Should().BeEmpty();
         _unitOfWork.VecesGuardado.Should().Be(0);
     }

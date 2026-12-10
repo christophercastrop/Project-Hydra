@@ -191,8 +191,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
     /// <summary>
     /// Hallazgo 5 de Codex en la PR #483: el lote es todo o nada también en PostgreSQL. Con Ana ya asignada, una tanda [Bea, Ana]
-    /// que no ve esa asignación llega al índice único (23505): responde YaAsignado y la fila de Bea, insertada en la misma
-    /// escritura, se deshace con la transacción bajo el FOR SHARE de los Trabajadores. Después, la tanda de Bea sola entra.
+    /// que no ve esa asignación llega al índice único (23505) y responde YaAsignado. La fila de Bea, insertada en la misma
+    /// escritura, no queda: lo que se mide es la atomicidad de esa única escritura (el SAVEPOINT de EF dentro de la transacción
+    /// del FOR SHARE), no el rollback de la transacción entera. Después, la tanda de Bea sola entra.
     /// </summary>
     [Fact]
     public async Task El_lote_que_choca_con_el_indice_unico_no_deja_ninguna_asignacion_y_otro_Tenant_TEC_no_asigna_en_lote()
@@ -216,7 +217,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote(new RepositorioQueNoVeLaVigente(new DecisionesTenantTecRepository(p.C))).Handle(
             new AsignarTrabajadoresContratoAccesoCommand(_pendiente, _centro, [bea, _ana]), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo, "el índice único para el duplicado de Ana");
-        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1, "la fila de Bea se deshizo con la transacción: todo o nada");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1, "la fila de Bea no quedó: la escritura es todo o nada");
 
         (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Lote().Handle(
             new AsignarTrabajadoresContratoAccesoCommand(_pendiente, _centro, [_pau]), default)))
@@ -285,6 +286,13 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Lote().Handle(
             new AsignarTrabajadoresContratoAccesoCommand(futuro, _centro, [_pau]), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo, "otro Tenant TEC no asigna en un contrato de TEC");
+        await using (var otro = Contexto(_otroTec.Id, _usuarioOtroTec))
+            (await otro.Database.SqlQueryRaw<Guid>("SELECT \"ContratoAccesoId\" AS \"Value\" FROM public.app_inbound_tec_participacion_asignable()").ToListAsync())
+                .Should().NotContain([futuro, retirada, anulada, finalizado, _pendiente, _otroPendiente],
+                    "la función, llamada directamente desde OTRO_TEC, no da ningún contrato de TEC");
+        await using (var propio = Contexto(_tec.Id, _usuarioTec))
+            (await propio.Database.SqlQueryRaw<Guid>("SELECT \"ContratoAccesoId\" AS \"Value\" FROM public.app_inbound_tec_participacion_asignable()").ToListAsync())
+                .Should().BeEquivalentTo([futuro, _pendiente, _otroPendiente], "control: a TEC le da solo los asignables");
 
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
             new AsignarTrabajadorContratoAccesoCommand(_otroPendiente, _centro, _ana), default)))
