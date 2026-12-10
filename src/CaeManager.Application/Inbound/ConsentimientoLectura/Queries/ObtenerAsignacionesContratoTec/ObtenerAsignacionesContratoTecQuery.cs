@@ -4,6 +4,8 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -26,7 +28,10 @@ public sealed record TrabajadorAsignableTecDto(Guid TrabajadorId, string Nombre,
 /// <summary>
 /// El contrato de acceso visto por el Tenant TEC, con sus asignaciones y los Trabajadores que puede asignar.
 /// <paramref name="Estado"/> es el de <see cref="ObtenerQuienLeeQueryHandler.EstadoMostrado"/> (un Activo con cierre real
-/// llega como Finalizado).
+/// llega como Finalizado). <paramref name="PuedeAsignar"/> es la autoridad de los Commands de asignar
+/// (<see cref="AutoridadDecisionTenantTec"/>: cuenta Administrador del propio Tenant TEC, sin Sesión Privilegiada ni
+/// impersonación). Quien lee con rol Administrador pero sin esa cuenta (el Administrador de un Operador CAE externo) ve el
+/// detalle y no puede asignar: la pantalla no le ofrece la acción.
 /// </summary>
 public sealed record AsignacionesContratoTecDto(
     Guid ContratoAccesoId,
@@ -38,7 +43,8 @@ public sealed record AsignacionesContratoTecDto(
     DateOnly FechaInicio,
     DateOnly? FechaFin,
     IReadOnlyList<AsignacionContratoTecDto> Asignaciones,
-    IReadOnlyList<TrabajadorAsignableTecDto> Trabajadores);
+    IReadOnlyList<TrabajadorAsignableTecDto> Trabajadores,
+    bool PuedeAsignar);
 
 /// <summary>
 /// Detalle de un contrato de acceso del Tenant TEC para asignarle Trabajadores (maqueta «Acceso a Centros · confirmar, asignar y
@@ -60,8 +66,11 @@ public record ObtenerAsignacionesContratoTecQuery(Guid ContratoAccesoId) : IRequ
 /// </summary>
 public class ObtenerAsignacionesContratoTecQueryHandler(
     IAutorizacionInbound autorizacionInbound,
+    ISesionPrivilegiadaActual sesionPrivilegiada,
+    IActorAuditoria actorAuditoria,
     ICurrentUserService currentUserService,
     ITenantActual tenantActual,
+    IAdministradorDelTenantPropietario administradorDelTenant,
     ILectorContratosVinculadosTec contratosVinculados,
     IConsentimientoLecturaQueryContext consentimientoContext,
     ITrabajadoresQueryContext trabajadoresContext,
@@ -122,9 +131,14 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
             .ToListAsync(cancellationToken);
         var empresaPropia = propias.Count == 1 ? propias[0] : null;
 
+        // La misma comprobación que los Commands de asignar, sin repetir la de la lectura: si no la pasa, no se le ofrece.
+        var puedeAsignar = (await AutoridadDecisionTenantTec.ComprobarAsync(
+            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant,
+            cancellationToken)).EsExitoso;
+
         return new AsignacionesContratoTecDto(
             contrato.ContratoAccesoId, contrato.CentroId, contrato.CentroNombre, contrato.NombreTce, empresaPropia,
-            ObtenerQuienLeeQueryHandler.EstadoMostrado(contrato), contrato.FechaInicio, contrato.FechaFin, asignaciones, asignables);
+            ObtenerQuienLeeQueryHandler.EstadoMostrado(contrato), contrato.FechaInicio, contrato.FechaFin, asignaciones, asignables, puedeAsignar);
     }
 
     private static bool EsNie(string? documento) =>

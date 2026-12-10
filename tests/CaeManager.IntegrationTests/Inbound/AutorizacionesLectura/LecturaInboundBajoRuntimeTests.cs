@@ -612,6 +612,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Quién lee mis documentos con el criterio de la lectura efectiva (hallazgo 11): si cada contrato vinculado da
             // lectura hoy por una Participación vigente; sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_participacion_vigente"] = "",
+            // Asignar Trabajadores (revisión Codex de la PR #483): los contratos vinculados que admiten asignaciones; sin
+            // parámetros, el Tenant TEC sale del contexto firmado.
+            ["app_inbound_tec_participacion_asignable"] = "",
             // Cotejo de CIF del alta de una Empresa contratista (B-07): solo el CIF; el Tenant TCE sale del contexto firmado.
             ["app_inbound_empresa_por_cif"] = "p_cif text",
             // Señal sin datos X-3 (B-21a): el tipo y el id del objeto; el Tenant TEC sale del contexto firmado y los Tenants
@@ -781,6 +784,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_contratos_vinculados()", "SELECT * FROM public.app_inbound_tec_contratos_vinculados()")]
     [InlineData("app_inbound_tec_decidir_contrato(uuid,boolean)", "SELECT public.app_inbound_tec_decidir_contrato(NULL, true)")]
     [InlineData("app_inbound_tec_participacion_vigente()", "SELECT * FROM public.app_inbound_tec_participacion_vigente()")]
+    [InlineData("app_inbound_tec_participacion_asignable()", "SELECT * FROM public.app_inbound_tec_participacion_asignable()")]
     [InlineData("app_inbound_empresa_por_cif(text)", "SELECT * FROM public.app_inbound_empresa_por_cif('B10380194')")]
     [InlineData("app_inbound_senalar(text,uuid)", "SELECT public.app_inbound_senalar('DocumentoSubido', NULL)")]
     [InlineData("app_inbound_vincular_contrato_por_cif(uuid,uuid)", "SELECT public.app_inbound_vincular_contrato_por_cif(NULL, NULL)")]

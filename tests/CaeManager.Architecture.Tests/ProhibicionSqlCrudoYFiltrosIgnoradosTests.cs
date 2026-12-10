@@ -316,6 +316,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaParticipacionVigente>($"SELECT * FROM app_inbound_tec_participacion_vigente()").ToListAsync(cancellationToken);""")] = 1,
 
+        // Asignar Trabajadores del Tenant TEC (revisión Codex de la PR #483, hallazgo 1): app_inbound_tec_participacion_asignable()
+        // de la migración AnadeParticipacionAsignableContratosTec. Contratos y Participaciones son de los Tenants TCE y RLS los
+        // oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del contexto firmado, exige la guardia de rol y de
+        // contexto y solo devuelve el id de los contratos vinculados que admiten asignaciones. Sin parámetros.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<Guid>($"SELECT \"ContratoAccesoId\" AS \"Value\" FROM app_inbound_tec_participacion_asignable()").ToListAsync(cancellationToken);""")] = 1,
+
         // Aceptar o rechazar un contrato de acceso Pendiente de confirmar (B-09b, PR 2): app_inbound_tec_decidir_contrato de
         // la misma migración. El contrato es del Tenant TCE y RLS lo oculta a la conexión del Tenant TEC; la función toma el
         // Tenant TEC y el usuario del contexto firmado, exige Administrador con cuenta del propio Tenant TEC (42501 si no) y
@@ -737,6 +744,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // de CIF de arriba. Mismas razones: parametrizado, bajo la RLS de cae_app_runtime y
         // solo sobre una fila del Tenant activo.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoEmpresaContratistaDelAtajoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        // Asignar Trabajadores del Tenant TEC (revisión Codex de la PR #483, hallazgo 2): FOR SHARE de las filas de los
+        // Trabajadores pedidos dentro de la transacción del guardado, frente a su baja o anonimización. Mismas razones:
+        // parametrizado (el array de Ids), bajo la RLS de cae_app_runtime y solo sobre filas del Tenant activo.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoTrabajadoresAsignablesEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
         // Intento sin espera del webhook (pg_try_advisory_xact_lock): devuelve un booleano, sin filas.
         [("src/CaeManager.Infrastructure/Persistence/BloqueoSuscripcionStripe.cs", "return (await dbContext.Database.SqlQuery<bool>(")] = 1,
 

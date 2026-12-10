@@ -48,12 +48,16 @@
                 <Badge Tono="TonoBadge.Neutro">@TextoEstado(d.Estado)</Badge>
             </Descripcion>
             <Acciones>
-                @* Léeme n.º 4 de 2.1: solo con el contrato Activo; pendiente de aceptar, deshabilitado con su motivo. *@
-                <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(d.Estado != EstadoContratoTec.Activo)"
-                       OnClick="() => _drawerAbierto = true">@Textos["AcAsignarTrabajadores"]</Boton>
-                @if (d.Estado == EstadoContratoTec.PendienteDeAceptar)
+                @* Sin la autoridad de los Commands de asignar (p. ej. el Administrador de un Operador CAE externo), sin la acción. *@
+                @if (d.PuedeAsignar)
                 {
-                    <span class="ct-motivo" data-acepta-antes>@Textos["AcAceptaAntes"]</span>
+                    @* Léeme n.º 4 de 2.1: solo con el contrato Activo; pendiente de aceptar, deshabilitado con su motivo. *@
+                    <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(d.Estado != EstadoContratoTec.Activo)"
+                           OnClick="() => _drawerAbierto = true">@Textos["AcAsignarTrabajadores"]</Boton>
+                    @if (d.Estado == EstadoContratoTec.PendienteDeAceptar)
+                    {
+                        <span class="ct-motivo" data-acepta-antes>@Textos["AcAceptaAntes"]</span>
+                    }
                 }
             </Acciones>
         </CabeceraPagina>
@@ -103,7 +107,10 @@
             }
         </section>
 
-        <AsignarTrabajadoresDrawer @bind-Visible="_drawerAbierto" Detalle="d" AlAsignar="CargarAsync" />
+        @if (d.PuedeAsignar)
+        {
+            <AsignarTrabajadoresDrawer @bind-Visible="_drawerAbierto" Detalle="d" AlAsignar="CargarAsync" />
+        }
     }
 </div>
 </LimiteDeErrores>

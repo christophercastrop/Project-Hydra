@@ -187,6 +187,22 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         cut.Find("[data-acepta-antes]").TextContent.Should().Be("Acepta antes el contrato");
     }
 
+    /// <summary>
+    /// Hallazgo 3 de Codex en la PR #483: quien lee sin la autoridad de los Commands de asignar (el Administrador de un Operador
+    /// CAE externo) ve el contrato, pero ni el primario ni el drawer.
+    /// </summary>
+    [Fact]
+    public void Sin_autoridad_para_asignar_no_hay_primario_ni_drawer()
+    {
+        var cut = Pintar(new AsignacionesDoble(Detalle() with { PuedeAsignar = false }));
+
+        cut.Find("h1").TextContent.Should().Contain("Fábrica Vigo Bouzas");
+        cut.FindAll("[data-asignacion]").Should().HaveCount(2);
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Contains("Asignar"));
+        cut.FindAll("[data-acepta-antes]").Should().BeEmpty();
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
     [Fact]
     public void Finalizado_deshabilita_el_primario_sin_pedir_que_se_acepte()
     {
@@ -329,6 +345,42 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         Primario(cut).HasAttribute("disabled").Should().BeFalse();
     }
 
+    /// <summary>
+    /// Hallazgo 4 de Codex en la PR #483: el tope del Command (200) también en la selección y en el envío, sin texto nuevo. Al
+    /// llegar, los no marcados se deshabilitan, el contador dice cuántos hay y se envían exactamente 200.
+    /// </summary>
+    [Fact]
+    public void Drawer_al_llegar_al_tope_deshabilita_los_no_marcados_y_envia_el_tope()
+    {
+        var tope = CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso
+            .AsignarTrabajadoresContratoAccesoCommandValidator.MaximoPorPeticion;
+        var todos = Enumerable.Range(0, tope + 1)
+            .Select(i => new TrabajadorAsignableTec(Guid.NewGuid(), $"Persona {i:D3}", null, YaAsignado: false)).ToList();
+        var doble = new AsignacionesDoble(null);
+        var cut = PintarDrawer(doble, Detalle(trabajadores: todos));
+
+        foreach (var t in todos.Take(tope))
+            Marcar(cut, t.TrabajadorId);
+
+        cut.Find("[data-seleccionados]").TextContent.Should().Be($"{tope} seleccionados");
+        cut.Find($"label[data-trabajador='{todos[tope].TrabajadorId}'] input").HasAttribute("disabled").Should().BeTrue();
+        cut.Find($"label[data-trabajador='{todos[0].TrabajadorId}'] input").HasAttribute("disabled").Should().BeFalse("se puede desmarcar");
+
+        Primario(cut).Click();
+
+        doble.Asignados.Should().ContainSingle().Which.Should().HaveCount(tope);
+    }
+
+    [Fact]
+    public async Task El_adaptador_no_manda_una_tanda_por_encima_del_tope()
+    {
+        var mediador = new MediadorFijo(alAsignar: Result.Exito<IReadOnlyList<Guid>>([]));
+        var ids = Enumerable.Range(0, 201).Select(_ => Guid.NewGuid()).ToList();
+
+        (await Adaptador(mediador).AsignarAsync(ContratoId, CentroId, ids)).Should().Be(ResultadoAsignacionTec.Error);
+        mediador.Recibidos.Should().BeEmpty("una tanda por encima del tope no llega al Command");
+    }
+
     [Fact]
     public async Task Drawer_el_buscador_filtra_por_nombre()
     {
@@ -469,7 +521,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", "Montajes Norte S.L.", "Activo",
             new DateOnly(2026, 12, 14), null,
             [new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false)],
-            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", "Electricista", YaAsignado: false)]);
+            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", "Electricista", YaAsignado: false)], PuedeAsignar: false);
 
         var detalle = await Adaptador(new MediadorFijo(detalle: dto)).ObtenerAsync(ContratoId);
 
@@ -479,6 +531,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
             new AsignacionTec(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", true, false));
         detalle.Trabajadores.Should().ContainSingle().Which.Should().Be(
             new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", false));
+        detalle.PuedeAsignar.Should().BeFalse("la autoridad de asignar viaja tal cual desde la Query");
     }
 
     [Fact]

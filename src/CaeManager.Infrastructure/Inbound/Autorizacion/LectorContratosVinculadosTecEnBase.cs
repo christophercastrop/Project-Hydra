@@ -32,6 +32,14 @@ public class LectorContratosVinculadosTecEnBase(CaeManagerDbContext dbContext) :
         return filas.Where(f => f.ParticipacionVigente).Select(f => f.ContratoAccesoId).ToHashSet();
     }
 
+    /// <remarks>Por <c>app_inbound_tec_participacion_asignable()</c> (migración <c>AnadeParticipacionAsignableContratosTec</c>), sin parámetros.</remarks>
+    public async Task<IReadOnlySet<Guid>> ContratosAsignablesAsync(CancellationToken cancellationToken = default)
+    {
+        var filas = await dbContext.Database.SqlQuery<Guid>($"SELECT \"ContratoAccesoId\" AS \"Value\" FROM app_inbound_tec_participacion_asignable()").ToListAsync(cancellationToken);
+
+        return filas.ToHashSet();
+    }
+
     private sealed class FilaParticipacionVigente
     {
         public Guid ContratoAccesoId { get; init; }

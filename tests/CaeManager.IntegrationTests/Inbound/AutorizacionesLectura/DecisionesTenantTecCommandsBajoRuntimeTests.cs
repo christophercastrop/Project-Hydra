@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
@@ -186,6 +187,112 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Retirar().Handle(
             new RetirarTrabajadorContratoAccesoCommand(asignada.Valor), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaRetirada.Codigo);
+    }
+
+    /// <summary>
+    /// Hallazgo 5 de Codex en la PR #483: el lote es todo o nada también en PostgreSQL. Con Ana ya asignada, una tanda [Bea, Ana]
+    /// que no ve esa asignación llega al índice único (23505): responde YaAsignado y la fila de Bea, insertada en la misma
+    /// escritura, se deshace con la transacción bajo el FOR SHARE de los Trabajadores. Después, la tanda de Bea sola entra.
+    /// </summary>
+    [Fact]
+    public async Task El_lote_que_choca_con_el_indice_unico_no_deja_ninguna_asignacion_y_otro_Tenant_TEC_no_asigna_en_lote()
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .EsExitoso.Should().BeTrue("control: el par confirmado acepta los contratos");
+        Guid bea;
+        await using (var contexto = Contexto(_tec.Id))
+        {
+            var empresa = await contexto.Empresas.Where(e => e.EsPropia).Select(e => e.Id).SingleAsync();
+            var trabajadora = Trabajador.DeEmpresa(empresa, "Bea", "Soler", "00000005M");
+            contexto.Trabajadores.Add(trabajadora);
+            await contexto.SaveChangesAsync();
+            bea = trabajadora.Id;
+        }
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote().Handle(
+            new AsignarTrabajadoresContratoAccesoCommand(_pendiente, _centro, [_ana]), default))).EsExitoso.Should().BeTrue();
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1);
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote(new RepositorioQueNoVeLaVigente(new DecisionesTenantTecRepository(p.C))).Handle(
+            new AsignarTrabajadoresContratoAccesoCommand(_pendiente, _centro, [bea, _ana]), default)))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo, "el índice único para el duplicado de Ana");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(1, "la fila de Bea se deshizo con la transacción: todo o nada");
+
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Lote().Handle(
+            new AsignarTrabajadoresContratoAccesoCommand(_pendiente, _centro, [_pau]), default)))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo, "el contrato de TEC no es de OTRO_TEC");
+        (await AsignacionesAsync(_otroTec.Id, _usuarioOtroTec)).Should().Be(0);
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote().Handle(
+            new AsignarTrabajadoresContratoAccesoCommand(_pendiente, _centro, [bea]), default))).EsExitoso.Should().BeTrue();
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(2);
+    }
+
+    /// <summary>
+    /// Hallazgo 1 de Codex en la PR #483 (CONTRATO de la coordinadora, 2026-12-10): el vínculo histórico del contrato no basta
+    /// para asignar. <c>app_inbound_tec_participacion_asignable()</c> exige una Participación Activa del Tenant TEC y un contrato
+    /// no terminal, sin mirar fechas. Con el mismo criterio en el singular y en el lote: se rechaza con la Participación
+    /// retirada, con la Participación anulada y con el contrato finalizado; se permite con el contrato Pendiente de confirmar
+    /// y con uno aceptado que aún no ha empezado.
+    /// </summary>
+    [Fact]
+    public async Task Solo_se_asigna_con_Participacion_Activa_del_Tenant_TEC_y_contrato_no_terminal_aunque_no_haya_empezado()
+    {
+        Guid retirada, anulada, finalizado, futuro;
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            var propia = await contexto.Empresas.Where(e => e.EsPropia).Select(e => e.Id).SingleAsync();
+            var contratista = await contexto.Empresas.Where(e => e.Cif == "B10380194").Select(e => e.Id).SingleAsync();
+            var otra = Empresa.CrearComoContraparte("Otra Empresa contratista del Cliente", "B10380236");
+            contexto.Empresas.Add(otra);
+            await contexto.SaveChangesAsync();
+
+            ContratoAcceso Nuevo(DateOnly inicio)
+            {
+                var c = ContratoAcceso.Crear(propia, _centro, contratista, inicio, null, null);
+                c.VincularTenantContratista(_tec.Id);
+                contexto.ContratosAcceso.Add(c);
+                return c;
+            }
+
+            var conRetirada = Nuevo(_hoy.AddDays(-10));
+            var conAnulada = Nuevo(_hoy.AddDays(10));
+            var conCierre = Nuevo(_hoy.AddDays(-10));
+            var aunNoEmpieza = Nuevo(_hoy.AddDays(10));
+            await contexto.SaveChangesAsync();
+
+            conRetirada.AnadirParticipacion(otra.Id, _hoy.AddDays(-10));
+            conAnulada.AnadirParticipacion(otra.Id, _hoy.AddDays(10));
+            await contexto.SaveChangesAsync();
+            conRetirada.RetirarParticipacion(contratista, _hoy, _adminTce, DateTime.UtcNow);
+            conAnulada.AnularParticipacion(contratista, _adminTce, DateTime.UtcNow);
+            conCierre.Finalizar(_hoy, _hoy);
+            await contexto.SaveChangesAsync();
+            (retirada, anulada, finalizado, futuro) = (conRetirada.Id, conAnulada.Id, conCierre.Id, aunNoEmpieza.Id);
+        }
+
+        foreach (var (contrato, motivo) in new[] { (retirada, "Participación retirada"), (anulada, "Participación anulada"), (finalizado, "contrato finalizado") })
+        {
+            (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+                new AsignarTrabajadorContratoAccesoCommand(contrato, _centro, _ana), default)))
+                .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo, $"singular, {motivo}");
+            (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote().Handle(
+                new AsignarTrabajadoresContratoAccesoCommand(contrato, _centro, [_ana]), default)))
+                .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo, $"lote, {motivo}");
+        }
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(0);
+
+        (await EjecutarAsync(_otroTec.Id, _usuarioOtroTec, p => p.Lote().Handle(
+            new AsignarTrabajadoresContratoAccesoCommand(futuro, _centro, [_pau]), default)))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo, "otro Tenant TEC no asigna en un contrato de TEC");
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
+            new AsignarTrabajadorContratoAccesoCommand(_otroPendiente, _centro, _ana), default)))
+            .EsExitoso.Should().BeTrue("un contrato Pendiente de confirmar admite asignaciones: quedan listas si se acepta");
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Lote().Handle(
+            new AsignarTrabajadoresContratoAccesoCommand(futuro, _centro, [_ana]), default)))
+            .EsExitoso.Should().BeTrue("un contrato aceptado que aún no ha empezado admite asignaciones");
+        (await AsignacionesAsync(_tec.Id, _usuarioTec)).Should().Be(2);
     }
 
     [Fact]
@@ -503,7 +610,14 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         public AsignarTrabajadorContratoAccesoCommandHandler Asignar() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
-                new LectorContratosVinculadosTecEnBase(C), C, new DecisionesTenantTecRepository(C), C, C, TimeProvider.System);
+                new LectorContratosVinculadosTecEnBase(C), C, new DecisionesTenantTecRepository(C), C, C,
+                new BloqueoTrabajadoresAsignablesEnBase(C), TimeProvider.System);
+
+        /// <param name="repositorio">Por defecto, el real; un envoltorio para llegar al índice único sin carrera de verdad.</param>
+        public AsignarTrabajadoresContratoAccesoCommandHandler Lote(IDecisionesTenantTecRepository? repositorio = null) =>
+            new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
+                new LectorContratosVinculadosTecEnBase(C), C, repositorio ?? new DecisionesTenantTecRepository(C), C, C,
+                new BloqueoTrabajadoresAsignablesEnBase(C), TimeProvider.System);
 
         public RetirarTrabajadorContratoAccesoCommandHandler Retirar() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
@@ -535,6 +649,27 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             ++_llamadas == llamadaQueFalla
                 ? throw new InvalidOperationException("Auditoría caída (simulada).")
                 : real.GuardarAsync(registro, cancellationToken);
+    }
+
+    /// <summary>
+    /// El repositorio real, pero sin ver la asignación vigente: el lote llega a guardar un duplicado y es el índice único filtrado
+    /// el que lo para (23505), como en una carrera entre dos asignaciones del mismo Trabajador.
+    /// </summary>
+    private sealed class RepositorioQueNoVeLaVigente(IDecisionesTenantTecRepository real) : IDecisionesTenantTecRepository
+    {
+        public Task<ConfirmacionTenantTce?> ObtenerConfirmacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>
+            real.ObtenerConfirmacionVigenteAsync(tenantTceId, cancellationToken);
+
+        public void AgregarConfirmacion(ConfirmacionTenantTce confirmacion) => real.AgregarConfirmacion(confirmacion);
+
+        public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionVigenteAsync(
+            Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<AsignacionTrabajadorContratoAcceso?>(null);
+
+        public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default) =>
+            real.ObtenerAsignacionPorIdAsync(asignacionId, cancellationToken);
+
+        public void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion) => real.AgregarAsignacion(asignacion);
     }
 
     /// <summary>Application siempre dice que la cuenta es Administrador del Tenant: deja a la base como única barrera.</summary>

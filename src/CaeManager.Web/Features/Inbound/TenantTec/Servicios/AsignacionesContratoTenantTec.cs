@@ -14,7 +14,10 @@ public sealed record AsignacionTec(Guid AsignacionId, string Trabajador, string?
 /// <summary>Un Trabajador de la Empresa contratista en el drawer «Asignar Trabajadores».</summary>
 public sealed record TrabajadorAsignableTec(Guid TrabajadorId, string Trabajador, string? Puesto, bool YaAsignado);
 
-/// <summary>El contrato de acceso visto desde la Empresa contratista, con sus asignaciones (tablero 2.1).</summary>
+/// <summary>
+/// El contrato de acceso visto desde la Empresa contratista, con sus asignaciones (tablero 2.1). <paramref name="PuedeAsignar"/>
+/// es la autoridad de los Commands de asignar: sin ella la página no ofrece «Asignar Trabajadores».
+/// </summary>
 public sealed record DetalleContratoTec(
     Guid ContratoAccesoId,
     Guid CentroId,
@@ -25,7 +28,8 @@ public sealed record DetalleContratoTec(
     DateOnly FechaInicio,
     DateOnly? FechaFin,
     IReadOnlyList<AsignacionTec> Asignaciones,
-    IReadOnlyList<TrabajadorAsignableTec> Trabajadores)
+    IReadOnlyList<TrabajadorAsignableTec> Trabajadores,
+    bool PuedeAsignar = true)
 {
     public int Pendientes => Asignaciones.Count(a => !a.Confirmada);
 }
@@ -88,12 +92,17 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
                     .ToList(),
                 dto.Trabajadores
                     .Select(t => new TrabajadorAsignableTec(t.TrabajadorId, $"{t.Nombre} {t.Apellidos}".Trim(), t.Puesto, t.YaAsignado))
-                    .ToList());
+                    .ToList(),
+                dto.PuedeAsignar);
     }
 
     public async Task<ResultadoAsignacionTec> AsignarAsync(
         Guid contratoAccesoId, Guid centroId, IReadOnlyList<Guid> trabajadorIds, CancellationToken ct = default)
     {
+        // El tope del validador también aquí: el drawer no deja pasar de él, y una tanda mayor no llega al Command.
+        if (trabajadorIds.Count is 0 || trabajadorIds.Count > AsignarTrabajadoresContratoAccesoCommandValidator.MaximoPorPeticion)
+            return ResultadoAsignacionTec.Error;
+
         var resultado = await mediator.Send(new AsignarTrabajadoresContratoAccesoCommand(contratoAccesoId, centroId, trabajadorIds), ct);
         if (resultado.EsExitoso)
             return ResultadoAsignacionTec.Hecho;

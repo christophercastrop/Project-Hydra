@@ -48,6 +48,7 @@ public class DecisionesTenantTecHandlersTests
     private readonly UnitOfWorkQueAnota _unitOfWork = new();
     private readonly DescarteCambiosPendientesFalso _descarte = new();
     private readonly TransaccionDeComandoFalsa _transaccion = new();
+    private readonly BloqueoQueAnota _bloqueo = new();
     private readonly List<Trabajador> _trabajadores = [];
     private ISesionPrivilegiadaActual _sesion = new SesionFija(obtener: null, revalidar: null);
     private readonly ContratoVinculadoTecDto _activo;
@@ -465,6 +466,63 @@ public class DecisionesTenantTecHandlersTests
         _descarte.VecesDescartado.Should().Be(1);
     }
 
+    /// <summary>
+    /// Hallazgo 2 de Codex en la PR #483: lo que decide se lee después de bloquear. Una baja que se confirma mientras la
+    /// asignación espera el bloqueo la ve la relectura, en el lote y en el singular, y no se guarda nada.
+    /// </summary>
+    [Fact]
+    public async Task Los_Trabajadores_se_releen_despues_del_bloqueo_y_una_baja_durante_la_espera_no_deja_asignacion()
+    {
+        var ana = NuevoTrabajador(_tenantPropio);
+        var luis = NuevoTrabajador(_tenantPropio);
+        _bloqueo.AlBloquear = () => luis.MarcarComoEliminado(Guid.NewGuid());
+
+        (await Lote().Handle(new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [ana.Id, luis.Id]), default))
+            .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo);
+        _bloqueo.Pedidos.Should().ContainSingle().Which.Should().Equal(ana.Id, luis.Id);
+
+        var eva = NuevoTrabajador(_tenantPropio);
+        _bloqueo.AlBloquear = () => eva.Anonimizar(DateTime.UtcNow);
+        (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, eva.Id), default))
+            .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo);
+        _bloqueo.Pedidos.Last().Should().Equal(eva.Id);
+
+        _repositorio.Asignaciones.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>Y una asignación que se confirma durante la espera la ve la relectura: YaAsignado, sin intentar guardar.</summary>
+    [Fact]
+    public async Task Una_asignacion_confirmada_durante_la_espera_del_bloqueo_se_ve_al_releer()
+    {
+        var ana = NuevoTrabajador(_tenantPropio);
+        _bloqueo.AlBloquear = () => Asignada(ana.Id, _tenantPropio);
+
+        (await Lote().Handle(new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [ana.Id]), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Hallazgo 1 de Codex en la PR #483: el vínculo del contrato no basta para asignar. Si la base no lo da por asignable
+    /// (Participación retirada o anulada, contrato terminal), ni el lote ni el singular bloquean ni guardan nada.
+    /// </summary>
+    [Fact]
+    public async Task Un_contrato_vinculado_que_no_admite_asignaciones_no_se_asigna_ni_en_lote_ni_en_singular()
+    {
+        var ana = NuevoTrabajador(_tenantPropio);
+        _lector.Asignables = [];
+
+        (await Lote().Handle(new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [ana.Id]), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo);
+        (await Asignar().Handle(new AsignarTrabajadorContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, ana.Id), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo);
+
+        _bloqueo.Pedidos.Should().BeEmpty();
+        _repositorio.Asignaciones.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     [Fact]
     public void El_lote_exige_al_menos_un_Trabajador_sin_repetir_y_con_tope()
     {
@@ -728,9 +786,60 @@ public class DecisionesTenantTecHandlersTests
                 "ni el eliminado, ni el anonimizado, ni el de otro Tenant se pueden elegir, y Eva solo tiene asignaciones retiradas, rechazadas o ajenas");
     }
 
-    private ObtenerAsignacionesContratoTecQueryHandler Detalle(ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null) =>
-        new(puerta ?? new PuertaQuePermite(), usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _lector,
-            new AsignacionesLeidas(_repositorio), new TrabajadoresFalsos(_trabajadores), new SinEmpresas());
+    [Fact]
+    public async Task El_detalle_ofrece_asignar_al_Administrador_con_cuenta_propia_y_da_la_razon_social_de_la_Empresa_propia_unica()
+    {
+        var detalle = (await Detalle(empresas: new ConEmpresas(
+            new CaeManager.Domain.Empresas.Empresa("Montajes Norte S.L.", "B10380194"),
+            CaeManager.Domain.Empresas.Empresa.CrearComoContraparte("Cliente S.A.", "B10380186"))).Handle(new(_activo.ContratoAccesoId), default))!;
+
+        detalle.PuedeAsignar.Should().BeTrue();
+        detalle.EmpresaPropia.Should().Be("Montajes Norte S.L.", "la contraparte no cuenta como Empresa propia");
+    }
+
+    [Fact]
+    public async Task Con_dos_Empresas_propias_el_detalle_no_da_razon_social()
+    {
+        var detalle = (await Detalle(empresas: new ConEmpresas(
+            new CaeManager.Domain.Empresas.Empresa("Montajes Norte S.L.", "B10380194"),
+            new CaeManager.Domain.Empresas.Empresa("Montajes Sur S.L.", "B10380202"))).Handle(new(_activo.ContratoAccesoId), default))!;
+
+        detalle.EmpresaPropia.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Hallazgo 3 de Codex en la PR #483: el Administrador de un Operador CAE externo (rol Administrador con cuenta de otro
+    /// Tenant) lee el detalle, pero los Commands de asignar se lo niegan; la Query no se lo ofrece.
+    /// </summary>
+    [Fact]
+    public async Task El_Administrador_con_cuenta_de_otro_Tenant_ve_el_detalle_sin_poder_asignar()
+    {
+        var id = Guid.NewGuid();
+        _cuentas.Con(id, Guid.NewGuid());
+        var operador = new UsuarioConPapel(id, Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
+
+        var detalle = (await Detalle(operador).Handle(new(_activo.ContratoAccesoId), default))!;
+
+        detalle.PuedeAsignar.Should().BeFalse();
+        (await Lote(operador).Handle(
+            new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [NuevoTrabajador(_tenantPropio).Id]), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo, "la misma comprobación que el Command");
+    }
+
+    [Fact]
+    public async Task Con_una_Sesion_Privilegiada_el_detalle_no_ofrece_asignar()
+    {
+        _sesion = new SesionFija(obtener: null, revalidar: SesionActiva(usuarioSimuladoId: null));
+
+        (await Detalle().Handle(new(_activo.ContratoAccesoId), default))!.PuedeAsignar.Should().BeFalse();
+    }
+
+    private ObtenerAsignacionesContratoTecQueryHandler Detalle(
+        ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null,
+        CaeManager.Application.Empresas.IEmpresasQueryContext? empresas = null) =>
+        new(puerta ?? new PuertaQuePermite(), _sesion, new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())), usuario ?? Admin(),
+            new TenantActualFalso(_tenantPropio), _cuentas, _lector,
+            new AsignacionesLeidas(_repositorio), new TrabajadoresFalsos(_trabajadores), empresas ?? new SinEmpresas());
 
     private AsignacionTrabajadorContratoAcceso Asignada(Guid trabajadorId, Guid tenantId)
     {
@@ -792,13 +901,13 @@ public class DecisionesTenantTecHandlersTests
         new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, new TrabajadoresFalsos(_trabajadores),
             _repositorio,
-            _unitOfWork, _descarte, TimeProvider.System);
+            _unitOfWork, _descarte, _bloqueo, TimeProvider.System);
 
     private AsignarTrabajadoresContratoAccesoCommandHandler Lote(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
         new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
             usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _lector, new TrabajadoresFalsos(_trabajadores),
-            _repositorio, _unitOfWork, _descarte, TimeProvider.System);
+            _repositorio, _unitOfWork, _descarte, _bloqueo, TimeProvider.System);
 
     private RetirarTrabajadorContratoAccesoCommandHandler Retirar(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
@@ -825,6 +934,7 @@ public class DecisionesTenantTecHandlersTests
         _auditoria.Registros.Should().BeEmpty();
         _unitOfWork.VecesGuardado.Should().Be(0);
         _transaccion.Ejecutadas.Should().Be(0);
+        _bloqueo.Pedidos.Should().BeEmpty("quien no puede asignar no bloquea filas de Trabajadores");
     }
 
     private static ContratoVinculadoTecDto Contrato(Guid tenantTce, string estado) =>
@@ -878,6 +988,12 @@ public class DecisionesTenantTecHandlersTests
 
         public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Las decisiones del Tenant TEC no miran la Participación vigente.");
+
+        /// <summary>Lo que diría app_inbound_tec_participacion_asignable(); por defecto, todos los contratos de la lista.</summary>
+        public HashSet<Guid>? Asignables { get; set; }
+
+        public Task<IReadOnlySet<Guid>> ContratosAsignablesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlySet<Guid>>(Asignables ?? Contratos.Select(c => c.ContratoAccesoId).ToHashSet());
     }
 
     private sealed class DecisorFalso : IDecisorContratoAccesoTec
@@ -982,6 +1098,37 @@ public class DecisionesTenantTecHandlersTests
         public IQueryable<CaeManager.Domain.Empresas.AccesoPlataformaCaeEmpresa> AccesosPlataformaCaeEmpresa => Vacia<CaeManager.Domain.Empresas.AccesoPlataformaCaeEmpresa>();
         public IQueryable<CaeManager.Domain.Empresas.DelegacionEmpresa> DelegacionesEmpresa => Vacia<CaeManager.Domain.Empresas.DelegacionEmpresa>();
         public IQueryable<CaeManager.Domain.Empresas.OficioEmpresa> OficiosEmpresa => Vacia<CaeManager.Domain.Empresas.OficioEmpresa>();
+    }
+
+    /// <summary>Las Empresas dadas; lo demás vacío.</summary>
+    private sealed class ConEmpresas(params CaeManager.Domain.Empresas.Empresa[] empresas) : CaeManager.Application.Empresas.IEmpresasQueryContext
+    {
+        public IQueryable<CaeManager.Domain.Empresas.Empresa> Empresas => new TestAsyncQueryable<CaeManager.Domain.Empresas.Empresa>(empresas.AsQueryable());
+        public IQueryable<CaeManager.Domain.Empresas.CredencialAccesoEmpresa> CredencialesAccesoEmpresa => Vacia<CaeManager.Domain.Empresas.CredencialAccesoEmpresa>();
+        public IQueryable<CaeManager.Domain.RelacionesEmpresariales.RelacionEmpresarial> RelacionesEmpresariales =>
+            Vacia<CaeManager.Domain.RelacionesEmpresariales.RelacionEmpresarial>();
+        public IQueryable<CaeManager.Domain.Empresas.PlataformaCaeClienteEmpresarial> PlataformasCaeClienteEmpresarial => Vacia<CaeManager.Domain.Empresas.PlataformaCaeClienteEmpresarial>();
+        public IQueryable<CaeManager.Domain.Empresas.AccesoPlataformaCaeEmpresa> AccesosPlataformaCaeEmpresa => Vacia<CaeManager.Domain.Empresas.AccesoPlataformaCaeEmpresa>();
+        public IQueryable<CaeManager.Domain.Empresas.DelegacionEmpresa> DelegacionesEmpresa => Vacia<CaeManager.Domain.Empresas.DelegacionEmpresa>();
+        public IQueryable<CaeManager.Domain.Empresas.OficioEmpresa> OficiosEmpresa => Vacia<CaeManager.Domain.Empresas.OficioEmpresa>();
+    }
+
+    /// <summary>
+    /// El bloqueo sin base: anota con qué Trabajadores se pidió y ejecuta la operación. Con <see cref="AlBloquear"/>, un cambio
+    /// que ocurre mientras se espera el bloqueo (la baja de otro Command), antes de que la operación relea.
+    /// </summary>
+    private sealed class BloqueoQueAnota : IBloqueoTrabajadoresAsignables
+    {
+        public List<IReadOnlyCollection<Guid>> Pedidos { get; } = [];
+        public Action? AlBloquear { get; set; }
+
+        public Task<Result> EjecutarConTrabajadoresBloqueadosAsync(
+            IReadOnlyCollection<Guid> trabajadorIds, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            Pedidos.Add(trabajadorIds.ToList());
+            AlBloquear?.Invoke();
+            return operacion(cancellationToken);
+        }
     }
 
     private static IQueryable<T> Vacia<T>() => new TestAsyncQueryable<T>(new List<T>().AsQueryable());

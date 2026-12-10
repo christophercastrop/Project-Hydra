@@ -1,3 +1,4 @@
+@using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso
 @using CaeManager.Domain.Common
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
@@ -34,7 +35,7 @@
             var marcado = t.YaAsignado || _seleccion.Contains(t.TrabajadorId);
             <label @key="t.TrabajadorId" class="atd-sel-fila @(t.YaAsignado ? "bloqueada" : marcado ? "marcada" : null)"
                    data-trabajador="@t.TrabajadorId">
-                <input type="checkbox" checked="@marcado" disabled="@t.YaAsignado"
+                <input type="checkbox" checked="@marcado" disabled="@(t.YaAsignado || (!marcado && TopeAlcanzado))"
                        aria-label="@Textos["AcSeleccionar", t.Trabajador]" @onchange="() => Alternar(t)" />
                 <span class="atd-sel-txt">
                     <strong>@t.Trabajador</strong>
@@ -67,6 +68,12 @@
     private bool _enviando;
     private bool _error;
     private bool _sinPermiso;
+
+    /// <summary>
+    /// El tope del Command (<see cref="AsignarTrabajadoresContratoAccesoCommandValidator.MaximoPorPeticion"/>): al llegar, los
+    /// no marcados se deshabilitan y el contador dice cuántos hay. Sin texto propio.
+    /// </summary>
+    private bool TopeAlcanzado => _seleccion.Count >= AsignarTrabajadoresContratoAccesoCommandValidator.MaximoPorPeticion;
 
     private IReadOnlyList<TrabajadorAsignableTec> Libres => Detalle.Trabajadores.Where(t => !t.YaAsignado).ToList();
 
@@ -130,7 +137,7 @@
             return;
         }
 
-        if (!_seleccion.Remove(t.TrabajadorId))
+        if (!_seleccion.Remove(t.TrabajadorId) && !TopeAlcanzado)
         {
             _seleccion.Add(t.TrabajadorId);
         }
@@ -138,7 +145,7 @@
 
     private async Task AsignarAsync()
     {
-        if (_enviando || _seleccion.Count == 0)
+        if (_enviando || _seleccion.Count == 0 || _seleccion.Count > AsignarTrabajadoresContratoAccesoCommandValidator.MaximoPorPeticion)
         {
             return;
         }

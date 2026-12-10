@@ -93,6 +93,13 @@ public static class DecisionesTenantTecErrores
     public static readonly Error DecisionSinIndicar = Error.Crear(
         "DecisionesTenantTec.DecisionSinIndicar", "Indica si aceptas o rechazas el contrato de acceso.");
 
+    /// <summary>
+    /// El contrato está vinculado, pero hoy no admite asignaciones: está en un estado terminal (Finalizado, Cancelado,
+    /// Rechazado o con cierre real) o el Tenant TEC ya no tiene en él una Participación Activa (<see cref="AsignacionTrabajadoresTec"/>).
+    /// </summary>
+    public static readonly Error ContratoNoAdmiteAsignaciones = Error.Crear(
+        "DecisionesTenantTec.ContratoNoAdmiteAsignaciones",
+        "Este contrato de acceso no admite asignaciones ahora: vuelve a cargar la página.");
     public static readonly Error CentroNoEsDelContrato = Error.Crear(
         "DecisionesTenantTec.CentroNoEsDelContrato",
         "El centro de trabajo ya no es el de este contrato de acceso: vuelve a cargar la página.");

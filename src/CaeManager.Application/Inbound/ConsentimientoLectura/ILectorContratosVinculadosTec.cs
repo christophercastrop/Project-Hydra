@@ -33,4 +33,11 @@ public interface ILectorContratosVinculadosTec
     /// <c>app_inbound_tenant_contratista_del_contrato</c>, incluida la vigencia del contrato (D10).
     /// </summary>
     Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Identificadores de los contratos vinculados que hoy admiten asignaciones de Trabajadores del Tenant TEC activo
+    /// (<c>app_inbound_tec_participacion_asignable()</c>): contrato Pendiente de confirmar, Activo o Suspendido y sin cierre
+    /// real, con una Participación Activa del Tenant TEC; sin exigir que el contrato haya empezado.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ContratosAsignablesAsync(CancellationToken cancellationToken = default);
 }

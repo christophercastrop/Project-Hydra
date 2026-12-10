@@ -1,0 +1,71 @@
+using System.Text.RegularExpressions;
+using CaeManager.Migrations.PostgreSQL.Migrations;
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
+
+namespace CaeManager.Architecture.Tests;
+
+/// <summary>
+/// Texto de <see cref="AnadeParticipacionAsignableContratosTec"/> sin base de datos (revisión Codex de la PR #483, hallazgo 1).
+/// El comportamiento bajo <c>cae_app_runtime</c> lo prueba <c>DecisionesTenantTecCommandsBajoRuntimeTests</c> en CI, y los
+/// privilegios y el fallo cerrado, <c>LecturaInboundBajoRuntimeTests</c>.
+/// </summary>
+public class ParticipacionAsignableContratosTecEsquemaTests
+{
+    private static string Normalizar(string sql) => Regex.Replace(sql, @"\s+", " ");
+
+    private static string Funcion => AnadeParticipacionAsignableContratosTec.FuncionParticipacionAsignable;
+
+    private static string Cuerpo(string sql, string funcion)
+    {
+        var inicio = sql.IndexOf($"FUNCTION public.{funcion}(", StringComparison.Ordinal);
+        inicio.Should().BeGreaterThan(-1, $"la migración define {funcion}");
+        return sql[inicio..sql.IndexOf("$$;", inicio, StringComparison.Ordinal)];
+    }
+
+    [Fact]
+    public void Falla_cerrada_sin_propietario_que_evite_la_RLS_y_sin_contexto_firmado_y_solo_la_ejecuta_el_runtime()
+    {
+        var cuerpo = Cuerpo(Funcion, "app_inbound_tec_participacion_asignable");
+        var inicio = cuerpo.IndexOf("BEGIN", StringComparison.Ordinal) + "BEGIN".Length;
+
+        cuerpo.Should().Contain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
+        cuerpo[inicio..].TrimStart().Should().StartWith("IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles");
+        Regex.Matches(cuerpo, @"\bBEGIN\b").Should().ContainSingle("un solo BEGIN, el que busca FalloCerradoLecturaInbound");
+        cuerpo.Should().Contain("USING ERRCODE = '42501'").And.Contain("v_tec := public.app_ctx_tenant_id();");
+
+        var normalizado = Normalizar(Funcion);
+        normalizado.Should()
+            .Contain("REVOKE ALL ON FUNCTION public.app_inbound_tec_participacion_asignable() FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
+            .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_participacion_asignable() TO cae_app_runtime;");
+        Regex.Matches(Funcion, "GRANT ").Should().ContainSingle("solo se expone la función nueva, y solo al runtime");
+    }
+
+    [Fact]
+    public void Exige_Participacion_Activa_del_Tenant_TEC_y_contrato_no_terminal_sin_mirar_fechas_y_solo_devuelve_el_id()
+    {
+        var cuerpo = Normalizar(Cuerpo(Funcion, "app_inbound_tec_participacion_asignable"));
+
+        cuerpo.Should()
+            .Contain("RETURNS TABLE(\"ContratoAccesoId\" uuid)")
+            .And.Contain("c.\"Estado\" IN ('PendienteDeConfirmar', 'Activo', 'Suspendido')")
+            .And.Contain("c.\"FechaCierreReal\" IS NULL")
+            .And.Contain("pa.\"TenantContratistaId\" = v_tec")
+            .And.Contain("pa.\"Estado\" = 'Activa'")
+            .And.Contain("pc.\"Linea\" = 'Inbound'")
+            .And.NotContainAny(["\"FechaInicio\" <=", "\"FechaAlta\" <=", "v_hoy"], "no exige que el contrato ni la Participación hayan empezado")
+            .And.NotContainAny(["\"Trabajadores\"", "\"Documentos\"", "\"Empresas\""]);
+    }
+
+    [Fact]
+    public void Es_aditiva_y_el_Down_solo_borra_la_funcion()
+    {
+        var migracion = new AnadeParticipacionAsignableContratosTec();
+
+        migracion.UpOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>()
+            .Which.Sql.Should().Be(Funcion);
+        Funcion.Should().StartWith("CREATE FUNCTION ", "una función nueva, no un CREATE OR REPLACE de una existente");
+        migracion.DownOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>()
+            .Which.Sql.Should().Be("DROP FUNCTION public.app_inbound_tec_participacion_asignable();");
+    }
+}
