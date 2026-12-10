@@ -145,11 +145,11 @@ public class VeredictoInboundTests
         var veredicto = Validado();
         var evidencia = Guid.NewGuid();
 
-        veredicto.Materializar(evidencia, Ahora.AddSeconds(10).AddTicks(1));
+        veredicto.Materializar(evidencia, Ahora.AddSeconds(10).AddMicroseconds(1));
 
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado);
         veredicto.EvidenciaId.Should().Be(evidencia);
-        veredicto.MaterializadoEnUtc.Should().Be(Ahora.AddSeconds(10).AddTicks(1));
+        veredicto.MaterializadoEnUtc.Should().Be(Ahora.AddSeconds(10).AddMicroseconds(1));
     }
 
     [Fact]
@@ -193,15 +193,30 @@ public class VeredictoInboundTests
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(9)]
+    public void A_menos_de_un_microsegundo_del_fin_de_la_ventana_ni_se_materializa_ni_se_descarta(int ticks)
+    {
+        // Mata: comparar en ticks. PostgreSQL guarda microsegundos y Npgsql trunca los ticks sobrantes, así que ese instante
+        // llega a la base igual que el fin de la ventana y el CHECK estricto rechazaría lo que el dominio aceptó.
+        var veredicto = Validado();
+        var momento = Ahora.AddSeconds(10).AddTicks(ticks);
+
+        veredicto.Invoking(v => v.Materializar(Guid.NewGuid(), momento)).Should().Throw<InvalidOperationException>().WithMessage("*antes de que acabe*");
+        veredicto.Invoking(v => v.Descartar(momento)).Should().Throw<InvalidOperationException>().WithMessage("*antes de que acabe*");
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
     [Fact]
     public void Pasada_la_ventana_se_descarta_sin_evidencia_y_ya_no_cambia()
     {
         var veredicto = Validado();
 
-        veredicto.Descartar(Ahora.AddSeconds(10).AddTicks(1));
+        veredicto.Descartar(Ahora.AddSeconds(10).AddMicroseconds(1));
 
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
-        veredicto.DescartadoEnUtc.Should().Be(Ahora.AddSeconds(10).AddTicks(1));
+        veredicto.DescartadoEnUtc.Should().Be(Ahora.AddSeconds(10).AddMicroseconds(1));
         veredicto.EvidenciaId.Should().BeNull();
         veredicto.Invoking(v => v.Materializar(Guid.NewGuid(), Ahora.AddSeconds(11))).Should().Throw<InvalidOperationException>();
         veredicto.Invoking(v => v.Descartar(Ahora.AddSeconds(11))).Should().Throw<InvalidOperationException>();

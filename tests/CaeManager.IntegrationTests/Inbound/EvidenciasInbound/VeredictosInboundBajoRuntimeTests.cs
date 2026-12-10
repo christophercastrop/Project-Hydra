@@ -215,11 +215,12 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     public async Task Deshacer_dentro_de_la_ventana_con_una_hora_que_no_es_la_de_ahora_no_pasa()
     {
         // Mata: aceptar la hora de la transición que escribe la aplicación (la Auditoría registraría una hora falsa).
+        // Una hora falsa muy fuera de la tolerancia de 5 s, para que el resultado no dependa de lo que tarde el UPDATE.
         var id = await RegistrarAsync(_gestora);
         await using var tce = Contexto(_tce.Id, _gestora);
 
         var falsificada = () => tce.Database.ExecuteSqlInterpolatedAsync(
-            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "EfectivoDesdeUtc" WHERE "Id" = {id}""");
+            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" - interval '1 hour' WHERE "Id" = {id}""");
 
         var excepcion = (await falsificada.Should().ThrowAsync<PostgresException>()).Which;
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);

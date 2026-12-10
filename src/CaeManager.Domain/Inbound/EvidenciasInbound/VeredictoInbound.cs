@@ -209,14 +209,14 @@ public class VeredictoInbound : EntidadConTenant
         DeshechoEnUtc = ahoraUtc;
     }
 
-    /// <summary>Anota que los efectos ya se aplicaron, con la evidencia que dejaron. Solo pasada la ventana (&gt; 10 s).</summary>
+    /// <summary>Anota que los efectos ya se aplicaron, con la evidencia que dejaron. Solo pasada la ventana (al menos 10 s y 1 µs).</summary>
     public void Materializar(Guid evidenciaId, DateTime ahoraUtc)
     {
         ExigirId(evidenciaId, "la evidencia que deja");
         ExigirUtc(ahoraUtc);
         if (Estado != EstadoVeredictoInbound.EnVentana)
             throw new InvalidOperationException("Solo un veredicto en su ventana se materializa.");
-        if (ahoraUtc <= EfectivoDesdeUtc)
+        if (!PasadaLaVentana(ahoraUtc))
             throw new InvalidOperationException("El veredicto no se materializa antes de que acabe su ventana.");
 
         Estado = EstadoVeredictoInbound.Materializado;
@@ -233,13 +233,17 @@ public class VeredictoInbound : EntidadConTenant
         ExigirUtc(ahoraUtc);
         if (Estado != EstadoVeredictoInbound.EnVentana)
             throw new InvalidOperationException("Solo un veredicto en su ventana se descarta.");
-        if (ahoraUtc <= EfectivoDesdeUtc)
+        if (!PasadaLaVentana(ahoraUtc))
             throw new InvalidOperationException("El veredicto no se descarta antes de que acabe su ventana: dentro de ella se deshace.");
 
         Estado = EstadoVeredictoInbound.Descartado;
         DescartadoEnUtc = ahoraUtc;
     }
 
+    // PostgreSQL guarda microsegundos y Npgsql trunca los ticks sobrantes: un instante a menos de 1 µs del fin de la ventana
+    // llega a la base igual que el fin, y el CHECK (estricto) lo rechazaría. Pasada la ventana es, por eso, al menos 1 µs
+    // después de su fin, que tras truncar los dos queda siempre estrictamente después.
+    private bool PasadaLaVentana(DateTime ahoraUtc) => ahoraUtc >= EfectivoDesdeUtc.AddMicroseconds(1);
     private static void ExigirUtc(DateTime momento)
     {
         if (momento.Kind != DateTimeKind.Utc)
