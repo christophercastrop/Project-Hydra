@@ -938,6 +938,17 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "IContratosAccesoQueryContext"),
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "ICentrosQueryContext"),
         ("AccesoFisico.ObtenerInformePermanenciaQueryHandler", "IEmpresasQueryContext"),
+        // B-29: la Información del Centro es de un Centro. Publicar lee el Centro para su Tenant propietario (la carpeta del PDF) y
+        // su cartera; el listado del Tenant TCE nombra el Centro y espera el acuse de las Empresas contratistas con Participación
+        // vigente en los contratos de acceso del Centro, con la razón social de la Empresa contraparte.
+        ("InformacionCentro.PublicarInformacionCentroCommandHandler", "ICentrosQueryContext"),
+        ("InformacionCentro.PublicarVersionInformacionCentroCommandHandler", "ICentrosQueryContext"),
+        ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ICentrosQueryContext"),
+        ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "IContratosAccesoQueryContext"),
+        ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "IEmpresasQueryContext"),
+        // Revisión de la #435: «Esperada» exige la línea Inbound vigente del Tenant TCE, como app_inbound_tenant_contratista_del_contrato,
+        // con el puerto del propio módulo Inbound (el mismo que LineaInboundVigenteQueryHandler).
+        ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ILineaInboundQueryContext"),
         // Presentes ahora de un Centro (AF-10): solo lectura. El Centro y la Empresa contratista se nombran desde sus propios contextos;
         // la portería, ademas, lee el Centro que tiene asignado (ControlAcceso), igual que la comprobacion de la credencial.
         ("AccesoFisico.ObtenerPresentesAhoraDelCentroQueryHandler", "ICentrosQueryContext"),

@@ -213,13 +213,50 @@ public sealed class PuertaAccesoDatos
 
         await AdquirirAsync(cancellationToken);
         var enCurso = Entrar();
+        T resultado;
         try
         {
-            return await operacion();
+            resultado = await operacion();
         }
-        finally
+        catch
         {
             await SalirAsync(enCurso);
+            throw;
+        }
+
+        try
+        {
+            await SalirAsync(enCurso);
+        }
+        catch
+        {
+            // La operación ya devolvió su resultado, pero la liberación de lo retenido lanzó y el llamador no lo va a
+            // recibir. Si es un recurso (un flujo con la reserva del presupuesto de memoria de documentos, por ejemplo), se
+            // cierra aquí en vez de dejarlo al finalizador; la excepción que se relanza es la de la liberación.
+            await DisponerSinPropagarAsync(resultado);
+            throw;
+        }
+
+        return resultado;
+    }
+
+    private static async ValueTask DisponerSinPropagarAsync<T>(T resultado)
+    {
+        try
+        {
+            switch (resultado)
+            {
+                case IAsyncDisposable asincrono:
+                    await asincrono.DisposeAsync();
+                    break;
+                case IDisposable sincrono:
+                    sincrono.Dispose();
+                    break;
+            }
+        }
+        catch (Exception)
+        {
+            // No tapa la excepción de la liberación, que es la que explica el fallo.
         }
     }
 
