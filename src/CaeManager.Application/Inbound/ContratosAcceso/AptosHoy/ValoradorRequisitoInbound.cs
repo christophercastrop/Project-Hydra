@@ -399,11 +399,9 @@ internal static class ValoradorRequisitoInbound
                     .Select(x =>
                     {
                         var delTipo = delSujeto.Where(e => x.Tipos.Contains(e.TipoDocumentoId)).ToList();
-                        // R-6: la tolerancia nunca se aplica a la aptitud médica, tampoco cuando lo dice la marca de la evidencia y
-                        // no el tipo del Tenant TCE.
-                        var exigido = revelaSalud ? x with { ToleranciaDias = 0 } : x;
                         var resultado = MejorDe(
-                            exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(), ajenas ?? new HashSet<Guid>(), hoy);
+                            x, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(), ajenas ?? new HashSet<Guid>(), hoy,
+                            revelaSalud);
                         return (Resultado: resultado, HayRechazada: delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada));
                     })
                     .ToList();
@@ -423,14 +421,15 @@ internal static class ValoradorRequisitoInbound
     /// del «No apto» ajeno que lo provoca: el que bloquea y, si no hay, el de la emisión más reciente (el que fija el corte).
     /// </summary>
     private static ResultadoRequisito MejorDe(
-        NivelRequisitoExigido exigido, IReadOnlyList<EvidenciaInbound> candidatas, IReadOnlySet<Guid> ajenas, DateOnly hoy)
+        NivelRequisitoExigido exigido, IReadOnlyList<EvidenciaInbound> candidatas, IReadOnlySet<Guid> ajenas, DateOnly hoy,
+        bool requisitoRevelaSalud)
     {
-        var conAjenas = Calcular(exigido, candidatas, hoy);
+        var conAjenas = Calcular(exigido, candidatas, hoy, requisitoRevelaSalud);
         var delTipoAjenas = candidatas.Where(e => ajenas.Contains(e.Id)).ToList();
         if (delTipoAjenas.Count == 0)
             return conAjenas;
 
-        var soloPropias = Calcular(exigido, candidatas.Where(e => !ajenas.Contains(e.Id)).ToList(), hoy);
+        var soloPropias = Calcular(exigido, candidatas.Where(e => !ajenas.Contains(e.Id)).ToList(), hoy, requisitoRevelaSalud);
         if (soloPropias.Estado == conAjenas.Estado)
             return conAjenas;
 
@@ -442,7 +441,8 @@ internal static class ValoradorRequisitoInbound
         return conAjenas with { ContratoAjenoId = provoca.ContratoAccesoId };
     }
 
-    private static ResultadoRequisito Calcular(NivelRequisitoExigido exigido, IReadOnlyList<EvidenciaInbound> lista, DateOnly hoy)
+    private static ResultadoRequisito Calcular(
+        NivelRequisitoExigido exigido, IReadOnlyList<EvidenciaInbound> lista, DateOnly hoy, bool requisitoRevelaSalud)
     {
         if (lista.Count == 0)
             return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.SinDocumentoValidado, null);
@@ -463,7 +463,7 @@ internal static class ValoradorRequisitoInbound
             lista = lista.Where(e => EsNoApto(e) || e.FechaEmision > corte).ToList();
         }
 
-        return MejorEvidencia(lista, e => Valorar(exigido, e, hoy)).Resultado;
+        return MejorEvidencia(lista, e => Valorar(exigido, e, hoy, requisitoRevelaSalud)).Resultado;
     }
 
     /// <summary>La evidencia que mejor cubre un nivel. A igualdad de estado, la que vence más tarde.</summary>
@@ -492,7 +492,8 @@ internal static class ValoradorRequisitoInbound
         },
     };
 
-    private static ResultadoRequisito Valorar(NivelRequisitoExigido exigido, EvidenciaInbound evidencia, DateOnly hoy)
+    private static ResultadoRequisito Valorar(
+        NivelRequisitoExigido exigido, EvidenciaInbound evidencia, DateOnly hoy, bool requisitoRevelaSalud)
     {
         // Una conclusión «No apto» transcrita no acredita nada, aunque la evidencia esté Aceptada y en plazo: solo se sabe
         // que no acredita, no por qué.
@@ -502,13 +503,20 @@ internal static class ValoradorRequisitoInbound
         // Con varias vigencias (un N1 con un «Modificar» que solo puede endurecerlo, B-15b), la que peor deja la evidencia; a
         // igualdad, la que vence antes.
         var tolerancia = exigido.TiposSinTolerancia.Contains(evidencia.TipoDocumentoId) ? 0 : exigido.ToleranciaDias;
-        return ValorarVigencias(exigido.Vigencias, tolerancia, evidencia.FechaEmision, evidencia.FechaVencimiento, hoy);
+        return ValorarVigencias(exigido.Vigencias, tolerancia, requisitoRevelaSalud, evidencia.FechaEmision, evidencia.FechaVencimiento, hoy);
     }
 
-    /// <summary>La vigencia más exigente para las fechas transcritas de una evidencia.</summary>
+    /// <summary>
+    /// La vigencia más exigente para las fechas transcritas de una evidencia. R-6 anula la tolerancia en todos los niveles
+    /// si el requisito revela salud, incluso si la evidencia que se está valorando es ordinaria.
+    /// </summary>
     internal static ResultadoRequisito ValorarVigencias(
-        IEnumerable<VigenciaNivel> vigencias, int tolerancia, DateOnly emision, DateOnly? vencimiento, DateOnly hoy) =>
-        PeorNivel(vigencias.Select(vigencia => ValorarCon(vigencia, tolerancia, emision, vencimiento, hoy)), r => r);
+        IEnumerable<VigenciaNivel> vigencias, int tolerancia, bool requisitoRevelaSalud,
+        DateOnly emision, DateOnly? vencimiento, DateOnly hoy)
+    {
+        var toleranciaEfectiva = requisitoRevelaSalud ? 0 : tolerancia;
+        return PeorNivel(vigencias.Select(vigencia => ValorarCon(vigencia, toleranciaEfectiva, emision, vencimiento, hoy)), r => r);
+    }
 
     private static ResultadoRequisito ValorarCon(
         VigenciaNivel vigencia, int tolerancia, DateOnly emision, DateOnly? vencimiento, DateOnly hoy)

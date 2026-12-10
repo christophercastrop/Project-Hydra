@@ -115,16 +115,24 @@ public class ObtenerRequerimientosTecQueryTests
     private static readonly DateTime Validada = new(2026, 11, 10, 9, 30, 0, DateTimeKind.Utc);
     private static readonly DateTime Rechazada = new(2026, 11, 11, 12, 15, 0, DateTimeKind.Utc);
 
+    private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
+    }
+
     private void Veredicto(RequisitoTecDto requisito, Documento documento, EstadoVeredictoTec estado, DateTime fecha,
-        string? motivo = null, Guid? contrato = null, Guid? tipo = null, bool tipoTceAdmiteTolerancia = false) =>
+        string? motivo = null, Guid? contrato = null, Guid? tipo = null, bool tipoTceAdmiteTolerancia = false,
+        bool requisitoTieneRechazoDeSoloConclusion = false) =>
         _veredictos.Filas.Add(new VeredictoTecDto(
             contrato ?? requisito.ContratoAccesoId, documento.Id, tipo ?? requisito.TipoDocumentoId, estado,
             estado == EstadoVeredictoTec.Rechazada ? CausaRechazoEvidenciaInbound.Ilegible : null, motivo, fecha,
-            documento.FechaEmision, documento.FechaVencimiento, tipoTceAdmiteTolerancia));
+            documento.FechaEmision, documento.FechaVencimiento, tipoTceAdmiteTolerancia, requisitoTieneRechazoDeSoloConclusion));
 
-    private EvidenciaInbound Aceptar(RequisitoTecDto requisito, Documento documento, bool tipoTceAdmiteTolerancia = false)
+    private EvidenciaInbound Aceptar(RequisitoTecDto requisito, Documento documento, bool tipoTceAdmiteTolerancia = false,
+        bool requisitoTieneRechazoDeSoloConclusion = false)
     {
-        Veredicto(requisito, documento, EstadoVeredictoTec.Aceptada, Validada, tipoTceAdmiteTolerancia: tipoTceAdmiteTolerancia);
+        Veredicto(requisito, documento, EstadoVeredictoTec.Aceptada, Validada, tipoTceAdmiteTolerancia: tipoTceAdmiteTolerancia,
+            requisitoTieneRechazoDeSoloConclusion: requisitoTieneRechazoDeSoloConclusion);
         return EvidenciaInbound.Registrar(
             new(_contrato, Guid.NewGuid(), documento.Id, Guid.NewGuid()), requisito.TipoDocumentoId,
             new(_asignado.Id, _asignado.Nombre, null), documento.FechaEmision, documento.FechaVencimiento,
@@ -140,7 +148,7 @@ public class ObtenerRequerimientosTecQueryTests
             n.TipoDocumentoNombre, admiteTolerancia ? n.ToleranciaDias ?? 0 : 0, RevelaSalud: false, new HashSet<Guid> { tipo },
             new HashSet<Guid>())).ToList();
         return ValoradorRequisitoInbound.Evaluar(
-            [new(_requisitos[0].TipoDocumentoNombre, tipo, niveles)], evidencias, _hoy, SujetoDelRequisitoInbound.Trabajador)
+            [new(_requisitos[0].TipoDocumentoNombre, tipo, niveles)], evidencias, DiaDeNegocio.Hoy(), SujetoDelRequisitoInbound.Trabajador)
             .Single().Resultado;
     }
 
@@ -162,11 +170,13 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Theory]
-    [InlineData(GrupoTipoDocumento.HabilitacionesYOficios)]
-    [InlineData(null)]
+    [InlineData(GrupoTipoDocumento.HabilitacionesYOficios, false)]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
     public async Task Entre_dos_niveles_bloqueantes_el_Tenant_TEC_aplica_la_tolerancia_del_catalogo_del_Tenant_TCE(
-        GrupoTipoDocumento? grupoDelTipoTec)
+        GrupoTipoDocumento? grupoDelTipoTec, bool conRechazoDeSoloConclusion)
     {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(new DateTimeOffset(2026, 12, 10, 12, 0, 0, TimeSpan.Zero)));
         var tipoTce = new TipoDocumento("Certificación de oficio", null, false, 3, AmbitoAplicacion.Trabajador,
             sensibilidad: SensibilidadDocumental.DatosPersonales);
         tipoTce.EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
@@ -185,16 +195,33 @@ public class ObtenerRequerimientosTecQueryTests
         };
         _requisitos.AddRange([enTolerancia, bloquea]);
         Asignar(trabajadores: [_asignado]);
-        var vencimientoBloqueante = _hoy.AddDays(-3);
-        var documento = DocumentoDe(_asignado, tipoTec, VigenciaDocumento.VenceEl(vencimientoBloqueante));
-        var evidencia = Aceptar(enTolerancia, documento, tipoTceAdmiteTolerancia: true);
+        var emision = new DateOnly(2026, 10, 10);
+        var vencimientoCorto = new DateOnly(2026, 11, 10);
+        var vencimientoLargo = new DateOnly(2026, 12, 7);
+        var documento = Documento.DeTrabajador(_asignado.Id, tipoTec.Id, emision, VigenciaDocumento.VenceEl(vencimientoLargo));
+        _documentos.ListaDocumentos.Add(documento);
+        var evidencia = Aceptar(enTolerancia, documento, tipoTceAdmiteTolerancia: true,
+            requisitoTieneRechazoDeSoloConclusion: conRechazoDeSoloConclusion);
+        var evidencias = new List<EvidenciaInbound> { evidencia };
+        if (conRechazoDeSoloConclusion)
+        {
+            var rechazada = EvidenciaInbound.Registrar(
+                new(_contrato, evidencia.TenantOrigenId, Guid.NewGuid(), Guid.NewGuid()), tipoTce.Id,
+                new(_asignado.Id, _asignado.Nombre, "12345678Z"), emision, vencimientoLargo,
+                true, ConclusionAptitud.Apto, null, Guid.NewGuid(), Validada);
+            rechazada.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "El escaneo no se lee.", Guid.NewGuid(), Rechazada);
+            evidencias.Add(rechazada);
+            // Sigue afectando a la aptitud del Tenant TCE aunque su Documento de origen no sea un candidato del Tenant TEC.
+            _veredictos.Filas.Add(new VeredictoTecDto(_contrato, rechazada.DocumentoOrigenId, tipoTce.Id,
+                EstadoVeredictoTec.Rechazada, null, null, Rechazada, null, null, TipoTceAdmiteTolerancia: false));
+        }
 
-        var aptitud = AptitudDelTenantTce(tipoTce, evidencia);
+        var aptitud = AptitudDelTenantTce(tipoTce, [.. evidencias]);
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
-        evidencia.FechaEmision.AddMonths(1).Should().BeBefore(vencimientoBloqueante);
+        evidencia.FechaEmision.AddMonths(1).Should().Be(vencimientoCorto);
         aptitud.Estado.Should().Be(EstadoAptitudInbound.NoApto);
-        aptitud.Vencimiento.Should().Be(vencimientoBloqueante);
+        aptitud.Vencimiento.Should().Be(conRechazoDeSoloConclusion ? vencimientoCorto : vencimientoLargo);
         fila.DocumentoVencimiento.Should().Be(aptitud.Vencimiento);
         fila.EstadoDocumento.Should().Be(EstadoDocumento.Vencido);
     }

@@ -20,6 +20,9 @@ public class LecturaVeredictosTecPorAsignacionTests
     private const string SensibilidadNoEspecial = "td.\"Sensibilidad\" IN ('SinDatosPersonales', 'DatosPersonales')";
     private const string NoEsDeSalud = "NOT e.\"SoloConclusionAptitud\" AND " + SensibilidadNoEspecial;
     private const string SoloSiNoEsDeSalud = "CASE WHEN e.\"Estado\" = 'Rechazada' AND " + NoEsDeSalud;
+    private const string IndicadorPorRequisito =
+        "e.\"Estado\" = 'Aceptada' AND pg_catalog.bool_or(e.\"Estado\" = 'Rechazada' AND e.\"SoloConclusionAptitud\") OVER ( "
+        + "PARTITION BY e.\"TenantId\", e.\"ContratoAccesoId\", e.\"TipoDocumentoId\", e.\"TrabajadorOrigenId\")";
 
     private static string Up => new LecturaVeredictosTecPorAsignacion()
         .UpOperations.OfType<SqlOperation>().Should().ContainSingle().Subject.Sql;
@@ -104,15 +107,16 @@ public class LecturaVeredictosTecPorAsignacionTests
         var columnas = Regex.Match(Cuerpo, @"RETURNS TABLE\((?<columnas>[^)]*)\)").Groups["columnas"].Value;
         Regex.Matches(columnas, "\"(?<nombre>[A-Za-z]+)\"").Select(m => m.Groups["nombre"].Value).Should().Equal(
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
-            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia");
+            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia", "RequisitoTieneRechazoDeSoloConclusion");
 
         var select = Proyeccion();
         const string fechaVisible = "CASE WHEN e.\"Estado\" <> 'Rechazada' OR (" + NoEsDeSalud + ")";
         select.Should().Contain(
             $"{fechaVisible} THEN e.\"FechaEmision\" END, {fechaVisible} THEN e.\"FechaVencimiento\" END,",
             "ambas fechas vienen de la evidencia y solo se enmascaran en rechazos de salud");
-        select.Should().NotContainAny("Usuario", "ValidadaPor", "RechazadaPor", "Sujeto", "TrabajadorOrigenId", "ArchivoUrl",
-            "HuellaSha256", "AutorizacionId");
+        select.Should().NotContainAny("Usuario", "ValidadaPor", "RechazadaPor", "Sujeto", "ArchivoUrl", "HuellaSha256",
+            "AutorizacionId");
+        Regex.Matches(select, "TrabajadorOrigenId").Should().ContainSingle("solo agrupa, sin devolver el identificador");
     }
 
     [Fact]
@@ -120,11 +124,18 @@ public class LecturaVeredictosTecPorAsignacionTests
     {
         var gruposSinTolerancia = string.Join(", ", ReglaToleranciaRequisito.GruposSinTolerancia
             .Select(g => g.ToString()).OrderBy(g => g, StringComparer.Ordinal).Select(g => $"'{g}'"));
-        Proyeccion().Should().EndWith(
+        Proyeccion().Should().Contain(
             $"CASE WHEN e.\"Estado\" = 'Aceptada' AND td.\"Grupo\" NOT IN ({gruposSinTolerancia}) "
-            + $"AND {SensibilidadNoEspecial} THEN true ELSE false END");
+            + $"AND {SensibilidadNoEspecial} THEN true ELSE false END,");
         Normalizar(Cuerpo).Should().Contain(
             "JOIN public.\"TiposDocumento\" td ON td.\"TenantId\" = e.\"TenantId\" AND td.\"Id\" = e.\"TipoDocumentoId\"");
+    }
+
+    [Fact]
+    public void El_rechazo_de_solo_conclusion_llega_como_un_booleano_por_requisito_en_las_filas_aceptadas()
+    {
+        Proyeccion().Should().EndWith(IndicadorPorRequisito);
+        Normalizar(Cuerpo).Should().Contain("\"RequisitoTieneRechazoDeSoloConclusion\" boolean)");
     }
 
     [Fact]
