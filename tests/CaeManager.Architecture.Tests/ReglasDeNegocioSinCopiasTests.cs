@@ -416,6 +416,12 @@ public class ReglasDeNegocioSinCopiasTests
         // de versiones del mismo propietario y tipo, incluidas las sustituidas.
         ["src/CaeManager.Application/Documentos/Queries/ObtenerFichaDocumento360/ObtenerFichaDocumento360Query.cs"] = 2,
         ["src/CaeManager.Application/BusquedaGlobal/Queries/BuscarGlobal/BuscarGlobalQuery.cs"] = 5,
+        // «No aplica», selector de respaldo: la versión del mismo día de cada candidato se numera con el historial del mismo
+        // propietario, tipo y emisión, sustituidas incluidas, como el nombre de descarga (_vN). Los candidatos sí son operativos.
+        // RespaldoNoAplica.Historial lee ese historial en el mismo fichero que el criterio de los candidatos.
+        ["src/CaeManager.Application/Inbound/ContratosAcceso/RespaldoNoAplica.cs"] = 1,
+        // «No aplica» vigente: el tipo de su Documento de respaldo se resuelve por Id aunque después se haya sustituido.
+        ["src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerRequisitosNoAplicaContrato/ObtenerRequisitosNoAplicaContratoQuery.cs"] = 1,
 
         // --- Búsqueda por Id de un documento que ya se nombró (el historial referencia a documentos que pudieron
         //     sustituirse: el dato referenciado se resuelve aunque sea historial). ---

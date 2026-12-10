@@ -207,12 +207,6 @@
   <data name="ConOrdinal" xml:space="preserve">
     <value>{0} ({1})</value>
   </data>
-  <data name="OpcionRespaldoVence" xml:space="preserve">
-    <value>{0} · emitido el {1} · vence el {2} · subido el {3}</value>
-  </data>
-  <data name="OpcionRespaldoSubido" xml:space="preserve">
-    <value>{0} · emitido el {1} · subido el {2}</value>
-  </data>
   <data name="ErrorConflicto" xml:space="preserve">
     <value>Otra persona ha cambiado esta excepción mientras la editabas. Vuelve a abrirla para ver los cambios.</value>
   </data>
@@ -239,5 +233,11 @@
   </data>
   <data name="ErrorSinPermiso" xml:space="preserve">
     <value>No tienes permiso para cambiar los requisitos de este contrato de acceso.</value>
+  </data>
+  <data name="OpcionRespaldoVersion" xml:space="preserve">
+    <value>{0} · emitido el {1} · versión {2}</value>
+  </data>
+  <data name="ErrorVencida" xml:space="preserve">
+    <value>Esta excepción ya ha vencido y no se puede editar. Si hace falta, deja de exigir el requisito de nuevo.</value>
   </data>
 </root>

@@ -207,12 +207,6 @@
   <data name="ConOrdinal" xml:space="preserve">
     <value>{0} ({1})</value>
   </data>
-  <data name="OpcionRespaldoVence" xml:space="preserve">
-    <value>{0} · emès el {1} · venç el {2} · pujat el {3}</value>
-  </data>
-  <data name="OpcionRespaldoSubido" xml:space="preserve">
-    <value>{0} · emès el {1} · pujat el {2}</value>
-  </data>
   <data name="ErrorConflicto" xml:space="preserve">
     <value>Una altra persona ha canviat aquesta excepció mentre l'editaves. Torna-la a obrir per veure els canvis.</value>
   </data>
@@ -239,5 +233,11 @@
   </data>
   <data name="ErrorSinPermiso" xml:space="preserve">
     <value>No tens permís per canviar els requisits d'aquest contracte d'accés.</value>
+  </data>
+  <data name="OpcionRespaldoVersion" xml:space="preserve">
+    <value>{0} · emès el {1} · versió {2}</value>
+  </data>
+  <data name="ErrorVencida" xml:space="preserve">
+    <value>Aquesta excepció ja ha vençut i no es pot editar. Si cal, torna a deixar d'exigir el requisit.</value>
   </data>
 </root>

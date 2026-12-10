@@ -290,8 +290,9 @@ else
         var texto = Textos["DetalleSeAplicaA", Alcance(r, e)].Value;
         texto += e.VigenteHasta is { } hasta ? Textos["DetalleHasta", MascaraFecha.Formatear(hasta)].Value : Textos["DetallePermanente"].Value;
         texto += Textos["DetalleAutorizado", e.AutorizadoPorNombre, e.AutorizadoPorCargo].Value;
-        if (_respaldos.FirstOrDefault(d => d.DocumentoId == e.DocumentoRespaldoId) is { } respaldo)
-            texto += Textos["DetalleRespaldo", respaldo.TipoDocumentoNombre].Value;
+        // El tipo del Documento que se registró, que trae la lectura: no depende de que siga siendo elegible ni del contrato abierto.
+        if (!string.IsNullOrWhiteSpace(e.DocumentoRespaldoTipoNombre))
+            texto += Textos["DetalleRespaldo", e.DocumentoRespaldoTipoNombre].Value;
         return texto;
     }
 
@@ -338,7 +339,7 @@ else
     /// <summary>
     /// Los Documentos elegibles y, al editar, el respaldo que ya tenía aunque se haya sustituido después: Editar lo conserva sin
     /// volver a validarlo, así que la pantalla no obliga a cambiarlo. Dos Documentos del mismo tipo y la misma emisión se
-    /// distinguen por su vencimiento y su día de subida y, si aun así coinciden, por un número en el orden del servidor.
+    /// distinguen por su versión del día, el mismo número que lleva su archivo al descargarlo (_vN).
     /// </summary>
     private IReadOnlyList<(Guid Id, string Texto)> OpcionesRespaldo(Formulario f)
     {
@@ -353,14 +354,8 @@ else
         return opciones;
     }
 
-    private string OpcionAmpliada(RespaldoNoAplicaDto d)
-    {
-        var emision = MascaraFecha.Formatear(d.FechaEmision);
-        var subido = MascaraFecha.Formatear(d.SubidoEl);
-        if (d.FechaVencimiento is { } vence)
-            return Textos["OpcionRespaldoVence", d.TipoDocumentoNombre, emision, MascaraFecha.Formatear(vence), subido];
-        return Textos["OpcionRespaldoSubido", d.TipoDocumentoNombre, emision, subido];
-    }
+    private string OpcionAmpliada(RespaldoNoAplicaDto d) =>
+        Textos["OpcionRespaldoVersion", d.TipoDocumentoNombre, MascaraFecha.Formatear(d.FechaEmision), d.VersionDelDia];
 
     /// <summary>
     /// El motivo de negocio de cada fallo de los Commands, con su texto en el idioma de la pantalla (como en
@@ -469,7 +464,10 @@ else
         f.Error = TextoError(codigo);
         await CargarAsync(conEsqueleto: false);
 
-        if (f.Excepcion is null && !Cerrado && ReferenceEquals(_form, f)
+        // Solo un duplicado pasa a editar lo que otra persona registró, y solo si la relectura sigue dando permiso para gestionar:
+        // una denegación no se convierte en un formulario de edición.
+        if (codigo == NoAplicaRequisitoErrores.Duplicado.Codigo && f.Excepcion is null && _puedeGestionar && !Cerrado
+            && ReferenceEquals(_form, f)
             && _datos?.Requisitos.FirstOrDefault(r => r.RequisitoId == f.RequisitoId) is { } requisito
             && TodoElContrato(requisito) is { } yaRegistrado)
         {
@@ -478,9 +476,19 @@ else
             return;
         }
 
+        // La regla rechaza editar un «No aplica» que ya venció (pasó su último día mientras la fila estaba abierta): no es la
+        // fecha de fin lo que hay que revisar, sino que ya no está vigente.
+        if (codigo == NoAplicaRequisitoErrores.CodigoNoPermitido && f.Excepcion is { } vencida && YaNoVigente(vencida))
+            f.Error = Textos["ErrorVencida"];
+
         if (CodigosQueBloquean.Contains(codigo) || Cerrado || (f.Excepcion is { } editada && !SigueIgual(editada)))
             f.Obsoleto = true;
     }
+
+    private bool YaNoVigente(NoAplicaVigenteDto excepcion) =>
+        _datos is not null
+        && (excepcion.VigenteHasta < _datos.Hoy
+            || !_datos.Requisitos.SelectMany(r => r.NoAplica).Any(e => e.ExcepcionId == excepcion.ExcepcionId));
 
     private bool SigueIgual(NoAplicaVigenteDto editada) =>
         _datos is not null && _datos.Requisitos.SelectMany(r => r.NoAplica)

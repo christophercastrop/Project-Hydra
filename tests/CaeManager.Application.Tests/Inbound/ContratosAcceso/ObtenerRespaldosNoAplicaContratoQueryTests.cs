@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Documentos.Queries.ObtenerDocumentoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
@@ -49,40 +50,89 @@ public class ObtenerRespaldosNoAplicaContratoQueryTests
 
         respaldos.Should().NotBeNull();
         respaldos!.Select(r => r.DocumentoId).Should().Equal(deCliente.Id, deEmpresa.Id);
-        respaldos[0].Should().Be(new RespaldoNoAplicaDto(
-            deCliente.Id, "Acta de autorización", new DateOnly(2026, 11, 20), null, DiaDeNegocio.De(deCliente.CreadoEnUtc)));
+        respaldos[0].Should().Be(new RespaldoNoAplicaDto(deCliente.Id, "Acta de autorización", new DateOnly(2026, 11, 20), null, 1));
         respaldos[1].TipoDocumentoNombre.Should().Be("Póliza de responsabilidad civil");
     }
 
     [Fact]
-    public async Task Dos_Documentos_del_mismo_tipo_y_la_misma_emision_salen_los_dos_con_su_vencimiento_y_su_dia_de_subida()
+    public async Task La_version_de_cada_respaldo_es_la_del_nombre_de_descarga_aunque_haya_una_version_sustituida()
     {
-        // La pantalla los distingue con estos datos; la Query no colapsa ninguno de los dos.
-        var primero = Documento.DeEmpresa(_cliente, _poliza.Id, new DateOnly(2026, 10, 1), VigenciaDocumento.NoCaduca, "poliza-a.pdf");
-        var segundo = Documento.DeEmpresa(_cliente, _poliza.Id, new DateOnly(2026, 10, 1), VigenciaDocumento.NoCaduca, "poliza-b.pdf");
-        _documentos.ListaDocumentos.AddRange([segundo, primero]);
+        // Tres Documentos del mismo tipo y la misma emisión: el primero, sustituido por el segundo; el tercero, subido después.
+        // Los candidatos son el segundo y el tercero, y su número tiene que ser el del archivo que descarga el usuario (_v2,
+        // _v3), no su posición entre los candidatos (1, 2).
+        var empresa = new CaeManager.Domain.Empresas.Empresa("Cliente Norte S.L.", "B10380186");
+        var contrato = ContratoAcceso.Crear(empresa.Id, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+        _contratos.ListaContratos.Add(contrato);
+        var emision = new DateOnly(2026, 11, 2);
+        var v1 = Documento.DeEmpresa(empresa.Id, _poliza.Id, emision, VigenciaDocumento.NoCaduca, "poliza-1.pdf");
+        var v2 = Documento.DeEmpresa(empresa.Id, _poliza.Id, emision, VigenciaDocumento.NoCaduca, "poliza-2.pdf");
+        var v3 = Documento.DeEmpresa(empresa.Id, _poliza.Id, emision, VigenciaDocumento.NoCaduca, "poliza-3.pdf");
+        var alta = typeof(EntidadBase).GetProperty(nameof(EntidadBase.CreadoEnUtc))!;
+        alta.SetValue(v1, new DateTime(2026, 11, 2, 8, 0, 0, DateTimeKind.Utc));
+        alta.SetValue(v2, new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc));
+        alta.SetValue(v3, new DateTime(2026, 11, 3, 9, 0, 0, DateTimeKind.Utc));
+        v1.SustituirPor(v2, MotivoSustitucionDocumento.SubidaNueva, new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc));
+        _documentos.ListaDocumentos.AddRange([v3, v1, v2]);
+
+        var respaldos = await Leer(contratoId: contrato.Id);
+
+        respaldos!.Select(r => (r.DocumentoId, r.VersionDelDia)).Should().BeEquivalentTo(new[] { (v2.Id, 2), (v3.Id, 3) });
+        var empresas = new EmpresasQueryContextFalso();
+        empresas.ListaEmpresas.Add(empresa);
+        var cabecera = new ObtenerDocumentoPorIdQueryHandler(
+            _documentos, empresas, null!, _tipos, null!, null!, new AlcanceDatosServiceFalso(tieneAccesoTotal: true));
+        foreach (var respaldo in respaldos!)
+        {
+            var descarga = (await cabecera.Handle(new ObtenerDocumentoPorIdQuery(respaldo.DocumentoId), CancellationToken.None))!
+                .NombreArchivoDescarga;
+            descarga.Should().EndWith($"_v{respaldo.VersionDelDia}.pdf", "el selector y la descarga numeran igual");
+        }
+    }
+
+    [Fact]
+    public async Task Un_Documento_sin_archivo_no_sale_ni_vale_como_respaldo_para_los_Commands()
+    {
+        // D-23 pide un respaldo que acredite la autorización: un registro sin archivo no la acredita.
+        var conArchivo = Documento.DeEmpresa(_cliente, _acta.Id, new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "acta.pdf");
+        var sinArchivo = Documento.DeEmpresa(_cliente, _acta.Id, new DateOnly(2026, 11, 5), VigenciaDocumento.NoCaduca);
+        _documentos.ListaDocumentos.AddRange([conArchivo, sinArchivo]);
+        sinArchivo.ArchivoUrl.Should().BeNull("precondición: el alta admite un Documento sin archivo");
 
         var respaldos = await Leer();
 
-        respaldos!.Select(r => r.DocumentoId).Should().BeEquivalentTo(new[] { primero.Id, segundo.Id });
-        respaldos.Should().OnlyContain(r => r.TipoDocumentoNombre == "Póliza de responsabilidad civil" && r.FechaEmision == new DateOnly(2026, 10, 1));
-        respaldos.Single(r => r.DocumentoId == primero.Id).SubidoEl.Should().Be(DiaDeNegocio.De(primero.CreadoEnUtc));
-        respaldos.Single(r => r.DocumentoId == segundo.Id).SubidoEl.Should().Be(DiaDeNegocio.De(segundo.CreadoEnUtc));
+        respaldos!.Select(r => r.DocumentoId).Should().Equal(conArchivo.Id);
+        (await RespaldoNoAplica.ValidoAsync(sinArchivo.Id, _cliente, _documentos, CancellationToken.None)).Should().BeFalse();
+        (await RespaldoNoAplica.ValidoAsync(conArchivo.Id, _cliente, _documentos, CancellationToken.None)).Should().BeTrue("control");
     }
 
     [Theory]
     [InlineData("Cancelado")]
     [InlineData("Finalizado")]
+    [InlineData("Rechazado")]
+    [InlineData("SuspendidoConCierre")]
     public async Task Con_el_contrato_cerrado_responde_nulo_como_los_Commands(string cierre)
     {
+        var contrato = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null,
+            pendienteDeConfirmar: cierre == "Rechazado");
+        _contratos.ListaContratos.Add(contrato);
         _documentos.ListaDocumentos.Add(Documento.DeEmpresa(_cliente, _acta.Id, new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "acta.pdf"));
-        (await Leer()).Should().ContainSingle("control: con el contrato abierto se lista");
+        (await Leer(contratoId: contrato.Id)).Should().ContainSingle("control: con el contrato abierto se lista");
 
-        if (cierre == "Cancelado") _contrato.Cancelar(new DateOnly(2025, 12, 1), tieneActividad: false);
-        else _contrato.Finalizar(new DateOnly(2026, 6, 30), new DateOnly(2026, 6, 30));
+        switch (cierre)
+        {
+            case "Cancelado": contrato.Cancelar(new DateOnly(2025, 12, 1), tieneActividad: false); break;
+            case "Finalizado": contrato.Finalizar(new DateOnly(2026, 6, 30), new DateOnly(2026, 6, 30)); break;
+            case "Rechazado": contrato.RechazarPorTenantContratista(); break;
+            default:
+                // Un Suspendido finalizado conserva la columna en Suspendido: solo el estado efectivo dice que está cerrado.
+                contrato.Suspender();
+                contrato.Finalizar(new DateOnly(2026, 6, 30), new DateOnly(2026, 6, 30));
+                contrato.Estado.Should().Be(EstadoContratoAcceso.Suspendido);
+                break;
+        }
 
-        _contrato.EstadoEfectivo.ToString().Should().Be(cierre);
-        (await Leer()).Should().BeNull("Marcar y Editar responden ContratoCerrado: no se ofrece nada que elegir");
+        contrato.EstadoEfectivo.Should().BeOneOf(EstadoContratoAcceso.Finalizado, EstadoContratoAcceso.Cancelado, EstadoContratoAcceso.Rechazado);
+        (await Leer(contratoId: contrato.Id)).Should().BeNull("Marcar y Editar responden ContratoCerrado: no se ofrece nada que elegir");
     }
 
     [Fact]

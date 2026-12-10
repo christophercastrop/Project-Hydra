@@ -51,6 +51,10 @@ public sealed record RequisitoNoAplicaContratoDto(
 /// </param>
 /// <param name="VigenteDesde">Desde que se marca (Q11; DL 2026-11-25): editar no lo cambia.</param>
 /// <param name="VigenteHasta">Último día en que vale, o nulo si es permanente.</param>
+/// <param name="DocumentoRespaldoTipoNombre">
+/// El tipo del Documento de respaldo registrado, resuelto por Id aunque después se haya sustituido; nulo si ya no se lee
+/// (eliminado). No depende de que el Documento siga siendo elegible ni de que el contrato siga abierto.
+/// </param>
 public sealed record NoAplicaVigenteDto(
     Guid ExcepcionId,
     Guid Version,
@@ -60,4 +64,5 @@ public sealed record NoAplicaVigenteDto(
     string AutorizadoPorCargo,
     Guid DocumentoRespaldoId,
     DateOnly VigenteDesde,
-    DateOnly? VigenteHasta);
+    DateOnly? VigenteHasta,
+    string? DocumentoRespaldoTipoNombre = null);
