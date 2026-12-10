@@ -36,8 +36,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// Lo demás no cambia: <c>SECURITY DEFINER</c>, <c>search_path</c> fijo, <c>VOLATILE</c>, la guardia de fallo cerrado, el
     /// 42501 sin contexto firmado, el Tenant TEC del contexto y nunca de un parámetro, el gate D10 del contrato y de la línea
     /// Inbound, ninguna columna que identifique a un Gestor CAE (P-4) y la protección de salud: de una evidencia de salud (tipo
-    /// fuera de la lista de admisión o llegada como solo conclusión) se ocultan la causa y el motivo, y de ninguna sale la
-    /// conclusión de aptitud.
+    /// fuera de la lista de admisión o llegada como solo conclusión) se ocultan la causa, el motivo, la emisión y el vencimiento
+    /// al rechazarla, y de ninguna sale la conclusión de aptitud.
     /// </para>
     /// <para>
     /// <b>Sustituciones.</b> La función no mira los Documentos del Tenant TEC: devuelve el veredicto de cada evidencia, y la
@@ -96,7 +96,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                            CASE WHEN e."Estado" = 'Rechazada' AND NOT e."SoloConclusionAptitud" AND td."Sensibilidad" IN ('SinDatosPersonales', 'DatosPersonales')
                                 THEN e."MotivoRechazo"::text END,
                            CASE WHEN e."Estado" = 'Rechazada' THEN COALESCE(e."RechazadaEnUtc", e."ValidadaEnUtc") ELSE e."ValidadaEnUtc" END,
-                           e."FechaEmision", e."FechaVencimiento"
+                           CASE WHEN e."Estado" <> 'Rechazada'
+                                  OR (NOT e."SoloConclusionAptitud" AND td."Sensibilidad" IN ('SinDatosPersonales', 'DatosPersonales'))
+                                THEN e."FechaEmision" END,
+                           CASE WHEN e."Estado" <> 'Rechazada'
+                                  OR (NOT e."SoloConclusionAptitud" AND td."Sensibilidad" IN ('SinDatosPersonales', 'DatosPersonales'))
+                                THEN e."FechaVencimiento" END
                       FROM public."EvidenciasInbound" e
                       JOIN public."ContratosAcceso" c ON c."TenantId" = e."TenantId" AND c."Id" = e."ContratoAccesoId"
                       JOIN public."TiposDocumento" td ON td."TenantId" = e."TenantId" AND td."Id" = e."TipoDocumentoId"

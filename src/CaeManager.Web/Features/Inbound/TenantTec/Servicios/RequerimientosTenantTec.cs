@@ -87,6 +87,7 @@ public sealed record RequerimientoTec(
     string? Falta,
     string? Criterio,
     AccionRequerimientoTec Accion,
+    bool AdmiteSubida,
     bool HayDocumento,
     bool EsAptitudMedica,
     IReadOnlyList<CriterioLecturaTec> Lectura,

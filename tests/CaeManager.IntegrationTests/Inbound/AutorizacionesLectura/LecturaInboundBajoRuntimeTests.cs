@@ -453,7 +453,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Sin_contexto_firmado_las_tres_funciones_responden_42501()
+    public async Task Sin_contexto_firmado_las_funciones_documentales_responden_42501()
     {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
             .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena), n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
@@ -467,6 +467,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                      () => lector.AutorizacionDelContratoAsync(_vigente.Id),
                      () => lector.DocumentosAutorizadosAsync(_vigente.Id),
                      () => lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador),
+                     () => contexto.Database.SqlQuery<int>($"""
+                         SELECT 1 AS "Value" FROM public.app_inbound_bloquear_fechas_documento({_vigente.Id}, {_deTrabajador}, NULL)
+                         """).ToListAsync(),
                  })
         {
             (await llamada.Should().ThrowAsync<PostgresException>())
@@ -592,6 +595,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         {
             ["app_inbound_autorizacion_del_contrato"] = "p_contrato uuid",
             ["app_inbound_documentos_autorizados"] = "p_contrato uuid",
+            ["app_inbound_bloquear_fechas_documento"] = "p_contrato uuid, p_documento uuid, p_archivo text",
             ["app_inbound_archivo_autorizado"] = "p_contrato uuid, p_documento uuid",
             // Lectura inversa X-2 (demo Inbound, P0a): sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_requerimientos"] = "",
@@ -642,6 +646,11 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // cae_app_runtime llega en la PR 2b con el primer handler que decide la cartera (decisión del 2026-12-08: sin
             // consumidor, sin EXECUTE). Al darlo, la entrada pasa a «publicas».
             ["app_inbound_perfiles_del_contrato"] = "p_contrato uuid",
+            // B-29, PR 1: la Información del Centro que lee el Tenant TEC, el PDF de una versión y su acuse. El Tenant TEC y el
+            // usuario salen del contexto firmado; la versión no los elige. El GRANT llega con el consumidor (PR de Application).
+            ["app_inbound_tec_informacion_centro"] = "",
+            ["app_inbound_tec_archivo_informacion_centro"] = "p_version uuid",
+            ["app_inbound_tec_acusar_informacion_centro"] = "p_version uuid, p_firmante_nombre text, p_firmante_cargo text",
         };
         var auxiliares = new[]
         {
@@ -657,6 +666,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         };
         funciones.Keys.Should().BeEquivalentTo(
             publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares));
+        funciones["app_inbound_bloquear_fechas_documento"].Propietario
+            .Should().Be(funciones["app_inbound_documentos_autorizados"].Propietario);
 
         foreach (var (nombre, argumentos) in sinConsumidor)
         {
@@ -749,6 +760,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData("app_inbound_autorizacion_del_contrato(uuid)", "SELECT * FROM public.app_inbound_autorizacion_del_contrato(NULL)")]
     [InlineData("app_inbound_documentos_autorizados(uuid)", "SELECT * FROM public.app_inbound_documentos_autorizados(NULL)")]
+    [InlineData("app_inbound_bloquear_fechas_documento(uuid,uuid,text)", "SELECT * FROM public.app_inbound_bloquear_fechas_documento(NULL, NULL, NULL)")]
     [InlineData("app_inbound_archivo_autorizado(uuid,uuid)", "SELECT * FROM public.app_inbound_archivo_autorizado(NULL, NULL)")]
     [InlineData("app_inbound_tec_requerimientos()", "SELECT * FROM public.app_inbound_tec_requerimientos()")]
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
@@ -766,6 +778,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tce_decidir_asignacion(uuid,uuid,boolean,boolean)", "SELECT public.app_inbound_tce_decidir_asignacion(NULL, NULL, true, false)")]
     [InlineData("app_inbound_tec_cupo_contrato(uuid)", "SELECT * FROM public.app_inbound_tec_cupo_contrato(NULL)")]
     [InlineData("app_inbound_perfiles_del_contrato(uuid)", "SELECT * FROM public.app_inbound_perfiles_del_contrato(NULL)")]
+    [InlineData("app_inbound_tec_informacion_centro()", "SELECT * FROM public.app_inbound_tec_informacion_centro()")]
+    [InlineData("app_inbound_tec_archivo_informacion_centro(uuid)", "SELECT * FROM public.app_inbound_tec_archivo_informacion_centro(NULL)")]
+    [InlineData("app_inbound_tec_acusar_informacion_centro(uuid,text,text)", "SELECT public.app_inbound_tec_acusar_informacion_centro(NULL, NULL, NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
@@ -1237,7 +1252,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Con_un_contexto_firmado_sin_usuario_las_tres_funciones_responden_42501()
+    public async Task Con_un_contexto_firmado_sin_usuario_las_funciones_documentales_responden_42501()
     {
         await using var contexto = Contexto(_lector.Id, usuarioActual: new CurrentUserServiceFalso(null, Roles.Administrador, tenantOrigenId: _lector.Id));
         (await contexto.Database.SqlQueryRaw<bool>("SELECT COALESCE(app_ctx_valido(), false) AND app_ctx_tenant_id() IS NOT NULL AS \"Value\"").SingleAsync())
@@ -1249,6 +1264,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                      () => lector.AutorizacionDelContratoAsync(_vigente.Id),
                      () => lector.DocumentosAutorizadosAsync(_vigente.Id),
                      () => lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador),
+                     () => contexto.Database.SqlQuery<int>($"""
+                         SELECT 1 AS "Value" FROM public.app_inbound_bloquear_fechas_documento({_vigente.Id}, {_deTrabajador}, NULL)
+                         """).ToListAsync(),
                  })
         {
             (await llamada.Should().ThrowAsync<PostgresException>())

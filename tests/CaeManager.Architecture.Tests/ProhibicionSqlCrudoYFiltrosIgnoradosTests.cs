@@ -219,6 +219,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
             """var filas = await dbContext.Database.SqlQuery<FilaDocumento>($"SELECT * FROM app_inbound_documentos_autorizados({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorDocumentosInboundEnBase.cs",
             """var fila = await dbContext.Database.SqlQuery<FilaArchivo>($"SELECT * FROM app_inbound_archivo_autorizado({contratoAccesoId}, {documentoId})").ToListAsync(cancellationToken);""")] = 1,
+        // El veredicto bloquea el Documento original autorizado. Los dos identificadores y la referencia van parametrizados.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/SerializacionFechasDocumentoOriginal.cs",
+            """var filas = await dbContext.Database.SqlQuery<FechasDocumentoOriginalBloqueado>($"SELECT * FROM public.app_inbound_bloquear_fechas_documento({contratoAccesoId}, {documentoId}, {referencia})").ToListAsync(dentro);""")] = 1,
 
         // IN-43b: app_inbound_perfiles_del_contrato de la migración AnadeLecturaPerfilesDelContratoInbound. El perfil es del
         // Tenant TEC y RLS lo oculta, como debe, a la conexión del Tenant TCE; la función toma el Tenant lector y el usuario del

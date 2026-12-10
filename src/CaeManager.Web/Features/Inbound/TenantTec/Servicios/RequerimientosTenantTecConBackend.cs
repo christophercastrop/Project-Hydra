@@ -10,10 +10,10 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <summary>
 /// Requerimientos del Tenant TEC con datos reales (demo Inbound, P1): la pantalla recibe lo que calcula
 /// <see cref="ObtenerRequerimientosTecQuery"/> (tipo de documento de la lectura inversa X-2, con los niveles que lo piden,
-/// × sujeto asignado × documento propio, con el veredicto del Tenant TCE). El veredicto manda: «Validado» o «Rechazado» con su
-/// motivo (que la base calla en salud) y la acción de subir otro. Sin veredicto, «Pendiente de validar» si hay documento vigente
-/// propio o «Pendiente de subir». Un «Validado» con vigencia vencida o sin
-/// confirmar también permite subir otro. El historial lleva la entrada del rechazo actual. Sin lectura automática. Los
+/// × sujeto asignado × documento propio, con el veredicto del Tenant TCE). La evidencia Aceptada conserva su propia vigencia.
+/// El rechazo se muestra para un Documento propio vigente, con su motivo (que la base calla en salud) y su entrada de historial.
+/// La subida depende del criterio del requerimiento y se ofrece si falta el Documento, fue rechazado, venció o falta confirmar
+/// la vigencia de su evidencia Aceptada. Sin lectura automática. Los
 /// errores suben a la pantalla, que los enseña como aviso sin el mensaje.
 /// </summary>
 public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos)
@@ -29,8 +29,10 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
 
     private RequerimientoTec Mapear(RequerimientoTecDto f)
     {
-        var veredicto = f.Veredicto;
-        var conDocumento = veredicto is not null || f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;
+        var conDocumentoVigente = f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeValidar;
+        var evidenciaAceptada = f.Veredicto is { Estado: EstadoVeredictoTec.Aceptada } && f.EstadoDocumento is not null;
+        var conDocumento = conDocumentoVigente || evidenciaAceptada;
+        var veredicto = conDocumento ? f.Veredicto : null;
         var estado = veredicto?.Estado switch
         {
             EstadoVeredictoTec.Aceptada => EstadoRequerimientoTec.Validado,
@@ -57,7 +59,8 @@ public sealed class RequerimientosTenantTecConBackend(IMediator mediator, IStrin
             Motivo: rechazo?.MotivoRechazo,
             Falta: null,
             f.Criterio,
-            puedeSubir ? AccionRequerimientoTec.Subir : AccionRequerimientoTec.Ninguna,
+            puedeSubir && f.AdmiteSubida ? AccionRequerimientoTec.Subir : AccionRequerimientoTec.Ninguna,
+            f.AdmiteSubida,
             conDocumento,
             f.EsAptitudMedica,
             Lectura: [],

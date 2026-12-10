@@ -17,6 +17,11 @@ internal static class FuncionesInboundSinConsumidorDePrueba
     public const string TenantsTecConLectura = "public.app_inbound_tce_tenants_tec_con_lectura()";
     public const string CupoContrato = "public.app_inbound_tec_cupo_contrato(uuid)";
 
+    // B-29, PR 1: sin consumidor todavía; el GRANT al runtime llega con la PR de Application.
+    public const string InformacionCentroTec = "public.app_inbound_tec_informacion_centro()";
+    public const string ArchivoInformacionCentroTec = "public.app_inbound_tec_archivo_informacion_centro(uuid)";
+    public const string AcusarInformacionCentroTec = "public.app_inbound_tec_acusar_informacion_centro(uuid,text,text)";
+
     public static async Task ConcederAlRuntimeAsync(string cadena, string firma)
     {
         await using var conexion = new NpgsqlConnection(cadena);

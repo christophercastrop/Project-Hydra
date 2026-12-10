@@ -34,7 +34,14 @@
 
                     @if (!r.HayDocumento)
                     {
-                        <p class="det-sub">@TextoSinDocumento(accion)</p>
+                        @if (accion || r.Estado == EstadoRequerimientoTec.PendienteDeSubir)
+                        {
+                            <p class="det-sub">@Textos["DetSinDocumento"]</p>
+                        }
+                        else
+                        {
+                            <p class="det-sub">@Textos["DetNoHayQueSubir"]</p>
+                        }
                     }
                     @if (!string.IsNullOrWhiteSpace(r.Motivo) && r.Estado is EstadoRequerimientoTec.Rechazado or EstadoRequerimientoTec.Incompleto)
                     {
@@ -149,8 +156,6 @@
     private static AnchoDrawer AnchoDe(RequerimientoTec r) => r.HayDocumento ? AnchoDrawer.Ancho : AnchoDrawer.Estandar;
 
     private static string ClaseCuerpo(RequerimientoTec r) => r.HayDocumento ? "det-cuerpo det-con-documento" : "det-cuerpo";
-
-    private string TextoSinDocumento(bool puedeSubir) => Textos[puedeSubir ? "DetSinDocumento" : "DetNoHayQueSubir"];
 
     private static string Signo(LecturaCampoTec resultado) => resultado switch
     {

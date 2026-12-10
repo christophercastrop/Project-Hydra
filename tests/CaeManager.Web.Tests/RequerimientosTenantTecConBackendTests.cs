@@ -65,7 +65,10 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
             true, "Montajes Moncayo S.L.", sujetoNombre,
             conDocumento ? EstadoRequerimientoTecSinVeredicto.PendienteDeValidar : EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
             conDocumento ? estadoDocumento ?? EstadoDocumento.Vigente : null, vence, conDocumento ? 1 : 0, false,
-            Veredicto: veredicto);
+            Veredicto: veredicto)
+        {
+            AdmiteSubida = true,
+        };
 
     private static readonly DateTime FechaVeredicto = new(2026, 11, 10, 9, 30, 0, DateTimeKind.Utc);
     private static readonly Guid DocumentoOrigenId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
@@ -174,6 +177,25 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         r.Motivo.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true, EstadoRequerimientoTec.Rechazado)]
+    [InlineData(false, EstadoRequerimientoTec.Validado)]
+    public async Task Si_el_requerimiento_no_admite_subida_el_veredicto_se_muestra_sin_la_accion_Subir(
+        bool rechazado, EstadoRequerimientoTec estado)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            estadoDocumento: rechazado ? EstadoDocumento.Vigente : EstadoDocumento.Vencido,
+            veredicto: rechazado ? RechazadoPor("Falta el sello de la entidad.") : Aceptado()) with
+        {
+            AdmiteSubida = false,
+        };
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(estado);
+        r.Accion.Should().Be(AccionRequerimientoTec.Ninguna);
+    }
+
     [Fact]
     public void La_pantalla_ensena_Validado_Rechazado_con_motivo_y_Pendiente_de_validar_con_su_vigencia()
     {
@@ -227,6 +249,50 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
         r.Historial.Should().BeEmpty();
         r.Lectura.Should().BeEmpty();
         r.Niveles.Should().ContainSingle().Which.Nivel.Should().Be("Centro");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_lista_y_el_detalle_solo_ofrecen_Subir_si_el_requerimiento_la_admite(bool admiteSubida)
+    {
+        var fila = Fila("Procedimiento de trabajo en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false)
+            with
+        { AdmiteSubida = admiteSubida };
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([fila]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>();
+        var selector = $"tr[data-requerimiento='{fila.Id}']";
+        await cut.WaitForAssertionAsync(() => cut.Find(selector).TextContent.Should().Contain("Pendiente de subir"));
+
+        var accionesEsperadas = admiteSubida ? new[] { "Subir" } : Array.Empty<string>();
+        cut.FindAll($"{selector} .req-accion button").Select(b => b.TextContent.Trim()).Should().Equal(accionesEsperadas);
+
+        cut.Find($"{selector} .req-nombre").Click();
+        await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain(fila.TipoDocumentoNombre));
+        var detalle = cut.Find("[role=dialog]");
+        detalle.TextContent.Should().Contain("Todavía no has subido ningún documento.")
+            .And.NotContain("No hay que subir ningún documento.");
+        detalle.QuerySelectorAll("button").Count(b => b.TextContent.Trim() == "Subir")
+            .Should().Be(admiteSubida ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task La_ruta_de_subida_no_abre_el_formulario_de_un_requerimiento_que_no_la_admite()
+    {
+        var fila = Fila("Entrega de EPI", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false)
+            with
+        { AdmiteSubida = false };
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([fila]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, fila.Id));
+        await cut.WaitForAssertionAsync(() => cut.Find("tbody tr").TextContent.Should().Contain(fila.TipoDocumentoNombre));
+
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
     [Theory]

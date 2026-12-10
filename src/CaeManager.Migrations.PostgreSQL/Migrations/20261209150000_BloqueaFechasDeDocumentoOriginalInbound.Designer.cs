@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     [DbContext(typeof(CaeManagerDbContext))]
-    [Migration("20261210100000_LecturaVeredictosTecPorAsignacion")]
-    partial class LecturaVeredictosTecPorAsignacion
+    [Migration("20261209150000_BloqueaFechasDeDocumentoOriginalInbound")]
+    partial class BloqueaFechasDeDocumentoOriginalInbound
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)

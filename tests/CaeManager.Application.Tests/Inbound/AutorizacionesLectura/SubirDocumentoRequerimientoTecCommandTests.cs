@@ -615,8 +615,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _tipos.ListaTiposDocumento.Add(aptitud);
         var (handler, mediador, _) = Montar();
 
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
+        fila.AdmiteSubida.Should().BeTrue();
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
             .Which.TipoDocumentoId.Should().Be(aptitud.Id);
@@ -633,8 +635,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _tipos.ListaTiposDocumento.Add(archivado);
         var (handler, mediador, _) = Montar();
 
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
+        fila.AdmiteSubida.Should().BeTrue();
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
             .Which.TipoDocumentoId.Should().Be(_formacion.Id);
@@ -648,8 +652,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _formacion.Archivar(null);
         var (handler, mediador, _) = Montar();
 
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
+        fila.AdmiteSubida.Should().BeFalse();
         resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
         // El nombre es único por Tenant propietario y un tipo archivado no se desarchiva: no se ofrece crearlo.
         resultado.Error.Mensaje.Should().Contain("archivado").And.NotContain("créalo");
@@ -665,11 +671,28 @@ public class SubirDocumentoRequerimientoTecCommandTests
             sensibilidad: SensibilidadDocumental.SinDatosPersonales));
         var (handler, mediador, _) = Montar();
 
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
+        fila.AdmiteSubida.Should().BeTrue();
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
             .Which.TipoDocumentoId.Should().Be(_formacion.Id);
+    }
+
+    [Fact]
+    public async Task Si_el_unico_tipo_del_nombre_es_de_otro_ambito_no_se_admite_la_subida()
+    {
+        var requisito = Requisito(_seguro.Nombre);
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        fila.AdmiteSubida.Should().BeFalse();
+        resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
+        mediador.Enviados.Should().BeEmpty();
     }
 
     [Fact]
@@ -695,8 +718,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
+        fila.AdmiteSubida.Should().BeFalse();
         resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
         resultado.Error.Mensaje.Should().Contain("créalo con ese nombre exacto");
         mediador.Enviados.Should().BeEmpty();

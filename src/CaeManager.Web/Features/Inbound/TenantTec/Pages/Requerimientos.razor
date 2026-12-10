@@ -144,7 +144,7 @@
 <DetalleRequerimiento Requerimiento="_detalle" Visible="@(_detalle is not null && !SubiendoAhora)"
                       VisibleChanged="CerrarDetalle" OnSubir="IrASubir" />
 
-<SubirDocumento Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" OnCerrado="CerrarSubirAsync" OnSiguiente="IrASubir" />
+<SubirDocumento Requerimiento="RequerimientoASubir" Visible="@SubiendoAhora" OnCerrado="CerrarSubirAsync" OnSiguiente="ContinuarSubidaAsync" />
 
 </LimiteDeErrores>
 
@@ -181,7 +181,8 @@
     /// <summary>Requerimiento al que se sube el documento; vacío en la lista.</summary>
     [Parameter] public Guid RequerimientoId { get; set; }
 
-    private bool SubiendoAhora => RequerimientoId != Guid.Empty && !_cargando;
+    private bool SubiendoAhora =>
+        RequerimientoId != Guid.Empty && !_cargando && RequerimientoASubir is not { AdmiteSubida: false };
 
     private RequerimientoTec? RequerimientoASubir => RequerimientoId == Guid.Empty ? null : _todos.FirstOrDefault(r => r.Id == RequerimientoId);
 
@@ -313,6 +314,12 @@
     {
         _detalle = null;
         Navegacion.NavigateTo($"/inbound/requerimientos/{id}/subir");
+    }
+
+    private async Task ContinuarSubidaAsync(Guid id)
+    {
+        await CargarAsync();
+        IrASubir(id);
     }
 
     private async Task CerrarSubirAsync(bool seHaSubido)

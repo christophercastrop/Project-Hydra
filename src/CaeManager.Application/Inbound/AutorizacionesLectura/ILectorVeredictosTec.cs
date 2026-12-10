@@ -30,6 +30,7 @@ public enum EstadoVeredictoTec
 /// <see cref="MotivoRechazo"/> solo llegan con <see cref="EstadoVeredictoTec.Rechazada"/>, y nunca en una evidencia de salud
 /// (art. 9 RGPD). <see cref="FechaVeredictoUtc"/> es la del rechazo o la de la última validación.
 /// <see cref="FechaEmision"/> y <see cref="FechaVencimiento"/> son las transcritas en la evidencia que recibió el veredicto.
+/// Ambas se omiten en los rechazos de salud.
 /// </summary>
 public sealed record VeredictoTecDto(
     Guid ContratoAccesoId,
@@ -39,5 +40,5 @@ public sealed record VeredictoTecDto(
     CausaRechazoEvidenciaInbound? CausaRechazo,
     string? MotivoRechazo,
     DateTime FechaVeredictoUtc,
-    DateOnly FechaEmision,
+    DateOnly? FechaEmision,
     DateOnly? FechaVencimiento);

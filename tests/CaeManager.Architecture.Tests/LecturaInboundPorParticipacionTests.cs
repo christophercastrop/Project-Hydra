@@ -182,6 +182,9 @@ public class LecturaInboundPorParticipacionTests
             // filtra el Trabajador del «No aplica»; lo comprueba la prueba de abajo y LecturaPerfilesDelContratoEsquemaTests.
             nameof(AnadeLecturaPerfilesDelContratoInbound),
             nameof(EndureceFuncionesDefinerInbound), nameof(AnadeAsignacionConfirmadaParaTce),
+            // Parte de AnadeAsignacionConfirmadaParaTce.CredencialesConAsignacion (por participación) y solo cambia el
+            // predicado del cierre real y el fin por Centro; lo fija AlineaCierreRealLecturasInboundConAptitudTests.
+            nameof(AlineaCierreRealLecturasInboundConAptitud),
             // Posterior: vuelve a crear los veredictos con el filtro por participación (ParticipacionVigenteDelTenantTec) y
             // la asignación Confirmada; lo fija LecturaVeredictosTecPorAsignacionTests.
             nameof(LecturaVeredictosTecPorAsignacion));

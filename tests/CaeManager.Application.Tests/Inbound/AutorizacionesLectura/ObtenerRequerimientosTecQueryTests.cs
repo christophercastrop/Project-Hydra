@@ -134,9 +134,11 @@ public class ObtenerRequerimientosTecQueryTests
     private ResultadoRequisito AptitudDelTenantTce(params EvidenciaInbound[] evidencias)
     {
         var tipo = _requisitos[0].TipoDocumentoId;
-        var niveles = _requisitos.Select(n => new NivelRequisitoExigido(
+        var tipoDocumento = _tipos.ListaTiposDocumento.Single(t => t.Nombre == _requisitos[0].TipoDocumentoNombre);
+        var admiteTolerancia = ReglaToleranciaRequisito.AdmiteTolerancia(tipoDocumento);
+        var niveles = _requisitos.Where(n => n.BloqueaAcceso).Select(n => new NivelRequisitoExigido(
             [new VigenciaNivel(Enum.Parse<ModoVigenciaRequisito>(n.ModoVigencia), n.VigenciaMeses)],
-            n.TipoDocumentoNombre, n.ToleranciaDias ?? 0, RevelaSalud: false, new HashSet<Guid> { tipo },
+            n.TipoDocumentoNombre, admiteTolerancia ? n.ToleranciaDias ?? 0 : 0, RevelaSalud: false, new HashSet<Guid> { tipo },
             new HashSet<Guid>())).ToList();
         return ValoradorRequisitoInbound.Evaluar(
             [new(_requisitos[0].TipoDocumentoNombre, tipo, niveles)], evidencias, _hoy, SujetoDelRequisitoInbound.Trabajador)
@@ -157,6 +159,64 @@ public class ObtenerRequerimientosTecQueryTests
         fila.Veredicto.Should().Be(new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Aceptada, null, Validada, documento.Id));
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeValidar, "el estado sin veredicto sigue diciendo que hay documento");
         fila.DocumentoVencimiento.Should().Be(_hoy.AddMonths(6));
+        fila.EstadoDocumento.Should().Be(EstadoDocumento.Vigente);
+    }
+
+    [Fact]
+    public async Task Entre_dos_niveles_bloqueantes_el_Tenant_TEC_muestra_la_fecha_del_que_ya_bloquea_al_Tenant_TCE()
+    {
+        var tipo = new TipoDocumento("Certificación de oficio", null, false, 3, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tipo.EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        var enTolerancia = Requisito(tipo.Nombre) with { VigenciaMeses = 1, ToleranciaDias = 90 };
+        var bloquea = enTolerancia with
+        {
+            RequisitoId = Guid.NewGuid(),
+            CapaPlantilla = "PorActividad",
+            ModoVigencia = "LaPoneElDocumento",
+            VigenciaMeses = null,
+            ToleranciaDias = 0,
+        };
+        _requisitos.AddRange([enTolerancia, bloquea]);
+        Asignar(trabajadores: [_asignado]);
+        var vencimientoBloqueante = _hoy.AddDays(-3);
+        var documento = DocumentoDe(_asignado, tipo, VigenciaDocumento.VenceEl(vencimientoBloqueante));
+        var evidencia = Aceptar(enTolerancia, documento);
+
+        var aptitud = AptitudDelTenantTce(evidencia);
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        evidencia.FechaEmision.AddMonths(1).Should().BeBefore(vencimientoBloqueante);
+        aptitud.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        aptitud.Vencimiento.Should().Be(vencimientoBloqueante);
+        fila.DocumentoVencimiento.Should().Be(aptitud.Vencimiento);
+        fila.EstadoDocumento.Should().Be(EstadoDocumento.Vencido);
+    }
+
+    [Fact]
+    public async Task Un_nivel_que_no_bloquea_se_muestra_pero_no_fija_la_vigencia_global_del_Tenant_TEC()
+    {
+        var bloquea = Requisito("Formación en altura") with { VigenciaMeses = 6 };
+        var informativo = bloquea with
+        {
+            RequisitoId = Guid.NewGuid(),
+            CapaPlantilla = "PorActividad",
+            VigenciaMeses = 1,
+            BloqueaAcceso = false,
+        };
+        _requisitos.AddRange([bloquea, informativo]);
+        Asignar(trabajadores: [_asignado]);
+        var documento = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(8)));
+        var evidencia = Aceptar(bloquea, documento);
+
+        var aptitud = AptitudDelTenantTce(evidencia);
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        aptitud.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        aptitud.Vencimiento.Should().Be(evidencia.FechaEmision.AddMonths(6));
+        fila.Niveles.Should().HaveCount(2);
+        fila.DocumentoVencimiento.Should().Be(aptitud.Vencimiento);
         fila.EstadoDocumento.Should().Be(EstadoDocumento.Vigente);
     }
 
@@ -316,6 +376,25 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
+    public async Task Una_evidencia_Aceptada_vencida_no_oculta_el_rechazo_del_Documento_posterior()
+    {
+        var requisito = Requisito("Formación en altura");
+        _requisitos.Add(requisito);
+        Asignar(trabajadores: [_asignado]);
+        var anterior = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
+        anterior.CorregirVigencia(_hoy.AddMonths(-3), anterior.Vigencia);
+        Veredicto(requisito, anterior, EstadoVeredictoTec.Aceptada, Validada);
+        var posterior = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        const string motivo = "Falta el sello de la entidad.";
+        Veredicto(requisito, posterior, EstadoVeredictoTec.Rechazada, Rechazada, motivo);
+
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+
+        fila.DocumentosVigentes.Should().Be(1);
+        fila.Veredicto.Should().Be(new VeredictoRequerimientoTecDto(EstadoVeredictoTec.Rechazada, motivo, Rechazada, posterior.Id));
+    }
+
+    [Fact]
     public async Task Una_evidencia_Aceptada_vencida_muestra_su_vigencia_y_sin_veredictos_no_se_leen()
     {
         var requisito = Requisito("Formación en altura");
@@ -363,6 +442,7 @@ public class ObtenerRequerimientosTecQueryTests
 
         var sinDocumento = filas.Single(f => f.SujetoId == otro.Id);
         sinDocumento.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        sinDocumento.AdmiteSubida.Should().BeTrue();
         sinDocumento.EstadoDocumento.Should().BeNull();
         sinDocumento.DocumentosVigentes.Should().Be(0);
     }
@@ -594,6 +674,7 @@ public class ObtenerRequerimientosTecQueryTests
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir, "R-2: gana lo más exigente");
+        fila.AdmiteSubida.Should().BeFalse();
         fila.Niveles.Select(n => n.AmbitoDocumento).Should().Equal("EspecificoCentro", "GeneralTec");
     }
 
@@ -939,6 +1020,7 @@ public class ObtenerRequerimientosTecQueryTests
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir, "D1: el nombre es exacto, no se normaliza");
+        fila.AdmiteSubida.Should().BeFalse();
     }
 
     [Fact]
@@ -948,7 +1030,8 @@ public class ObtenerRequerimientosTecQueryTests
         Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, _formacion, VigenciaDocumento.NoCaduca);
 
-        (await Leer()).Should().HaveCount(2).And.OnlyContain(f => f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        (await Leer()).Should().HaveCount(2).And.OnlyContain(f =>
+            f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeSubir && !f.AdmiteSubida);
     }
 
     [Fact]
@@ -960,7 +1043,9 @@ public class ObtenerRequerimientosTecQueryTests
         Asignar(trabajadores: [_asignado]);
         DocumentoDe(_asignado, salud, VigenciaDocumento.NoCaduca);
 
-        (await Leer()).Should().ContainSingle().Which.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        var fila = (await Leer()).Should().ContainSingle().Subject;
+        fila.Estado.Should().Be(EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
+        fila.AdmiteSubida.Should().BeFalse();
     }
 
     [Fact]

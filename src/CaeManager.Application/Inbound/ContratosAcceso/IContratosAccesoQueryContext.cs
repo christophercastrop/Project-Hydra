@@ -8,7 +8,9 @@ public interface IContratosAccesoQueryContext
 
     /// <summary>
     /// Asignaciones individuales confirmadas y vigentes del Tenant TEC indicado en contratos del Tenant TCE del contexto firmado.
-    /// Centro y Trabajador acotan la lectura cuando se conocen.
+    /// Solo contratos <c>Activo</c> y vigentes hoy, como en la aptitud: uno Finalizado no da acceso ningún día, tampoco el de
+    /// su cierre real (migración <c>AlineaCierreRealLecturasInboundConAptitud</c>). Centro y Trabajador acotan la lectura
+    /// cuando se conocen.
     /// </summary>
     Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken);

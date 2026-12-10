@@ -284,7 +284,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Una_evidencia_de_salud_no_da_la_causa_ni_el_motivo_del_rechazo()
+    public async Task Una_evidencia_de_salud_rechazada_oculta_causa_motivo_emision_y_vencimiento()
     {
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
 
@@ -292,6 +292,8 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         {
             var fila = filas.Single(f => f.DocumentoOrigenId == documento);
             (fila.Estado, fila.CausaRechazo, fila.MotivoRechazo, fila.FechaVeredictoUtc).Should().Be(("Rechazada", null, null, Rechazada), caso);
+            fila.FechaEmision.Should().BeNull(caso);
+            fila.FechaVencimiento.Should().BeNull(caso);
         }
 
         // Control: la base sí guarda la causa y el motivo de esas evidencias; lo que los calla es la función.
@@ -440,12 +442,13 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         veredictos.Single(v => v.DocumentoOrigenId == _docAceptado).Should().Be(new VeredictoTecDto(
             _activo, _docAceptado, _formacion, EstadoVeredictoTec.Aceptada, null, null, Validada, EmisionEvidencia, VencimientoEvidencia));
         veredictos.Where(v => _deSalud.ContainsValue(v.DocumentoOrigenId)).Should().HaveCount(_deSalud.Count).And.OnlyContain(
-            v => v.Estado == EstadoVeredictoTec.Rechazada && v.CausaRechazo == null && v.MotivoRechazo == null);
+            v => v.Estado == EstadoVeredictoTec.Rechazada && v.CausaRechazo == null && v.MotivoRechazo == null
+                && v.FechaEmision == null && v.FechaVencimiento == null);
     }
 
     private sealed record Fila(
         Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, string Estado, string? CausaRechazo, string? MotivoRechazo,
-        DateTime FechaVeredictoUtc, DateOnly FechaEmision, DateOnly? FechaVencimiento);
+        DateTime FechaVeredictoUtc, DateOnly? FechaEmision, DateOnly? FechaVencimiento);
 
     private sealed record Catalogo(string Definicion, string Propietario, string Acl, bool Runtime, bool Soporte, bool Aprovisionamiento, bool Public);
 
@@ -473,7 +476,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             filas.Add(new Fila(
                 lector.GetGuid(0), lector.GetGuid(1), lector.GetGuid(2), lector.GetString(3),
                 lector.IsDBNull(4) ? null : lector.GetString(4), lector.IsDBNull(5) ? null : lector.GetString(5),
-                lector.GetFieldValue<DateTime>(6), lector.GetFieldValue<DateOnly>(7),
+                lector.GetFieldValue<DateTime>(6), lector.IsDBNull(7) ? null : lector.GetFieldValue<DateOnly>(7),
                 lector.IsDBNull(8) ? null : lector.GetFieldValue<DateOnly>(8)));
         }
 

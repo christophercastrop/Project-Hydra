@@ -11,7 +11,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// </summary>
     public partial class AnadeAsignacionConfirmadaParaTce : Migration
     {
-        private static readonly string CreaLecturaTce =
+        public static readonly string CreaLecturaTce =
             $$"""
             CREATE FUNCTION public.app_inbound_tce_asignaciones_confirmadas(p_tec uuid, p_centro uuid, p_trabajador uuid)
                 RETURNS TABLE("TrabajadorId" uuid, "ContratoAccesoId" uuid, "CentroId" uuid)
@@ -62,14 +62,26 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                            SELECT a.id FROM public.app_inbound_trabajadores_del_contrato(v_tec, c."TenantId", c."Id", c."CentroId") a(id))
             """;
 
+        /// <summary>
+        /// <c>app_inbound_tec_credenciales()</c> tal como la deja esta migración (<c>CREATE OR REPLACE</c>, sin privilegios):
+        /// el texto al que vuelve el Down de <c>AlineaCierreRealLecturasInboundConAptitud</c>.
+        /// </summary>
+        public static string CredencialesConAsignacion
+        {
+            get
+            {
+                var anterior = EndureceFuncionesDefinerInbound.CredencialesEndurecida;
+                var indice = anterior.IndexOf(Ancla, StringComparison.Ordinal);
+                if (indice < 0 || indice != anterior.LastIndexOf(Ancla, StringComparison.Ordinal))
+                    throw new InvalidOperationException("Se esperaba un único filtro de evidencias antes de agrupar las credenciales.");
+                return anterior.Insert(indice, AsignacionAntesDeAgrupar.ReplaceLineEndings("\n") + "\n           ");
+            }
+        }
+
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(CreaLecturaTce);
-            var anterior = EndureceFuncionesDefinerInbound.CredencialesEndurecida;
-            var indice = anterior.IndexOf(Ancla, StringComparison.Ordinal);
-            if (indice < 0 || indice != anterior.LastIndexOf(Ancla, StringComparison.Ordinal))
-                throw new InvalidOperationException("Se esperaba un único filtro de evidencias antes de agrupar las credenciales.");
-            migrationBuilder.Sql(anterior.Insert(indice, AsignacionAntesDeAgrupar.ReplaceLineEndings("\n") + "\n           "));
+            migrationBuilder.Sql(CredencialesConAsignacion);
         }
 
         protected override void Down(MigrationBuilder migrationBuilder)

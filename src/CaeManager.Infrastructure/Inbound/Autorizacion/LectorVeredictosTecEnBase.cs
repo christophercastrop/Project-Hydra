@@ -48,7 +48,7 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
         public string? CausaRechazo { get; init; }
         public string? MotivoRechazo { get; init; }
         public DateTime FechaVeredictoUtc { get; init; }
-        public DateOnly FechaEmision { get; init; }
+        public DateOnly? FechaEmision { get; init; }
         public DateOnly? FechaVencimiento { get; init; }
     }
 }
