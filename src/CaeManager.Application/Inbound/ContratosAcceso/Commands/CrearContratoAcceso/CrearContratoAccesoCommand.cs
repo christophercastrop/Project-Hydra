@@ -44,9 +44,9 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
 /// <para>
 /// La Empresa contratista tiene que estar entre las que ofrece el selector del alta
 /// (<see cref="AlcanceEmpresasContratistas.Elegibles"/>, B-06): una Empresa contraparte sin baja, no la Empresa propia, y dentro
-/// del alcance de quien da el alta (con Asignación de Cartera, su cartera más las contraparte sin Relación Empresarial; con papel
-/// Inbound, las contraparte sin rol y las Empresas contratistas de sus contratos de acceso; nunca un Cliente empresarial ni una
-/// Subcontrata de Outbound fuera de eso). Una Empresa fuera de ese universo, de otro Tenant o inexistente responde el mismo
+/// del alcance de quien da el alta (con Asignación de Cartera, su cartera más las contraparte libres, sin rol de Outbound ni
+/// Relación Empresarial; con papel Inbound, las contraparte libres y las Empresas contratistas de sus contratos de acceso; nunca
+/// un Cliente empresarial ni una Subcontrata de Outbound fuera de eso, aunque no tengan ninguna Relación Empresarial). Una Empresa fuera de ese universo, de otro Tenant o inexistente responde el mismo
 /// «no encontrado» que un Centro inexistente, sin su Id ni su razón social. El Tenant se comprueba aquí también contra
 /// <see cref="ITenantActual"/>, además del filtro global de EF y la RLS de <c>Empresas</c>.
 /// </para>

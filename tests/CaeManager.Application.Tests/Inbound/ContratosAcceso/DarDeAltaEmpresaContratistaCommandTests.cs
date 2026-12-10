@@ -413,6 +413,82 @@ public class DarDeAltaEmpresaContratistaCommandTests
         resultado.Valor.Should().Be(new EmpresaContratistaDadaDeAlta(esperada.Id, esperada.RazonSocial, cif, Reutilizada: true));
     }
 
+    // ── R2-01: el CIF de un Cliente empresarial recién dado de alta, sin ninguna Relación Empresarial ───────────────────────
+
+    private const string CifClienteNuevo = "B10380285";
+
+    /// <summary>Un Cliente empresarial (o, con <paramref name="cliente"/> en false, una Subcontrata) sin ninguna Relación Empresarial.</summary>
+    private Empresa SembrarClienteNuevoSinRelaciones(bool dadoDeBaja = false, bool cliente = true)
+    {
+        var empresa = cliente
+            ? Empresa.CrearComoCliente("Kappa Cliente Nuevo S.A.", CifClienteNuevo, esCritico: false, notas: null, ejecutivoUsuarioId: null)
+            : Empresa.CrearComoSubcontrata("Kappa Cliente Nuevo S.A.", CifClienteNuevo, "Gestionada");
+        if (dadoDeBaja)
+            empresa.MarcarComoEliminado(Guid.NewGuid());
+        Sembrar(empresa);
+        _contexto.ListaEmpresas.Add(empresa);
+        return empresa;
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, true)]
+    [InlineData(PapelActivo.Inbound, true)]
+    [InlineData(PapelActivo.TenantDeOrigen, false)]
+    [InlineData(PapelActivo.Inbound, false)]
+    public async Task El_CIF_de_un_Cliente_empresarial_o_una_Subcontrata_sin_relaciones_fuera_de_su_alcance_no_se_reutiliza_ni_se_nombra(
+        PapelActivo papel, bool cliente)
+    {
+        var e = SembrarCartera(_contexto);
+        SembrarClienteNuevoSinRelaciones(cliente: cliente);
+        var alcance = papel == PapelActivo.Inbound ? new AlcanceDatosServiceFalso() : e.AlcanceSoloA();
+
+        var resultado = await Handler(alcance: alcance, papel: papel).Handle(
+            new DarDeAltaEmpresaContratistaCommand(CifClienteNuevo, "Nombre escrito a mano S.L."), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Empresa.CifDuplicado", "ni su Id ni su razón social: lo mismo que un CIF repetido de Outbound");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen)]
+    [InlineData(PapelActivo.Inbound)]
+    public async Task La_razon_social_de_un_Cliente_empresarial_sin_relaciones_dado_de_baja_fuera_de_su_alcance_no_dice_que_esta_de_baja(
+        PapelActivo papel)
+    {
+        var e = SembrarCartera(_contexto);
+        SembrarClienteNuevoSinRelaciones(dadoDeBaja: true);
+        var alcance = papel == PapelActivo.Inbound ? new AlcanceDatosServiceFalso() : e.AlcanceSoloA();
+
+        var resultado = await Handler(alcance: alcance, papel: papel).Handle(
+            new DarDeAltaEmpresaContratistaCommand("B10380293", "Kappa Cliente Nuevo S.A."), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Empresa.RazonSocialDuplicada");
+    }
+
+    [Fact]
+    public async Task Control_con_el_Tenant_entero_el_CIF_de_un_Cliente_empresarial_sin_relaciones_se_reutiliza()
+    {
+        SembrarCartera(_contexto);
+        var cliente = SembrarClienteNuevoSinRelaciones();
+
+        var resultado = await Handler(alcance: new AlcanceDatosServiceFalso()).Handle(
+            new DarDeAltaEmpresaContratistaCommand(CifClienteNuevo, "Nombre escrito a mano S.L."), CancellationToken.None);
+
+        resultado.Valor.Should().Be(new EmpresaContratistaDadaDeAlta(cliente.Id, "Kappa Cliente Nuevo S.A.", CifClienteNuevo, Reutilizada: true));
+    }
+
+    [Fact]
+    public async Task Control_con_el_Tenant_entero_la_razon_social_de_un_Cliente_empresarial_sin_relaciones_dado_de_baja_pide_restaurarla()
+    {
+        SembrarCartera(_contexto);
+        SembrarClienteNuevoSinRelaciones(dadoDeBaja: true);
+
+        var resultado = await Handler(alcance: new AlcanceDatosServiceFalso()).Handle(
+            new DarDeAltaEmpresaContratistaCommand("B10380293", "Kappa Cliente Nuevo S.A."), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Empresa.RazonSocialDeBaja");
+    }
+
     [Fact]
     public async Task Con_cartera_acotada_y_vacia_el_selector_solo_lista_las_contraparte_sin_rol()
     {
