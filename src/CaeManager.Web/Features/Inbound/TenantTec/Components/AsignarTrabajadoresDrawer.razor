@@ -156,6 +156,8 @@
                     await VisibleChanged.InvokeAsync(false);
                     break;
                 case ResultadoAsignacionTec.SinPermiso:
+                    // Nada que descartar: «Cerrar» no pregunta por una selección que nunca se pudo guardar.
+                    _seleccion.Clear();
                     _sinPermiso = true;
                     break;
                 default:

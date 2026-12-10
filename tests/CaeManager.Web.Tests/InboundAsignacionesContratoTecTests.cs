@@ -409,7 +409,8 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
     [Fact]
     public void Drawer_sin_permiso_lo_explica_y_solo_deja_cerrar()
     {
-        var cut = PintarDrawer(new AsignacionesDoble(null) { Resultado = ResultadoAsignacionTec.SinPermiso }, Detalle());
+        bool? visible = null;
+        var cut = PintarDrawer(new AsignacionesDoble(null) { Resultado = ResultadoAsignacionTec.SinPermiso }, Detalle(), alCambiarVisible: v => visible = v);
 
         Marcar(cut, MarcosId);
         Primario(cut).Click();
@@ -418,6 +419,9 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         cut.FindAll("label[data-trabajador]").Should().BeEmpty();
         HayPrimario(cut).Should().BeFalse();
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Cerrar").And.NotContain("Cancelar");
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cerrar").Click();
+        visible.Should().BeFalse("no hay selección que descartar: «Cerrar» cierra sin preguntar");
     }
 
     [Fact]

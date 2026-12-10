@@ -419,7 +419,11 @@ public class DecisionesTenantTecHandlersTests
         var ajeno = NuevoTrabajador(Guid.NewGuid());
         var eliminado = NuevoTrabajador(_tenantPropio);
         eliminado.MarcarComoEliminado(Guid.NewGuid());
+        var anonimizado = NuevoTrabajador(_tenantPropio);
+        anonimizado.Anonimizar(DateTime.UtcNow);
         var yaAsignado = NuevoTrabajador(_tenantPropio);
+        var propio = Contrato(_tenantPropio, "Activo");
+        _lector.Contratos.Add(propio);
         var previa = AsignacionTrabajadorContratoAcceso.Asignar(
             _tenantTce, _activo.ContratoAccesoId, _activo.CentroId, yaAsignado.Id, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-5));
         _repositorio.Asignaciones.Add(previa);
@@ -428,6 +432,7 @@ public class DecisionesTenantTecHandlersTests
                  {
                      (ajeno.Id, AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo),
                      (eliminado.Id, AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo),
+                     (anonimizado.Id, AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo),
                      (Guid.NewGuid(), AutorizacionLecturaAutoridad.TrabajadorNoEncontrado.Codigo),
                      (yaAsignado.Id, DecisionesTenantTecErrores.YaAsignado.Codigo),
                  })
@@ -438,6 +443,8 @@ public class DecisionesTenantTecHandlersTests
 
         (await Lote().Handle(new AsignarTrabajadoresContratoAccesoCommand(Guid.NewGuid(), _activo.CentroId, [ana.Id]), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo);
+        (await Lote().Handle(new AsignarTrabajadoresContratoAccesoCommand(propio.ContratoAccesoId, propio.CentroId, [ana.Id]), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoEncontrado.Codigo, "un contrato del propio Tenant no se asigna desde aquí");
         (await Lote().Handle(new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, Guid.NewGuid(), [ana.Id]), default))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.CentroNoEsDelContrato.Codigo);
 
@@ -465,6 +472,7 @@ public class DecisionesTenantTecHandlersTests
         var id = Guid.NewGuid();
 
         validador.Validate(Comando([])).IsValid.Should().BeFalse();
+        validador.Validate(Comando(null!)).IsValid.Should().BeFalse("una lista nula se rechaza sin llegar a contarla");
         validador.Validate(Comando([id, id])).IsValid.Should().BeFalse();
         validador.Validate(Comando([Guid.Empty])).IsValid.Should().BeFalse();
         validador.Validate(Comando(Enumerable.Range(0, AsignarTrabajadoresContratoAccesoCommandValidator.MaximoPorPeticion + 1)
@@ -696,6 +704,7 @@ public class DecisionesTenantTecHandlersTests
         var eva = NuevoTrabajador(_tenantPropio);
         var eliminado = NuevoTrabajador(_tenantPropio);
         eliminado.MarcarComoEliminado(Guid.NewGuid());
+        NuevoTrabajador(_tenantPropio).Anonimizar(DateTime.UtcNow);
         NuevoTrabajador(Guid.NewGuid());
 
         var confirmada = Asignada(ana.Id, _tenantPropio);
@@ -716,7 +725,7 @@ public class DecisionesTenantTecHandlersTests
         detalle.Asignaciones.Should().AllSatisfy(a => a.Documento.Should().Be("****301A"));
         detalle.Trabajadores.Select(t => (t.TrabajadorId, t.YaAsignado))
             .Should().BeEquivalentTo([(ana.Id, true), (luis.Id, true), (eva.Id, false)],
-                "ni el eliminado ni el de otro Tenant se pueden elegir, y Eva solo tiene asignaciones retiradas, rechazadas o ajenas");
+                "ni el eliminado, ni el anonimizado, ni el de otro Tenant se pueden elegir, y Eva solo tiene asignaciones retiradas, rechazadas o ajenas");
     }
 
     private ObtenerAsignacionesContratoTecQueryHandler Detalle(ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null) =>

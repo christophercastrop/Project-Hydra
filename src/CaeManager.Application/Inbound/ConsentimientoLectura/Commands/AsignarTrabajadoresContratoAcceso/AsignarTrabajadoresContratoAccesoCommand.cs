@@ -33,7 +33,7 @@ public class AsignarTrabajadoresContratoAccesoCommandValidator : AbstractValidat
     {
         RuleFor(c => c.ContratoAccesoId).NotEmpty();
         RuleFor(c => c.CentroId).NotEmpty();
-        RuleFor(c => c.TrabajadorIds).NotEmpty()
+        RuleFor(c => c.TrabajadorIds).Cascade(CascadeMode.Stop).NotEmpty()
             .Must(ids => ids.Count <= MaximoPorPeticion).WithMessage($"Como mucho {MaximoPorPeticion} Trabajadores a la vez.")
             .Must(ids => ids.Distinct().Count() == ids.Count).WithMessage("Un Trabajador repetido en la selección.");
         RuleForEach(c => c.TrabajadorIds).NotEmpty();
