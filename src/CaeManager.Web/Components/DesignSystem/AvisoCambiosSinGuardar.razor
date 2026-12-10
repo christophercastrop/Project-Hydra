@@ -213,6 +213,19 @@
     }
 
     /// <summary>
+    /// ¿Hay ahora mismo una pregunta abierta en algún aviso del circuito? La usa el navegador para saber si un recorrido
+    /// del historial que tiene detenido sigue esperando respuesta (ver <see cref="SalidaDelNavegador.HayPreguntaAbierta"/>).
+    /// </summary>
+    internal static bool HayPreguntaAbierta(NavigationManager navegacion)
+    {
+        if (!Montados.TryGetValue(navegacion, out var montados))
+            return false;
+
+        lock (montados)
+            return montados.Any(a => a._preguntando);
+    }
+
+    /// <summary>
     /// El navegador va a atender un clic en un enlace interno o un «atrás»/«adelante», que no pasan por el NavigationLock
     /// (ver la cabecera). Si algún aviso del circuito la detendría, pregunta él y se devuelve <c>true</c>: el navegador
     /// no navega. Con una pregunta ya abierta tampoco navega: sigue pendiente la primera.

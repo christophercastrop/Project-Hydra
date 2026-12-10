@@ -16,6 +16,8 @@
 //   - el clic simplemente no ocurre: «Salir y descartar» navega desde el servidor;
 //   - el recorrido del historial se deshace (la barra de direcciones vuelve a
 //     la URL de la vista que sigue en pantalla) y «Salir y descartar» lo repite.
+//     Con esa pregunta abierta, los «atrás»/«adelante» siguientes también se
+//     deshacen, pero no la sustituyen: se repite el recorrido que la abrió.
 //
 // Deshacer un recorrido exige saber cuántas entradas se movió el historial. Lo
 // dice la Navigation API (Chromium, Safari 26.2+, Firefox 147+). Sin ella no se
@@ -32,7 +34,7 @@
     let guardia = null;          // DotNetObjectReference del circuito que contestó por última vez
     let ultimoRecorrido = null;  // { desde, delta } del recorrido que precede al popstate (Navigation API)
     let urlDeLaVista = location.href; // respaldo sin Navigation API: la última URL que Blazor terminó de cargar
-    let pendiente = null;        // recorrido detenido, por si «Salir y descartar» lo repite
+    let pendiente = null;        // recorrido detenido, por si «Salir y descartar» lo repite; mientras su pregunta siga abierta, ningún otro lo sustituye
     let tragarPopstate = 0;      // los popstate de deshacer un recorrido no son una navegación
     let dejarPasarPopstate = 0;  // los popstate que emite este fichero no se vuelven a consultar
     let dejarPasarClic = false;
@@ -65,15 +67,25 @@
         return url.startsWith(base) && (siguiente === '' || siguiente === '/' || siguiente === '?' || siguiente === '#');
     };
 
-    // true = algún aviso la detuvo y ya está preguntando. Un circuito que no contesta no detiene nada.
-    const consultar = function (destino, esRecorrido) {
+    // Pregunta al circuito. Un circuito que no contesta (o rechaza) responde «no»: no detiene nada.
+    const preguntarAlCircuito = function (metodo, argumentos) {
         const circuito = guardia;
         if (!circuito) return Promise.resolve(false);
         const espera = new Promise(function (resolver) { setTimeout(function () { resolver(false); }, ESPERA_MAXIMA_MS); });
         // Un rechazo (circuito caído, o un fallo al consultar) no detiene esta navegación, pero tampoco apaga las
         // siguientes: un circuito muerto rechaza enseguida cada vez.
-        const respuesta = circuito.invokeMethodAsync('ConsultarSalida', destino, esRecorrido).catch(function () { return false; });
+        const respuesta = circuito.invokeMethodAsync.apply(circuito, [metodo].concat(argumentos)).catch(function () { return false; });
         return Promise.race([respuesta, espera]);
+    };
+
+    // true = algún aviso la detuvo y ya está preguntando.
+    const consultar = function (destino, esRecorrido) {
+        return preguntarAlCircuito('ConsultarSalida', [destino, esRecorrido]);
+    };
+
+    // true = hay una pregunta de «cambios sin guardar» abierta ahora mismo.
+    const hayPreguntaAbierta = function () {
+        return preguntarAlCircuito('HayPreguntaAbierta', []);
     };
 
     const enlaceDe = function (evento) {
@@ -158,16 +170,26 @@
         evento.stopImmediatePropagation();
         const estado = evento.state;
         const este = { destino: destino, desde: desde, delta: recorrido ? recorrido.delta : 0 };
-        pendiente = este;
-        consultar(destino, true).then(function (detenida) {
-            if (detenida) {
+        // Con la pregunta de un recorrido anterior todavía abierta, este movimiento no la cambia: se deshace y el
+        // recorrido que espera la respuesta sigue siendo el primero. Solo se sabe mirando al circuito, porque «Seguir
+        // editando» cierra la pregunta sin avisar a este fichero y entonces `pendiente` ya no espera a nadie.
+        const previo = pendiente;
+        (previo ? hayPreguntaAbierta() : Promise.resolve(false)).then(function (preguntaAbierta) {
+            if (preguntaAbierta) {
                 deshacer(este);
-                return;
+                return null;
             }
-            if (pendiente === este) pendiente = null;
-            // Nadie la detiene: Blazor recibe el popstate que no llegó a ver.
-            dejarPasarPopstate++;
-            window.dispatchEvent(new PopStateEvent('popstate', { state: estado }));
+            if (previo && pendiente === previo) pendiente = null;
+            return consultar(destino, true).then(function (detenida) {
+                if (detenida) {
+                    pendiente = este;
+                    deshacer(este);
+                    return;
+                }
+                // Nadie la detiene: Blazor recibe el popstate que no llegó a ver.
+                dejarPasarPopstate++;
+                window.dispatchEvent(new PopStateEvent('popstate', { state: estado }));
+            });
         });
     }, true);
 

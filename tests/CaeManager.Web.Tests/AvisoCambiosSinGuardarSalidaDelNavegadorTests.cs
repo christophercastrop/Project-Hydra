@@ -190,6 +190,26 @@ public class AvisoCambiosSinGuardarSalidaDelNavegadorTests : BunitContext
         RecorridosReanudados.Should().Be(1, "la respuesta es para la primera navegación, el recorrido");
     }
 
+    /// <summary>
+    /// El navegador pregunta si la pregunta de un recorrido detenido sigue abierta antes de atender otro «atrás»/«adelante»
+    /// (aviso-salida-navegador.js): «Seguir editando» la cierra sin avisarle. Las dos mitades del acuerdo: el servidor dice
+    /// la verdad y el script la usa (avisoSalidaNavegador.test.mjs, con AvisoSalidaNavegadorJsTests).
+    /// </summary>
+    [Fact]
+    public async Task El_navegador_puede_saber_si_la_pregunta_sigue_abierta()
+    {
+        var cut = KitYAvisoDePagina();
+        var punto = PuntoDeConsulta();
+
+        (await cut.InvokeAsync(() => punto.HayPreguntaAbierta())).Should().BeFalse("aún no se ha preguntado nada");
+
+        (await ConsultarAsync(cut, esRecorrido: true)).Should().BeTrue();
+        (await cut.InvokeAsync(() => punto.HayPreguntaAbierta())).Should().BeTrue("la pregunta del recorrido está abierta");
+
+        await Pulsar(cut, "Seguir editando");
+        (await cut.InvokeAsync(() => punto.HayPreguntaAbierta())).Should().BeFalse("«Seguir editando» la cierra sin avisar al navegador");
+    }
+
     [Fact]
     public async Task Escribir_un_filtro_de_la_propia_pagina_en_la_url_no_pregunta_aunque_haya_cambios()
     {

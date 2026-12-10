@@ -63,6 +63,14 @@ public sealed class SalidaDelNavegador
         && AvisoCambiosSinGuardar.DetenerSalidaDelNavegador(
             _navegacion, destino, esRecorrido ? ReanudarRecorridoAsync : null, []);
 
+    /// <summary>
+    /// ¿Hay ahora mismo una pregunta de «cambios sin guardar» abierta en el circuito? El navegador lo consulta antes de
+    /// atender otro «atrás»/«adelante» cuando tiene un recorrido detenido esperando respuesta: «Seguir editando» cierra esa
+    /// pregunta sin avisarle, y solo con la pregunta aún abierta el recorrido nuevo se deshace sin sustituir al que espera.
+    /// </summary>
+    [JSInvokable]
+    public bool HayPreguntaAbierta() => AvisoCambiosSinGuardar.HayPreguntaAbierta(_navegacion);
+
     private async Task ReanudarRecorridoAsync()
     {
         try
