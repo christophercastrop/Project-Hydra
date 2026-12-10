@@ -1,0 +1,145 @@
+using CaeManager.Application.Common;
+using CaeManager.Infrastructure.FileStorage;
+using CaeManager.Infrastructure.MultiTenancy;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>
+/// <see cref="DiskFileStorageService.GuardarContenidoReservadoAsync"/> con el presupuesto saturado (revisión Codex de la #439):
+/// varios formularios retienen su PDF con su reserva y uno de ellos lo publica conservando la suya. Por
+/// <see cref="DiskFileStorageService.GuardarAsync"/> el almacén copia el PDF y pide tres veces su tamaño, con espera; por la vía
+/// del contenido reservado lo cifra sin copiarlo, pide dos veces y no espera. En los dos casos el PDF de quien publica y su
+/// reserva quedan como estaban: el invariante de la #442 (nunca hay bytes retenidos sin reserva) no depende del almacén.
+/// </summary>
+public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
+{
+    private const long Pdf = LimitesArchivoSubido.TamanoMaximoBytes;
+
+    private readonly string _ruta = Path.Combine(Path.GetTempPath(), $"caemanager-reservado-{Guid.NewGuid():N}");
+    private readonly Guid _tenant = Guid.NewGuid();
+    private readonly IDataProtectionProvider _proteccion = new EphemeralDataProtectionProvider();
+    private readonly List<ReservaMemoriaDocumentos> _formularios = [];
+
+    public void Dispose()
+    {
+        foreach (var reserva in _formularios)
+            reserva.Dispose();
+        if (Directory.Exists(_ruta)) Directory.Delete(_ruta, recursive: true);
+    }
+
+    /// <summary>El suelo que admite la configuración (80 MiB): es donde Codex encontró el agotamiento.</summary>
+    private static PresupuestoMemoriaDocumentos PresupuestoAlMinimo(TimeSpan espera) =>
+        new(Options.Create(new OpcionesPresupuestoMemoriaDocumentos
+        {
+            MaximoBytes = OpcionesPresupuestoMemoriaDocumentos.MinimoBytes,
+            EsperaMaxima = espera
+        }), TimeProvider.System);
+
+    private DiskFileStorageService Servicio(IPresupuestoMemoriaDocumentos presupuesto) =>
+        new(Options.Create(new DiskFileStorageServiceOptions { Ruta = _ruta }), null!,
+            new TenantActualAmbiental { TenantId = _tenant }, _proteccion, new AlertaInerte(),
+            NullLogger<DiskFileStorageService>.Instance, presupuesto);
+
+    private string[] FicherosEnDisco() =>
+        Directory.Exists(_ruta) ? Directory.GetFiles(_ruta, "*", SearchOption.AllDirectories) : [];
+
+    /// <summary>Formularios abiertos, cada uno con un PDF del tamaño máximo retenido con su reserva.</summary>
+    private async Task RetenerFormulariosAsync(IPresupuestoMemoriaDocumentos presupuesto, int cuantos)
+    {
+        for (var i = 0; i < cuantos; i++)
+            _formularios.Add(await presupuesto.ReservarAsync(Pdf));
+    }
+
+    private static byte[] PdfDelMaximo()
+    {
+        var contenido = new byte[Pdf];
+        Random.Shared.NextBytes(contenido);
+        return contenido;
+    }
+
+    [Fact]
+    public async Task Con_cinco_formularios_retenidos_la_publicacion_cabe_por_la_via_reservada_y_por_flujo_no()
+    {
+        var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200));
+        await RetenerFormulariosAsync(presupuesto, 5);
+        var reservaDeQuienPublica = _formularios[0];
+        var pdf = PdfDelMaximo();
+        var original = pdf.ToArray();
+
+        // Control, el camino de hoy: 50 MiB retenidos más 30 MiB y 4 KiB pasan de 80 MiB; espera y se rechaza.
+        await FluentActions.Awaiting(() => Servicio(presupuesto).GuardarAsync(new MemoryStream(pdf, writable: false), "informacion.pdf"))
+            .Should().ThrowExactlyAsync<PresupuestoMemoriaAgotadoException>();
+        FicherosEnDisco().Should().BeEmpty();
+
+        var clave = await Servicio(presupuesto).GuardarContenidoReservadoAsync(pdf, "informacion.pdf");
+
+        await using (var abierto = await Servicio(presupuesto).AbrirAsync(clave))
+        {
+            using var leido = new MemoryStream();
+            await abierto.CopyToAsync(leido);
+            leido.ToArray().Should().Equal(original, "se guarda el PDF entero, cifrado con la clave del Tenant");
+        }
+
+        pdf.Should().Equal(original, "el almacén no pone a cero el PDF de quien publica: lo recupera si se rechaza");
+        reservaDeQuienPublica.Bytes.Should().Be(Pdf, "la reserva de quien publica sigue cubriendo su PDF");
+        presupuesto.Reservado.Should().Be(5 * Pdf, "el almacén devolvió la suya; quedan las de los formularios");
+        presupuesto.EnEspera.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Sin_hueco_para_el_cifrado_falla_en_el_acto_sin_esperar_ni_escribir_ni_tocar_la_reserva_de_quien_llama()
+    {
+        // Una espera larga: si el almacén esperase hueco en vez de fallar, la tarea no habría terminado al volver.
+        var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMinutes(5));
+        await RetenerFormulariosAsync(presupuesto, 7);
+        var pdf = PdfDelMaximo();
+        var original = pdf.ToArray();
+
+        var guardado = Servicio(presupuesto).GuardarContenidoReservadoAsync(pdf, "informacion.pdf");
+
+        guardado.IsCompleted.Should().BeTrue("quien llama ya retiene su reserva: esperar con ella retenida bloquearía a otros");
+        await FluentActions.Awaiting(() => guardado).Should().ThrowExactlyAsync<PresupuestoMemoriaAgotadoException>();
+        presupuesto.EnEspera.Should().Be(0, "no se quedó en la cola");
+        presupuesto.Reservado.Should().Be(7 * Pdf, "solo las reservas de los formularios");
+        _formularios.Should().OnlyContain(reserva => reserva.Bytes == Pdf);
+        FicherosEnDisco().Should().BeEmpty();
+        pdf.Should().Equal(original);
+
+        // Control: con dos formularios menos caben el cifrado y su copia intermedia (20 MiB y 4 KiB) y se guarda.
+        _formularios[^1].Dispose();
+        _formularios[^2].Dispose();
+        await Servicio(presupuesto).GuardarContenidoReservadoAsync(pdf, "informacion.pdf");
+        FicherosEnDisco().Should().ContainSingle();
+        presupuesto.Reservado.Should().Be(5 * Pdf);
+    }
+
+    [Fact]
+    public async Task Sin_tenant_resuelto_no_reserva_ni_escribe()
+    {
+        var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200));
+        var sinTenant = new DiskFileStorageService(Options.Create(new DiskFileStorageServiceOptions { Ruta = _ruta }), null!,
+            new TenantActualAmbiental(), _proteccion, new AlertaInerte(), NullLogger<DiskFileStorageService>.Instance, presupuesto);
+
+        await FluentActions.Awaiting(() => sinTenant.GuardarContenidoReservadoAsync("%PDF-1.4"u8.ToArray(), "informacion.pdf"))
+            .Should().ThrowExactlyAsync<InvalidOperationException>();
+        presupuesto.Reservado.Should().Be(0);
+        FicherosEnDisco().Should().BeEmpty();
+    }
+
+    private sealed class AlertaInerte : IAlertaOperativa
+    {
+        public void Emitir(string mensaje, NivelAlertaOperativa nivel) { }
+        public void CapturarExcepcion(Exception excepcion) { }
+        public void DejarMigaDePan(string mensaje) { }
+        public IDisposable IniciarAmbitoDeCaptura() => new SinAmbito();
+
+        private sealed class SinAmbito : IDisposable
+        {
+            public void Dispose() { }
+        }
+    }
+}

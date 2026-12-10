@@ -16,7 +16,8 @@ namespace CaeManager.Web.Documentos;
 /// de llamar al almacenamiento, que reserva por su cuenta el claro y el cifrado y esperaría a esta reserva (y, con
 /// otra petición mayor en cola entre las dos, se bloquearían hasta rechazarse). Quien retiene el contenido más allá de
 /// la petición (el PDF elegido en el alta de una plantilla) conserva el objeto, y con él la reserva, hasta
-/// sustituirlo, descartarlo o desmontarse.
+/// sustituirlo, descartarlo o desmontarse, y si lo guarda conservándola, lo hace con
+/// <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>, que no lo copia y no espera con ella retenida.
 /// </para>
 /// </summary>
 public sealed class ArchivoSubidoReservado : IDisposable

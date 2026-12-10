@@ -146,9 +146,9 @@ public static class ArchivosInformacionCentro
             return null;
 
         var nombre = nombreArchivo.Trim();
-        string clave;
-        await using (var flujo = new MemoryStream(contenido, writable: false))
-            clave = await almacen.GuardarAsync(flujo, nombre, cancellationToken);
+        // Quien publica retiene el PDF con su reserva del presupuesto durante el Command, para recuperarlo si se rechaza: el
+        // almacén lo cifra sin copiarlo y, sin hueco para el cifrado, falla en el acto en vez de esperar con ella retenida.
+        var clave = await almacen.GuardarContenidoReservadoAsync(contenido, nombre, cancellationToken);
 
         if (!EsPdf(clave) || !ClavesDeAlmacen.EsDeLaCarpetaDelTenant(clave, tenantPropietarioId))
         {

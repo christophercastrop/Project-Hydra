@@ -17,6 +17,11 @@ namespace CaeManager.Application.Inbound.InformacionCentro;
 /// su nombre original: el handler lo guarda en una clave nueva de la carpeta del Tenant propietario del Centro, así que
 /// el archivo publicado no puede ser uno ya almacenado para otro Centro u otro módulo (revisión Codex de la #435). El plazo
 /// del acuse es de <see cref="DocumentoInformacionCentro.PlazoAcuseDias"/> días (D-14).
+/// <para>
+/// Quien envía el Command retiene <paramref name="Contenido"/> con su propia reserva del presupuesto de memoria mientras dura:
+/// el handler lo guarda con <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>, que no lo copia y, si no cabe el
+/// cifrado, lanza <see cref="PresupuestoMemoriaAgotadoException"/> sin esperar.
+/// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record PublicarInformacionCentroCommand(
@@ -30,8 +35,8 @@ public record PublicarInformacionCentroCommand(
 /// <summary>
 /// El Tenant TCE publica una versión nueva de un documento: la vigente pasa a sustituida y los acuses de todas las Empresas
 /// contratistas se reabren (CA-8), porque el acuse es de una versión. <paramref name="Version"/> es la del documento que se
-/// vio en pantalla (<see cref="ConcurrenciaOptimista"/>), obligatoria: un token vacío no se acepta. El PDF llega como en
-/// <see cref="PublicarInformacionCentroCommand"/>.
+/// vio en pantalla (<see cref="ConcurrenciaOptimista"/>), obligatoria: un token vacío no se acepta. El PDF llega, y quien
+/// envía el Command lo retiene con su reserva, como en <see cref="PublicarInformacionCentroCommand"/>.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record PublicarVersionInformacionCentroCommand(
