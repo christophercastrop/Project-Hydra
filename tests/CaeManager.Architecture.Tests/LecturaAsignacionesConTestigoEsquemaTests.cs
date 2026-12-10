@@ -132,7 +132,7 @@ public class LecturaAsignacionesConTestigoEsquemaTests
             """.ReplaceLineEndings("\n"))
             .And.Contain("AND EXISTS (SELECT 1 FROM consumo)")
             .And.Contain("CASE WHEN a.\"Estado\" = 'Confirmada' THEN t.\"Dni\"::text END");
-        Regex.Matches(Sql, "UPDATE ").Should().HaveCount(1, "el consumo es la única escritura");
+        Regex.Matches(Sql, "(?<!FOR )UPDATE ").Should().HaveCount(1, "el consumo es la única escritura");
         Regex.Matches(Sql, @"IF NOT FOUND THEN\s+RETURN;").Should().HaveCount(2, "sin testigo o sin gate, ninguna fila");
     }
 
