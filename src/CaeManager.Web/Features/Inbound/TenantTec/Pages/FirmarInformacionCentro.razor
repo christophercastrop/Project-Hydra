@@ -120,17 +120,21 @@
     private bool _errorDescarga;
     private string? _errorAcuse;
     private Guid _version;
+    private Guid _documento;
     private string _nombre = string.Empty;
     private string _cargo = string.Empty;
     private bool _leido;
     private IJSObjectReference? _modulo;
 
     private InformacionCentroTecFilaDto? Seleccionada =>
-        _filas?.FirstOrDefault(f => f.VersionId == _version) ?? _filas?.FirstOrDefault();
+        _filas?.FirstOrDefault(f => f.VersionId == _version)
+        ?? _filas?.FirstOrDefault(f => f.DocumentoId == _documento) // la versión nueva del mismo documento
+        ?? _filas?.FirstOrDefault();
 
     protected override async Task OnInitializedAsync() => await CargarAsync();
 
-    private async Task CargarAsync()
+    // conservarSiFalla: tras un acuse una lectura fallida no borra lo que ya se veía.
+    private async Task CargarAsync(bool conservarSiFalla = false)
     {
         try
         {
@@ -140,7 +144,10 @@
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
             Registro.LogError(excepcion, "No se ha podido cargar la Información del Centro del Tenant TEC.");
-            _filas = null;
+            if (!conservarSiFalla)
+            {
+                _filas = null;
+            }
         }
         finally
         {
@@ -168,6 +175,7 @@
         if (Guid.TryParse(id, out var version))
         {
             _version = version;
+            _documento = _filas?.FirstOrDefault(f => f.VersionId == version)?.DocumentoId ?? Guid.Empty;
             _errorAcuse = null;
             _errorDescarga = false;
             _nombre = string.Empty;
@@ -196,14 +204,24 @@
                 // falló porque ya hay una versión nueva, la pantalla pasa a enseñarla en vez de repetir el mismo error.
                 _errorAcuse = TextosTipo["ErrorGuardar"].Value;
                 _leido = false;
-                await CargarAsync();
+                _version = fila.VersionId;
+                _documento = fila.DocumentoId;
+                await CargarAsync(conservarSiFalla: true);
+                if (Seleccionada?.VersionId != fila.VersionId)
+                {
+                    // Otra versión (o documento): lo tecleado era para la anterior.
+                    _nombre = string.Empty;
+                    _cargo = string.Empty;
+                }
+
                 return;
             }
             _version = fila.VersionId;
+            _documento = fila.DocumentoId;
             _nombre = string.Empty;
             _cargo = string.Empty;
             _leido = false;
-            await CargarAsync();
+            await CargarAsync(conservarSiFalla: true);
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {

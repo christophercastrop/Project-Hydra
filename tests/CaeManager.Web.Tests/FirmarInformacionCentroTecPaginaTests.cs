@@ -65,8 +65,8 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
     private static InformacionCentroTecFilaDto Fila(
         string nombre = "Información de riesgos", int numero = 1, ModalidadAcuseInformacion modalidad = ModalidadAcuseInformacion.Firmado,
-        DateTime? acusadoEnUtc = null, string? firmante = null, string? cargo = null, Guid? version = null) =>
-        new(Guid.NewGuid(), version ?? Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Planta Zaragoza Norte", nombre,
+        DateTime? acusadoEnUtc = null, string? firmante = null, string? cargo = null, Guid? version = null, Guid? documento = null) =>
+        new(documento ?? Guid.NewGuid(), version ?? Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Planta Zaragoza Norte", nombre,
             TipoInformacionCentro.InformacionRiesgos, modalidad, numero, Publicada, Vence, new string('a', 64),
             acusadoEnUtc, firmante, cargo);
 
@@ -254,6 +254,47 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("versión 2"), Plazo);
         cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("No pudimos guardar los cambios");
         cut.Find("input[data-campo=leido]").HasAttribute("checked").Should().BeFalse("la versión nueva se vuelve a leer antes de firmarla");
+    }
+
+    [Fact]
+    public async Task Con_varios_documentos_un_acuse_fallido_por_version_nueva_sigue_en_el_mismo_documento_sin_arrastrar_lo_tecleado()
+    {
+        var emergencia = Guid.NewGuid();
+        var cut = Mostrar(Fila("Información de riesgos"), Fila("Medidas de emergencia", documento: emergencia));
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
+        cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
+        cut.WaitForAssertion(() => cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Medidas de emergencia"));
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        cut.Find("input[data-campo=leido]").Change(true);
+
+        // Se publica la v2 de «Medidas de emergencia»: otro VersionId, mismo documento, y la lectura ya no devuelve la v1.
+        _servicio.ErrorAlAcusar = "Esta versión ya no está vigente.";
+        _servicio.Filas = [Fila("Información de riesgos"), Fila("Medidas de emergencia", numero: 2, documento: emergencia)];
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Medidas de emergencia"), Plazo);
+        cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("versión 2");
+        cut.Find("[data-pieza=error-acuse]").Should().NotBeNull();
+        cut.Find("input[data-campo=nombre]").GetAttribute("value").Should().BeNullOrEmpty("lo tecleado era para la v1");
+        cut.Find("input[data-campo=cargo]").GetAttribute("value").Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task Si_el_acuse_falla_y_la_recarga_tambien_la_pantalla_conserva_lo_que_enseñaba()
+    {
+        var cut = Mostrar(Fila());
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        cut.Find("input[data-campo=leido]").Change(true);
+
+        _servicio.ErrorAlAcusar = "fallo";
+        _servicio.FallaLaLectura = true;
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-acuse]").Should().NotBeNull(), Plazo);
+        cut.Find("[data-pieza=formulario-acuse]").Should().NotBeNull("no se sustituye la pantalla por un error de carga");
+        cut.Markup.Should().NotContain("No se han podido cargar los datos");
     }
 
     [Fact]
