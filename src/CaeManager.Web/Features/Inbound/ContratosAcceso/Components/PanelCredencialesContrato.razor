@@ -190,15 +190,19 @@ else
                      Titulo="@Textos["CredRevocarTitulo", sujeto.Nombre]" Subtitulo="@Textos["CredVigenteSerie", SerieVigente(sujeto)]"
                      HayCambios="MotivoCambiado" Guardando="_enProgreso" MensajeError="@_error" GuardarDestructivo="true"
                      TextoGuardar="@Textos["CredRevocar"]" TextoCancelar="@Textos["BotonCancelar"]" OnGuardar="RevocarAsync">
-        <p class="inbound-aviso" role="alert"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["CredRevocarAvisoTitulo"]</strong> @Textos["CredRevocarAvisoTexto"]</span></p>
-        <fieldset data-pieza="motivos-revocacion">
-            <legend>@Textos["CredMotivoLeyenda"]</legend>
-            @foreach (var motivo in Motivos)
-            {
-                var valor = motivo;
-                <label><input type="radio" name="motivo-revocacion" value="@valor" checked="@(_motivo == valor)" disabled="@_enProgreso" @onchange="() => _motivo = valor" /> @Textos[ClaveMotivo(valor)]</label>
-            }
-        </fieldset>
-        <p class="inbound-secundario">@Textos["CredMotivoAyuda"]</p>
+        <Aviso>
+            <p class="inbound-aviso" role="note" data-pieza="aviso-revocar"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["CredRevocarAvisoTitulo"]</strong> @Textos["CredRevocarAvisoTexto"]</span></p>
+        </Aviso>
+        <ChildContent>
+            <fieldset data-pieza="motivos-revocacion">
+                <legend>@Textos["CredMotivoLeyenda"]</legend>
+                @foreach (var motivo in Motivos)
+                {
+                    var valor = motivo;
+                    <label><input type="radio" name="motivo-revocacion" value="@valor" checked="@(_motivo == valor)" disabled="@_enProgreso" @onchange="() => _motivo = valor" /> @Textos[ClaveMotivo(valor)]</label>
+                }
+            </fieldset>
+            <p class="inbound-secundario">@Textos["CredMotivoAyuda"]</p>
+        </ChildContent>
     </ModalFormulario>
 }
