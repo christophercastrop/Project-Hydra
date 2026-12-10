@@ -14,7 +14,7 @@ public class VeredictoInboundTests
     private static readonly Guid Gestor = Guid.NewGuid();
 
     private static VeredictoInbound.Objeto Objeto() =>
-        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1));
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new string('a', 64), Guid.NewGuid(), new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1));
 
     private static VeredictoInbound Validado() =>
         VeredictoInbound.Validar(Objeto(), ViaVeredictoInbound.Manual, Gestor, Ahora);
@@ -156,5 +156,26 @@ public class VeredictoInboundTests
         veredicto.Materializar(Guid.NewGuid(), Ahora.AddSeconds(10));
 
         veredicto.Invoking(v => v.Deshacer(Gestor, Ahora.AddSeconds(5))).Should().Throw<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData("ABCDEF")]
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    public void Una_huella_del_original_que_no_es_SHA_256_en_minusculas_no_se_registra(string huella)
+    {
+        var registrar = () => VeredictoInbound.Validar(Objeto() with { HuellaOriginalSha256 = huella }, ViaVeredictoInbound.Manual, Gestor, Ahora);
+
+        registrar.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Deshacer_o_materializar_con_un_momento_que_no_es_UTC_falla_en_el_dominio()
+    {
+        var veredicto = Validado();
+        var local = DateTime.SpecifyKind(Ahora.AddSeconds(11), DateTimeKind.Local);
+
+        veredicto.Invoking(v => v.Deshacer(Gestor, DateTime.SpecifyKind(Ahora.AddSeconds(1), DateTimeKind.Local))).Should().Throw<ArgumentException>();
+        veredicto.Invoking(v => v.Materializar(Guid.NewGuid(), local)).Should().Throw<ArgumentException>();
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
     }
 }

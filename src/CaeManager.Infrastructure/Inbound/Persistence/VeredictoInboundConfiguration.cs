@@ -18,7 +18,9 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
         builder.ToTable("VeredictosInbound", t =>
         {
             t.HasCheckConstraint("CK_VeredictosInbound_Tipo", "\"Tipo\" IN ('Validado', 'Rechazado')");
-            t.HasCheckConstraint("CK_VeredictosInbound_Via", "\"Via\" IN ('Manual', 'Lote', 'Sistema', 'Convalidado')");
+            t.HasCheckConstraint("CK_VeredictosInbound_Via", "\"Via\" IN ('Manual', 'Lote')");
+            t.HasCheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
+            t.HasCheckConstraint("CK_VeredictosInbound_HuellaOriginal", "\"HuellaOriginalSha256\" IS NULL OR \"HuellaOriginalSha256\" ~ '^[0-9a-f]{64}$'");
             t.HasCheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado')");
             // Las causas de CausaRechazoEvidenciaInbound y «Incompleto», que «Marcar incompleto» registra como causa propia de un
             // rechazo (DECISION_LOG 2026-12-10, B-22); el valor del enum llega con la PR de Application.
@@ -47,6 +49,7 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
         builder.Property(v => v.Estado).HasConversion<string>().HasMaxLength(20).IsRequired();
         builder.Property(v => v.CausaRechazo).HasConversion<string>().HasMaxLength(30);
         builder.Property(v => v.MotivoRechazo).HasMaxLength(VeredictoInbound.LongitudMaximaMotivoRechazo);
+        builder.Property(v => v.HuellaOriginalSha256).HasMaxLength(EvidenciaInbound.LongitudHuellaSha256).IsFixedLength();
 
         // Un solo veredicto en ventana por Documento original y contrato: un segundo, mientras el primero se puede deshacer,
         // daría dos evidencias candidatas para el mismo par.
@@ -70,10 +73,19 @@ public class VeredictoInboundConfiguration : IEntityTypeConfiguration<VeredictoI
             .HasPrincipalKey(t => new { t.TenantId, t.Id })
             .OnDelete(DeleteBehavior.Restrict);
 
+        // La evidencia de la materialización es la del mismo par (contrato, Documento original): la FK lleva el par, y con
+        // MATCH SIMPLE un EvidenciaId nulo (en ventana o deshecho) no se comprueba.
         builder.HasOne<EvidenciaInbound>().WithMany()
-            .HasForeignKey(v => new { v.TenantId, v.EvidenciaId })
-            .HasPrincipalKey(e => new { e.TenantId, e.Id })
+            .HasForeignKey(v => new { v.TenantId, v.ContratoAccesoId, v.DocumentoOrigenId, v.EvidenciaId })
+            .HasPrincipalKey(e => new { e.TenantId, e.ContratoAccesoId, e.DocumentoOrigenId, e.Id })
+            .HasConstraintName("FK_VeredictosInbound_EvidenciasInbound_DelMismoPar")
             .OnDelete(DeleteBehavior.Restrict);
+
+        // Una evidencia sale de un solo veredicto.
+        builder.HasIndex(v => new { v.TenantId, v.EvidenciaId })
+            .IsUnique()
+            .HasFilter("\"EvidenciaId\" IS NOT NULL")
+            .HasDatabaseName("IX_VeredictosInbound_UnoPorEvidencia");
 
         // Filtro global de Tenant centralizado en CaeManagerDbContext.OnModelCreating.
     }

@@ -17,9 +17,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// </para>
     /// <para>
     /// El disparador <c>TR_VeredictosInbound_SoloAvanza</c>, sin SECURITY DEFINER y para cualquier rol: la fila nace en
-    /// ventana, avanza una sola vez a Deshecho o a Materializado y no cambia nada más. Un veredicto manual lo registra el
-    /// usuario del contexto firmado, y solo ese usuario lo deshace (el «mismo Gestor CAE» del plan); sin usuario en el
-    /// contexto, falla cerrado. La ventana y la coherencia de cada estado las fijan los CHECK.
+    /// ventana, avanza una sola vez a Deshecho o a Materializado y no cambia nada más. El veredicto lo registra el usuario
+    /// del contexto firmado, y solo ese usuario lo deshace (el «mismo Gestor CAE» del plan); sin usuario en el contexto,
+    /// falla cerrado. La ventana se mide con el reloj de la base (<c>clock_timestamp()</c>): el veredicto nace con la hora de
+    /// ahora, con 5 s de tolerancia por el desfase entre la aplicación y la base; deshacerlo exige llegar antes de
+    /// <c>EfectivoDesdeUtc</c> y materializarlo, haberlo pasado. Los CHECK fijan la ventana de 10 s y la coherencia de cada
+    /// estado, y la FK hacia la evidencia lleva el par (contrato, Documento original): la evidencia es la del mismo par.
     /// </para>
     /// </summary>
     public partial class AnadeVeredictosInbound : Migration
@@ -46,9 +49,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         RAISE EXCEPTION 'El veredicto % nace en su ventana de Deshacer.', NEW."Id"
                             USING ERRCODE = 'check_violation';
                     END IF;
-                    IF NEW."Via" = 'Manual' AND NEW."RegistradoPorUsuarioId" IS DISTINCT FROM public.app_ctx_usuario_id() THEN
-                        RAISE EXCEPTION 'Un veredicto manual lo registra el usuario del contexto.'
+                    IF NEW."RegistradoPorUsuarioId" IS DISTINCT FROM public.app_ctx_usuario_id() THEN
+                        RAISE EXCEPTION 'El veredicto lo registra el usuario del contexto.'
                             USING ERRCODE = '42501';
+                    END IF;
+                    IF NEW."RegistradoEnUtc" IS NULL
+                       OR NEW."RegistradoEnUtc" < pg_catalog.clock_timestamp() - interval '5 seconds'
+                       OR NEW."RegistradoEnUtc" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN
+                        RAISE EXCEPTION 'El veredicto % se registra con la hora de ahora: su ventana empieza al registrarlo.', NEW."Id"
+                            USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase';
                     END IF;
                     RETURN NEW;
                 END IF;
@@ -59,7 +68,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 IF NEW."Id" IS DISTINCT FROM OLD."Id"
                    OR NEW."TenantId" IS DISTINCT FROM OLD."TenantId"
                    OR NEW."ContratoAccesoId" IS DISTINCT FROM OLD."ContratoAccesoId"
+                   OR NEW."TenantOrigenId" IS DISTINCT FROM OLD."TenantOrigenId"
                    OR NEW."DocumentoOrigenId" IS DISTINCT FROM OLD."DocumentoOrigenId"
+                   OR NEW."HuellaOriginalSha256" IS DISTINCT FROM OLD."HuellaOriginalSha256"
                    OR NEW."TipoDocumentoId" IS DISTINCT FROM OLD."TipoDocumentoId"
                    OR NEW."Tipo" IS DISTINCT FROM OLD."Tipo"
                    OR NEW."Via" IS DISTINCT FROM OLD."Via"
@@ -74,9 +85,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     RAISE EXCEPTION 'El veredicto % solo cambia al deshacerse o al materializarse.', OLD."Id"
                         USING ERRCODE = 'check_violation';
                 END IF;
-                IF NEW."Estado" = 'Deshecho' AND OLD."RegistradoPorUsuarioId" IS DISTINCT FROM public.app_ctx_usuario_id() THEN
-                    RAISE EXCEPTION 'Solo quien dio el veredicto % lo deshace.', OLD."Id"
-                        USING ERRCODE = '42501';
+                IF NEW."Estado" = 'Deshecho' THEN
+                    IF OLD."RegistradoPorUsuarioId" IS DISTINCT FROM public.app_ctx_usuario_id() THEN
+                        RAISE EXCEPTION 'Solo quien dio el veredicto % lo deshace.', OLD."Id"
+                            USING ERRCODE = '42501';
+                    END IF;
+                    IF NOT (pg_catalog.clock_timestamp() < OLD."EfectivoDesdeUtc")
+                       OR NOT (NEW."DeshechoEnUtc" >= OLD."RegistradoEnUtc") THEN
+                        RAISE EXCEPTION 'El plazo para deshacer el veredicto % ha pasado.', OLD."Id"
+                            USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase';
+                    END IF;
+                ELSIF NEW."Estado" = 'Materializado' AND NOT (pg_catalog.clock_timestamp() >= OLD."EfectivoDesdeUtc") THEN
+                    RAISE EXCEPTION 'El veredicto % no se materializa antes de que acabe su ventana.', OLD."Id"
+                        USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase';
                 END IF;
                 RETURN NEW;
             END;
@@ -115,9 +136,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AddUniqueConstraint(
-                name: "AK_EvidenciasInbound_TenantId_Id",
+                name: "AK_EvidenciasInbound_TenantId_ContratoAccesoId_DocumentoOrigen~",
                 table: "EvidenciasInbound",
-                columns: new[] { "TenantId", "Id" });
+                columns: new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "Id" });
 
             migrationBuilder.CreateTable(
                 name: "VeredictosInbound",
@@ -125,7 +146,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     ContratoAccesoId = table.Column<Guid>(type: "uuid", nullable: false),
+                    TenantOrigenId = table.Column<Guid>(type: "uuid", nullable: false),
                     DocumentoOrigenId = table.Column<Guid>(type: "uuid", nullable: false),
+                    HuellaOriginalSha256 = table.Column<string>(type: "character(64)", fixedLength: true, maxLength: 64, nullable: true),
                     TipoDocumentoId = table.Column<Guid>(type: "uuid", nullable: false),
                     Tipo = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     Via = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
@@ -147,11 +170,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     table.PrimaryKey("PK_VeredictosInbound", x => x.Id);
                     table.CheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado')");
                     table.CheckConstraint("CK_VeredictosInbound_EstadoCoherente", "(\"Estado\" = 'EnVentana' AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL) OR (\"Estado\" = 'Deshecho' AND \"DeshechoEnUtc\" IS NOT NULL AND \"DeshechoEnUtc\" < \"EfectivoDesdeUtc\" AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL) OR (\"Estado\" = 'Materializado' AND \"MaterializadoEnUtc\" IS NOT NULL AND \"MaterializadoEnUtc\" >= \"EfectivoDesdeUtc\" AND \"EvidenciaId\" IS NOT NULL AND \"DeshechoEnUtc\" IS NULL)");
+                    table.CheckConstraint("CK_VeredictosInbound_HuellaOriginal", "\"HuellaOriginalSha256\" IS NULL OR \"HuellaOriginalSha256\" ~ '^[0-9a-f]{64}$'");
+                    table.CheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
                     table.CheckConstraint("CK_VeredictosInbound_Rechazo", "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL) OR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IN ('Ilegible', 'DocumentoEquivocado', 'DatosErroneos', 'CaducadoAlPresentar', 'FaltaFirmaOSello', 'FormatoNoAdmitido', 'Otro', 'Incompleto') AND \"MotivoRechazo\" IS NOT NULL AND btrim(\"MotivoRechazo\") <> '')");
                     table.CheckConstraint("CK_VeredictosInbound_Tipo", "\"Tipo\" IN ('Validado', 'Rechazado')");
                     table.CheckConstraint("CK_VeredictosInbound_VencimientoNoAnteriorAEmision", "\"FechaVencimientoVista\" IS NULL OR \"FechaVencimientoVista\" >= \"FechaEmisionVista\"");
                     table.CheckConstraint("CK_VeredictosInbound_Ventana", "\"EfectivoDesdeUtc\" = \"RegistradoEnUtc\" + interval '10 seconds'");
-                    table.CheckConstraint("CK_VeredictosInbound_Via", "\"Via\" IN ('Manual', 'Lote', 'Sistema', 'Convalidado')");
+                    table.CheckConstraint("CK_VeredictosInbound_Via", "\"Via\" IN ('Manual', 'Lote')");
                     table.ForeignKey(
                         name: "FK_VeredictosInbound_ContratosAcceso_TenantId_ContratoAccesoId",
                         columns: x => new { x.TenantId, x.ContratoAccesoId },
@@ -159,10 +184,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         principalColumns: new[] { "TenantId", "Id" },
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
-                        name: "FK_VeredictosInbound_EvidenciasInbound_TenantId_EvidenciaId",
-                        columns: x => new { x.TenantId, x.EvidenciaId },
+                        name: "FK_VeredictosInbound_EvidenciasInbound_DelMismoPar",
+                        columns: x => new { x.TenantId, x.ContratoAccesoId, x.DocumentoOrigenId, x.EvidenciaId },
                         principalTable: "EvidenciasInbound",
-                        principalColumns: new[] { "TenantId", "Id" },
+                        principalColumns: new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "Id" },
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "FK_VeredictosInbound_TiposDocumento_TenantId_TipoDocumentoId",
@@ -179,9 +204,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 filter: "\"Estado\" = 'EnVentana'");
 
             migrationBuilder.CreateIndex(
-                name: "IX_VeredictosInbound_TenantId_EvidenciaId",
+                name: "IX_VeredictosInbound_TenantId_ContratoAccesoId_DocumentoOrigen~",
                 table: "VeredictosInbound",
-                columns: new[] { "TenantId", "EvidenciaId" });
+                columns: new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EvidenciaId" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_VeredictosInbound_TenantId_TipoDocumentoId",
@@ -194,6 +219,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 columns: new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId" },
                 unique: true,
                 filter: "\"Estado\" = 'EnVentana'");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_VeredictosInbound_UnoPorEvidencia",
+                table: "VeredictosInbound",
+                columns: new[] { "TenantId", "EvidenciaId" },
+                unique: true,
+                filter: "\"EvidenciaId\" IS NOT NULL");
 
             migrationBuilder.Sql(TablaVeredictos);
         }
@@ -208,7 +240,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 name: "VeredictosInbound");
 
             migrationBuilder.DropUniqueConstraint(
-                name: "AK_EvidenciasInbound_TenantId_Id",
+                name: "AK_EvidenciasInbound_TenantId_ContratoAccesoId_DocumentoOrigen~",
                 table: "EvidenciasInbound");
         }
     }

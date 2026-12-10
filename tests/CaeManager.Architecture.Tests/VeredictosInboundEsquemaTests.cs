@@ -71,9 +71,38 @@ public class VeredictosInboundEsquemaTests
         // Mata: dejar nacer un veredicto fuera de la ventana, cambiar una fila que ya no está en ventana, aceptar un usuario
         // que no es el del contexto firmado o comparar con = (un NULL del contexto pasaría en vez de fallar cerrado).
         Cuerpo.Should().Contain("IF NEW.\"Estado\" IS DISTINCT FROM 'EnVentana' THEN RAISE EXCEPTION")
-            .And.Contain("IF NEW.\"Via\" = 'Manual' AND NEW.\"RegistradoPorUsuarioId\" IS DISTINCT FROM public.app_ctx_usuario_id() THEN RAISE EXCEPTION")
+            .And.Contain("IF NEW.\"RegistradoPorUsuarioId\" IS DISTINCT FROM public.app_ctx_usuario_id() THEN RAISE EXCEPTION")
             .And.Contain("IF OLD.\"Estado\" IS DISTINCT FROM 'EnVentana' THEN RAISE EXCEPTION")
-            .And.Contain("IF NEW.\"Estado\" = 'Deshecho' AND OLD.\"RegistradoPorUsuarioId\" IS DISTINCT FROM public.app_ctx_usuario_id() THEN RAISE EXCEPTION");
+            .And.Contain("IF NEW.\"Estado\" = 'Deshecho' THEN IF OLD.\"RegistradoPorUsuarioId\" IS DISTINCT FROM public.app_ctx_usuario_id() THEN RAISE EXCEPTION");
+        Cuerpo.Should().NotContain("\"Via\" = 'Manual' AND", "la autoría se comprueba en todas las vías, también en lote");
+    }
+
+    [Fact]
+    public void La_ventana_se_mide_con_el_reloj_de_la_base_y_no_con_las_horas_que_escribe_la_aplicacion()
+    {
+        // Mata: fiarse de RegistradoEnUtc, DeshechoEnUtc o MaterializadoEnUtc tal como los manda la aplicación (now() de la
+        // transacción o una hora inventada): un veredicto nacería vencido, se desharía tarde o se materializaría antes.
+        Cuerpo.Should().Contain("OR NEW.\"RegistradoEnUtc\" < pg_catalog.clock_timestamp() - interval '5 seconds' " +
+                "OR NEW.\"RegistradoEnUtc\" > pg_catalog.clock_timestamp() + interval '5 seconds' THEN RAISE EXCEPTION")
+            .And.Contain("IF NOT (pg_catalog.clock_timestamp() < OLD.\"EfectivoDesdeUtc\") OR NOT (NEW.\"DeshechoEnUtc\" >= OLD.\"RegistradoEnUtc\") THEN RAISE EXCEPTION")
+            .And.Contain("ELSIF NEW.\"Estado\" = 'Materializado' AND NOT (pg_catalog.clock_timestamp() >= OLD.\"EfectivoDesdeUtc\") THEN RAISE EXCEPTION");
+        Regex.Matches(Cuerpo, "CONSTRAINT = 'TR_VeredictosInbound_RelojDeLaBase'").Count.Should().Be(3);
+        Cuerpo.Should().NotContain(" now()").And.NotContain("current_timestamp");
+    }
+
+    [Fact]
+    public void Un_veredicto_solo_se_materializa_con_una_evidencia_de_su_par_y_cada_evidencia_tiene_un_veredicto()
+    {
+        // Mata: una FK solo a EvidenciaId (otra evidencia del mismo Tenant valdría) o quitar el índice único por evidencia.
+        var up = new AnadeVeredictosInbound().UpOperations;
+        var tabla = up.OfType<CreateTableOperation>().Single(t => t.Name == "VeredictosInbound");
+
+        tabla.ForeignKeys.Should().ContainSingle(f => f.Name == "FK_VeredictosInbound_EvidenciasInbound_DelMismoPar"
+            && f.PrincipalTable == "EvidenciasInbound"
+            && f.Columns.SequenceEqual(new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EvidenciaId" })
+            && f.PrincipalColumns!.SequenceEqual(new[] { "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "Id" }));
+        up.OfType<CreateIndexOperation>().Should().ContainSingle(i => i.Name == "IX_VeredictosInbound_UnoPorEvidencia" && i.IsUnique
+            && i.Filter == "\"EvidenciaId\" IS NOT NULL");
     }
 
     [Fact]

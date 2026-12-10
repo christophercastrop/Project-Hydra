@@ -212,28 +212,101 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         excepcion.ConstraintName.Should().Be("CK_VeredictosInbound_EstadoCoherente");
     }
 
-    [Fact]
-    public async Task Materializado_con_su_evidencia_ya_no_cambia()
+    [Theory]
+    [InlineData(-60)]
+    [InlineData(60)]
+    public async Task La_base_rechaza_un_veredicto_que_no_nace_ahora_segun_su_reloj(int segundos)
     {
-        var registrado = DateTime.UtcNow.AddMinutes(-1);
-        var id = await RegistrarAsync(_gestora, momento: registrado);
-        var evidencia = await EvidenciaAsync();
+        // Mata: registrar con una hora pasada (nacería vencido y se materializaría sin ventana) o futura (ventana sin fin).
+        var registrar = () => RegistrarAsync(_gestora, momento: DateTime.UtcNow.AddSeconds(segundos));
+
+        var excepcion = ErrorDePostgres((await registrar.Should().ThrowAsync<Exception>()).Which);
+        excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+    }
+
+    [Fact]
+    public async Task Un_veredicto_en_lote_a_nombre_de_otro_usuario_no_se_registra()
+    {
+        await using var tce = Contexto(_tce.Id, _gestora);
+        tce.VeredictosInbound.Add(VeredictoInbound.Validar(Objeto(), ViaVeredictoInbound.Lote, _otroGestor, DateTime.UtcNow));
+
+        var excepcion = ErrorDePostgres((await tce.Invoking(c => c.SaveChangesAsync()).Should().ThrowAsync<Exception>()).Which);
+        excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
+    public async Task Sin_usuario_en_el_contexto_firmado_ni_se_registra_ni_se_deshace()
+    {
+        // Mata: cambiar app_ctx_usuario_id() por algo que no falle cerrado con NULL (un COALESCE, un = en vez de IS DISTINCT FROM).
+        var id = await RegistrarAsync(_gestora);
+        await using var sinUsuario = Contexto(_tce.Id, _gestora, new CurrentUserServiceFalso(null, Roles.GestorCae, tenantOrigenId: _tce.Id));
+
+        var insertar = () => InsertarAsync(sinUsuario, _tce.Id, _gestora, DateTime.UtcNow, TimeSpan.FromSeconds(10));
+        (await insertar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        var deshacer = () => sinUsuario.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" WHERE "Id" = {id}""");
+        (await deshacer.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+    }
+
+    [Fact]
+    public async Task No_se_materializa_antes_de_que_acabe_la_ventana_segun_el_reloj_de_la_base()
+    {
+        // Mata: materializar en el segundo 1 con un MaterializadoEnUtc falsificado, que quitaría a la gestora su Deshacer.
+        var documento = Guid.NewGuid();
+        var id = await RegistrarAsync(_gestora, documento);
+        var evidencia = await EvidenciaAsync(documento);
+        await using var tce = Contexto(_tce.Id, _gestora);
+
+        var pronto = () => tce.Database.ExecuteSqlInterpolatedAsync(
+            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = "EfectivoDesdeUtc", "EvidenciaId" = {evidencia} WHERE "Id" = {id}""");
+
+        var excepcion = (await pronto.Should().ThrowAsync<PostgresException>()).Which;
+        excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+    }
+
+    [Fact]
+    public async Task Pasada_la_ventana_no_se_deshace_se_materializa_con_la_evidencia_de_su_par_y_ya_no_cambia()
+    {
+        var documento = Guid.NewGuid();
+        var id = await RegistrarAsync(_gestora, documento);
+        var deOtroPar = await EvidenciaAsync(Guid.NewGuid());
+        var propia = await EvidenciaAsync(documento);
+
+        // La ventana real: el reloj que cuenta es el de la base.
+        await Task.Delay(VeredictoInbound.VentanaDeshacer + TimeSpan.FromSeconds(1));
+
+        await using (var tarde = Contexto(_tce.Id, _gestora))
+        {
+            // Mata: deshacer pasada la ventana con un DeshechoEnUtc falsificado dentro de ella.
+            var deshacer = () => tarde.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" WHERE "Id" = {id}""");
+            var excepcion = (await deshacer.Should().ThrowAsync<PostgresException>()).Which;
+            excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+            excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_RelojDeLaBase");
+
+            // Mata: materializar con la evidencia de otro par (contrato, Documento original) del mismo Tenant.
+            var conOtra = () => tarde.Database.ExecuteSqlInterpolatedAsync(
+                $"""UPDATE "VeredictosInbound" SET "Estado" = 'Materializado', "MaterializadoEnUtc" = now(), "EvidenciaId" = {deOtroPar} WHERE "Id" = {id}""");
+            (await conOtra.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.ForeignKeyViolation);
+        }
 
         await using (var tce = Contexto(_tce.Id, _gestora))
         {
             var veredicto = await tce.VeredictosInbound.SingleAsync(v => v.Id == id);
-            veredicto.Materializar(evidencia, DateTime.UtcNow);
+            veredicto.Materializar(propia, DateTime.UtcNow);
             await tce.SaveChangesAsync();
         }
 
         await using var otraVez = Contexto(_tce.Id, _gestora);
-        var deshacer = () => otraVez.Database.ExecuteSqlInterpolatedAsync(
+        var revertir = () => otraVez.Database.ExecuteSqlInterpolatedAsync(
             $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc", "MaterializadoEnUtc" = NULL, "EvidenciaId" = NULL WHERE "Id" = {id}""");
-        (await deshacer.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        (await revertir.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
     }
 
     private VeredictoInbound.Objeto Objeto(Guid? documento = null) =>
-        new(_contrato, documento ?? Guid.NewGuid(), _tipo, new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1));
+        new(_contrato, _otro.Id, documento ?? Guid.NewGuid(), new string('b', 64), _tipo, new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1));
 
     private async Task<Guid> RegistrarAsync(Guid usuario, Guid? documento = null, DateTime? momento = null)
     {
@@ -245,11 +318,11 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         return veredicto.Id;
     }
 
-    private async Task<Guid> EvidenciaAsync()
+    private async Task<Guid> EvidenciaAsync(Guid documento)
     {
         await using var tce = Contexto(_tce.Id, _gestora);
         var evidencia = EvidenciaInbound.Registrar(
-            new EvidenciaInbound.Procedencia(_contrato, _otro.Id, Guid.NewGuid(), _contrato), _tipo,
+            new EvidenciaInbound.Procedencia(_contrato, _otro.Id, documento, _contrato), _tipo,
             new EvidenciaInbound.Sujeto(null, "Empresa contratista", "B10380194"), new DateOnly(2026, 1, 1), null,
             soloConclusionAptitud: false, conclusion: null,
             new EvidenciaInbound.ArchivoCopiado($"{_tce.Id:N}/evidencia.pdf", new string('a', EvidenciaInbound.LongitudHuellaSha256)),
@@ -258,15 +331,14 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         await tce.SaveChangesAsync();
         return evidencia.Id;
     }
-
     // Escribe sin el dominio, con los ids del Tenant TCE: así lo que falla es la RLS o el CHECK, no una FK.
     private Task<int> InsertarAsync(CaeManagerDbContext contexto, Guid tenant, Guid usuario, DateTime registrado, TimeSpan ventana) =>
         contexto.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO "VeredictosInbound"
-                ("Id", "TenantId", "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Tipo", "Via", "FechaEmisionVista",
+                ("Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "Tipo", "Via", "FechaEmisionVista",
                  "RegistradoPorUsuarioId", "RegistradoEnUtc", "EfectivoDesdeUtc", "Estado")
-            VALUES ({Guid.NewGuid()}, {tenant}, {_contrato}, {Guid.NewGuid()}, {_tipo}, 'Validado', 'Manual', DATE '2026-01-01',
+            VALUES ({Guid.NewGuid()}, {tenant}, {_contrato}, {_otro.Id}, {Guid.NewGuid()}, {_tipo}, 'Validado', 'Manual', DATE '2026-01-01',
                     {usuario}, {registrado}, {registrado + ventana}, 'EnVentana')
             """);
 
@@ -300,7 +372,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = rolId });
     }
 
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, CurrentUserServiceFalso? usuarioActual = null)
     {
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
@@ -309,7 +381,7 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
         if (usuario is { } id)
         {
             opciones.AddInterceptors(new AuditoriaInterceptor(new ActorFijo(ActorAuditoria.Normal(id))),
-                new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(), Usuario(tenantId, id),
+                new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(), usuarioActual ?? Usuario(tenantId, id),
                     BaseDatosPostgresDePruebas.FirmanteContextoRls), new TenantSelladoInterceptor(tenant),
                 new ConcurrenciaOptimistaInterceptor());
         }

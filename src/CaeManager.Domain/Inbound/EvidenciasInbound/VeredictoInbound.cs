@@ -15,15 +15,14 @@ public enum TipoVeredictoInbound
 }
 
 /// <summary>
-/// Por qué vía llega el veredicto (plan de backend de Inbound, § 2: manual, lote, sistema o convalidado). Lista cerrada: la
-/// repite <c>CK_VeredictosInbound_Via</c>. Hoy solo se registra <see cref="Manual"/>; las otras son de B-24, B-27 y B-36.
+/// Por qué vía llega el veredicto. Lista cerrada: la repite <c>CK_VeredictosInbound_Via</c>. Las dos son de una persona, el
+/// usuario del contexto firmado. El plan de backend de Inbound (§ 2) prevé también «sistema» (B-24) y «convalidado» (B-36):
+/// entran con su propia regla de identidad, porque no las da una persona.
 /// </summary>
 public enum ViaVeredictoInbound
 {
     Manual,
     Lote,
-    Sistema,
-    Convalidado,
 }
 
 /// <summary>Ciclo de vida del veredicto previo. Lista cerrada: la repite <c>CK_VeredictosInbound_Estado</c>.</summary>
@@ -53,16 +52,20 @@ public enum EstadoVeredictoInbound
 /// </para>
 ///
 /// <para>
-/// <b>Sin archivo ni datos del otro Tenant.</b> Lleva el contrato, el Documento original (sin FK: es del Tenant TEC), el tipo
-/// elegido, las fechas que vio el Gestor CAE (para comprobar en la materialización que el original no cambió) y, si es un
-/// rechazo, su causa y su motivo. El sujeto, la procedencia y el binario se leen al materializar.
+/// <b>Sin archivo ni datos personales del otro Tenant.</b> Lleva el contrato, el Tenant TEC y el Documento original (sin FK:
+/// son del Tenant TEC), el tipo elegido, las fechas que vio el Gestor CAE, la huella SHA-256 del binario que vio (para comprobar
+/// al materializar que el original no cambió, ni sus fechas ni su archivo) y, si es un rechazo, su causa y su motivo. El
+/// sujeto y el binario se leen al materializar.
 /// </para>
 ///
 /// <para>
 /// <b>La base repite las reglas.</b> Los CHECK de <c>VeredictosInbound</c> y el disparador
-/// <c>TR_VeredictosInbound_SoloAvanza</c> repiten este agregado para una escritura que se salte el dominio: la fila solo
-/// avanza una vez desde <see cref="EstadoVeredictoInbound.EnVentana"/>, deshacer exige el mismo usuario y llegar antes de
-/// <see cref="EfectivoDesdeUtc"/>, y materializar exige haberlo pasado, los dos con el reloj de la base.
+/// <c>TR_VeredictosInbound_SoloAvanza</c> repiten este agregado para una escritura que se salte el dominio: la fila nace con
+/// el momento del reloj de la base (con una tolerancia de <c>5 s</c> por el desfase entre la aplicación y la base) y a nombre
+/// del usuario del contexto firmado, avanza una sola vez desde <see cref="EstadoVeredictoInbound.EnVentana"/>, deshacer exige
+/// el mismo usuario y llegar antes de <see cref="EfectivoDesdeUtc"/> según el reloj de la base, y materializar exige haberlo
+/// pasado, también según el reloj de la base. La evidencia de la materialización es del mismo par (contrato, Documento
+/// original) y de un solo veredicto.
 /// </para>
 /// </summary>
 public class VeredictoInbound : EntidadConTenant
@@ -74,8 +77,17 @@ public class VeredictoInbound : EntidadConTenant
 
     public Guid ContratoAccesoId { get; private set; }
 
+    /// <summary>El Tenant TEC del Documento original, tal como lo dio la lectura. Sin FK: es otro Tenant.</summary>
+    public Guid TenantOrigenId { get; private set; }
+
     /// <summary>El Documento original en el Tenant TEC. Sin FK: es otro Tenant.</summary>
     public Guid DocumentoOrigenId { get; private set; }
+
+    /// <summary>
+    /// SHA-256 en hexadecimal minúsculo del binario que vio el Gestor CAE. Null solo si el original no se abre (una
+    /// evidencia de solo conclusión de aptitud, que no lleva archivo).
+    /// </summary>
+    public string? HuellaOriginalSha256 { get; private set; }
 
     /// <summary>El tipo del catálogo del Tenant TCE que eligió el Gestor CAE (FK compuesta).</summary>
     public Guid TipoDocumentoId { get; private set; }
@@ -110,8 +122,10 @@ public class VeredictoInbound : EntidadConTenant
         // Requerido por EF Core.
     }
 
-    /// <summary>Lo que el Gestor CAE vio y eligió: contrato, Documento original, tipo y fechas.</summary>
-    public sealed record Objeto(Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, DateOnly FechaEmision, DateOnly? FechaVencimiento);
+    /// <summary>Lo que el Gestor CAE vio y eligió: contrato, Tenant TEC, Documento original y su huella, tipo y fechas.</summary>
+    public sealed record Objeto(
+        Guid ContratoAccesoId, Guid TenantOrigenId, Guid DocumentoOrigenId, string? HuellaOriginalSha256, Guid TipoDocumentoId,
+        DateOnly FechaEmision, DateOnly? FechaVencimiento);
 
     public static VeredictoInbound Validar(Objeto objeto, ViaVeredictoInbound via, Guid usuarioId, DateTime ahoraUtc) =>
         Nuevo(objeto, TipoVeredictoInbound.Validado, via, causa: null, motivo: null, usuarioId, ahoraUtc);
@@ -135,20 +149,24 @@ public class VeredictoInbound : EntidadConTenant
     {
         ArgumentNullException.ThrowIfNull(objeto);
         ExigirId(objeto.ContratoAccesoId, "el contrato de acceso");
+        ExigirId(objeto.TenantOrigenId, "el Tenant de la Empresa contratista");
         ExigirId(objeto.DocumentoOrigenId, "el Documento original");
         ExigirId(objeto.TipoDocumentoId, "el tipo de documento");
         ExigirId(usuarioId, "el usuario que da el veredicto");
         if (!Enum.IsDefined(via))
             throw new ArgumentException("La vía del veredicto no es válida.", nameof(via));
+        if (objeto.HuellaOriginalSha256 is not null && !EvidenciaInbound.EsHuellaSha256(objeto.HuellaOriginalSha256))
+            throw new ArgumentException("La huella del original debe ser un SHA-256 en hexadecimal minúsculo.", nameof(objeto));
         if (objeto.FechaVencimiento is { } vencimiento && vencimiento < objeto.FechaEmision)
             throw new ArgumentException("El vencimiento no puede ser anterior a la emisión.", nameof(objeto));
-        if (ahoraUtc.Kind != DateTimeKind.Utc)
-            throw new ArgumentException("El momento del veredicto va en UTC.", nameof(ahoraUtc));
+        ExigirUtc(ahoraUtc);
 
         return new VeredictoInbound
         {
             ContratoAccesoId = objeto.ContratoAccesoId,
+            TenantOrigenId = objeto.TenantOrigenId,
             DocumentoOrigenId = objeto.DocumentoOrigenId,
+            HuellaOriginalSha256 = objeto.HuellaOriginalSha256,
             TipoDocumentoId = objeto.TipoDocumentoId,
             Tipo = tipo,
             Via = via,
@@ -169,6 +187,7 @@ public class VeredictoInbound : EntidadConTenant
     /// </summary>
     public void Deshacer(Guid usuarioId, DateTime ahoraUtc)
     {
+        ExigirUtc(ahoraUtc);
         if (Estado != EstadoVeredictoInbound.EnVentana)
             throw new InvalidOperationException("Solo un veredicto en su ventana se deshace.");
         if (usuarioId != RegistradoPorUsuarioId)
@@ -184,6 +203,7 @@ public class VeredictoInbound : EntidadConTenant
     public void Materializar(Guid evidenciaId, DateTime ahoraUtc)
     {
         ExigirId(evidenciaId, "la evidencia que deja");
+        ExigirUtc(ahoraUtc);
         if (Estado != EstadoVeredictoInbound.EnVentana)
             throw new InvalidOperationException("Solo un veredicto en su ventana se materializa.");
         if (ahoraUtc < EfectivoDesdeUtc)
@@ -192,6 +212,12 @@ public class VeredictoInbound : EntidadConTenant
         Estado = EstadoVeredictoInbound.Materializado;
         MaterializadoEnUtc = ahoraUtc;
         EvidenciaId = evidenciaId;
+    }
+
+    private static void ExigirUtc(DateTime momento)
+    {
+        if (momento.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El momento del veredicto va en UTC.", nameof(momento));
     }
 
     private static void ExigirId(Guid id, string que)

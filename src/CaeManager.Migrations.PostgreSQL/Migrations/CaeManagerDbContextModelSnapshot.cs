@@ -9833,6 +9833,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateOnly?>("FechaVencimientoVista")
                         .HasColumnType("date");
 
+                    b.Property<string>("HuellaOriginalSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
                     b.Property<DateTime?>("MaterializadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9847,6 +9852,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantOrigenId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Tipo")
@@ -9868,7 +9876,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasDatabaseName("IX_VeredictosInbound_EnVentanaPorVencimiento")
                         .HasFilter("\"Estado\" = 'EnVentana'");
 
-                    b.HasIndex("TenantId", "EvidenciaId");
+                    b.HasIndex("TenantId", "EvidenciaId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_VeredictosInbound_UnoPorEvidencia")
+                        .HasFilter("\"EvidenciaId\" IS NOT NULL");
 
                     b.HasIndex("TenantId", "TipoDocumentoId");
 
@@ -9877,11 +9888,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasDatabaseName("IX_VeredictosInbound_UnoEnVentana")
                         .HasFilter("\"Estado\" = 'EnVentana'");
 
+                    b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EvidenciaId");
+
                     b.ToTable("VeredictosInbound", null, t =>
                         {
                             t.HasCheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado')");
 
                             t.HasCheckConstraint("CK_VeredictosInbound_EstadoCoherente", "(\"Estado\" = 'EnVentana' AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL) OR (\"Estado\" = 'Deshecho' AND \"DeshechoEnUtc\" IS NOT NULL AND \"DeshechoEnUtc\" < \"EfectivoDesdeUtc\" AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL) OR (\"Estado\" = 'Materializado' AND \"MaterializadoEnUtc\" IS NOT NULL AND \"MaterializadoEnUtc\" >= \"EfectivoDesdeUtc\" AND \"EvidenciaId\" IS NOT NULL AND \"DeshechoEnUtc\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_HuellaOriginal", "\"HuellaOriginalSha256\" IS NULL OR \"HuellaOriginalSha256\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
 
                             t.HasCheckConstraint("CK_VeredictosInbound_Rechazo", "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL) OR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IN ('Ilegible', 'DocumentoEquivocado', 'DatosErroneos', 'CaducadoAlPresentar', 'FaltaFirmaOSello', 'FormatoNoAdmitido', 'Otro', 'Incompleto') AND \"MotivoRechazo\" IS NOT NULL AND btrim(\"MotivoRechazo\") <> '')");
 
@@ -9891,7 +9908,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                             t.HasCheckConstraint("CK_VeredictosInbound_Ventana", "\"EfectivoDesdeUtc\" = \"RegistradoEnUtc\" + interval '10 seconds'");
 
-                            t.HasCheckConstraint("CK_VeredictosInbound_Via", "\"Via\" IN ('Manual', 'Lote', 'Sistema', 'Convalidado')");
+                            t.HasCheckConstraint("CK_VeredictosInbound_Via", "\"Via\" IN ('Manual', 'Lote')");
                         });
                 });
 
@@ -16034,18 +16051,19 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound", null)
-                        .WithMany()
-                        .HasForeignKey("TenantId", "EvidenciaId")
-                        .HasPrincipalKey("TenantId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict);
-
                     b.HasOne("CaeManager.Domain.Documentos.TipoDocumento", null)
                         .WithMany()
                         .HasForeignKey("TenantId", "TipoDocumentoId")
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EvidenciaId")
+                        .HasPrincipalKey("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_VeredictosInbound_EvidenciasInbound_DelMismoPar");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro", b =>
