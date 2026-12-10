@@ -108,10 +108,11 @@ public class LecturaVeredictosTecTests
     [Fact]
     public void El_DTO_del_puerto_no_lleva_ninguna_identidad_de_Gestor_CAE()
     {
-        // LecturaVeredictosTecPorAsignacion incluye el tipo adjudicado del catálogo del Tenant TCE y si admite tolerancia.
+        // LecturaVeredictosTecPorAsignacion incluye el tipo adjudicado del catálogo del Tenant TCE, si admite tolerancia y si un rechazo
+        // de solo conclusión la anula (un booleano agregado por requisito, sin ningún dato de salud).
         typeof(VeredictoTecDto).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
-            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia");
+            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia", "RequisitoTieneRechazoDeSoloConclusion");
         typeof(VeredictoTecDto).GetProperties().Should().NotContain(
             p => p.Name.Contains("Usuario") || p.Name.Contains("Gestor") || p.Name.Contains("ValidadaPor") || p.Name.Contains("RechazadaPor"),
             "P-4: el Tenant TEC no sabe qué Gestor CAE validó o rechazó");
