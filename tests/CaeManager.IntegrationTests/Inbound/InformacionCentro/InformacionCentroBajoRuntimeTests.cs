@@ -150,10 +150,12 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     {
         var (version, contenido) = await PublicarPdfRealAsync();
 
-        var descargado = await DescargarAsync(_tec.Id, _usuarioTec, version);
+        await using var descargado = await DescargarAsync(_tec.Id, _usuarioTec, version);
 
         descargado.Should().NotBeNull();
-        descargado!.Contenido.Should().Equal(contenido, "es el PDF que publicó el Tenant TCE, descifrado con su clave");
+        using var memoria = new MemoryStream();
+        await descargado!.Contenido.CopyToAsync(memoria);
+        memoria.ToArray().Should().Equal(contenido, "es el PDF que publicó el Tenant TCE, descifrado con su clave");
         descargado.NombreArchivo.Should().Be("Normas de seguridad.pdf");
         descargado.TipoMime.Should().Be("application/pdf");
     }
@@ -163,9 +165,9 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     {
         var (version, _) = await PublicarPdfRealAsync();
 
-        (await DescargarAsync(_otroTec.Id, _usuarioOtroTec, version)).Should().BeNull(
+        (await SeDescargaAsync(_otroTec.Id, _usuarioOtroTec, version)).Should().BeFalse(
             "el otro Tenant TEC no tiene contrato de acceso en el Centro norte");
-        (await DescargarAsync(_tec.Id, _usuarioTec, version)).Should().NotBeNull("el control: el Tenant TEC del contrato sí descarga");
+        (await SeDescargaAsync(_tec.Id, _usuarioTec, version)).Should().BeTrue("el control: el Tenant TEC del contrato sí descarga");
     }
 
     /// <summary>
@@ -177,7 +179,7 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     public async Task Con_la_Participacion_vencida_el_Tenant_TEC_no_descarga_ni_acusa()
     {
         var (version, _) = await PublicarPdfRealAsync();
-        (await DescargarAsync(_tec.Id, _usuarioTec, version)).Should().NotBeNull("antes de retirar la Participación descarga");
+        (await SeDescargaAsync(_tec.Id, _usuarioTec, version)).Should().BeTrue("antes de retirar la Participación descarga");
 
         await using (var contexto = Contexto(_tce.Id))
         {
@@ -191,7 +193,7 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        (await DescargarAsync(_tec.Id, _usuarioTec, version)).Should().BeNull();
+        (await SeDescargaAsync(_tec.Id, _usuarioTec, version)).Should().BeFalse();
         (await ListarAsync(_tec.Id, _usuarioTec)).Should().BeEmpty();
         (await Assert.ThrowsAsync<PostgresException>(() => AcusarAsync(_tec.Id, _usuarioTec, version, "Ana", "Gerente")))
             .SqlState.Should().Be("P0002");
@@ -573,6 +575,13 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     /// <see cref="DescargarInformacionCentroTecQueryHandler"/> con el lector y el adaptador reales; la capacidad y el rol se
     /// conceden con dobles (su matriz se prueba en Application.Tests): aquí se prueba la base y el almacén.
     /// </summary>
+    /// <summary>Si la descarga sirve el PDF; cierra el flujo, que lleva la reserva de memoria del almacén.</summary>
+    private async Task<bool> SeDescargaAsync(Guid tenant, Guid usuario, Guid version)
+    {
+        await using var descargado = await DescargarAsync(tenant, usuario, version);
+        return descargado is not null;
+    }
+
     private Task<ArchivoInformacionCentroDescargado?> DescargarAsync(Guid tenant, Guid usuario, Guid version) =>
         ConLectorAsync(tenant, usuario, lector => new DescargarInformacionCentroTecQueryHandler(
                 new AutorizacionInboundQuePermite(),

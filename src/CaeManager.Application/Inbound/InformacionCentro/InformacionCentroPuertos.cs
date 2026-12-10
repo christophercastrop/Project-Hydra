@@ -82,8 +82,18 @@ public interface IAlmacenInformacionCentroInbound
     Task<Stream> AbrirAsync(ArchivoInformacionCentroDto archivo, CancellationToken cancellationToken = default);
 }
 
-/// <summary>El PDF de una versión, leído entero y con su huella comprobada.</summary>
-public sealed record ArchivoInformacionCentroDescargado(byte[] Contenido, string NombreArchivo, string TipoMime);
+/// <summary>
+/// El PDF de una versión, con su huella comprobada. <see cref="Contenido"/> es el flujo que abrió el almacén, al principio y
+/// sin copiar: conserva la reserva del presupuesto de memoria de documentos hasta que quien lo sirve lo cierra (revisión
+/// Codex de la #435). Quien recibe este objeto lo cierra siempre, también si no llega a servirlo.
+/// </summary>
+public sealed record ArchivoInformacionCentroDescargado(Stream Contenido, string NombreArchivo, string TipoMime)
+    : IDisposable, IAsyncDisposable
+{
+    public void Dispose() => Contenido.Dispose();
+
+    public ValueTask DisposeAsync() => Contenido.DisposeAsync();
+}
 
 public static class InformacionCentroErrores
 {
@@ -104,10 +114,11 @@ public static class InformacionCentroErrores
 }
 
 /// <summary>
-/// Reglas del PDF que publica el Tenant TCE (B-29). La referencia y el nombre llegan del cliente (OWASP ASVS 4.0.3
-/// V12.1/V12.2 y API Top 10 API1): solo PDF, con la firma del contenido almacenado, y de la carpeta del Tenant propietario del
-/// Centro, que sale del Centro y no del contexto de quien opera. La huella SHA-256 se calcula aquí, del contenido
-/// almacenado, nunca se recibe.
+/// Reglas del PDF que publica el Tenant TCE (B-29; OWASP ASVS 4.0.3 V12.1/V12.2): solo PDF por su contenido y su nombre,
+/// con el tope de <see cref="LimitesArchivoSubido"/>. El PDF llega con la publicación y se guarda aquí en una clave nueva de
+/// la carpeta del Tenant propietario del Centro, que sale del Centro y no del contexto de quien opera: la publicación no
+/// recibe nunca una referencia, así que no puede vincular un archivo ya almacenado para otro Centro u otro módulo (revisión
+/// Codex de la #435). La huella SHA-256 se calcula aquí, del mismo contenido que se guarda, nunca se recibe.
 /// </summary>
 public static class ArchivosInformacionCentro
 {
@@ -116,25 +127,51 @@ public static class ArchivosInformacionCentro
     public static bool EsPdf(string referencia) =>
         Path.GetExtension(referencia).Equals(".pdf", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>La huella del archivo almacenado si es un PDF válido de la carpeta del Tenant; null en cualquier otro caso.</summary>
-    public static async Task<string?> HuellaSiEsValidoAsync(
-        string archivoUrl, string nombreArchivo, Guid tenantPropietarioId, IVerificadorArchivoAlmacenado verificador,
-        IFileStorageService almacen, CancellationToken cancellationToken)
+    public static string Huella(byte[] contenido) => Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
+
+    /// <summary>
+    /// Guarda el PDF en una clave nueva y devuelve lo que se publica; null, sin guardar nada, si no es un PDF válido. Si la
+    /// clave que devuelve el almacén no fuera de la carpeta del Tenant propietario del Centro (el Tenant activo no es el del
+    /// Centro), la borra y devuelve null.
+    /// </summary>
+    public static async Task<VersionInformacionCentro.ArchivoPublicado?> GuardarSiEsValidoAsync(
+        byte[] contenido, string nombreArchivo, Guid tenantPropietarioId, IFileStorageService almacen,
+        CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(archivoUrl) || string.IsNullOrWhiteSpace(nombreArchivo)
-            || !EsPdf(archivoUrl) || !EsPdf(nombreArchivo)
-            || tenantPropietarioId == Guid.Empty || !ClavesDeAlmacen.EsDeLaCarpetaDelTenant(archivoUrl, tenantPropietarioId)
-            || !await verificador.EsDocumentoValidoAsync(archivoUrl, cancellationToken))
+        if (contenido is null || contenido.Length == 0 || contenido.Length > LimitesArchivoSubido.TamanoMaximoBytes
+            || string.IsNullOrWhiteSpace(nombreArchivo) || !EsPdf(nombreArchivo)
+            || tenantPropietarioId == Guid.Empty || !ValidadorFirmaArchivo.EsDocumentoValido(contenido, nombreArchivo))
             return null;
 
+        var nombre = nombreArchivo.Trim();
+        string clave;
+        await using (var flujo = new MemoryStream(contenido, writable: false))
+            clave = await almacen.GuardarAsync(flujo, nombre, cancellationToken);
+
+        if (!EsPdf(clave) || !ClavesDeAlmacen.EsDeLaCarpetaDelTenant(clave, tenantPropietarioId))
+        {
+            await almacen.EliminarAsync(clave, CancellationToken.None);
+            return null;
+        }
+
+        return new VersionInformacionCentro.ArchivoPublicado(clave, nombre, Huella(contenido));
+    }
+
+    /// <summary>Confirma el alta; si falla, borra el PDF recién guardado para no dejarlo huérfano, y relanza.</summary>
+    public static async Task GuardarOBorrarAsync(
+        IUnitOfWork unitOfWork, IFileStorageService almacen, VersionInformacionCentro.ArchivoPublicado archivo,
+        CancellationToken cancellationToken)
+    {
         try
         {
-            await using var flujo = await almacen.AbrirAsync(archivoUrl, cancellationToken);
-            return Convert.ToHexString(await SHA256.HashDataAsync(flujo, cancellationToken)).ToLowerInvariant();
+            await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch (FileNotFoundException)
+        catch
         {
-            return null;
+            // Limpieza de mejor esfuerzo: un fallo al borrar no oculta el del alta, que es el que se relanza.
+            try { await almacen.EliminarAsync(archivo.ArchivoUrl, CancellationToken.None); }
+            catch (Exception) { /* el PDF queda huérfano en la carpeta del Tenant TCE, sin versión que lo publique */ }
+            throw;
         }
     }
 }

@@ -110,29 +110,47 @@ public class DescargarInformacionCentroTecQueryHandler(
         if (await lector.ArchivoAsync(request.VersionId, cancellationToken) is not { } archivo)
             return null;
 
-        byte[] contenido;
+        Stream flujo;
         try
         {
-            await using var flujo = await almacen.AbrirAsync(archivo, cancellationToken);
-            using var memoria = new MemoryStream();
-            await flujo.CopyToAsync(memoria, cancellationToken);
-            contenido = memoria.ToArray();
+            flujo = await almacen.AbrirAsync(archivo, cancellationToken);
         }
         catch (FileNotFoundException)
         {
             return null;
         }
 
-        var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
-        if (!string.Equals(huella, archivo.HuellaSha256, StringComparison.Ordinal))
+        // La huella se comprueba sobre el mismo flujo que se sirve, sin copiarlo: el flujo del almacén lleva la reserva del
+        // presupuesto de memoria y la devuelve al cerrarse. Si no se sirve, se cierra aquí.
+        try
         {
-            // El contenido no es el que se publicó (y se acusa): no se sirve. Solo ids, sin datos personales.
-            logger.LogWarning(
-                "La huella del PDF de la versión {VersionId} de la Información del Centro no coincide con la publicada; no se sirve.",
-                request.VersionId);
-            return null;
-        }
+            if (!flujo.CanSeek)
+            {
+                logger.LogWarning(
+                    "El almacén devolvió un flujo sin posicionamiento para la versión {VersionId} de la Información del Centro; no se sirve.",
+                    request.VersionId);
+                await flujo.DisposeAsync();
+                return null;
+            }
 
-        return new ArchivoInformacionCentroDescargado(contenido, archivo.NombreArchivo, ArchivosInformacionCentro.TipoMime);
+            var huella = Convert.ToHexString(await SHA256.HashDataAsync(flujo, cancellationToken)).ToLowerInvariant();
+            if (!string.Equals(huella, archivo.HuellaSha256, StringComparison.Ordinal))
+            {
+                // El contenido no es el que se publicó (y se acusa): no se sirve. Solo ids, sin datos personales.
+                logger.LogWarning(
+                    "La huella del PDF de la versión {VersionId} de la Información del Centro no coincide con la publicada; no se sirve.",
+                    request.VersionId);
+                await flujo.DisposeAsync();
+                return null;
+            }
+
+            flujo.Position = 0;
+            return new ArchivoInformacionCentroDescargado(flujo, archivo.NombreArchivo, ArchivosInformacionCentro.TipoMime);
+        }
+        catch
+        {
+            await flujo.DisposeAsync();
+            throw;
+        }
     }
 }

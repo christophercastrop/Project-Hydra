@@ -946,6 +946,8 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ICentrosQueryContext"),
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "IContratosAccesoQueryContext"),
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "IEmpresasQueryContext"),
+        // Revisión Codex de la #435: «Esperada» exige la línea Inbound vigente del Tenant TCE, como app_inbound_tenant_contratista_del_contrato.
+        ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ILineaOutboundQueryContext"),
         // Presentes ahora de un Centro (AF-10): solo lectura. El Centro y la Empresa contratista se nombran desde sus propios contextos;
         // la portería, ademas, lee el Centro que tiene asignado (ControlAcceso), igual que la comprobacion de la credencial.
         ("AccesoFisico.ObtenerPresentesAhoraDelCentroQueryHandler", "ICentrosQueryContext"),

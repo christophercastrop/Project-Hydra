@@ -1,9 +1,11 @@
 using CaeManager.Application.Centros;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.InformacionCentro;
 using MediatR;
@@ -66,7 +68,9 @@ public class ObtenerInformacionCentroQueryHandler(
     IInformacionCentroQueryContext informacionContext,
     ICentrosQueryContext centrosContext,
     IContratosAccesoQueryContext contratosContext,
-    IEmpresasQueryContext empresasContext)
+    IEmpresasQueryContext empresasContext,
+    ILineaOutboundQueryContext lineaContext,
+    TimeProvider reloj)
     : IRequestHandler<ObtenerInformacionCentroQuery, IReadOnlyList<InformacionCentroDto>>
 {
     public async Task<IReadOnlyList<InformacionCentroDto>> Handle(ObtenerInformacionCentroQuery request, CancellationToken cancellationToken)
@@ -107,15 +111,34 @@ public class ObtenerInformacionCentroQueryHandler(
         var centros = filasCentro.ToDictionary(c => c.Id, c => c.Nombre);
         var centrosSinBaja = filasCentro.Where(c => !c.EstaEliminado).Select(c => c.Id).ToHashSet();
 
-        // Las Empresas contratistas de cada Centro: por las Participaciones con Tenant TEC de sus contratos de acceso. Se
-        // espera el acuse de las que tienen hoy una Participación vigente en un contrato vigente de un Centro que no está dado
-        // de baja: la baja del Centro cierra el listado y el acuse del Tenant TEC en la
-        // función definer (AlcanceDelTenantTec), así que tampoco se espera su acuse aquí.
+        // Las Empresas contratistas de cada Centro: por las Participaciones con Tenant TEC de sus contratos de acceso. Se espera
+        // el acuse del Tenant TEC al que la función definer (AlcanceDelTenantTec) deja listar y acusar, con la misma condición
+        // que app_inbound_tenant_contratista_del_contrato: el Centro no está dado de baja, el Tenant TCE tiene hoy la línea
+        // Inbound vigente, el contrato está vigente y sus Participaciones vigentes con Tenant TEC nombran uno solo.
         var hoy = DiaDeNegocio.Hoy();
+        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var tenantsPropietarios = documentos.Select(d => d.TenantId).Distinct().ToList();
+        var conLineaInbound = (await lineaContext.ProductosContratados.AsNoTracking()
+                .Where(pc => tenantsPropietarios.Contains(pc.TenantId) && pc.Linea == LineaProductoContratado.Inbound
+                    && pc.Estado == EstadoProductoContratado.Vigente && !pc.EstaEliminado && pc.VigenteDesdeUtc <= ahora)
+                .Select(pc => pc.TenantId)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
         var contratos = await contratosContext.ContratosAcceso.AsNoTracking()
             .Include(c => c.Participaciones)
             .Where(c => centroIds.Contains(c.CentroId))
             .ToListAsync(cancellationToken);
+        var esperados = contratos
+            .Where(c => centrosSinBaja.Contains(c.CentroId) && conLineaInbound.Contains(c.TenantId) && c.VigenteEn(hoy))
+            .Select(c => new
+            {
+                c.CentroId,
+                Tenants = c.Participaciones.Where(p => p.TenantContratistaId is not null && p.VigenteEn(hoy))
+                    .Select(p => p.TenantContratistaId!.Value).Distinct().ToList(),
+            })
+            .Where(c => c.Tenants.Count == 1)
+            .Select(c => (c.CentroId, Tenant: c.Tenants[0]))
+            .ToHashSet();
         var participaciones = contratos
             .SelectMany(c => c.Participaciones
                 .Where(p => p.TenantContratistaId is not null && !p.EstaEliminado)
@@ -124,7 +147,7 @@ public class ObtenerInformacionCentroQueryHandler(
                     c.CentroId,
                     TenantContratistaId = p.TenantContratistaId!.Value,
                     p.EmpresaContratistaId,
-                    Vigente = centrosSinBaja.Contains(c.CentroId) && c.VigenteEn(hoy) && p.VigenteEn(hoy),
+                    Vigente = p.VigenteEn(hoy) && esperados.Contains((c.CentroId, p.TenantContratistaId!.Value)),
                 }))
             .ToList();
         var empresaIds = participaciones.Select(p => p.EmpresaContratistaId).Distinct().ToList();

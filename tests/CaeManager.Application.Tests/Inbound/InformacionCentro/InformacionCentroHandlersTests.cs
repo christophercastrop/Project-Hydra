@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -10,7 +11,9 @@ using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.Plantillas;
+using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -58,116 +61,154 @@ public class InformacionCentroHandlersTests
 
     private static string Huella(byte[] contenido) => Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
 
-    private PublicarInformacionCentroCommandHandler Publicar(
-        IAutorizacionInbound? puerta = null, IAlcanceDatosService? alcance = null, IVerificadorArchivoAlmacenado? verificador = null) =>
+    private PublicarInformacionCentroCommandHandler Publicar(IAutorizacionInbound? puerta = null, IAlcanceDatosService? alcance = null) =>
         new(puerta ?? new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuario, Administrador, _tce), _centros,
-            alcance ?? new AlcanceDatosServiceFalso(), verificador ?? new VerificadorArchivoAlmacenadoPermisivo(), _almacen, _repositorio,
-            _unidad, TimeProvider.System);
+            alcance ?? new AlcanceDatosServiceFalso(), _almacen, _repositorio, _unidad, TimeProvider.System);
 
     private PublicarVersionInformacionCentroCommandHandler PublicarVersion(IAlcanceDatosService? alcance = null) =>
         new(new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuario, Administrador, _tce), _centros,
-            alcance ?? new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenadoPermisivo(), _almacen, _repositorio, _unidad,
-            TimeProvider.System);
+            alcance ?? new AlcanceDatosServiceFalso(), _almacen, _repositorio, _unidad, TimeProvider.System);
 
-    private PublicarInformacionCentroCommand Comando(string archivoUrl, string nombreArchivo = "Normas de seguridad.pdf") =>
+    private PublicarInformacionCentroCommand Comando(byte[]? contenido = null, string nombreArchivo = "Normas de seguridad.pdf") =>
         new(_centro.Id, "Normas de seguridad", TipoInformacionCentro.InformacionRiesgos, ModalidadAcuseInformacion.Firmado,
-            archivoUrl, nombreArchivo);
+            contenido ?? Pdf, nombreArchivo);
+
+    private DocumentoInformacionCentro DocumentoPublicado()
+    {
+        var documento = DocumentoInformacionCentro.Publicar(_centro.Id, "Normas", TipoInformacionCentro.InformacionRiesgos,
+            ModalidadAcuseInformacion.Leido, new VersionInformacionCentro.ArchivoPublicado($"{_tce:N}/v1.pdf", "v1.pdf", new string('a', 64)),
+            _usuario, DateTime.UtcNow, DiaDeNegocio.Hoy());
+        _repositorio.Documentos.Add(documento);
+        return documento;
+    }
 
     [Fact]
-    public async Task Publica_con_la_huella_del_contenido_almacenado_y_el_plazo_de_siete_dias()
+    public async Task Publica_el_PDF_subido_en_una_clave_nueva_de_la_carpeta_del_Tenant_del_Centro_con_su_huella()
     {
-        var clave = await GuardarAsync();
-
-        var resultado = await Publicar().Handle(Comando(clave), CancellationToken.None);
+        var resultado = await Publicar().Handle(Comando(), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var documento = _repositorio.Documentos.Single();
         documento.Id.Should().Be(resultado.Valor);
         documento.CentroId.Should().Be(_centro.Id);
         var vigente = documento.VersionVigente;
-        vigente.ArchivoUrl.Should().Be(clave);
-        vigente.HuellaSha256.Should().Be(Huella(Pdf), "la huella se calcula del contenido, nunca se recibe");
+        ClavesDeAlmacen.EsDeLaCarpetaDelTenant(vigente.ArchivoUrl, _tce).Should().BeTrue();
+        vigente.NombreArchivo.Should().Be("Normas de seguridad.pdf");
+        vigente.HuellaSha256.Should().Be(Huella(Pdf), "la huella se calcula del contenido que se guarda, nunca se recibe");
+        await using (var guardado = await _almacen.AbrirAsync(vigente.ArchivoUrl))
+        {
+            using var memoria = new MemoryStream();
+            await guardado.CopyToAsync(memoria);
+            memoria.ToArray().Should().Equal(Pdf);
+        }
         vigente.PlazoAcuseHasta.Should().Be(DiaDeNegocio.Hoy().AddDays(DocumentoInformacionCentro.PlazoAcuseDias));
         _unidad.VecesGuardado.Should().Be(1);
     }
 
+    /// <summary>
+    /// Revisión Codex de la #435 (MEDIA): la publicación no puede vincular un PDF ya almacenado para otro Centro u otro módulo
+    /// del mismo Tenant TCE. Los Commands no reciben ninguna referencia al almacén, solo el contenido, y cada publicación lo
+    /// guarda en una clave nueva: aunque exista la clave de un PDF de otro Centro con el mismo contenido, la versión publicada
+    /// apunta a la suya.
+    /// </summary>
     [Fact]
-    public async Task Sin_la_capacidad_Gestionar_no_publica_ni_lee_el_archivo()
+    public async Task Una_clave_de_otro_Centro_no_se_puede_publicar_porque_la_publicacion_solo_recibe_el_contenido()
     {
-        var clave = await GuardarAsync();
+        var deOtroCentro = await GuardarAsync("documentacion-de-otro-centro.pdf");
 
-        var resultado = await Publicar(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound)).Handle(Comando(clave), CancellationToken.None);
+        foreach (var comando in new[] { typeof(PublicarInformacionCentroCommand), typeof(PublicarVersionInformacionCentroCommand) })
+        {
+            comando.GetProperties().Select(p => p.Name).Should().NotContain(
+                n => n.Contains("Url", StringComparison.OrdinalIgnoreCase) || n.Contains("Clave", StringComparison.OrdinalIgnoreCase)
+                     || n.Contains("Referencia", StringComparison.OrdinalIgnoreCase),
+                "la publicación no acepta una referencia al almacén");
+            comando.GetProperty("Contenido")!.PropertyType.Should().Be(typeof(byte[]));
+        }
+
+        (await Publicar().Handle(Comando(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var documento = _repositorio.Documentos.Single();
+        documento.VersionVigente.ArchivoUrl.Should().NotBe(deOtroCentro);
+
+        (await PublicarVersion().Handle(
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version),
+            CancellationToken.None)).EsExitoso.Should().BeTrue();
+        documento.Versiones.Select(v => v.ArchivoUrl).Should().OnlyHaveUniqueItems().And.NotContain(deOtroCentro);
+        _almacen.ArchivosGuardados.Should().Be(3, "el PDF de otro Centro y uno nuevo por cada publicación");
+    }
+
+    [Fact]
+    public async Task Sin_la_capacidad_Gestionar_no_publica_ni_guarda_el_archivo()
+    {
+        var resultado = await Publicar(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound)).Handle(Comando(), CancellationToken.None);
 
         resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         _repositorio.Documentos.Should().BeEmpty();
+        _almacen.ArchivosGuardados.Should().Be(0);
         _unidad.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
     public async Task Un_Centro_fuera_de_la_cartera_se_trata_como_inexistente()
     {
-        var clave = await GuardarAsync();
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [], centroIdsParaGestion: []);
 
-        var resultado = await Publicar(alcance: alcance).Handle(Comando(clave), CancellationToken.None);
+        var resultado = await Publicar(alcance: alcance).Handle(Comando(), CancellationToken.None);
 
         resultado.Error.Should().Be(InformacionCentroErrores.CentroNoEncontrado);
         _repositorio.Documentos.Should().BeEmpty();
+        _almacen.ArchivosGuardados.Should().Be(0);
     }
 
     [Theory]
     [InlineData("otro-tenant")]
     [InlineData("no-pdf")]
     [InlineData("nombre-no-pdf")]
-    [InlineData("inexistente")]
     [InlineData("firma-no-valida")]
-    public async Task Rechaza_un_archivo_que_no_es_un_PDF_valido_de_la_carpeta_del_Tenant_del_Centro(string caso)
+    [InlineData("demasiado-grande")]
+    public async Task Rechaza_un_archivo_que_no_es_un_PDF_valido_y_no_deja_nada_guardado(string caso)
     {
-        var clave = await GuardarAsync();
-        var verificador = (IVerificadorArchivoAlmacenado)new VerificadorArchivoAlmacenadoPermisivo();
-        var comando = Comando(clave);
-        switch (caso)
+        var comando = caso switch
         {
-            case "otro-tenant":
-                _almacen.TenantId = Guid.NewGuid();
-                comando = Comando(await GuardarAsync());
-                break;
-            case "no-pdf":
-                comando = Comando(await GuardarAsync("normas.docx"));
-                break;
-            case "nombre-no-pdf":
-                comando = Comando(clave, "Normas.exe");
-                break;
-            case "inexistente":
-                comando = Comando($"{_tce:N}/no-existe.pdf");
-                break;
-            case "firma-no-valida":
-                verificador = new VerificadorQueRechaza();
-                break;
-        }
+            "otro-tenant" => Comando(),
+            "no-pdf" => Comando(nombreArchivo: "Normas.docx"),
+            "nombre-no-pdf" => Comando(nombreArchivo: "Normas.exe"),
+            "firma-no-valida" => Comando("no soy un PDF"u8.ToArray()),
+            _ => Comando([.. Pdf, .. new byte[LimitesArchivoSubido.TamanoMaximoBytes]]),
+        };
+        if (caso == "otro-tenant")
+            _almacen.TenantId = Guid.NewGuid();
 
-        var resultado = await Publicar(verificador: verificador).Handle(comando, CancellationToken.None);
+        var resultado = await Publicar().Handle(comando, CancellationToken.None);
 
         resultado.Error.Should().Be(InformacionCentroErrores.ArchivoNoValido, caso);
         _repositorio.Documentos.Should().BeEmpty();
+        _almacen.ArchivosGuardados.Should().Be(0, "un PDF que no se publica no se queda en el almacén");
+    }
+
+    [Fact]
+    public async Task Si_el_alta_falla_el_PDF_guardado_se_borra()
+    {
+        _unidad.ExcepcionAlGuardar = new InvalidOperationException("fallo simulado");
+
+        await FluentActions.Awaiting(() => Publicar().Handle(Comando(), CancellationToken.None))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        _almacen.ArchivosGuardados.Should().Be(0);
     }
 
     [Fact]
     public async Task Una_version_nueva_sustituye_la_vigente_y_exige_la_version_vista()
     {
-        var documento = DocumentoInformacionCentro.Publicar(_centro.Id, "Normas", TipoInformacionCentro.InformacionRiesgos,
-            ModalidadAcuseInformacion.Leido, new VersionInformacionCentro.ArchivoPublicado($"{_tce:N}/v1.pdf", "v1.pdf", new string('a', 64)),
-            _usuario, DateTime.UtcNow, DiaDeNegocio.Hoy());
-        _repositorio.Documentos.Add(documento);
-        var clave = await GuardarAsync();
+        var documento = DocumentoPublicado();
 
         var conflicto = await PublicarVersion().Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, clave, "v2.pdf", "Cambia el punto de reunión", Guid.NewGuid()),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambia el punto de reunión", Guid.NewGuid()),
             CancellationToken.None);
         conflicto.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _almacen.ArchivosGuardados.Should().Be(0, "el conflicto se detecta antes de guardar el PDF");
 
         var resultado = await PublicarVersion().Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, clave, "v2.pdf", "Cambia el punto de reunión", documento.Version),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambia el punto de reunión", documento.Version),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -177,23 +218,36 @@ public class InformacionCentroHandlersTests
         documento.Versiones.Single(v => v.Numero == 1).Estado.Should().Be(EstadoVersionInformacionCentro.Sustituida);
     }
 
+    /// <summary>
+    /// Revisión Codex de la #435 (MEDIA): <see cref="ConcurrenciaOptimista.Verificar"/> acepta <see cref="Guid.Empty"/> como
+    /// «sin token», así que una versión nueva sin la versión vista sustituiría la que otro acaba de publicar. El validador lo
+    /// rechaza.
+    /// </summary>
+    [Fact]
+    public void Una_version_nueva_sin_la_version_vista_no_pasa_el_validador()
+    {
+        var validador = new PublicarVersionInformacionCentroCommandValidator();
+
+        validador.Validate(new PublicarVersionInformacionCentroCommand(Guid.NewGuid(), Pdf, "v2.pdf", "Cambio", Guid.Empty))
+            .Errors.Should().Contain(e => e.PropertyName == nameof(PublicarVersionInformacionCentroCommand.Version));
+        validador.Validate(new PublicarVersionInformacionCentroCommand(Guid.NewGuid(), Pdf, "v2.pdf", "Cambio", Guid.NewGuid()))
+            .IsValid.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Una_version_nueva_de_un_Centro_fuera_de_la_cartera_es_un_documento_inexistente()
     {
-        var documento = DocumentoInformacionCentro.Publicar(_centro.Id, "Normas", TipoInformacionCentro.InformacionRiesgos,
-            ModalidadAcuseInformacion.Leido, new VersionInformacionCentro.ArchivoPublicado($"{_tce:N}/v1.pdf", "v1.pdf", new string('a', 64)),
-            _usuario, DateTime.UtcNow, DiaDeNegocio.Hoy());
-        _repositorio.Documentos.Add(documento);
+        var documento = DocumentoPublicado();
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [], centroIdsParaGestion: []);
 
         var resultado = await PublicarVersion(alcance).Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, await GuardarAsync(), "v2.pdf", "Cambio", documento.Version),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version),
             CancellationToken.None);
 
         resultado.Error.Should().Be(InformacionCentroErrores.DocumentoNoEncontrado);
         documento.Versiones.Should().ContainSingle();
+        _almacen.ArchivosGuardados.Should().Be(0);
     }
-
     [Fact]
     public async Task El_listado_del_Tenant_TCE_espera_el_acuse_de_las_Empresas_contratistas_con_Participacion_vigente()
     {
@@ -208,16 +262,20 @@ public class InformacionCentroHandlersTests
         var empresas = new EmpresasQueryContextFalso();
         empresas.ListaEmpresas.Add(contratista);
 
-        var documento = DocumentoInformacionCentro.Publicar(_centro.Id, "Normas", TipoInformacionCentro.InformacionRiesgos,
+        var documento = TenantDeEntidad.Fijar(DocumentoInformacionCentro.Publicar(_centro.Id, "Normas", TipoInformacionCentro.InformacionRiesgos,
             ModalidadAcuseInformacion.Firmado, new VersionInformacionCentro.ArchivoPublicado($"{_tce:N}/v1.pdf", "v1.pdf", new string('a', 64)),
-            _usuario, DateTime.UtcNow, hoy);
+            _usuario, DateTime.UtcNow, hoy), _tce);
         var informacion = new InformacionCentroQueryContextFalso();
         informacion.Documentos.Add(documento);
         informacion.Versiones.AddRange(documento.Versiones);
+        var lineas = new List<ProductoContratado> { LineaInbound(_tce) };
 
-        var resultado = await new ObtenerInformacionCentroQueryHandler(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound),
-                new AlcanceDatosServiceFalso(), informacion, _centros, contratos, empresas)
-            .Handle(new ObtenerInformacionCentroQuery(_centro.Id), CancellationToken.None);
+        Task<IReadOnlyList<InformacionCentroDto>> ListarAsync() =>
+            new ObtenerInformacionCentroQueryHandler(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound),
+                    new AlcanceDatosServiceFalso(), informacion, _centros, contratos, empresas, new LineasFalsas(lineas), TimeProvider.System)
+                .Handle(new ObtenerInformacionCentroQuery(_centro.Id), CancellationToken.None);
+
+        var resultado = await ListarAsync();
 
         var dto = resultado.Should().ContainSingle().Subject;
         dto.Centro.Should().Be("Nave norte");
@@ -225,12 +283,20 @@ public class InformacionCentroHandlersTests
         dto.Empresas.Should().ContainSingle().Which.Should().Be(
             new AcuseEmpresaContratistaDto(tec, "Montajes Moncayo S.L.", true, null, null, null, false));
 
+        // Sin la línea Inbound vigente del Tenant TCE, app_inbound_tenant_contratista_del_contrato no nombra a nadie: ni lista ni
+        // acusa el Tenant TEC, y no se espera su acuse (revisión Codex de la #435).
+        lineas.Clear();
+        (await ListarAsync()).Should().ContainSingle().Which.Empresas.Should().BeEmpty("sin línea Inbound no se espera el acuse de nadie");
+        lineas.Add(LineaInbound(_tce, desde: DateTime.UtcNow.AddDays(1)));
+        (await ListarAsync()).Should().ContainSingle().Which.Empresas.Should().BeEmpty("una línea programada todavía no es vigente");
+        lineas.Add(LineaInbound(Guid.NewGuid()));
+        (await ListarAsync()).Should().ContainSingle().Which.Empresas.Should().BeEmpty("la línea de otro Tenant no cuenta");
+        lineas.Add(LineaInbound(_tce));
+        (await ListarAsync()).Single().Empresas.Should().ContainSingle("el control");
+
         // Con el Centro de baja la función definer cierra el listado y el acuse del Tenant TEC: ya no se espera su acuse.
         _centro.MarcarComoEliminado(_usuario);
-        (await new ObtenerInformacionCentroQueryHandler(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound),
-                new AlcanceDatosServiceFalso(), informacion, _centros, contratos, empresas)
-            .Handle(new ObtenerInformacionCentroQuery(_centro.Id), CancellationToken.None))
-            .Should().ContainSingle().Which.Empresas.Should().BeEmpty("un Centro de baja no espera el acuse de nadie");
+        (await ListarAsync()).Should().ContainSingle().Which.Empresas.Should().BeEmpty("un Centro de baja no espera el acuse de nadie");
     }
 
     [Fact]
@@ -244,7 +310,8 @@ public class InformacionCentroHandlersTests
         informacion.Versiones.AddRange(documento.Versiones);
 
         ObtenerInformacionCentroQueryHandler Handler(IAutorizacionInbound puerta, IAlcanceDatosService alcance) =>
-            new(puerta, alcance, informacion, _centros, new ContratosAccesoQueryContextFalso(), new EmpresasQueryContextFalso());
+            new(puerta, alcance, informacion, _centros, new ContratosAccesoQueryContextFalso(), new EmpresasQueryContextFalso(),
+                new LineasFalsas([]), TimeProvider.System);
 
         (await Handler(new AutorizacionInboundSoloCon(CapacidadInbound.ParticipanteTec), new AlcanceDatosServiceFalso())
             .Handle(new ObtenerInformacionCentroQuery(), CancellationToken.None)).Should().BeEmpty();
@@ -305,9 +372,19 @@ public class InformacionCentroHandlersTests
             .Handle(new DescargarInformacionCentroTecQuery(version), CancellationToken.None);
 
         descargado.Should().NotBeNull();
-        descargado!.Contenido.Should().Equal(Pdf);
+        descargado!.Contenido.Should().BeSameAs(almacen.Abiertos.Single(),
+            "se sirve el flujo del almacén, con su reserva de memoria, sin copiarlo fuera de ella");
+        almacen.Abiertos.Single().Cerrado.Should().BeFalse("lo cierra quien lo sirve");
+        descargado.Contenido.Position.Should().Be(0);
+        using (var memoria = new MemoryStream())
+        {
+            await descargado.Contenido.CopyToAsync(memoria);
+            memoria.ToArray().Should().Equal(Pdf);
+        }
         (descargado.NombreArchivo, descargado.TipoMime).Should().Be(("Normas.pdf", "application/pdf"));
         almacen.Aperturas.Should().Equal([archivo], "el almacén se abre solo con el DTO de la función definer");
+        await descargado.DisposeAsync();
+        almacen.Abiertos.Single().Cerrado.Should().BeTrue();
     }
 
     [Fact]
@@ -320,8 +397,10 @@ public class InformacionCentroHandlersTests
         DescargarInformacionCentroTecQueryHandler Handler(LectorFalso lector, AlmacenInformacionFalso almacen) =>
             new(puerta, usuario, lector, almacen, NullLogger<DescargarInformacionCentroTecQueryHandler>.Instance);
 
-        (await Handler(new LectorFalso { Archivo = archivo }, new AlmacenInformacionFalso(Pdf))
+        var conOtraHuella = new AlmacenInformacionFalso(Pdf);
+        (await Handler(new LectorFalso { Archivo = archivo }, conOtraHuella)
             .Handle(new DescargarInformacionCentroTecQuery(Guid.NewGuid()), CancellationToken.None)).Should().BeNull("la huella no coincide");
+        conOtraHuella.Abiertos.Single().Cerrado.Should().BeTrue("un flujo que no se sirve se cierra y devuelve su reserva");
         (await Handler(new LectorFalso { Archivo = archivo with { HuellaSha256 = Huella(Pdf) } }, new AlmacenInformacionFalso(null))
             .Handle(new DescargarInformacionCentroTecQuery(Guid.NewGuid()), CancellationToken.None)).Should().BeNull("el almacén no lo encuentra");
         var sinArchivo = new AlmacenInformacionFalso(Pdf);
@@ -340,6 +419,22 @@ public class InformacionCentroHandlersTests
         validador.Validate(new AcusarInformacionCentroCommand(Guid.NewGuid(), new string('a', AcuseInformacionCentro.LongitudMaximaFirmante + 1), "Cargo"))
             .IsValid.Should().BeFalse();
         validador.Validate(new AcusarInformacionCentroCommand(Guid.Empty, "Ana", "Gerente")).IsValid.Should().BeFalse();
+    }
+
+    private static ProductoContratado LineaInbound(Guid tenant, DateTime? desde = null)
+    {
+        var ahora = DateTime.UtcNow;
+        var producto = ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_PagadorTalveg", TramoTrabajadoresActivos.De1A10,
+            ModalidadSuscripcionAlta.Anual, ahora.AddDays(-30), ahoraUtc: ahora);
+        if (desde is { } programada)
+            typeof(ProductoContratado).GetProperty(nameof(ProductoContratado.VigenteDesdeUtc))!.SetValue(producto, programada);
+        typeof(EntidadConTenant).GetProperty(nameof(EntidadConTenant.TenantId))!.SetValue(producto, tenant);
+        return producto;
+    }
+
+    private sealed class LineasFalsas(List<ProductoContratado> filas) : ILineaOutboundQueryContext
+    {
+        public IQueryable<ProductoContratado> ProductosContratados => new TestAsyncQueryable<ProductoContratado>(filas.AsQueryable());
     }
 
     private sealed class RepositorioFalso : IDocumentoInformacionCentroRepository
@@ -394,19 +489,29 @@ public class InformacionCentroHandlersTests
     private sealed class AlmacenInformacionFalso(byte[]? contenido) : IAlmacenInformacionCentroInbound
     {
         public List<ArchivoInformacionCentroDto> Aperturas { get; } = [];
+        public List<FlujoQueAvisa> Abiertos { get; } = [];
 
         public Task<Stream> AbrirAsync(ArchivoInformacionCentroDto archivo, CancellationToken cancellationToken = default)
         {
             Aperturas.Add(archivo);
-            return contenido is null
-                ? throw new FileNotFoundException("No encontramos el archivo solicitado.")
-                : Task.FromResult<Stream>(new MemoryStream(contenido));
+            if (contenido is null)
+                throw new FileNotFoundException("No encontramos el archivo solicitado.");
+            var flujo = new FlujoQueAvisa(contenido);
+            Abiertos.Add(flujo);
+            return Task.FromResult<Stream>(flujo);
         }
     }
 
-    private sealed class VerificadorQueRechaza : IVerificadorArchivoAlmacenado
+    /// <summary>Como el flujo con reserva del almacén: dice si se cerró, que es cuando devolvería la reserva.</summary>
+    private sealed class FlujoQueAvisa(byte[] contenido) : MemoryStream(contenido, writable: false)
     {
-        public Task<bool> EsDocumentoValidoAsync(string archivoUrl, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public bool Cerrado { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            Cerrado = true;
+            base.Dispose(disposing);
+        }
     }
 
     private sealed class AutorizacionInboundSoloCon(CapacidadInbound concedida) : IAutorizacionInbound
