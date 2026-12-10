@@ -10,7 +10,7 @@
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["TituloPestana", Marca.Nombre]</PageTitle>
-<TituloDePaginaSinPrerender Titulo="@Textos["TituloPestana", Marca.Nombre].Value" />
+<TituloDePaginaSinPrerender Titulo="@(Textos["TituloPestana", Marca.Nombre].Value)" />
 
 <div class="contenedor-pagina lista-design icn">
     <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(HayDatos ? _todos!.Count : null)">
