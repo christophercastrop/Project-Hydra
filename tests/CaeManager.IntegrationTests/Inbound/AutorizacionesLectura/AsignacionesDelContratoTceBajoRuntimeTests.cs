@@ -332,6 +332,18 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
                 "con la instantánea de la transacción no vería una revocación del par ya confirmada");
         }
 
+        // La v2 también: pg_xact_status no depende de la instantánea y un testigo confirmado antes pasaría, así que sin la
+        // guarda el gate vería una instantánea anterior a una revocación ya confirmada.
+        var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+        {
+            await using var transaccion = await contexto.Database.BeginTransactionAsync(aislamiento);
+            var llamada = () => LeerConTestigoAsync(contexto, _contrato, testigo);
+            (await llamada.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("25000");
+        }
+
+        (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", false));
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().HaveCount(3, "control: en READ COMMITTED la v2 da filas");
         (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().HaveCount(3, "control: en READ COMMITTED la misma lectura da filas");
     }
 
@@ -463,6 +475,17 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
         var excepcion = await Assert.ThrowsAsync<PostgresException>(() => leer.ExecuteNonQueryAsync());
 
         excepcion.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+
+        // La v2, con un testigo confirmado de verdad: sin contexto firmado, 42501 por la comprobación del contexto (el runtime
+        // sí tiene EXECUTE), y el testigo sigue sin consumir.
+        var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        await using var leerV2 = new NpgsqlCommand("SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2(@contrato, @testigo)", conexion);
+        leerV2.Parameters.AddWithValue("contrato", _contrato);
+        leerV2.Parameters.AddWithValue("testigo", testigo);
+        var deLaV2 = await Assert.ThrowsAsync<PostgresException>(() => leerV2.ExecuteNonQueryAsync());
+        deLaV2.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        deLaV2.MessageText.Should().Contain("Sin contexto firmado");
+        (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", false));
     }
 
     // Traza confirmada antes de entregar datos, PR 2 (AnadeLecturaAsignacionesConTestigo): la v2 solo entrega filas contra un
@@ -523,7 +546,7 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Un_testigo_de_otro_usuario_Tenant_contrato_tipo_o_Tenant_de_origen_no_da_filas_ni_se_consume()
+    public async Task Un_testigo_de_otro_usuario_otro_Tenant_TCE_otro_tipo_u_otro_Tenant_de_origen_no_da_filas_ni_se_consume()
     {
         var deTce = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
         var deOtroTce = (await ReservarAsync(_otroTce.Id, _adminOtroTce, _deOtroTce))!.Value;
@@ -549,6 +572,43 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", false), "un uso rechazado no consume el testigo");
         (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, deTce)).Should().HaveCount(3, "control: su dueño lee con él");
         (await LeerConTestigoAsync(_otroTce.Id, _adminOtroTce, _deOtroTce, deOtroTce)).Should().ContainSingle("y OTRO_TCE con el suyo");
+    }
+
+    // Cada caso cambia una sola coordenada de la traza, como propietario: el gate, el Tenant TEC y el consentimiento siguen
+    // coincidiendo, así que solo la rechaza la comprobación de esa coordenada (un Tenant TCE con dos contratos con el mismo
+    // Tenant TEC; un usuario de un Operador CAE externo que opera para dos Tenants beneficiarios).
+    [Theory]
+    [InlineData("ContratoAccesoId")]
+    [InlineData("TenantLectorId")]
+    public async Task Un_testigo_que_solo_difiere_en_el_contrato_o_el_Tenant_lector_no_da_filas_ni_se_consume(string columna)
+    {
+        var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        var sql = columna == "ContratoAccesoId"
+            ? """UPDATE public."AccesosLecturaInbound" SET "ContratoAccesoId" = gen_random_uuid() WHERE "Id" = @id"""
+            : """UPDATE public."AccesosLecturaInbound" SET "TenantLectorId" = gen_random_uuid() WHERE "Id" = @id""";
+        await ComoPropietarioAsync(sql, testigo);
+
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().BeEmpty($"la traza dice otro {columna}");
+        (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", false));
+        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().HaveCount(3, "control: con una reserva sin tocar, lee");
+    }
+
+    [Fact]
+    public async Task Un_testigo_de_un_consentimiento_revocado_y_vuelto_a_otorgar_no_da_filas()
+    {
+        var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        await using (var contexto = Contexto(_tec.Id, _adminTec))
+        {
+            (await contexto.ConsentimientosLecturaDocumental.SingleAsync()).Revocar(_adminTec, DateTime.UtcNow);
+            await contexto.SaveChangesAsync();
+            contexto.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(_adminTec, "v1", DateTime.UtcNow));
+            await contexto.SaveChangesAsync();
+        }
+
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().BeEmpty(
+            "la traza cita el consentimiento revocado, no el que ampara la lectura hoy");
+        (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", false));
+        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().HaveCount(3, "control: con el consentimiento nuevo, una reserva nueva lee");
     }
 
     [Fact]
