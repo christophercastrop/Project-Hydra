@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
@@ -53,19 +54,22 @@ public class CredencialesAccesoTests
             soloConclusionAptitud: false, conclusion: null,
             new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), Guid.NewGuid(), Ahora.UtcDateTime);
 
+    /// <summary>El del alcance si lo memoiza (<see cref="AlcanceMemoizadoRevocableFalso"/>); si no, no hay nada que descartar.</summary>
+    private static IInvalidadorAlcance Invalidador(IAlcanceDatosService? alcance) => alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte();
+
     private static AlcanceDatosServiceFalso Alcance(params Guid[] clientesVisibles) =>
         new(tieneAccesoTotal: false, clienteIdsVisibles: clientesVisibles);
 
-    private EmitirCredencialCommandHandler Emitir(AlcanceDatosServiceFalso? alcance = null, Guid? usuario = null) =>
-        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias), alcance ?? Alcance(_cliente), new UsuarioFalso(usuario ?? _usuario),
+    private EmitirCredencialCommandHandler Emitir(IAlcanceDatosService? alcance = null, Guid? usuario = null) =>
+        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias, _contratos), alcance ?? Alcance(_cliente), Invalidador(alcance), new UsuarioFalso(usuario ?? _usuario),
             _unidad, _descarte, new RelojFijo(Ahora), new AutorizacionInboundQuePermite());
 
-    private RegenerarCredencialCommandHandler Regenerar(AlcanceDatosServiceFalso? alcance = null) =>
-        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias), alcance ?? Alcance(_cliente), new UsuarioFalso(_usuario),
+    private RegenerarCredencialCommandHandler Regenerar(IAlcanceDatosService? alcance = null) =>
+        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias, _contratos), alcance ?? Alcance(_cliente), Invalidador(alcance), new UsuarioFalso(_usuario),
             _unidad, _descarte, new RelojFijo(Ahora.AddHours(1)), new AutorizacionInboundQuePermite());
 
-    private RevocarCredencialCommandHandler Revocar(AlcanceDatosServiceFalso? alcance = null) =>
-        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias), alcance ?? Alcance(_cliente), new UsuarioFalso(_usuario),
+    private RevocarCredencialCommandHandler Revocar(IAlcanceDatosService? alcance = null) =>
+        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias, _contratos), alcance ?? Alcance(_cliente), Invalidador(alcance), new UsuarioFalso(_usuario),
             _unidad, _descarte, new RelojFijo(Ahora.AddHours(2)), new AutorizacionInboundQuePermite());
 
     private EmitirCredencialCommand ComandoEmitir() => new(_tenantContratista, _trabajador);
@@ -555,7 +559,57 @@ public class CredencialesAccesoTests
             .EsExitoso.Should().BeTrue();
 
         _contratos.InstantaneasAbiertas.Should().BeGreaterThan(antesDeRevocar, "revocar decide dentro de una instantánea");
-        _contratos.LecturasFueraDeInstantanea.Should().Be(0, "ninguna lectura de asignaciones o contratos queda fuera de la foto");
+        _contratos.LecturasFueraDeInstantanea.Should().Be(0,
+            "ninguna lectura de asignaciones, contratos o evidencias queda fuera de la foto, tampoco la última de evidencia de emitir y regenerar");
+    }
+
+    /// <summary>
+    /// Revisión Codex, ronda 2 de la #447: si la estrategia de ejecución reintenta la instantánea, el segundo intento no decide
+    /// con la cartera memoizada en el primero. El alcance es el del circuito (memoizado hasta que alguien lo invalida) y la
+    /// Asignación de Cartera del Gestor CAE se cierra entre los dos intentos: emitir, regenerar y revocar responden NoEncontrada
+    /// sin escribir. Sin descartar el alcance al empezar cada intento, el segundo autorizaba con la lista del primero. Control:
+    /// con la cartera intacta entre los intentos, el mismo reintento escribe.
+    /// </summary>
+    [Theory]
+    [InlineData("emitir", true)]
+    [InlineData("regenerar", true)]
+    [InlineData("revocar", true)]
+    [InlineData("emitir", false)]
+    [InlineData("regenerar", false)]
+    [InlineData("revocar", false)]
+    public async Task Un_reintento_de_la_instantanea_decide_con_la_cartera_vigente_y_no_con_la_memoizada(string accion, bool cerrarCarteraEntreIntentos)
+    {
+        var credencial = accion == "emitir" ? null : await EmitidaAsync();
+        var alcance = new AlcanceMemoizadoRevocableFalso(Alcance(_cliente));
+        (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEquivalentTo(new[] { _cliente }, "el circuito ya tenía memoizada la cartera");
+        var guardadosAntes = _unidad.Guardados;
+        var serieAntes = credencial?.Serie;
+        _contratos.EntreIntentos = cerrarCarteraEntreIntentos ? alcance.Revocar : (Action)(() => { });
+        var instantaneasAntes = _contratos.InstantaneasAbiertas;
+
+        Result resultado = accion switch
+        {
+            "emitir" => await Emitir(alcance).Handle(ComandoEmitir(), CancellationToken.None),
+            "regenerar" => await Regenerar(alcance).Handle(new RegenerarCredencialCommand(credencial!.Id, VersionDe(credencial.Id)), CancellationToken.None),
+            _ => await Revocar(alcance).Handle(
+                new RevocarCredencialCommand(credencial!.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None),
+        };
+
+        _contratos.EntreIntentos.Should().BeNull("el doble simuló el reintento");
+        _contratos.InstantaneasAbiertas.Should().BeGreaterThan(instantaneasAntes);
+        if (cerrarCarteraEntreIntentos)
+        {
+            resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "en el segundo intento la Asignación de Cartera ya está cerrada");
+            _unidad.Guardados.Should().Be(guardadosAntes, "no se guarda nada");
+            if (credencial is null)
+                _repositorio.Credenciales.Should().BeEmpty();
+            else
+                (credencial.Estado, credencial.Serie).Should().Be((EstadoCredencialAcceso.Emitida, serieAntes!.Value));
+        }
+        else
+        {
+            resultado.EsExitoso.Should().BeTrue("control: con la cartera intacta, el reintento escribe");
+        }
     }
 
     [Fact]
@@ -781,9 +835,20 @@ public class CredencialesAccesoTests
         public void Agregar(CredencialAcceso credencial) => Credenciales.Add(credencial);
     }
 
-    private sealed class EvidenciasFalsas(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
+    /// <summary>
+    /// Comparte el <c>DbContext</c> con el de contratos, como en producción: cada lectura de evidencias se anota en
+    /// <see cref="ContratosAccesoQueryContextFalso.AnotarLectura"/> para que cuente si queda fuera de la instantánea.
+    /// </summary>
+    private sealed class EvidenciasFalsas(List<EvidenciaInbound> evidencias, ContratosAccesoQueryContextFalso contratos) : IEvidenciasInboundQueryContext
     {
-        public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+        public IQueryable<EvidenciaInbound> EvidenciasInbound
+        {
+            get
+            {
+                contratos.AnotarLectura();
+                return new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+            }
+        }
     }
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider

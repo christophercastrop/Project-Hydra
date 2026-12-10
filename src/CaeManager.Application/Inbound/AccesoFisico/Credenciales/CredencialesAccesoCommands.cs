@@ -74,6 +74,7 @@ public class EmitirCredencialCommandHandler(
     IContratosAccesoQueryContext contratosContext,
     IEvidenciasInboundQueryContext evidenciasContext,
     IAlcanceDatosService alcanceDatos,
+    IInvalidadorAlcance invalidadorAlcance,
     ICurrentUserService currentUser,
     IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios,
@@ -90,7 +91,7 @@ public class EmitirCredencialCommandHandler(
             return Result.Fallo<Guid>(CredencialAccesoErrores.NoEncontrada);
 
         var sujeto = await SujetoAcreditable.LocalizarAsync(
-            request.TenantOrigenId, request.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, cancellationToken);
+            request.TenantOrigenId, request.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken);
         if (sujeto is null)
             return Result.Fallo<Guid>(CredencialAccesoErrores.NoEncontrada);
 
@@ -122,6 +123,7 @@ public class RegenerarCredencialCommandHandler(
     IContratosAccesoQueryContext contratosContext,
     IEvidenciasInboundQueryContext evidenciasContext,
     IAlcanceDatosService alcanceDatos,
+    IInvalidadorAlcance invalidadorAlcance,
     ICurrentUserService currentUser,
     IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios,
@@ -145,7 +147,7 @@ public class RegenerarCredencialCommandHandler(
         // Asignación de Cartera del actor no tiene objeto, y uno de otra cartera no es suyo (R4-01). De paso trae la instantánea al
         // día (un nombre o un documento corregido en el Tenant TEC).
         var sujeto = await SujetoAcreditable.LocalizarAsync(
-            credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, cancellationToken);
+            credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken);
         if (sujeto is null)
             return Result.Fallo<int>(CredencialAccesoErrores.NoEncontrada);
         if (SujetoAcreditable.VersionDistinta(credencial, request.VersionEsperada))
@@ -174,6 +176,7 @@ public class RevocarCredencialCommandHandler(
     IContratosAccesoQueryContext contratosContext,
     IEvidenciasInboundQueryContext evidenciasContext,
     IAlcanceDatosService alcanceDatos,
+    IInvalidadorAlcance invalidadorAlcance,
     ICurrentUserService currentUser,
     IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios,
@@ -196,7 +199,7 @@ public class RevocarCredencialCommandHandler(
         // Revocar exige tener en la Asignación de Cartera un contrato de acceso que sostiene la credencial (R4-01): no basta
         // con ver al Trabajador por cualquier evidencia. La regla, en SujetoAcreditable.AccionesAsync.
         var acciones = await SujetoAcreditable.AccionesAsync(
-            credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, cancellationToken);
+            credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken);
         if (!acciones.Revocar)
             return Result.Fallo(CredencialAccesoErrores.NoEncontrada);
         if (SujetoAcreditable.VersionDistinta(credencial, request.VersionEsperada))
@@ -233,17 +236,17 @@ internal static class SujetoAcreditable
     /// </summary>
     public static Task<CredencialAcceso.Sujeto?> LocalizarAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
-        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance, CancellationToken cancellationToken) =>
         contratosContext.EnInstantaneaDeLecturaAsync(
-            ct => LocalizarEnLaFotoAsync(tenantOrigenId, trabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, ct),
+            ct => LocalizarEnLaFotoAsync(tenantOrigenId, trabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, ct),
             cancellationToken);
 
     private static async Task<CredencialAcceso.Sujeto?> LocalizarEnLaFotoAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
-        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
+        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance, CancellationToken cancellationToken)
     {
         var contratoIds = (await AccionesAsync(
-            tenantOrigenId, trabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, cancellationToken)).SostenedoresEnLaCartera;
+            tenantOrigenId, trabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken)).SostenedoresEnLaCartera;
         if (contratoIds.Count == 0)
             return null;
 
@@ -292,8 +295,8 @@ internal static class SujetoAcreditable
     /// </summary>
     public static async Task<AccionesCredencial> AccionesAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
-        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
-        (await AccionesAsync([(tenantOrigenId, trabajadorOrigenId)], contratosContext, evidenciasContext, alcanceDatos, cancellationToken))
+        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance, CancellationToken cancellationToken) =>
+        (await AccionesAsync([(tenantOrigenId, trabajadorOrigenId)], contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken))
         [(tenantOrigenId, trabajadorOrigenId)];
 
     /// <summary>
@@ -308,17 +311,28 @@ internal static class SujetoAcreditable
     /// habilitar la revocación subsidiaria (revisión de Codex de la #447). Lo que se confirme después de la foto y antes de que
     /// el Command guarde no se ve: es la misma carrera de cualquier comprobación previa a una escritura.
     /// </para>
+    ///
+    /// <para>
+    /// <b>La cartera, también en la foto.</b> El alcance de datos está memoizado por circuito y
+    /// <c>InvalidacionAlcanceBehavior</c> lo descarta una sola vez por Command, fuera de la estrategia de reintentos. Cada
+    /// intento empieza descartándolo (<see cref="IInvalidadorAlcance.Invalidar"/>), como hace
+    /// <c>BloqueoRespuestaSugerida.ComprobarEnvioPorBuzonAsync</c> y <c>TransaccionDeComando</c>: una Asignación de Cartera
+    /// cerrada entre dos intentos no sigue valiendo en el segundo.
+    /// </para>
     /// </summary>
     public static Task<IReadOnlyDictionary<(Guid TenantOrigenId, Guid TrabajadorOrigenId), AccionesCredencial>> AccionesAsync(
         IReadOnlyCollection<(Guid TenantOrigenId, Guid TrabajadorOrigenId)> trabajadores, IContratosAccesoQueryContext contratosContext,
-        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance, CancellationToken cancellationToken) =>
         contratosContext.EnInstantaneaDeLecturaAsync(
-            ct => AccionesEnLaFotoAsync(trabajadores, contratosContext, evidenciasContext, alcanceDatos, ct), cancellationToken);
+            ct => AccionesEnLaFotoAsync(trabajadores, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, ct), cancellationToken);
 
     private static async Task<IReadOnlyDictionary<(Guid TenantOrigenId, Guid TrabajadorOrigenId), AccionesCredencial>> AccionesEnLaFotoAsync(
         IReadOnlyCollection<(Guid TenantOrigenId, Guid TrabajadorOrigenId)> trabajadores, IContratosAccesoQueryContext contratosContext,
-        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
+        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance, CancellationToken cancellationToken)
     {
+        // Dentro de la foto y antes de la primera lectura de alcance, en cada intento: si la estrategia de ejecución reintenta,
+        // la cartera se vuelve a calcular en la foto nueva y no llega memoizada del intento anterior (Codex, ronda 2 de la #447).
+        invalidadorAlcance.Invalidar();
         var pares = trabajadores.ToHashSet();
         var resultado = pares.ToDictionary(p => p, _ => AccionesCredencial.Ninguna);
         if (pares.Count == 0)

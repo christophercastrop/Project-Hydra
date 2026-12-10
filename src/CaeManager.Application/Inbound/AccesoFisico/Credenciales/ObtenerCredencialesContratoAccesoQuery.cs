@@ -82,6 +82,7 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
     ITiposDocumentoQueryContext tiposContext,
     ICredencialAccesoRepository credenciales,
     IAlcanceDatosService alcanceDatos,
+    IInvalidadorAlcance invalidadorAlcance,
     TimeProvider reloj,
     IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<ObtenerCredencialesContratoAccesoQuery, CredencialesContratoDto?>
@@ -154,7 +155,7 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
             ? evidencias.Select(e => (e.TenantOrigenId, e.TrabajadorOrigenId)).Distinct()
                 .Where(p => porTrabajador[p].Any(c => c.Estado == EstadoCredencialAcceso.Emitida)).ToList()
             : [];
-        var acciones = await SujetoAcreditable.AccionesAsync(conEmitida, contratosContext, evidenciasContext, alcanceDatos, cancellationToken);
+        var acciones = await SujetoAcreditable.AccionesAsync(conEmitida, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken);
 
         var trabajadores = evidencias
             .GroupBy(e => (e.TenantOrigenId, e.TrabajadorOrigenId))

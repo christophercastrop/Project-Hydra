@@ -135,7 +135,7 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ActividadContrato> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ActividadesContrato => ActividadesContrato.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.RiesgoContrato> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.RiesgosContrato => RiesgosContrato.AsNoTracking();
     Task<T> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken) =>
-        InstantaneaDeLectura.EjecutarAsync(this, lectura, cancellationToken);
+        InstantaneaDeLectura.EjecutarEstrictaAsync(this, lectura, cancellationToken);
     IQueryable<CaeManager.Domain.Inbound.Requisitos.AjusteRequisitoContrato> CaeManager.Application.Inbound.Requisitos.IPlantillasRequisitosQueryContext.AjustesRequisitoContrato => AjustesRequisitoContrato.AsNoTracking();
 
     // Catálogo base de Plataforma (B-13): global, sin Tenant ni RLS; el runtime solo tiene SELECT.

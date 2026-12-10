@@ -100,7 +100,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ObtenerCredencialesContratoAccesoQueryHandler(
             _contratos, new EvidenciasFalsas(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas),
-            _tipos, new CredencialesFalsas(_credenciales), alcance ?? EnCartera(), new RelojFijo(Ahora),
+            _tipos, new CredencialesFalsas(_credenciales), alcance ?? EnCartera(), new InvalidadorAlcanceInerte(), new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
         return await handler.Handle(new ObtenerCredencialesContratoAccesoQuery(contratoId ?? _contrato.Id), CancellationToken.None);
     }

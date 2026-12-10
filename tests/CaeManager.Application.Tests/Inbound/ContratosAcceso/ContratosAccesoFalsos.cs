@@ -46,12 +46,29 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
             .Select(a => new AsignacionIndividualConfirmada(a.TrabajadorId, a.ContratoAccesoId, a.CentroId)).ToList());
     }
 
+    /// <summary>
+    /// Si se fija, la próxima instantánea exterior (no anidada) simula un reintento de la estrategia de ejecución: ejecuta la
+    /// lectura una vez, descarta su resultado como si el intento hubiera fallado de forma transitoria, llama a esta acción (lo
+    /// que otra operación confirma entre los dos intentos) y vuelve a ejecutar la lectura. Se consume en ese uso. Las
+    /// anidadas corren dentro de la transacción de fuera y no reintentan por su cuenta, como en <c>InstantaneaDeLectura</c>.
+    /// </summary>
+    public Action? EntreIntentos { get; set; }
+
     public async Task<T> EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default)
     {
         InstantaneasAbiertas++;
+        var reintento = _profundidadInstantanea == 0 ? EntreIntentos : null;
+        if (reintento is not null)
+            EntreIntentos = null;
         _profundidadInstantanea++;
         try
         {
+            if (reintento is not null)
+            {
+                await lectura(cancellationToken);
+                reintento();
+            }
+
             return await lectura(cancellationToken);
         }
         finally
@@ -60,7 +77,11 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
         }
     }
 
-    private void AnotarLectura()
+    /// <summary>
+    /// Anota una lectura de este contexto o de otro que comparte el mismo <c>DbContext</c> (el doble de evidencias de los
+    /// tests de la credencial) para contar las que quedan fuera de una instantánea.
+    /// </summary>
+    public void AnotarLectura()
     {
         if (_profundidadInstantanea == 0)
             LecturasFueraDeInstantanea++;

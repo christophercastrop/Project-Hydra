@@ -24,8 +24,17 @@ public interface IContratosAccesoQueryContext
     /// que no debe tener efectos fuera de la lectura.
     ///
     /// <para>
-    /// Si ya hay una transacción abierta en el contexto (ambiente), se ejecuta dentro de ella sin abrir otra: la instantánea es
-    /// entonces la de esa transacción, y solo es estricta si ya era REPEATABLE READ o superior.
+    /// Si ya hay una transacción abierta en el contexto (ambiente) en REPEATABLE READ o SERIALIZABLE, se ejecuta dentro de ella
+    /// sin abrir otra y comparte su foto (una instantánea anidada en otra). Con un aislamiento menor, o con un
+    /// <c>System.Transactions.TransactionScope</c> ambiente, falla cerrado con <see cref="InvalidOperationException"/>: no hay
+    /// una sola foto que garantizar (revisión Codex, ronda 2 de la #447). Comunicaciones conserva su variante, que acepta la
+    /// transacción ambiente tal como esté.
+    /// </para>
+    ///
+    /// <para>
+    /// Cada intento de la estrategia de reintentos vuelve a ejecutar <paramref name="lectura"/> entera: lo que dependa de
+    /// estado memoizado fuera de la base (el alcance de la Asignación de Cartera) tiene que descartarlo al empezar, como hace
+    /// <c>SujetoAcreditable.AccionesAsync</c> con <c>IInvalidadorAlcance</c>.
     /// </para>
     /// </summary>
     Task<T> EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default);
