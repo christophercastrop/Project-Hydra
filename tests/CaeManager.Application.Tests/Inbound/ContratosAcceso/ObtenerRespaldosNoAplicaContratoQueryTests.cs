@@ -111,11 +111,14 @@ public class ObtenerRespaldosNoAplicaContratoQueryTests
     public async Task Un_Documento_sin_archivo_no_sale_ni_vale_como_respaldo_para_los_Commands(string? referencia)
     {
         // D-23 pide un respaldo que acredite la autorización: un registro sin archivo (referencia nula, vacía o de solo
-        // espacios, que el alta guarda tal cual) no la acredita.
+        // espacios) no la acredita. Desde que el alta normaliza a nulo toda referencia de solo espacios, las filas con una
+        // referencia vacía o de espacios son datos anteriores a esa normalización (no se saneó ninguna): se materializan
+        // aquí como las materializa EF, fijando la propiedad sin pasar por las factorías.
         var conArchivo = Documento.DeEmpresa(_cliente, _acta.Id, new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "acta.pdf");
-        var sinArchivo = Documento.DeEmpresa(_cliente, _acta.Id, new DateOnly(2026, 11, 5), VigenciaDocumento.NoCaduca, referencia);
+        var sinArchivo = Documento.DeEmpresa(_cliente, _acta.Id, new DateOnly(2026, 11, 5), VigenciaDocumento.NoCaduca, "temporal.pdf");
+        typeof(Documento).GetProperty(nameof(Documento.ArchivoUrl))!.SetValue(sinArchivo, referencia);
         _documentos.ListaDocumentos.AddRange([conArchivo, sinArchivo]);
-        sinArchivo.ArchivoUrl.Should().Be(referencia, "precondición: el alta guarda la referencia tal cual");
+        sinArchivo.ArchivoUrl.Should().Be(referencia, "precondición: la fila materializada conserva la referencia de solo espacios");
 
         var respaldos = await Leer();
 
