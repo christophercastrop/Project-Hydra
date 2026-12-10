@@ -6,12 +6,14 @@ using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequer
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
+using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -56,6 +58,8 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
 
         public int Consultas { get; private set; }
 
+        public bool ConVeredictosEsperado { get; init; }
+
         /// <summary>El comando lanza en vez de responder (un fallo fuera del <see cref="Result"/>).</summary>
         public Exception? ExcepcionAlSubir { get; init; }
 
@@ -67,7 +71,9 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
             await Task.Yield();
             switch (request)
             {
-                case ObtenerRequerimientosTecQuery:
+                case ObtenerRequerimientosTecQuery consulta:
+                    consulta.ConVeredictos.Should().Be(ConVeredictosEsperado,
+                        "la subida solo consulta la aplicabilidad, antes y después del comando");
                     Consultas++;
                     if (Consultas == ConsultaQueFalla)
                         throw new InvalidOperationException($"La lectura de prueba falla para {CorreoPersonal}.");
@@ -171,6 +177,7 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido);
         respuesta.SiguientePendienteId.Should().Be(otra.Id);
         respuesta.SiguientePendiente.Should().Be("Alta en la Seguridad Social · Marta Ruiz");
+        mediador.Consultas.Should().Be(2);
         var subida = mediador.Subidas.Should().ContainSingle().Subject;
         subida.ContratoAccesoId.Should().Be(fila.ContratoAccesoId);
         subida.TipoDocumentoId.Should().Be(fila.TipoDocumentoId, "la subida se dirige al requerimiento por su tipo, no por uno de sus niveles");
@@ -328,13 +335,16 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
     public void La_pantalla_con_los_adaptadores_reales_sube_y_al_cerrar_refresca_el_estado_del_requerimiento()
     {
         var fila = Fila("Formación en altura", "Luis Gómez Ara");
-        var mediador = new MediadorDePrueba([fila]);
+        var filas = new List<RequerimientoTecDto> { fila };
+        var mediador = new MediadorDePrueba(filas);
+        var mediadorListado = new MediadorDePrueba(filas) { ConVeredictosEsperado = true };
         var almacen = new AlmacenEnMemoria();
         Services.AddSingleton<IMediator>(mediador);
         Services.AddSingleton<IFileStorageService>(almacen);
         Services.AddSingleton<IConversorWordPdfService>(new ConversorQueNadieDebeTocar());
         Services.AddSingleton(Presupuesto());
-        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<IRequerimientosTenantTec>(sp => new RequerimientosTenantTecConBackend(
+            mediadorListado, sp.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>()));
         Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecConBackend>();
 
         var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, fila.Id));
@@ -346,11 +356,12 @@ public sealed class SubidaDocumentoTenantTecConBackendTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Pendiente de validar"));
         mediador.Subidas.Should().ContainSingle().Which.SujetoId.Should().Be(fila.SujetoId);
-        var consultasAntesDeCerrar = mediador.Consultas;
+        mediador.Consultas.Should().Be(2);
+        var consultasAntesDeCerrar = mediadorListado.Consultas;
 
         BotonDelDialogo(cut, "Más tarde").Click();
 
-        cut.WaitForAssertion(() => mediador.Consultas.Should().BeGreaterThan(consultasAntesDeCerrar));
+        cut.WaitForAssertion(() => mediadorListado.Consultas.Should().BeGreaterThan(consultasAntesDeCerrar));
         cut.WaitForAssertion(() =>
         {
             var refrescada = FilaDe(cut, "Formación en altura");

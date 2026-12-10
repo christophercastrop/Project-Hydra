@@ -160,7 +160,8 @@ public partial class ContratoAccesoDetalle
             _pestanas =
             [
                 new PestanaDefinicion(PestanaSolicitudes, Textos["PestanaSolicitudes"]) { Proximamente = true },
-                new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]) { Proximamente = true },
+                // Trabajadores con su credencial (tablero 3.1): lee ObtenerCredencialesContratoAccesoQuery.
+                new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]),
                 new PestanaDefinicion(PestanaEmpresas, Textos["PestanaEmpresas"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]),
             ];

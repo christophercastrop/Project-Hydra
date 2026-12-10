@@ -1,6 +1,7 @@
 @page "/inbound/contratos/{Id:guid}"
 @* Tarjeta 11 · Detalle del contrato de acceso (Inbound). Conectado a ObtenerContratoAccesoPorIdQuery y a las acciones de B-05
-   (condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Las pestañas dependen de B-17, B-19 y B-11 y van como «Próximamente». *@
+   (condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Las pestañas dependen de B-17, B-19 y B-11 y van como «Próximamente», salvo
+   Trabajadores, que lista sus credenciales (PanelCredencialesContrato, tablero 3.1). *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -160,6 +161,11 @@
             {
                 @* Requisitos del contrato con «No aplica» en la fila (tarjetas 3 y 11; B-11 y B-16). *@
                 <PanelRequerimientosContrato ContratoId="@contrato.Id" SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" Empresa="@EmpresaDelContrato" />
+            }
+            else if (_pestanaActiva == PestanaTrabajadores)
+            {
+                @* Tablero 3.1 de la maqueta «Acceso a Centros · confirmar, asignar y emitir»: Trabajadores y sus credenciales. *@
+                <PanelCredencialesContrato ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre" />
             }
             else
             {

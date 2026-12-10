@@ -10,17 +10,21 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// </summary>
 public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICredencialAccesoRepository
 {
+    // Las lecturas con seguimiento pasan por ObtenerActualAsync, como los demás repositorios de agregados versionados: el
+    // contexto vive lo que el circuito y, tras emitir, conserva la credencial rastreada. Si otra sesión la regenera o la revoca,
+    // una lectura normal devolvería la copia de entonces y la comparación con la versión que vio el diálogo
+    // (ConcurrenciaOptimista.Verificar) daría un conflicto falso que se repetiría en cada intento.
     public Task<CredencialAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        dbContext.CredencialesAcceso.FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
+        dbContext.ObtenerActualAsync(dbContext.CredencialesAcceso.Where(c => c.Id == id), cancellationToken);
 
     public Task<CredencialAcceso?> ObtenerParaComprobarAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.CredencialesAcceso.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, cancellationToken);
 
     public Task<CredencialAcceso?> ObtenerEmitidaDelTrabajadorAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default) =>
-        dbContext.CredencialesAcceso.FirstOrDefaultAsync(
-            c => c.TenantOrigenId == tenantOrigenId && c.TrabajadorOrigenId == trabajadorOrigenId
-                 && c.Estado == EstadoCredencialAcceso.Emitida,
+        dbContext.ObtenerActualAsync(
+            dbContext.CredencialesAcceso.Where(c => c.TenantOrigenId == tenantOrigenId && c.TrabajadorOrigenId == trabajadorOrigenId
+                                                    && c.Estado == EstadoCredencialAcceso.Emitida),
             cancellationToken);
 
     // Con el filtro global del Tenant y la RLS: la serie de otro Tenant TCE que acredite al mismo Trabajador no cuenta ni se ve.

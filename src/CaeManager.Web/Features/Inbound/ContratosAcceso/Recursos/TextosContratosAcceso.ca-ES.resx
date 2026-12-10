@@ -723,4 +723,208 @@
   <data name="VincTextoNoVinculado" xml:space="preserve">
     <value>Aquest contracte no està unit al compte de {0} a TALVEG.</value>
   </data>
+  <data name="CredErrorCargaTitulo" xml:space="preserve">
+    <value>No s&apos;han pogut carregar les credencials</value>
+  </data>
+  <data name="CredVacioTitulo" xml:space="preserve">
+    <value>Encara no hi ha Treballadors als quals emetre credencial</value>
+  </data>
+  <data name="CredVacioTexto" xml:space="preserve">
+    <value>Apareixeran quan {0} els assigni a aquest contracte d&apos;accés i tinguin algun document validat.</value>
+  </data>
+  <data name="CredIrAPorValidar" xml:space="preserve">
+    <value>Anar a Per validar</value>
+  </data>
+  <data name="CredAvisoAlcance" xml:space="preserve">
+    <value>Una credencial per Treballador: val a tots els Centres d&apos;aquesta organització i no es comparteix amb altres. {0} descarrega el carnet a «Credencials».</value>
+  </data>
+  <data name="CredSinPermiso" xml:space="preserve">
+    <value>Pots consultar les credencials, però emetre-les, regenerar-les i revocar-les requereix el permís de gestió de Valida. Demana-l&apos;hi a un Gestor CAE amb aquest permís.</value>
+  </data>
+  <data name="CredTablaEtiqueta" xml:space="preserve">
+    <value>Treballadors i credencials</value>
+  </data>
+  <data name="CredColTrabajador" xml:space="preserve">
+    <value>Treballador</value>
+  </data>
+  <data name="CredColAccesoHoy" xml:space="preserve">
+    <value>Accés avui</value>
+  </data>
+  <data name="CredColCredencial" xml:space="preserve">
+    <value>Credencial</value>
+  </data>
+  <data name="CredColAcciones" xml:space="preserve">
+    <value>Accions</value>
+  </data>
+  <data name="CredNoAutorizado" xml:space="preserve">
+    <value>No autoritzat</value>
+  </data>
+  <data name="CredAutorizado" xml:space="preserve">
+    <value>Autoritzat</value>
+  </data>
+  <data name="CredAutorizadoTolerancia" xml:space="preserve">
+    <value>Autoritzat en tolerància</value>
+  </data>
+  <data name="CredEmitidaSerie" xml:space="preserve">
+    <value>Emesa · sèrie {0}</value>
+  </data>
+  <data name="CredSinEmitir" xml:space="preserve">
+    <value>Sense emetre</value>
+  </data>
+  <data name="CredRevocada" xml:space="preserve">
+    <value>Revocada</value>
+  </data>
+  <data name="CredCaducada" xml:space="preserve">
+    <value>Caducada</value>
+  </data>
+  <data name="CredRevocadaDetalle" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="CredSinDocumentos" xml:space="preserve">
+    <value>Encara sense documents validats</value>
+  </data>
+  <data name="CredMasAcciones" xml:space="preserve">
+    <value>Més accions de la credencial de {0}</value>
+  </data>
+  <data name="CredMenuTitulo" xml:space="preserve">
+    <value>Credencial · sèrie {0}</value>
+  </data>
+  <data name="CredRegenerar" xml:space="preserve">
+    <value>Regenera la credencial</value>
+  </data>
+  <data name="CredRevocar" xml:space="preserve">
+    <value>Revoca la credencial</value>
+  </data>
+  <data name="CredEmitir" xml:space="preserve">
+    <value>Emetre credencial</value>
+  </data>
+  <data name="CredPieTotal" xml:space="preserve">
+    <value>{0} de {0} Treballadors</value>
+  </data>
+  <data name="CredPieHora" xml:space="preserve">
+    <value>Dades de les {0}</value>
+  </data>
+  <data name="CredSobretitulo" xml:space="preserve">
+    <value>Credencial d&apos;accés</value>
+  </data>
+  <data name="CredEmitirTitulo" xml:space="preserve">
+    <value>Emetre credencial a {0}</value>
+  </data>
+  <data name="CredErrorEmitirTitulo" xml:space="preserve">
+    <value>No s&apos;ha pogut emetre la credencial</value>
+  </data>
+  <data name="CredErrorEmitirTexto" xml:space="preserve">
+    <value>Aquest Treballador ja té una credencial vigent o algú l&apos;ha canviada fa un moment. Actualitza la fitxa per veure-la.</value>
+  </data>
+  <data name="CredDatoTrabajador" xml:space="preserve">
+    <value>Treballador</value>
+  </data>
+  <data name="CredDatoEmpresa" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="CredDatoCredencial" xml:space="preserve">
+    <value>Credencial</value>
+  </data>
+  <data name="CredNuevaSerie" xml:space="preserve">
+    <value>Nova, sèrie {0}</value>
+  </data>
+  <data name="CredEmitirNotaCarne" xml:space="preserve">
+    <value>El carnet porta nom, lloc de treball i codi QR, més els camps de la teva plantilla de credencial. Mai dades mèdiques.</value>
+  </data>
+  <data name="CredEmitirNotaDescarga" xml:space="preserve">
+    <value>{0} el descarrega a «Credencials». TALVEG no l&apos;envia al Treballador.</value>
+  </data>
+  <data name="CredEmitirNotaPresencia" xml:space="preserve">
+    <value>Emetre o descarregar el carnet no compta com a presència: l&apos;entrada es registra al Centre.</value>
+  </data>
+  <data name="CredActualizarFicha" xml:space="preserve">
+    <value>Actualitzar la fitxa</value>
+  </data>
+  <data name="CredHecho" xml:space="preserve">
+    <value>Fet</value>
+  </data>
+  <data name="CredEmitidaTitulo" xml:space="preserve">
+    <value>Credencial emesa</value>
+  </data>
+  <data name="CredDatoSerie" xml:space="preserve">
+    <value>Sèrie</value>
+  </data>
+  <data name="CredDatoEmitida" xml:space="preserve">
+    <value>Emesa</value>
+  </data>
+  <data name="CredEmitidaDescarga" xml:space="preserve">
+    <value>{0} ja pot descarregar el carnet a «Credencials».</value>
+  </data>
+  <data name="CredVolverAlContrato" xml:space="preserve">
+    <value>Tornar al contracte d&apos;accés</value>
+  </data>
+  <data name="CredAccionSecundaria" xml:space="preserve">
+    <value>Acció secundària</value>
+  </data>
+  <data name="CredRegenerarTitulo" xml:space="preserve">
+    <value>Regenera la credencial de {0}</value>
+  </data>
+  <data name="CredVigenteSerie" xml:space="preserve">
+    <value>Credencial vigent · sèrie {0}</value>
+  </data>
+  <data name="CredRegenerarAvisoTitulo" xml:space="preserve">
+    <value>La sèrie {0} deixa de valer a l&apos;instant.</value>
+  </data>
+  <data name="CredRegenerarAvisoTexto" xml:space="preserve">
+    <value>El carnet que el Treballador ja tingui no obrirà cap Centre. {0} haurà de descarregar el nou.</value>
+  </data>
+  <data name="CredRegenerarNotaSerie" xml:space="preserve">
+    <value>Passa a la sèrie {0}, amb el nom i el document actualitzats.</value>
+  </data>
+  <data name="CredRegenerarNotaCuando" xml:space="preserve">
+    <value>Serveix per a un carnet filtrat, o si s&apos;ha corregit una dada del Treballador.</value>
+  </data>
+  <data name="CredToastRegenerada" xml:space="preserve">
+    <value>Credencial regenerada: sèrie {0}. La sèrie {1} ja no val.</value>
+  </data>
+  <data name="CredRevocarTitulo" xml:space="preserve">
+    <value>Revoca la credencial de {0}</value>
+  </data>
+  <data name="CredRevocarAvisoTitulo" xml:space="preserve">
+    <value>No es pot reactivar.</value>
+  </data>
+  <data name="CredRevocarAvisoTexto" xml:space="preserve">
+    <value>Per tornar a donar-li accés caldrà emetre una credencial nova.</value>
+  </data>
+  <data name="CredMotivoLeyenda" xml:space="preserve">
+    <value>Motiu de la revocació</value>
+  </data>
+  <data name="CredMotivoPerdidaOExtravio" xml:space="preserve">
+    <value>Pèrdua o extraviament</value>
+  </data>
+  <data name="CredMotivoUsoIndebido" xml:space="preserve">
+    <value>Ús indegut</value>
+  </data>
+  <data name="CredMotivoFinDeLaRelacion" xml:space="preserve">
+    <value>Fi de la relació</value>
+  </data>
+  <data name="CredMotivoOtro" xml:space="preserve">
+    <value>Altre</value>
+  </data>
+  <data name="CredMotivoAyuda" xml:space="preserve">
+    <value>El motiu es tria de la llista: no s&apos;escriu text lliure, per no desar dades personals a la credencial. Es pot revocar encara que el contracte ja hagi acabat.</value>
+  </data>
+  <data name="CredToastRevocada" xml:space="preserve">
+    <value>Credencial revocada per {0}.</value>
+  </data>
+  <data name="CredFechaHoraEmision" xml:space="preserve">
+    <value>{0:d 'de' MMMM 'de' yyyy, HH:mm}</value>
+  </data>
+  <data name="CredErrorNoEncontrada" xml:space="preserve">
+    <value>No trobem el Treballador o la seva credencial d&apos;accés.</value>
+  </data>
+  <data name="CredErrorEstadoNoAdmite" xml:space="preserve">
+    <value>La credencial no està en un estat que admeti aquest canvi.</value>
+  </data>
+  <data name="CredErrorConflicto" xml:space="preserve">
+    <value>La credencial ha canviat mentre la modificaves. Torna-la a obrir i torna-ho a provar.</value>
+  </data>
+  <data name="CredErrorSinPermiso" xml:space="preserve">
+    <value>No tens permís per a aquesta acció de Valida en aquesta organització.</value>
+  </data>
 </root>

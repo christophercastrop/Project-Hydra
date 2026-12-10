@@ -1,0 +1,25 @@
+using CaeManager.Application.Inbound.AutorizacionesLectura;
+
+namespace CaeManager.Application.Tests.Inbound.AutorizacionesLectura;
+
+/// <summary>
+/// Lo que devolvería <c>app_inbound_tec_veredictos()</c> bajo el contexto firmado del Tenant TEC (el aislamiento real lo mide
+/// <c>VeredictosTecBajoRuntimeTests</c>, solo en CI). Con <see cref="Prohibido"/>, cualquier llamada lanza: así se fija que
+/// quien no debe leer veredictos no los lee.
+/// </summary>
+internal sealed class LectorVeredictosTecFalso : ILectorVeredictosTec
+{
+    public List<VeredictoTecDto> Filas { get; } = [];
+
+    public bool Prohibido { get; init; }
+
+    public int Llamadas { get; private set; }
+
+    public Task<IReadOnlyList<VeredictoTecDto>> VeredictosAsync(CancellationToken cancellationToken = default)
+    {
+        if (Prohibido)
+            throw new InvalidOperationException("Esta ruta no debe leer los veredictos del Tenant TCE.");
+        Llamadas++;
+        return Task.FromResult<IReadOnlyList<VeredictoTecDto>>(Filas.ToList());
+    }
+}

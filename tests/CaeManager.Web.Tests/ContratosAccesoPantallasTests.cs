@@ -330,11 +330,11 @@ public class ContratosAccesoPantallasTests : BunitContext
         cut.Find("[data-pieza=kpis-contrato]").TextContent.Should().Contain("Cupo de 10").And.Contain("Hasta el nivel 1");
         cut.FindAll("[role=tab]").Select(t => t.TextContent).Should().Contain(t => t.Contains("Solicitudes"))
             .And.Contain(t => t.Contains("Trabajadores")).And.Contain(t => t.Contains("Empresas")).And.Contain(t => t.Contains("Requerimientos"));
-        var pestanas = cut.FindAll("[role=tab]");
-        pestanas.Where(t => !t.TextContent.Contains("Requerimientos"))
-            .Should().OnlyContain(t => t.QuerySelector("[data-pieza=insignia-proximamente]") != null);
-        pestanas.Single(t => t.TextContent.Contains("Requerimientos")).QuerySelector("[data-pieza=insignia-proximamente]")
-            .Should().BeNull("«Requerimientos» ya lee el backend (B-11) y marca «No aplica» en la fila (B-16)");
+        // Trabajadores ya enseña las credenciales (tablero 3.1) y Requerimientos lee el backend (B-11) y marca «No aplica» en la
+        // fila (B-16): solo Solicitudes y Empresas siguen «Próximamente».
+        cut.FindAll("[data-pieza=insignia-proximamente]").Should().HaveCount(2);
+        cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Requerimientos"))
+            .QuerySelector("[data-pieza=insignia-proximamente]").Should().BeNull();
         cut.Markup.Should().Contain("Aún no se muestran las solicitudes");
         cut.Markup.Should().Contain("Renovar").And.Contain("Finalizar").And.Contain("Editar");
     }
