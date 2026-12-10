@@ -201,4 +201,43 @@
   <data name="SinCambios" xml:space="preserve">
     <value>No hi ha canvis per registrar.</value>
   </data>
+  <data name="EditarExcepcionDetalle" xml:space="preserve">
+    <value>Editar l'excepció de {0}, des del {1}: {2}</value>
+  </data>
+  <data name="ConOrdinal" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="OpcionRespaldoVence" xml:space="preserve">
+    <value>{0} · emès el {1} · venç el {2} · pujat el {3}</value>
+  </data>
+  <data name="OpcionRespaldoSubido" xml:space="preserve">
+    <value>{0} · emès el {1} · pujat el {2}</value>
+  </data>
+  <data name="ErrorConflicto" xml:space="preserve">
+    <value>Una altra persona ha canviat aquesta excepció mentre l'editaves. Torna-la a obrir per veure els canvis.</value>
+  </data>
+  <data name="ErrorNoEncontrado" xml:space="preserve">
+    <value>Aquesta excepció ja no existeix o no hi tens accés.</value>
+  </data>
+  <data name="ErrorContratoNoEncontrado" xml:space="preserve">
+    <value>El contracte d'accés no existeix o no hi tens accés.</value>
+  </data>
+  <data name="ErrorRequisitoNoEncontrado" xml:space="preserve">
+    <value>Aquest requisit ja no forma part del contracte d'accés.</value>
+  </data>
+  <data name="ErrorRespaldoNoEncontrado" xml:space="preserve">
+    <value>El document de suport ja no es pot fer servir. Tria'n un altre.</value>
+  </data>
+  <data name="ErrorDuplicado" xml:space="preserve">
+    <value>Una altra persona ja ha registrat aquesta excepció.</value>
+  </data>
+  <data name="ErrorDuplicadoEditar" xml:space="preserve">
+    <value>Una altra persona ja ha registrat aquesta excepció. Aquí tens el que va registrar per si el vols editar.</value>
+  </data>
+  <data name="ErrorNoPermitido" xml:space="preserve">
+    <value>No es pot registrar amb aquestes dades. Revisa la data de fi i torna-ho a provar.</value>
+  </data>
+  <data name="ErrorSinPermiso" xml:space="preserve">
+    <value>No tens permís per canviar els requisits d'aquest contracte d'accés.</value>
+  </data>
 </root>

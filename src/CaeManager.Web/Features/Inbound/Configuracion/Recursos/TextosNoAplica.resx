@@ -201,4 +201,43 @@
   <data name="SinCambios" xml:space="preserve">
     <value>No hay cambios que registrar.</value>
   </data>
+  <data name="EditarExcepcionDetalle" xml:space="preserve">
+    <value>Editar excepción de {0}, desde el {1}: {2}</value>
+  </data>
+  <data name="ConOrdinal" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="OpcionRespaldoVence" xml:space="preserve">
+    <value>{0} · emitido el {1} · vence el {2} · subido el {3}</value>
+  </data>
+  <data name="OpcionRespaldoSubido" xml:space="preserve">
+    <value>{0} · emitido el {1} · subido el {2}</value>
+  </data>
+  <data name="ErrorConflicto" xml:space="preserve">
+    <value>Otra persona ha cambiado esta excepción mientras la editabas. Vuelve a abrirla para ver los cambios.</value>
+  </data>
+  <data name="ErrorNoEncontrado" xml:space="preserve">
+    <value>Esta excepción ya no existe o no tienes acceso.</value>
+  </data>
+  <data name="ErrorContratoNoEncontrado" xml:space="preserve">
+    <value>El contrato de acceso no existe o no tienes acceso.</value>
+  </data>
+  <data name="ErrorRequisitoNoEncontrado" xml:space="preserve">
+    <value>Este requisito ya no forma parte del contrato de acceso.</value>
+  </data>
+  <data name="ErrorRespaldoNoEncontrado" xml:space="preserve">
+    <value>El documento de respaldo ya no se puede usar. Elige otro.</value>
+  </data>
+  <data name="ErrorDuplicado" xml:space="preserve">
+    <value>Otra persona ya ha registrado esta excepción.</value>
+  </data>
+  <data name="ErrorDuplicadoEditar" xml:space="preserve">
+    <value>Otra persona ya ha registrado esta excepción. Aquí tienes lo que registró por si quieres editarlo.</value>
+  </data>
+  <data name="ErrorNoPermitido" xml:space="preserve">
+    <value>No se puede registrar con estos datos. Revisa la fecha de fin y vuelve a intentarlo.</value>
+  </data>
+  <data name="ErrorSinPermiso" xml:space="preserve">
+    <value>No tienes permiso para cambiar los requisitos de este contrato de acceso.</value>
+  </data>
 </root>

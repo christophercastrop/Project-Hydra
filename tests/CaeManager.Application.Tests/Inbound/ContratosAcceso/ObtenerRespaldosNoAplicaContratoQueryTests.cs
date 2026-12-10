@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoA
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Trabajadores;
@@ -48,8 +49,40 @@ public class ObtenerRespaldosNoAplicaContratoQueryTests
 
         respaldos.Should().NotBeNull();
         respaldos!.Select(r => r.DocumentoId).Should().Equal(deCliente.Id, deEmpresa.Id);
-        respaldos[0].Should().Be(new RespaldoNoAplicaDto(deCliente.Id, "Acta de autorización", new DateOnly(2026, 11, 20), null));
+        respaldos[0].Should().Be(new RespaldoNoAplicaDto(
+            deCliente.Id, "Acta de autorización", new DateOnly(2026, 11, 20), null, DiaDeNegocio.De(deCliente.CreadoEnUtc)));
         respaldos[1].TipoDocumentoNombre.Should().Be("Póliza de responsabilidad civil");
+    }
+
+    [Fact]
+    public async Task Dos_Documentos_del_mismo_tipo_y_la_misma_emision_salen_los_dos_con_su_vencimiento_y_su_dia_de_subida()
+    {
+        // La pantalla los distingue con estos datos; la Query no colapsa ninguno de los dos.
+        var primero = Documento.DeEmpresa(_cliente, _poliza.Id, new DateOnly(2026, 10, 1), VigenciaDocumento.NoCaduca, "poliza-a.pdf");
+        var segundo = Documento.DeEmpresa(_cliente, _poliza.Id, new DateOnly(2026, 10, 1), VigenciaDocumento.NoCaduca, "poliza-b.pdf");
+        _documentos.ListaDocumentos.AddRange([segundo, primero]);
+
+        var respaldos = await Leer();
+
+        respaldos!.Select(r => r.DocumentoId).Should().BeEquivalentTo(new[] { primero.Id, segundo.Id });
+        respaldos.Should().OnlyContain(r => r.TipoDocumentoNombre == "Póliza de responsabilidad civil" && r.FechaEmision == new DateOnly(2026, 10, 1));
+        respaldos.Single(r => r.DocumentoId == primero.Id).SubidoEl.Should().Be(DiaDeNegocio.De(primero.CreadoEnUtc));
+        respaldos.Single(r => r.DocumentoId == segundo.Id).SubidoEl.Should().Be(DiaDeNegocio.De(segundo.CreadoEnUtc));
+    }
+
+    [Theory]
+    [InlineData("Cancelado")]
+    [InlineData("Finalizado")]
+    public async Task Con_el_contrato_cerrado_responde_nulo_como_los_Commands(string cierre)
+    {
+        _documentos.ListaDocumentos.Add(Documento.DeEmpresa(_cliente, _acta.Id, new DateOnly(2026, 11, 1), VigenciaDocumento.NoCaduca, "acta.pdf"));
+        (await Leer()).Should().ContainSingle("control: con el contrato abierto se lista");
+
+        if (cierre == "Cancelado") _contrato.Cancelar(new DateOnly(2025, 12, 1), tieneActividad: false);
+        else _contrato.Finalizar(new DateOnly(2026, 6, 30), new DateOnly(2026, 6, 30));
+
+        _contrato.EstadoEfectivo.ToString().Should().Be(cierre);
+        (await Leer()).Should().BeNull("Marcar y Editar responden ContratoCerrado: no se ofrece nada que elegir");
     }
 
     [Fact]
