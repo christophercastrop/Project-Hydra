@@ -191,8 +191,67 @@ public class CredencialesAccesoBajoRuntimeTests : IAsyncLifetime
         }
 
         (await repositorio.ObtenerParaComprobarAsync(id))!.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
-        (await repositorio.ObtenerPorIdAsync(id))!.Estado.Should().Be(EstadoCredencialAcceso.Emitida,
-            "control del instrumento: la lectura con seguimiento devuelve la copia rastreada, que es lo que se evita");
+        (await porteria.CredencialesAcceso.FirstAsync(c => c.Id == id)).Estado.Should().Be(EstadoCredencialAcceso.Emitida,
+            "control del instrumento: una lectura con seguimiento sin relectura devuelve la copia rastreada, que es lo que se evita");
+        (await repositorio.ObtenerPorIdAsync(id))!.Estado.Should().Be(EstadoCredencialAcceso.Revocada,
+            "la lectura para modificar también relee la copia rastreada (ObtenerActualAsync)");
+    }
+
+    /// <summary>
+    /// Revisión Codex de la PR #436, ronda 2: el circuito de la Gestora CAE emite y su contexto conserva la credencial rastreada.
+    /// Otra sesión la regenera. El panel relee sin seguimiento y enseña la versión nueva; al confirmar regenerar o revocar con
+    /// esa versión, el comando lee la credencial con <see cref="ICredencialAccesoRepository.ObtenerPorIdAsync"/> y la compara con
+    /// <c>SujetoAcreditable.VersionDistinta</c>. Con la copia rastreada el conflicto sería falso y se repetiría en cada intento;
+    /// con la relectura no hay conflicto, el guardado pasa el token de EF y la versión anterior real sigue siendo conflicto.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tras_emitir_en_el_circuito_y_regenerar_desde_otra_sesion_el_circuito_actua_con_la_version_vigente(bool revocar)
+    {
+        await using var circuito = Contexto(_tceX.Id, _usuarioX);
+        var repositorio = new CaeManager.Infrastructure.Inbound.Persistence.CredencialAccesoRepository(circuito);
+        var credencial = CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(_tecT.Id, _trabajador, "Ana Pérez", "12345678Z"), _usuarioX, DateTime.UtcNow,
+            await repositorio.ObtenerUltimaSerieDelTrabajadorAsync(_tecT.Id, _trabajador));
+        repositorio.Agregar(credencial);
+        await circuito.SaveChangesAsync();
+        var versionEmitida = credencial.Version;
+
+        Guid versionVigente;
+        await using (var otraSesion = Contexto(_tceX.Id, _usuarioX))
+        {
+            var suya = await otraSesion.CredencialesAcceso.SingleAsync(c => c.Id == credencial.Id);
+            suya.Regenerar("Ana Pérez", "12345678Z", _usuarioX, DateTime.UtcNow);
+            await otraSesion.SaveChangesAsync();
+            versionVigente = suya.Version;
+        }
+
+        versionVigente.Should().NotBe(versionEmitida, "el interceptor renueva el token al regenerar");
+        (await circuito.CredencialesAcceso.FirstAsync(c => c.Id == credencial.Id)).Version.Should().Be(versionEmitida,
+            "control del instrumento: sin relectura, el circuito ve la versión de su emisión");
+
+        var actual = await repositorio.ObtenerPorIdAsync(credencial.Id);
+
+        actual.Should().BeSameAs(credencial, "es la misma instancia rastreada, releída");
+        (actual!.Version, actual.Serie).Should().Be((versionVigente, 2));
+        CaeManager.Application.Inbound.AccesoFisico.Credenciales.SujetoAcreditable.VersionDistinta(actual, versionVigente)
+            .Should().BeFalse("la versión que enseña el panel es la vigente: no hay conflicto");
+        CaeManager.Application.Inbound.AccesoFisico.Credenciales.SujetoAcreditable.VersionDistinta(actual, versionEmitida)
+            .Should().BeTrue("la versión anterior real de la misma credencial sigue siendo conflicto");
+
+        if (revocar)
+            actual.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _usuarioX, DateTime.UtcNow);
+        else
+            actual.Regenerar("Ana Pérez", "12345678Z", _usuarioX, DateTime.UtcNow);
+        await circuito.SaveChangesAsync();
+
+        await using var lectura = Contexto(_tceX.Id, _usuarioX);
+        var guardada = await lectura.CredencialesAcceso.SingleAsync(c => c.Id == credencial.Id);
+        if (revocar)
+            (guardada.Serie, guardada.Estado).Should().Be((2, EstadoCredencialAcceso.Revocada));
+        else
+            (guardada.Serie, guardada.Estado).Should().Be((3, EstadoCredencialAcceso.Emitida));
     }
 
     [Fact]

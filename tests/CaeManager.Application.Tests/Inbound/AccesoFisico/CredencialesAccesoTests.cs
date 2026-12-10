@@ -32,12 +32,13 @@ public class CredencialesAccesoTests
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly List<EvidenciaInbound> _evidencias = [];
     private readonly RepositorioFalso _repositorio = new();
-    private readonly UnidadDeTrabajoFalsa _unidad = new();
+    private readonly UnidadDeTrabajoFalsa _unidad;
     private readonly DescarteFalso _descarte = new();
     private readonly ContratoAcceso _contrato;
 
     public CredencialesAccesoTests()
     {
+        _unidad = new UnidadDeTrabajoFalsa(_repositorio);
         _contrato = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
         _contrato.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(_contrato);
@@ -70,8 +71,8 @@ public class CredencialesAccesoTests
     private EmitirCredencialCommand ComandoEmitir() => new(_tenantContratista, _trabajador);
 
     /// <summary>
-    /// La versión vigente, la que la pantalla habría leído. El repositorio falso no pasa por el interceptor que la renueva al
-    /// guardar: los tests que necesitan una versión vieja la fabrican ellos.
+    /// La versión vigente, la que la pantalla habría leído. La unidad de trabajo falsa la renueva al guardar una credencial que
+    /// cambió, como <c>ConcurrenciaOptimistaInterceptor</c>: la versión de antes de un guardado es una versión anterior real.
     /// </summary>
     private Guid VersionDe(Guid credencialId) => _repositorio.Credenciales.Single(c => c.Id == credencialId).Version;
 
@@ -434,14 +435,15 @@ public class CredencialesAccesoTests
 
     /// <summary>
     /// El diálogo vio la serie 1 y, antes de confirmar, otra persona la regeneró (la versión cambió): la confirmación no actúa
-    /// sobre una serie que el actor no vio. Responde Conflicto sin escribir nada.
+    /// sobre una serie que el actor no vio. La versión obsoleta es la anterior real de la misma credencial, la que se vio antes
+    /// de la regeneración. Responde Conflicto sin escribir nada: ni la entidad cambia ni se guarda ni se descarta.
     /// </summary>
     [Fact]
     public async Task Regenerar_o_revocar_con_la_version_de_una_lectura_anterior_responde_Conflicto_sin_escribir()
     {
-        var credencial = await EmitidaAsync();
+        var (credencial, obsoleta) = await RegeneradaPorOtraPersonaAsync();
+        var antes = Instantanea(credencial);
         var guardadosAntes = _unidad.Guardados;
-        var obsoleta = Guid.NewGuid();
 
         var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, obsoleta), CancellationToken.None);
         var revocar = await Revocar().Handle(
@@ -449,11 +451,72 @@ public class CredencialesAccesoTests
 
         regenerar.Error.Should().Be(CredencialAccesoErrores.Conflicto);
         revocar.Error.Should().Be(CredencialAccesoErrores.Conflicto);
-        (credencial.Serie, credencial.Estado).Should().Be((1, EstadoCredencialAcceso.Emitida));
-        credencial.RegeneradaEnUtc.Should().BeNull();
-        credencial.MotivoRevocacion.Should().BeNull();
+        Instantanea(credencial).Should().Be(antes, "un conflicto no toca la credencial");
+        (credencial.Serie, credencial.Estado, credencial.MotivoRevocacion).Should().Be((2, EstadoCredencialAcceso.Emitida, (MotivoRevocacionCredencial?)null));
         _unidad.Guardados.Should().Be(guardadosAntes, "un conflicto no llega a guardar");
+        _descarte.Descartes.Should().Be(0);
     }
+
+    /// <summary>
+    /// Revisión Codex de la PR #436, ronda 2: la visibilidad va antes que la versión. Una credencial fuera de la Asignación de
+    /// Cartera del actor, confirmada con una versión obsoleta (la anterior real de esa credencial), responde NoEncontrada y no
+    /// Conflicto: «Conflicto» revelaría que existe. El control (la misma versión dentro de la cartera responde Conflicto) hace que
+    /// el test falle si la comprobación de versión se adelantara a la de visibilidad.
+    /// </summary>
+    [Fact]
+    public async Task Regenerar_fuera_de_la_cartera_con_una_version_obsoleta_responde_no_encontrada_sin_escribir()
+    {
+        var (credencial, obsoleta) = await RegeneradaPorOtraPersonaAsync();
+        var antes = Instantanea(credencial);
+        var guardadosAntes = _unidad.Guardados;
+
+        var ajena = await Regenerar(Alcance(Guid.NewGuid())).Handle(new RegenerarCredencialCommand(credencial.Id, obsoleta), CancellationToken.None);
+        var control = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, obsoleta), CancellationToken.None);
+
+        ajena.Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "fuera de la cartera no se distingue de «no existe»");
+        control.Error.Should().Be(CredencialAccesoErrores.Conflicto, "control: dentro de la cartera esa versión es conflicto");
+        Instantanea(credencial).Should().Be(antes);
+        _unidad.Guardados.Should().Be(guardadosAntes);
+        _descarte.Descartes.Should().Be(0);
+    }
+
+    /// <inheritdoc cref="Regenerar_fuera_de_la_cartera_con_una_version_obsoleta_responde_no_encontrada_sin_escribir"/>
+    [Fact]
+    public async Task Revocar_fuera_de_la_cartera_con_una_version_obsoleta_responde_no_encontrada_sin_escribir()
+    {
+        var (credencial, obsoleta) = await RegeneradaPorOtraPersonaAsync();
+        var antes = Instantanea(credencial);
+        var guardadosAntes = _unidad.Guardados;
+
+        var ajena = await Revocar(Alcance(Guid.NewGuid())).Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.UsoIndebido, obsoleta), CancellationToken.None);
+        var control = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.UsoIndebido, obsoleta), CancellationToken.None);
+
+        ajena.Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "fuera de la cartera no se distingue de «no existe»");
+        control.Error.Should().Be(CredencialAccesoErrores.Conflicto, "control: dentro de la cartera esa versión es conflicto");
+        Instantanea(credencial).Should().Be(antes);
+        (credencial.Estado, credencial.MotivoRevocacion).Should().Be((EstadoCredencialAcceso.Emitida, (MotivoRevocacionCredencial?)null));
+        _unidad.Guardados.Should().Be(guardadosAntes);
+        _descarte.Descartes.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Emite la credencial (serie 1), guarda la versión que habría visto un diálogo y la regenera «otra persona» por el Command:
+    /// la unidad de trabajo falsa renueva la versión al guardar. Devuelve la credencial (serie 2) y esa versión anterior real.
+    /// </summary>
+    private async Task<(CredencialAcceso Credencial, Guid VersionAnterior)> RegeneradaPorOtraPersonaAsync()
+    {
+        var credencial = await EmitidaAsync();
+        var vista = credencial.Version;
+        (await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, vista), CancellationToken.None)).Valor.Should().Be(2);
+        credencial.Version.Should().NotBe(vista, "el guardado renovó la versión, como el interceptor");
+        return (credencial, vista);
+    }
+
+    private static object Instantanea(CredencialAcceso c) =>
+        (c.Version, c.Serie, c.Estado, c.SujetoNombre, c.SujetoDocumentoIdentidad, c.RegeneradaEnUtc, c.RegeneradaPorUsuarioId,
+            c.MotivoRevocacion, c.RevocadaEnUtc, c.RevocadaPorUsuarioId);
 
     /// <summary>
     /// <see cref="ConcurrenciaOptimista.Verificar"/> trata <see cref="Guid.Empty"/> como «sin comprobación»: aquí no. El validador
@@ -515,8 +578,14 @@ public class CredencialesAccesoTests
         public override string? SqlState { get; } = sqlState;
     }
 
-    private sealed class UnidadDeTrabajoFalsa : IUnitOfWork
+    /// <summary>
+    /// Como <c>ConcurrenciaOptimistaInterceptor</c>: al guardar, la credencial que cambió desde el guardado anterior (serie, estado
+    /// o trazas de regenerar y revocar) recibe una versión nueva; la recién emitida conserva la del constructor.
+    /// </summary>
+    private sealed class UnidadDeTrabajoFalsa(RepositorioFalso repositorio) : IUnitOfWork
     {
+        private readonly Dictionary<Guid, object> _guardadas = [];
+
         public Exception? ExcepcionAlGuardar { get; set; }
         public int Guardados { get; set; }
 
@@ -524,6 +593,14 @@ public class CredencialesAccesoTests
         {
             if (ExcepcionAlGuardar is { } excepcion)
                 throw excepcion;
+            foreach (var credencial in repositorio.Credenciales)
+            {
+                var estado = (credencial.Serie, credencial.Estado, credencial.RegeneradaEnUtc, credencial.RevocadaEnUtc);
+                if (_guardadas.TryGetValue(credencial.Id, out var anterior) && !anterior.Equals(estado))
+                    typeof(EntidadBase).GetProperty(nameof(EntidadBase.Version))!.SetValue(credencial, Guid.NewGuid());
+                _guardadas[credencial.Id] = estado;
+            }
+
             Guardados++;
             return Task.FromResult(1);
         }

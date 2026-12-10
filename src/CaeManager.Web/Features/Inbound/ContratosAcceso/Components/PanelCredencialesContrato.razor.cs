@@ -256,9 +256,15 @@ public partial class PanelCredencialesContrato
             {
                 // «Ya emitida» y el choque de versión se resuelven actualizando: la credencial que existe no se pisa.
                 if (resultado.Error.Equals(CredencialAccesoErrores.YaEmitida) || resultado.Error.Equals(CredencialAccesoErrores.Conflicto))
+                {
                     _errorEmision = true;
-                else
-                    _error = TextoError(resultado.Error);
+                    return;
+                }
+
+                // Como regenerar y revocar: el error se enseña y la ficha se relee; si el actor ya no gestiona (una denegación,
+                // una cartera retirada), RetirarAccionesSinPermiso cierra la confirmación y no queda un botón que el Command deniega.
+                _error = TextoError(resultado.Error);
+                await LeerAsync();
                 return;
             }
 

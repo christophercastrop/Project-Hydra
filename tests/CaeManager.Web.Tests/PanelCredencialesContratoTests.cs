@@ -286,6 +286,37 @@ public class PanelCredencialesContratoTests : BunitContext
 
         cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain(CredencialAccesoErrores.NoEncontrada.Mensaje);
         cut.Find("[role=dialog]").TextContent.Should().Contain("Emitir credencial a Iván Sanz Lacasa");
+        _mediador.Enviadas.OfType<ObtenerCredencialesContratoAccesoQuery>().Should().HaveCount(2, "como regenerar y revocar, relee la ficha");
+    }
+
+    /// <summary>
+    /// Una emisión denegada (sin capacidad o fuera de la Asignación de Cartera) relee la ficha como regenerar y revocar: si la
+    /// relectura dice que el actor ya no gestiona, o no se ve la ficha, la confirmación de emitir se cierra y no queda un botón
+    /// «Emitir credencial» que el Command va a denegar.
+    /// </summary>
+    [Theory]
+    [InlineData("AutorizacionInbound.SinCapacidad", false)]
+    [InlineData("AutorizacionInbound.SinCapacidad", true)]
+    [InlineData("CredencialAcceso.NoEncontrada", false)]
+    public async Task Si_tras_una_emision_denegada_la_relectura_quita_el_permiso_la_confirmacion_se_cierra(string codigo, bool lecturaNula)
+    {
+        _mediador.Lectura = Ficha();
+        _mediador.RespuestaEmitir = Result.Fallo<Guid>(codigo == CredencialAccesoErrores.NoEncontrada.Codigo
+            ? CredencialAccesoErrores.NoEncontrada
+            : CaeManager.Application.Inbound.Autorizacion.AutorizacionInboundErrores.SinCapacidad);
+        _mediador.TrasComando = () => _mediador.Lectura = lecturaNula ? null : Ficha(puedeGestionar: false);
+        var cut = Panel();
+        await FilaDe(cut, Ivan).QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+
+        await PulsarAsync(cut, "Emitir credencial");
+
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Emitir credencial");
+        _mediador.Enviadas.OfType<EmitirCredencialCommand>().Should().ContainSingle();
+        if (lecturaNula)
+            cut.Markup.Should().Contain("No se pudieron cargar las credenciales");
+        else
+            cut.FindAll("[data-pieza=credenciales-sin-permiso]").Should().ContainSingle();
     }
 
     // ------------------------------------------------------------ Tablero 3.4: regenerar y revocar

@@ -279,7 +279,11 @@ internal static class SujetoAcreditable
     /// <summary>
     /// La versión que se vio en el diálogo ya no es la vigente (<see cref="ConcurrenciaOptimista"/>). El token de EF solo choca
     /// entre dos escrituras simultáneas: el handler recarga la credencial justo antes de escribir, así que sin esta comparación
-    /// una confirmación tardía actuaría sobre una serie que el actor no vio. <see cref="ConcurrenciaOptimista.Verificar"/> deja
+    /// una confirmación tardía actuaría sobre una serie que el actor no vio. La versión comparada es la vigente porque
+    /// <see cref="ICredencialAccesoRepository.ObtenerPorIdAsync"/> relee la credencial que el circuito ya tuviera rastreada
+    /// (<c>ConcurrenciaContexto.ObtenerActualAsync</c>, el patrón de los demás agregados versionados); con la copia de una
+    /// lectura anterior el conflicto sería falso y se repetiría. Va después de la visibilidad: una credencial que el actor no
+    /// ve responde NoEncontrada aunque la versión sea vieja, sin revelar que existe. <see cref="ConcurrenciaOptimista.Verificar"/> deja
     /// pasar <see cref="Guid.Empty"/> («sin comprobación»); aquí la comprobación no es opcional y el vacío también es conflicto,
     /// aunque el validador ya lo frene.
     /// </summary>
