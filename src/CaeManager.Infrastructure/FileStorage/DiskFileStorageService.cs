@@ -226,8 +226,11 @@ public class DiskFileStorageService : IFileStorageService
         var rutaTemporal = $"{rutaCompleta}.tmp-{Guid.NewGuid():N}";
         try
         {
+            // Sin búfer (bufferSize 0): la marca y el cifrado ya están enteros en memoria y se escriben directamente. Un búfer
+            // de escritura sería memoria fuera de la reserva del guardado (80 KiB con el tamaño habitual), que con un PDF
+            // pequeño pasaría de todo lo reservado (revisión Codex de la #446).
             await using (var salida = new FileStream(rutaTemporal, FileMode.CreateNew, FileAccess.Write,
-                FileShare.None, 81920, FileOptions.Asynchronous))
+                FileShare.None, bufferSize: 0, FileOptions.Asynchronous))
             {
                 await salida.WriteAsync(MarcaFormatoV2, cancellationToken);
                 await salida.WriteAsync(cifrado, cancellationToken);

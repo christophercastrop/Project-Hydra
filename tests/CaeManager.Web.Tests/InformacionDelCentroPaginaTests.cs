@@ -35,10 +35,21 @@ public class InformacionDelCentroPaginaTests : BunitContext
         Services.AddScoped<IInformacionDelCentro>(_ => _servicio);
         Services.AddSingleton<CaeManager.Application.Common.IAlertaOperativa>(_alerta);
         Services.AddSingleton<CaeManager.Application.Common.IPresupuestoMemoriaDocumentos>(_presupuesto);
-        _servicio.Retenido = () => _presupuesto.Retenido;
+        _enLaLlamada = new InvarianteReservaArchivoRetenido.RetenidoEnLaLlamada(_presupuesto.Real);
+        _servicio.Retenido = () =>
+        {
+            _enLaLlamada.Observar();
+            return _presupuesto.Retenido;
+        };
     }
 
     private readonly PresupuestoQueCuenta _presupuesto = new();
+
+    /// <summary>
+    /// El invariante de la #442 en la llamada: el Command guarda el PDF con <c>GuardarContenidoReservadoAsync</c>, que no lo
+    /// copia ni espera, así que la página lo conserva con su reserva, y solo con ella, mientras publica.
+    /// </summary>
+    private readonly InvarianteReservaArchivoRetenido.RetenidoEnLaLlamada _enLaLlamada;
 
     /// <summary>El presupuesto real, con las reservas que entregó a la vista: lo retenido es la suma de las vivas.</summary>
     private sealed class PresupuestoQueCuenta : CaeManager.Application.Common.IPresupuestoMemoriaDocumentos
@@ -46,6 +57,8 @@ public class InformacionDelCentroPaginaTests : BunitContext
         private readonly CaeManager.Application.Common.PresupuestoMemoriaDocumentos _real = new(
             Microsoft.Extensions.Options.Options.Create(new CaeManager.Application.Common.OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
         private readonly List<CaeManager.Application.Common.ReservaMemoriaDocumentos> _reservas = [];
+
+        public CaeManager.Application.Common.PresupuestoMemoriaDocumentos Real => _real;
 
         public long Maximo => _real.Maximo;
         public long Retenido => _reservas.Sum(r => r.Bytes);
@@ -292,6 +305,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         _presupuesto.Retenido.Should().Be(0, "publicado el documento, su memoria se devuelve");
         _servicio.RetenidoAlPublicar.Should().Equal([(long)Pdf.Length],
             "mientras el Command retiene el PDF, su reserva sigue viva (Codex, ronda 3)");
+        _enLaLlamada.DebeSerSoloElArchivo("PublicarInformacionCentroCommand", Pdf.Length);
     }
 
     [Fact]
@@ -356,6 +370,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         Toasts.Select(t => t.Mensaje).Should().NotContain(m => m.Contains("Empresa"), "sin cifra que la publicación no fija");
         _servicio.RetenidoAlPublicar.Should().Equal([(long)Pdf.Length],
             "mientras el Command retiene el PDF, su reserva sigue viva (Codex, ronda 3)");
+        _enLaLlamada.DebeSerSoloElArchivo("PublicarVersionInformacionCentroCommand", Pdf.Length);
         _presupuesto.Retenido.Should().Be(0, "publicada la versión, la reserva se devuelve");
     }
 
@@ -381,6 +396,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         _servicio.Lecturas.Should().Be(2, "un rechazo (p. ej. un conflicto) recarga la lista para reabrir sobre la versión vigente");
         _servicio.RetenidoAlPublicar.Should().Equal([(long)Pdf.Length],
             "mientras el Command retiene el PDF, su reserva sigue viva (Codex, ronda 3)");
+        _enLaLlamada.DebeSerSoloElArchivo("PublicarVersionInformacionCentroCommand", Pdf.Length);
         _presupuesto.Reservas.Should().Be(1, "tras el rechazo el PDF conserva la reserva que tenía: no se vuelve a reservar");
         _presupuesto.Retenido.Should().Be(Pdf.Length, "el PDF sigue elegido en el modal con su reserva");
 

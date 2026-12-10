@@ -137,6 +137,94 @@ public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
     }
 
     [Fact]
+    public async Task Reserva_exactamente_el_cifrado_y_su_copia_intermedia_sin_esperar()
+    {
+        var presupuesto = new PresupuestoAnotado(PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200)));
+        var pdf = new byte[300 * 1024];
+        Random.Shared.NextBytes(pdf);
+
+        await Servicio(presupuesto).GuardarContenidoReservadoAsync(pdf, "informacion.pdf");
+
+        presupuesto.SinEspera.Should().Equal([2L * pdf.Length + 4 * 1024], "dos veces el contenido y 4 KiB, en una sola reserva");
+        presupuesto.ConEspera.Should().Be(0);
+        presupuesto.Interno.Reservado.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Lo que el guardado asigna antes de su primera espera de disco: el cifrado y nada más del tamaño del documento. Una copia
+    /// interna del contenido (un megabyte más) o un búfer de escritura (80 KiB con el tamaño habitual de <c>FileStream</c>)
+    /// pasarían de la holgura; los objetos pequeños de la escritura caben en ella.
+    /// </summary>
+    [Fact]
+    public async Task Asigna_solo_lo_que_asigna_el_cifrado_sin_copiar_el_contenido_ni_bufer_de_escritura()
+    {
+        const long Holgura = 32 * 1024;
+        var servicio = Servicio(PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200)));
+        var pdf = new byte[1024 * 1024];
+        Random.Shared.NextBytes(pdf);
+        var protector = _proteccion.CreateProtector("CaeManager.Archivos.v2", _tenant.ToString("N"));
+        // Calentamiento: el llavero efímero, el JIT y la carpeta del Tenant no cuentan.
+        await servicio.GuardarContenidoReservadoAsync(pdf, "calentamiento.pdf");
+        protector.Protect(pdf);
+
+        var antesDelCifrado = GC.GetAllocatedBytesForCurrentThread();
+        protector.Protect(pdf);
+        var cifrado = GC.GetAllocatedBytesForCurrentThread() - antesDelCifrado;
+
+        var antes = GC.GetAllocatedBytesForCurrentThread();
+        var guardado = servicio.GuardarContenidoReservadoAsync(pdf, "informacion.pdf");
+        var asignado = GC.GetAllocatedBytesForCurrentThread() - antes;
+        await guardado;
+
+        asignado.Should().BeLessThan(cifrado + Holgura,
+            $"el cifrado asigna {cifrado} bytes; el guardado no copia el contenido ni usa búfer de escritura");
+    }
+
+    [Fact]
+    public async Task Una_cancelacion_despues_de_reservar_devuelve_la_reserva_y_no_deja_fichero()
+    {
+        using var cancelacion = new CancellationTokenSource();
+        var presupuesto = new PresupuestoAnotado(PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200)))
+        {
+            TrasReservar = cancelacion.Cancel
+        };
+        var pdf = "%PDF-1.4 contenido"u8.ToArray();
+
+        await FluentActions.Awaiting(() => Servicio(presupuesto).GuardarContenidoReservadoAsync(pdf, "informacion.pdf", cancelacion.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        presupuesto.SinEspera.Should().ContainSingle("la reserva se llegó a tomar antes de cancelar");
+        presupuesto.Interno.Reservado.Should().Be(0, "y se devolvió");
+        FicherosEnDisco().Should().BeEmpty("ni el definitivo ni el temporal");
+    }
+
+    /// <summary>Anota lo que se pide sin esperar y cuántas reservas esperan; puede actuar justo después de reservar.</summary>
+    private sealed class PresupuestoAnotado(PresupuestoMemoriaDocumentos interno) : IPresupuestoMemoriaDocumentos
+    {
+        public PresupuestoMemoriaDocumentos Interno { get; } = interno;
+        public List<long> SinEspera { get; } = [];
+        public int ConEspera { get; private set; }
+        public Action? TrasReservar { get; init; }
+
+        public long Maximo => Interno.Maximo;
+
+        public ValueTask<ReservaMemoriaDocumentos> ReservarAsync(long bytes, CancellationToken cancellationToken = default)
+        {
+            ConEspera++;
+            return Interno.ReservarAsync(bytes, cancellationToken);
+        }
+
+        public bool TryReservar(long bytes, out ReservaMemoriaDocumentos reserva)
+        {
+            SinEspera.Add(bytes);
+            var concedida = Interno.TryReservar(bytes, out reserva);
+            if (concedida)
+                TrasReservar?.Invoke();
+            return concedida;
+        }
+    }
+
+    [Fact]
     public async Task Sin_tenant_resuelto_no_reserva_ni_escribe()
     {
         var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200));
