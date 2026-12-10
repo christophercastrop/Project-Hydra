@@ -65,7 +65,10 @@
     private bool _guardando;
     private string? _error;
 
-    private bool HayCambios => !_guardados.SetEquals(_marcados);
+    // Con la pantalla ya cerrada (_visible a falso) no queda nada que perder: Cerrar() navega justo después de cerrarla, y el aviso de
+    // cambios sin guardar del kit consulta esta función en ese momento, cuando su propio Visible aún no se ha repintado. Sin esto,
+    // tras guardar (_guardados no se actualiza) o tras descartar (_marcados conserva lo marcado) el aviso detenía la navegación a /usuarios.
+    private bool HayCambios => _visible && !_guardados.SetEquals(_marcados);
 
     private RenderFragment SinAsignables => builder =>
     {
