@@ -147,8 +147,8 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
             await using (var transaccion = await contexto.Database.BeginTransactionAsync())
             {
                 testigo = (await ReservarAsync(contexto, "Asignaciones", _contrato, null))!.Value;
-                xidPropia = await EscalarAsync(contexto, "SELECT pg_current_xact_id()::text");
-                (await EscalarAsync(contexto, "SELECT pg_xact_status(pg_current_xact_id())::text"))
+                xidPropia = await EscalarAsync(contexto, "SELECT pg_current_xact_id()::text AS \"Value\"");
+                (await EscalarAsync(contexto, "SELECT pg_xact_status(pg_current_xact_id())::text AS \"Value\""))
                     .Should().Be("in progress", "dentro de la transacción que reservó");
                 (await EstadoXidAsync(xidPropia)).Should().Be("in progress", "también visto desde otra sesión");
                 (await ReservaAsync(testigo)).Should().BeNull("otra sesión no ve la reserva sin confirmar");
@@ -173,7 +173,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
             await contexto.Database.OpenConnectionAsync();
             await using var transaccion = await contexto.Database.BeginTransactionAsync();
             testigo = (await ReservarAsync(contexto, "Listado", _contrato, null))!.Value;
-            xidPropia = await EscalarAsync(contexto, "SELECT pg_current_xact_id()::text");
+            xidPropia = await EscalarAsync(contexto, "SELECT pg_current_xact_id()::text AS \"Value\"");
             await transaccion.RollbackAsync();
         }
 
@@ -205,17 +205,17 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         await contexto.Database.ExecuteSqlRawAsync("SET synchronous_commit = off");
         await using (var transaccion = await contexto.Database.BeginTransactionAsync())
         {
-            (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit')")).Should().Be("off", "control: la sesión lo tiene apagado");
+            (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit') AS \"Value\"")).Should().Be("off", "control: la sesión lo tiene apagado");
             (await ReservarAsync(contexto, "Listado", _contrato, null)).Should().NotBeNull();
-            (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit')"))
+            (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit') AS \"Value\""))
                 .Should().Be("local", "el cambio sobrevive a la salida de la función y llega al commit de la reserva");
             await transaccion.CommitAsync();
         }
 
-        (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit')"))
+        (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit') AS \"Value\""))
             .Should().Be("off", "es local a la transacción: la sesión vuelve a su valor");
         (await ReservarAsync(contexto, "Listado", Guid.NewGuid(), null)).Should().BeNull();
-        (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit')"))
+        (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit') AS \"Value\""))
             .Should().Be("off", "sin gate no hay inserción y no lo toca");
     }
     [Fact]
@@ -259,7 +259,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_otroTce.Id, _adminOtroTce);
         await contexto.Database.OpenConnectionAsync();
         await contexto.Database.ExecuteSqlAsync($"SELECT set_config('app.tenant_id', {_tce.Id.ToString()}, false)");
-        (await EscalarAsync(contexto, "SELECT current_setting('app.tenant_id')"))
+        (await EscalarAsync(contexto, "SELECT current_setting('app.tenant_id') AS \"Value\""))
             .Should().Be(_tce.Id.ToString(), "control: la GUC quedó con el Tenant TCE del contrato");
 
         (await ReservarAsync(contexto, "Listado", _contrato, null)).Should().BeNull("el Tenant lector sale del token firmado, no de la GUC");
@@ -358,7 +358,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
                 SELECT (to_regprocedure('public.app_inbound_reservar_lectura(text, uuid, uuid)') IS NULL)::text || '|' ||
                        (SELECT count(*) FROM pg_attribute
                          WHERE attrelid = 'public."AccesosLecturaInbound"'::regclass
-                           AND attname IN ('XidReserva', 'ConsumidaEnUtc') AND NOT attisdropped)::text
+                           AND attname IN ('XidReserva', 'ConsumidaEnUtc') AND NOT attisdropped)::text AS "Value"
                 """)).Should().Be("true|0", "el Down que pasa quita la función y las dos columnas");
             return null;
         }
@@ -436,8 +436,9 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
         return testigo is null ? null : Guid.Parse(testigo);
     }
 
+    // sql es siempre un literal de este fichero, con la columna "Value".
     private static async Task<string> EscalarAsync(CaeManagerDbContext contexto, string sql) =>
-        (await contexto.Database.SqlQueryRaw<string>("SELECT (" + sql + ") AS \"Value\"").ToListAsync()).Single();
+        (await contexto.Database.SqlQueryRaw<string>(sql).ToListAsync()).Single();
 
     private async Task<string> DecidirAsync(Guid asignacion, bool confirmar)
     {
