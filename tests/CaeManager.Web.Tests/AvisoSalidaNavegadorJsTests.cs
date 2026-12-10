@@ -6,7 +6,9 @@ namespace CaeManager.Web.Tests;
 /// El lado de navegador del aviso de cambios sin guardar (wwwroot/js/aviso-salida-navegador.js) no corre en bUnit.
 /// js/avisoSalidaNavegador.test.mjs lo evalúa con un historial, una Navigation API y un circuito falsos: con la pregunta de
 /// un «atrás»/«adelante» abierta, otro recorrido se deshace sin sustituir al que espera, de modo que «Salir y descartar»
-/// repite el primero; tras «Seguir editando», el recorrido siguiente sí pasa a ser el que se repite.
+/// repite el primero; tras «Seguir editando», el recorrido siguiente sí pasa a ser el que se repite. Además explora todos los
+/// intercalados de hasta 4 eventos (atrás, adelante, respuesta retenida, descarte en dos tiempos, «Seguir editando») y comprueba
+/// invariantes: la barra coincide con la ruta de Blazor y solo llega a Blazor lo confirmado, una vez. Tarda unos segundos: el tope es holgado para CI.
 /// </summary>
 public class AvisoSalidaNavegadorJsTests
 {
@@ -36,7 +38,7 @@ public class AvisoSalidaNavegadorJsTests
         {
             var salida = proceso.StandardOutput.ReadToEndAsync();
             var error = proceso.StandardError.ReadToEndAsync();
-            var termino = proceso.WaitForExit(TimeSpan.FromSeconds(60));
+            var termino = proceso.WaitForExit(TimeSpan.FromSeconds(240));
             if (!termino) proceso.Kill(entireProcessTree: true);
             termino.Should().BeTrue("node --test no debe colgarse");
             var textoSalida = await salida;

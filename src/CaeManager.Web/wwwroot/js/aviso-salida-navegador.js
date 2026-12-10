@@ -17,21 +17,17 @@
 //   - el recorrido del historial se deshace (la barra de direcciones vuelve a
 //     la URL de la vista que sigue en pantalla) y «Salir y descartar» lo repite.
 //
-// Un solo recorrido decide a la vez, y la pregunta abierta tiene un solo dueño:
-//   - mientras un recorrido espera la respuesta del circuito (`enVuelo`), los
-//     «atrás»/«adelante» que llegan se deshacen sin consultar y lo anulan;
-//   - la respuesta del circuito es una de tres (ResultadoConsultaSalida) y la decide el
-//     servidor de una vez, sin que este fichero la adivine: «sigue» (nada que perder),
-//     «detenida» (esta navegación abrió la pregunta: su recorrido es `esperando`) y «ya
-//     preguntaba» (había una pregunta abierta, o un descarte a medias: el recorrido se
-//     deshace y `esperando` no cambia). «Seguir editando» cierra la pregunta sin avisar
-//     aquí, y por eso un `esperando` viejo no bloquea nada: la siguiente consulta dice
-//     si la pregunta sigue abierta;
-//   - un recorrido que se repite o se deshace se dirige a una ENTRADA concreta del
-//     historial (su clave), calculando los saltos en el momento de moverse, y los
-//     movimientos se encadenan: nunca se mueve con otro a medio hacer;
-//   - al repetir el recorrido («Salir y descartar») sube la `epoca`: las respuestas de
-//     consultas anteriores ya no deshacen ni dejan pasar nada.
+// Los recorridos del historial son una máquina de estados con un solo estado a la vez
+// (la tabla de transiciones está en la PR #441 y la fijan las pruebas de Node):
+//   libre         — nada en curso. Un popstate de otra página se detiene y se consulta.
+//   consultando   — un recorrido espera la respuesta del circuito (lleva su id). Los popstate que llegan se
+//                   sostienen (solo cuenta el último) y no se consultan; confirmar se anota para cuando llegue.
+//   preguntando   — el circuito abrió la pregunta por este recorrido. «Seguir editando» no avisa aquí: otro popstate
+//                   se consulta de nuevo y el circuito dice si la pregunta sigue abierta (ResultadoConsultaSalida).
+//   reanudando    — confirmado: se camina hacia la entrada de destino; solo el popstate de ESA clave llega a Blazor.
+// Las respuestas del circuito llevan el id de su consulta: la de otra consulta se descarta, nunca deshace nada.
+// Los saltos del historial van de uno en uno, hacia una ENTRADA concreta (su clave); cada llegada que este fichero
+// provoca se espera por su clave, y cualquier otra se trata como un movimiento nuevo del usuario.
 //
 // Deshacer un recorrido exige saber a qué entrada volver. Lo dice la Navigation API
 // (Chromium, Safari 26.2+, Firefox 147+). Sin ella no se puede saber, y la URL de la
@@ -48,17 +44,17 @@
 
     // Lo que contesta SalidaDelNavegador.ConsultarSalida (ResultadoConsultaSalida).
     const SIGUE = 0, DETENIDA = 1, YA_PREGUNTABA = 2;
+    const LIBRE = { tipo: 'libre' };
 
     let guardia = null;          // DotNetObjectReference del circuito que contestó por última vez
     let ultimoRecorrido = null;  // { desde, desdeKey, destinoKey } del recorrido que precede al popstate (Navigation API)
     let urlDeLaVista = location.href; // respaldo sin Navigation API: la última URL que Blazor terminó de cargar
-    let esperando = null;        // el recorrido que abrió la pregunta que sigue (o seguía) abierta, por si «Salir y descartar» lo repite
-    let enVuelo = null;          // el recorrido cuya consulta al circuito aún no ha vuelto
-    let epoca = 0;               // sube al repetir el recorrido: lo consultado antes ya no vale
-    let tragarPopstate = 0;      // los popstate de deshacer un recorrido no son una navegación
-    let dejarPasarPopstate = 0;  // los popstate que emite este fichero no se vuelven a consultar
-    let despachando = false;     // el popstate que se está entregando a Blazor ahora mismo es el sintético de este fichero
+    let estado = LIBRE;
+    let consultas = 0;           // id de la última consulta de un recorrido
+    let despachando = false;     // el popstate que se entrega ahora a Blazor es el sintético de este fichero
     let dejarPasarClic = false;
+    let objetivo = null;         // el salto que este fichero lanzó y aún no llegó: { clave, tipo: 'deshacer' | 'reanudar' }
+    let siguiente = null;        // el que se lanza cuando llegue ese (el último que se pidió manda)
 
     if (window.navigation && typeof window.navigation.addEventListener === 'function') {
         window.navigation.addEventListener('currententrychange', function (evento) {
@@ -76,8 +72,8 @@
         cargaEnganchada = true;
         window.Blazor.addEventListener('enhancedload', function () {
             urlDeLaVista = location.href;
-            // Otra página: lo que esperara una pregunta de la anterior ya no tiene a qué volver. La misma, no: la pregunta sigue abierta.
-            if (esperando && !mismaPagina(esperando.desde, location.href)) esperando = null;
+            // Otra página: la pregunta de la anterior ya no tiene a qué volver. La misma, no: sigue abierta.
+            if (estado.tipo === 'preguntando' && !mismaPagina(estado.vista.url, location.href)) estado = LIBRE;
         });
     };
 
@@ -156,50 +152,117 @@
         });
     }, true);
 
-    // Los movimientos del historial van de uno en uno: el salto se calcula cuando le toca, contra la entrada en la que
-    // está el navegador entonces, y el siguiente no empieza hasta que el popstate del anterior llegó (o venció la espera).
-    let cadena = Promise.resolve();
-    let movimiento = null;       // el que espera su popstate
-    const terminarMovimiento = function () {
-        const actual = movimiento;
-        movimiento = null;
-        if (actual) {
-            actual.consumido = true;
-            actual.resolver();
+    // Entrega a Blazor el popstate que no llegó a ver (él lee la URL del navegador al recibirlo).
+    const entregar = function (estadoDelHistorial) {
+        despachando = true;
+        try {
+            window.dispatchEvent(new PopStateEvent('popstate', { state: estadoDelHistorial }));
+        } finally {
+            despachando = false;
         }
-    };
-    const moverA = function (clave, dejaPasar) {
-        cadena = cadena.then(function () {
-            if (!window.navigation || typeof window.navigation.entries !== 'function') return null;
-            const objetivo = window.navigation.entries().find(function (e) { return e.key === clave; });
-            if (!objetivo) return null;
-            const salto = objetivo.index - window.navigation.currentEntry.index;
-            if (salto === 0) return null;
-            return new Promise(function (resolver) {
-                const este = { consumido: false, resolver: resolver };
-                movimiento = este;
-                if (dejaPasar) dejarPasarPopstate++; else tragarPopstate++;
-                setTimeout(function () {
-                    if (este.consumido) return;
-                    // El popstate no llegó: su cuenta no puede quedarse puesta, o se tragaría o dejaría pasar uno ajeno.
-                    if (dejaPasar) dejarPasarPopstate = Math.max(0, dejarPasarPopstate - 1);
-                    else tragarPopstate = Math.max(0, tragarPopstate - 1);
-                    if (movimiento === este) movimiento = null;
-                    resolver();
-                }, ESPERA_MOVIMIENTO_MS);
-                history.go(salto);
-            });
-        });
     };
 
-    // Vuelve a la vista desde la que salió el recorrido.
-    const deshacer = function (recorrido) {
-        if (recorrido.desdeKey == null) {
-            // Sin Navigation API: la entrada de destino pasa a decir la vista que sigue en pantalla.
-            history.replaceState(history.state, '', recorrido.desde);
+    // Los saltos del historial van de uno en uno: el siguiente no se lanza hasta que llegó el anterior (o venció la espera).
+    // Cada salto es hacia una ENTRADA, no un número de pasos: con Navigation API (traverseTo) se resuelve al ejecutarse, así
+    // que repetirlo es inofensivo aunque el usuario haya movido el historial entretanto.
+    const terminarObjetivo = function () {
+        objetivo = null;
+        if (siguiente) {
+            const s = siguiente;
+            siguiente = null;
+            moverA(s.clave, s.tipo);
+        }
+    };
+    const moverA = function (clave, tipo) {
+        const nav = window.navigation;
+        if (!nav || typeof nav.entries !== 'function') return;
+        if (objetivo) {
+            siguiente = objetivo.clave === clave && objetivo.tipo === tipo ? null : { clave: clave, tipo: tipo };
             return;
         }
-        moverA(recorrido.desdeKey, false);
+        if (nav.currentEntry.key === clave) {
+            // Ya está ahí: no habrá popstate. Blazor aún no ha visto la llegada de un recorrido confirmado.
+            if (tipo === 'reanudar' && estado.tipo === 'reanudando' && estado.mov.destinoKey === clave) {
+                const mov = estado.mov;
+                estado = LIBRE;
+                entregar(mov.estado);
+            }
+            return;
+        }
+        const entrada = nav.entries().find(function (e) { return e.key === clave; });
+        if (!entrada) {
+            if (tipo === 'reanudar' && estado.tipo === 'reanudando') estado = LIBRE;
+            return;
+        }
+        const este = { clave: clave, tipo: tipo };
+        objetivo = este;
+        setTimeout(function () {
+            // La llegada no vino: no se queda esperada (llegaría un popstate ajeno a tomarla por suya).
+            if (objetivo !== este) return;
+            if (tipo === 'reanudar' && estado.tipo === 'reanudando' && estado.mov.destinoKey === clave) estado = LIBRE;
+            terminarObjetivo();
+        }, ESPERA_MOVIMIENTO_MS);
+        if (typeof nav.traverseTo === 'function') {
+            const salto = nav.traverseTo(clave);
+            const sinError = function () { };
+            if (salto && salto.committed && salto.committed.catch) salto.committed.catch(sinError);
+            if (salto && salto.finished && salto.finished.catch) salto.finished.catch(sinError);
+        } else {
+            history.go(entrada.index - nav.currentEntry.index);
+        }
+    };
+    // Vuelve a la vista desde la que salió el recorrido.
+    const deshacerHasta = function (vista) {
+        if (vista.key == null) {
+            // Sin Navigation API: la entrada de destino pasa a decir la vista que sigue en pantalla.
+            history.replaceState(history.state, '', vista.url);
+            return;
+        }
+        moverA(vista.key, 'deshacer');
+    };
+
+    const reanudarHacia = function (mov) {
+        estado = { tipo: 'reanudando', mov: mov };
+        if (mov.destinoKey == null) {
+            window.Blazor.navigateTo(mov.destino, { replaceHistoryEntry: true });
+            estado = LIBRE;
+            return;
+        }
+        moverA(mov.destinoKey, 'reanudar');
+    };
+
+    const iniciarConsulta = function (mov, previo, vista) {
+        const id = ++consultas;
+        estado = { tipo: 'consultando', id: id, mov: mov, previo: previo, vista: vista, sostenido: null, confirmado: false };
+        consultar(mov.destino, true).then(function (resultado) { alResponder(id, resultado); });
+    };
+
+    const alResponder = function (id, resultado) {
+        const e = estado;
+        // Otra consulta u otro estado: la respuesta se descarta, nunca deshace ni deja pasar nada.
+        if (e.tipo !== 'consultando' || e.id !== id) return;
+
+        if (resultado === SIGUE) {
+            // Nada que perder (y la pregunta anterior, si la había, ya no existe). Si llegó otro recorrido mientras tanto,
+            // se consulta ese: la decisión es por destino. Si fue una vuelta a la vista, no hay nada que entregar.
+            if (e.sostenido && e.sostenido.mov) iniciarConsulta(e.sostenido.mov, null, e.vista);
+            else {
+                estado = LIBRE;
+                if (!e.sostenido) entregar(e.mov.estado);
+            }
+            return;
+        }
+
+        deshacerHasta(e.vista);
+        if (resultado === DETENIDA) {
+            // Este recorrido abrió la pregunta: si ya se confirmó (la confirmación pudo adelantarse a la respuesta), se repite.
+            if (e.confirmado) reanudarHacia(e.mov);
+            else estado = { tipo: 'preguntando', mov: e.mov, vista: e.vista };
+            return;
+        }
+        // YA_PREGUNTABA: la pregunta abierta es la de antes, no la de este movimiento.
+        if (e.confirmado && e.previo) reanudarHacia(e.previo.mov);
+        else estado = e.previo || LIBRE;
     };
 
     // Tiene que ser el PRIMER oyente de popstate de window: corren en el orden en que se registraron (medido: con
@@ -207,74 +270,44 @@
     // en cuanto lo ven — una ficha del Context Workspace se cerraba, con lo escrito, antes de poder preguntar. Por
     // eso App.razor carga este fichero antes que blazor.web.js.
     window.addEventListener('popstate', function (evento) {
-        if (tragarPopstate > 0) {
-            tragarPopstate--;
-            ultimoRecorrido = null;
-            evento.stopImmediatePropagation();
-            terminarMovimiento();
-            return;
-        }
+        if (despachando) return;
         const recorrido = ultimoRecorrido;
         ultimoRecorrido = null;
-        if (dejarPasarPopstate > 0) {
-            dejarPasarPopstate--;
-            if (!despachando) terminarMovimiento();
+        const clave = recorrido ? recorrido.destinoKey : null;
+
+        // La llegada que este fichero provocó se reconoce por su clave: la de deshacer no llega a Blazor, la del recorrido
+        // confirmado sí. Cualquier otra es un movimiento nuevo del usuario.
+        if (clave != null && objetivo && clave === objetivo.clave) {
+            const tipo = objetivo.tipo;
+            if (tipo === 'deshacer') evento.stopImmediatePropagation();
+            else if (estado.tipo === 'reanudando') estado = LIBRE;
+            terminarObjetivo();
             return;
-        }
-        if (!guardia) return;
+        }        if (!guardia) return;
 
         const destino = location.href;
-        // La vista de la que sale el recorrido: con una pregunta abierta, la que dejó el primero (los siguientes parten de ahí).
-        const desde = esperando ? esperando.desde : (recorrido ? recorrido.desde : urlDeLaVista);
-        // Solo cambia el fragmento: nada se desmonta, y Blazor lo resuelve con un desplazamiento.
-        if (mismaPagina(desde, destino)) return;
-
-        evento.stopImmediatePropagation();
-        const estado = evento.state;
-        const este = {
-            destino: destino,
-            desde: desde,
-            desdeKey: esperando ? esperando.desdeKey : (recorrido ? recorrido.desdeKey : null),
-            destinoKey: recorrido ? recorrido.destinoKey : null,
-            anulado: false
-        };
-
-        // Un solo recorrido en vuelo: el que llega mientras otro espera al circuito no consulta, se deshace, y deja sin
-        // efecto al primero (el usuario ya no está donde lo pidió).
-        if (enVuelo) {
-            enVuelo.anulado = true;
-            deshacer(enVuelo);
+        const nuevo = function (vista) { return { destino: destino, destinoKey: clave, estado: evento.state, vista: vista }; };
+        if (estado.tipo === 'consultando') {
+            // Un solo recorrido consulta a la vez: este se sostiene (el último manda) y se decide cuando conteste el circuito.
+            evento.stopImmediatePropagation();
+            estado.sostenido = mismaPagina(estado.vista.url, destino) ? { vuelta: true } : { mov: nuevo(estado.vista) };
+            return;
+        }
+        if (estado.tipo === 'reanudando') {
+            // Solo llega a Blazor el popstate de la clave objetivo; los demás se deshacen hacia ella.
+            evento.stopImmediatePropagation();
+            moverA(estado.mov.destinoKey, 'reanudar');
             return;
         }
 
-        enVuelo = este;
-        const epocaAlConsultar = epoca;
-        consultar(destino, true).then(function (resultado) {
-            if (enVuelo === este) enVuelo = null;
-            // Entre medias se repitió un recorrido confirmado: ese manda, esta respuesta ya no deshace ni deja pasar nada.
-            if (epocaAlConsultar !== epoca) return;
-            if (resultado === DETENIDA) {
-                esperando = este;
-                deshacer(este);
-                return;
-            }
-            if (resultado === YA_PREGUNTABA) {
-                // La pregunta abierta sigue siendo la del recorrido que la abrió.
-                deshacer(este);
-                return;
-            }
-            // Nada que perder: ninguna pregunta sigue abierta, y el `esperando` que quedara (cerrado con «Seguir editando») ya no espera a nadie.
-            esperando = null;
-            if (este.anulado) return;
-            // Nadie la detiene: Blazor recibe el popstate que no llegó a ver.
-            dejarPasarPopstate++;
-            despachando = true;
-            try {
-                window.dispatchEvent(new PopStateEvent('popstate', { state: estado }));
-            } finally {
-                despachando = false;
-            }
-        });
+        const vista = estado.tipo === 'preguntando'
+            ? estado.vista
+            : { url: recorrido ? recorrido.desde : urlDeLaVista, key: recorrido ? recorrido.desdeKey : null };
+        // Solo cambia el fragmento (o vuelve a la vista): nada se desmonta, y Blazor lo resuelve con un desplazamiento.
+        if (mismaPagina(vista.url, destino)) return;
+
+        evento.stopImmediatePropagation();
+        iniciarConsulta(nuevo(vista), estado.tipo === 'preguntando' ? estado : null, vista);
     }, true);
 
     window.talvegAvisoSalida = {
@@ -285,15 +318,9 @@
         },
         // «Salir y descartar» tras un recorrido detenido: se repite, ya sin consultar.
         reanudar: function () {
-            const recorrido = esperando;
-            esperando = null;
-            epoca++;
-            if (!recorrido) return;
-            if (recorrido.destinoKey != null) {
-                moverA(recorrido.destinoKey, true);
-                return;
-            }
-            window.Blazor.navigateTo(recorrido.destino, { replaceHistoryEntry: true });
+            if (estado.tipo === 'preguntando') reanudarHacia(estado.mov);
+            // La confirmación puede adelantarse a la respuesta que registra el recorrido: se aplica al llegar.
+            else if (estado.tipo === 'consultando') estado.confirmado = true;
         }
     };
 })();

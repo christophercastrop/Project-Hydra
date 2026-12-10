@@ -121,6 +121,9 @@
     private HashSet<AvisoCambiosSinGuardar> _yaDescartaronEnElRecorrido = [];
     private TaskCompletionSource<bool>? _abandonoPendiente;
 
+    /// <summary>El abandono ya respondido «Salir y descartar» cuyo AlDescartar aún corre: si el aviso se desmonta, también se completa.</summary>
+    private TaskCompletionSource<bool>? _abandonoDescartando;
+
     /// <summary>
     /// Los avisos montados en un circuito (la clave es su NavigationManager, uno por circuito: no se mezclan entre usuarios y el
     /// registro no retiene un circuito cerrado). Solo lo lee quien detiene una navegación, para saber qué otros avisos con
@@ -155,6 +158,7 @@
         AmbitoFicha?.Retirar(this);
         // Desmontado mientras preguntaba: quien espera no se queda colgado.
         _abandonoPendiente?.TrySetResult(true);
+        _abandonoDescartando?.TrySetResult(true);
     }
 
     internal bool TieneCambios => HayCambios();
@@ -353,7 +357,22 @@
         if (_abandonoPendiente is { } abandono)
         {
             _abandonoPendiente = null;
-            await AlDescartar.InvokeAsync();
+            _abandonoDescartando = abandono;
+            try
+            {
+                await AlDescartar.InvokeAsync();
+            }
+            catch
+            {
+                // El descarte falló: la zona no se desmonta, y quien espera el abandono no se queda colgado.
+                abandono.TrySetResult(false);
+                throw;
+            }
+            finally
+            {
+                _abandonoDescartando = null;
+            }
+
             abandono.TrySetResult(true);
             return;
         }
@@ -366,7 +385,20 @@
         _adheridos.Clear();
         var reanudarRecorrido = _reanudarRecorrido;
         _reanudarRecorrido = null;
-        await AlDescartar.InvokeAsync();
+        try
+        {
+            await AlDescartar.InvokeAsync();
+        }
+        catch
+        {
+            // El descarte falló: la pregunta sigue abierta con su destino y su reanudación, para seguir editando o volver a intentarlo
+            // (con el destino perdido, «Salir y descartar» no habría hecho nada y el recorrido del navegador se quedaba sin repetir).
+            _destinoPendiente = destino;
+            _reanudarRecorrido = reanudarRecorrido;
+            _adheridos.AddRange(adheridos);
+            _preguntando = true;
+            throw;
+        }
 
         if (reanudarRecorrido is not null)
         {

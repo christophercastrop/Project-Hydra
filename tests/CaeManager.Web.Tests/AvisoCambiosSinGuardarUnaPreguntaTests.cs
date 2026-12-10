@@ -29,6 +29,9 @@ public class AvisoCambiosSinGuardarUnaPreguntaTests : BunitContext
     /// <summary>Lo que el AlDescartar del aviso de página hace además de contar (p. ej. cerrar el drawer que mira el kit).</summary>
     private Action? _alDescartarPagina;
 
+    /// <summary>Si está puesto, el AlDescartar del aviso de página no termina hasta que se complete (un descarte a medias).</summary>
+    private TaskCompletionSource? _frenoDescartePagina;
+
     public AvisoCambiosSinGuardarUnaPreguntaTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -52,10 +55,12 @@ public class AvisoCambiosSinGuardarUnaPreguntaTests : BunitContext
     {
         b.OpenComponent<AvisoCambiosSinGuardar>(0);
         b.AddAttribute(1, nameof(AvisoCambiosSinGuardar.HayCambios), (Func<bool>)(() => _paginaHayCambios));
-        b.AddAttribute(2, nameof(AvisoCambiosSinGuardar.AlDescartar), EventCallback.Factory.Create(this, () =>
+        b.AddAttribute(2, nameof(AvisoCambiosSinGuardar.AlDescartar), EventCallback.Factory.Create(this, async () =>
         {
             _descartesPagina++;
             _alDescartarPagina?.Invoke();
+            if (_frenoDescartePagina is { } freno)
+                await freno.Task;
         }));
         b.CloseComponent();
     };
@@ -296,6 +301,65 @@ public class AvisoCambiosSinGuardarUnaPreguntaTests : BunitContext
         Preguntas(cut).Should().Be(0);
     }
 
+    // ---- Si AlDescartar falla, la continuación no se pierde y nadie se queda esperando.
+
+    [Fact]
+    public async Task Si_el_descarte_falla_al_cambiar_de_pestana_quien_espera_recibe_false_y_la_zona_no_se_desmonta()
+    {
+        _kitHayCambios = false;
+        _alDescartarPagina = () => throw new InvalidOperationException("el descarte falla");
+        var ambito = new AmbitoCambiosSinGuardar();
+        var cut = DosAvisosEnUnAmbito(ambito, avisoDePaginaPrimero: true);
+
+        var confirmacion = cut.InvokeAsync(() => ambito.ConfirmarAbandonoAsync());
+        Preguntas(cut).Should().Be(1);
+
+        var pulsar = () => Pulsar(cut, "Salir y descartar");
+        await pulsar.Should().ThrowAsync<Exception>();
+
+        (await confirmacion.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeFalse("el cambio de pestaña no se hace si el descarte falló");
+    }
+
+    [Fact]
+    public async Task Si_el_descarte_falla_al_navegar_la_pregunta_sigue_con_su_destino_y_reintentar_navega()
+    {
+        _kitHayCambios = false;
+        _alDescartarPagina = () => throw new InvalidOperationException("el descarte falla");
+        var cut = DosAvisosEnUnAmbito(new AmbitoCambiosSinGuardar(), avisoDePaginaPrimero: true);
+        var navegacion = Services.GetRequiredService<NavigationManager>();
+        var origen = navegacion.Uri;
+
+        await IntentarSalirAsync(cut);
+        Preguntas(cut).Should().Be(1);
+
+        var pulsar = () => Pulsar(cut, "Salir y descartar");
+        await pulsar.Should().ThrowAsync<Exception>();
+        Preguntas(cut).Should().Be(1, "la pregunta no se pierde con el fallo");
+        navegacion.Uri.Should().Be(origen);
+
+        _alDescartarPagina = null;
+        await Pulsar(cut, "Salir y descartar");
+        navegacion.Uri.Should().EndWith(Destino, "el destino sobrevivió al fallo: reintentar navega");
+    }
+
+    [Fact]
+    public async Task Desmontar_el_aviso_con_el_descarte_a_medias_completa_a_quien_espera_el_abandono()
+    {
+        _kitHayCambios = false;
+        _frenoDescartePagina = new TaskCompletionSource();
+        var ambito = new AmbitoCambiosSinGuardar();
+        var cut = DosAvisosEnUnAmbito(ambito, avisoDePaginaPrimero: true);
+
+        var confirmacion = cut.InvokeAsync(() => ambito.ConfirmarAbandonoAsync());
+        var descartando = Pulsar(cut, "Salir y descartar");
+        confirmacion.IsCompleted.Should().BeFalse("el descarte sigue a medias");
+
+        await DisposeComponentsAsync();
+
+        (await confirmacion.WaitAsync(TimeSpan.FromSeconds(5))).Should().BeTrue("desmontar completa lo que quede");
+        _frenoDescartePagina.SetResult();
+        await descartando.WaitAsync(TimeSpan.FromSeconds(5)).ContinueWith(_ => { });
+    }
     [Fact]
     public async Task El_ambito_descarta_a_todos_los_que_tenian_cambios_aunque_el_primer_descarte_apague_el_HayCambios_del_otro()
     {
