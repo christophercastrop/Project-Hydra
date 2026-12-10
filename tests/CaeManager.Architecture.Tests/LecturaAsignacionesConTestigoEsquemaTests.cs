@@ -99,7 +99,8 @@ public class LecturaAsignacionesConTestigoEsquemaTests
         Sql.Should().NotContain("NOWAIT");
         Posicion("FOR UPDATE SKIP LOCKED;").Should().BeLessThan(Posicion("v_ahora := pg_catalog.clock_timestamp();"),
             "una hora tomada antes de esperar el bloqueo dejaría pasar un testigo caducado o el día anterior");
-        Regex.Matches(Sql, "clock_timestamp").Should().HaveCount(2, "la hora de las comprobaciones y la del consumo");
+        Regex.Matches(Sql, "clock_timestamp").Should().HaveCount(4,
+            "la hora de las comprobaciones, y en la sentencia final el día del gate, la antigüedad y el instante del consumo");
     }
 
     [Fact]
@@ -117,13 +118,15 @@ public class LecturaAsignacionesConTestigoEsquemaTests
     {
         Sql.Should().Contain("SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, v_hoy);")
             .And.Contain("WITH lec AS MATERIALIZED (")
-            .And.Contain("FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, v_hoy) l")
+            // La sentencia final toma su propio día, después de los bloqueos de tabla que pudiera esperar.
+            .And.Contain("FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date) l")
             .And.Contain("AND l.centro_id = v_lec.centro_id),")
             .And.Contain("""
                     consumo AS (
                         UPDATE public."AccesosLecturaInbound" r
                            SET "ConsumidaEnUtc" = pg_catalog.clock_timestamp()
                          WHERE r."Id" = p_testigo AND r."ConsumidaEnUtc" IS NULL
+                           AND r."MomentoUtc" > pg_catalog.clock_timestamp() - interval '30 seconds'
                            AND EXISTS (SELECT 1 FROM lec)
                         RETURNING r."Id")
             """.ReplaceLineEndings("\n"))

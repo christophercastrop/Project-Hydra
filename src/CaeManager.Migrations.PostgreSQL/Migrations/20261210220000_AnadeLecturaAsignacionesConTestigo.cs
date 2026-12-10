@@ -25,7 +25,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <b>El testigo.</b> La v2 no inserta traza: toma con <c>FOR UPDATE SKIP LOCKED</c> la que dejó la reserva (si otra
     /// lectura la tiene bloqueada, no espera y no devuelve filas; esperar y leer la hora antes del bloqueo dejaba pasar un testigo
     /// caducado o el día anterior, revisión de Codex). La hora y el día de las comprobaciones salen de <c>clock_timestamp()</c>
-    /// después de tomar el bloqueo. Exige, en este orden, que
+    /// después de tomar el bloqueo, y la sentencia final las vuelve a leer con su propio reloj, después de tomar los bloqueos de
+    /// tabla que pudiera esperar: repite el gate con el día de ese momento y solo consume un testigo que siga teniendo menos de
+    /// 30 s (revisor-puente). Exige, en este orden, que
     /// exista y sea una reserva (<c>"XidReserva"</c> no nulo), que no esté consumida, que sea de tipo <c>Asignaciones</c> sin
     /// Documento, del mismo contrato, del mismo Tenant lector, usuario y Tenant de origen del contexto firmado, y que tenga menos
     /// de 30 s; después, que <c>pg_xact_status("XidReserva")</c> sea <c>committed</c>. La antigüedad va antes que
@@ -114,7 +116,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 RETURN QUERY
                     WITH lec AS MATERIALIZED (
                         SELECT 1 AS ok
-                          FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, v_hoy) l
+                          FROM public.app_inbound_lectura_del_contrato(v_tce, p_contrato, (pg_catalog.clock_timestamp() AT TIME ZONE 'Europe/Madrid')::date) l
                          WHERE l.tenant_contratista = v_lec.tenant_contratista
                            AND l.consentimiento_id = v_lec.consentimiento_id
                            AND l.centro_id = v_lec.centro_id),
@@ -122,6 +124,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         UPDATE public."AccesosLecturaInbound" r
                            SET "ConsumidaEnUtc" = pg_catalog.clock_timestamp()
                          WHERE r."Id" = p_testigo AND r."ConsumidaEnUtc" IS NULL
+                           AND r."MomentoUtc" > pg_catalog.clock_timestamp() - interval '30 seconds'
                            AND EXISTS (SELECT 1 FROM lec)
                         RETURNING r."Id")
                     SELECT a."Id", a."TrabajadorId", t."Nombre"::text, t."Apellidos"::text,
