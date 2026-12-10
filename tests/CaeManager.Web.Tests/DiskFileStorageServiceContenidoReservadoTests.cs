@@ -123,7 +123,7 @@ public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
         var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200));
         await RetenerFormulariosAsync(presupuesto, 1);
         var servicio = Servicio(presupuesto);
-        // Un fichero donde iría la carpeta del Tenant: la escritura falla después de reservar y cifrar.
+        // Un fichero donde iría la carpeta del Tenant: crearla falla después de reservar y cifrar.
         await File.WriteAllBytesAsync(Path.Combine(_ruta, _tenant.ToString("N")), [0]);
         var pdf = "%PDF-1.4 contenido"u8.ToArray();
 
