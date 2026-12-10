@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
@@ -431,38 +432,66 @@ public class DarDeAltaEmpresaContratistaCommandTests
     }
 
     [Theory]
-    [InlineData(PapelActivo.TenantDeOrigen, true)]
-    [InlineData(PapelActivo.Inbound, true)]
-    [InlineData(PapelActivo.TenantDeOrigen, false)]
-    [InlineData(PapelActivo.Inbound, false)]
+    [InlineData(PapelActivo.TenantDeOrigen, true, false)]
+    [InlineData(PapelActivo.Inbound, true, false)]
+    [InlineData(PapelActivo.TenantDeOrigen, false, false)]
+    [InlineData(PapelActivo.Inbound, false, false)]
+    [InlineData(PapelActivo.TenantDeOrigen, true, true)]
+    [InlineData(PapelActivo.Inbound, true, true)]
+    [InlineData(PapelActivo.TenantDeOrigen, false, true)]
+    [InlineData(PapelActivo.Inbound, false, true)]
     public async Task El_CIF_de_un_Cliente_empresarial_o_una_Subcontrata_sin_relaciones_fuera_de_su_alcance_no_se_reutiliza_ni_se_nombra(
-        PapelActivo papel, bool cliente)
+        PapelActivo papel, bool cliente, bool dadoDeBaja)
     {
         var e = SembrarCartera(_contexto);
-        SembrarClienteNuevoSinRelaciones(cliente: cliente);
+        var empresa = SembrarClienteNuevoSinRelaciones(dadoDeBaja, cliente);
         var alcance = papel == PapelActivo.Inbound ? new AlcanceDatosServiceFalso() : e.AlcanceSoloA();
 
         var resultado = await Handler(alcance: alcance, papel: papel).Handle(
             new DarDeAltaEmpresaContratistaCommand(CifClienteNuevo, "Nombre escrito a mano S.L."), CancellationToken.None);
 
-        resultado.Error.Codigo.Should().Be("Empresa.CifDuplicado", "ni su Id ni su razón social: lo mismo que un CIF repetido de Outbound");
+        // El mismo error, con el mismo texto, esté activa o de baja: solo que existe una Empresa con ese CIF (riesgo residual).
+        resultado.Error.Should().Be(DuplicadosEmpresa.ErrorDuplicado(dadaDeBaja: false),
+            "ni su Id ni su razón social ni si está de baja: lo mismo que un CIF repetido de Outbound");
+        resultado.Error.Mensaje.Should().Be(DuplicadosEmpresa.ErrorDuplicado(dadaDeBaja: false).Mensaje).And.NotContain(empresa.RazonSocial);
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Theory]
-    [InlineData(PapelActivo.TenantDeOrigen)]
-    [InlineData(PapelActivo.Inbound)]
-    public async Task La_razon_social_de_un_Cliente_empresarial_sin_relaciones_dado_de_baja_fuera_de_su_alcance_no_dice_que_esta_de_baja(
-        PapelActivo papel)
+    [InlineData(PapelActivo.TenantDeOrigen, false, "Kappa Cliente Nuevo S.A.")]
+    [InlineData(PapelActivo.TenantDeOrigen, true, "Kappa Cliente Nuevo S.A.")]
+    [InlineData(PapelActivo.TenantDeOrigen, false, "KAPPA cliente nuevo s.a.")]
+    [InlineData(PapelActivo.TenantDeOrigen, true, "KAPPA cliente nuevo s.a.")]
+    [InlineData(PapelActivo.Inbound, false, "KAPPA cliente nuevo s.a.")]
+    [InlineData(PapelActivo.Inbound, true, "KAPPA cliente nuevo s.a.")]
+    public async Task La_razon_social_de_un_Cliente_empresarial_sin_relaciones_fuera_de_su_alcance_responde_igual_este_activo_o_de_baja(
+        PapelActivo papel, bool dadoDeBaja, string razonSocialEscrita)
     {
+        // R2-01, ronda 2: activas y bajas se comparan con el mismo criterio, sin distinguir mayúsculas. Antes una variante de grafía
+        // se rechazaba si la Empresa estaba activa y se creaba si estaba de baja, y eso decía cuál de las dos había.
         var e = SembrarCartera(_contexto);
-        SembrarClienteNuevoSinRelaciones(dadoDeBaja: true);
+        SembrarClienteNuevoSinRelaciones(dadoDeBaja);
         var alcance = papel == PapelActivo.Inbound ? new AlcanceDatosServiceFalso() : e.AlcanceSoloA();
 
         var resultado = await Handler(alcance: alcance, papel: papel).Handle(
-            new DarDeAltaEmpresaContratistaCommand("B10380293", "Kappa Cliente Nuevo S.A."), CancellationToken.None);
+            new DarDeAltaEmpresaContratistaCommand("B10380293", razonSocialEscrita), CancellationToken.None);
 
-        resultado.Error.Codigo.Should().Be("Empresa.RazonSocialDuplicada");
+        resultado.Error.Should().Be(DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false));
+        resultado.Error.Mensaje.Should().Be(DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false).Mensaje);
+        _repositorio.Empresas.Should().NotContain(x => x.Cif == "B10380293", "no se crea ninguna Empresa");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Control_con_el_Tenant_entero_una_variante_de_mayusculas_de_una_baja_pide_restaurarla()
+    {
+        SembrarCartera(_contexto);
+        SembrarClienteNuevoSinRelaciones(dadoDeBaja: true);
+
+        var resultado = await Handler(alcance: new AlcanceDatosServiceFalso()).Handle(
+            new DarDeAltaEmpresaContratistaCommand("B10380293", "KAPPA cliente nuevo s.a."), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("Empresa.RazonSocialDeBaja", "la baja se encuentra sin distinguir mayúsculas");
     }
 
     [Fact]

@@ -6,7 +6,6 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.ImportarEmpresasCo
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
-using CaeManager.Domain.RelacionesEmpresariales;
 using FluentAssertions;
 using FluentValidation;
 using MediatR;
@@ -241,12 +240,20 @@ public class ImportarEmpresasContratistasCommandTests
         resultado.Valor.Filas[0].Motivo.Should().Be("La razón social es obligatoria.");
     }
 
-    [Fact]
-    public async Task El_CIF_de_una_Empresa_fuera_del_alcance_se_rechaza_sin_reutilizarla_ni_nombrarla()
+    /// <summary>
+    /// R2-01: un Cliente empresarial recién dado de alta en Outbound, sin ninguna Relación Empresarial, fuera de la Asignación de
+    /// Cartera. Con el predicado anterior entraba como contraparte libre y la fila salía «Reutilizada» con su Id. Activo o dado
+    /// de baja, el motivo es el mismo texto y no lleva ningún dato suyo.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_CIF_de_un_Cliente_empresarial_sin_relaciones_fuera_del_alcance_se_rechaza_sin_reutilizarlo_ni_nombrarlo(bool dadoDeBaja)
     {
-        var clienteEmpresarialB = Sembrar(Empresa.CrearComoCliente("Beta Cliente empresarial S.A.", CifClienteEmpresarialFueraDeCartera, esCritico: false, notas: null, ejecutivoUsuarioId: null));
-        var subcontrataB = Sembrar(Empresa.CrearComoSubcontrata("Delta Subcontrata de B S.L.", "B10380251", "Gestionada"));
-        _contexto.ListaRelacionesEmpresariales.Add(RelacionEmpresarial.Crear(subcontrataB.Id, clienteEmpresarialB.Id, DateTime.UtcNow));
+        var clienteEmpresarialB = Empresa.CrearComoCliente("Beta Cliente empresarial S.A.", CifClienteEmpresarialFueraDeCartera, esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        if (dadoDeBaja)
+            clienteEmpresarialB.MarcarComoEliminado(Guid.NewGuid());
+        Sembrar(clienteEmpresarialB);
         var carteraVacia = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: [], subcontrataIdsVisibles: []);
 
         var resultado = await ImportarAsync(carteraVacia, filas: new FilaEmpresaContratistaAImportar(2, CifClienteEmpresarialFueraDeCartera, "Nombre escrito a mano S.L."));
@@ -255,10 +262,22 @@ public class ImportarEmpresasContratistasCommandTests
         fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Rechazada);
         fila.EmpresaId.Should().BeNull("el Id de una Empresa que el Gestor CAE no puede elegir no sale de la importación");
         fila.Motivo.Should().Be(DuplicadosEmpresa.ErrorDuplicado(dadaDeBaja: false).Mensaje,
-            "lo mismo que responde el alta mínima, y el alta de Empresa de Outbound, ante un CIF repetido");
-        fila.Motivo.Should().NotContain(clienteEmpresarialB.RazonSocial);
-        _repositorio.Empresas.Should().HaveCount(2);
+            "el mismo texto esté activa o de baja: lo que responde el alta mínima, y el alta de Empresa de Outbound, ante un CIF repetido");
+        fila.Motivo.Should().NotContain(clienteEmpresarialB.RazonSocial).And.NotContain(clienteEmpresarialB.Id.ToString());
+        _repositorio.Empresas.Should().ContainSingle();
         _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Control_con_el_Tenant_entero_el_CIF_de_un_Cliente_empresarial_sin_relaciones_se_reutiliza()
+    {
+        var clienteEmpresarialB = Sembrar(Empresa.CrearComoCliente("Beta Cliente empresarial S.A.", CifClienteEmpresarialFueraDeCartera, esCritico: false, notas: null, ejecutivoUsuarioId: null));
+
+        var resultado = await ImportarAsync(new AlcanceDatosServiceFalso(), filas: new FilaEmpresaContratistaAImportar(2, CifClienteEmpresarialFueraDeCartera, "Nombre escrito a mano S.L."));
+
+        var fila = resultado.Valor.Filas.Should().ContainSingle().Subject;
+        fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Reutilizada);
+        fila.EmpresaId.Should().Be(clienteEmpresarialB.Id);
     }
 
     [Fact]
