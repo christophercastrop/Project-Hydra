@@ -17,6 +17,7 @@ public class ModalFormularioTests : BunitContext
     private const string Pregunta = "¿Descartar cambios?";
 
     private bool _visible = true;
+    private int _cierres;
     private bool _hayCambios;
     private bool _guardando;
     private string? _mensaje;
@@ -35,7 +36,7 @@ public class ModalFormularioTests : BunitContext
         Render<ModalFormulario>(p =>
         {
             p.Add(x => x.Visible, _visible)
-             .Add(x => x.VisibleChanged, v => _visible = v)
+             .Add(x => x.VisibleChanged, v => { _cierres++; _visible = v; })
              .Add(x => x.Titulo, "Nuevo trabajador")
              .Add(x => x.HayCambios, () => _hayCambios)
              .Add(x => x.Guardando, _guardando)
@@ -560,6 +561,34 @@ public class ModalFormularioTests : BunitContext
 
         _visible.Should().BeTrue("un modal Bloqueante solo se sale guardando: la navegación no lo cierra por su cuenta");
         avisos.Should().Be(1, "la pantalla limpia su estado en AlDescartarPorNavegacion");
+    }
+
+    [Fact]
+    public async Task CierraNavegandoAOtraRuta_hace_que_Salir_y_descartar_no_invoque_VisibleChanged_y_avise_a_la_pantalla()
+    {
+        _hayCambios = true;
+        var avisos = 0;
+        var cut = Renderizar(p => p.Add(x => x.CierraNavegandoAOtraRuta, true)
+            .Add(x => x.AlDescartarPorNavegacion, EventCallback.Factory.Create(this, () => avisos++)));
+        var navegacion = Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>();
+
+        await cut.InvokeAsync(() => navegacion.NavigateTo("/trabajadores"));
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Salir y descartar").ClickAsync(new MouseEventArgs());
+
+        _cierres.Should().Be(0, "la pantalla que cierra navegando no navega a su ruta de vuelta antes del destino que se quiso");
+        avisos.Should().Be(1, "la pantalla limpia su estado en AlDescartarPorNavegacion");
+        navegacion.Uri.Should().EndWith("/trabajadores");
+    }
+
+    [Fact]
+    public async Task CierraNavegandoAOtraRuta_no_cambia_Cancelar_sin_cambios_que_sigue_cerrando_por_VisibleChanged()
+    {
+        var cut = Renderizar(p => p.Add(x => x.CierraNavegandoAOtraRuta, true));
+
+        await cut.Find(".modal-pie .boton-secundario").ClickAsync(new MouseEventArgs());
+
+        _cierres.Should().Be(1);
+        _visible.Should().BeFalse();
     }
 
     [Fact]
