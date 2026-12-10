@@ -963,4 +963,88 @@
   <data name="AvVigenciaDesde" xml:space="preserve">
     <value>Des del {0}</value>
   </data>
+  <data name="AcTarjetaPendientes" xml:space="preserve">
+    <value>Pendents de confirmar</value>
+  </data>
+  <data name="AcTarjetaPendientesDetalle" xml:space="preserve">
+    <value>No ocupen màxim fins que es confirmin</value>
+  </data>
+  <data name="AcAsignarTrabajadores" xml:space="preserve">
+    <value>Assignar Treballadors</value>
+  </data>
+  <data name="AcAceptaAntes" xml:space="preserve">
+    <value>Accepta abans el contracte</value>
+  </data>
+  <data name="AcSeccionAsignados" xml:space="preserve">
+    <value>Treballadors assignats al contracte</value>
+  </data>
+  <data name="AcColTrabajador" xml:space="preserve">
+    <value>Treballador</value>
+  </data>
+  <data name="AcColDocumento" xml:space="preserve">
+    <value>Document</value>
+  </data>
+  <data name="AcColAsignacion" xml:space="preserve">
+    <value>Assignació</value>
+  </data>
+  <data name="AcAsignado" xml:space="preserve">
+    <value>Assignat</value>
+  </data>
+  <data name="AcPendienteConfirmar" xml:space="preserve">
+    <value>Pendent de confirmar</value>
+  </data>
+  <data name="AcDni" xml:space="preserve">
+    <value>DNI</value>
+  </data>
+  <data name="AcNie" xml:space="preserve">
+    <value>NIE</value>
+  </data>
+  <data name="AcBuscarTrabajador" xml:space="preserve">
+    <value>Cercar Treballador</value>
+  </data>
+  <data name="AcDarDeAlta" xml:space="preserve">
+    <value>Donar d&apos;alta Treballador</value>
+  </data>
+  <data name="AcTrabajadoresDe" xml:space="preserve">
+    <value>Treballadors de {0}</value>
+  </data>
+  <data name="AcSeleccionados" xml:space="preserve">
+    <value>{0} seleccionats</value>
+  </data>
+  <data name="AcSeleccionados1" xml:space="preserve">
+    <value>1 seleccionat</value>
+  </data>
+  <data name="AcYaAsignado" xml:space="preserve">
+    <value>Ja assignat</value>
+  </data>
+  <data name="AcSeleccionar" xml:space="preserve">
+    <value>Seleccionar {0}</value>
+  </data>
+  <data name="AcAvisoPendientes" xml:space="preserve">
+    <value>Quedaran «Pendent de confirmar»: {0} confirma o rebutja l&apos;assignació. Els documents que ja tinguis s&apos;aporten sols al Centre com a «Pendent de validació»; el que falti ho puges després.</value>
+  </data>
+  <data name="AcAsignarN" xml:space="preserve">
+    <value>Assignar {0} Treballadors</value>
+  </data>
+  <data name="AcAsignar1" xml:space="preserve">
+    <value>Assignar 1 Treballador</value>
+  </data>
+  <data name="AcVacioTitulo" xml:space="preserve">
+    <value>No hi ha Treballadors per assignar</value>
+  </data>
+  <data name="AcVacioTexto" xml:space="preserve">
+    <value>Tots els teus Treballadors ja estan assignats a aquest contracte, o encara no n&apos;has donat d&apos;alta cap.</value>
+  </data>
+  <data name="AcErrorTitulo" xml:space="preserve">
+    <value>No s&apos;ha pogut assignar els Treballadors</value>
+  </data>
+  <data name="AcErrorTexto" xml:space="preserve">
+    <value>No s&apos;ha desat cap assignació. La teva selecció continua marcada: torna-ho a provar.</value>
+  </data>
+  <data name="AcSinPermiso" xml:space="preserve">
+    <value>Només un Administrador de {0} pot assignar o retirar Treballadors. La teva organització gestiona aquesta Empresa contractista, però no decideix per ella. Pots consultar les assignacions des de la llista del contracte.</value>
+  </data>
+  <data name="AcCerrar" xml:space="preserve">
+    <value>Tancar</value>
+  </data>
 </root>

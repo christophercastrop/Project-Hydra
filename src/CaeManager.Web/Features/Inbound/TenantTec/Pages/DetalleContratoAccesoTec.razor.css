@@ -1,0 +1,45 @@
+.ct-error {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+}
+
+.ct-motivo {
+    color: var(--color-text-muted);
+    font: var(--font-caption);
+}
+
+.ct-metricas {
+    display: flex;
+    gap: var(--space-4);
+    margin: var(--space-4) 0;
+}
+
+.ct-lista {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.ct-principal {
+    font-weight: 500;
+}
+
+.ct-secundaria {
+    display: block;
+    font: var(--font-caption);
+    font-weight: 400;
+    color: var(--color-text-muted);
+}
+
+.ct-cifras {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.ct-pie {
+    display: flex;
+    justify-content: flex-end;
+    color: var(--color-text-muted);
+}

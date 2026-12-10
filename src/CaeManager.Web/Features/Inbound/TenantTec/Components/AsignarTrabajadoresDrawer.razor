@@ -1,0 +1,190 @@
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@inject IAsignacionesContratoTenantTec Asignaciones
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject ILogger<AsignarTrabajadoresDrawer> Registro
+
+@* Maqueta «Acceso a Centros · confirmar, asignar y emitir» (2026-12-05), tableros 2.2 (selección) y 2.4 (vacío, error, carga y
+   sin permiso). Sin el bloque del máximo de 2.2 ni el aviso de 2.3: el Tenant TEC todavía no lee el máximo del contrato, y un
+   máximo en blanco «no limita nada y el drawer no muestra aviso» (regla de 2.3). *@
+<DrawerFormulario Visible="Visible" VisibleChanged="CambiarVisibleAsync" Titulo="@Textos["AcAsignarTrabajadores"]" Ancho="AnchoDrawer.Ancho"
+                  Subtitulo="@($"{Detalle.Centro} · {Detalle.Cliente}")" HayCambios="() => _seleccion.Count > 0"
+                  Guardando="_enviando" Cargando="_enviando" FilasCargando="7" MotivoCargando="@Textos["AcAsignarTrabajadores"]"
+                  TextoGuardando="@Textos["AcAsignarTrabajadores"]" MensajeError="@MensajeError"
+                  SinContenido="SinContenido" MotivoGuardarDeshabilitado="@MotivoDeshabilitado" MostrarGuardar="!_sinPermiso && Libres.Count > 0"
+                  TextoGuardar="@TextoPrimario" TextoCancelar="@(_sinPermiso ? Textos["AcCerrar"] : Textos["Cancelar"])" OnGuardar="AsignarAsync">
+    <div class="atd-fila">
+        <BuscadorLista @bind-Valor="_busqueda" Placeholder="@Textos["AcBuscarTrabajador"]" />
+        @* Hueco declarado del design system: «Dar de alta Trabajador» va sin icono. *@
+        <Boton Variante="VarianteBoton.Fantasma" Href="/trabajadores">@Textos["AcDarDeAlta"]</Boton>
+    </div>
+    <div class="atd-seleccion">
+        <div class="atd-seleccion-cab">
+            @if (Detalle.EmpresaPropia is { } empresa)
+            {
+                <strong>@Textos["AcTrabajadoresDe", empresa]</strong>
+            }
+            <span class="atd-meta atd-der" data-seleccionados>@TextoSeleccionados</span>
+        </div>
+        @foreach (var t in Visibles)
+        {
+            var marcado = t.YaAsignado || _seleccion.Contains(t.TrabajadorId);
+            <label @key="t.TrabajadorId" class="atd-sel-fila @(t.YaAsignado ? "bloqueada" : marcado ? "marcada" : null)"
+                   data-trabajador="@t.TrabajadorId">
+                <input type="checkbox" checked="@marcado" disabled="@t.YaAsignado"
+                       aria-label="@Textos["AcSeleccionar", t.Trabajador]" @onchange="() => Alternar(t)" />
+                <span class="atd-sel-txt">
+                    <strong>@t.Trabajador</strong>
+                    @if (!string.IsNullOrWhiteSpace(t.Puesto))
+                    {
+                        <span class="atd-meta">@t.Puesto</span>
+                    }
+                </span>
+                @if (t.YaAsignado)
+                {
+                    <span class="atd-meta">@Textos["AcYaAsignado"]</span>
+                }
+            </label>
+        }
+    </div>
+    <div class="atd-aviso-info" role="note">
+        <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["AcAvisoPendientes", Detalle.Cliente]</span>
+    </div>
+</DrawerFormulario>
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter, EditorRequired] public DetalleContratoTec Detalle { get; set; } = default!;
+
+    /// <summary>Tras asignar: la página vuelve a leer el contrato.</summary>
+    [Parameter] public EventCallback AlAsignar { get; set; }
+
+    private readonly HashSet<Guid> _seleccion = [];
+    private string _busqueda = string.Empty;
+    private bool _enviando;
+    private bool _error;
+    private bool _sinPermiso;
+
+    private IReadOnlyList<TrabajadorAsignableTec> Libres => Detalle.Trabajadores.Where(t => !t.YaAsignado).ToList();
+
+    private IReadOnlyList<TrabajadorAsignableTec> Visibles
+    {
+        get
+        {
+            var termino = _busqueda.Trim();
+            return Detalle.Trabajadores
+                .Where(t => termino.Length == 0 || t.Trabajador.Contains(termino, StringComparison.CurrentCultureIgnoreCase))
+                .ToList();
+        }
+    }
+
+    private string Empresa => Detalle.EmpresaPropia ?? string.Empty;
+
+    /// <summary>Todo o nada (2.4, «Error»): no se guardó ninguna y la selección sigue marcada.</summary>
+    private string? MensajeError => _error ? $"{Textos["AcErrorTitulo"]}. {Textos["AcErrorTexto"]}" : null;
+
+    /// <summary>«Sin permiso» y «Vacío» (2.4) van en lugar de la lista; sin selección, el contador dice por qué no se puede asignar.</summary>
+    private RenderFragment? SinContenido
+    {
+        get
+        {
+            if (_sinPermiso)
+            {
+                return @<div class="atd-aviso-info" role="note" data-sin-permiso>
+                    <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["AcSinPermiso", Empresa]</span>
+                </div>;
+            }
+
+            if (Libres.Count == 0)
+            {
+                @* Hueco declarado del design system: «Dar de alta Trabajador» va sin icono. *@
+                return @<EstadoVacio NombreIcono="trabajadores" Titulo="@Textos["AcVacioTitulo"]" Descripcion="@Textos["AcVacioTexto"]">
+                    <Accion>
+                        <Boton Variante="VarianteBoton.Secundario" Href="/trabajadores">@Textos["AcDarDeAlta"]</Boton>
+                    </Accion>
+                </EstadoVacio>;
+            }
+
+            return null;
+        }
+    }
+    // shortcut: sin texto propio para «Asignar» deshabilitado, el motivo es el contador («0 seleccionados»), el título de «Sin permiso» o el de «Vacío»; cuando la maqueta dé un motivo, usarlo.
+    private string? MotivoDeshabilitado => _sinPermiso
+        ? Textos["AcSinPermiso", Empresa]
+        : Libres.Count == 0 ? Textos["AcVacioTitulo"] : _seleccion.Count == 0 ? TextoSeleccionados : null;
+
+    private string TextoSeleccionados => _seleccion.Count == 1 ? Textos["AcSeleccionados1"] : Textos["AcSeleccionados", _seleccion.Count];
+
+    /// <summary>«Asignar 2 Trabajadores»; sin selección (y en «Carga»), «Asignar Trabajadores».</summary>
+    private string TextoPrimario => _enviando || _seleccion.Count == 0
+        ? Textos["AcAsignarTrabajadores"]
+        : _seleccion.Count == 1 ? Textos["AcAsignar1"] : Textos["AcAsignarN", _seleccion.Count];
+
+    private void Alternar(TrabajadorAsignableTec t)
+    {
+        if (t.YaAsignado || _enviando)
+        {
+            return;
+        }
+
+        if (!_seleccion.Remove(t.TrabajadorId))
+        {
+            _seleccion.Add(t.TrabajadorId);
+        }
+    }
+
+    private async Task AsignarAsync()
+    {
+        if (_enviando || _seleccion.Count == 0)
+        {
+            return;
+        }
+
+        _enviando = true;
+        _error = false;
+        try
+        {
+            var resultado = await Asignaciones.AsignarAsync(Detalle.ContratoAccesoId, Detalle.CentroId, _seleccion.ToList());
+            switch (resultado)
+            {
+                case ResultadoAsignacionTec.Hecho:
+                    _seleccion.Clear();
+                    await AlAsignar.InvokeAsync();
+                    await VisibleChanged.InvokeAsync(false);
+                    break;
+                case ResultadoAsignacionTec.SinPermiso:
+                    _sinPermiso = true;
+                    break;
+                default:
+                    _error = true;
+                    break;
+            }
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            Registro.LogError(excepcion, "No se ha podido asignar Trabajadores a un contrato de acceso del Tenant TEC.");
+            _error = true;
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+
+    private Task CerrarAsync() => CambiarVisibleAsync(false);
+
+    private async Task CambiarVisibleAsync(bool visible)
+    {
+        if (!visible)
+        {
+            _seleccion.Clear();
+            _busqueda = string.Empty;
+            _error = false;
+        }
+
+        await VisibleChanged.InvokeAsync(visible);
+    }
+}
