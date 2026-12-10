@@ -82,6 +82,10 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     private bool HayDatos => !_cargando && !_errorCarga && _todos is not null;
 
+    // Sin documentos, el vacío de «ningún Centro ha publicado»; con documentos y nada visible, el vacío por filtro.
+    private bool HayFiltrosActivos =>
+        _busqueda.Trim().Length > 0 || _centro.Length > 0 || _modalidad.Length > 0 || !string.IsNullOrEmpty(_acuse);
+
     // Sin poder leerlo, se ofrece: el cajón dice por qué no hay Centros y el Command sigue siendo la barrera.
     private bool PuedePublicar => _errorCentros || _publicacion?.PuedePublicar == true;
 

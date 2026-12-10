@@ -55,7 +55,7 @@
                           EtiquetaAccesible="@Textos["FiltrarAcuses"]" />
         </section>
 
-        @if (_visibles.Count == 0)
+        @if (_visibles.Count == 0 && HayFiltrosActivos)
         {
             <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinCoincidenciasTitulo"]" Descripcion="@Textos["SinCoincidenciasDescripcion"]">
                 <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="LimpiarAsync">@Textos["QuitarFiltros"]</Boton></Accion>

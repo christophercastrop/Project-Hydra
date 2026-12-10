@@ -145,7 +145,7 @@
     <value>En publicar es crea la {0}: {1} Empreses contractistes tornen a donar el seu acusament.</value>
   </data>
   <data name="TituloModal" xml:space="preserve">
-    <value>Publicar la {0} de «{1}»</value>
+    <value>Publicació de la {0} de «{1}»</value>
   </data>
   <data name="PublicarVersionNueva" xml:space="preserve">
     <value>Publicar versió nova</value>
