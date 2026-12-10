@@ -57,9 +57,11 @@ public partial class InformacionDelCentroPagina : IDisposable
     private int _formulario;
 
     // El PDF elegido se retiene con su reserva del presupuesto de memoria (compartido entre Tenants) hasta sustituirlo, cerrar
-    // el cajón o el modal, o desmontar la página. Se suelta ANTES de publicar: el almacenamiento reserva por su cuenta y
-    // esperaría a esta reserva (ArchivoSubidoReservado); si la publicación falla, se vuelve a reservar. Tanto la lectura como
-    // esa nueva reserva esperan con _enVuelo, que cancelan la X, otra elección y el desmontaje.
+    // el cajón o el modal, o desmontar la página. Mientras se publica, la reserva pasa a la publicación y dura hasta que el
+    // Command vuelve, porque hasta entonces el Command retiene los mismos bytes (Codex, ronda 3): cerrar, elegir otro PDF o
+    // desmontar durante la publicación ya no la sueltan antes de tiempo. Si la publicación falla y el PDF sigue elegido en el
+    // mismo formulario, la reserva vuelve a él; si no, se suelta. La lectura espera con _enVuelo, que cancelan la X, otra
+    // elección y el desmontaje.
     private ReservaMemoriaDocumentos? _reserva;
     private CancellationTokenSource? _enVuelo;
     private int _seleccionArchivo;
@@ -115,9 +117,9 @@ public partial class InformacionDelCentroPagina : IDisposable
         ? null
         : _errorCentros ? Textos["ErrorCentros"].Value : _publicacion!.Centros.Count == 0 ? Textos["SinCentros"].Value : null;
 
-    // Sin hueco para volver a reservar el PDF tras un rechazo, el modal se queda sin nada que publicar: «Publicar versión nueva»
-    // se deshabilita y el motivo se ve en el modal; se cierra y se vuelve a «Editar documento», que parte de la lista recargada.
-    // Texto aprobado por Chris el 2026-12-10.
+    // Guarda: un modal sin PDF retenido no tiene nada que publicar. «Publicar versión nueva» se deshabilita y el motivo se ve en
+    // el modal; se cierra y se vuelve a «Editar documento». Tras un rechazo el PDF conserva su reserva (Codex, ronda 3), así que
+    // hoy ningún camino deja el modal sin PDF. Texto aprobado por Chris el 2026-12-10.
     private string? MotivoSinPdf => _archivo is null
         ? Textos["VuelveAElegirPdf", Textos["EditarDocumento"].Value].Value
         : null;
@@ -168,6 +170,14 @@ public partial class InformacionDelCentroPagina : IDisposable
         {
             _cargando = false;
         }
+    }
+
+    // «Reintentar» de la lista vuelve a leer también los Centros si su lectura había fallado (Codex, ronda 3).
+    private async Task ReintentarAsync()
+    {
+        await CargarAsync();
+        if (_errorCentros)
+            await CargarCentrosAsync();
     }
 
     private async Task CargarCentrosAsync()
@@ -339,23 +349,29 @@ public partial class InformacionDelCentroPagina : IDisposable
     }
 
     /// <summary>
-    /// Tras una publicación fallida, vuelve a reservar el PDF que sigue elegido, sin esperar: con hueco, sigue elegido con su
-    /// reserva; sin hueco, se sueltan sus bytes y el formulario queda «sin PDF» (hay que volver a elegirlo). Así nunca hay bytes
-    /// retenidos sin reserva con el formulario abierto (Codex, ronda 2).
+    /// La reserva del PDF pasa del formulario a la publicación: desde aquí solo la suelta <see cref="DevolverReserva"/>, cuando el
+    /// Command ha vuelto y ya no retiene los bytes (Codex, ronda 3).
     /// </summary>
-    private void RetenerArchivo(ArchivoInformacion archivo, int seleccion)
+    private ReservaMemoriaDocumentos? TomarReserva()
     {
-        if (_desechado || seleccion != _seleccionArchivo)
-            return;
+        var reserva = _reserva;
+        _reserva = null;
+        return reserva;
+    }
 
-        if (PresupuestoMemoria.TryReservar(archivo.Contenido.Length, out var reserva))
+    /// <summary>
+    /// Con el Command ya de vuelta: si falló y el mismo PDF sigue elegido en el formulario, la reserva vuelve a él (sin reservar
+    /// de nuevo); si se publicó, o el PDF se cambió, se cerró el formulario o se desmontó la página, se suelta.
+    /// </summary>
+    private void DevolverReserva(ReservaMemoriaDocumentos? reserva, ArchivoInformacion archivo, int seleccion, bool publicado)
+    {
+        if (!publicado && !_desechado && seleccion == _seleccionArchivo && ReferenceEquals(_archivo, archivo) && _reserva is null)
         {
             _reserva = reserva;
             return;
         }
 
-        _archivo = null;
-        _errPdf = PresupuestoMemoriaAgotadoException.MensajeUsuario;
+        reserva?.Dispose();
     }
     // Cerrar el cajón (sin pasar al modal) o el modal descarta el PDF elegido, devuelve su memoria y cierra el formulario.
     private void SoltarSiSeCerro()
@@ -408,16 +424,26 @@ public partial class InformacionDelCentroPagina : IDisposable
         _guardando = true;
         var formulario = _formulario;
         var seleccion = _seleccionArchivo;
-        SoltarReserva();
+        var reserva = TomarReserva();
         try
         {
-            var resultado = await Servicio.PublicarAsync(centro.Id, _tituloForm, _tipoForm, _modalidadForm, archivo);
+            ResultadoPublicacion resultado;
+            var publicado = false;
+            try
+            {
+                resultado = await Servicio.PublicarAsync(centro.Id, _tituloForm, _tipoForm, _modalidadForm, archivo);
+                publicado = resultado.Exito;
+            }
+            finally
+            {
+                DevolverReserva(reserva, archivo, seleccion, publicado);
+            }
+
             var mismoFormulario = formulario == _formulario;
             if (!resultado.Exito)
             {
                 if (mismoFormulario)
                     _errorFormulario = resultado.Error;
-                RetenerArchivo(archivo, seleccion);
                 return;
             }
 
@@ -447,16 +473,26 @@ public partial class InformacionDelCentroPagina : IDisposable
         _errorPublicar = null;
         var formulario = _formulario;
         var seleccion = _seleccionArchivo;
-        SoltarReserva();
+        var reserva = TomarReserva();
         try
         {
-            var resultado = await Servicio.PublicarVersionAsync(ed.Id, ed.Token, archivo, _cambioForm);
+            ResultadoPublicacion resultado;
+            var publicado = false;
+            try
+            {
+                resultado = await Servicio.PublicarVersionAsync(ed.Id, ed.Token, archivo, _cambioForm);
+                publicado = resultado.Exito;
+            }
+            finally
+            {
+                DevolverReserva(reserva, archivo, seleccion, publicado);
+            }
+
             var mismoFormulario = formulario == _formulario;
             if (!resultado.Exito)
             {
                 if (mismoFormulario)
                     _errorPublicar = resultado.Error;
-                RetenerArchivo(archivo, seleccion);
                 // Un conflicto (otra persona publicó) deja la versión y el token vistos viejos: la lista se recarga para que
                 // «Editar documento» parta de la vigente.
                 await CargarAsync();

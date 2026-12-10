@@ -25,6 +25,17 @@
     </CabeceraListado>
     <p class="inbound-secundario" data-pieza="subtitulo-informacion">@Textos["Subtitulo"]</p>
 
+    @* Sin la lectura de los Centros no se ofrece publicar: el aviso se ve fuera del cajón, con su «Reintentar» (Codex, ronda 3). *@
+    @if (_errorCentros && !_cargando)
+    {
+        <SoloConEscritura>
+            <div data-pieza="error-centros">
+                <AvisoFormulario EnPanel="true" Mensaje="@Textos["ErrorCentros"].Value" />
+                <Boton Variante="VarianteBoton.Secundario" OnClick="CargarCentrosAsync" data-accion="reintentar-centros">@Comunes["Reintentar"]</Boton>
+            </div>
+        </SoloConEscritura>
+    }
+
     @if (_cargando)
     {
         <EstadoCargando Filas="4" />
@@ -32,7 +43,7 @@
     else if (_errorCarga || _todos is null)
     {
         <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDescripcion"]">
-            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Comunes["Reintentar"]</Boton></Accion>
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarAsync">@Comunes["Reintentar"]</Boton></Accion>
         </EstadoVacio>
     }
     else if (_todos.Count == 0)
