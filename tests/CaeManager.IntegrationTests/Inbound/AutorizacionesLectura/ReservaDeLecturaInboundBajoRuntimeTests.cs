@@ -183,6 +183,42 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Con_un_usuario_de_un_Operador_CAE_externo_la_reserva_guarda_su_Tenant_de_origen()
+    {
+        var operadorExterno = Guid.NewGuid();
+        Guid? testigo;
+        await using (var contexto = Contexto(_tce.Id, _gestorTce, tenantOrigen: operadorExterno))
+            testigo = await ReservarAsync(contexto, "Listado", _contrato, null);
+
+        testigo.Should().NotBeNull("control: el gate está abierto para el Tenant beneficiario");
+        var traza = await ReservaAsync(testigo!.Value);
+        traza.Should().NotBeNull();
+        (traza!.TenantLectorId, traza.TenantOrigenLectorId, traza.UsuarioId).Should().Be((_tce.Id, (Guid?)operadorExterno, _gestorTce),
+            "el Tenant lector es el Tenant beneficiario sobre el que opera; el de origen, el del Operador CAE externo del usuario");
+    }
+
+    [Fact]
+    public async Task Con_synchronous_commit_off_la_reserva_lo_sube_a_local_hasta_el_final_de_la_transaccion()
+    {
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        await contexto.Database.OpenConnectionAsync();
+        await contexto.Database.ExecuteSqlRawAsync("SET synchronous_commit = off");
+        await using (var transaccion = await contexto.Database.BeginTransactionAsync())
+        {
+            (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit')")).Should().Be("off", "control: la sesión lo tiene apagado");
+            (await ReservarAsync(contexto, "Listado", _contrato, null)).Should().NotBeNull();
+            (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit')"))
+                .Should().Be("local", "el cambio sobrevive a la salida de la función y llega al commit de la reserva");
+            await transaccion.CommitAsync();
+        }
+
+        (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit')"))
+            .Should().Be("off", "es local a la transacción: la sesión vuelve a su valor");
+        (await ReservarAsync(contexto, "Listado", Guid.NewGuid(), null)).Should().BeNull();
+        (await EscalarAsync(contexto, "SELECT current_setting('synchronous_commit')"))
+            .Should().Be("off", "sin gate no hay inserción y no lo toca");
+    }
+    [Fact]
     public async Task Sin_contexto_firmado_la_reserva_responde_42501()
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
@@ -401,7 +437,7 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     private static async Task<string> EscalarAsync(CaeManagerDbContext contexto, string sql) =>
-        (await contexto.Database.SqlQueryRaw<string>($"SELECT ({sql}) AS \"Value\"").ToListAsync()).Single();
+        (await contexto.Database.SqlQueryRaw<string>("SELECT (" + sql + ") AS \"Value\"").ToListAsync()).Single();
 
     private async Task<string> DecidirAsync(Guid asignacion, bool confirmar)
     {
@@ -460,9 +496,9 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, Guid? tenantOrigen = null)
     {
-        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId) : null;
+        ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantOrigen ?? tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),

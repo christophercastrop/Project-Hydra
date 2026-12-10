@@ -15,9 +15,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <b>Esta PR: solo el esquema y la reserva, que todavía no llama nadie.</b> <c>AccesosLecturaInbound</c> gana
     /// <c>"XidReserva" xid8</c> y <c>"ConsumidaEnUtc" timestamptz</c>, que admiten nulos: las trazas anteriores y las que siguen
     /// escribiendo las lecturas v1 quedan con los dos a NULL. Las columnas no entran en el modelo de EF Core, como las de
-    /// <c>AlcanceDeConcesionSoloEnSuCreacion</c>: ni el dominio ni la aplicación las leen ni las escriben, solo las funciones de
-    /// la base, así que no cambian el modelo ni el snapshot y la ranura anterior no nota el cambio. Ningún lector de C#
-    /// cambia.
+    /// <c>AlcanceDeConcesionSoloEnSuCreacion</c>: solo las escriben funciones de la base y ni el dominio ni la aplicación las
+    /// usan, así que no cambian el modelo ni el snapshot y la ranura anterior no nota el cambio. Ningún lector de C# cambia.
+    /// El <c>SELECT</c> de tabla que ya tienen <c>cae_app_runtime</c> y <c>cae_app_soporte</c> las cubre: con el contexto en el
+    /// Tenant TEC, la RLS deja ver de sus trazas también si eran reservas y, desde la PR 2, si se consumieron. No dice nada de
+    /// otro Tenant que la fila no diga ya.
     /// </para>
     /// <para>
     /// <b>Reserva.</b> <c>app_inbound_reservar_lectura(p_tipo, p_contrato, p_documento)</c> con el contrato de las vecinas
@@ -38,9 +40,18 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// <b>Sin guarda de transacción del llamante.</b> La reserva no entrega datos: si la transacción que la contiene hace
     /// rollback, la traza y el testigo desaparecen juntos y la <c>_v2</c> no encontrará el testigo; si sigue abierta,
-    /// <c>pg_xact_status</c> dará <c>in progress</c> y la <c>_v2</c> lo rechazará. Por eso no hace falta, ni en la base ni en el
-    /// lector de la PR 2, rechazar la transacción ambiental en la reserva. Lo que sí cubre el aislamiento es que el gate vea las
-    /// revocaciones ya confirmadas.
+    /// <c>pg_xact_status</c> dará <c>in progress</c> y la <c>_v2</c> lo rechazará. Por eso la base no rechaza aquí la
+    /// transacción del llamante; el lector de la PR 2 sigue sujeto a <c>ExigirFueraDeTransaccion</c>
+    /// (<c>LectoresInboundGuardadosTests</c>). Lo que sí cubre el aislamiento es que el gate vea las revocaciones ya confirmadas.
+    /// </para>
+    /// <para>
+    /// <b>Commit duradero.</b> «Confirmada» para <c>pg_xact_status</c> no es «en disco» si la sesión tiene
+    /// <c>synchronous_commit = off</c>, que cualquier rol puede poner: la reserva saldría confirmada antes de escribirse el WAL, y
+    /// una caída después de entregar los datos perdería la traza. Por eso, si lo encuentra en <c>off</c>, lo sube a
+    /// <c>local</c> hasta el final de la transacción (<c>set_config(..., true)</c>; una cláusula <c>SET</c> de la función se
+    /// desharía antes del commit). <c>local</c> exige el volcado local y no rebaja los modos remotos. Residual: dentro de una
+    /// transacción explícita, quien llama puede volver a bajarlo antes del <c>COMMIT</c>; el lector de la PR 2 llama en
+    /// autocommit.
     /// </para>
     /// <para>
     /// <b>EXECUTE sin consumidor.</b> El runtime puede llamarla desde esta PR aunque ningún lector lo haga todavía. Lo que
@@ -100,6 +111,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 SELECT * INTO v_lec FROM public.app_inbound_lectura_del_contrato(v_lector, p_contrato, v_hoy);
                 IF NOT FOUND THEN
                     RETURN NULL;
+                END IF;
+                IF pg_catalog.current_setting('synchronous_commit') = 'off' THEN
+                    PERFORM pg_catalog.set_config('synchronous_commit', 'local', true);
                 END IF;
                 v_testigo := public.app_inbound_nuevo_id();
                 WITH lec AS MATERIALIZED (

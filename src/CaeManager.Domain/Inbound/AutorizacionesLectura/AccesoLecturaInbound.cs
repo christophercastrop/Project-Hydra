@@ -39,8 +39,8 @@ public enum TipoAccesoLecturaInbound
 /// las asignaciones de Trabajadores al contrato), con el Tenant lector, el
 /// Tenant de origen y el usuario del contexto firmado, nunca de un parámetro. Desde <c>AnadeReservaDeLecturaInbound</c> también
 /// la inserta <c>app_inbound_reservar_lectura</c>, que todavía no llama nadie: una traza reservada, con la transacción que la
-/// insertó en la columna <c>XidReserva</c> y su consumo en <c>ConsumidaEnUtc</c>. Esas dos columnas solo las leen y escriben
-/// funciones de la base, y no entran en este modelo. <c>cae_app_runtime</c> y
+/// insertó en la columna <c>XidReserva</c> y su consumo en <c>ConsumidaEnUtc</c>. Esas dos columnas solo las escriben
+/// funciones de la base y no entran en este modelo; el <c>SELECT</c> de tabla de los roles de aplicación también las cubre. <c>cae_app_runtime</c> y
 /// <c>cae_app_soporte</c> solo tienen <c>SELECT</c>: la aplicación lo lee y nadie lo reescribe. Por eso no hay
 /// constructor público ni métodos: EF solo la materializa.
 /// </para>

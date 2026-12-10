@@ -89,7 +89,7 @@ public class ReservaDeLecturaInboundEsquemaTests
     {
         Sql.Should().Contain("v_testigo := public.app_inbound_nuevo_id();")
             .And.Contain("""INSERT INTO public."AccesosLecturaInbound" """)
-            .And.Contain(""""XidReserva", "ConsumidaEnUtc")""")
+            .And.Contain("\"XidReserva\", \"ConsumidaEnUtc\")")
             .And.Contain("SELECT v_testigo, v_lec.tenant_contratista, NULL::uuid, v_lec.consentimiento_id, p_contrato,")
             .And.Contain("v_lector, NULLIF(public.app_ctx_tenant_origen_id(), v_lector), v_usuario, p_documento, p_tipo, pg_catalog.clock_timestamp(),")
             .And.Contain("pg_catalog.pg_current_xact_id(), NULL::timestamp with time zone")
@@ -98,11 +98,21 @@ public class ReservaDeLecturaInboundEsquemaTests
     }
 
     [Fact]
+    public void Con_synchronous_commit_off_la_reserva_lo_sube_a_local_hasta_el_commit_y_antes_de_insertar()
+    {
+        const string sube = "IF pg_catalog.current_setting('synchronous_commit') = 'off' THEN\n        PERFORM pg_catalog.set_config('synchronous_commit', 'local', true);\n    END IF;";
+        Sql.Should().Contain(sube, "is_local = true dura hasta el final de la transacción; una cláusula SET de la función no llegaría al commit")
+            .And.NotContain("SET synchronous_commit");
+        Sql.IndexOf("'synchronous_commit', 'local', true", StringComparison.Ordinal).Should().BeLessThan(
+            Sql.IndexOf("INSERT ", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Solo_el_runtime_ejecuta_la_reserva()
     {
         Sql.Should().EndWith(
             "REVOKE ALL ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;\n" +
-            "GRANT EXECUTE ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) TO cae_app_runtime;\n");
+            "GRANT EXECUTE ON FUNCTION public.app_inbound_reservar_lectura(text, uuid, uuid) TO cae_app_runtime;");
         Regex.Matches(Sql, "GRANT ").Should().HaveCount(1);
     }
 
