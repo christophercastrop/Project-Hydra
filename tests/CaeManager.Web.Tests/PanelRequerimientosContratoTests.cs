@@ -1,0 +1,374 @@
+using Bunit;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.Configuracion.Components;
+using FluentAssertions;
+using MediatR;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CaeManager.Web.Tests;
+
+/// <summary>
+/// La pestaña «Requerimientos» del contrato de acceso con «No aplica» dentro de la fila del requisito (tarjetas 3 y 11; DL
+/// 2026-11-13), sobre el backend real: la lectura (B-11), los respaldos elegibles (D-23, DL 2026-12-10) y Marcar y Editar
+/// (B-16). El mediador es falso y responde lo que el servidor respondería; los datos son ficticios.
+/// </summary>
+public class PanelRequerimientosContratoTests : BunitContext
+{
+    private static readonly Guid ContratoId = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
+    private static readonly DateOnly Hoy = new(2026, 11, 17);
+
+    private readonly MediatorFalso _mediador = new();
+    private readonly RespaldoNoAplicaDto _acta = new(Guid.NewGuid(), "Acta de autorización", new DateOnly(2026, 11, 10), null);
+
+    public PanelRequerimientosContratoTests()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        Services.AddScoped<ToastService>();
+        Services.AddScoped<IMediator>(_ => _mediador);
+        _mediador.Respaldos = [_acta];
+    }
+
+    private static RequisitoNoAplicaContratoDto Requisito(
+        string nombre, bool admite = true, EntidadRequisito entidad = EntidadRequisito.Empresa, params NoAplicaVigenteDto[] noAplica) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, Guid.NewGuid(), nombre, entidad,
+            admite ? OrigenRequisito.Convenio : OrigenRequisito.LegalN1, admite ? NivelExigencia.N2 : NivelExigencia.N1,
+            BloqueaAcceso: true, admite, noAplica);
+
+    private static NoAplicaVigenteDto NoAplica(Guid respaldo, Guid? sujeto = null, DateOnly? hasta = null) =>
+        new(Guid.NewGuid(), Guid.NewGuid(), sujeto, "Cubierta por la póliza del grupo", "Ricardo Ainsa Bel", "Director de operaciones",
+            respaldo, new DateOnly(2026, 11, 1), hasta);
+
+    private void Contrato(bool cerrado = false, params RequisitoNoAplicaContratoDto[] requisitos) =>
+        _mediador.Lectura = new RequisitosNoAplicaContratoDto(ContratoId, cerrado, Hoy, requisitos);
+
+    private IRenderedComponent<PanelRequerimientosContrato> Panel(string rol = Roles.GestorCae, bool soloLectura = false)
+    {
+        this.ConRolDeEscritura(rol);
+        return Render<PanelRequerimientosContrato>(p => p
+            .Add(c => c.ContratoId, ContratoId).Add(c => c.SoloLectura, soloLectura).Add(c => c.Empresa, "Montajes Moncayo S.L."));
+    }
+
+    private static AngleSharp.Dom.IElement Boton<T>(IRenderedComponent<T> cut, string accion) where T : Microsoft.AspNetCore.Components.IComponent =>
+        cut.Find($"[data-accion={accion}]");
+
+    // CampoTexto retrasa ValorChanged mientras se escribe y lo entrega al perder el foco.
+    private static void Escribir(IRenderedComponent<PanelRequerimientosContrato> cut, string placeholder, string texto)
+    {
+        cut.Find($"input[placeholder='{placeholder}']").Input(texto);
+        cut.Find($"input[placeholder='{placeholder}']").Blur();
+    }
+
+    private static void Rellenar(IRenderedComponent<PanelRequerimientosContrato> cut, Guid respaldo)
+    {
+        cut.Find("textarea").Input("  La póliza del grupo ya cubre este Centro ");
+        Escribir(cut, "Nombre y apellidos", "Ana Ruiz");
+        Escribir(cut, "Cargo de quien autoriza", "Directora de PRL");
+        cut.Find("[data-pieza=respaldo] select").Change(respaldo.ToString());
+    }
+
+    // ── Lectura ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Pinta_las_filas_del_servidor_con_su_No_aplica_vigente_y_el_N1_sale_sin_la_opcion()
+    {
+        var n1 = Requisito("Certificado de estar al corriente con la TGSS", admite: false);
+        var conNoAplica = Requisito("Póliza de responsabilidad civil", noAplica: NoAplica(_acta.DocumentoId, hasta: new DateOnly(2026, 12, 31)));
+        var libre = Requisito("Formación en trabajos en altura", entidad: EntidadRequisito.Trabajador);
+        Contrato(requisitos: [n1, conNoAplica, libre]);
+
+        var cut = Panel();
+
+        var filas = cut.FindAll("tbody tr");
+        filas.Should().HaveCount(3);
+        filas[0].TextContent.Should().Contain("Se exige");
+        var marcarN1 = filas[0].QuerySelector("button")!;
+        marcarN1.HasAttribute("disabled").Should().BeTrue("AdmiteNoAplica falso (N1) es la única regla, y la da el servidor");
+        marcarN1.GetAttribute("title").Should().Be("Requisito legal: siempre se exige");
+        marcarN1.Click();
+        cut.FindAll("[data-pieza=fila-no-aplica]").Should().BeEmpty();
+
+        filas[1].TextContent.Should().Contain("No exigido en este contrato")
+            .And.Contain("Se aplica a: todo el contrato de acceso · hasta el 31/12/2026 · Autorizado por Ricardo Ainsa Bel, Director de operaciones · Respaldo: Acta de autorización");
+        filas[1].QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Equal("Editar excepción");
+        filas[2].TextContent.Should().Contain("Formación en trabajos en altura").And.Contain("Trabajador").And.Contain("Centro");
+        filas[2].QuerySelector("button")!.TextContent.Trim().Should().Be("Dejar de exigir requisito");
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Single().ContratoAccesoId.Should().Be(ContratoId);
+    }
+
+    [Fact]
+    public void Un_No_aplica_de_un_solo_Trabajador_no_cambia_el_estado_y_deja_marcar_el_de_todo_el_contrato()
+    {
+        Contrato(requisitos: Requisito("Aptitud médica", entidad: EntidadRequisito.Trabajador,
+            noAplica: NoAplica(_acta.DocumentoId, sujeto: Guid.NewGuid())));
+
+        var cut = Panel();
+
+        var fila = cut.Find("tbody tr");
+        fila.TextContent.Should().Contain("Se exige").And.Contain("Se aplica a: un Trabajador concreto · permanente");
+        fila.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Equal("Dejar de exigir requisito", "Editar excepción");
+        Boton(cut, "editar").GetAttribute("aria-label").Should().Be("Editar excepción de un Trabajador concreto");
+    }
+
+    [Fact]
+    public void Sin_requisitos_o_sin_lectura_enseña_el_estado_vacio_y_ninguna_fila()
+    {
+        Contrato();
+        Panel().Markup.Should().Contain("Este contrato no tiene requerimientos");
+
+        _mediador.Lectura = null;
+        Render<PanelRequerimientosContrato>(p => p.Add(c => c.ContratoId, ContratoId)).FindAll("table").Should().BeEmpty();
+    }
+
+    // ── Marcar ───────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Marcar_pide_motivo_quien_autoriza_y_respaldo_y_envia_el_Command_de_todo_el_contrato()
+    {
+        var requisito = Requisito("Permiso de trabajos en caliente");
+        Contrato(requisitos: requisito);
+        var cut = Panel();
+
+        Boton(cut, "marcar").Click();
+
+        var form = cut.Find("[data-pieza=fila-no-aplica]");
+        form.TextContent.Should().Contain("A quién se aplica").And.Contain("Todo el contrato de acceso").And.Contain("Duración")
+            .And.Contain("Documento de respaldo de la autorización").And.Contain("Montajes Moncayo S.L. lo verá como «No exigido en este contrato».");
+        Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta el motivo.");
+        cut.Find("textarea").Input("La póliza del grupo ya cubre este Centro");
+        Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta quién lo autoriza.");
+        Escribir(cut, "Nombre y apellidos", "Ana Ruiz");
+        Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta el cargo de quien autoriza.");
+        Escribir(cut, "Cargo de quien autoriza", "Directora de PRL");
+        Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta el documento de respaldo.");
+        cut.Find("[data-pieza=respaldo] select").Change(_acta.DocumentoId.ToString());
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeFalse();
+
+        Boton(cut, "registrar").Click();
+
+        await cut.WaitForAssertionAsync(() => cut.FindAll("[data-pieza=fila-no-aplica]").Should().BeEmpty());
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().ContainSingle().Which.Should().Be(
+            new MarcarNoAplicaRequisitoCommand(ContratoId, requisito.RequisitoId, null, "La póliza del grupo ya cubre este Centro",
+                "Ana Ruiz", "Directora de PRL", _acta.DocumentoId, null));
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(2, "tras guardar se vuelve a leer");
+    }
+
+    [Fact]
+    public async Task Con_vigencia_vale_desde_hoy_pide_el_fin_y_lo_envia()
+    {
+        Contrato(requisitos: Requisito("Permiso de trabajos en caliente"));
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        Rellenar(cut, _acta.DocumentoId);
+
+        cut.FindAll("[data-pieza=fila-no-aplica] .na-segmentos button").Single(b => b.TextContent == "Con vigencia").Click();
+
+        cut.Find("[data-pieza=fila-no-aplica]").TextContent.Should().Contain("Desde el 17/11/2026").And.Contain("Al vencer, el requisito vuelve a exigirse.");
+        Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta la fecha de fin.");
+        var fecha = cut.Find("[data-pieza=fila-no-aplica] input[inputmode=numeric]");
+        fecha.Input("31/03/2027");
+        fecha.Blur();
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeFalse(Boton(cut, "registrar").GetAttribute("title"));
+
+        Boton(cut, "registrar").Click();
+
+        await cut.WaitForAssertionAsync(() =>
+            _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Single().VigenteHasta.Should().Be(new DateOnly(2027, 3, 31)));
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Single().Motivo.Should().Be("La póliza del grupo ya cubre este Centro");
+    }
+
+    [Fact]
+    public void Sin_ningun_Documento_elegible_lo_dice_y_no_deja_registrar()
+    {
+        _mediador.Respaldos = [];
+        Contrato(requisitos: Requisito("Permiso de trabajos en caliente"));
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+
+        cut.Find("[data-pieza=sin-respaldos]").TextContent.Should().Be("No hay ningún documento que pueda servir de respaldo.");
+        cut.Find("textarea").Input("Motivo");
+        Escribir(cut, "Nombre y apellidos", "Ana Ruiz");
+        Escribir(cut, "Cargo de quien autoriza", "Directora de PRL");
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
+        Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta el documento de respaldo.");
+    }
+
+    // ── Editar ───────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Editar_precarga_lo_que_tiene_y_envia_la_Version_leida_sin_cambiar_el_inicio()
+    {
+        var vigente = NoAplica(_acta.DocumentoId, hasta: new DateOnly(2026, 12, 31));
+        Contrato(requisitos: Requisito("Póliza de responsabilidad civil", noAplica: vigente));
+        var cut = Panel();
+
+        Boton(cut, "editar").Click();
+
+        cut.Find("textarea").TextContent.Should().Contain("Cubierta por la póliza del grupo");
+        cut.Find("input[placeholder='Nombre y apellidos']").GetAttribute("value").Should().Be("Ricardo Ainsa Bel");
+        cut.Find("input[placeholder='Cargo de quien autoriza']").GetAttribute("value").Should().Be("Director de operaciones");
+        cut.Find("[data-pieza=fila-no-aplica]").TextContent.Should().Contain("Desde el 01/11/2026", "vale desde que se marcó (Q11)");
+        cut.Find("textarea").Input("Cubierta por la póliza del grupo hasta su renovación");
+
+        Boton(cut, "registrar").Click();
+
+        await cut.WaitForAssertionAsync(() => _mediador.Enviados.OfType<EditarNoAplicaRequisitoCommand>().Should().ContainSingle());
+        _mediador.Enviados.OfType<EditarNoAplicaRequisitoCommand>().Single().Should().Be(new EditarNoAplicaRequisitoCommand(
+            vigente.ExcepcionId, vigente.Version, "Cubierta por la póliza del grupo hasta su renovación", "Ricardo Ainsa Bel",
+            "Director de operaciones", _acta.DocumentoId, new DateOnly(2026, 12, 31)));
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Editar_conserva_como_opcion_el_respaldo_que_ya_tenia_aunque_ya_no_sea_elegible()
+    {
+        var sustituido = Guid.NewGuid();
+        Contrato(requisitos: Requisito("Póliza de responsabilidad civil", noAplica: NoAplica(sustituido)));
+        var cut = Panel();
+
+        Boton(cut, "editar").Click();
+
+        var select = cut.Find("[data-pieza=respaldo] select");
+        select.QuerySelectorAll("option").Select(o => o.TextContent).Should().Contain("El documento que ya tenía");
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeFalse("el respaldo anterior se conserva sin volver a elegirlo");
+    }
+
+    [Fact]
+    public async Task Un_conflicto_de_Version_se_dice_en_la_fila_no_se_da_por_guardado_y_se_vuelve_a_leer()
+    {
+        Contrato(requisitos: Requisito("Póliza de responsabilidad civil", noAplica: NoAplica(_acta.DocumentoId)));
+        _mediador.RespuestaEditar = Result.Fallo(Error.Crear("Concurrencia.Conflicto", "Otra persona ha cambiado este «No aplica». Vuelve a abrirlo."));
+        var cut = Panel();
+        Boton(cut, "editar").Click();
+        cut.Find("textarea").Input("Otro motivo");
+
+        Boton(cut, "registrar").Click();
+
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-no-aplica]").TextContent
+            .Should().Be("Otra persona ha cambiado este «No aplica». Vuelve a abrirlo."));
+        cut.FindAll("[data-pieza=fila-no-aplica]").Should().ContainSingle("la fila sigue abierta con lo escrito");
+        _mediador.Enviados.OfType<EditarNoAplicaRequisitoCommand>().Single().Motivo.Should().Be("Otro motivo");
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(2, "se relee para tener la Version vigente");
+    }
+
+    // ── Errores ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Un_error_al_guardar_se_dice_en_la_fila_y_no_se_cierra()
+    {
+        Contrato(requisitos: Requisito("Permiso de trabajos en caliente"));
+        _mediador.ErrorAlMarcar = new InvalidOperationException("fallo de red");
+        var cut = Panel();
+        Boton(cut, "marcar").Click();
+        Rellenar(cut, _acta.DocumentoId);
+
+        Boton(cut, "registrar").Click();
+
+        await cut.WaitForAssertionAsync(() =>
+            cut.Find("[data-pieza=error-no-aplica]").TextContent.Should().Be("No se pudo guardar. Inténtalo de nuevo."));
+        cut.Markup.Should().NotContain("fallo de red");
+        cut.FindAll("[data-pieza=fila-no-aplica]").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Un_error_al_leer_ofrece_reintentar_y_no_pinta_filas()
+    {
+        _mediador.ErrorAlLeer = new InvalidOperationException("fallo de red");
+
+        var cut = Panel();
+
+        cut.Markup.Should().Contain("No se pudieron cargar los requerimientos").And.Contain("Reintentar").And.NotContain("fallo de red");
+        cut.FindAll("table").Should().BeEmpty();
+    }
+
+    // ── Permiso y contrato cerrado ───────────────────────────────────────────────────
+
+    [Fact]
+    public void Un_rol_sin_escritura_no_ve_ni_marcar_ni_editar()
+    {
+        Contrato(requisitos: [Requisito("Permiso de trabajos en caliente"),
+            Requisito("Póliza de responsabilidad civil", noAplica: NoAplica(_acta.DocumentoId))]);
+
+        var cut = Panel(rol: Roles.Consulta);
+
+        cut.FindAll("tbody button").Should().BeEmpty();
+        cut.Find("tbody").TextContent.Should().Contain("No exigido en este contrato", "la lectura sigue a la vista");
+    }
+
+    [Fact]
+    public void Sin_la_capacidad_de_gestionar_el_servidor_no_da_respaldos_y_no_se_ofrece_marcar_ni_editar()
+    {
+        _mediador.Respaldos = null;
+        Contrato(requisitos: [Requisito("Permiso de trabajos en caliente"),
+            Requisito("Póliza de responsabilidad civil", noAplica: NoAplica(_acta.DocumentoId))]);
+
+        var cut = Panel();
+
+        cut.FindAll("tbody button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Con_el_contrato_cerrado_marcar_y_editar_salen_deshabilitados()
+    {
+        Contrato(cerrado: true, requisitos: [Requisito("Permiso de trabajos en caliente"),
+            Requisito("Póliza de responsabilidad civil", noAplica: NoAplica(_acta.DocumentoId))]);
+
+        var cut = Panel();
+
+        var botones = cut.FindAll("tbody button");
+        botones.Should().HaveCount(2).And.OnlyContain(b => b.HasAttribute("disabled"));
+        botones.Select(b => b.GetAttribute("title")).Should().OnlyContain(t => t == "El contrato de acceso ya no admite cambios");
+    }
+
+    // ── Falsos ───────────────────────────────────────────────────────────────────────
+
+    private sealed class MediatorFalso : IMediator
+    {
+        public List<object> Enviados { get; } = [];
+        public RequisitosNoAplicaContratoDto? Lectura { get; set; }
+        public IReadOnlyList<RespaldoNoAplicaDto>? Respaldos { get; set; } = [];
+        public Exception? ErrorAlLeer { get; set; }
+        public Exception? ErrorAlMarcar { get; set; }
+        public Result RespuestaEditar { get; set; } = Result.Exito();
+
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            Enviados.Add(request);
+            object? respuesta = request switch
+            {
+                ObtenerRequisitosNoAplicaContratoQuery when ErrorAlLeer is not null => throw ErrorAlLeer,
+                ObtenerRequisitosNoAplicaContratoQuery => Lectura,
+                ObtenerRespaldosNoAplicaContratoQuery => Respaldos,
+                MarcarNoAplicaRequisitoCommand when ErrorAlMarcar is not null => throw ErrorAlMarcar,
+                MarcarNoAplicaRequisitoCommand => Result.Exito(Guid.NewGuid()),
+                EditarNoAplicaRequisitoCommand => RespuestaEditar,
+                _ => throw new InvalidOperationException($"Petición inesperada: {request.GetType().Name}"),
+            };
+            return Task.FromResult((TResponse)respuesta!);
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest
+            => throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public Task Publish(object notification, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : INotification => Task.CompletedTask;
+    }
+}

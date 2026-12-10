@@ -324,12 +324,6 @@
   <data name="VacioEmpresasDescripcion" xml:space="preserve">
     <value>Aquí verás las Empresas subcontratadas por la Empresa contratista, con su papel y sus Trabajadores. Llegará con el alta de subcontratas.</value>
   </data>
-  <data name="VacioRequerimientosTitulo" xml:space="preserve">
-    <value>Aún no se muestran los Requerimientos</value>
-  </data>
-  <data name="VacioRequerimientosDescripcion" xml:space="preserve">
-    <value>Aquí verás los Requerimientos de Empresa que se aplican a este contrato. Llegarán con los Requerimientos de Empresa.</value>
-  </data>
   <data name="KpisEtiqueta" xml:space="preserve">
     <value>Indicadores del contrato de acceso</value>
   </data>

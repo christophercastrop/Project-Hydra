@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <data name="AlcanceTodo" xml:space="preserve">
+    <value>Todo el contrato de acceso</value>
+  </data>
+  <data name="AlcanceTodoEnFrase" xml:space="preserve">
+    <value>todo el contrato de acceso</value>
+  </data>
+  <data name="AlcanceUnTrabajador" xml:space="preserve">
+    <value>un Trabajador concreto</value>
+  </data>
+  <data name="AlcanceUnVehiculo" xml:space="preserve">
+    <value>un vehículo o máquina concreto</value>
+  </data>
+  <data name="AyudaAlcanceEmpresa" xml:space="preserve">
+    <value>Requisito de la Empresa: se aplica a todo el contrato de acceso.</value>
+  </data>
+  <data name="AyudaAutoriza" xml:space="preserve">
+    <value>Autoriza el Cliente; queda registrado también quién lo marca y cuándo.</value>
+  </data>
+  <data name="AyudaPermanente" xml:space="preserve">
+    <value>Dura mientras dure el contrato de acceso.</value>
+  </data>
+  <data name="AyudaRespaldo" xml:space="preserve">
+    <value>PDF firmado o correo de quien autoriza. Obligatorio.</value>
+  </data>
+  <data name="AyudaVigencia" xml:space="preserve">
+    <value>Al vencer, el requisito vuelve a exigirse.</value>
+  </data>
+  <data name="BotonDejarDeExigir" xml:space="preserve">
+    <value>Dejar de exigir requisito</value>
+  </data>
+  <data name="BotonDescartar" xml:space="preserve">
+    <value>Descartar cambios</value>
+  </data>
+  <data name="BotonEditarExcepcion" xml:space="preserve">
+    <value>Editar excepción</value>
+  </data>
+  <data name="BotonRegistrar" xml:space="preserve">
+    <value>Registrar como no exigido</value>
+  </data>
+  <data name="ColAccion" xml:space="preserve">
+    <value>Acción</value>
+  </data>
+  <data name="ColEntidad" xml:space="preserve">
+    <value>Entidad</value>
+  </data>
+  <data name="ColEstado" xml:space="preserve">
+    <value>Estado</value>
+  </data>
+  <data name="ColOrigen" xml:space="preserve">
+    <value>Origen</value>
+  </data>
+  <data name="ColRequisito" xml:space="preserve">
+    <value>Requisito</value>
+  </data>
+  <data name="ConVigencia" xml:space="preserve">
+    <value>Con vigencia</value>
+  </data>
+  <data name="DesdeFecha" xml:space="preserve">
+    <value>Desde el {0}</value>
+  </data>
+  <data name="DetalleAutorizado" xml:space="preserve">
+    <value> · Autorizado por {0}, {1}</value>
+  </data>
+  <data name="DetalleHasta" xml:space="preserve">
+    <value> · hasta el {0}</value>
+  </data>
+  <data name="DetallePermanente" xml:space="preserve">
+    <value> · permanente</value>
+  </data>
+  <data name="DetalleRespaldo" xml:space="preserve">
+    <value> · Respaldo: {0}</value>
+  </data>
+  <data name="DetalleSeAplicaA" xml:space="preserve">
+    <value>Se aplica a: {0}</value>
+  </data>
+  <data name="EditarExcepcionDe" xml:space="preserve">
+    <value>Editar excepción de {0}</value>
+  </data>
+  <data name="ElegirRespaldo" xml:space="preserve">
+    <value>Elige un documento</value>
+  </data>
+  <data name="ErrorCargaDescripcion" xml:space="preserve">
+    <value>Inténtalo de nuevo en unos segundos.</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No se pudieron cargar los requerimientos</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No se pudo guardar. Inténtalo de nuevo.</value>
+  </data>
+  <data name="EstadoNoExigido" xml:space="preserve">
+    <value>No exigido en este contrato</value>
+  </data>
+  <data name="EstadoSeExige" xml:space="preserve">
+    <value>Se exige</value>
+  </data>
+  <data name="EtqAQuien" xml:space="preserve">
+    <value>A quién se aplica</value>
+  </data>
+  <data name="EtqAutorizaCargo" xml:space="preserve">
+    <value>Cargo</value>
+  </data>
+  <data name="EtqAutorizaNombre" xml:space="preserve">
+    <value>Autorizado por</value>
+  </data>
+  <data name="EtqDuracion" xml:space="preserve">
+    <value>Duración</value>
+  </data>
+  <data name="EtqHasta" xml:space="preserve">
+    <value>Hasta</value>
+  </data>
+  <data name="EtqMotivo" xml:space="preserve">
+    <value>Motivo</value>
+  </data>
+  <data name="EtqRespaldo" xml:space="preserve">
+    <value>Documento de respaldo de la autorización</value>
+  </data>
+  <data name="FaltaAutoriza" xml:space="preserve">
+    <value>Falta quién lo autoriza.</value>
+  </data>
+  <data name="FaltaCargo" xml:space="preserve">
+    <value>Falta el cargo de quien autoriza.</value>
+  </data>
+  <data name="FaltaHasta" xml:space="preserve">
+    <value>Falta la fecha de fin.</value>
+  </data>
+  <data name="FaltaMotivo" xml:space="preserve">
+    <value>Falta el motivo.</value>
+  </data>
+  <data name="FaltaRespaldo" xml:space="preserve">
+    <value>Falta el documento de respaldo.</value>
+  </data>
+  <data name="FormularioEtiqueta" xml:space="preserve">
+    <value>No exigido en este contrato: {0}</value>
+  </data>
+  <data name="Guardado" xml:space="preserve">
+    <value>Guardado: «{0}» queda como «No exigido en este contrato».</value>
+  </data>
+  <data name="GuardadoEdicion" xml:space="preserve">
+    <value>Guardado: «{0}».</value>
+  </data>
+  <data name="HastaAnterior" xml:space="preserve">
+    <value>La fecha de fin no puede ser anterior a hoy.</value>
+  </data>
+  <data name="OpcionRespaldo" xml:space="preserve">
+    <value>{0} · emitido el {1}</value>
+  </data>
+  <data name="Permanente" xml:space="preserve">
+    <value>Permanente</value>
+  </data>
+  <data name="PieVeraComo" xml:space="preserve">
+    <value>{0} lo verá como «No exigido en este contrato».</value>
+  </data>
+  <data name="PlaceholderAutorizaCargo" xml:space="preserve">
+    <value>Cargo de quien autoriza</value>
+  </data>
+  <data name="PlaceholderAutorizaNombre" xml:space="preserve">
+    <value>Nombre y apellidos</value>
+  </data>
+  <data name="PlaceholderMotivo" xml:space="preserve">
+    <value>Por qué no se exige</value>
+  </data>
+  <data name="Reintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="RespaldoActual" xml:space="preserve">
+    <value>El documento que ya tenía</value>
+  </data>
+  <data name="SinRespaldos" xml:space="preserve">
+    <value>No hay ningún documento que pueda servir de respaldo.</value>
+  </data>
+  <data name="TablaEtiqueta" xml:space="preserve">
+    <value>Requisitos del contrato de acceso</value>
+  </data>
+  <data name="TituloCerrado" xml:space="preserve">
+    <value>El contrato de acceso ya no admite cambios</value>
+  </data>
+  <data name="TituloLegal" xml:space="preserve">
+    <value>Requisito legal: siempre se exige</value>
+  </data>
+  <data name="VacioDescripcion" xml:space="preserve">
+    <value>Cuando el contrato exija requisitos, aparecerán aquí.</value>
+  </data>
+  <data name="VacioTitulo" xml:space="preserve">
+    <value>Este contrato no tiene requerimientos</value>
+  </data>
+</root>
