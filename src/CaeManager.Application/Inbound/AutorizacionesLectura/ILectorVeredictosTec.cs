@@ -31,6 +31,8 @@ public enum EstadoVeredictoTec
 /// (art. 9 RGPD). <see cref="FechaVeredictoUtc"/> es la del rechazo o la de la última validación.
 /// <see cref="FechaEmision"/> y <see cref="FechaVencimiento"/> son las transcritas en la evidencia que recibió el veredicto.
 /// Ambas se omiten en los rechazos de salud.
+/// <see cref="TipoTceAdmiteTolerancia"/> indica si el tipo adjudicado del catálogo del Tenant TCE admite tolerancia (R-6)
+/// para una evidencia Aceptada.
 /// </summary>
 public sealed record VeredictoTecDto(
     Guid ContratoAccesoId,
@@ -41,4 +43,5 @@ public sealed record VeredictoTecDto(
     string? MotivoRechazo,
     DateTime FechaVeredictoUtc,
     DateOnly? FechaEmision,
-    DateOnly? FechaVencimiento);
+    DateOnly? FechaVencimiento,
+    bool TipoTceAdmiteTolerancia);

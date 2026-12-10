@@ -360,7 +360,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     {
         (await ColumnasAsync(Funcion)).Should().Equal(
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
-            "FechaEmision", "FechaVencimiento");
+            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia");
     }
 
     [Fact]
@@ -438,12 +438,14 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         veredictos.Should().HaveCount(Legibles);
         veredictos.Single(v => v.DocumentoOrigenId == _docRechazado).Should().Be(new VeredictoTecDto(
             _activo, _docRechazado, _formacion, EstadoVeredictoTec.Rechazada, CausaRechazoEvidenciaInbound.Ilegible,
-            "El escaneo no se lee en la segunda página.", Rechazada, EmisionEvidencia, VencimientoEvidencia));
+            "El escaneo no se lee en la segunda página.", Rechazada, EmisionEvidencia, VencimientoEvidencia,
+            TipoTceAdmiteTolerancia: false));
         veredictos.Single(v => v.DocumentoOrigenId == _docAceptado).Should().Be(new VeredictoTecDto(
-            _activo, _docAceptado, _formacion, EstadoVeredictoTec.Aceptada, null, null, Validada, EmisionEvidencia, VencimientoEvidencia));
+            _activo, _docAceptado, _formacion, EstadoVeredictoTec.Aceptada, null, null, Validada, EmisionEvidencia, VencimientoEvidencia,
+            TipoTceAdmiteTolerancia: false));
         veredictos.Where(v => _deSalud.ContainsValue(v.DocumentoOrigenId)).Should().HaveCount(_deSalud.Count).And.OnlyContain(
             v => v.Estado == EstadoVeredictoTec.Rechazada && v.CausaRechazo == null && v.MotivoRechazo == null
-                && v.FechaEmision == null && v.FechaVencimiento == null);
+                && v.FechaEmision == null && v.FechaVencimiento == null && !v.TipoTceAdmiteTolerancia);
     }
 
     private sealed record Fila(

@@ -296,10 +296,10 @@ public class ObtenerRequerimientosTecQueryHandler(
             if (!CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento)))
                 return null;
 
-            var delTipo = tiposPorNombre[niveles[0].TipoDocumentoNombre].Where(t => t.EsLegible)
-                .ToDictionary(t => t.Id);
+            var idsDelTipo = tiposPorNombre[niveles[0].TipoDocumentoNombre].Where(t => t.EsLegible)
+                .Select(t => t.Id).ToHashSet();
             var candidatos = documentos
-                .Where(d => delTipo.ContainsKey(d.TipoDocumentoId)
+                .Where(d => idsDelTipo.Contains(d.TipoDocumentoId)
                             && (trabajadorId is not null ? d.TrabajadorId == trabajadorId : d.EmpresaId == empresaId));
 
             // El documento efectivo representa al par (tipo, sujeto); el orden es el único de DocumentoEfectivo.
@@ -320,14 +320,14 @@ public class ObtenerRequerimientosTecQueryHandler(
             if (aceptados.Count > 0)
             {
                 var bloqueantes = niveles.Where(nivel => nivel.BloqueaAcceso).ToList();
-                // La tolerancia permite el acceso, pero no prorroga el vencimiento que ve el Tenant TEC.
+                // La tolerancia del catálogo del Tenant TCE permite el acceso sin prorrogar el vencimiento que ve el Tenant TEC.
                 var porNivel = (bloqueantes.Count > 0 ? bloqueantes : niveles).Select(nivel =>
                 {
                     var plazos = VigenciasDe(nivel).ToList();
                     return ValoradorRequisitoInbound.MejorEvidencia(aceptados, candidata =>
                         ValoradorRequisitoInbound.ValorarVigencias(
-                            plazos, delTipo[candidata.Documento.TipoDocumentoId].AdmiteTolerancia ? nivel.ToleranciaDias ?? 0 : 0,
-                            candidata.Veredicto!.FechaEmision!.Value, candidata.Veredicto.FechaVencimiento, hoy));
+                            plazos, candidata.Veredicto!.TipoTceAdmiteTolerancia ? nivel.ToleranciaDias ?? 0 : 0,
+                            candidata.Veredicto.FechaEmision!.Value, candidata.Veredicto.FechaVencimiento, hoy));
                 });
                 var (evidencia, valoracion) = ValoradorRequisitoInbound.PeorNivel(porNivel, n => n.Resultado);
 

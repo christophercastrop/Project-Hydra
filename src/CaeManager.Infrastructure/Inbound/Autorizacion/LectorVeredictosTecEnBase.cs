@@ -30,7 +30,7 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
                 // Una causa sin equivalente Inbound se calla en vez de tumbar la lectura entera del Tenant TEC: es menos
                 // información, nunca otra.
                 f.CausaRechazo is null ? null : PorNombre<CausaRechazoEvidenciaInbound>(f.CausaRechazo),
-                f.MotivoRechazo, f.FechaVeredictoUtc, f.FechaEmision, f.FechaVencimiento))
+                f.MotivoRechazo, f.FechaVeredictoUtc, f.FechaEmision, f.FechaVencimiento, f.TipoTceAdmiteTolerancia))
             .ToList();
     }
 
@@ -50,5 +50,6 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
         public DateTime FechaVeredictoUtc { get; init; }
         public DateOnly? FechaEmision { get; init; }
         public DateOnly? FechaVencimiento { get; init; }
+        public bool TipoTceAdmiteTolerancia { get; init; }
     }
 }

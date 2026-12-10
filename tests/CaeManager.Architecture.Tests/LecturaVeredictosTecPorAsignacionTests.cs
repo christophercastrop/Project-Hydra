@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Migrations.PostgreSQL.Migrations;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
@@ -16,8 +17,9 @@ public class LecturaVeredictosTecPorAsignacionTests
 {
     private const string Firma = "public.app_inbound_tec_veredictos()";
 
-    private const string SoloSiNoEsDeSalud =
-        "CASE WHEN e.\"Estado\" = 'Rechazada' AND NOT e.\"SoloConclusionAptitud\" AND td.\"Sensibilidad\" IN ('SinDatosPersonales', 'DatosPersonales')";
+    private const string SensibilidadNoEspecial = "td.\"Sensibilidad\" IN ('SinDatosPersonales', 'DatosPersonales')";
+    private const string NoEsDeSalud = "NOT e.\"SoloConclusionAptitud\" AND " + SensibilidadNoEspecial;
+    private const string SoloSiNoEsDeSalud = "CASE WHEN e.\"Estado\" = 'Rechazada' AND " + NoEsDeSalud;
 
     private static string Up => new LecturaVeredictosTecPorAsignacion()
         .UpOperations.OfType<SqlOperation>().Should().ContainSingle().Subject.Sql;
@@ -102,13 +104,27 @@ public class LecturaVeredictosTecPorAsignacionTests
         var columnas = Regex.Match(Cuerpo, @"RETURNS TABLE\((?<columnas>[^)]*)\)").Groups["columnas"].Value;
         Regex.Matches(columnas, "\"(?<nombre>[A-Za-z]+)\"").Select(m => m.Groups["nombre"].Value).Should().Equal(
             "ContratoAccesoId", "DocumentoOrigenId", "TipoDocumentoId", "Estado", "CausaRechazo", "MotivoRechazo", "FechaVeredictoUtc",
-            "FechaEmision", "FechaVencimiento");
+            "FechaEmision", "FechaVencimiento", "TipoTceAdmiteTolerancia");
 
-        var inicio = Cuerpo.IndexOf("RETURN QUERY", StringComparison.Ordinal);
-        var select = Cuerpo[inicio..Cuerpo.IndexOf("FROM public.\"EvidenciasInbound\"", inicio, StringComparison.Ordinal)];
-        select.Should().Contain("e.\"FechaEmision\", e.\"FechaVencimiento\"");
+        var select = Proyeccion();
+        const string fechaVisible = "CASE WHEN e.\"Estado\" <> 'Rechazada' OR (" + NoEsDeSalud + ")";
+        select.Should().Contain(
+            $"{fechaVisible} THEN e.\"FechaEmision\" END, {fechaVisible} THEN e.\"FechaVencimiento\" END,",
+            "ambas fechas vienen de la evidencia y solo se enmascaran en rechazos de salud");
         select.Should().NotContainAny("Usuario", "ValidadaPor", "RechazadaPor", "Sujeto", "TrabajadorOrigenId", "ArchivoUrl",
             "HuellaSha256", "AutorizacionId");
+    }
+
+    [Fact]
+    public void La_tolerancia_sale_del_tipo_adjudicado_del_catalogo_del_Tenant_TCE()
+    {
+        var gruposSinTolerancia = string.Join(", ", ReglaToleranciaRequisito.GruposSinTolerancia
+            .Select(g => g.ToString()).OrderBy(g => g, StringComparer.Ordinal).Select(g => $"'{g}'"));
+        Proyeccion().Should().EndWith(
+            $"CASE WHEN e.\"Estado\" = 'Aceptada' AND td.\"Grupo\" NOT IN ({gruposSinTolerancia}) "
+            + $"AND {SensibilidadNoEspecial} THEN true ELSE false END");
+        Normalizar(Cuerpo).Should().Contain(
+            "JOIN public.\"TiposDocumento\" td ON td.\"TenantId\" = e.\"TenantId\" AND td.\"Id\" = e.\"TipoDocumentoId\"");
     }
 
     [Fact]
@@ -130,6 +146,13 @@ public class LecturaVeredictosTecPorAsignacionTests
     }
 
     private static string Normalizar(string texto) => Regex.Replace(texto, @"\s+", " ").Trim();
+
+    private static string Proyeccion()
+    {
+        var cuerpo = Cuerpo;
+        var inicio = cuerpo.IndexOf("RETURN QUERY", StringComparison.Ordinal);
+        return Normalizar(cuerpo[inicio..cuerpo.IndexOf("FROM public.\"EvidenciasInbound\"", inicio, StringComparison.Ordinal)]);
+    }
 
     // Del filtro de baja del contrato al cierre del EXISTS de la línea Inbound, con los espacios normalizados.
     private static string GateD10(string cuerpo)

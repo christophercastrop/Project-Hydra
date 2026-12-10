@@ -8,16 +8,12 @@ using CaeManager.Domain.Inbound.Requisitos;
 namespace CaeManager.Application.Inbound.AutorizacionesLectura;
 
 internal sealed record TipoPropioParaRequerimientoTec(
-    Guid Id, string Nombre, AmbitoAplicacion Ambito, bool Archivado, SensibilidadDocumental Sensibilidad, bool SoloConclusionAptitud,
-    GrupoTipoDocumento? Grupo)
+    Guid Id, string Nombre, AmbitoAplicacion Ambito, bool Archivado, SensibilidadDocumental Sensibilidad, bool SoloConclusionAptitud)
 {
     public static readonly Expression<Func<TipoDocumento, TipoPropioParaRequerimientoTec>> Proyeccion =
-        tipo => new(tipo.Id, tipo.Nombre, tipo.AmbitoAplicacion, tipo.Archivado, tipo.Sensibilidad, tipo.SoloConclusionAptitud, tipo.Grupo);
+        tipo => new(tipo.Id, tipo.Nombre, tipo.AmbitoAplicacion, tipo.Archivado, tipo.Sensibilidad, tipo.SoloConclusionAptitud);
 
     public bool EsLegible => Sensibilidad != SensibilidadDocumental.CategoriaEspecialSalud || SoloConclusionAptitud;
-
-    public bool AdmiteTolerancia =>
-        ReglaToleranciaRequisito.AdmiteTolerancia(Grupo, Sensibilidad == SensibilidadDocumental.CategoriaEspecialSalud);
 }
 
 internal static class CriterioSubidaRequerimientoTec

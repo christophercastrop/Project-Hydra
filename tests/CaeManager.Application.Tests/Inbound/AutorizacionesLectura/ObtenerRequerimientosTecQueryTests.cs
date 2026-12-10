@@ -116,26 +116,25 @@ public class ObtenerRequerimientosTecQueryTests
     private static readonly DateTime Rechazada = new(2026, 11, 11, 12, 15, 0, DateTimeKind.Utc);
 
     private void Veredicto(RequisitoTecDto requisito, Documento documento, EstadoVeredictoTec estado, DateTime fecha,
-        string? motivo = null, Guid? contrato = null, Guid? tipo = null) =>
+        string? motivo = null, Guid? contrato = null, Guid? tipo = null, bool tipoTceAdmiteTolerancia = false) =>
         _veredictos.Filas.Add(new VeredictoTecDto(
             contrato ?? requisito.ContratoAccesoId, documento.Id, tipo ?? requisito.TipoDocumentoId, estado,
             estado == EstadoVeredictoTec.Rechazada ? CausaRechazoEvidenciaInbound.Ilegible : null, motivo, fecha,
-            documento.FechaEmision, documento.FechaVencimiento));
+            documento.FechaEmision, documento.FechaVencimiento, tipoTceAdmiteTolerancia));
 
-    private EvidenciaInbound Aceptar(RequisitoTecDto requisito, Documento documento)
+    private EvidenciaInbound Aceptar(RequisitoTecDto requisito, Documento documento, bool tipoTceAdmiteTolerancia = false)
     {
-        Veredicto(requisito, documento, EstadoVeredictoTec.Aceptada, Validada);
+        Veredicto(requisito, documento, EstadoVeredictoTec.Aceptada, Validada, tipoTceAdmiteTolerancia: tipoTceAdmiteTolerancia);
         return EvidenciaInbound.Registrar(
             new(_contrato, Guid.NewGuid(), documento.Id, Guid.NewGuid()), requisito.TipoDocumentoId,
             new(_asignado.Id, _asignado.Nombre, null), documento.FechaEmision, documento.FechaVencimiento,
             false, null, new("evidencia.pdf", new string('a', 64)), Guid.NewGuid(), Validada);
     }
 
-    private ResultadoRequisito AptitudDelTenantTce(params EvidenciaInbound[] evidencias)
+    private ResultadoRequisito AptitudDelTenantTce(TipoDocumento tipoDocumentoTce, params EvidenciaInbound[] evidencias)
     {
         var tipo = _requisitos[0].TipoDocumentoId;
-        var tipoDocumento = _tipos.ListaTiposDocumento.Single(t => t.Nombre == _requisitos[0].TipoDocumentoNombre);
-        var admiteTolerancia = ReglaToleranciaRequisito.AdmiteTolerancia(tipoDocumento);
+        var admiteTolerancia = ReglaToleranciaRequisito.AdmiteTolerancia(tipoDocumentoTce);
         var niveles = _requisitos.Where(n => n.BloqueaAcceso).Select(n => new NivelRequisitoExigido(
             [new VigenciaNivel(Enum.Parse<ModoVigenciaRequisito>(n.ModoVigencia), n.VigenciaMeses)],
             n.TipoDocumentoNombre, admiteTolerancia ? n.ToleranciaDias ?? 0 : 0, RevelaSalud: false, new HashSet<Guid> { tipo },
@@ -162,14 +161,20 @@ public class ObtenerRequerimientosTecQueryTests
         fila.EstadoDocumento.Should().Be(EstadoDocumento.Vigente);
     }
 
-    [Fact]
-    public async Task Entre_dos_niveles_bloqueantes_el_Tenant_TEC_muestra_la_fecha_del_que_ya_bloquea_al_Tenant_TCE()
+    [Theory]
+    [InlineData(GrupoTipoDocumento.HabilitacionesYOficios)]
+    [InlineData(null)]
+    public async Task Entre_dos_niveles_bloqueantes_el_Tenant_TEC_aplica_la_tolerancia_del_catalogo_del_Tenant_TCE(
+        GrupoTipoDocumento? grupoDelTipoTec)
     {
-        var tipo = new TipoDocumento("Certificación de oficio", null, false, 3, AmbitoAplicacion.Trabajador,
+        var tipoTce = new TipoDocumento("Certificación de oficio", null, false, 3, AmbitoAplicacion.Trabajador,
             sensibilidad: SensibilidadDocumental.DatosPersonales);
-        tipo.EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
-        _tipos.ListaTiposDocumento.Add(tipo);
-        var enTolerancia = Requisito(tipo.Nombre) with { VigenciaMeses = 1, ToleranciaDias = 90 };
+        tipoTce.EstablecerGrupo(GrupoTipoDocumento.HabilitacionesYOficios);
+        var tipoTec = new TipoDocumento(tipoTce.Nombre, null, false, 3, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tipoTec.EstablecerGrupo(grupoDelTipoTec);
+        _tipos.ListaTiposDocumento.Add(tipoTec);
+        var enTolerancia = Requisito(tipoTce.Nombre) with { TipoDocumentoId = tipoTce.Id, VigenciaMeses = 1, ToleranciaDias = 90 };
         var bloquea = enTolerancia with
         {
             RequisitoId = Guid.NewGuid(),
@@ -181,10 +186,10 @@ public class ObtenerRequerimientosTecQueryTests
         _requisitos.AddRange([enTolerancia, bloquea]);
         Asignar(trabajadores: [_asignado]);
         var vencimientoBloqueante = _hoy.AddDays(-3);
-        var documento = DocumentoDe(_asignado, tipo, VigenciaDocumento.VenceEl(vencimientoBloqueante));
-        var evidencia = Aceptar(enTolerancia, documento);
+        var documento = DocumentoDe(_asignado, tipoTec, VigenciaDocumento.VenceEl(vencimientoBloqueante));
+        var evidencia = Aceptar(enTolerancia, documento, tipoTceAdmiteTolerancia: true);
 
-        var aptitud = AptitudDelTenantTce(evidencia);
+        var aptitud = AptitudDelTenantTce(tipoTce, evidencia);
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         evidencia.FechaEmision.AddMonths(1).Should().BeBefore(vencimientoBloqueante);
@@ -210,7 +215,7 @@ public class ObtenerRequerimientosTecQueryTests
         var documento = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(8)));
         var evidencia = Aceptar(bloquea, documento);
 
-        var aptitud = AptitudDelTenantTce(evidencia);
+        var aptitud = AptitudDelTenantTce(_formacion, evidencia);
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         aptitud.Estado.Should().Be(EstadoAptitudInbound.Apto);
@@ -259,7 +264,7 @@ public class ObtenerRequerimientosTecQueryTests
         documento.CorregirVigencia(cambiaEmision ? _hoy.AddMonths(-1) : documento.FechaEmision,
             cambiaEmision ? documento.Vigencia : VigenciaDocumento.VenceEl(_hoy.AddDays(-1)));
 
-        var aptitud = AptitudDelTenantTce(evidencia);
+        var aptitud = AptitudDelTenantTce(_formacion, evidencia);
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         aptitud.Estado.Should().Be(EstadoAptitudInbound.Apto);
@@ -288,9 +293,9 @@ public class ObtenerRequerimientosTecQueryTests
         var reciente = Aceptar(fija, recienteSinFecha);
         var antiguo = Aceptar(fija, antiguoConFecha);
 
-        AptitudDelTenantTce(reciente).Causa.Should().Be(CausaNoAptitudInbound.SinFechaDeVencimiento);
-        AptitudDelTenantTce(antiguo).Causa.Should().Be(CausaNoAptitudInbound.Vencido);
-        var aptitud = AptitudDelTenantTce(reciente, antiguo);
+        AptitudDelTenantTce(_formacion, reciente).Causa.Should().Be(CausaNoAptitudInbound.SinFechaDeVencimiento);
+        AptitudDelTenantTce(_formacion, antiguo).Causa.Should().Be(CausaNoAptitudInbound.Vencido);
+        var aptitud = AptitudDelTenantTce(_formacion, reciente, antiguo);
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
         aptitud.Estado.Should().Be(EstadoAptitudInbound.Apto);
@@ -328,7 +333,8 @@ public class ObtenerRequerimientosTecQueryTests
         var documento = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
         // La función calla la causa y el motivo de una evidencia de salud: llega el estado y la fecha.
         _veredictos.Filas.Add(new VeredictoTecDto(requisito.ContratoAccesoId, documento.Id, requisito.TipoDocumentoId,
-            EstadoVeredictoTec.Rechazada, null, null, Rechazada, documento.FechaEmision, documento.FechaVencimiento));
+            EstadoVeredictoTec.Rechazada, null, null, Rechazada, documento.FechaEmision, documento.FechaVencimiento,
+            TipoTceAdmiteTolerancia: false));
 
         var fila = (await Leer()).Should().ContainSingle().Subject;
 
