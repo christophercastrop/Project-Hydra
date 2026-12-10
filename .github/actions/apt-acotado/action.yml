@@ -23,8 +23,9 @@ description: >
 #
 # Desde el 2026-12-10 hay runners con la imagen ubuntu26/20261207.23 cuyo
 # ubuntu.sources llega vacío (actions/runner-images#15501): antes de nada,
-# fuentes-ubuntu.sh comprueba con apt que hay una fuente de Ubuntu activa y, si
-# no, rehace las dos estrofas con el mismo Signed-By (fuentes-ubuntu.tests.sh).
+# fuentes-ubuntu.sh comprueba con apt que hay fuentes de Ubuntu activas para el
+# codename y su -security y, si falta alguna, la escribe con el mismo Signed-By
+# (fuentes-ubuntu.tests.sh).
 #
 # Cada comando con apt del CI pasa por aquí: AptAcotadoEnCiTests lo exige. Los
 # que llaman a apt por dentro (`playwright install --with-deps`) heredan las
@@ -108,8 +109,8 @@ runs:
         # ubuntu.sources vacío (actions/runner-images#15501): apt solo ve
         # packages.microsoft.com y apuntar_fuentes_a no tiene ningún URIs: que
         # reescribir. fuentes-ubuntu.sh pregunta a apt qué fuentes activas de
-        # origen Ubuntu ve y, si no hay ninguna, rehace las dos estrofas firmadas de
-        # la imagen; falla cerrada si apt sigue sin ver el codename y su -security.
+        # origen Ubuntu ve y escribe, firmadas, las suites que no sirva ningún
+        # fichero; falla cerrada si apt sigue sin ver el codename y su -security.
         bash "$GITHUB_ACTION_PATH/fuentes-ubuntu.sh" "$VERSION_CODENAME" \
           || { echo "::error::No se pudieron rehacer las fuentes de Ubuntu: no se ejecuta apt."; exit 1; }
 
@@ -118,6 +119,13 @@ runs:
         # /ubuntu) a una sola base. No toca Signed-By ni añade opciones.
         apuntar_fuentes_a() {
           local firmas
+          # Ubuntu servido entero desde otro fichero (fuentes-ubuntu.sh ya
+          # comprobó que apt ve el codename y su -security): aquí no hay nada que
+          # reescribir y apt usa esas fuentes tal cual, con el límite por intento.
+          if ! grep -q '^URIs:' "$fuentes" 2>/dev/null; then
+            echo "::warning::Las fuentes de Ubuntu no están en ${fuentes}: apt las usa sin cambiar de espejo."
+            return 0
+          fi
           firmas="$(grep -c '^Signed-By:' "$fuentes")"
           sudo sed -E -i "/^URIs:/ s#[^[:space:]]+(apt-mirrors\.txt|/ubuntu/?)([[:space:]]|\$)#${1}\2#g" "$fuentes" || return 1
           grep '^URIs:' "$fuentes" || return 1

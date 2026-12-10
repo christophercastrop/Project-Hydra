@@ -2493,7 +2493,8 @@ jobs:
         run: bash deploy/resolve-deploy-sha.tests.sh
 
       # apt de verdad (indextargets, sin red ni root) sobre fuentes temporales:
-      # #15501, Enabled: no, terceros, duplicados y dos mutaciones del guion.
+      # #15501, Enabled: no, terceros, suites en otro fichero, espejos de reserva,
+      # la reescritura de la acción y dos mutaciones del guion.
       - name: .github/actions/apt-acotado/fuentes-ubuntu.tests.sh
         run: bash .github/actions/apt-acotado/fuentes-ubuntu.tests.sh
 

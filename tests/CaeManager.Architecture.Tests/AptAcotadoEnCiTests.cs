@@ -286,29 +286,41 @@ public class AptAcotadoEnCiTests
             "las fuentes se rehacen antes de cualquier camino que llegue a ejecutar apt");
         accion[indiceFuentes + 1].Should().StartWith("|| {").And.Contain("exit 1", "sin fuentes de Ubuntu no se ejecuta apt");
 
-        // Codex r1 (#449): «hay Ubuntu» lo decide apt (fuentes activas de cualquier
-        // fichero) y solo con origen Ubuntu, no cualquier línea deb ni cualquier URIs:.
-        guion.Should().Contain("--format '$(TARGET_OF) $(IDENTIFIER) $(RELEASE) $(SITE)')\"",
+        // Codex r1 y r2 (#449): «hay Ubuntu» lo decide apt (fuentes activas de cualquier
+        // fichero), solo con origen Ubuntu (incluidos los espejos de reserva de la propia
+        // acción) y con las dos suites; no cualquier línea deb ni cualquier URIs:.
+        guion.Should().Contain("--format '$(TARGET_OF) $(IDENTIFIER) $(RELEASE) $(SITE)'",
             "la detección pregunta a apt qué índices descargaría, no lee un solo fichero");
-        guion.Should().Contain("[[ \"$sitio\" =~ ^https?://(([a-z0-9-]+\\.)*archive|security)\\.ubuntu\\.com/ubuntu/?$ ]] && return 0",
+        guion.Should().Contain("[[ \"$1\" =~ ^https?://(([a-z0-9-]+\\.)*archive|security)\\.ubuntu\\.com/ubuntu/?$ ]] && return 0",
             "solo un origen de archive o security.ubuntu.com cuenta como Ubuntu");
-        guion.Should().Contain("[ \"$sitio\" = \"mirror+file:${espejos}\" ] && return 0",
+        guion.Should().Contain("[ \"$1\" = \"mirror+file:${espejos}\" ] && return 0",
             "el mirror+file de la imagen cuenta como Ubuntu");
-        guion.Should().Contain("ve_ubuntu \"$codename\" && exit 0",
-            "si apt ya ve Ubuntu en cualquier fichero no se escribe nada");
+        guion.Should().Contain(l => l.Contains("\"$dir/elegir-espejo.sh\"", StringComparison.Ordinal),
+            "los espejos de reserva que pone la propia acción cuentan como Ubuntu");
+        guion.Should().Contain("sirve \"$todos\" \"$codename\" && sirve \"$todos\" \"${codename}-security\" && exit 0",
+            "solo si apt ya ve las dos suites desde Ubuntu no se escribe nada");
+        guion.Should().Contain("otros=\"$(indices -o \"Dir::Etc::sourceparts=${aparte}/\")\" || fallar \"apt-get indextargets no pudo leer las demás fuentes.\"",
+            "lo que ya sirven otros ficheros no se vuelve a escribir");
 
         guion.Should().Contain("llavero=\"${LLAVERO_UBUNTU:-/usr/share/keyrings/ubuntu-archive-keyring.gpg}\"",
             "las fuentes rehechas usan el llavero de Ubuntu de la imagen");
         guion.Count(l => l.Contains("\"Signed-By: ${llavero}\"", StringComparison.Ordinal)).Should().Be(2,
             "cada una de las dos estrofas, la principal y la de security, lleva su firma");
-        guion.Should().Contain("\"Suites: ${codename}-security\" \\", "la segunda estrofa es la de security");
-        guion.Should().Contain(l => l.StartsWith("[ -s \"$llavero\" ] ||", StringComparison.Ordinal) && l.Contains("exit 1", StringComparison.Ordinal),
+        guion.Should().Contain(l => l.Contains("\"Suites: ${codename}-security\"", StringComparison.Ordinal),
+            "la estrofa de security sirve el pocket de security");
+        guion.Should().Contain(l => l.StartsWith("[ -s \"$llavero\" ] || fallar", StringComparison.Ordinal),
             "sin el llavero no se escriben unas fuentes que apt no podría verificar");
-        guion.Should().Contain("ve_ubuntu \"$codename\" && ve_ubuntu \"${codename}-security\" \\",
+        guion.Should().Contain("sirve \"$todos\" \"$codename\" && sirve \"$todos\" \"${codename}-security\" \\",
             "tras rehacerlas, apt tiene que ver el codename y su security desde un origen Ubuntu");
+
+        // Con Ubuntu entero en otro fichero no hay nada que reescribir en ubuntu.sources:
+        // la acción sigue con esas fuentes en vez de abortar (Codex r2).
+        accion.Should().Contain("if ! grep -q '^URIs:' \"$fuentes\" 2>/dev/null; then",
+            "apuntar_fuentes_a no aborta cuando Ubuntu se sirve desde otro fichero");
 
         pruebas.Should().Contain("mutación -security→-updates", "el test de comportamiento cubre el cambio de pocket");
         pruebas.Should().Contain("mutación terceros-como-Ubuntu", "el test de comportamiento cubre la confusión de origen");
+        pruebas.Should().Contain("apuntar_fuentes_a", "el test de comportamiento ejecuta también la reescritura de la acción");
         ci.Should().Contain(l => l.Trim() == "run: bash .github/actions/apt-acotado/fuentes-ubuntu.tests.sh",
             "el CI ejecuta el test de comportamiento con apt de verdad");
     }
