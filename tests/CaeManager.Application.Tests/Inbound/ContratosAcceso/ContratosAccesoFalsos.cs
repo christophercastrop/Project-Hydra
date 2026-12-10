@@ -25,12 +25,67 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     public List<ContratoAcceso> ListaContratos { get; } = [];
     public List<AsignacionTrabajadorContratoAcceso> AsignacionesIndividuales { get; } = [];
 
+    private int _profundidadInstantanea;
+
+    /// <summary>Cuántas veces se abrió una instantánea de lectura (<see cref="EnInstantaneaDeLecturaAsync{T}"/>).</summary>
+    public int InstantaneasAbiertas { get; private set; }
+
+    /// <summary>
+    /// Lecturas de asignaciones confirmadas o de contratos hechas fuera de una instantánea. El doble no reproduce el
+    /// aislamiento de PostgreSQL: solo deja comprobar que quien necesita una foto coherente lee dentro de una.
+    /// </summary>
+    public int LecturasFueraDeInstantanea { get; private set; }
+
     public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
-        Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
+        Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken)
+    {
+        AnotarLectura();
+        return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
             .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
                 && (centroId is null || a.CentroId == centroId) && (trabajadorId is null || a.TrabajadorId == trabajadorId))
             .Select(a => new AsignacionIndividualConfirmada(a.TrabajadorId, a.ContratoAccesoId, a.CentroId)).ToList());
+    }
+
+    /// <summary>
+    /// Si se fija, la próxima instantánea exterior (no anidada) simula un reintento de la estrategia de ejecución: ejecuta la
+    /// lectura una vez, descarta su resultado como si el intento hubiera fallado de forma transitoria, llama a esta acción (lo
+    /// que otra operación confirma entre los dos intentos) y vuelve a ejecutar la lectura. Se consume en ese uso. Las
+    /// anidadas corren dentro de la transacción de fuera y no reintentan por su cuenta, como en <c>InstantaneaDeLectura</c>.
+    /// </summary>
+    public Action? EntreIntentos { get; set; }
+
+    public async Task<T> EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default)
+    {
+        InstantaneasAbiertas++;
+        var reintento = _profundidadInstantanea == 0 ? EntreIntentos : null;
+        if (reintento is not null)
+            EntreIntentos = null;
+        _profundidadInstantanea++;
+        try
+        {
+            if (reintento is not null)
+            {
+                await lectura(cancellationToken);
+                reintento();
+            }
+
+            return await lectura(cancellationToken);
+        }
+        finally
+        {
+            _profundidadInstantanea--;
+        }
+    }
+
+    /// <summary>
+    /// Anota una lectura de este contexto o de otro que comparte el mismo <c>DbContext</c> (el doble de evidencias de los
+    /// tests de la credencial) para contar las que quedan fuera de una instantánea.
+    /// </summary>
+    public void AnotarLectura()
+    {
+        if (_profundidadInstantanea == 0)
+            LecturasFueraDeInstantanea++;
+    }
 
     public AsignacionTrabajadorContratoAcceso SembrarAsignacion(
         ContratoAcceso contrato, Guid tenantTecId, Guid trabajadorId,
@@ -51,8 +106,14 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
 
     // El filtro global de soft delete lo pone el DbContext real; el doble lo reproduce para que las consultas se
     // prueben contra lo mismo que verían.
-    public IQueryable<ContratoAcceso> ContratosAcceso =>
-        new TestAsyncQueryable<ContratoAcceso>(ListaContratos.Where(c => !c.EstaEliminado).AsQueryable());
+    public IQueryable<ContratoAcceso> ContratosAcceso
+    {
+        get
+        {
+            AnotarLectura();
+            return new TestAsyncQueryable<ContratoAcceso>(ListaContratos.Where(c => !c.EstaEliminado).AsQueryable());
+        }
+    }
 
     public List<ActividadContrato> ListaActividades { get; } = [];
 
