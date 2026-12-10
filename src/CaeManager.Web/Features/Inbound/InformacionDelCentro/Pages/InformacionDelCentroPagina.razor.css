@@ -27,8 +27,31 @@
 /* Cajón de Añadir y Editar documento, y modal de publicar (maqueta FichaCentro). */
 .icn-opciones { display: flex; gap: var(--space-5); }
 .icn-pdf { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
-.icn-subir { display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+/* Botón secundario pequeño de la página, con clases propias: las del kit (Boton.razor) son CSS aislado y aquí no aplican. */
+.icn-subir {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-4);
+    min-height: 36px;
+    border: var(--border-default);
+    border-color: var(--color-border-control);
+    border-radius: var(--radius-md);
+    background-color: var(--color-surface);
+    color: var(--color-text);
+    font: var(--font-label-md);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.icn-subir:hover { background-color: var(--color-surface-hover); }
+@media (pointer: coarse) { .icn-subir { min-height: 44px; } }
+.icn-etiqueta { font: 600 13px/18px var(--font-family); color: var(--color-text); }
+.icn-ayuda { font: 400 12px/17px var(--font-family); color: var(--color-text-muted); }
 /* <InputFile> es un componente hijo: sin ::deep la regla no llega a su <input>. */
 .icn-subir ::deep input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .icn-subir:focus-within { outline: 2px solid var(--color-primary-500); outline-offset: 2px; }
 .icn-modal-texto { margin: 0; }
+.icn-ambar { color: var(--color-warning-700); font-weight: 600; }

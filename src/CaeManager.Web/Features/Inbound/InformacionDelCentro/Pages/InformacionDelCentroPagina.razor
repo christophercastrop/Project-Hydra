@@ -157,7 +157,7 @@
             }
         </CampoSelect></div>
         <div class="campo" role="radiogroup" aria-label="Modalidad del acuse">
-            <span class="campo-label">Modalidad del acuse</span>
+            <span class="icn-etiqueta">Modalidad del acuse</span>
             <div class="icn-opciones">
                 <label class="campo-checkbox"><input type="radio" name="modalidad-informacion" checked="@(_modalidadForm == ModalidadInformacion.Firmado)" @onchange="() => _modalidadForm = ModalidadInformacion.Firmado" />Firmado</label>
                 <label class="campo-checkbox"><input type="radio" name="modalidad-informacion" checked="@(_modalidadForm == ModalidadInformacion.Leido)" @onchange="() => _modalidadForm = ModalidadInformacion.Leido" />Leído</label>
@@ -165,9 +165,9 @@
         </div>
     }
     <div class="campo" data-campo="pdf">
-        <span class="campo-label">Documento PDF</span>
+        <span class="icn-etiqueta">Documento PDF</span>
         <div class="icn-pdf">
-            <label class="boton boton-secundario boton-pequeno icn-subir">
+            <label class="icn-subir">
                 <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" />Subir documento PDF
                 <InputFile accept=".pdf,application/pdf" OnChange="ElegirArchivoAsync" />
             </label>
@@ -201,14 +201,18 @@
                  TextoGuardar="Publicar versión nueva" TextoCancelar="Cancelar publicación">
     @if (_edicion is { } ped)
     {
+        @if (MotivoSinPdf is { } sinPdf)
+        {
+            <p class="icn-modal-texto icn-ambar" data-pieza="sin-pdf">@sinPdf</p>
+        }
         @if (ped.EmpresasTotal > 0)
         {
             <p class="icn-modal-texto">@(ped.EmpresasTotal == 1 ? "La Empresa contratista tendrá" : $"Las {ped.EmpresasTotal} Empresas contratistas tendrán") un plazo para el nuevo acuse.</p>
         }
         <div class="campo" data-pieza="plazo">
-            <span class="campo-label">Plazo para el nuevo acuse</span>
+            <span class="icn-etiqueta">Plazo para el nuevo acuse</span>
             <span class="cifras">@PlazoAcuseDias días</span>
-            <span class="campo-ayuda">Vencería el @MascaraFecha.Formatear(Hoy.AddDays(PlazoAcuseDias)).</span>
+            <span class="icn-ayuda">Vencería el @MascaraFecha.Formatear(Hoy.AddDays(PlazoAcuseDias)).</span>
         </div>
     }
 </ModalFormulario>

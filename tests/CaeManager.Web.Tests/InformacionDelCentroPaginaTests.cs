@@ -105,6 +105,9 @@ public class InformacionDelCentroPaginaTests : BunitContext
         public List<long> RetenidoAlPublicar { get; } = [];
         public Action? AlPublicar { get; set; }
 
+        /// <summary>Si está puesta, la publicación de una versión espera a que el test la abra (respuesta tardía del servidor).</summary>
+        public TaskCompletionSource? Puerta { get; set; }
+
         public Task<IReadOnlyList<DocumentoInformacionCentro>?> ListarAsync(Guid? centroId, CancellationToken cancellationToken = default)
         {
             Lecturas++;
@@ -124,13 +127,15 @@ public class InformacionDelCentroPaginaTests : BunitContext
             return Task.FromResult(Respuesta);
         }
 
-        public Task<ResultadoPublicacion> PublicarVersionAsync(
+        public async Task<ResultadoPublicacion> PublicarVersionAsync(
             Guid documentoId, Guid token, ArchivoInformacion archivo, string cambio, CancellationToken cancellationToken = default)
         {
             RetenidoAlPublicar.Add(Retenido());
             AlPublicar?.Invoke();
             Versiones.Add((documentoId, token, archivo, cambio));
-            return Task.FromResult(Respuesta);
+            if (Puerta is { } puerta)
+                await puerta.Task;
+            return Respuesta;
         }
     }
 
@@ -412,9 +417,77 @@ public class InformacionDelCentroPaginaTests : BunitContext
         cut.Markup.Should().Contain("Publicar la v6", "el modal no se cierra ni reabre el cajón por su cuenta");
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Publicar versión nueva").HasAttribute("disabled")
             .Should().BeTrue("sin PDF retenido no hay nada que publicar");
-        cut.Markup.Should().Contain(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario);
+        cut.Find("[data-pieza=sin-pdf]").TextContent.Should().Be(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario,
+            "el motivo se ve como texto, no solo en el title del botón");
         _presupuesto.Retenido.Should().Be(0);
         _servicio.Versiones.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Cerrar_el_modal_con_la_X_mientras_se_publica_no_reabre_nada_al_llegar_el_rechazo()
+    {
+        _servicio.Documentos = [Documento("Normas de seguridad del Centro", alDia: true)];
+        _servicio.Respuesta = new ResultadoPublicacion("Otra persona ha publicado una versión: recarga el documento.");
+        _servicio.Puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=editar-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Qué cambia en la versión v6"), Plazo);
+        await EscribirAsync(cut, "input[data-campo=cambio]", "Nuevo punto de encuentro");
+        await SubirAsync(cut);
+        await GuardarDrawerAsync(cut);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Publicar la v6"), Plazo);
+
+        var publicacion = PulsarAsync(cut, "Publicar versión nueva");
+        await cut.WaitForAssertionAsync(() => _servicio.Versiones.Should().ContainSingle(), Plazo);
+        await cut.Find(".modal-cerrar").ClickAsync(new MouseEventArgs());
+        await DescartarAsync(cut);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().NotContain("Publicar la v6"), Plazo);
+
+        _servicio.Puerta.SetResult();
+        await publicacion;
+
+        cut.WaitForAssertion(() => _servicio.Lecturas.Should().Be(2), Plazo);
+        cut.Markup.Should().NotContain("Publicar la v6", "el modal descartado no vuelve");
+        cut.Markup.Should().NotContain("Qué cambia en la versión", "ni se reabre el cajón");
+        _presupuesto.Retenido.Should().Be(0, "el PDF descartado no se vuelve a reservar");
+    }
+
+    [Fact]
+    public async Task Tras_un_conflicto_reeditar_parte_de_la_version_y_el_token_recargados()
+    {
+        var tokenViejo = Guid.NewGuid();
+        var tokenNuevo = Guid.NewGuid();
+        var vigente = Documento("Normas de seguridad del Centro", alDia: true, tokenViejo);
+        _servicio.Documentos = [vigente];
+        _servicio.Respuesta = new ResultadoPublicacion("Otra persona ha publicado una versión: recarga el documento.");
+        // Otra Gestora CAE publicó la v6: la recarga tras el rechazo ya la trae, con su token.
+        _servicio.AlPublicar = () => _servicio.Documentos = [vigente with { Version = "v6", Numero = 6, Token = tokenNuevo }];
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=editar-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Qué cambia en la versión v6"), Plazo);
+        await EscribirAsync(cut, "input[data-campo=cambio]", "Nuevo punto de encuentro");
+        await SubirAsync(cut);
+        await GuardarDrawerAsync(cut);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Publicar la v6"), Plazo);
+        await PulsarAsync(cut, "Publicar versión nueva");
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Otra persona ha publicado una versión"), Plazo);
+
+        await PulsarAsync(cut, "Cancelar publicación");
+        await DescartarAsync(cut);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().NotContain("Publicar la v6"), Plazo);
+        _servicio.AlPublicar = null;
+        _servicio.Respuesta = ResultadoPublicacion.Publicada(vigente.Id);
+        await cut.Find("[data-accion=editar-documento]").ClickAsync(new MouseEventArgs());
+
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Qué cambia en la versión v7"), Plazo);
+        await EscribirAsync(cut, "input[data-campo=cambio]", "Nuevo punto de encuentro");
+        await SubirAsync(cut);
+        await GuardarDrawerAsync(cut);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Publicar la v7"), Plazo);
+        await PulsarAsync(cut, "Publicar versión nueva");
+
+        await cut.WaitForAssertionAsync(() => _servicio.Versiones.Should().HaveCount(2), Plazo);
+        _servicio.Versiones.Select(v => v.Token).Should().Equal(tokenViejo, tokenNuevo);
     }
 
     [Fact]
