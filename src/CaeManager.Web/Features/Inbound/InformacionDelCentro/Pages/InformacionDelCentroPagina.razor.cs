@@ -107,7 +107,7 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     private string? MotivoSinCentro => _edicion is not null || _publicacion is null && !_errorCentros
         ? null
-        : _errorCentros ? Textos["ErrorCentros"] : _publicacion!.Centros.Count == 0 ? Textos["SinCentros"] : null;
+        : _errorCentros ? Textos["ErrorCentros"].Value : _publicacion!.Centros.Count == 0 ? Textos["SinCentros"].Value : null;
 
     // Sin hueco para volver a reservar el PDF tras un rechazo, el modal se queda sin nada que publicar: «Publicar versión nueva»
     // se deshabilita y el motivo se ve en el modal; se cierra y se vuelve a «Editar documento», que parte de la lista recargada.
@@ -396,9 +396,9 @@ public partial class InformacionDelCentroPagina : IDisposable
     // Un mensaje por campo, junto a su campo (maqueta).
     private bool Validar()
     {
-        _errTitulo = _edicion is null && string.IsNullOrWhiteSpace(_tituloForm) ? Textos["FaltaTitulo"] : null;
-        _errPdf = _archivo is null ? Textos["FaltaPdf"] : null;
-        _errCambio = _edicion is not null && string.IsNullOrWhiteSpace(_cambioForm) ? Textos["FaltaCambio"] : null;
+        _errTitulo = _edicion is null && string.IsNullOrWhiteSpace(_tituloForm) ? Textos["FaltaTitulo"].Value : null;
+        _errPdf = _archivo is null ? Textos["FaltaPdf"].Value : null;
+        _errCambio = _edicion is not null && string.IsNullOrWhiteSpace(_cambioForm) ? Textos["FaltaCambio"].Value : null;
         return !HayErroresDeCampo;
     }
 
@@ -510,12 +510,12 @@ public partial class InformacionDelCentroPagina : IDisposable
     {
         var publicada = _todos?.FirstOrDefault(d => d.Id == ed.Id && d.VersionNueva != ed.VersionNueva);
         if (publicada is not { Vence: { } vence } || publicada.EmpresasTotal == 0)
-            return Textos["ToastVersion", publicada?.Version ?? ed.VersionNueva];
+            return Textos["ToastVersion", publicada?.Version ?? ed.VersionNueva].Value;
 
         var fecha = MascaraFecha.Formatear(vence);
         return publicada.EmpresasTotal == 1
-            ? Textos["ToastVersionUna", publicada.Version, fecha]
-            : Textos["ToastVersionVarias", publicada.Version, publicada.EmpresasTotal, fecha];
+            ? Textos["ToastVersionUna", publicada.Version, fecha].Value
+            : Textos["ToastVersionVarias", publicada.Version, publicada.EmpresasTotal, fecha].Value;
     }
 
     /// <summary>El documento que se edita, fijado al abrir el cajón: la lista puede recargarse sin cambiar lo que se publica.</summary>
