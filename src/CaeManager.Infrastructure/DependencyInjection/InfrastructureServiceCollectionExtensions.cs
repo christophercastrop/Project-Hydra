@@ -843,7 +843,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<CaeManager.Infrastructure.FileStorage.IContribucionReferenciasArchivo,
             CaeManager.Infrastructure.Inbound.FileStorage.ReferenciasArchivoInbound>();
         // Lectura inversa X-2 (demo Inbound, P0b): el veredicto de los Tenants TCE sobre los Documentos del Tenant TEC del
-        // contexto firmado. Sin consumidor todavía: la Query del Tenant TEC lo cablea en su PR.
+        // contexto firmado (LecturaVeredictosTecPorAsignacion). Lo consume ObtenerRequerimientosTecQuery.
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.ILectorVeredictosTec, LectorVeredictosTecEnBase>();
         // Carné del Trabajador (AF-04): las credenciales que los Tenants TCE emitieron a los Trabajadores del Tenant TEC del
         // contexto firmado. Lo pide ObtenerCarnesTecQuery.

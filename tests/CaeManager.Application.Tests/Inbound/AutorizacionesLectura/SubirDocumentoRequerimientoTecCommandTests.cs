@@ -160,7 +160,9 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var usuario = usuarioActual ?? new CurrentUserServiceFalso(Guid.NewGuid(), rol);
         var consulta = new ObtenerRequerimientosTecQueryHandler(
             lector, _asignaciones, _trabajadores, _empresas, _tipos, _documentos,
-            _configuracion, usuario, new AutorizacionInboundQuePermite());
+            _configuracion, usuario, new AutorizacionInboundQuePermite(),
+            // La subida pide la Query sin veredictos: solo necesita la aplicabilidad.
+            new LectorVeredictosTecFalso { Prohibido = true });
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
             puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, mediador, _senalizador,
@@ -282,7 +284,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
-        var fusionado = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
+        var fusionado = (await mediador.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false))).Should().ContainSingle().Subject;
         fusionado.Niveles.Select(n => n.AmbitoDocumento).Should().Equal(["GeneralTec", "EspecificoTce"], "el general va primero");
 
         var resultado = await handler.Handle(Subida(general, _asignado.Id), CancellationToken.None);

@@ -39,7 +39,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
     {
         ArgumentNullException.ThrowIfNull(solicitud);
 
-        var requerimiento = (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
+        var requerimiento = (await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), ct))
             .FirstOrDefault(f => f.Id == solicitud.RequerimientoId);
         if (requerimiento is null)
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Mensaje);
@@ -94,7 +94,7 @@ public sealed class SubidaDocumentoTenantTecConBackend(
     {
         try
         {
-            return (await mediator.Send(new ObtenerRequerimientosTecQuery(), ct))
+            return (await mediator.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false), ct))
                 .FirstOrDefault(f => f.Id != subidoId && f.AdmiteSubida
                     && f.Estado == EstadoRequerimientoTecSinVeredicto.PendienteDeSubir);
         }
