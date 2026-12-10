@@ -1,5 +1,5 @@
 using CaeManager.Application.Common;
-using CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Domain.Common;
 using MediatR;
@@ -33,8 +33,16 @@ namespace CaeManager.Application.Inbound.Comercial;
 /// </para>
 ///
 /// <para>
-/// El error es una denegación del pipeline (<c>Autorizacion.…</c>, 403 en los endpoints que lo distinguen) con el texto ya
-/// existente de <see cref="ErroresDarDeBajaLineaInbound.SinLineaVigente"/>.
+/// <b>La salida de portería no pasa por la puerta</b> (<see cref="RegistrarSalidaCommand"/>; O0-3, DECISION_LOG del
+/// 2026-11-25: «Sí, siempre puede salir»). Con una entrada abierta, la salida se registra siempre, también después de la
+/// baja de la línea; si la puerta la negara, la bitácora de quién está dentro quedaría con la entrada abierta para siempre.
+/// Su handler sigue exigiendo la entrada abierta de esa credencial en ese Centro, así que no abre ningún acceso nuevo.
+/// </para>
+///
+/// <para>
+/// El error es una denegación del pipeline (<c>Autorizacion.…</c>, 403 en los endpoints que lo distinguen) con el texto de
+/// usuario ya existente de <see cref="CriterioDePapel.MensajeContextoNoEsDeValida"/>, sin jerga interna (D2 del
+/// 2026-11-19).
 /// </para>
 /// </summary>
 public sealed class PuertaLineaInboundBehavior<TRequest, TResponse>(IServiceProvider servicios)
@@ -44,7 +52,7 @@ public sealed class PuertaLineaInboundBehavior<TRequest, TResponse>(IServiceProv
     public async Task<TResponse> Handle(
         TRequest request, RequestHandlerDelegate<TResponse> next, CancellationToken cancellationToken)
     {
-        if (request is not IComandoInbound)
+        if (request is not IComandoInbound || request is RegistrarSalidaCommand)
             return await next(cancellationToken);
 
         if (servicios.GetRequiredService<ITenantActual>().TenantId is not { } tenantId)
@@ -66,5 +74,5 @@ public sealed class PuertaLineaInboundBehavior<TRequest, TResponse>(IServiceProv
 public static class ErroresPuertaLineaInbound
 {
     public static readonly Error SinLineaInbound = Error.Crear(
-        "Autorizacion.ComandoInboundSinLineaInbound", ErroresDarDeBajaLineaInbound.SinLineaVigente.Mensaje);
+        "Autorizacion.ComandoInboundSinLineaInbound", CriterioDePapel.MensajeContextoNoEsDeValida);
 }

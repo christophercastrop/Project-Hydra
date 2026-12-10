@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
@@ -63,7 +64,8 @@ public class PuertaLineaInboundBehaviorTests
         resultado.EsExitoso.Should().BeFalse();
         resultado.Error!.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo);
         resultado.Error.Codigo.Should().StartWith("Autorizacion.", "es una denegación del pipeline (403 donde se distingue)");
-        resultado.Error.Mensaje.Should().Be(ErroresDarDeBajaLineaInbound.SinLineaVigente.Mensaje, "reutiliza el texto existente");
+        resultado.Error.Mensaje.Should().Be(CriterioDePapel.MensajeContextoNoEsDeValida,
+            "reutiliza el texto de usuario existente, sin jerga interna");
     }
 
     /// <summary>Todos los <see cref="IComandoInbound"/> del ensamblado, para que ninguno quede fuera de la puerta.</summary>
@@ -72,12 +74,39 @@ public class PuertaLineaInboundBehaviorTests
             .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IComandoInbound).IsAssignableFrom(t))
             .ToList();
 
+    /// <summary>Los marcados que la puerta cierra: todos salvo la salida de portería (O0-3).</summary>
     public static TheoryData<Type> ComandosInbound()
     {
         var datos = new TheoryData<Type>();
-        foreach (var tipo in TiposMarcados())
+        foreach (var tipo in TiposMarcados().Where(t => t != typeof(RegistrarSalidaCommand)))
             datos.Add(tipo);
         return datos;
+    }
+
+    [Fact]
+    public async Task La_salida_de_porteria_pasa_sin_la_linea_y_sin_leer_nada()
+    {
+        // O0-3 (DECISION_LOG del 2026-11-25): con una entrada abierta, siempre puede salir, también tras la baja de la línea.
+        // Sin servicios registrados: si la puerta leyera la línea para la salida, lanzaría.
+        typeof(IComandoInbound).IsAssignableFrom(typeof(RegistrarSalidaCommand)).Should().BeTrue(
+            "control: la salida sigue marcada y pasa la guarda por servicio");
+
+        var (_, llego) = await EjecutarAsync(
+            (RegistrarSalidaCommand)RuntimeHelpers.GetUninitializedObject(typeof(RegistrarSalidaCommand)),
+            Result.Exito(), TenantActivo, sinServicios: true);
+
+        llego.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task La_entrada_de_porteria_si_se_cierra_sin_la_linea()
+    {
+        var (respuesta, llego) = await EjecutarAsync(
+            (RegistrarEntradaCommand)RuntimeHelpers.GetUninitializedObject(typeof(RegistrarEntradaCommand)),
+            Result.Exito(), TenantActivo);
+
+        llego.Should().BeFalse("la exención es solo de la salida");
+        DebeSerLaDenegacionDeLaPuerta(respuesta);
     }
 
     [Fact]
