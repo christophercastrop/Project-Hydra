@@ -71,7 +71,7 @@
                 }
                 else
                 {
-                    <Badge Tono="TonoBadge.Advertencia">@Textos[Firmado(fila) ? "IcPendienteFirmar" : "IcPendienteLeer", Fecha(fila.PlazoAcuseHasta)]</Badge>
+                    <Badge Tono="TonoBadge.Advertencia">@(Firmado(fila) ? Textos["IcPendienteFirmar", Fecha(fila.PlazoAcuseHasta)] : TextosTipo["AcusePendienteVence", Fecha(fila.PlazoAcuseHasta)])</Badge>
                 }
             </div>
 
@@ -79,7 +79,7 @@
             {
                 @if (fila.Numero > 1)
                 {
-                    <div class="ic-aviso" role="status" data-pieza="version-nueva">@Textos[Firmado(fila) ? "IcVersionNuevaFirmar" : "IcVersionNuevaLeer", fila.Numero, Fecha(DiaDeNegocio.De(fila.PublicadaEnUtc))]</div>
+                    <div class="ic-aviso" role="status" data-pieza="version-nueva">@Textos["IcVersionNuevaFirmar", fila.Numero, Fecha(DiaDeNegocio.De(fila.PublicadaEnUtc))]</div>
                 }
 
                 <div class="ic-formulario" data-pieza="formulario-acuse">
@@ -99,7 +99,7 @@
                     }
                     <div>
                         <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_ocupado || !PuedeAcusar(fila))"
-                               OnClick="() => AcusarAsync(fila)" data-accion="acusar">@Textos[Firmado(fila) ? "IcFirmar" : "IcConfirmarLectura"]</Boton>
+                               OnClick="() => AcusarAsync(fila)" data-accion="acusar">@Textos["IcFirmar"]</Boton>
                     </div>
                 </div>
             }

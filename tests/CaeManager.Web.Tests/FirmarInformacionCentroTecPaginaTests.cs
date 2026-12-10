@@ -173,10 +173,10 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         var cut = Mostrar(fila);
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should()
-            .Contain("Pendiente de leer · vence el 10/12/2026"));
+            .Contain("Acuse pendiente · vence el 10/12/2026"));
         cut.FindAll("input[data-campo=nombre]").Should().BeEmpty();
         cut.FindAll("input[data-campo=cargo]").Should().BeEmpty();
-        cut.Find("[data-accion=acusar]").TextContent.Trim().Should().Be("Confirmar la lectura");
+        cut.Find("[data-accion=acusar]").TextContent.Trim().Should().Be("Firmar información", "la modalidad de lectura reutiliza el verbo aprobado; solo cambia el estado resultante");
         cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue();
 
         cut.Find("input[data-campo=leido]").Change(true);
@@ -218,7 +218,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
         pestanas.Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
 
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Pendiente de leer"));
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Acuse pendiente"));
     }
 
     [Fact]

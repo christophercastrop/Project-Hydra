@@ -996,14 +996,8 @@
   <data name="IcPendienteFirmar" xml:space="preserve">
     <value>Pendent de signar · venç el {0}</value>
   </data>
-  <data name="IcPendienteLeer" xml:space="preserve">
-    <value>Pendent de llegir · venç el {0}</value>
-  </data>
   <data name="IcVersionNuevaFirmar" xml:space="preserve">
     <value>Versió {0} publicada el {1}: torna a signar.</value>
-  </data>
-  <data name="IcVersionNuevaLeer" xml:space="preserve">
-    <value>Versió {0} publicada el {1}: torna a llegir-la.</value>
   </data>
   <data name="IcNombre" xml:space="preserve">
     <value>Nom de qui signa</value>
@@ -1016,9 +1010,6 @@
   </data>
   <data name="IcFirmar" xml:space="preserve">
     <value>Signar informació</value>
-  </data>
-  <data name="IcConfirmarLectura" xml:space="preserve">
-    <value>Confirma la lectura</value>
   </data>
   <data name="IcToastAcuse" xml:space="preserve">
     <value>Acusament registrat.</value>
