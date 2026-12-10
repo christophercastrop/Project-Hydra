@@ -482,6 +482,35 @@ public class DarDeAltaEmpresaContratistaCommandTests
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, false)]
+    [InlineData(PapelActivo.TenantDeOrigen, true)]
+    [InlineData(PapelActivo.Inbound, false)]
+    [InlineData(PapelActivo.Inbound, true)]
+    public async Task Con_una_baja_elegible_y_otra_Empresa_fuera_de_su_alcance_activa_o_de_baja_la_razon_social_responde_igual(
+        PapelActivo papel, bool otraDeBaja)
+    {
+        // R2-01, ronda 3: coincidencia mixta. La contraparte sin rol C, de baja, la puede elegir; un Cliente empresarial sin
+        // relaciones con la misma razón social en otras mayúsculas queda fuera de su alcance. Antes, si el Cliente empresarial
+        // estaba de baja la respuesta pedía restaurar y si estaba activo no: eso decía en qué estado estaba.
+        var e = SembrarCartera(_contexto);
+        e.SinRol.MarcarComoEliminado(Guid.NewGuid());
+        var fuera = Empresa.CrearComoCliente("EPSILON CONTRATISTA S.L.", CifClienteNuevo, esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        if (otraDeBaja)
+            fuera.MarcarComoEliminado(Guid.NewGuid());
+        Sembrar(fuera);
+        _contexto.ListaEmpresas.Add(fuera);
+        var alcance = papel == PapelActivo.Inbound ? new AlcanceDatosServiceFalso() : e.AlcanceSoloA();
+
+        var resultado = await Handler(alcance: alcance, papel: papel).Handle(
+            new DarDeAltaEmpresaContratistaCommand("B10380293", e.SinRol.RazonSocial), CancellationToken.None);
+
+        resultado.Error.Should().Be(DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false),
+            "con una coincidencia fuera de su alcance no se ofrece restaurar, esté esa otra activa o de baja");
+        resultado.Error.Mensaje.Should().Be(DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false).Mensaje);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     [Fact]
     public async Task Control_con_el_Tenant_entero_una_variante_de_mayusculas_de_una_baja_pide_restaurarla()
     {

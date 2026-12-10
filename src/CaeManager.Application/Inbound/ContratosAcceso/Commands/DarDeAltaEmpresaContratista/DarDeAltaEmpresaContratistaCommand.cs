@@ -52,7 +52,9 @@ public class DarDeAltaEmpresaContratistaCommandValidator : AbstractValidator<Dar
 /// impide crear otra. Con la razón social, igual: si choca con una Empresa que no puede elegir, el error de razón social repetida
 /// no dice si está de baja, y se compara sin distinguir mayúsculas tanto con las activas como con las bajas, para que una
 /// variante de grafía tampoco lo distinga. Lo que queda (riesgo residual declarado en R2-01): el rechazo confirma que en el
-/// Tenant propietario existe alguna Empresa con ese CIF o esa razón social, sin ningún dato suyo; lo impone el índice único.
+/// Tenant propietario existe alguna Empresa con ese CIF o esa razón social, sin ningún dato suyo. Por CIF y por razón social
+/// exacta lo impone el índice único; el rechazo de una variante de mayúsculas de la razón social lo impone esta aplicación
+/// (la regla de alta sin distinguir mayúsculas, extendida aquí a las bajas), no el índice, que compara el valor guardado.
 /// </para>
 /// <para>
 /// Dos altas a la vez con el mismo CIF: la segunda choca al guardar con <c>IX_Empresas_TenantId_Cif</c> o, si la base mira antes
@@ -118,8 +120,10 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
     /// La razón social repetida, con un único criterio para activas y bajas: la misma razón social recortada sin distinguir
     /// mayúsculas (<see cref="IEmpresaRepository.ListarPorRazonSocialIncluyendoBajasAsync"/>), que cubre la regla de alta y lo que
     /// rechazaría <c>IX_Empresas_TenantId_RazonSocial</c>. Con la misma regla de visibilidad que el CIF, la respuesta es siempre
-    /// <see cref="DuplicadosEmpresa.ErrorRazonSocialDuplicada"/> sin dato de la Empresa, esté activa o de baja; solo se dice que
-    /// está de baja (para pedir que se restaure) si no hay ninguna activa y el Gestor CAE puede elegir una de las bajas.
+    /// <see cref="DuplicadosEmpresa.ErrorRazonSocialDuplicada"/> sin dato de la Empresa, esté activa o de baja. Solo se dice que
+    /// está de baja (para pedir que se restaure) si TODAS las coincidencias son bajas que el Gestor CAE puede elegir: con una sola
+    /// coincidencia fuera de su alcance, activa o de baja, la respuesta es la misma, para que una coincidencia mixta (una baja
+    /// elegible y otra Empresa con otra grafía fuera de cartera) no diga en qué estado está esa otra (R2-01, ronda 3).
     /// </summary>
     private async Task<Error?> ErrorDeRazonSocialAsync(
         string razonSocial, IReadOnlyList<Guid>? idsElegibles, CancellationToken cancellationToken)
@@ -128,16 +132,16 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
         if (coincidencias.Count == 0)
             return null;
 
-        if (coincidencias.All(e => e.EstaEliminado))
+        if (coincidencias.Any(e => !e.EstaEliminado))
+            return DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false);
+
+        foreach (var baja in coincidencias)
         {
-            foreach (var baja in coincidencias)
-            {
-                if (await AlcanceEmpresasContratistas.EsElegibleAsync(baja, idsElegibles, empresasContext.RelacionesEmpresariales, cancellationToken))
-                    return DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: true);
-            }
+            if (!await AlcanceEmpresasContratistas.EsElegibleAsync(baja, idsElegibles, empresasContext.RelacionesEmpresariales, cancellationToken))
+                return DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false);
         }
 
-        return DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false);
+        return DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: true);
     }
 
     private async Task<Result<EmpresaContratistaDadaDeAlta>> ResolverExistenteAsync(

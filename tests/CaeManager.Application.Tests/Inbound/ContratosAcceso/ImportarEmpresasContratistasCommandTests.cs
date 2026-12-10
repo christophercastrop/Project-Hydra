@@ -268,6 +268,35 @@ public class ImportarEmpresasContratistasCommandTests
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
+    /// <summary>
+    /// R2-01, ronda 3: coincidencia mixta por razón social. Una contraparte de Inbound de baja, que la cartera puede elegir, y un
+    /// Cliente empresarial sin relaciones fuera de la cartera con la misma razón social en otras mayúsculas, activo o de baja. El
+    /// motivo de la fila es el mismo en los dos casos y no ofrece restaurar.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_una_baja_elegible_y_otra_Empresa_fuera_del_alcance_el_motivo_de_razon_social_es_el_mismo(bool otraDeBaja)
+    {
+        var bajaElegible = Empresa.CrearComoContraparte("Epsilon Contratista S.L.", CifContraparte);
+        bajaElegible.MarcarComoEliminado(Guid.NewGuid());
+        Sembrar(bajaElegible);
+        var fuera = Empresa.CrearComoCliente("EPSILON CONTRATISTA S.L.", CifClienteEmpresarialFueraDeCartera, esCritico: false, notas: null, ejecutivoUsuarioId: null);
+        if (otraDeBaja)
+            fuera.MarcarComoEliminado(Guid.NewGuid());
+        Sembrar(fuera);
+        var carteraVacia = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [], empresaIdsVisibles: [], subcontrataIdsVisibles: []);
+
+        var resultado = await ImportarAsync(carteraVacia, filas: new FilaEmpresaContratistaAImportar(2, "B10380293", "Epsilon Contratista S.L."));
+
+        var fila = resultado.Valor.Filas.Should().ContainSingle().Subject;
+        fila.Resultado.Should().Be(ResultadoFilaEmpresaContratista.Rechazada);
+        fila.EmpresaId.Should().BeNull();
+        fila.Motivo.Should().Be(DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false).Mensaje,
+            "con una coincidencia fuera de su alcance no se ofrece restaurar, esté esa otra activa o de baja");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     [Fact]
     public async Task Control_con_el_Tenant_entero_el_CIF_de_un_Cliente_empresarial_sin_relaciones_se_reutiliza()
     {
