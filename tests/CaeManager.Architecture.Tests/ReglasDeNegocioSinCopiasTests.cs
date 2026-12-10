@@ -503,6 +503,10 @@ public class ReglasDeNegocioSinCopiasTests
         // Unir PDF, selector de Documentos de la Empresa gestionada: lista cada Documento (todas las versiones) para que el Gestor CAE
         // elija cuál añadir al paquete; presenta filas por emisión descendente, no elige un efectivo por par (tipo + sujeto).
         ["src/CaeManager.Application/HerramientasPdf/ListarDocumentosParaUnirQuery.cs"] = 1,
+        // «No aplica» de un requisito del contrato de acceso, selector de respaldo: lista cada Documento operativo del Cliente
+        // empresarial que puede respaldarlo para que el Gestor CAE elija uno; presenta filas por emisión descendente, no elige un
+        // efectivo por par (tipo + sujeto).
+        ["src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerRespaldosNoAplicaContrato/ObtenerRespaldosNoAplicaContratoQuery.cs"] = 1,
         // La lista de Documentos ya no escribe a mano ningún orden por emisión (2026-10-19, lista 1:1 con Design):
         // la entrada de ObtenerDocumentosQuery.cs se retira. El orden por emisión sigue en ObtenerDocumentosQuery.cs (rama por
         // defecto del orden, junto a la clave FechaEmision), pero a través del helper OrdenarPor, que el detector no ve como orden escrito a mano.

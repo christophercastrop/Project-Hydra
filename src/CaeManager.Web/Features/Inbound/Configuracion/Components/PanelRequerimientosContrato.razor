@@ -88,7 +88,7 @@ else
             </tr>
             @if (_form is { } f && f.RequisitoId == r.RequisitoId)
             {
-                <tr @key="f" class="prc-na" data-pieza="fila-no-aplica">
+                <tr class="prc-na" data-pieza="fila-no-aplica">
                     <td colspan="5">
                         <div class="na-form" role="group" aria-label="@Textos["FormularioEtiqueta", r.TipoDocumentoNombre]">
                             <div class="na-campo">
