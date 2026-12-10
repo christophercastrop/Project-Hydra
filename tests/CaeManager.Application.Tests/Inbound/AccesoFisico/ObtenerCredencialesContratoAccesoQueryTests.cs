@@ -173,7 +173,8 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         var ana = dto.Trabajadores[0];
         (ana.TenantOrigenId, ana.TrabajadorOrigenId, ana.TieneDocumentoValidado).Should().Be((_tenantContratista, _ana, true));
         ana.Credencial.Should().BeEquivalentTo(new CredencialResumenDto(
-            nueva.Id, EstadoCredencialAcceso.Emitida, 2, Ahora.UtcDateTime, null, null, null));
+            nueva.Id, EstadoCredencialAcceso.Emitida, 2, Ahora.UtcDateTime, null, null, null, nueva.Version),
+            "la versión vista es la que regenerar y revocar devuelven");
         dto.Trabajadores[1].Credencial.Should().BeNull("Luis no tiene carné");
     }
 
@@ -187,7 +188,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
 
         luis.Credencial.Should().BeEquivalentTo(new CredencialResumenDto(
             revocada.Id, EstadoCredencialAcceso.Revocada, 1, Ahora.UtcDateTime, Ahora.UtcDateTime.AddHours(1),
-            MotivoRevocacionCredencial.UsoIndebido, null));
+            MotivoRevocacionCredencial.UsoIndebido, null, revocada.Version));
     }
 
     [Fact]

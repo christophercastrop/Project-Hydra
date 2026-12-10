@@ -6,6 +6,7 @@ using CaeManager.Application.Documentos;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Application.Trabajadores;
@@ -26,8 +27,9 @@ public enum SujetoRequerimientoTec
 }
 
 /// <summary>
-/// Estado del requerimiento sin veredicto: los veredictos del Tenant TCE (Validado, Rechazado y su motivo) son P0b y todavía
-/// no se leen. <see cref="PendienteDeValidar"/> solo dice que el Tenant TEC tiene un documento vigente propio del tipo.
+/// Estado del requerimiento sin contar el veredicto: <see cref="PendienteDeValidar"/> solo dice que el Tenant TEC tiene un
+/// documento vigente propio del tipo. El veredicto del Tenant TCE, si lo hay, va aparte en
+/// <see cref="RequerimientoTecDto.Veredicto"/> y manda sobre este estado al enseñarlo.
 /// </summary>
 public enum EstadoRequerimientoTecSinVeredicto
 {
@@ -65,12 +67,17 @@ public sealed record NivelRequerimientoTecDto(Guid RequisitoId, string CapaPlant
 /// <param name="BloqueaAcceso">Si lo bloquea cualquiera de los niveles: manda el más exigente (Q13 y R-2).</param>
 /// <param name="EmpresaNombre">La Empresa del Tenant TEC a la que toca: la Empresa propia o la del Trabajador.</param>
 /// <param name="SujetoNombre">El nombre del Trabajador asignado o la razón social de la Empresa propia.</param>
-/// <param name="DocumentoVencimiento">El vencimiento del documento vigente propio, si vence en una fecha.</param>
+/// <param name="DocumentoVencimiento">El vencimiento del requerimiento con las evidencias Aceptadas, o el del documento vigente propio.</param>
 /// <param name="DocumentosVigentes">Cuántos documentos vigentes propios del tipo tiene el sujeto.</param>
 /// <param name="TiposEquivalentesNombres">
 /// Los tipos que «también valen» para todos los niveles a la vez (<see cref="RequisitoTecDto.TiposEquivalentesNombres"/>): una
 /// equivalencia solo cubre el nivel al que apunta, así que un tipo que no vale para todos no cubre el requerimiento. Solo
 /// texto, no cuentan para <paramref name="Estado"/> ni para <paramref name="DocumentosVigentes"/>.
+/// </param>
+/// <param name="Veredicto">
+/// El veredicto del Tenant TCE. Cuando hay evidencias Aceptadas, identifica la que fija el nivel más restrictivo y
+/// <paramref name="EstadoDocumento"/> y <paramref name="DocumentoVencimiento"/> recogen la vigencia del requerimiento.
+/// Si no hay evidencias Aceptadas, solo puede llevar el rechazo del documento vigente efectivo.
 /// </param>
 public sealed record RequerimientoTecDto(
     Guid Id,
@@ -92,11 +99,20 @@ public sealed record RequerimientoTecDto(
     DateOnly? DocumentoVencimiento,
     int DocumentosVigentes,
     bool EsAptitudMedica,
-    IReadOnlyList<string>? TiposEquivalentesNombres = null)
+    IReadOnlyList<string>? TiposEquivalentesNombres = null,
+    VeredictoRequerimientoTecDto? Veredicto = null)
 {
     /// <summary>Los niveles y el catálogo del Tenant TEC admiten la subida directa para este sujeto.</summary>
     public bool AdmiteSubida { get; init; }
 }
+
+/// <summary>
+/// El veredicto del Tenant TCE que vale para un requerimiento (P-4: sin identidad de quién validó o rechazó).
+/// <see cref="MotivoRechazo"/> solo llega con <see cref="EstadoVeredictoTec.Rechazada"/> y nunca en un documento de salud,
+/// porque la función ya lo calla (<see cref="VeredictoTecDto"/>).
+/// </summary>
+public sealed record VeredictoRequerimientoTecDto(
+    EstadoVeredictoTec Estado, string? MotivoRechazo, DateTime FechaVeredictoUtc, Guid DocumentoOrigenId);
 
 /// <summary>
 /// Lo que cada Tenant TCE pide al Tenant TEC activo por contrato de acceso: tipo de documento × sujeto asignado × documento
@@ -112,7 +128,7 @@ public sealed record RequerimientoTecDto(
 /// agrupación y el orden de <c>ResolucionRequisitosPorCapas</c>. La máscara de contratación y el «No aplica» se aplican a cada
 /// nivel antes de fusionar. Al fusionar no se rebaja nada (R-2, gana lo más exigente): bloquea si bloquea un nivel; si un nivel
 /// pide un documento específico, un documento general no cubre el requerimiento; y solo «también vale» el tipo equivalente
-/// en todos los niveles. La vigencia de cada nivel no entra aquí: el estado solo dice si hay un documento vigente hoy.
+/// en todos los niveles. La vigencia de cada nivel se aplica al documento con veredicto Aceptado.
 /// <b>A quién.</b> Solo a sujetos asignados (D8): los Trabajadores con una asignación sin retirar
 /// (<see cref="AsignacionTrabajadorContratoAcceso"/>) a ese contrato de acceso y al Centro que el contrato tiene hoy, sea cual
 /// sea su <see cref="AsignacionTrabajadorContratoAcceso.Estado"/>. Difiere a propósito de C4
@@ -142,11 +158,25 @@ public sealed record RequerimientoTecDto(
 ///
 /// <para>
 /// Solo para quien tiene la capacidad ParticipanteTec (Administrador del Tenant TEC, en su propio Tenant o con papel
-/// Outbound), cuyo alcance de datos es el Tenant entero; para el resto, lista vacía. Sin veredictos: P0b los añadirá.
+/// Outbound), cuyo alcance de datos es el Tenant entero; para el resto, lista vacía.
+/// </para>
+///
+/// <para>
+/// <b>Veredicto.</b> Con <see cref="ConVeredictos"/>, el requerimiento puede llevar el veredicto del
+/// Tenant TCE (<see cref="ILectorVeredictosTec"/>, que ya solo da los de Trabajadores vivos con asignación Confirmada y los de la
+/// Empresa, por un contrato con participación vigente). El veredicto se cruza por contrato de acceso, tipo de documento del
+/// Tenant TCE (el tipo adjudicado por el validador) y Documento de origen, y solo con los documentos operativos
+/// del sujeto. Si alguno está Aceptado, el requerimiento está Validado: se elige la mejor evidencia por nivel con sus
+/// fechas transcritas y se muestra la vigencia del nivel más restrictivo, aunque se hayan corregido las fechas del
+/// Documento de origen. Sin evidencias Aceptadas, manda el documento vigente efectivo: Rechazado con su motivo
+/// (callado en salud) si ese es su veredicto, o Pendiente de validar.
+/// Una aptitud médica de solo conclusión Aceptada no llega (la función la calla: puede ser «No apto»), así que sigue
+/// pendiente de validar. La subida (<c>SubirDocumentoRequerimientoTecCommand</c> y su adaptador) pide la Query sin
+/// veredictos: solo necesita la aplicabilidad.
 /// </para>
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record ObtenerRequerimientosTecQuery : IRequest<IReadOnlyList<RequerimientoTecDto>>;
+public record ObtenerRequerimientosTecQuery(bool ConVeredictos = true) : IRequest<IReadOnlyList<RequerimientoTecDto>>;
 
 public class ObtenerRequerimientosTecQueryHandler(
     ILectorRequerimientosTec lector,
@@ -157,7 +187,8 @@ public class ObtenerRequerimientosTecQueryHandler(
     IDocumentosQueryContext documentosContext,
     IConfiguracionQueryContext configuracionContext,
     ICurrentUserService currentUserService,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ILectorVeredictosTec lectorVeredictos)
     : IRequestHandler<ObtenerRequerimientosTecQuery, IReadOnlyList<RequerimientoTecDto>>
 {
     private const string EntidadEmpresa = "Empresa";
@@ -252,32 +283,93 @@ public class ObtenerRequerimientosTecQueryHandler(
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
 
+        // El veredicto de cada (contrato, tipo del Tenant TCE, Documento de origen). Hay una sola evidencia por contrato y
+        // Documento de origen (IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen): un duplicado lanza en vez de elegir.
+        var veredictos = (request.ConVeredictos && documentos.Count > 0
+                ? await lectorVeredictos.VeredictosAsync(cancellationToken)
+                : [])
+            .ToDictionary(v => (v.ContratoAccesoId, v.TipoDocumentoId, v.DocumentoOrigenId));
+
         Documental? Evaluar(IReadOnlyList<RequisitoTecDto> niveles, Guid? trabajadorId, Guid? empresaId)
         {
             // Un documento general no cubre un nivel que pide uno específico, así que tampoco el requerimiento que lo fusiona.
             if (!CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento)))
                 return null;
 
-            var delTipo = tiposPorNombre[niveles[0].TipoDocumentoNombre].Where(t => t.EsLegible)
+            var idsDelTipo = tiposPorNombre[niveles[0].TipoDocumentoNombre].Where(t => t.EsLegible)
                 .Select(t => t.Id).ToHashSet();
-            // Vale hoy: no vencido y no en renuncia (la definición única de DocumentoEfectivo.ValidoHoy).
-            var vigentes = documentos
-                .Where(d => delTipo.Contains(d.TipoDocumentoId)
-                            && (trabajadorId is not null ? d.TrabajadorId == trabajadorId : d.EmpresaId == empresaId)
-                            && DocumentoEfectivo.ValidoHoy(d.EstadoVigencia, d.FechaVencimiento, hoy, d.EsRenuncia))
+            var candidatos = documentos
+                .Where(d => idsDelTipo.Contains(d.TipoDocumentoId)
+                            && (trabajadorId is not null ? d.TrabajadorId == trabajadorId : d.EmpresaId == empresaId));
+
+            // El documento efectivo representa al par (tipo, sujeto); el orden es el único de DocumentoEfectivo.
+            var ordenados = DocumentoEfectivo.Ordenar(
+                candidatos, d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id,
+                d => d.EsRenuncia, hoy);
+            var contrato = niveles[0].ContratoAccesoId;
+            var tipoTce = niveles[0].TipoDocumentoId;
+            var evaluables = ordenados.Where(d => !d.EsRenuncia)
+                .Select(d => (Documento: d, Veredicto: veredictos.GetValueOrDefault((contrato, tipoTce, d.Id))))
                 .ToList();
+            var vigentes = evaluables.Where(d =>
+                DocumentoEfectivo.ValidoHoy(d.Documento.EstadoVigencia, d.Documento.FechaVencimiento, hoy, d.Documento.EsRenuncia)).ToList();
+            // Una corrección conserva el Id del Documento y el Tenant TCE sigue aplicando las fechas de la evidencia.
+            var aceptados = evaluables
+                .Where(d => d.Veredicto is { Estado: EstadoVeredictoTec.Aceptada, FechaEmision: not null })
+                .ToList();
+            if (aceptados.Count > 0)
+            {
+                var bloqueantes = niveles.Where(nivel => nivel.BloqueaAcceso).ToList();
+                // La tolerancia del catálogo del Tenant TCE permite el acceso sin prorrogar el vencimiento que ve el Tenant TEC.
+                var porNivel = (bloqueantes.Count > 0 ? bloqueantes : niveles).Select(nivel =>
+                {
+                    var plazos = VigenciasDe(nivel).ToList();
+                    return ValoradorRequisitoInbound.MejorEvidencia(aceptados, candidata =>
+                        ValoradorRequisitoInbound.ValorarVigencias(
+                            plazos, candidata.Veredicto!.TipoTceAdmiteTolerancia ? nivel.ToleranciaDias ?? 0 : 0,
+                            candidata.Veredicto.FechaEmision!.Value, candidata.Veredicto.FechaVencimiento, hoy));
+                });
+                var (evidencia, valoracion) = ValoradorRequisitoInbound.PeorNivel(porNivel, n => n.Resultado);
+
+                if (valoracion.Vencimiento < hoy)
+                {
+                    var posterior = vigentes.FirstOrDefault(d =>
+                        d.Veredicto is { Estado: EstadoVeredictoTec.Rechazada }
+                        && (d.Documento.CreadoEnUtc > evidencia.Documento.CreadoEnUtc
+                            || d.Documento.CreadoEnUtc == evidencia.Documento.CreadoEnUtc
+                            && d.Documento.FechaEmision > evidencia.Documento.FechaEmision));
+                    if (posterior.Veredicto is not null)
+                        return DocumentalDe(VigenciaDocumento.Rehidratar(posterior.Documento!.EstadoVigencia, posterior.Documento.FechaVencimiento),
+                            vigentes.Count, posterior.Veredicto);
+                }
+
+                var vigencia = valoracion.Vencimiento is { } vence
+                    ? VigenciaDocumento.VenceEl(vence)
+                    : valoracion.Estado == EstadoAptitudInbound.Apto ? VigenciaDocumento.NoCaduca : VigenciaDocumento.SinConfirmar;
+                var documental = DocumentalDe(vigencia, vigentes.Count, evidencia.Veredicto);
+                return bloqueantes.Count > 0 ? documental : documental with { Vencimiento = null };
+            }
+
             if (vigentes.Count == 0)
                 return null;
 
-            // El documento efectivo representa al par (tipo, sujeto); el orden es el único de DocumentoEfectivo.
-            var efectivo = DocumentoEfectivo.Ordenar(
-                vigentes, d => d.EstadoVigencia, d => d.FechaVencimiento, d => d.FechaEmision, d => d.CreadoEnUtc, d => d.Id,
-                d => d.EsRenuncia, hoy).First();
-            return new Documental(
-                CalculadoraEstadoDocumento.Calcular(efectivo.EstadoVigencia, efectivo.FechaVencimiento, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
-                efectivo.EstadoVigencia == EstadoVigenciaDocumento.VenceEnFecha ? efectivo.FechaVencimiento : null,
-                vigentes.Count);
+            var (documento, veredicto) = vigentes[0];
+            return DocumentalDe(VigenciaDocumento.Rehidratar(documento.EstadoVigencia, documento.FechaVencimiento),
+                vigentes.Count, veredicto);
         }
+
+        Documental DocumentalDe(VigenciaDocumento vigencia, int cuantos, VeredictoTecDto? veredicto) =>
+            new(
+                CalculadoraEstadoDocumento.Calcular(vigencia, hoy, parametros.UmbralAmbarDias, parametros.UmbralRojoDias),
+                vigencia.FechaVencimiento,
+                cuantos,
+                veredicto is null
+                    ? null
+                    : new VeredictoRequerimientoTecDto(
+                        veredicto.Estado,
+                        veredicto.Estado == EstadoVeredictoTec.Rechazada ? veredicto.MotivoRechazo : null,
+                        veredicto.FechaVeredictoUtc,
+                        veredicto.DocumentoOrigenId));
 
         // «Cubre N niveles»: un requerimiento por (contrato de acceso, tipo de documento del Tenant TCE, sujeto). Cada nivel
         // se filtra por sujeto antes de fusionar, para que un nivel que no se le pide no endurezca ni quite nada.
@@ -326,6 +418,13 @@ public class ObtenerRequerimientosTecQueryHandler(
         return resultado;
     }
 
+    private static IEnumerable<VigenciaNivel> VigenciasDe(RequisitoTecDto nivel)
+    {
+        yield return new VigenciaNivel(Enum.Parse<ModoVigenciaRequisito>(nivel.ModoVigencia), nivel.VigenciaMeses);
+        if (nivel.ModoVigenciaAdicional is { } adicional)
+            yield return new VigenciaNivel(Enum.Parse<ModoVigenciaRequisito>(adicional), nivel.VigenciaMesesAdicional);
+    }
+
     /// <summary>
     /// El requerimiento que fusiona los niveles de un tipo para un sujeto, sin rebajar nada (R-2): bloquea si bloquea uno
     /// (como <c>RequisitoEfectivo.BloqueaAcceso</c>), lleva todos los criterios y solo los equivalentes comunes a todos.
@@ -348,9 +447,9 @@ public class ObtenerRequerimientosTecQueryHandler(
             criterios.Count == 0 ? null : string.Join(" · ", criterios),
             ordenados.Select(n => new NivelRequerimientoTecDto(n.RequisitoId, n.CapaPlantilla, n.AmbitoDocumento)).ToList(),
             ordenados.Any(n => n.BloqueaAcceso), empresaNombre, sujetoNombre,
-            documento is null ? EstadoRequerimientoTecSinVeredicto.PendienteDeSubir : EstadoRequerimientoTecSinVeredicto.PendienteDeValidar,
+            documento is { Cuantos: > 0 } ? EstadoRequerimientoTecSinVeredicto.PendienteDeValidar : EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
             documento?.Estado, documento?.Vencimiento, documento?.Cuantos ?? 0,
-            tiposDelNombre.Any(t => t.SoloConclusionAptitud), equivalentes)
+            tiposDelNombre.Any(t => t.SoloConclusionAptitud), equivalentes, documento?.Veredicto)
         {
             AdmiteSubida = CriterioSubidaRequerimientoTec.AdmiteDocumentoGeneral(niveles.Select(n => n.AmbitoDocumento))
                 && CriterioSubidaRequerimientoTec.ResolverTipoPropio(tiposDelNombre, primero.TipoDocumentoNombre, sujeto).EsExitoso,
@@ -364,7 +463,7 @@ public class ObtenerRequerimientosTecQueryHandler(
     private static int OrdenDeCapa(string capa) =>
         Enum.TryParse<TipoPlantillaRequisitos>(capa, ignoreCase: false, out var tipo) && Enum.IsDefined(tipo) ? (int)tipo : int.MaxValue;
 
-    private sealed record Documental(EstadoDocumento Estado, DateOnly? Vencimiento, int Cuantos);
+    private sealed record Documental(EstadoDocumento Estado, DateOnly? Vencimiento, int Cuantos, VeredictoRequerimientoTecDto? Veredicto);
 }
 
 /// <summary>

@@ -1,6 +1,9 @@
 using Bunit;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Domain.Documentos;
+using CaeManager.Web.Features.Inbound.TenantTec;
+using CaeManager.Web.Features.Inbound.TenantTec.Components;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -14,8 +17,9 @@ namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// El adaptador de Requerimientos del Tenant TEC (demo Inbound, P1): traduce lo que calcula
-/// <see cref="ObtenerRequerimientosTecQuery"/> a las filas de la pantalla, sin veredictos (P0b): solo «Pendiente de subir» o
-/// «Pendiente de validar», sin motivo, sin historial y sin lectura automática. Datos ficticios.
+/// <see cref="ObtenerRequerimientosTecQuery"/> a las filas de la pantalla: «Pendiente de subir» sin documento vigente propio y,
+/// con documento, el veredicto del Tenant TCE («Validado», «Rechazado» con su motivo) o «Pendiente de validar». El rechazo
+/// aparece también en el historial del formulario de subida. Datos ficticios.
 /// </summary>
 public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 {
@@ -54,19 +58,173 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
     private static RequerimientoTecDto Fila(
         string tipo, SujetoRequerimientoTec sujeto, string sujetoNombre, bool conDocumento,
         string cliente = "Logística Delta Sur S.A.", EstadoDocumento? estadoDocumento = null, DateOnly? vence = null,
-        string capa = "DeCentro", string[]? capas = null) =>
+        string capa = "DeCentro", string[]? capas = null, VeredictoRequerimientoTecDto? veredicto = null) =>
         new(Guid.NewGuid(), ContratoId, Guid.NewGuid(), sujeto, Guid.NewGuid(), "Logística Delta Sur", cliente, "Planta Zaragoza Norte",
             tipo, "Certificado vigente",
             (capas ?? [capa]).Select(c => new NivelRequerimientoTecDto(Guid.NewGuid(), c, "GeneralTec")).ToList(),
             true, "Montajes Moncayo S.L.", sujetoNombre,
             conDocumento ? EstadoRequerimientoTecSinVeredicto.PendienteDeValidar : EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
-            conDocumento ? estadoDocumento ?? EstadoDocumento.Vigente : null, vence, conDocumento ? 1 : 0, false)
+            conDocumento ? estadoDocumento ?? EstadoDocumento.Vigente : null, vence, conDocumento ? 1 : 0, false,
+            Veredicto: veredicto)
         {
             AdmiteSubida = true,
         };
 
+    private static readonly DateTime FechaVeredicto = new(2026, 11, 10, 9, 30, 0, DateTimeKind.Utc);
+    private static readonly Guid DocumentoOrigenId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000002");
+
+    private static VeredictoRequerimientoTecDto Aceptado() => new(EstadoVeredictoTec.Aceptada, null, FechaVeredicto, DocumentoOrigenId);
+
+    private static VeredictoRequerimientoTecDto RechazadoPor(string? motivo) => new(EstadoVeredictoTec.Rechazada, motivo, FechaVeredicto, DocumentoOrigenId);
+
     private RequerimientosTenantTecConBackend Adaptador(MediadorDePrueba mediador) =>
         new(mediador, Services.GetRequiredService<IStringLocalizer<TextosInboundTenantTec>>());
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_el_documento_Aceptado_es_Validado_sin_accion_y_con_la_vigencia_de_la_evidencia(bool documentoVigente)
+    {
+        var vence = new DateOnly(2027, 3, 4);
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            estadoDocumento: EstadoDocumento.Vigente, vence: vence, veredicto: Aceptado()) with
+        {
+            Estado = documentoVigente ? EstadoRequerimientoTecSinVeredicto.PendienteDeValidar : EstadoRequerimientoTecSinVeredicto.PendienteDeSubir,
+            DocumentosVigentes = documentoVigente ? 1 : 0,
+        };
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(EstadoRequerimientoTec.Validado);
+        r.Vigencia.Should().Be(VigenciaRequerimientoTec.Vigente);
+        r.Hasta.Should().Be(vence);
+        r.Accion.Should().Be(AccionRequerimientoTec.Ninguna);
+        r.HayDocumento.Should().BeTrue();
+        r.Motivo.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(EstadoDocumento.Vencido, VigenciaRequerimientoTec.Vencido)]
+    [InlineData(EstadoDocumento.SinConfirmar, VigenciaRequerimientoTec.SinVigencia)]
+    public async Task Un_Validado_sin_vigencia_permite_subir_otro_documento(EstadoDocumento estado, VigenciaRequerimientoTec vigencia)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            estadoDocumento: estado, veredicto: Aceptado());
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(EstadoRequerimientoTec.Validado);
+        r.Vigencia.Should().Be(vigencia);
+        r.Accion.Should().Be(AccionRequerimientoTec.Subir);
+    }
+
+    [Theory]
+    [InlineData("El escaneo no se lee en la segunda página.")]
+    [InlineData(null)]
+    public async Task Con_el_documento_Rechazado_es_Rechazado_con_su_motivo_si_lo_hay_y_la_accion_Subir(string? motivo)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            vence: new DateOnly(2027, 3, 4), veredicto: RechazadoPor(motivo));
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(EstadoRequerimientoTec.Rechazado);
+        r.Motivo.Should().Be(motivo, "el motivo de un documento de salud ya llega callado desde la base");
+        r.Accion.Should().Be(AccionRequerimientoTec.Subir, "hay que subir otro documento");
+        r.HayDocumento.Should().BeTrue();
+        r.Vigencia.Should().Be(VigenciaRequerimientoTec.Vigente);
+        r.Historial.Should().ContainSingle().Which.Should().Be(new VersionDocumentoTec(
+            DocumentoOrigenId, FechaVeredicto, EstadoRequerimientoTec.Rechazado,
+            SubidoPor: null, AportadoPorAutorizacionUnica: false, Motivo: motivo, Emision: null));
+    }
+
+    [Theory]
+    [InlineData("El escaneo no se lee en la segunda página.")]
+    [InlineData(null)]
+    public void La_nueva_subida_muestra_el_rechazo_y_solo_el_motivo_permitido(string? motivo)
+    {
+        var esSalud = motivo is null;
+        var dto = Fila(esSalud ? "Aptitud médica" : "Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara",
+            conDocumento: true, veredicto: RechazadoPor(motivo)) with
+        { EsAptitudMedica = esSalud };
+        Services.AddSingleton<IMediator>(new MediadorDePrueba([dto]));
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, dto.Id));
+
+        cut.WaitForAssertion(() =>
+        {
+            var formulario = cut.Find("[role=dialog]");
+            formulario.QuerySelectorAll(".det-historial li").Should().ContainSingle().Which.TextContent.Should().Contain("Rechazado");
+            var aviso = formulario.QuerySelector(".det-motivo");
+            if (motivo is null)
+                aviso.Should().BeNull("el rechazo de salud no lleva motivo");
+            else
+                aviso!.TextContent.Should().Contain(motivo);
+        });
+    }
+
+    [Fact]
+    public async Task Sin_documento_vigente_un_veredicto_no_cambia_Pendiente_de_subir()
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: false,
+            veredicto: RechazadoPor("Motivo que no debe salir."));
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(EstadoRequerimientoTec.PendienteDeSubir);
+        r.Motivo.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true, EstadoRequerimientoTec.Rechazado)]
+    [InlineData(false, EstadoRequerimientoTec.Validado)]
+    public async Task Si_el_requerimiento_no_admite_subida_el_veredicto_se_muestra_sin_la_accion_Subir(
+        bool rechazado, EstadoRequerimientoTec estado)
+    {
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            estadoDocumento: rechazado ? EstadoDocumento.Vigente : EstadoDocumento.Vencido,
+            veredicto: rechazado ? RechazadoPor("Falta el sello de la entidad.") : Aceptado()) with
+        {
+            AdmiteSubida = false,
+        };
+
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Should().ContainSingle().Subject;
+
+        r.Estado.Should().Be(estado);
+        r.Accion.Should().Be(AccionRequerimientoTec.Ninguna);
+    }
+
+    [Fact]
+    public void La_pantalla_ensena_Validado_Rechazado_con_motivo_y_Pendiente_de_validar_con_su_vigencia()
+    {
+        var mediador = new MediadorDePrueba(
+        [
+            Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+                vence: new DateOnly(2027, 3, 4), veredicto: Aceptado()),
+            Fila("Alta en la Seguridad Social", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+                vence: new DateOnly(2027, 5, 6), veredicto: RechazadoPor("Falta el sello de la entidad.")),
+            Fila("Seguro de responsabilidad civil", SujetoRequerimientoTec.Empresa, "Montajes Moncayo S.L.", conDocumento: true,
+                vence: new DateOnly(2027, 7, 8)),
+        ]);
+        Services.AddSingleton<IMediator>(mediador);
+        Services.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+
+        var cut = Render<Requerimientos>();
+
+        cut.WaitForAssertion(() => cut.FindAll("tbody tr").Should().HaveCount(3));
+        var filas = cut.FindAll("tbody tr");
+        var validado = filas.Single(f => f.TextContent.Contains("Formación en altura"));
+        validado.TextContent.Should().Contain("Validado").And.Contain("Vigente").And.NotContain("Motivo");
+        validado.QuerySelectorAll("button").Should().NotContain(b => b.TextContent.Trim() == "Subir");
+        var rechazado = filas.Single(f => f.TextContent.Contains("Alta en la Seguridad Social"));
+        rechazado.TextContent.Should().Contain("Rechazado").And.Contain("Motivo: Falta el sello de la entidad.");
+        rechazado.QuerySelectorAll("button").Should().Contain(b => b.TextContent.Trim() == "Subir");
+        var pendiente = filas.Single(f => f.TextContent.Contains("Seguro de responsabilidad civil"));
+        pendiente.TextContent.Should().Contain("Pendiente de validar").And.NotContain("Validado ");
+    }
 
     [Fact]
     public async Task Sin_documento_es_Pendiente_de_subir_con_la_accion_Subir()
@@ -245,7 +403,23 @@ public sealed class RequerimientosTenantTecConBackendTests : BunitContext
 
         r.Id.Should().Be(dto.Id);
         r.Niveles.Select(n => n.Nivel).Should().Equal("Actividad", "Centro", "Exigencia del contrato");
-        r.Niveles.Should().OnlyContain(n => n.Exige == "Formación en altura");
+    }
+
+    [Fact]
+    public async Task El_detalle_muestra_la_fecha_global_y_el_historial_sin_boton_Ver()
+    {
+        var vence = new DateOnly(2027, 3, 4);
+        var dto = Fila("Formación en altura", SujetoRequerimientoTec.Trabajador, "Luis Gómez Ara", conDocumento: true,
+            vence: vence, capas: ["PorActividad", "DeCentro"], veredicto: RechazadoPor("Falta la firma."));
+        var r = (await Adaptador(new MediadorDePrueba([dto])).ListarAsync()).Single();
+
+        var cut = Render<DetalleRequerimiento>(p => p.Add(x => x.Requerimiento, r).Add(x => x.Visible, true));
+
+        cut.Find(".det-estado").TextContent.Should().Contain(PresentacionTenantTec.Fecha(vence));
+        var niveles = cut.FindAll(".det-niveles li").Select(n => n.TextContent.Trim());
+        niveles.Should().Equal("Actividad", "Centro");
+        cut.Find(".det-historial li").TextContent.Should().Contain("Falta la firma.");
+        cut.FindAll(".det-historial button").Should().BeEmpty();
     }
 
     [Fact]

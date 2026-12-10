@@ -26,6 +26,7 @@
                  Cargando="_cargando" MotivoCargando="@Textos["AsignarCargando"].Value"
                  SinContenido="@(_asignables.Count == 0 ? SinAsignables : null)"
                  MotivoGuardarDeshabilitado="@MotivoGuardarDeshabilitado"
+                 CierraNavegandoAOtraRuta="true" AlDescartarPorNavegacion="DescartarPorNavegacion"
                  OnGuardar="GuardarAsync" TextoGuardar="@Textos["AsignarGuardar"]" TextoCancelar="@Textos["AsignarVolver"]">
     <div class="campo" role="group">
         <div class="lista-seleccion-multiple lista-seleccion-multiple-natural">
@@ -65,7 +66,10 @@
     private bool _guardando;
     private string? _error;
 
-    private bool HayCambios => !_guardados.SetEquals(_marcados);
+    // Con la pantalla ya cerrada (_visible a falso) no queda nada que perder: Cerrar() navega justo después de cerrarla, y el aviso de
+    // cambios sin guardar del kit consulta esta función en ese momento, cuando su propio Visible aún no se ha repintado. Sin esto,
+    // tras guardar (_guardados no se actualiza) o tras descartar (_marcados conserva lo marcado) el aviso detenía la navegación a /usuarios.
+    private bool HayCambios => _visible && !_guardados.SetEquals(_marcados);
 
     private RenderFragment SinAsignables => builder =>
     {
@@ -132,6 +136,10 @@
         _visible = false;
         Navegacion.NavigateTo(RutaUsuarios);
     }
+
+    // «Salir y descartar» del aviso de navegación: el aviso lleva él al destino que se quiso. El kit no llama a VisibleChanged
+    // (CierraNavegandoAOtraRuta), así que Cerrar() no navega antes a /usuarios; aquí solo se cierra la pantalla.
+    private void DescartarPorNavegacion() => _visible = false;
 
     private async Task GuardarAsync()
     {

@@ -16,9 +16,13 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 /// La credencial de un Trabajador tal como la ve el Gestor CAE del Tenant TCE: la Emitida o, si no hay, la última Revocada o
 /// Caducada. Sin el nombre ni el documento de la instantánea del carné: el nombre de la fila sale de las evidencias.
 /// </summary>
+/// <param name="Version">
+/// La versión de la credencial que se ve: regenerar y revocar la devuelven (<c>VersionEsperada</c>) para no actuar sobre una
+/// serie que el actor no vio.
+/// </param>
 public record CredencialResumenDto(
     Guid Id, EstadoCredencialAcceso Estado, int Serie, DateTime EmitidaEnUtc, DateTime? RevocadaEnUtc,
-    MotivoRevocacionCredencial? Motivo, DateTime? CaducadaEnUtc);
+    MotivoRevocacionCredencial? Motivo, DateTime? CaducadaEnUtc, Guid Version);
 
 /// <param name="TenantOrigenId">El Tenant TEC del Trabajador (procedencia, sin FK), el que piden los comandos de la credencial.</param>
 /// <param name="TieneDocumentoValidado">Tiene alguna evidencia Aceptada en este contrato: sin ella no es acreditable y no se le emite.</param>
@@ -165,6 +169,6 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
             ? null
             : new CredencialResumenDto(
                 elegida.Id, elegida.Estado, elegida.Serie, elegida.EmitidaEnUtc, elegida.RevocadaEnUtc, elegida.MotivoRevocacion,
-                elegida.CaducadaEnUtc);
+                elegida.CaducadaEnUtc, elegida.Version);
     }
 }
