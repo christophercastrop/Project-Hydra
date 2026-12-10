@@ -158,9 +158,12 @@ public sealed class SuscriptorCumplimientoInbound(
                 await ValorarActualAsync(contrato, delContrato);
         }
 
+        // shortcut: solo el hecho de la finalización fecha la retirada de un contrato finalizado; cualquier otro aviso procesado
+        // después la fecha el día en que se observa, porque el contrato no guarda cuándo se finalizó.
+        var diaDeFinalizacion = evento.Tipo == ContratoAccesoFinalizado.TipoEstable ? DiaDeNegocio.De(evento.OcurridoEnUtc) : (DateOnly?)null;
         DateOnly FechaDeRetirada(Guid participacionId) =>
             contrato?.Participaciones.SingleOrDefault(p => p.Id == participacionId) is { } participacion
-                ? VigenciaCumplimientoInbound.FechaDeRetirada(contrato, participacion, hoy) : hoy;
+                ? VigenciaCumplimientoInbound.FechaDeRetirada(contrato, participacion, hoy, diaDeFinalizacion) : hoy;
 
         foreach (var grupo in actuales.GroupBy(f => FechaDeRetirada(f.Value.ParticipacionId)))
         {
@@ -252,8 +255,9 @@ public sealed class SuscriptorCumplimientoInbound(
                     var valorado = valorados[i];
                     var revelaSalud = RevelaSalud(exigencias, tipo, valorado, delSujeto);
                     var resultado = valorado.Resultado;
-                    // El aviso v1 solo fecha los requisitos de un veredicto recuperado, por la vía de reconstrucción.
-                    var porTiempo = revelaSalud || avisoV1SinDetalle ? null : await FechaPorTiempoAsync(exigido, resultado);
+                    // La fecha por tiempo no depende del aviso que se procese: cualquier veredicto posterior a esa fecha la
+                    // descarta (FechaPorTiempoAsync) y RegistrarAsync no la aplica si el vencimiento ya grabado es otro.
+                    var porTiempo = revelaSalud ? null : await FechaPorTiempoAsync(exigido, resultado);
                     var sujeto = trabajador ?? Guid.Empty;
                     foreach (var participacion in participaciones)
                     {
@@ -270,9 +274,9 @@ public sealed class SuscriptorCumplimientoInbound(
 
                 async Task<DateOnly?> FechaPorTiempoAsync(RequisitoExigido exigido, ResultadoRequisito resultado)
                 {
+                    // ContratoEn mira el fin contratado que se conocía ese día: una renovación posterior no cambia la fecha.
                     if (resultado.FechaEfectoPorTiempo is not { } dia || dia >= hoy
-                        || !VigenciaCumplimientoInbound.ContratoEn(contratoActual, dia)
-                        || contratoActual.HistorialVigencia.Any(c => DiaDeNegocio.De(c.RegistradoEnUtc) > dia))
+                        || !VigenciaCumplimientoInbound.ContratoEn(contratoActual, dia))
                         return null;
 
                     // El peor nivel propone la fecha. Todos los niveles y las equivalencias tienen que respaldar

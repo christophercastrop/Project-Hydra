@@ -595,30 +595,57 @@ public class CaducidadesInboundTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Un_aviso_v1_ambiguo_no_usa_la_caducidad_para_retrofechar_el_recalculo(bool esAvisoPorVeredicto)
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Un_aviso_v1_sin_veredicto_recuperable_no_cambia_la_fecha_del_vencimiento_por_tiempo(
+        bool avisoV1Primero, bool ambiguo)
     {
         var lunes = Hoy.AddDays(2);
         var martes = lunes.AddDays(1);
         var jueves = martes.AddDays(2);
         Dar(_seguro, venc: lunes);
-        Dar(_seguro, venc: lunes, validadaEnUtc: AhoraUtc.AddMinutes(1));
+        if (ambiguo)
+            Dar(_seguro, venc: lunes, validadaEnUtc: AhoraUtc.AddMinutes(1));
         var contexto = new CumplimientoFalso();
-        var evento = new EventoBandejaSalidaLeido(Guid.NewGuid(),
-            esAvisoPorVeredicto ? RecalcularCumplimientoInbound.TipoPorVeredicto : RecalcularCumplimientoInbound.TipoEstable,
-            1, _contrato.Id, "{}", AhoraUtc.AddMinutes(2));
+        // Ambiguo: dos veredictos locales del día del aviso. Si no, el aviso v1 llega del veredicto de un reconocimiento
+        // médico de otro Trabajador en otro contrato del Centro, registrado el martes: aquí no hay ningún veredicto ese día.
+        var avisoV1 = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoPorVeredicto, 1,
+            _contrato.Id, "{}", ambiguo ? AhoraUtc.AddMinutes(2) : DiaDeNegocio.InicioEnUtc(martes).AddHours(9));
+        var recuento = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable, 1,
+            _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(martes));
+        // La bandeja de salida se detiene de martes a jueves y despacha los dos avisos el jueves, en cualquier orden.
+        var suscriptor = CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(jueves));
 
-        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(jueves)).ProcesarAsync(evento, CancellationToken.None);
+        foreach (var evento in avisoV1Primero ? new[] { avisoV1, recuento } : new[] { recuento, avisoV1 })
+            await suscriptor.ProcesarAsync(evento, CancellationToken.None);
 
         var cambio = contexto.Historial.Should().ContainSingle().Which;
-        (cambio.Causa, cambio.FechaEfecto).Should()
-            .Be((nameof(CausaNoAptitudInbound.Vencido), esAvisoPorVeredicto ? jueves : martes));
+        (cambio.Causa, cambio.FechaEfecto).Should().Be((nameof(CausaNoAptitudInbound.Vencido), martes));
+    }
+
+    [Fact]
+    public async Task Una_renovacion_posterior_del_contrato_no_cambia_la_fecha_del_vencimiento_por_tiempo()
+    {
+        var lunes = Hoy.AddDays(2);
+        var martes = lunes.AddDays(1);
+        var jueves = martes.AddDays(2);
+        Dar(_seguro, venc: lunes);
+        _contrato.Actualizar(jueves.AddDays(30), null, _usuario, DiaDeNegocio.InicioEnUtc(martes.AddDays(1)));
+        _contrato.HistorialVigencia.Should().NotBeEmpty();
+        var contexto = new CumplimientoFalso();
+        var recuento = new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable, 1,
+            _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(jueves));
+
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(jueves)).ProcesarAsync(recuento, CancellationToken.None);
+
+        var cambio = contexto.Historial.Should().ContainSingle().Which;
+        (cambio.Causa, cambio.FechaEfecto).Should().Be((nameof(CausaNoAptitudInbound.Vencido), martes));
     }
 
     [Theory]
     [InlineData("fin pactado")]
-    [InlineData("cierre real")]
     [InlineData("retirada")]
     public async Task El_primer_aviso_atrasado_solo_acredita_mientras_el_contrato_y_la_participacion_cuentan(string finDeVigencia)
     {
@@ -631,9 +658,6 @@ public class CaducidadesInboundTests
             case "fin pactado":
                 _contrato.Actualizar(ultimoDia, null, _usuario, AhoraUtc);
                 break;
-            case "cierre real":
-                _contrato.Finalizar(ultimoDia);
-                break;
             case "retirada":
                 participacion = _contrato.AnadirParticipacion(Guid.NewGuid(), Hoy);
                 typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
@@ -644,13 +668,6 @@ public class CaducidadesInboundTests
 
         var contexto = new CumplimientoFalso();
         Dar(_seguro, venc: ultimoDia, validadaEnUtc: DiaDeNegocio.InicioEnUtc(ultimoDia));
-        if (finDeVigencia == "cierre real")
-        {
-            var cierre = new EventoBandejaSalidaLeido(Guid.NewGuid(), ContratoAccesoFinalizado.TipoEstable,
-                1, _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(ultimoDia));
-            await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(primerDiaFuera)).ProcesarAsync(cierre, CancellationToken.None);
-            contexto.Actuales.Should().BeEmpty();
-        }
         var suscriptor = CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(despacho));
         await suscriptor.ProcesarAsync(Aviso(contexto, _evidencias.Single(), aceptada: true), CancellationToken.None);
 
@@ -659,6 +676,51 @@ public class CaducidadesInboundTests
         var cambios = contexto.Historial.Where(c => c.EstadoCumplimientoId == fila.Id).OrderBy(c => c.FechaEfecto);
         cambios.Select(c => (c.Estado, c.FechaEfecto)).Should().Equal(
             (nameof(EstadoAptitudInbound.Apto), ultimoDia), (null, primerDiaFuera));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_aviso_procesado_tras_la_finalizacion_no_acredita_ni_el_dia_del_cierre_real(bool cierreProcesadoAntes)
+    {
+        // Como la aptitud (ContratosQueCuentanAsync), desde que se finaliza un contrato no cuenta, tampoco el día del cierre real.
+        var cierreReal = Hoy.AddDays(2);
+        var despacho = cierreReal.AddDays(3);
+        _contrato.Finalizar(cierreReal, Hoy);
+        var contexto = new CumplimientoFalso();
+        Dar(_seguro, venc: despacho.AddDays(10), validadaEnUtc: DiaDeNegocio.InicioEnUtc(cierreReal));
+        var suscriptor = CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(despacho));
+        var cierre = new EventoBandejaSalidaLeido(Guid.NewGuid(), ContratoAccesoFinalizado.TipoEstable,
+            1, _contrato.Id, "{}", AhoraUtc);
+        var aviso = Aviso(contexto, _evidencias.Single(), aceptada: true);
+
+        foreach (var evento in cierreProcesadoAntes ? new[] { cierre, aviso } : new[] { aviso, cierre })
+            await suscriptor.ProcesarAsync(evento, CancellationToken.None);
+
+        contexto.Historial.Should().NotContain(c => c.Estado != null);
+        contexto.Actuales.Should().NotContain(f => f.Estado != null);
+    }
+
+    [Fact]
+    public async Task La_finalizacion_retira_la_proyeccion_el_dia_del_hecho_y_no_la_retrofecha_al_cierre_real()
+    {
+        // Entre el cierre real y la finalización el contrato seguía Activo y la aptitud lo contaba.
+        var cierreReal = Hoy.AddDays(2);
+        var finalizacion = cierreReal.AddDays(3);
+        var contexto = new CumplimientoFalso();
+        Dar(_seguro, venc: finalizacion.AddDays(30), validadaEnUtc: DiaDeNegocio.InicioEnUtc(cierreReal));
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(cierreReal))
+            .ProcesarAsync(Aviso(contexto, _evidencias.Single(), aceptada: true), CancellationToken.None);
+
+        _contrato.Finalizar(cierreReal, finalizacion);
+        var cierre = new EventoBandejaSalidaLeido(Guid.NewGuid(), ContratoAccesoFinalizado.TipoEstable,
+            1, _contrato.Id, "{}", DiaDeNegocio.InicioEnUtc(finalizacion).AddHours(10));
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(finalizacion.AddDays(2))).ProcesarAsync(cierre, CancellationToken.None);
+
+        var fila = contexto.Actuales.Should().ContainSingle().Which;
+        fila.Estado.Should().BeNull();
+        contexto.Historial.OrderBy(c => c.FechaEfecto).Select(c => (c.Estado, c.FechaEfecto)).Should().Equal(
+            (nameof(EstadoAptitudInbound.Apto), cierreReal), (null, finalizacion));
     }
 
     [Fact]
