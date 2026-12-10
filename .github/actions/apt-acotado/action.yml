@@ -118,6 +118,9 @@ runs:
         asegurar_fuentes_ubuntu() {
           local uri
           grep -q '^URIs:' "$fuentes" 2>/dev/null && return 0
+          # Un runner propio con las fuentes clásicas en sources.list queda como
+          # antes: si Azure no responde, apuntar_fuentes_a falla cerrada.
+          grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null && return 0
           [ -s "$llavero" ] || { echo "::error::No está el llavero ${llavero}: no se rehacen las fuentes de Ubuntu."; return 1; }
           # El mirror+file de la imagen si existe; si no, la base de Azure, que la
           # sonda de abajo comprueba y apuntar_fuentes_a cambia si no responde.

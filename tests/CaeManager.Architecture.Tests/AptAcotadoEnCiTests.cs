@@ -277,6 +277,21 @@ public class AptAcotadoEnCiTests
         indiceFuentes.Should().BeLessThan(indiceSondaAzure,
             "las fuentes se rehacen antes de cualquier camino que llegue a ejecutar apt");
         accion[indiceFuentes].Should().Contain("exit 1", "sin fuentes de Ubuntu no se ejecuta apt");
+
+        // Revisor-puente r1: la detección es la propiedad central. Solo se salta la
+        // reconstrucción si ya hay un URIs: en ubuntu.sources o una línea deb activa en
+        // sources.list, y nada sale de la función antes de esas dos comprobaciones.
+        var inicio = accion.IndexOf("asegurar_fuentes_ubuntu() {");
+        inicio.Should().BeGreaterThan(-1, "la acción define asegurar_fuentes_ubuntu");
+        accion.Skip(inicio + 1).Take(3).Should().Equal(
+            ["local uri",
+             "grep -q '^URIs:' \"$fuentes\" 2>/dev/null && return 0",
+             "grep -qE '^[[:space:]]*deb[[:space:]]' /etc/apt/sources.list 2>/dev/null && return 0"],
+            "solo unas fuentes de Ubuntu ya presentes evitan rehacerlas");
+        var finFuncion = accion.FindIndex(inicio, l => l == "}");
+        accion.Skip(inicio + 4).Take(finFuncion - inicio - 4)
+            .Should().NotContain(l => l.Contains("return 0", StringComparison.Ordinal),
+                "tras la detección, la función solo termina bien si quedan las dos estrofas firmadas");
         accion.Should().Contain("llavero=/usr/share/keyrings/ubuntu-archive-keyring.gpg",
             "las fuentes rehechas usan el llavero de Ubuntu de la imagen");
         accion.Count(l => l.Contains("\"Signed-By: ${llavero}\"", StringComparison.Ordinal)).Should().Be(2,
