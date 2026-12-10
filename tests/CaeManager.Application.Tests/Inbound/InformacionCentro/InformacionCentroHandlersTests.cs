@@ -224,6 +224,13 @@ public class InformacionCentroHandlersTests
         dto.Vigente.Numero.Should().Be(1);
         dto.Empresas.Should().ContainSingle().Which.Should().Be(
             new AcuseEmpresaContratistaDto(tec, "Montajes Moncayo S.L.", true, null, null, null, false));
+
+        // Con el Centro de baja la función definer cierra el listado y el acuse del Tenant TEC: ya no se espera su acuse.
+        _centro.MarcarComoEliminado(_usuario);
+        (await new ObtenerInformacionCentroQueryHandler(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound),
+                new AlcanceDatosServiceFalso(), informacion, _centros, contratos, empresas)
+            .Handle(new ObtenerInformacionCentroQuery(_centro.Id), CancellationToken.None))
+            .Should().ContainSingle().Which.Empresas.Should().BeEmpty("un Centro de baja no espera el acuse de nadie");
     }
 
     [Fact]
@@ -278,13 +285,17 @@ public class InformacionCentroHandlersTests
     {
         var version = Guid.NewGuid();
         var archivo = new ArchivoInformacionCentroDto(_tce, $"{_tce:N}/v1.pdf", "Normas.pdf", Huella(Pdf));
-        var lector = new LectorFalso { Archivo = archivo };
+        var fila = new InformacionCentroTecFilaDto(Guid.NewGuid(), version, _tce, _centro.Id, "Nave norte", "Normas",
+            TipoInformacionCentro.InformacionRiesgos, ModalidadAcuseInformacion.Firmado, 1, DateTime.UtcNow, DiaDeNegocio.Hoy().AddDays(7),
+            Huella(Pdf), null, null, null);
+        var lector = new LectorFalso { Archivo = archivo, Filas = [fila] };
         var almacen = new AlmacenInformacionFalso(Pdf);
         var puerta = new AutorizacionInboundSoloCon(CapacidadInbound.ParticipanteTec);
         var usuario = new CurrentUserServiceFalso(_usuario, Administrador, Guid.NewGuid());
 
         (await new ObtenerInformacionCentroTecQueryHandler(puerta, usuario, lector).Handle(new ObtenerInformacionCentroTecQuery(), CancellationToken.None))
-            .Should().BeEmpty();
+            .Should().Equal([fila], "el listado del Tenant TEC es el de la función definer, sin filtrar ni reordenar");
+        lector.Llamadas.Should().Be(1);
         (await new AcusarInformacionCentroCommandHandler(puerta, usuario, lector)
             .Handle(new AcusarInformacionCentroCommand(version, "Ana", "Gerente"), CancellationToken.None)).EsExitoso.Should().BeTrue();
         lector.Acuses.Should().Equal((version, "Ana", "Gerente"));
@@ -355,13 +366,14 @@ public class InformacionCentroHandlersTests
     private sealed class LectorFalso : ILectorInformacionCentroTec
     {
         public ArchivoInformacionCentroDto? Archivo { get; init; }
+        public IReadOnlyList<InformacionCentroTecFilaDto> Filas { get; init; } = [];
         public int Llamadas { get; private set; }
         public List<(Guid, string?, string?)> Acuses { get; } = [];
 
         public Task<IReadOnlyList<InformacionCentroTecFilaDto>> ListarAsync(CancellationToken cancellationToken = default)
         {
             Llamadas++;
-            return Task.FromResult<IReadOnlyList<InformacionCentroTecFilaDto>>([]);
+            return Task.FromResult(Filas);
         }
 
         public Task<ArchivoInformacionCentroDto?> ArchivoAsync(Guid versionId, CancellationToken cancellationToken = default)
