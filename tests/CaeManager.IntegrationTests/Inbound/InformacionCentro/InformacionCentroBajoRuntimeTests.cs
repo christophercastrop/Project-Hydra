@@ -571,10 +571,6 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         return resultado;
     }
 
-    /// <summary>
-    /// <see cref="DescargarInformacionCentroTecQueryHandler"/> con el lector y el adaptador reales; la capacidad y el rol se
-    /// conceden con dobles (su matriz se prueba en Application.Tests): aquí se prueba la base y el almacén.
-    /// </summary>
     /// <summary>Si la descarga sirve el PDF; cierra el flujo, que lleva la reserva de memoria del almacén.</summary>
     private async Task<bool> SeDescargaAsync(Guid tenant, Guid usuario, Guid version)
     {
@@ -582,6 +578,11 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         return descargado is not null;
     }
 
+    /// <summary>
+    /// <see cref="DescargarInformacionCentroTecQueryHandler"/> con el lector y el adaptador reales; la capacidad y el rol se
+    /// conceden con dobles (su matriz se prueba en Application.Tests): aquí se prueba la base y el almacén. Quien recibe el
+    /// resultado lo cierra.
+    /// </summary>
     private Task<ArchivoInformacionCentroDescargado?> DescargarAsync(Guid tenant, Guid usuario, Guid version) =>
         ConLectorAsync(tenant, usuario, lector => new DescargarInformacionCentroTecQueryHandler(
                 new AutorizacionInboundQuePermite(),

@@ -3,6 +3,8 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.InformacionCentro;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Inbound.InformacionCentro;
 
@@ -157,20 +159,35 @@ public static class ArchivosInformacionCentro
         return new VersionInformacionCentro.ArchivoPublicado(clave, nombre, Huella(contenido));
     }
 
-    /// <summary>Confirma el alta; si falla, borra el PDF recién guardado para no dejarlo huérfano, y relanza.</summary>
+    /// <summary>
+    /// Confirma el alta. Solo si EF garantiza que no se confirmó (<see cref="DbUpdateException"/>, también la de concurrencia,
+    /// que llega con la transacción deshecha) borra el PDF recién guardado y relanza. Cualquier otra excepción, por ejemplo la
+    /// de restaurar el contexto RLS después del COMMIT, un corte durante el COMMIT o una cancelación, puede llegar con el alta
+    /// ya confirmada: el PDF no se toca, porque un huérfano es inocuo y una versión publicada sin archivo no se puede descargar
+    /// ni acusar con evidencia (revisión de la #435).
+    /// </summary>
     public static async Task GuardarOBorrarAsync(
         IUnitOfWork unitOfWork, IFileStorageService almacen, VersionInformacionCentro.ArchivoPublicado archivo,
-        CancellationToken cancellationToken)
+        ILogger logger, CancellationToken cancellationToken)
     {
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch
+        catch (DbUpdateException ex)
         {
             // Limpieza de mejor esfuerzo: un fallo al borrar no oculta el del alta, que es el que se relanza.
-            try { await almacen.EliminarAsync(archivo.ArchivoUrl, CancellationToken.None); }
-            catch (Exception) { /* el PDF queda huérfano en la carpeta del Tenant TCE, sin versión que lo publique */ }
+            try
+            {
+                await almacen.EliminarAsync(archivo.ArchivoUrl, CancellationToken.None);
+            }
+            catch (Exception borrado)
+            {
+                // Sin la clave ni datos personales: el tipo de los dos fallos basta para buscar el huérfano.
+                logger.LogWarning(
+                    "No se pudo borrar el PDF huérfano de una publicación de Información del Centro que no se confirmó ({TipoAlta}, {TipoBorrado}).",
+                    ex.GetType().Name, borrado.GetType().Name);
+            }
             throw;
         }
     }

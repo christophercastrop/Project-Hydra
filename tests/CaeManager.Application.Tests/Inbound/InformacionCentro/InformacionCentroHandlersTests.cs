@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
-using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
@@ -19,6 +19,7 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.InformacionCentro;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -63,11 +64,13 @@ public class InformacionCentroHandlersTests
 
     private PublicarInformacionCentroCommandHandler Publicar(IAutorizacionInbound? puerta = null, IAlcanceDatosService? alcance = null) =>
         new(puerta ?? new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuario, Administrador, _tce), _centros,
-            alcance ?? new AlcanceDatosServiceFalso(), _almacen, _repositorio, _unidad, TimeProvider.System);
+            alcance ?? new AlcanceDatosServiceFalso(), _almacen, _repositorio, _unidad, TimeProvider.System,
+            NullLogger<PublicarInformacionCentroCommandHandler>.Instance);
 
     private PublicarVersionInformacionCentroCommandHandler PublicarVersion(IAlcanceDatosService? alcance = null) =>
         new(new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuario, Administrador, _tce), _centros,
-            alcance ?? new AlcanceDatosServiceFalso(), _almacen, _repositorio, _unidad, TimeProvider.System);
+            alcance ?? new AlcanceDatosServiceFalso(), _almacen, _repositorio, _unidad, TimeProvider.System,
+            NullLogger<PublicarVersionInformacionCentroCommandHandler>.Instance);
 
     private PublicarInformacionCentroCommand Comando(byte[]? contenido = null, string nombreArchivo = "Normas de seguridad.pdf") =>
         new(_centro.Id, "Normas de seguridad", TipoInformacionCentro.InformacionRiesgos, ModalidadAcuseInformacion.Firmado,
@@ -185,15 +188,50 @@ public class InformacionCentroHandlersTests
         _almacen.ArchivosGuardados.Should().Be(0, "un PDF que no se publica no se queda en el almacén");
     }
 
-    [Fact]
-    public async Task Si_el_alta_falla_el_PDF_guardado_se_borra()
+    /// <summary>
+    /// Solo una <see cref="DbUpdateException"/> garantiza que el alta no se confirmó: entonces se borra el PDF recién guardado,
+    /// también al publicar una versión, y si el borrado falla se relanza la del alta, no la del borrado.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Si_el_alta_no_se_confirma_el_PDF_guardado_se_borra(bool version, bool fallaElBorrado)
     {
-        _unidad.ExcepcionAlGuardar = new InvalidOperationException("fallo simulado");
+        var documento = version ? DocumentoPublicado() : null;
+        _unidad.ExcepcionAlGuardar = new DbUpdateException("fallo simulado");
+        if (fallaElBorrado)
+            _almacen.ExcepcionAlEliminar = new IOException("no se pudo borrar");
 
-        await FluentActions.Awaiting(() => Publicar().Handle(Comando(), CancellationToken.None))
-            .Should().ThrowAsync<InvalidOperationException>();
+        var accion = version
+            ? FluentActions.Awaiting(() => PublicarVersion().Handle(
+                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version), CancellationToken.None))
+            : FluentActions.Awaiting(() => Publicar().Handle(Comando(), CancellationToken.None));
 
-        _almacen.ArchivosGuardados.Should().Be(0);
+        await accion.Should().ThrowExactlyAsync<DbUpdateException>("se relanza la excepción del alta");
+        _almacen.ArchivosGuardados.Should().Be(fallaElBorrado ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Revisión de la #435 (MEDIA): una excepción que no es de EF puede llegar con el alta ya confirmada (al restaurar el
+    /// contexto RLS después del COMMIT, un corte durante el COMMIT o una cancelación). El PDF no se borra: un huérfano es
+    /// inocuo y una versión publicada sin archivo no se puede descargar.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Si_el_alta_falla_con_resultado_incierto_el_PDF_no_se_borra(bool version)
+    {
+        var documento = version ? DocumentoPublicado() : null;
+        _unidad.ExcepcionAlGuardar = new InvalidOperationException("no se pudo restaurar el contexto tras el COMMIT");
+
+        var accion = version
+            ? FluentActions.Awaiting(() => PublicarVersion().Handle(
+                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version), CancellationToken.None))
+            : FluentActions.Awaiting(() => Publicar().Handle(Comando(), CancellationToken.None));
+
+        await accion.Should().ThrowExactlyAsync<InvalidOperationException>();
+        _almacen.ArchivosGuardados.Should().Be(1);
     }
 
     [Fact]
@@ -293,6 +331,15 @@ public class InformacionCentroHandlersTests
         (await ListarAsync()).Should().ContainSingle().Which.Empresas.Should().BeEmpty("la línea de otro Tenant no cuenta");
         lineas.Add(LineaInbound(_tce));
         (await ListarAsync()).Single().Empresas.Should().ContainSingle("el control");
+
+        // Dos Tenants TEC con Participación vigente en el mismo contrato: la auxiliar SQL no nombra a ninguno (count = 1).
+        var otraContratista = new Empresa("Instalaciones Ebro S.L.", "B10380202");
+        empresas.ListaEmpresas.Add(otraContratista);
+        var segunda = contrato.AnadirParticipacion(otraContratista.Id, hoy.AddDays(-1));
+        typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!.SetValue(segunda, Guid.NewGuid());
+        (await ListarAsync()).Single().Empresas.Should().BeEmpty("con dos Tenants TEC en el contrato no se espera el acuse de ninguno");
+        contrato.RetirarParticipacionPorId(segunda.Id, hoy, _usuario, DateTime.UtcNow);
+        (await ListarAsync()).Single().Empresas.Should().ContainSingle("retirada hoy, la segunda ya no cuenta y vuelve a haber un solo Tenant TEC");
 
         // Con el Centro de baja la función definer cierra el listado y el acuse del Tenant TEC: ya no se espera su acuse.
         _centro.MarcarComoEliminado(_usuario);
@@ -410,6 +457,29 @@ public class InformacionCentroHandlersTests
     }
 
     [Fact]
+    public async Task La_descarga_cierra_el_flujo_si_no_es_posicionable_o_se_cancela()
+    {
+        var puerta = new AutorizacionInboundSoloCon(CapacidadInbound.ParticipanteTec);
+        var usuario = new CurrentUserServiceFalso(_usuario, Administrador, Guid.NewGuid());
+        var lector = new LectorFalso { Archivo = new ArchivoInformacionCentroDto(_tce, $"{_tce:N}/v1.pdf", "Normas.pdf", Huella(Pdf)) };
+
+        var noPosicionable = new AlmacenInformacionFalso(Pdf) { Posicionable = false };
+        (await new DescargarInformacionCentroTecQueryHandler(puerta, usuario, lector, noPosicionable,
+                NullLogger<DescargarInformacionCentroTecQueryHandler>.Instance)
+            .Handle(new DescargarInformacionCentroTecQuery(Guid.NewGuid()), CancellationToken.None)).Should().BeNull();
+        noPosicionable.Abiertos.Single().Cerrado.Should().BeTrue();
+
+        var almacen = new AlmacenInformacionFalso(Pdf);
+        using var cancelada = new CancellationTokenSource();
+        await cancelada.CancelAsync();
+        await FluentActions.Awaiting(() => new DescargarInformacionCentroTecQueryHandler(puerta, usuario, lector, almacen,
+                    NullLogger<DescargarInformacionCentroTecQueryHandler>.Instance)
+                .Handle(new DescargarInformacionCentroTecQuery(Guid.NewGuid()), cancelada.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+        almacen.Abiertos.Single().Cerrado.Should().BeTrue("una cancelación a mitad de la huella cierra el flujo");
+    }
+
+    [Fact]
     public void El_acuse_admite_firmante_vacio_y_rechaza_uno_demasiado_largo()
     {
         var validador = new AcusarInformacionCentroCommandValidator();
@@ -432,7 +502,7 @@ public class InformacionCentroHandlersTests
         return producto;
     }
 
-    private sealed class LineasFalsas(List<ProductoContratado> filas) : ILineaOutboundQueryContext
+    private sealed class LineasFalsas(List<ProductoContratado> filas) : ILineaInboundQueryContext
     {
         public IQueryable<ProductoContratado> ProductosContratados => new TestAsyncQueryable<ProductoContratado>(filas.AsQueryable());
     }
@@ -490,22 +560,25 @@ public class InformacionCentroHandlersTests
     {
         public List<ArchivoInformacionCentroDto> Aperturas { get; } = [];
         public List<FlujoQueAvisa> Abiertos { get; } = [];
+        public bool Posicionable { get; init; } = true;
 
         public Task<Stream> AbrirAsync(ArchivoInformacionCentroDto archivo, CancellationToken cancellationToken = default)
         {
             Aperturas.Add(archivo);
             if (contenido is null)
                 throw new FileNotFoundException("No encontramos el archivo solicitado.");
-            var flujo = new FlujoQueAvisa(contenido);
+            var flujo = new FlujoQueAvisa(contenido, Posicionable);
             Abiertos.Add(flujo);
             return Task.FromResult<Stream>(flujo);
         }
     }
 
     /// <summary>Como el flujo con reserva del almacén: dice si se cerró, que es cuando devolvería la reserva.</summary>
-    private sealed class FlujoQueAvisa(byte[] contenido) : MemoryStream(contenido, writable: false)
+    private sealed class FlujoQueAvisa(byte[] contenido, bool posicionable = true) : MemoryStream(contenido, writable: false)
     {
         public bool Cerrado { get; private set; }
+
+        public override bool CanSeek => posicionable && base.CanSeek;
 
         protected override void Dispose(bool disposing)
         {

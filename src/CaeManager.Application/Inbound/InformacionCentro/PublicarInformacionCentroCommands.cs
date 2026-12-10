@@ -7,6 +7,7 @@ using CaeManager.Domain.Inbound.InformacionCentro;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Inbound.InformacionCentro;
 
@@ -69,7 +70,7 @@ public class PublicarVersionInformacionCentroCommandValidator : AbstractValidato
 /// Orden: capacidad Gestionar del lado del Tenant TCE, Centro dentro del alcance de gestión (fuera, «no encontrado», como
 /// en <c>EstablecerDocumentacionRequeridaCentroCommand</c>), PDF válido por su contenido y, solo entonces, el guardado del
 /// PDF en una clave nueva de la carpeta del Tenant propietario del Centro y el alta con la huella de ese contenido. Si el
-/// alta falla, el PDF guardado se borra.
+/// alta no se confirma, el PDF guardado se borra (<see cref="ArchivosInformacionCentro.GuardarOBorrarAsync"/>).
 /// </summary>
 public class PublicarInformacionCentroCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -79,7 +80,8 @@ public class PublicarInformacionCentroCommandHandler(
     IFileStorageService almacen,
     IDocumentoInformacionCentroRepository repositorio,
     IUnitOfWork unitOfWork,
-    TimeProvider reloj)
+    TimeProvider reloj,
+    ILogger<PublicarInformacionCentroCommandHandler> logger)
     : IRequestHandler<PublicarInformacionCentroCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(PublicarInformacionCentroCommand request, CancellationToken cancellationToken)
@@ -105,7 +107,7 @@ public class PublicarInformacionCentroCommandHandler(
             request.CentroId, request.Nombre, request.Tipo, request.Modalidad, archivo,
             usuarioId, reloj.GetUtcNow().UtcDateTime, DiaDeNegocio.Hoy());
         repositorio.Agregar(documento);
-        await ArchivosInformacionCentro.GuardarOBorrarAsync(unitOfWork, almacen, archivo, cancellationToken);
+        await ArchivosInformacionCentro.GuardarOBorrarAsync(unitOfWork, almacen, archivo, logger, cancellationToken);
         return Result.Exito(documento.Id);
     }
 }
@@ -123,7 +125,8 @@ public class PublicarVersionInformacionCentroCommandHandler(
     IFileStorageService almacen,
     IDocumentoInformacionCentroRepository repositorio,
     IUnitOfWork unitOfWork,
-    TimeProvider reloj)
+    TimeProvider reloj,
+    ILogger<PublicarVersionInformacionCentroCommandHandler> logger)
     : IRequestHandler<PublicarVersionInformacionCentroCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(PublicarVersionInformacionCentroCommand request, CancellationToken cancellationToken)
@@ -154,7 +157,7 @@ public class PublicarVersionInformacionCentroCommandHandler(
 
         var nueva = documento.PublicarVersion(
             archivo, request.Cambio.Trim(), usuarioId, reloj.GetUtcNow().UtcDateTime, DiaDeNegocio.Hoy());
-        await ArchivosInformacionCentro.GuardarOBorrarAsync(unitOfWork, almacen, archivo, cancellationToken);
+        await ArchivosInformacionCentro.GuardarOBorrarAsync(unitOfWork, almacen, archivo, logger, cancellationToken);
         return Result.Exito(nueva.Id);
     }
 }

@@ -1,5 +1,5 @@
 using CaeManager.Application.Centros;
-using CaeManager.Application.Comercial.LineaOutbound;
+using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -69,7 +69,7 @@ public class ObtenerInformacionCentroQueryHandler(
     ICentrosQueryContext centrosContext,
     IContratosAccesoQueryContext contratosContext,
     IEmpresasQueryContext empresasContext,
-    ILineaOutboundQueryContext lineaContext,
+    ILineaInboundQueryContext lineaContext,
     TimeProvider reloj)
     : IRequestHandler<ObtenerInformacionCentroQuery, IReadOnlyList<InformacionCentroDto>>
 {
