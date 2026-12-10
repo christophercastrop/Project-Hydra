@@ -102,10 +102,20 @@ else
                                 <td>
                                     @if (fila.Credencial is { Estado: EstadoCredencialAcceso.Emitida } vigente)
                                     {
-                                        <MenuAcciones EtiquetaAccesible="@Textos["CredMasAcciones", fila.Nombre]" TituloPanel="@Textos["CredMenuTitulo", vigente.Serie]">
-                                            <ItemMenuAccion OnClick="() => AbrirRegenerar(fila)">@Textos["CredRegenerar"]</ItemMenuAccion>
-                                            <ItemMenuAccion Destructivo="true" OnClick="() => AbrirRevocar(fila)">@Textos["CredRevocar"]</ItemMenuAccion>
-                                        </MenuAcciones>
+                                        @* Solo lo que el Command aceptaría (R4-01): una credencial que sostiene otra Asignación de Cartera no se toca desde aquí. *@
+                                        @if (fila.PuedeRegenerar || fila.PuedeRevocar)
+                                        {
+                                            <MenuAcciones EtiquetaAccesible="@Textos["CredMasAcciones", fila.Nombre]" TituloPanel="@Textos["CredMenuTitulo", vigente.Serie]">
+                                                @if (fila.PuedeRegenerar)
+                                                {
+                                                    <ItemMenuAccion OnClick="() => AbrirRegenerar(fila)">@Textos["CredRegenerar"]</ItemMenuAccion>
+                                                }
+                                                @if (fila.PuedeRevocar)
+                                                {
+                                                    <ItemMenuAccion Destructivo="true" OnClick="() => AbrirRevocar(fila)">@Textos["CredRevocar"]</ItemMenuAccion>
+                                                }
+                                            </MenuAcciones>
+                                        }
                                     }
                                     else
                                     {

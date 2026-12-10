@@ -419,6 +419,123 @@ public class CredencialesAccesoTests
         credencial.MotivoRevocacion.Should().Be(MotivoRevocacionCredencial.PerdidaOExtravio, "la segunda revocación no pisa el motivo");
     }
 
+    // ------------------------------------------------------------ R4-01: la cartera que sostiene la credencial
+
+    private ContratoAcceso ContratoDe(Guid cliente)
+    {
+        var contrato = ContratoAcceso.Crear(cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        contrato.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(contrato);
+        return contrato;
+    }
+
+    /// <summary>
+    /// La Gestora CAE B, con la cartera del Cliente empresarial Y, emite la credencial del Trabajador desde su contrato C2 (activo,
+    /// asignación confirmada, evidencia Aceptada). El Trabajador también tiene evidencia en C1 (<c>_contrato</c>, Cliente
+    /// empresarial X), que el actor A sí ve.
+    /// </summary>
+    private async Task<(CredencialAcceso Credencial, Guid ClienteY)> EmitidaDesdeOtraCarteraAsync()
+    {
+        var clienteY = Guid.NewGuid();
+        var c2 = ContratoDe(clienteY);
+        _contratos.SembrarAsignacion(c2, _tenantContratista, _trabajador);
+        _evidencias.Add(Evidencia(c2.Id, _trabajador, "Ana Pérez", "12345678Z"));
+        var emitida = await Emitir(Alcance(clienteY)).Handle(ComandoEmitir(), CancellationToken.None);
+        emitida.EsExitoso.Should().BeTrue();
+        return (_repositorio.Credenciales.Single(c => c.Id == emitida.Valor), clienteY);
+    }
+
+    /// <summary>
+    /// Hallazgo R4-01. A (cartera del Cliente empresarial X) ve al Trabajador por C1, pero C1 ya no sostiene la credencial: su
+    /// evidencia está rechazada, el contrato ha acabado o la asignación individual está retirada. La sostiene C2, de la cartera de
+    /// B. Regenerar y revocar responden NoEncontrada sin escribir nada; con la regla anterior (cualquier evidencia en un contrato
+    /// visible) A revocaba en los tres casos. Control: B, con la cartera que la sostiene, sí revoca.
+    /// </summary>
+    [Theory]
+    [InlineData("evidencia rechazada")]
+    [InlineData("contrato finalizado")]
+    [InlineData("asignación retirada")]
+    public async Task Fuera_de_la_cartera_que_sostiene_la_credencial_no_se_regenera_ni_se_revoca(string comoVeA)
+    {
+        var (credencial, clienteY) = await EmitidaDesdeOtraCarteraAsync();
+        switch (comoVeA)
+        {
+            case "evidencia rechazada":
+                _evidencias.Single(e => e.ContratoAccesoId == _contrato.Id).Rechazar(
+                    CaeManager.Domain.Documentos.CausaRechazoAcreditacion.DatosErroneos, "El DNI no coincide", _usuario, Ahora.UtcDateTime);
+                break;
+            case "contrato finalizado":
+                _contrato.Finalizar(new DateOnly(2026, 11, 1));
+                break;
+            default:
+                _contratos.AsignacionesIndividuales.Single(a => a.ContratoAccesoId == _contrato.Id).Retirar(_usuario, Ahora.UtcDateTime);
+                break;
+        }
+
+        var antes = Instantanea(credencial);
+        var guardadosAntes = _unidad.Guardados;
+
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
+        var revocar = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+
+        regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        revocar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "ver al Trabajador por otro contrato no basta");
+        Instantanea(credencial).Should().Be(antes, "nada cambia en la credencial");
+        _unidad.Guardados.Should().Be(guardadosAntes, "no se guarda nada");
+        _descarte.Descartes.Should().Be(0);
+
+        var control = await Revocar(Alcance(clienteY)).Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+        control.EsExitoso.Should().BeTrue("control: la cartera que la sostiene sí revoca");
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+    }
+
+    /// <summary>
+    /// Con dos contratos que sostienen la credencial, uno en cada cartera, basta uno de la propia: es el criterio de la emisión
+    /// (EmitirCredencialCommand emite si alguno de la cartera del actor acredita al Trabajador). Regenerar y revocar escriben.
+    /// </summary>
+    [Fact]
+    public async Task Si_un_contrato_de_la_cartera_tambien_la_sostiene_regenerar_y_revocar_escriben_como_al_emitir()
+    {
+        var (credencial, _) = await EmitidaDesdeOtraCarteraAsync();
+
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
+        var revocar = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None);
+
+        regenerar.Valor.Should().Be(2);
+        revocar.EsExitoso.Should().BeTrue();
+        (credencial.Serie, credencial.Estado, credencial.RevocadaPorUsuarioId).Should().Be((2, EstadoCredencialAcceso.Revocada, (Guid?)_usuario));
+    }
+
+    /// <summary>
+    /// Sin ningún contrato que la sostenga (el de la emisión acabó), revocar sigue disponible para la cartera del contrato que la
+    /// sostuvo, el de la evidencia Aceptada. Una cartera que solo ve al Trabajador por una evidencia rechazada no revoca.
+    /// </summary>
+    [Fact]
+    public async Task Sin_contrato_que_la_sostenga_revoca_la_cartera_con_evidencia_Aceptada_y_no_la_que_solo_la_tiene_rechazada()
+    {
+        var credencial = await EmitidaAsync();
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        var clienteZ = Guid.NewGuid();
+        var c3 = ContratoDe(clienteZ);
+        var rechazada = Evidencia(c3.Id, _trabajador, "Ana Pérez", "12345678Z");
+        rechazada.Rechazar(CaeManager.Domain.Documentos.CausaRechazoAcreditacion.DatosErroneos, "El DNI no coincide", _usuario, Ahora.UtcDateTime);
+        _evidencias.Add(rechazada);
+        var guardadosAntes = _unidad.Guardados;
+
+        var conRechazada = await Revocar(Alcance(clienteZ)).Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None);
+        conRechazada.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (credencial.Estado, _unidad.Guardados).Should().Be((EstadoCredencialAcceso.Emitida, guardadosAntes));
+
+        var conAceptada = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+        conAceptada.EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+    }
+
     [Fact]
     public async Task Un_choque_de_version_al_regenerar_o_revocar_responde_Conflicto_y_descarta_lo_pendiente()
     {

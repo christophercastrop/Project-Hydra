@@ -31,9 +31,14 @@ public record CredencialResumenDto(
 /// no cuenta en este contrato. Sin <see cref="CapacidadInbound.ValidarInbound"/>, «en tolerancia» sale como apto, igual
 /// que en la proyección restringida de «Aptos hoy».
 /// </param>
+/// <param name="PuedeRegenerar">
+/// La credencial está Emitida, el actor tiene <see cref="CapacidadInbound.GestionarInbound"/> y el Command pasaría: un contrato
+/// de acceso de su Asignación de Cartera la sostiene (<c>SujetoAcreditable.AccionesAsync</c>, R4-01).
+/// </param>
+/// <param name="PuedeRevocar">Como <paramref name="PuedeRegenerar"/>, con la regla de revocar de <c>SujetoAcreditable.AccionesAsync</c>.</param>
 public record TrabajadorCredencialDto(
     Guid TenantOrigenId, Guid TrabajadorOrigenId, string Nombre, bool TieneDocumentoValidado, EstadoAptitudInbound? AccesoHoy,
-    CredencialResumenDto? Credencial);
+    CredencialResumenDto? Credencial, bool PuedeRegenerar, bool PuedeRevocar);
 
 /// <param name="PuedeGestionar">El actor tiene <see cref="CapacidadInbound.GestionarInbound"/>: emitir, regenerar y revocar.</param>
 public record CredencialesContratoDto(bool PuedeGestionar, DateTime LeidoEnUtc, IReadOnlyList<TrabajadorCredencialDto> Trabajadores);
@@ -54,6 +59,13 @@ public record ObtenerCredencialesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// el nombre de su evidencia Aceptada más reciente (la de <c>SujetoAcreditable</c>) o, si no tiene ninguna Aceptada, de la más
 /// reciente. La credencial es una por Trabajador y Tenant TCE (M8) y vale en todos los Centros de la organización (decisión n.º 6
 /// de Chris del 2026-12-05): esta lectura no devuelve Centros, y no amplía la cartera.
+/// </para>
+///
+/// <para>
+/// <b>Acciones por fila.</b> La credencial se busca por Trabajador y no por contrato, así que la fila puede enseñar una credencial
+/// que sostiene un contrato de otra Asignación de Cartera. <see cref="TrabajadorCredencialDto.PuedeRegenerar"/> y
+/// <see cref="TrabajadorCredencialDto.PuedeRevocar"/> dicen si el Command pasaría, con la misma regla
+/// (<c>SujetoAcreditable.AccionesAsync</c>, hallazgo R4-01): la pantalla no ofrece lo que el Command rechazaría.
 /// </para>
 ///
 /// <para>
@@ -136,10 +148,22 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
             .EvaluarAsync(contrato.CentroId, null, cancellationToken);
         var aptitud = evaluacion.Trabajadores.ToDictionary(t => t.Dto.TrabajadorId, t => t.Dto.Estado);
 
+        // Regenerar y revocar se ofrecen solo donde el Command pasaría (R4-01): la credencial puede ser de un Trabajador que
+        // sostiene un contrato de otra Asignación de Cartera. Misma regla y mismo método que los Commands.
+        var conEmitida = puedeGestionar
+            ? evidencias.Select(e => (e.TenantOrigenId, e.TrabajadorOrigenId)).Distinct()
+                .Where(p => porTrabajador[p].Any(c => c.Estado == EstadoCredencialAcceso.Emitida)).ToList()
+            : [];
+        var acciones = await SujetoAcreditable.AccionesAsync(conEmitida, contratosContext, evidenciasContext, alcanceDatos, cancellationToken);
+
         var trabajadores = evidencias
             .GroupBy(e => (e.TenantOrigenId, e.TrabajadorOrigenId))
             .Select(g =>
             {
+                var resumen = Resumen(porTrabajador[g.Key]);
+                var accionesFila = resumen is { Estado: EstadoCredencialAcceso.Emitida } && acciones.TryGetValue(g.Key, out var a)
+                    ? a
+                    : AccionesCredencial.Ninguna;
                 var identidad = g.Where(e => e.Aceptada).OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).FirstOrDefault()
                                 ?? g.OrderByDescending(e => e.CreadoEnUtc).ThenBy(e => e.Id).First();
                 EstadoAptitudInbound? accesoHoy =
@@ -150,7 +174,7 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
                     : null;
                 return new TrabajadorCredencialDto(
                     g.Key.TenantOrigenId, g.Key.TrabajadorOrigenId, identidad.SujetoNombre, g.Any(e => e.Aceptada), accesoHoy,
-                    Resumen(porTrabajador[g.Key]));
+                    resumen, accionesFila.Regenerar, accionesFila.Revocar);
             })
             .OrderBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.TrabajadorOrigenId)
             .ToList();

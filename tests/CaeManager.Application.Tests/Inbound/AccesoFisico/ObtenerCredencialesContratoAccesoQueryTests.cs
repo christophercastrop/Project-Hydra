@@ -274,6 +274,34 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         dto.Trabajadores.Where(t => t.TrabajadorOrigenId != marta).Should().OnlyContain(t => t.TieneDocumentoValidado);
     }
 
+    /// <summary>
+    /// R4-01: la credencial de Ana la sostiene un contrato de otra Asignación de Cartera (Cliente empresarial Y) y en este contrato
+    /// solo le queda una evidencia rechazada. La fila enseña la credencial pero no ofrece regenerarla ni revocarla, porque el
+    /// Command lo rechazaría. Control: Luis, cuya credencial sostiene este contrato, sí las tiene; sin GestionarInbound, nadie.
+    /// </summary>
+    [Fact]
+    public async Task Una_credencial_que_sostiene_otra_cartera_no_ofrece_regenerar_ni_revocar()
+    {
+        var clienteY = Guid.NewGuid();
+        var deY = ContratoAcceso.Crear(clienteY, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        deY.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(deY);
+        _evidencias.Add(Evidencia(deY.Id, _ana, "Ana Pérez"));
+        _evidencias.Single(e => e.ContratoAccesoId == _contrato.Id && e.TrabajadorOrigenId == _ana)
+            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _usuario, Ahora.UtcDateTime);
+        Credencial(_ana);
+        Credencial(_luis);
+
+        var gestiona = (await Consultar())!.Trabajadores.ToDictionary(t => t.TrabajadorOrigenId);
+        var soloLee = (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound)))!.Trabajadores;
+
+        gestiona[_ana].Credencial!.Estado.Should().Be(EstadoCredencialAcceso.Emitida, "la credencial se ve: es una por Trabajador y Tenant TCE");
+        (gestiona[_ana].PuedeRegenerar, gestiona[_ana].PuedeRevocar).Should().Be((false, false),
+            "la sostiene un contrato de otra Asignación de Cartera");
+        (gestiona[_luis].PuedeRegenerar, gestiona[_luis].PuedeRevocar).Should().Be((true, true), "control: la sostiene este contrato");
+        soloLee.Should().OnlyContain(t => !t.PuedeRegenerar && !t.PuedeRevocar, "sin GestionarInbound no se ofrece ninguna acción");
+    }
+
     private sealed class AutorizacionSolo(params CapacidadInbound[] capacidades) : IAutorizacionInbound
     {
         public List<CapacidadInbound> Pedidas { get; } = [];
