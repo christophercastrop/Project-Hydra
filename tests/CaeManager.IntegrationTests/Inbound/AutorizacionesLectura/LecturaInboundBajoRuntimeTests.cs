@@ -634,6 +634,10 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             ["app_inbound_tec_informacion_centro"] = "",
             ["app_inbound_tec_archivo_informacion_centro"] = "p_version uuid",
             ["app_inbound_tec_acusar_informacion_centro"] = "p_version uuid, p_firmante_nombre text, p_firmante_cargo text",
+            // Traza confirmada antes de entregar datos, PR 1 (AnadeReservaDeLecturaInbound): la reserva del testigo, con el gate
+            // de la lectura del mismo tipo. El Tenant lector y el usuario salen del contexto firmado; el tipo, el contrato y el
+            // Documento no los eligen. EXECUTE para el runtime desde la PR 1: no entrega datos, y sus lectores llegan en la PR 2 a 4.
+            ["app_inbound_reservar_lectura"] = "p_tipo text, p_contrato uuid, p_documento uuid",
         };
         // SECURITY DEFINER sin consumidor en la aplicación (EndureceFuncionesDefinerInbound): existen con el mismo contrato que
         // las públicas, pero ningún rol de aplicación las ejecuta. Darles un consumidor es moverlas a «publicas» con la
@@ -785,6 +789,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_informacion_centro()", "SELECT * FROM public.app_inbound_tec_informacion_centro()")]
     [InlineData("app_inbound_tec_archivo_informacion_centro(uuid)", "SELECT * FROM public.app_inbound_tec_archivo_informacion_centro(NULL)")]
     [InlineData("app_inbound_tec_acusar_informacion_centro(uuid,text,text)", "SELECT public.app_inbound_tec_acusar_informacion_centro(NULL, NULL, NULL)")]
+    [InlineData("app_inbound_reservar_lectura(text,uuid,uuid)", "SELECT public.app_inbound_reservar_lectura('Listado', NULL, NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);
