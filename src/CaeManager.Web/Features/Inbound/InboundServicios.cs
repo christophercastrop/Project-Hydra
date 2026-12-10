@@ -28,7 +28,6 @@ public static class InboundServicios
         servicios.AddScoped<ResolutorContratosAcceso>();
         servicios.AddScoped<IUsoDePlantillasRequisitos, UsoDePlantillasRequisitosNoDisponible>();
         servicios.AddScoped<ResolutorPlantillasRequisitos>();
-        servicios.AddScoped<IServicioNoAplica, ServicioNoAplicaSinBackend>();
         servicios.AddScoped<IServicioReglasAviso, ServicioReglasAvisoSinBackend>();
         servicios.AddScoped<IServicioGobiernoInbound, ServicioGobiernoInboundSinBackend>();
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), Orden: 100));

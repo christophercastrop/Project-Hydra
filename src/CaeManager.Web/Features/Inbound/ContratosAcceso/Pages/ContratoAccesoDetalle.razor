@@ -155,12 +155,12 @@
         }
 
         <Pestanas Definiciones="_pestanas" PestanaActiva="@_pestanaActiva" PestanaActivaChanged="CambiarPestana" EtiquetaGrupo="@Textos["EtiquetaPestanas"]">
-            @* shortcut: sin backend, cablear cuando entren B-17 (Solicitudes y Trabajadores), B-19 (Empresas subcontratadas) y
-               B-11 (Requerimientos). Cada panel dice qué hará, sin filas de ejemplo. *@
+            @* shortcut: sin backend, cablear cuando entren B-17 (Solicitudes y Trabajadores) y B-19 (Empresas subcontratadas).
+               Cada panel dice qué hará, sin filas de ejemplo. *@
             @if (_pestanaActiva == PestanaRequerimientos)
             {
-                @* Pantalla 19, «No aplica» (shortcut: sin backend, cablear cuando entren B-11 y B-16): sin datos enseña el mismo estado vacío. *@
-                <PanelRequerimientosContrato ContratoId="@contrato.Id" SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" TituloVacio="@TituloVacioPestana" DescripcionVacio="@DescripcionVacioPestana" />
+                @* Requisitos del contrato con «No aplica» en la fila (tarjetas 3 y 11; B-11 y B-16). *@
+                <PanelRequerimientosContrato ContratoId="@contrato.Id" SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" Empresa="@EmpresaDelContrato" />
             }
             else if (_pestanaActiva == PestanaTrabajadores)
             {

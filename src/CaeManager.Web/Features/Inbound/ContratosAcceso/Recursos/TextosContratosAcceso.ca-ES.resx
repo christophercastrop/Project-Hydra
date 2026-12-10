@@ -324,12 +324,6 @@
   <data name="VacioEmpresasDescripcion" xml:space="preserve">
     <value>Aquí veuràs les Empreses subcontractades per l&apos;Empresa contractista, amb el seu paper i els seus Treballadors. Arribarà amb l&apos;alta de subcontractes.</value>
   </data>
-  <data name="VacioRequerimientosTitulo" xml:space="preserve">
-    <value>Encara no es mostren els Requeriments</value>
-  </data>
-  <data name="VacioRequerimientosDescripcion" xml:space="preserve">
-    <value>Aquí veuràs els Requeriments d&apos;Empresa que s&apos;apliquen a aquest contracte. Arribaran amb els Requeriments d&apos;Empresa.</value>
-  </data>
   <data name="KpisEtiqueta" xml:space="preserve">
     <value>Indicadors del contracte d&apos;accés</value>
   </data>

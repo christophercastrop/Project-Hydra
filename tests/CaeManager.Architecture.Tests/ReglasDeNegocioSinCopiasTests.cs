@@ -416,6 +416,12 @@ public class ReglasDeNegocioSinCopiasTests
         // de versiones del mismo propietario y tipo, incluidas las sustituidas.
         ["src/CaeManager.Application/Documentos/Queries/ObtenerFichaDocumento360/ObtenerFichaDocumento360Query.cs"] = 2,
         ["src/CaeManager.Application/BusquedaGlobal/Queries/BuscarGlobal/BuscarGlobalQuery.cs"] = 5,
+        // «No aplica», selector de respaldo: la versión del mismo día de cada candidato se numera con el historial del mismo
+        // propietario, tipo y emisión, sustituidas incluidas, como el nombre de descarga (_vN). Los candidatos sí son operativos.
+        // RespaldoNoAplica.Historial lee ese historial en el mismo fichero que el criterio de los candidatos.
+        ["src/CaeManager.Application/Inbound/ContratosAcceso/RespaldoNoAplica.cs"] = 1,
+        // «No aplica» vigente: el tipo de su Documento de respaldo se resuelve por Id aunque después se haya sustituido.
+        ["src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerRequisitosNoAplicaContrato/ObtenerRequisitosNoAplicaContratoQuery.cs"] = 1,
 
         // --- Búsqueda por Id de un documento que ya se nombró (el historial referencia a documentos que pudieron
         //     sustituirse: el dato referenciado se resuelve aunque sea historial). ---
@@ -503,6 +509,10 @@ public class ReglasDeNegocioSinCopiasTests
         // Unir PDF, selector de Documentos de la Empresa gestionada: lista cada Documento (todas las versiones) para que el Gestor CAE
         // elija cuál añadir al paquete; presenta filas por emisión descendente, no elige un efectivo por par (tipo + sujeto).
         ["src/CaeManager.Application/HerramientasPdf/ListarDocumentosParaUnirQuery.cs"] = 1,
+        // «No aplica» de un requisito del contrato de acceso, selector de respaldo: lista cada Documento operativo del Cliente
+        // empresarial que puede respaldarlo para que el Gestor CAE elija uno; presenta filas por emisión descendente, no elige un
+        // efectivo por par (tipo + sujeto).
+        ["src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerRespaldosNoAplicaContrato/ObtenerRespaldosNoAplicaContratoQuery.cs"] = 1,
         // La lista de Documentos ya no escribe a mano ningún orden por emisión (2026-10-19, lista 1:1 con Design):
         // la entrada de ObtenerDocumentosQuery.cs se retira. El orden por emisión sigue en ObtenerDocumentosQuery.cs (rama por
         // defecto del orden, junto a la clave FechaEmision), pero a través del helper OrdenarPor, que el detector no ve como orden escrito a mano.
