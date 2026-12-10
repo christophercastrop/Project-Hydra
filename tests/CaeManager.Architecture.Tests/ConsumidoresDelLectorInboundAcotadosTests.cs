@@ -295,6 +295,25 @@ public class ConsumidoresDelLectorInboundAcotadosTests
             "otro consumidor leería el perfil de los Trabajadores de otro Tenant fuera de la cartera del usuario");
     }
 
+    /// <summary>
+    /// La lectura de las asignaciones de un contrato (<c>app_inbound_tce_asignaciones_del_contrato</c>) da al Tenant TCE nombre,
+    /// apellidos y, si está Confirmada, el DNI de Trabajadores del Tenant TEC. La función comprueba el Tenant del contexto y el
+    /// gate C1 a C3; la capacidad <c>GestionarInbound</c>, el lado de gestión y la cartera los comprueba el único handler que la
+    /// pide. Otro consumidor leería esos datos con una capacidad menor o fuera de cartera.
+    /// </summary>
+    [Fact]
+    public void Solo_el_handler_de_las_asignaciones_del_contrato_pide_su_lectura()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ILectorAsignacionesContratoTce))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ObtenerAsignacionesContratoAccesoQueryHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorAsignacionesContratoTceEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor leería Trabajadores del Tenant TEC sin la capacidad ni la cartera del Gestor CAE");
+    }
+
     /// <summary>P-4: nada de lo que lee el Tenant TEC lleva la identidad de un Gestor CAE ni de ningún usuario.</summary>
     [Fact]
     public void Los_DTO_de_la_lectura_inversa_no_llevan_identidad_de_persona_del_Tenant_TCE()

@@ -626,6 +626,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
             ["app_inbound_tce_asignaciones_confirmadas"] = "p_tec uuid, p_centro uuid, p_trabajador uuid",
+            // Asignaciones confirmables (D2 y D7): las asignaciones de un contrato del Tenant TCE en los tres estados, con el gate
+            // C1 a C3; el Tenant TCE sale del contexto firmado y el contrato no lo elige.
+            ["app_inbound_tce_asignaciones_del_contrato"] = "p_contrato uuid",
             // B-29: la Información del Centro que lee el Tenant TEC, el PDF de una versión y su acuse. El Tenant TEC y el usuario
             // salen del contexto firmado; la versión no los elige. Las consume LectorInformacionCentroTecEnBase (PR 2).
             ["app_inbound_tec_informacion_centro"] = "",
@@ -692,7 +695,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             f.Soporte.Should().BeFalse(nombre);
             f.Aprovisionamiento.Should().BeFalse(nombre);
             f.Public.Should().BeFalse($"{nombre}: REVOKE ALL ... FROM PUBLIC");
-            f.Volatilidad.Should().Be(nombre == "app_inbound_tce_asignaciones_confirmadas" ? 's' : 'v', nombre);
+            f.Volatilidad.Should().Be(nombre is "app_inbound_tce_asignaciones_confirmadas" or "app_inbound_tce_asignaciones_del_contrato" ? 's' : 'v', nombre);
         }
 
         foreach (var nombre in auxiliares)
@@ -766,6 +769,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_veredictos()", "SELECT * FROM public.app_inbound_tec_veredictos()")]
     [InlineData("app_inbound_tec_credenciales()", "SELECT * FROM public.app_inbound_tec_credenciales()")]
     [InlineData("app_inbound_tce_asignaciones_confirmadas(uuid,uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas(NULL, NULL, NULL)")]
+    [InlineData("app_inbound_tce_asignaciones_del_contrato(uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato(NULL)")]
     [InlineData("app_inbound_tec_ingresos(date,date)", "SELECT * FROM public.app_inbound_tec_ingresos('2026-11-01', '2026-11-30')")]
     [InlineData("app_inbound_tce_tenants_tec_con_lectura()", "SELECT * FROM public.app_inbound_tce_tenants_tec_con_lectura()")]
     [InlineData("app_inbound_tec_contratos_vinculados()", "SELECT * FROM public.app_inbound_tec_contratos_vinculados()")]
