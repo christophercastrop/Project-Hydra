@@ -536,6 +536,28 @@ public class CredencialesAccesoTests
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
     }
 
+    /// <summary>
+    /// Revisión de Codex de la #447: decidir si algún contrato sostiene la credencial combina asignaciones, contratos y
+    /// evidencias, y leídas en momentos distintos podrían mezclar el antes y el después de un relevo entre contratos. Emitir,
+    /// regenerar y revocar hacen todas esas lecturas dentro de la instantánea de lectura del contexto (REPEATABLE READ en
+    /// PostgreSQL). El doble no reproduce el aislamiento: comprueba que ninguna lectura de asignaciones o de contratos queda
+    /// fuera de una instantánea, que es lo que la garantía necesita.
+    /// </summary>
+    [Fact]
+    public async Task Emitir_regenerar_y_revocar_leen_asignaciones_y_contratos_dentro_de_una_instantanea()
+    {
+        var credencial = await EmitidaAsync();
+        (await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        var antesDeRevocar = _contratos.InstantaneasAbiertas;
+        (await Revocar().Handle(
+                new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+
+        _contratos.InstantaneasAbiertas.Should().BeGreaterThan(antesDeRevocar, "revocar decide dentro de una instantánea");
+        _contratos.LecturasFueraDeInstantanea.Should().Be(0, "ninguna lectura de asignaciones o contratos queda fuera de la foto");
+    }
+
     [Fact]
     public async Task Un_choque_de_version_al_regenerar_o_revocar_responde_Conflicto_y_descarta_lo_pendiente()
     {

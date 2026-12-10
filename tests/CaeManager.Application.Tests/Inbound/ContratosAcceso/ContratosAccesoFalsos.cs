@@ -25,12 +25,46 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
     public List<ContratoAcceso> ListaContratos { get; } = [];
     public List<AsignacionTrabajadorContratoAcceso> AsignacionesIndividuales { get; } = [];
 
+    private int _profundidadInstantanea;
+
+    /// <summary>Cuántas veces se abrió una instantánea de lectura (<see cref="EnInstantaneaDeLecturaAsync{T}"/>).</summary>
+    public int InstantaneasAbiertas { get; private set; }
+
+    /// <summary>
+    /// Lecturas de asignaciones confirmadas o de contratos hechas fuera de una instantánea. El doble no reproduce el
+    /// aislamiento de PostgreSQL: solo deja comprobar que quien necesita una foto coherente lee dentro de una.
+    /// </summary>
+    public int LecturasFueraDeInstantanea { get; private set; }
+
     public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(
-        Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
+        Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken)
+    {
+        AnotarLectura();
+        return Task.FromResult<IReadOnlyList<AsignacionIndividualConfirmada>>(AsignacionesIndividuales
             .Where(a => a.TenantId == tenantTecId && a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada
                 && (centroId is null || a.CentroId == centroId) && (trabajadorId is null || a.TrabajadorId == trabajadorId))
             .Select(a => new AsignacionIndividualConfirmada(a.TrabajadorId, a.ContratoAccesoId, a.CentroId)).ToList());
+    }
+
+    public async Task<T> EnInstantaneaDeLecturaAsync<T>(Func<CancellationToken, Task<T>> lectura, CancellationToken cancellationToken = default)
+    {
+        InstantaneasAbiertas++;
+        _profundidadInstantanea++;
+        try
+        {
+            return await lectura(cancellationToken);
+        }
+        finally
+        {
+            _profundidadInstantanea--;
+        }
+    }
+
+    private void AnotarLectura()
+    {
+        if (_profundidadInstantanea == 0)
+            LecturasFueraDeInstantanea++;
+    }
 
     public AsignacionTrabajadorContratoAcceso SembrarAsignacion(
         ContratoAcceso contrato, Guid tenantTecId, Guid trabajadorId,
@@ -51,8 +85,14 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
 
     // El filtro global de soft delete lo pone el DbContext real; el doble lo reproduce para que las consultas se
     // prueben contra lo mismo que verían.
-    public IQueryable<ContratoAcceso> ContratosAcceso =>
-        new TestAsyncQueryable<ContratoAcceso>(ListaContratos.Where(c => !c.EstaEliminado).AsQueryable());
+    public IQueryable<ContratoAcceso> ContratosAcceso
+    {
+        get
+        {
+            AnotarLectura();
+            return new TestAsyncQueryable<ContratoAcceso>(ListaContratos.Where(c => !c.EstaEliminado).AsQueryable());
+        }
+    }
 
     public List<ActividadContrato> ListaActividades { get; } = [];
 

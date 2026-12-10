@@ -228,9 +228,17 @@ internal static class SujetoAcreditable
 
     /// <summary>
     /// La instantánea de la evidencia Aceptada más reciente de un contrato de acceso activo y visible con asignación individual
-    /// confirmada y vigente para el Trabajador y el Tenant TEC indicados.
+    /// confirmada y vigente para el Trabajador y el Tenant TEC indicados. Todo en una misma instantánea de lectura (ver la
+    /// sobrecarga por lotes de <c>AccionesAsync</c>).
     /// </summary>
-    public static async Task<CredencialAcceso.Sujeto?> LocalizarAsync(
+    public static Task<CredencialAcceso.Sujeto?> LocalizarAsync(
+        Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
+        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        contratosContext.EnInstantaneaDeLecturaAsync(
+            ct => LocalizarEnLaFotoAsync(tenantOrigenId, trabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, ct),
+            cancellationToken);
+
+    private static async Task<CredencialAcceso.Sujeto?> LocalizarEnLaFotoAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
     {
@@ -289,10 +297,25 @@ internal static class SujetoAcreditable
         [(tenantOrigenId, trabajadorOrigenId)];
 
     /// <summary>
-    /// La misma regla que la sobrecarga de un Trabajador, para varios Trabajadores con pocas consultas: una lectura de asignaciones por Tenant TEC, una de evidencias y dos de
-    /// contratos. Devuelve una entrada por cada par pedido.
+    /// La misma regla que la sobrecarga de un Trabajador, para varios Trabajadores con pocas consultas: una lectura de
+    /// asignaciones por Tenant TEC, una de evidencias y dos de contratos. Devuelve una entrada por cada par pedido.
+    ///
+    /// <para>
+    /// <b>Una sola foto.</b> Las lecturas van dentro de <see cref="IContratosAccesoQueryContext.EnInstantaneaDeLecturaAsync{T}"/>
+    /// (REPEATABLE READ de solo lectura; las evidencias comparten el mismo <c>DbContext</c>). Sin ella, durante un relevo entre
+    /// contratos de otra cartera (se retira la asignación de uno y se confirma la de otro), la lectura de asignaciones podría ver
+    /// el estado anterior y la de contratos o evidencias el posterior, concluir que ningún contrato sostiene la credencial y
+    /// habilitar la revocación subsidiaria (revisión de Codex de la #447). Lo que se confirme después de la foto y antes de que
+    /// el Command guarde no se ve: es la misma carrera de cualquier comprobación previa a una escritura.
+    /// </para>
     /// </summary>
-    public static async Task<IReadOnlyDictionary<(Guid TenantOrigenId, Guid TrabajadorOrigenId), AccionesCredencial>> AccionesAsync(
+    public static Task<IReadOnlyDictionary<(Guid TenantOrigenId, Guid TrabajadorOrigenId), AccionesCredencial>> AccionesAsync(
+        IReadOnlyCollection<(Guid TenantOrigenId, Guid TrabajadorOrigenId)> trabajadores, IContratosAccesoQueryContext contratosContext,
+        IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        contratosContext.EnInstantaneaDeLecturaAsync(
+            ct => AccionesEnLaFotoAsync(trabajadores, contratosContext, evidenciasContext, alcanceDatos, ct), cancellationToken);
+
+    private static async Task<IReadOnlyDictionary<(Guid TenantOrigenId, Guid TrabajadorOrigenId), AccionesCredencial>> AccionesEnLaFotoAsync(
         IReadOnlyCollection<(Guid TenantOrigenId, Guid TrabajadorOrigenId)> trabajadores, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken)
     {

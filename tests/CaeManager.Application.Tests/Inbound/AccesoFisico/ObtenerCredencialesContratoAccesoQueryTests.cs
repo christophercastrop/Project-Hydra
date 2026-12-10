@@ -275,9 +275,12 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     }
 
     /// <summary>
-    /// R4-01: la credencial de Ana la sostiene un contrato de otra Asignación de Cartera (Cliente empresarial Y) y en este contrato
-    /// solo le queda una evidencia rechazada. La fila enseña la credencial pero no ofrece regenerarla ni revocarla, porque el
-    /// Command lo rechazaría. Control: Luis, cuya credencial sostiene este contrato, sí las tiene; sin GestionarInbound, nadie.
+    /// R4-01: la credencial de Ana la sostiene un contrato de otra Asignación de Cartera (Cliente empresarial Y). En este contrato
+    /// Ana conserva su evidencia Aceptada, pero su asignación individual está retirada: ningún contrato de la cartera propia la
+    /// sostiene. La fila enseña la credencial y no ofrece ni regenerar ni revocar, porque el Command lo rechazaría. Si se perdiera
+    /// la búsqueda fuera de la cartera, la evidencia Aceptada de aquí activaría la revocación subsidiaria y el test fallaría
+    /// (revisión de Codex de la #447). Control: Luis, cuya credencial sostiene este contrato, sí las tiene; sin GestionarInbound,
+    /// nadie.
     /// </summary>
     [Fact]
     public async Task Una_credencial_que_sostiene_otra_cartera_no_ofrece_regenerar_ni_revocar()
@@ -287,14 +290,15 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         deY.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(deY);
         _evidencias.Add(Evidencia(deY.Id, _ana, "Ana Pérez"));
-        _evidencias.Single(e => e.ContratoAccesoId == _contrato.Id && e.TrabajadorOrigenId == _ana)
-            .Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _usuario, Ahora.UtcDateTime);
+        _contratos.AsignacionesIndividuales.Single(a => a.ContratoAccesoId == _contrato.Id && a.TrabajadorId == _ana)
+            .Retirar(_usuario, Ahora.UtcDateTime);
         Credencial(_ana);
         Credencial(_luis);
 
         var gestiona = (await Consultar())!.Trabajadores.ToDictionary(t => t.TrabajadorOrigenId);
         var soloLee = (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound)))!.Trabajadores;
 
+        gestiona[_ana].TieneDocumentoValidado.Should().BeTrue("la evidencia Aceptada de este contrato sigue ahí");
         gestiona[_ana].Credencial!.Estado.Should().Be(EstadoCredencialAcceso.Emitida, "la credencial se ve: es una por Trabajador y Tenant TCE");
         (gestiona[_ana].PuedeRegenerar, gestiona[_ana].PuedeRevocar).Should().Be((false, false),
             "la sostiene un contrato de otra Asignación de Cartera");
