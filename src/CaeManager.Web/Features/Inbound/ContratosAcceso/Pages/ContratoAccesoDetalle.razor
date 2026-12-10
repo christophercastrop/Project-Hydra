@@ -161,6 +161,11 @@
                 @* Pantalla 19, «No aplica» (shortcut: sin backend, cablear cuando entren B-11 y B-16): sin datos enseña el mismo estado vacío. *@
                 <PanelRequerimientosContrato ContratoId="@contrato.Id" SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" TituloVacio="@TituloVacioPestana" DescripcionVacio="@DescripcionVacioPestana" />
             }
+            else if (_pestanaActiva == PestanaTrabajadores)
+            {
+                @* Tablero 3.1 de la maqueta «Acceso a Centros · confirmar, asignar y emitir»: Trabajadores y sus credenciales. *@
+                <PanelCredencialesContrato ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre" />
+            }
             else
             {
                 <EstadoVacio NombreIcono="@IconoPestana" Titulo="@TituloVacioPestana" Descripcion="@DescripcionVacioPestana" />

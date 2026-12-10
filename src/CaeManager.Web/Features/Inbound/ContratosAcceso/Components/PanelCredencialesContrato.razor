@@ -1,0 +1,210 @@
+@* Credenciales de los Trabajadores de un contrato de acceso para el Gestor CAE del Tenant TCE (maqueta «Acceso a Centros ·
+   confirmar, asignar y emitir», tableros 3.1, 3.3, 3.4 y 3.5, aprobada el 2026-12-05). Lee ObtenerCredencialesContratoAccesoQuery
+   y escribe con EmitirCredencialCommand, RegenerarCredencialCommand y RevocarCredencialCommand: la autoridad (GestionarInbound
+   y la Asignación de Cartera) es la de cada Command; la pantalla solo esconde lo que el actor no puede hacer (PuedeGestionar). *@
+@using CaeManager.Application.Inbound.AccesoFisico.Credenciales
+@using CaeManager.Domain.Inbound.AccesoFisico
+
+@if (_errorCarga)
+{
+    <EstadoVacio Titulo="@Textos["CredErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDetalle"]">
+        <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["BotonReintentar"]</Boton></Accion>
+    </EstadoVacio>
+}
+else if (_cargando || _datos is null)
+{
+    <EstadoCargando Filas="6" />
+}
+else if (_datos.Trabajadores.Count == 0)
+{
+    <EstadoVacio NombreIcono="seguridad" Titulo="@Textos["CredVacioTitulo"]" Descripcion="@Textos["CredVacioTexto", NombreEmpresa]">
+        <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="IrAPorValidar">@Textos["CredIrAPorValidar"]</Boton></Accion>
+    </EstadoVacio>
+}
+else
+{
+    <div data-pieza="credenciales-contrato">
+        @if (_datos.PuedeGestionar)
+        {
+            <p class="inbound-aviso" role="note" data-pieza="credenciales-alcance"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["CredAvisoAlcance", NombreEmpresa]</span></p>
+        }
+        else
+        {
+            <p class="inbound-aviso" role="note" data-pieza="credenciales-sin-permiso"><Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["CredSinPermiso"]</span></p>
+        }
+        <section class="lista-contenedor" aria-label="@Textos["CredTablaEtiqueta"]">
+            <table class="tabla-datos">
+                <thead>
+                    <tr>
+                        <th>@Textos["CredColTrabajador"]</th>
+                        @if (_datos.PuedeGestionar)
+                        {
+                            <th>@Textos["CredColAccesoHoy"]</th>
+                        }
+                        <th>@Textos["CredColCredencial"]</th>
+                        @if (_datos.PuedeGestionar)
+                        {
+                            <th>@Textos["CredColAcciones"]</th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in _datos.Trabajadores)
+                    {
+                        var fila = t;
+                        <tr data-trabajador="@fila.TrabajadorOrigenId">
+                            <td class="celda-principal">@fila.Nombre</td>
+                            @if (_datos.PuedeGestionar)
+                            {
+                                <td>
+                                    @switch (fila.AccesoHoy)
+                                    {
+                                        case EstadoAptitudInbound.NoApto:
+                                            <Badge Tono="TonoBadge.Peligro" Tamano="TamanoBadge.Pequeno">@Textos["CredNoAutorizado"]</Badge>
+                                            break;
+                                        case EstadoAptitudInbound.EnTolerancia:
+                                            <Badge Tono="TonoBadge.Tolerancia" Tamano="TamanoBadge.Pequeno" ConIcono="true">@Textos["CredAutorizadoTolerancia"]</Badge>
+                                            break;
+                                        case EstadoAptitudInbound.Apto:
+                                            <span>@Textos["CredAutorizado"]</span>
+                                            break;
+                                        default:
+                                            <span class="inbound-secundario">@Textos["SinDato"]</span>
+                                            break;
+                                    }
+                                </td>
+                            }
+                            <td data-pieza="estado-credencial">
+                                @if (fila.Credencial is { Estado: EstadoCredencialAcceso.Emitida } emitida)
+                                {
+                                    <span class="inbound-secundario">@Textos["CredEmitidaSerie", emitida.Serie]</span>
+                                }
+                                else
+                                {
+                                    <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos[ClaveEstado(fila.Credencial)]</Badge>
+                                    @if (DetalleNoVigente(fila) is { } detalle)
+                                    {
+                                        <span class="inbound-secundario">@detalle</span>
+                                    }
+                                }
+                            </td>
+                            @if (_datos.PuedeGestionar)
+                            {
+                                <td>
+                                    @if (fila.Credencial is { Estado: EstadoCredencialAcceso.Emitida } vigente)
+                                    {
+                                        <MenuAcciones EtiquetaAccesible="@Textos["CredMasAcciones", fila.Nombre]" TituloPanel="@Textos["CredMenuTitulo", vigente.Serie]">
+                                            <ItemMenuAccion OnClick="() => AbrirRegenerar(fila)">@Textos["CredRegenerar"]</ItemMenuAccion>
+                                            <ItemMenuAccion Destructivo="true" OnClick="() => AbrirRevocar(fila)">@Textos["CredRevocar"]</ItemMenuAccion>
+                                        </MenuAcciones>
+                                    }
+                                    else
+                                    {
+                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(!fila.TieneDocumentoValidado)"
+                                               OnClick="() => AbrirEmitir(fila)"><Icono Nombre="seguridad" Tamano="TamanoIcono.Pequeno" />@Textos["CredEmitir"]</Boton>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="lista-pie">
+                <span>@Textos["CredPieTotal", _datos.Trabajadores.Count]</span>
+                <span>@Textos["CredPieHora", HoraLectura]</span>
+            </div>
+        </section>
+    </div>
+}
+
+@if (_sujeto is { } sujeto)
+{
+    <Modal Visible="_dialogo == DialogoCredencial.Emitir" VisibleChanged="CerrarDialogo" Sobretitulo="@Textos["CredSobretitulo"]"
+           Titulo="@Textos["CredEmitirTitulo", sujeto.Nombre]" Subtitulo="@NombreEmpresa" Bloqueante="_enProgreso">
+        <ChildContent>
+            @if (_errorEmision)
+            {
+                <div class="alerta-formulario alerta-formulario-panel" role="alert" data-pieza="error-emitir">
+                    <Icono Nombre="error-circulo" Tamano="TamanoIcono.Pequeno" />
+                    <div><strong>@Textos["CredErrorEmitirTitulo"]</strong> <span>@Textos["CredErrorEmitirTexto"]</span></div>
+                </div>
+            }
+            else
+            {
+                <dl class="inbound-vinculo-datos">
+                    <dt>@Textos["CredDatoTrabajador"]</dt><dd>@sujeto.Nombre</dd>
+                    <dt>@Textos["CredDatoEmpresa"]</dt><dd>@NombreEmpresa</dd>
+                    <dt>@Textos["CredDatoCredencial"]</dt><dd>@Textos["CredNuevaSerie", SerieSiguiente(sujeto)]</dd>
+                </dl>
+                <ul>
+                    <li>@Textos["CredEmitirNotaCarne"]</li>
+                    <li>@Textos["CredEmitirNotaDescarga", NombreEmpresa]</li>
+                    <li>@Textos["CredEmitirNotaPresencia"]</li>
+                </ul>
+                <AvisoFormulario Mensaje="@_error" />
+            }
+        </ChildContent>
+        <Pie>
+            @if (_errorEmision)
+            {
+                <Boton Variante="VarianteBoton.Secundario" OnClick="ActualizarTrasErrorAsync">@Textos["CredActualizarFicha"]</Boton>
+            }
+            else
+            {
+                <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enProgreso" OnClick="() => CerrarDialogo(false)">@Textos["BotonCancelar"]</Boton>
+                <Boton Variante="VarianteBoton.Primario" Cargando="_enProgreso" OnClick="EmitirAsync">@Textos["CredEmitir"]</Boton>
+            }
+        </Pie>
+    </Modal>
+
+    <Modal Visible="_dialogo == DialogoCredencial.Emitida" VisibleChanged="CerrarDialogo" Sobretitulo="@Textos["CredHecho"]" Titulo="@Textos["CredEmitidaTitulo"]">
+        <ChildContent>
+            <dl class="inbound-vinculo-datos" data-pieza="credencial-emitida">
+                <dt>@Textos["CredDatoTrabajador"]</dt><dd>@sujeto.Nombre</dd>
+                <dt>@Textos["CredDatoSerie"]</dt><dd>@_serieEmitida</dd>
+                <dt>@Textos["CredDatoEmitida"]</dt><dd>@FechaHoraEmision</dd>
+            </dl>
+            <p class="inbound-secundario">@Textos["CredEmitidaDescarga", NombreEmpresa]</p>
+        </ChildContent>
+        <Pie>
+            <Boton Variante="VarianteBoton.Primario" OnClick="() => CerrarDialogo(false)">@Textos["CredVolverAlContrato"]</Boton>
+        </Pie>
+    </Modal>
+
+    <Modal Visible="_dialogo == DialogoCredencial.Regenerar" VisibleChanged="CerrarDialogo" Sobretitulo="@Textos["CredAccionSecundaria"]"
+           Titulo="@Textos["CredRegenerarTitulo", sujeto.Nombre]" Subtitulo="@Textos["CredVigenteSerie", SerieVigente(sujeto)]" Bloqueante="_enProgreso">
+        <ChildContent>
+            <p class="inbound-aviso" role="alert"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["CredRegenerarAvisoTitulo", SerieVigente(sujeto)]</strong> @Textos["CredRegenerarAvisoTexto", NombreEmpresa]</span></p>
+            <ul>
+                <li>@Textos["CredRegenerarNotaSerie", SerieVigente(sujeto) + 1]</li>
+                <li>@Textos["CredRegenerarNotaCuando"]</li>
+            </ul>
+            <AvisoFormulario Mensaje="@_error" />
+        </ChildContent>
+        <Pie>
+            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enProgreso" OnClick="() => CerrarDialogo(false)">@Textos["BotonCancelar"]</Boton>
+            <Boton Variante="VarianteBoton.Primario" Cargando="_enProgreso" OnClick="RegenerarAsync">@Textos["CredRegenerar"]</Boton>
+        </Pie>
+    </Modal>
+
+    <Modal Visible="_dialogo == DialogoCredencial.Revocar" VisibleChanged="CerrarDialogo" Sobretitulo="@Textos["CredAccionSecundaria"]"
+           Titulo="@Textos["CredRevocarTitulo", sujeto.Nombre]" Subtitulo="@Textos["CredVigenteSerie", SerieVigente(sujeto)]" Bloqueante="_enProgreso">
+        <ChildContent>
+            <p class="inbound-aviso" role="alert"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Textos["CredRevocarAvisoTitulo"]</strong> @Textos["CredRevocarAvisoTexto"]</span></p>
+            <fieldset data-pieza="motivos-revocacion">
+                <legend>@Textos["CredMotivoLeyenda"]</legend>
+                @foreach (var motivo in Motivos)
+                {
+                    var valor = motivo;
+                    <label><input type="radio" name="motivo-revocacion" value="@valor" checked="@(_motivo == valor)" disabled="@_enProgreso" @onchange="() => _motivo = valor" /> @Textos[ClaveMotivo(valor)]</label>
+                }
+            </fieldset>
+            <p class="inbound-secundario">@Textos["CredMotivoAyuda"]</p>
+            <AvisoFormulario Mensaje="@_error" />
+        </ChildContent>
+        <Pie>
+            <Boton Variante="VarianteBoton.Secundario" Deshabilitado="_enProgreso" OnClick="() => CerrarDialogo(false)">@Textos["BotonCancelar"]</Boton>
+            <Boton Variante="VarianteBoton.Destructivo" Cargando="_enProgreso" OnClick="RevocarAsync">@Textos["CredRevocar"]</Boton>
+        </Pie>
+    </Modal>
+}

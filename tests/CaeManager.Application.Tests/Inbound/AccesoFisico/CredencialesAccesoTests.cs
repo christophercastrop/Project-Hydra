@@ -298,6 +298,27 @@ public class CredencialesAccesoTests
         credencial.Serie.Should().Be(1);
     }
 
+    /// <summary>
+    /// Una credencial de otro Tenant que llegase al handler (en la base la esconde RLS; aquí el repositorio falso la devuelve)
+    /// no tiene evidencia en ningún contrato que el actor vea: la pantalla de credenciales manda su Id, y ni regenerar ni
+    /// revocar la tocan por saberlo. La segunda barrera es la de la aplicación, no la de la base.
+    /// </summary>
+    [Fact]
+    public async Task Regenerar_y_revocar_una_credencial_de_otro_Tenant_responden_no_encontrada_sin_tocarla()
+    {
+        var ajena = CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Otra Persona", "00000000T"), Guid.NewGuid(), Ahora.UtcDateTime, null);
+        _repositorio.Agregar(ajena);
+
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(ajena.Id), CancellationToken.None);
+        var revocar = await Revocar().Handle(new RevocarCredencialCommand(ajena.Id, MotivoRevocacionCredencial.Otro), CancellationToken.None);
+
+        regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        revocar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (ajena.Serie, ajena.Estado).Should().Be((1, EstadoCredencialAcceso.Emitida));
+        _unidad.Guardados.Should().Be(0);
+    }
+
     [Fact]
     public async Task Una_credencial_revocada_no_se_regenera()
     {
