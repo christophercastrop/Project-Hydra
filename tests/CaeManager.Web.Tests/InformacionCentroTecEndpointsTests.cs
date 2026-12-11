@@ -45,7 +45,8 @@ public class InformacionCentroTecEndpointsTests
 
         var contexto = await ServirAsync(sender);
 
-        sender.Pedidas.Should().Equal(VersionId, "el control: la consulta sí se hizo con la versión de la ruta");
+        // El control: la consulta sí se hizo con la versión de la ruta.
+        sender.Pedidas.Should().Equal(VersionId);
         contexto.Response.StatusCode.Should().Be(StatusCodes.Status404NotFound);
         ((MemoryStream)contexto.Response.Body).Length.Should().Be(0);
         contexto.Response.Headers.ContentDisposition.ToString().Should().BeEmpty();
