@@ -19,7 +19,8 @@ public enum TipoAccesoLecturaInbound
 
     /// <summary>
     /// Leyó las asignaciones de Trabajadores a un contrato de acceso suyo, con nombre y apellidos, y el DNI de las Confirmadas
-    /// (DECISION_LOG 2026-12-05, D7), sin referencia de Documento. Lo escribe <c>app_inbound_tce_asignaciones_del_contrato</c>.
+    /// (DECISION_LOG 2026-12-05, D7), sin referencia de Documento. Lo escribe <c>app_inbound_tce_asignaciones_del_contrato</c>
+    /// (v1, ranura anterior) o, desde <c>AnadeLecturaAsignacionesConTestigo</c>, la reserva que consume su v2.
     /// </summary>
     Asignaciones
 }
@@ -38,8 +39,10 @@ public enum TipoAccesoLecturaInbound
 /// asignados, no Documentos), y <c>app_inbound_tce_asignaciones_del_contrato</c> (<see cref="TipoAccesoLecturaInbound.Asignaciones"/>:
 /// las asignaciones de Trabajadores al contrato), con el Tenant lector, el
 /// Tenant de origen y el usuario del contexto firmado, nunca de un parámetro. Desde <c>AnadeReservaDeLecturaInbound</c> también
-/// la inserta <c>app_inbound_reservar_lectura</c>, que todavía no llama nadie: una traza reservada, con la transacción que la
-/// insertó en la columna <c>XidReserva</c> y su consumo en <c>ConsumidaEnUtc</c>. Esas dos columnas solo las escriben
+/// la inserta <c>app_inbound_reservar_lectura</c>: una traza reservada, con la transacción que la insertó en la columna
+/// <c>XidReserva</c> y su consumo en <c>ConsumidaEnUtc</c>. Desde <c>AnadeLecturaAsignacionesConTestigo</c> la llama la lectura
+/// de asignaciones, y <c>app_inbound_tce_asignaciones_del_contrato_v2</c> solo entrega filas contra una reserva confirmada,
+/// que marca como consumida. Esas dos columnas solo las escriben
 /// funciones de la base y no entran en este modelo; el <c>SELECT</c> de tabla de los roles de aplicación también las cubre. <c>cae_app_runtime</c> y
 /// <c>cae_app_soporte</c> solo tienen <c>SELECT</c>: la aplicación lo lee y nadie lo reescribe. Por eso no hay
 /// constructor público ni métodos: EF solo la materializa.
