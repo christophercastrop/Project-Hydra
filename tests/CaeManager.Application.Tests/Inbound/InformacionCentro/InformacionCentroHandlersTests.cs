@@ -372,7 +372,8 @@ public class InformacionCentroHandlersTests
 
         Task<IReadOnlyList<InformacionCentroDto>> ListarAsync() =>
             new ObtenerInformacionCentroQueryHandler(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound),
-                    new AlcanceDatosServiceFalso(), informacion, _centros, contratos, empresas, new LineasFalsas(lineas), TimeProvider.System)
+                    new AlcanceDatosServiceFalso(), informacion, _centros, contratos, empresas, new LineasFalsas(lineas),
+                    new CurrentUserServiceFalso(), TimeProvider.System)
                 .Handle(new ObtenerInformacionCentroQuery(_centro.Id), CancellationToken.None);
 
         var resultado = await ListarAsync();
@@ -420,7 +421,7 @@ public class InformacionCentroHandlersTests
 
         ObtenerInformacionCentroQueryHandler Handler(IAutorizacionInbound puerta, IAlcanceDatosService alcance) =>
             new(puerta, alcance, informacion, _centros, new ContratosAccesoQueryContextFalso(), new EmpresasQueryContextFalso(),
-                new LineasFalsas([]), TimeProvider.System);
+                new LineasFalsas([]), new CurrentUserServiceFalso(), TimeProvider.System);
 
         (await Handler(new AutorizacionInboundSoloCon(CapacidadInbound.ParticipanteTec), new AlcanceDatosServiceFalso())
             .Handle(new ObtenerInformacionCentroQuery(), CancellationToken.None)).Should().BeEmpty();
@@ -431,6 +432,122 @@ public class InformacionCentroHandlersTests
             .Should().BeEmpty();
         (await Handler(new AutorizacionInboundQuePermite(), new AlcanceDatosServiceFalso())
             .Handle(new ObtenerInformacionCentroQuery(), CancellationToken.None)).Should().ContainSingle("el control");
+    }
+
+    // R1-06 (DECISION_LOG, 2026-12-10, punto 4): la regla de presentación de ObtenerDatosDeFilasContratoAccesoQuery. Con un papel
+    // distinto de Inbound rige el ámbito de lectura de Empresas; con papel Inbound basta el contrato visible. La fila se conserva.
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, false, false)]
+    [InlineData(PapelActivo.SinPapel, false, false)]
+    [InlineData(PapelActivo.TenantDeOrigen, true, true)]
+    [InlineData(PapelActivo.Inbound, false, true)]
+    public async Task Fuera_del_ambito_de_Empresas_con_un_papel_distinto_de_Inbound_la_fila_se_conserva_sin_razon_social_ni_firmante(
+        PapelActivo papel, bool empresaEnElAmbito, bool seNombra)
+    {
+        var escenario = EscenarioListadoTce();
+        var cliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var contratista = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        var tec = ContratoConTenantTec(escenario, cliente.Id, contratista);
+        var acusadoEn = DateTime.UtcNow.AddHours(-2);
+        escenario.Informacion.Acuses.Add(Acuse(escenario.VersionId, tec, acusadoEn, tenantOrigenId: Guid.NewGuid()));
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [cliente.Id],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: empresaEnElAmbito ? [contratista.Id] : [Guid.NewGuid()]);
+
+        var fila = (await ListarTceAsync(escenario, cartera, papel)).Should().ContainSingle()
+            .Which.Empresas.Should().ContainSingle().Subject;
+
+        fila.Should().Be(seNombra
+            ? new AcuseEmpresaContratistaDto(tec, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", true)
+            : new AcuseEmpresaContratistaDto(tec, null, true, acusadoEn, null, null, true));
+    }
+
+    [Fact]
+    public async Task La_Empresa_contratista_de_un_contrato_de_otro_Cliente_empresarial_conserva_la_fila_sin_razon_social_ni_firmante()
+    {
+        var escenario = EscenarioListadoTce();
+        var visible = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
+        var tecVisible = ContratoConTenantTec(escenario, visible.Id, new Empresa("Montajes Moncayo S.L.", "B10380194"));
+        var tecDeOtroCliente = ContratoConTenantTec(escenario, otroCliente.Id, new Empresa("Instalaciones Ebro S.L.", "B10380202"));
+        // Un acuse sin ninguna Participación en el Centro: no hay Empresa que juzgar y la regla no oculta el firmante.
+        var tecSinParticipacion = Guid.NewGuid();
+        var acusadoEn = DateTime.UtcNow.AddHours(-2);
+        foreach (var tec in new[] { tecVisible, tecDeOtroCliente, tecSinParticipacion })
+            escenario.Informacion.Acuses.Add(Acuse(escenario.VersionId, tec, acusadoEn));
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible.Id], centroIdsVisibles: [_centro.Id]);
+
+        // Con papel Inbound (basta el contrato visible) y con el de origen y las dos Empresas en el ámbito de lectura.
+        foreach (var (papel, alcance) in new[]
+        {
+            (PapelActivo.Inbound, cartera),
+            (PapelActivo.TenantDeOrigen, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible.Id],
+                centroIdsVisibles: [_centro.Id], empresaIdsVisibles: escenario.Empresas.ListaEmpresas.Select(e => e.Id).ToList())),
+        })
+        {
+            (await ListarTceAsync(escenario, alcance, papel)).Should().ContainSingle().Which.Empresas.Should().BeEquivalentTo(new[]
+            {
+                new AcuseEmpresaContratistaDto(tecVisible, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
+                new AcuseEmpresaContratistaDto(tecDeOtroCliente, null, true, acusadoEn, null, null, false),
+                new AcuseEmpresaContratistaDto(tecSinParticipacion, null, false, acusadoEn, "Ana Pérez", "Gerente", false),
+            }, $"con el papel {papel}");
+        }
+
+        (await ListarTceAsync(escenario, new AlcanceDatosServiceFalso(), PapelActivo.Inbound)).Single().Empresas
+            .Count(f => f.EmpresaContratista is not null && f.FirmanteNombre is not null).Should().Be(2, "el control: sin recorte se nombran las dos");
+    }
+
+    private sealed record EscenarioListado(
+        InformacionCentroQueryContextFalso Informacion, ContratosAccesoQueryContextFalso Contratos, EmpresasQueryContextFalso Empresas,
+        Guid VersionId);
+
+    private EscenarioListado EscenarioListadoTce()
+    {
+        var documento = TenantDeEntidad.Fijar(DocumentoInformacionCentro.Publicar(_centro.Id, "Normas", TipoInformacionCentro.InformacionRiesgos,
+            ModalidadAcuseInformacion.Firmado, new VersionInformacionCentro.ArchivoPublicado($"{_tce:N}/v1.pdf", "v1.pdf", new string('a', 64)),
+            _usuario, DateTime.UtcNow, DiaDeNegocio.Hoy()), _tce);
+        var informacion = new InformacionCentroQueryContextFalso();
+        informacion.Documentos.Add(documento);
+        informacion.Versiones.AddRange(documento.Versiones);
+        return new EscenarioListado(informacion, new ContratosAccesoQueryContextFalso(), new EmpresasQueryContextFalso(),
+            documento.Versiones.Single().Id);
+    }
+
+    /// <summary>Un contrato de acceso vigente del Centro, del Cliente empresarial dado, con un Tenant TEC nuevo; devuelve ese Tenant.</summary>
+    private Guid ContratoConTenantTec(EscenarioListado escenario, Guid clienteEmpresarialId, Empresa contratista)
+    {
+        var tec = Guid.NewGuid();
+        var contrato = TenantDeEntidad.Fijar(
+            ContratoAcceso.Crear(clienteEmpresarialId, _centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(-10), null, null), _tce);
+        contrato.VincularTenantContratista(tec);
+        escenario.Contratos.ListaContratos.Add(contrato);
+        escenario.Empresas.ListaEmpresas.Add(contratista);
+        return tec;
+    }
+
+    // El acuse lo escribe la función definer del Tenant TEC; el dominio no tiene constructor público.
+    private static AcuseInformacionCentro Acuse(Guid versionId, Guid tenantContratistaId, DateTime acusadoEnUtc, Guid? tenantOrigenId = null)
+    {
+        var acuse = (AcuseInformacionCentro)Activator.CreateInstance(typeof(AcuseInformacionCentro), nonPublic: true)!;
+        void Fijar(string propiedad, object? valor) => typeof(AcuseInformacionCentro).GetProperty(propiedad)!.SetValue(acuse, valor);
+        Fijar(nameof(AcuseInformacionCentro.VersionId), versionId);
+        Fijar(nameof(AcuseInformacionCentro.TenantContratistaId), tenantContratistaId);
+        Fijar(nameof(AcuseInformacionCentro.TenantOrigenId), tenantOrigenId);
+        Fijar(nameof(AcuseInformacionCentro.Modalidad), ModalidadAcuseInformacion.Firmado);
+        Fijar(nameof(AcuseInformacionCentro.FirmanteNombre), "Ana Pérez");
+        Fijar(nameof(AcuseInformacionCentro.FirmanteCargo), "Gerente");
+        Fijar(nameof(AcuseInformacionCentro.AcusadoEnUtc), acusadoEnUtc);
+        return acuse;
+    }
+
+    private Task<IReadOnlyList<InformacionCentroDto>> ListarTceAsync(EscenarioListado escenario, IAlcanceDatosService alcance, PapelActivo papel) =>
+        new ObtenerInformacionCentroQueryHandler(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound), alcance, escenario.Informacion,
+                _centros, escenario.Contratos, escenario.Empresas, new LineasFalsas([LineaInbound(_tce)]), new UsuarioConPapel(papel),
+                TimeProvider.System)
+            .Handle(new ObtenerInformacionCentroQuery(_centro.Id), CancellationToken.None);
+
+    private sealed class UsuarioConPapel(PapelActivo papel) : CurrentUserServiceFalso(), ICurrentUserService
+    {
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
 
     [Theory]
