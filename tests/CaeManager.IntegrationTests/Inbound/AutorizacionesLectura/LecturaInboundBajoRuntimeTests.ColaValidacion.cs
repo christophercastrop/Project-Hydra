@@ -73,6 +73,8 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
                 // se baja al cerrar H-5. Falla si el recuento sube, pero no si baja: una mejora legitima no rompe el test.
                 consultas.Count(sql => sql.Contains("app_inbound_autorizacion_del_contrato")).Should().BeLessThanOrEqualTo(cantidad);
                 consultas.Count(sql => sql.Contains("app_inbound_documentos_autorizados")).Should().BeLessThanOrEqualTo(cantidad);
+                // Cordura: sin esta cota inferior el test pasaria en vacio si el LogTo dejara de capturar consultas.
+                consultas.Count(sql => sql.Contains("app_inbound_documentos_autorizados")).Should().BeGreaterThan(0);
                 consultas.Count.Should().BeLessThanOrEqualTo(5 + 2 * cantidad);
             }
             salida.WriteLine($"H-5 con {cantidad} contratos y dos pendientes, {consultas.Count} consultas EF.");
@@ -80,7 +82,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
         }
     }
 
-    // Solo acota los datos de entrada. La consulta conserva los filtros de EF, la cartera y el lector entre Tenants.
+    // Solo acota los datos de entrada. La consulta conserva los filtros de EF y el lector entre Tenants.
     private sealed class ContratosDeLaMuestra(IContratosAccesoQueryContext contexto, Guid[] ids) : IContratosAccesoQueryContext
     {
         public IQueryable<ContratoAcceso> ContratosAcceso => contexto.ContratosAcceso.Where(c => ids.Contains(c.Id));
