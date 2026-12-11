@@ -45,11 +45,11 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
             var original = await contexto.ExcepcionesRequisito.AsNoTracking().SingleAsync();
             var cambio = new EditarNoAplicaRequisitoCommand(original.Id, original.Version, alta.Motivo,
                 alta.AutorizadoPorNombre, alta.AutorizadoPorCargo, _respaldo, Hoy.AddDays(30));
-            await ExigirRechazoPorCierreAsync(async c => await Editar(c).Handle(cambio, CancellationToken.None));
+            await ExigirRechazoPorCierreAsync(async c => await Editar(c).Handle(cambio, CancellationToken.None), NoAplicaCerrado);
         }
         else
         {
-            await ExigirRechazoPorCierreAsync(async c => await Marcar(c).Handle(alta, CancellationToken.None));
+            await ExigirRechazoPorCierreAsync(async c => await Marcar(c).Handle(alta, CancellationToken.None), NoAplicaCerrado);
         }
 
         await using var lectura = Contexto(_tceX.Id, _usuarioX);
@@ -180,6 +180,9 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
         await bloquear.Should().ThrowAsync<InvalidOperationException>();
     }
 
+    private const string NoAplicaCerrado = "NoAplicaRequisito.ContratoCerrado";
+    private const string ContratoNoAjustable = "ContratoAcceso.TransicionNoPermitida";
+
     private CurrentUserServiceFalso Usuario() => new(_usuarioX, Roles.GestorCae, tenantOrigenId: _tceX.Id);
 
     private Task<Result<Guid>> CrearAjusteAsync(CaeManagerDbContext c, DateOnly inicio) =>
@@ -197,7 +200,7 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
         return await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync(a => a.Id == alta.Valor);
     }
 
-    private async Task ExigirRechazoPorCierreAsync(Func<CaeManagerDbContext, Task<Result>> escribir)
+    private async Task ExigirRechazoPorCierreAsync(Func<CaeManagerDbContext, Task<Result>> escribir, string codigo = ContratoNoAjustable)
     {
         // El cierre, ya escrito y sin confirmar, retiene la fila del contrato. La escritura, en otra conexión de
         // cae_app_runtime, espera al pedir FOR SHARE; solo entonces se confirma el cierre.
@@ -216,7 +219,6 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
 
         // Tras la espera, la escritura lee el contrato ya cerrado y lo rechaza como regla de negocio, no como conflicto.
         var resultado = await pendiente.WaitAsync(TimeSpan.FromSeconds(30));
-        resultado.EsFallido.Should().BeTrue("la escritura leyó el contrato después de que se confirmara el cierre");
-        resultado.Error.Codigo.Should().NotStartWith("Concurrencia");
+        resultado.Error.Codigo.Should().Be(codigo, "la escritura leyó el contrato después de que se confirmara el cierre");
     }
 }

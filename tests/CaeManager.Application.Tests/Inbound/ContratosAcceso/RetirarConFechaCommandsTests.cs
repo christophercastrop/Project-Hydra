@@ -179,7 +179,8 @@ public class RetirarConFechaCommandsTests
             _ => await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None),
         };
 
-        resultado.EsFallido.Should().BeTrue("el contrato que el escritor lee después del bloqueo ya está cerrado");
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida",
+            "el contrato que el escritor lee después del bloqueo ya está cerrado");
         _contratos.Bloqueados.Should().Equal([contrato.Id], "el contrato se lee una vez y bloqueado frente al cierre");
         _unitOfWork.VecesGuardado.Should().Be(0);
         _ajustes.Lista.Select(a => (a.Id, a.VigenteDesde, a.VigenteHasta, a.Version)).Should().Equal(antes);
@@ -198,7 +199,7 @@ public class RetirarConFechaCommandsTests
             new AcabarAjusteRequisitoContratoCommand(enVigor.Id, Hoy, enVigor.Version), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
-        contrato.EstaAbierto.Should().BeFalse();
+        _contratos.Contratos.Single(c => c.Id == contrato.Id).EstaAbierto.Should().BeFalse();
         enVigor.VigenteHasta.Should().Be(Hoy);
         _contratos.Bloqueados.Should().Equal([contrato.Id]);
     }
