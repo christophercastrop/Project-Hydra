@@ -97,7 +97,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// R3-02 por cualquier vía (Chris, 2026-12-10), bajo <c>cae_app_runtime</c>: con la referencia vigente del control de
+    /// R3-02 en el atajo (extensión de la coordinación del 2026-12-11 de la decisión de Chris sobre el CIF), bajo <c>cae_app_runtime</c>: con la referencia vigente del control de
     /// arriba, el atajo no vincula el contrato si está Finalizado. Se finaliza en dominio y se guarda con la identidad
     /// propietaria, como en <c>InitializeAsync</c>.
     /// </summary>

@@ -50,8 +50,8 @@ public static class VinculoTenantContratistaErrores
         "Otra persona modificó este contrato de acceso mientras lo editabas. Vuelve a abrirlo para ver los cambios y aplica los tuyos de nuevo.");
 
     /// <summary>
-    /// R3-02 (decisión de Chris del 2026-12-10): un contrato cerrado no se vincula por ninguna vía, ni por CIF ni con el
-    /// atajo. El mismo código y texto que <c>CerrarContratoAccesoCommand</c> da al contrato ya cerrado.
+    /// R3-02: un contrato cerrado no se vincula por CIF (decisión de Chris del 2026-12-10) ni con el atajo (extensión de la
+    /// coordinación del 2026-12-11, por la misma causa). El mismo código y texto que <c>CerrarContratoAccesoCommand</c> da al contrato ya cerrado.
     /// </summary>
     public static readonly Error ContratoCerrado = Error.Crear("ContratoAcceso.YaCerrado", "Este contrato de acceso ya está cerrado.");
 

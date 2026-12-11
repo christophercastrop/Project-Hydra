@@ -112,8 +112,9 @@ public class VincularComoEnContratoCommandHandler(
             return Result.Fallo(VinculoTenantContratistaErrores.YaVinculado);
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);
-        // R3-02 (Chris, 2026-12-10): un contrato Cancelado o Finalizado no se vincula por ninguna vía. Mismo predicado y mismo
-        // error que el vínculo por CIF; leído con la Empresa bloqueada, y un cierre concurrente renueva la Version, que el
+        // R3-02: Chris prohibió el 2026-12-10 vincular por CIF un contrato Cancelado o Finalizado, y la coordinación lo
+        // extendió al atajo el 2026-12-11 porque comparten causa (auditoría Inbound multi-Tenant, R3-02); la pantalla ya
+        // solo ofrece Vincular a un contrato abierto. Mismo predicado y mismo error que el vínculo por CIF; leído con la Empresa bloqueada, y un cierre concurrente renueva la Version, que el
         // guardado de EF comprueba.
         if (!contrato.EstaAbierto)
             return Result.Fallo(VinculoTenantContratistaErrores.ContratoCerrado);

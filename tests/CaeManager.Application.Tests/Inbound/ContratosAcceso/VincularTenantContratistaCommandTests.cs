@@ -225,7 +225,7 @@ public class VincularTenantContratistaCommandTests
     }
 
     /// <summary>
-    /// R3-02 por cualquier vía (Chris, 2026-12-10): con una referencia vigente y elegible, el atajo tampoco vincula un
+    /// R3-02 en el atajo (extensión de la coordinación del 2026-12-11 de la decisión de Chris sobre el CIF): con una referencia vigente y elegible, el atajo tampoco vincula un
     /// contrato Cancelado o Finalizado, ni el Suspendido finalizado; el mismo error que el vínculo por CIF, sin consultar la
     /// elegibilidad ni guardar. Control: el Suspendido sin cierre se vincula.
     /// </summary>
