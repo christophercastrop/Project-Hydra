@@ -153,9 +153,10 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         var fila = Fila(numero: 2);
         var cut = Mostrar(fila);
 
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=version-nueva]").TextContent.Should()
-            .Contain("Versión 2 publicada el 03/12/2026: vuelve a firmar."));
-        cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Pendiente de firmar · vence el 10/12/2026");
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Pendiente de firmar · vence el 10/12/2026"));
+        // Sin el acuse anterior en la Query no se afirma ninguna firma previa: ni «vuelve a firmar» ni «Tu acuse anterior».
+        cut.FindAll("[data-pieza=version-nueva]").Should().BeEmpty();
+        cut.Markup.Should().NotContain("vuelve a firmar");
         cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("versión 2");
         cut.FindAll("[data-pieza=firmante]").Should().BeEmpty("el firmante de la versión anterior no se arrastra a la nueva");
         cut.Find("[data-pieza=formulario-acuse]").Should().NotBeNull();
@@ -370,6 +371,20 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("iframe[data-pieza=visor]").GetAttribute("src").Should()
             .Be($"/inbound/informacion-centro-tec/versiones/{emergencia.VersionId}/archivo"));
+    }
+
+    [Fact]
+    public void Dos_documentos_iguales_de_Centros_distintos_se_distinguen_por_el_Centro()
+    {
+        var norte = Fila(version: Guid.NewGuid());
+        var huesca = new InformacionCentroTecFilaDto(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Planta Huesca", norte.Nombre,
+            norte.Tipo, norte.Modalidad, norte.Numero, Publicada, Vence, new string('b', 64), null, null, null);
+        var cut = Mostrar(norte, huesca);
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=centro]").TextContent.Trim().Should().Be("Centro · Planta Zaragoza Norte"));
+        cut.FindAll("[role=tab]").Last().Click();
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=centro]").TextContent.Trim().Should().Be("Centro · Planta Huesca"));
     }
 
     [Fact]

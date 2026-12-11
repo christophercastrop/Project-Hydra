@@ -987,9 +987,6 @@
   <data name="IcPendienteFirmar" xml:space="preserve">
     <value>Pendent de signar · venç el {0}</value>
   </data>
-  <data name="IcVersionNuevaFirmar" xml:space="preserve">
-    <value>Versió {0} publicada el {1}: torna a signar.</value>
-  </data>
   <data name="IcNombre" xml:space="preserve">
     <value>Nom de qui signa</value>
   </data>

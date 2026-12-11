@@ -53,6 +53,8 @@
                 <div>
                     <strong>@fila.Nombre</strong>
                     <div class="req-sub" data-pieza="datos-version">@RotuloVersion(fila)</div>
+                    @* Los documentos de varios Centros se mezclan en la lista: el Centro distingue lo que se firma. *@
+                    <div class="req-sub" data-pieza="centro">@Textos["McDatoCentro"] · @fila.Centro</div>
                 </div>
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado"
                        OnClick="() => DescargarAsync(fila)" data-accion="descargar-documento">@Textos["IcDescargar"]</Boton>
@@ -78,12 +80,7 @@
 
             @if (fila.AcusadoEnUtc is null)
             {
-                @* «Vuelve a firmar» solo se dice en la modalidad de firma: en Leído no hay nada que firmar. *@
-                @if (fila.Numero > 1 && Firmado(fila))
-                {
-                    <div class="ic-aviso" role="status" data-pieza="version-nueva">@Textos["IcVersionNuevaFirmar", fila.Numero, Fecha(DiaDeNegocio.De(fila.PublicadaEnUtc))]</div>
-                }
-
+                @* Sin aviso de «vuelve a firmar»: la Query no trae si hubo un acuse anterior (hueco declarado de la PR). *@
                 <div class="ic-formulario" data-pieza="formulario-acuse">
                     @if (Firmado(fila))
                     {
