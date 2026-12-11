@@ -4,6 +4,7 @@ using CaeManager.Web.Features.Inbound.TenantTec;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaeManager.Web.Tests;
@@ -64,7 +65,7 @@ public class InformacionCentroTecEndpointsTests
         // Los ejecutores de los resultados piden un ILogger al contenedor de la petición.
         var contexto = new DefaultHttpContext
         {
-            RequestServices = new Microsoft.Extensions.DependencyInjection.ServiceCollection().AddLogging().BuildServiceProvider(),
+            RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
         };
         contexto.Response.Body = new MemoryStream();
         var resultado = await InformacionCentroTecEndpoints.ServirAsync(
