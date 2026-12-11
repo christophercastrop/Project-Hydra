@@ -67,7 +67,8 @@ public sealed class PuertaLineaInboundBehavior<TRequest, TResponse>(IServiceProv
 
         // residual: la puerta garantiza que la línea Inbound esté vigente al admitir el comando, como cualquier guarda de
         // autorización del pipeline; no la vuelve a mirar en el handler ni la bloquea. Un comando admitido justo antes de que se
-        // confirme la baja de la línea termina; la baja rige para todo comando que se admita después (ronda 1 de Codex, #487).
+        // confirme la baja de la línea puede terminar, salvo que su handler vuelva a comprobar la línea; la baja rige para todo
+        // comando que se admita después (ronda 1 de Codex, #487).
         return await next(cancellationToken);
     }
 
