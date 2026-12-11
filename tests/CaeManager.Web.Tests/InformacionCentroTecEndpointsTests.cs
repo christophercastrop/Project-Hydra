@@ -61,7 +61,11 @@ public class InformacionCentroTecEndpointsTests
 
     private static async Task<DefaultHttpContext> ServirAsync(SenderFalso sender)
     {
-        var contexto = new DefaultHttpContext();
+        // Los ejecutores de los resultados piden un ILogger al contenedor de la petición.
+        var contexto = new DefaultHttpContext
+        {
+            RequestServices = new Microsoft.Extensions.DependencyInjection.ServiceCollection().AddLogging().BuildServiceProvider(),
+        };
         contexto.Response.Body = new MemoryStream();
         var resultado = await InformacionCentroTecEndpoints.ServirAsync(
             VersionId, contexto, sender, NullLoggerFactory.Instance, CancellationToken.None);
