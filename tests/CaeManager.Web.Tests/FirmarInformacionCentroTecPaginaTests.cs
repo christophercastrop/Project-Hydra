@@ -44,8 +44,19 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         public bool FallaLaLectura { get; set; }
         public PdfInformacionCentro? Descarga { get; set; } = new(Pdf, "normas.pdf");
 
-        public Task<IReadOnlyList<InformacionCentroTecFilaDto>> ListarAsync(CancellationToken ct = default) =>
-            FallaLaLectura ? throw new InvalidOperationException("detalle-interno-del-fallo") : Task.FromResult(Filas);
+        // Una recarga controlada: la próxima lectura espera a que el test la libere (la carrera del acuse en vuelo).
+        public TaskCompletionSource<IReadOnlyList<InformacionCentroTecFilaDto>>? Puerta { get; set; }
+
+        public Task<IReadOnlyList<InformacionCentroTecFilaDto>> ListarAsync(CancellationToken ct = default)
+        {
+            if (Puerta is { } puerta)
+            {
+                Puerta = null;
+                return puerta.Task;
+            }
+
+            return FallaLaLectura ? throw new InvalidOperationException("detalle-interno-del-fallo") : Task.FromResult(Filas);
+        }
 
         public Task<ResultadoAcuseInformacion> AcusarAsync(Guid versionId, string? firmanteNombre, string? firmanteCargo, CancellationToken ct = default)
         {
@@ -263,6 +274,36 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("versión 2"), Plazo);
         cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("No pudimos guardar los cambios");
         cut.Find("input[data-campo=leido]").HasAttribute("checked").Should().BeFalse("la versión nueva se vuelve a leer antes de firmarla");
+    }
+
+    [Fact]
+    public async Task Mientras_se_recarga_tras_el_acuse_no_se_cambia_de_pestana_ni_se_marca_la_casilla_y_la_version_nueva_llega_sin_leer()
+    {
+        var emergencia = Guid.NewGuid();
+        var riesgos = Fila("Información de riesgos", documento: Guid.NewGuid());
+        var cut = Mostrar(riesgos, Fila("Medidas de emergencia", documento: emergencia, tipo: TipoInformacionCentro.MedidasEmergencia));
+        cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        cut.Find("input[data-campo=leido]").Change(true);
+
+        // El acuse se registra, pero la recarga posterior queda en vuelo; entretanto se publica la v2 del mismo documento.
+        var recarga = new TaskCompletionSource<IReadOnlyList<InformacionCentroTecFilaDto>>();
+        _servicio.Puerta = recarga;
+        var clic = cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Find("input[data-campo=leido]").HasAttribute("disabled").Should().BeTrue("con una operación en curso la casilla no cambia"), Plazo);
+
+        cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
+        cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Información de riesgos", "con una operación en curso no se cambia de pestaña");
+
+        recarga.SetResult([riesgos with { VersionId = Guid.NewGuid(), Numero = 2 }, Fila("Medidas de emergencia", documento: emergencia, tipo: TipoInformacionCentro.MedidasEmergencia)]);
+        await clic;
+
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("versión 2"), Plazo);
+        cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Información de riesgos");
+        cut.Find("input[data-campo=leido]").HasAttribute("checked").Should().BeFalse("la versión nueva no se ha leído");
+        cut.Find("input[data-campo=nombre]").GetAttribute("value").Should().BeNullOrEmpty();
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue();
     }
 
     [Fact]

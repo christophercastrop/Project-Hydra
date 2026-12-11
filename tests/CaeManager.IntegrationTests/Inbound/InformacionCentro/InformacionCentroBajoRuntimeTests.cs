@@ -203,19 +203,38 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     private async Task<(int Estado, byte[] Cuerpo, Dictionary<string, string> Cabeceras)> ServirLaRutaAsync(
         Guid tenant, Guid usuario, Guid version)
     {
+        // El endpoint tal como lo mapea la aplicación: su plantilla, el enlace del Guid de la ruta y el delegado de la petición, con el
+        // handler real detrás y el Tenant de la sesión (la autenticación y la autorización de la ruta las pone el host de Program.cs).
         var mediador = new DespachoALaDescarga(consulta => DescargarAsync(tenant, usuario, consulta.VersionId));
-        var servicios = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(
-            Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(
-                new Microsoft.Extensions.DependencyInjection.ServiceCollection()));
-        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = servicios };
-        http.Response.Body = new MemoryStream();
+        var colecion = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(colecion);
+        Microsoft.Extensions.DependencyInjection.RoutingServiceCollectionExtensions.AddRouting(colecion);
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<MediatR.ISender>(colecion, mediador);
+        var servicios = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(colecion);
 
-        var resultado = await CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.ServirAsync(
-            version, http, mediador, NullLoggerFactory.Instance, CancellationToken.None);
-        await resultado.ExecuteAsync(http);
+        var rutas = new RutasDelEndpoint(servicios);
+        CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.MapInformacionCentroTecEndpoints(rutas);
+        var endpoint = rutas.DataSources.SelectMany(d => d.Endpoints).OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Single();
+        endpoint.RoutePattern.RawText.Should().Be(CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.Plantilla);
+        endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()!.Roles.Should().Be("Administrador");
+
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = servicios };
+        http.Request.Method = "GET";
+        http.Request.Path = CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.Ruta(version);
+        http.Request.RouteValues["versionId"] = version.ToString();
+        http.Response.Body = new MemoryStream();
+        await endpoint.RequestDelegate!(http);
 
         return (http.Response.StatusCode, ((MemoryStream)http.Response.Body).ToArray(),
             http.Response.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase));
+    }
+
+    private sealed class RutasDelEndpoint(IServiceProvider servicios) : Microsoft.AspNetCore.Routing.IEndpointRouteBuilder
+    {
+        public IServiceProvider ServiceProvider => servicios;
+        public ICollection<Microsoft.AspNetCore.Routing.EndpointDataSource> DataSources { get; } = [];
+        public Microsoft.AspNetCore.Builder.IApplicationBuilder CreateApplicationBuilder() =>
+            new Microsoft.AspNetCore.Builder.ApplicationBuilder(servicios);
     }
 
     /// <summary>Lleva la query del endpoint al handler real; cualquier otra petición es un error del test.</summary>
@@ -351,6 +370,38 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         (await ContarAcusesComoRuntimeAsync(_tce.Id, _usuarioTce)).Should().Be(1, "el Tenant TCE ve los acuses de su información");
         (await ContarAcusesComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().Be(0, "la fila no es del Tenant TEC: solo la ve por la función");
         (await ContarAcusesComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec)).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Dos conexiones acusan a la vez la misma versión: la segunda llega con la primera sin confirmar y espera al índice único
+    /// (<c>ON CONFLICT DO NOTHING</c>); al confirmar la primera, ambas devuelven el mismo identificador y queda una sola fila.
+    /// </summary>
+    [Fact]
+    public async Task Dos_acuses_simultaneos_de_la_misma_version_dejan_una_sola_fila_y_el_mismo_identificador()
+    {
+        var primero = Guid.Empty;
+        var segundo = Guid.Empty;
+        Task? segundaConexion = null;
+
+        await ComoRuntimeAsync(_tec.Id, _usuarioTec, async (conexion, transaccion) =>
+        {
+            await using var comando = new NpgsqlCommand(
+                "SELECT public.app_inbound_tec_acusar_informacion_centro(@version, 'Ana Pérez', 'Gerente');", conexion, transaccion);
+            comando.Parameters.AddWithValue("version", _versionNorte);
+            primero = (Guid)(await comando.ExecuteScalarAsync())!;
+
+            segundaConexion = Task.Run(async () => segundo = await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Otra persona", "Otro cargo"));
+            await Task.Delay(750);
+            segundaConexion.IsCompleted.Should().BeFalse("la segunda conexión espera a que la primera confirme su acuse");
+        });
+        await segundaConexion!;
+
+        primero.Should().NotBeEmpty();
+        segundo.Should().Be(primero, "el acuse es idempotente también con dos conexiones a la vez");
+        await using var contexto = Contexto(_tce.Id);
+        var guardados = await contexto.AcusesInformacionCentro.IgnoreQueryFilters().ToListAsync();
+        guardados.Should().ContainSingle().Which.Id.Should().Be(primero);
+        guardados.Single().FirmanteNombre.Should().Be("Ana Pérez", "conserva el primer acuse");
     }
 
     [Fact]

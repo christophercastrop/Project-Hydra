@@ -972,9 +972,6 @@
   <data name="IcDatosVersion" xml:space="preserve">
     <value>{0} · versió {1} · publicada el {2}</value>
   </data>
-  <data name="IcDescargar" xml:space="preserve">
-    <value>Descarrega el document</value>
-  </data>
   <data name="IcEstadoFirmado" xml:space="preserve">
     <value>Signat el {0}</value>
   </data>
