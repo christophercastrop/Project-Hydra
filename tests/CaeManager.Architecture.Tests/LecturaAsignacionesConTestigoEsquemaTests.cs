@@ -78,18 +78,25 @@ public class LecturaAsignacionesConTestigoEsquemaTests
     [Fact]
     public void El_testigo_se_bloquea_y_tiene_que_ser_una_reserva_sin_consumir_del_mismo_actor_y_contrato()
     {
-        Sql.Should().Contain("WHERE r.\"Id\" = p_testigo\n       FOR UPDATE SKIP LOCKED;")
-            .And.Contain("IF v_reserva.\"XidReserva\" IS NULL")
-            .And.Contain("OR v_reserva.\"ConsumidaEnUtc\" IS NOT NULL")
-            .And.Contain("OR v_reserva.\"Tipo\" IS DISTINCT FROM 'Asignaciones'")
-            .And.Contain("OR v_reserva.\"DocumentoId\" IS NOT NULL")
-            .And.Contain("OR v_reserva.\"ContratoAccesoId\" IS DISTINCT FROM p_contrato")
-            .And.Contain("OR v_reserva.\"TenantLectorId\" IS DISTINCT FROM v_tce")
-            .And.Contain("OR v_reserva.\"UsuarioId\" IS DISTINCT FROM v_usuario")
-            .And.Contain("OR v_reserva.\"TenantOrigenLectorId\" IS DISTINCT FROM NULLIF(public.app_ctx_tenant_origen_id(), v_tce)")
-            .And.Contain("OR NOT (v_reserva.\"MomentoUtc\" > v_ahora - interval '30 seconds' AND v_reserva.\"MomentoUtc\" <= v_ahora) THEN")
+        // Ronda 2 de Codex sobre 1dfdab06b: los predicados de actor y recurso van en el mismo SELECT que toma el bloqueo, para
+        // que la llamada de otro actor no bloquee la fila y deje sin datos, por SKIP LOCKED, al lector legítimo.
+        Sql.Should().Contain("v_origen := NULLIF(public.app_ctx_tenant_origen_id(), v_tce);")
+            .And.Contain(
+                "WHERE r.\"Id\" = p_testigo\n" +
+                "       AND r.\"XidReserva\" IS NOT NULL\n" +
+                "       AND r.\"ConsumidaEnUtc\" IS NULL\n" +
+                "       AND r.\"Tipo\" = 'Asignaciones'\n" +
+                "       AND r.\"DocumentoId\" IS NULL\n" +
+                "       AND r.\"ContratoAccesoId\" = p_contrato\n" +
+                "       AND r.\"TenantLectorId\" = v_tce\n" +
+                "       AND r.\"UsuarioId\" = v_usuario\n" +
+                "       AND r.\"TenantOrigenLectorId\" IS NOT DISTINCT FROM v_origen\n" +
+                "       FOR UPDATE SKIP LOCKED;")
+            .And.Contain("IF NOT (v_reserva.\"MomentoUtc\" > v_ahora - interval '30 seconds' AND v_reserva.\"MomentoUtc\" <= v_ahora) THEN")
             .And.Contain("IF v_lec.tenant_contratista IS DISTINCT FROM v_reserva.\"TenantId\"")
-            .And.Contain("OR v_lec.consentimiento_id IS DISTINCT FROM v_reserva.\"ConsentimientoId\" THEN");
+            .And.Contain("OR v_lec.consentimiento_id IS DISTINCT FROM v_reserva.\"ConsentimientoId\" THEN")
+            .And.NotContain("v_reserva.\"UsuarioId\"", "ninguna coordenada del actor se comprueba ya con la fila bloqueada");
+        Posicion("v_origen := NULLIF").Should().BeLessThan(Posicion("FROM public.\"AccesosLecturaInbound\" r"));
     }
 
     [Fact]

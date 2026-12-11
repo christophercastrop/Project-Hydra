@@ -24,13 +24,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// <b>El testigo.</b> La v2 no inserta traza: toma con <c>FOR UPDATE SKIP LOCKED</c> la que dejó la reserva (si otra
     /// lectura la tiene bloqueada, no espera y no devuelve filas; esperar y leer la hora antes del bloqueo dejaba pasar un testigo
-    /// caducado o el día anterior, revisión de Codex). La hora y el día de las comprobaciones salen de <c>clock_timestamp()</c>
-    /// después de tomar el bloqueo, y la sentencia final las vuelve a leer con su propio reloj, después de tomar los bloqueos de
-    /// tabla que pudiera esperar: repite el gate con el día de ese momento y solo consume un testigo que siga teniendo menos de
-    /// 30 s (revisor-puente). Exige, en este orden, que
-    /// exista y sea una reserva (<c>"XidReserva"</c> no nulo), que no esté consumida, que sea de tipo <c>Asignaciones</c> sin
-    /// Documento, del mismo contrato, del mismo Tenant lector, usuario y Tenant de origen del contexto firmado, y que tenga menos
-    /// de 30 s; después, que <c>pg_xact_status("XidReserva")</c> sea <c>committed</c>. La antigüedad va antes que
+    /// caducado o el día anterior, revisión de Codex). El mismo <c>SELECT</c> que bloquea exige que la traza sea una reserva
+    /// (<c>"XidReserva"</c> no nulo) sin consumir, de tipo <c>Asignaciones</c> sin Documento, del mismo contrato y del mismo
+    /// Tenant lector, usuario y Tenant de origen del contexto firmado: una llamada de otro actor no bloquea ninguna fila y no
+    /// puede dejar sin datos al lector legítimo (ronda 2 de Codex). La hora y el día de las comprobaciones salen de
+    /// <c>clock_timestamp()</c> después de tomar el bloqueo, y la sentencia final las vuelve a leer con su propio reloj, después
+    /// de tomar los bloqueos de tabla que pudiera esperar: repite el gate con el día de ese momento y solo consume un testigo que
+    /// siga teniendo menos de 30 s (revisor-puente). Con el bloqueo tomado exige que la traza tenga menos de 30 s y después que
+    /// <c>pg_xact_status("XidReserva")</c> sea <c>committed</c>. La antigüedad va antes que
     /// <c>pg_xact_status</c> porque esta falla con una xid del futuro, la de una traza que llega de otro clúster restaurado. Con
     /// la reserva y la lectura en la misma transacción (<c>BEGIN; reservar; leer</c>, o un único mensaje simple) la xid está
     /// <c>in progress</c> y no hay filas. Después pasa el gate C1 a C3 de <c>app_inbound_lectura_del_contrato</c> y exige que el
@@ -63,6 +64,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             DECLARE
                 v_tce uuid;
                 v_usuario uuid;
+                v_origen uuid;
                 v_ahora timestamp with time zone;
                 v_hoy date;
                 v_reserva record;
@@ -80,26 +82,26 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
                 v_tce := public.app_ctx_tenant_id();
                 v_usuario := public.app_ctx_usuario_id();
-                SELECT r."TenantId", r."ConsentimientoId", r."ContratoAccesoId", r."TenantLectorId", r."TenantOrigenLectorId", r."UsuarioId",
-                       r."DocumentoId", r."Tipo", r."MomentoUtc", r."XidReserva", r."ConsumidaEnUtc"
+                v_origen := NULLIF(public.app_ctx_tenant_origen_id(), v_tce);
+                SELECT r."TenantId", r."ConsentimientoId", r."MomentoUtc", r."XidReserva"
                   INTO v_reserva
                   FROM public."AccesosLecturaInbound" r
                  WHERE r."Id" = p_testigo
+                   AND r."XidReserva" IS NOT NULL
+                   AND r."ConsumidaEnUtc" IS NULL
+                   AND r."Tipo" = 'Asignaciones'
+                   AND r."DocumentoId" IS NULL
+                   AND r."ContratoAccesoId" = p_contrato
+                   AND r."TenantLectorId" = v_tce
+                   AND r."UsuarioId" = v_usuario
+                   AND r."TenantOrigenLectorId" IS NOT DISTINCT FROM v_origen
                    FOR UPDATE SKIP LOCKED;
                 IF NOT FOUND THEN
                     RETURN;
                 END IF;
                 v_ahora := pg_catalog.clock_timestamp();
                 v_hoy := (v_ahora AT TIME ZONE 'Europe/Madrid')::date;
-                IF v_reserva."XidReserva" IS NULL
-                   OR v_reserva."ConsumidaEnUtc" IS NOT NULL
-                   OR v_reserva."Tipo" IS DISTINCT FROM 'Asignaciones'
-                   OR v_reserva."DocumentoId" IS NOT NULL
-                   OR v_reserva."ContratoAccesoId" IS DISTINCT FROM p_contrato
-                   OR v_reserva."TenantLectorId" IS DISTINCT FROM v_tce
-                   OR v_reserva."UsuarioId" IS DISTINCT FROM v_usuario
-                   OR v_reserva."TenantOrigenLectorId" IS DISTINCT FROM NULLIF(public.app_ctx_tenant_origen_id(), v_tce)
-                   OR NOT (v_reserva."MomentoUtc" > v_ahora - interval '30 seconds' AND v_reserva."MomentoUtc" <= v_ahora) THEN
+                IF NOT (v_reserva."MomentoUtc" > v_ahora - interval '30 seconds' AND v_reserva."MomentoUtc" <= v_ahora) THEN
                     RETURN;
                 END IF;
                 IF pg_catalog.pg_xact_status(v_reserva."XidReserva") IS DISTINCT FROM 'committed' THEN

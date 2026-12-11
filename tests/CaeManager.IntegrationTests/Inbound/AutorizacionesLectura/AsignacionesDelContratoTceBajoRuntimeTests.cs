@@ -461,7 +461,11 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
         }
 
         (await TrazasAsync()).Should().ContainSingle("el rollback conserva la traza");
-        (await LeerAsync(_tce.Id, _gestorTce, _contrato)).Should().HaveCount(3, "y la función: el Down no quedó a medias");
+        // La v1 directamente, no el lector, que ya usa la v2: la función que el Down intentó borrar sigue ahí.
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+            (await contexto.Database.SqlQueryRaw<Guid>(
+                "SELECT \"AsignacionId\" AS \"Value\" FROM public.app_inbound_tce_asignaciones_del_contrato({0})", _contrato).ToListAsync())
+                .Should().HaveCount(3, "y la función: el Down no quedó a medias");
     }
 
     [Fact]
@@ -681,8 +685,9 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
     }
 
     // Revisor-puente sobre a9af3c2ea: la sentencia final puede esperar un bloqueo de tabla después de las guardas, con la
-    // hora de v_ahora ya vieja. Un testigo con 28 s pasa las guardas, espera unos 3 s a Trabajadores y, con el reloj propio
-    // de la sentencia final, ya no se consume ni da filas.
+    // hora de v_ahora ya vieja. Un testigo con 28 s pasa las guardas y llega a esperar a Trabajadores (visto en pg_locks: solo
+    // la sentencia final toca esa tabla, así que las guardas ya lo dieron por vigente); se suelta el bloqueo cuando la traza ya
+    // tiene más de 30 s y, con el reloj propio de la sentencia final, ni se consume ni da filas.
     [Fact]
     public async Task Un_testigo_que_caduca_mientras_la_sentencia_final_espera_un_bloqueo_no_se_consume()
     {
@@ -690,34 +695,116 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
         var reciente = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
         await ComoPropietarioAsync("""UPDATE public."AccesosLecturaInbound" SET "MomentoUtc" = "MomentoUtc" - interval '28 seconds' WHERE "Id" = @id""", alLimite);
 
-        var (filas, espera) = await LeerConTrabajadoresBloqueadosAsync(alLimite);
-        filas.Should().BeEmpty("al llegar la sentencia final el testigo ya tiene más de 30 s");
-        espera.Should().BeGreaterThan(TimeSpan.FromSeconds(2.5), "control: la lectura esperó al bloqueo de Trabajadores");
+        (await LeerConTrabajadoresBloqueadosAsync(alLimite, soltarCuandoCaduque: true))
+            .Should().BeEmpty("al llegar la sentencia final el testigo ya tiene más de 30 s");
         (await EstadoDeLaReservaAsync(alLimite)).Should().Be(("committed", false));
 
-        var (filasControl, esperaControl) = await LeerConTrabajadoresBloqueadosAsync(reciente);
-        filasControl.Should().HaveCount(3, "control: con el mismo bloqueo, un testigo reciente lee");
-        esperaControl.Should().BeGreaterThan(TimeSpan.FromSeconds(2.5));
+        (await LeerConTrabajadoresBloqueadosAsync(reciente, soltarCuandoCaduque: false))
+            .Should().HaveCount(3, "control: con la misma espera en la sentencia final, un testigo vigente lee");
         (await EstadoDeLaReservaAsync(reciente)).Should().Be(("committed", true));
     }
 
-    private async Task<(List<Guid> Filas, TimeSpan Espera)> LeerConTrabajadoresBloqueadosAsync(Guid testigo)
+    private async Task<List<Guid>> LeerConTrabajadoresBloqueadosAsync(Guid testigo, bool soltarCuandoCaduque)
     {
+        await using var observadora = new NpgsqlConnection(_cadena);
+        await observadora.OpenAsync();
         await using var otra = new NpgsqlConnection(_cadena);
         await otra.OpenAsync();
         await using var transaccion = await otra.BeginTransactionAsync();
         await using (var bloquear = new NpgsqlCommand("""LOCK TABLE public."Trabajadores" IN ACCESS EXCLUSIVE MODE""", otra, transaccion))
-        {
             await bloquear.ExecuteNonQueryAsync();
+
+        await using var contexto = Contexto(_tce.Id, _gestorTce);
+        await contexto.Database.OpenConnectionAsync();
+        var pid = (await contexto.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").ToListAsync()).Single();
+        var lectura = LeerConTestigoAsync(contexto, _contrato, testigo);
+
+        await EsperarAsync(observadora, lectura,
+            $"""SELECT count(*) FROM pg_locks WHERE locktype = 'relation' AND relation = 'public."Trabajadores"'::regclass AND NOT granted AND pid = {pid}""",
+            "la lectura no llegó a esperar a Trabajadores en la sentencia final");
+        if (soltarCuandoCaduque)
+            await EsperarAsync(observadora, lectura,
+                $"""SELECT count(*) FROM public."AccesosLecturaInbound" WHERE "Id" = '{testigo}' AND "MomentoUtc" <= clock_timestamp() - interval '30 seconds'""",
+                "la traza no llegó a caducar");
+        await transaccion.RollbackAsync();
+        return await lectura;
+    }
+
+    // Sondeo del catálogo o de la traza, no un tiempo fijo, como EsperarAQueEspereElCandadoAsync de LecturaInboundBajoRuntimeTests.
+    private static async Task EsperarAsync(NpgsqlConnection observadora, Task lectura, string consulta, string motivo)
+    {
+        var limite = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            if (lectura.IsCompleted)
+            {
+                await lectura;
+                throw new InvalidOperationException($"La lectura terminó antes de tiempo: {motivo}.");
+            }
+            await using (var comando = new NpgsqlCommand(consulta, observadora))
+                if ((long)(await comando.ExecuteScalarAsync())! == 1)
+                    return;
+            DateTime.UtcNow.Should().BeBefore(limite, motivo);
+            await Task.Delay(20);
+        }
+    }
+
+    // Ronda 2 de Codex sobre 1dfdab06b: si la v2 bloqueara la traza antes de comprobar el actor, la llamada de otro actor con
+    // ese Id la retendría hasta el fin de su transacción y su dueño, por SKIP LOCKED, leería vacío. Con los predicados del
+    // actor en el SELECT que bloquea, la llamada ajena no bloquea ninguna fila y el dueño lee mientras sigue abierta.
+    [Fact]
+    public async Task La_llamada_de_otro_actor_con_el_testigo_no_lo_bloquea_y_su_dueno_lee_mientras_sigue_abierta()
+    {
+        var ajenos = new (Guid Tenant, Guid Usuario, Guid Contrato, Guid? Origen, string Quien)[]
+        {
+            (_tce.Id, _otroGestorTce, _contrato, null, "otro usuario del mismo Tenant TCE"),
+            (_tce.Id, _gestorTce, _contrato, Guid.NewGuid(), "otro Tenant de origen"),
+            (_otroTce.Id, _adminOtroTce, _deOtroTce, null, "otro Tenant TCE con su contrato"),
+            (_otroTce.Id, _adminOtroTce, _contrato, null, "otro Tenant TCE con el contrato del testigo"),
+        };
+        foreach (var ajeno in ajenos)
+        {
+            var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+            await using var contexto = Contexto(ajeno.Tenant, ajeno.Usuario, ajeno.Origen);
+            await contexto.Database.OpenConnectionAsync();
+            await using var transaccion = await contexto.Database.BeginTransactionAsync();
+            (await LeerConTestigoAsync(contexto, ajeno.Contrato, testigo)).Should().BeEmpty(ajeno.Quien);
+
+            (await TrazaBloqueadaAsync(testigo)).Should().BeFalse($"la llamada de {ajeno.Quien} no bloquea la traza");
+            (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().HaveCount(3,
+                $"su dueño lee con la transacción de {ajeno.Quien} todavía abierta");
+            await transaccion.RollbackAsync();
         }
 
-        var reloj = System.Diagnostics.Stopwatch.StartNew();
-        var lectura = LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo);
-        await Task.Delay(TimeSpan.FromSeconds(3));
-        lectura.IsCompleted.Should().BeFalse("control: la sentencia final espera al bloqueo de Trabajadores");
-        await transaccion.RollbackAsync();
-        var filas = await lectura;
-        return (filas, reloj.Elapsed);
+        // Control del instrumento: la llamada del dueño, en una transacción abierta, sí retiene la traza.
+        var propio = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        await using (var contexto = Contexto(_tce.Id, _gestorTce))
+        {
+            await contexto.Database.OpenConnectionAsync();
+            await using var transaccion = await contexto.Database.BeginTransactionAsync();
+            (await LeerConTestigoAsync(contexto, _contrato, propio)).Should().HaveCount(3);
+            (await TrazaBloqueadaAsync(propio)).Should().BeTrue("control: la sonda ve el bloqueo de fila de la v2");
+            await transaccion.RollbackAsync();
+        }
+    }
+
+    // Como propietario, en autocommit: si la traza está bloqueada, NOWAIT da 55P03; si no, el bloqueo se suelta al terminar.
+    private async Task<bool> TrazaBloqueadaAsync(Guid testigo)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand(
+            """SELECT 1 FROM public."AccesosLecturaInbound" WHERE "Id" = @id FOR UPDATE NOWAIT""", conexion);
+        comando.Parameters.AddWithValue("id", testigo);
+        try
+        {
+            (await comando.ExecuteScalarAsync()).Should().Be(1, "control: la traza existe");
+            return false;
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.LockNotAvailable)
+        {
+            return true;
+        }
     }
 
     [Fact]
