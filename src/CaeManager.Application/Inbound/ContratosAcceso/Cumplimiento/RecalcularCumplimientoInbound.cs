@@ -11,7 +11,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 /// <summary>
 /// Invalidación del estado del contrato del Tenant TCE. La versión 1 solo lleva la referencia al contrato, y así siguen los
 /// veredictos de salud o de sensibilidad desconocida. La versión 2, para las evidencias clasificadas sin datos de salud, añade la referencia
-/// a la evidencia, el instante del veredicto, su fecha efectiva y si la deja aceptada, para fechar el historial con ese día.
+/// a la evidencia, el instante del veredicto, su fecha efectiva y si la deja aceptada, para fechar el historial con ese día
+/// cuando el veredicto degrada; una acreditación procesada después de su día se fecha el día de proceso (solo degradar, #393).
 /// </summary>
 public sealed record RecalcularCumplimientoInbound(Guid ContratoAccesoId, [property: JsonIgnore] string Clave,
     [property: JsonIgnore] bool PorVeredicto = false,

@@ -17,12 +17,23 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 
 /// <summary>
 /// Reconcilia el estado documental de cada participación con la valoración de su contrato en el Tenant TCE.
-/// Un veredicto procesado después de su día rehace también los días posteriores ya grabados del requisito: hasta el
-/// siguiente cambio grabado, con su valoración; desde ahí, solo para degradar un Apto o un «En tolerancia» que los
-/// veredictos conocidos al cierre de ese día desmienten, porque esa valoración no ve los «No apto» de otros contratos del
-/// Centro y subir un día grabado podría anticipar una acreditación. Un aviso v1 cuyo veredicto no se identifica con
-/// certeza no adivina el candidato: revalora así todos los requisitos del contrato desde su día, acreditando solo lo que
-/// demuestran los dos últimos veredictos de cada evidencia, y queda registrado.
+/// <para>
+/// <b>Solo degradar</b> (decisión de 2026-12-10, #393): la reconstrucción de un día anterior al día de proceso puede dejarlo
+/// igual o bajarlo (de Apto a «En tolerancia» o a «No apto», o retirarlo), pero nunca le da una acreditación que no tenía
+/// grabada (<see cref="SubeAcreditacion"/>). Un rechazo procesado tarde se fecha en su día y degrada los días posteriores
+/// ya grabados; una validación procesada tarde no acredita su día ni los siguientes: su Apto se fecha el día de proceso.
+/// </para>
+/// <para>
+/// Un veredicto procesado después de su día revisa, solo para degradar, todas las filas grabadas del sujeto cuyo requisito
+/// admite el tipo documental de la evidencia, también las de participaciones, contratos o requisitos que empiezan después
+/// de ese día. Un aviso v1 cuyo veredicto no se identifica con certeza no adivina el candidato: revisa así, solo para
+/// degradar, todos los requisitos del contrato desde su día, con los avisos v2 posteriores a él, y queda registrado.
+/// </para>
+/// <para>
+/// Hueco aceptado: la configuración documental (plantilla, equivalencias, tolerancia) no tiene vigencia versionada, así que
+/// la valoración de un día pasado usa la que hay al procesar, y un cambio de configuración posterior a ese día puede dejar
+/// en él un «No apto» falso; nunca un Apto falso, porque solo se degrada. Seguimiento en la issue #486.
+/// </para>
 /// </summary>
 public sealed class SuscriptorCumplimientoInbound(
     IEstadoCumplimientoInboundContext escritura, IEstadoCumplimientoInboundQueryContext lectura,
@@ -71,26 +82,30 @@ public sealed class SuscriptorCumplimientoInbound(
 
             if (veredicto is { Aceptada: { } aceptada, InstanteVeredictoUtc: { } instante, FechaEfectiva: { } fecha }
                 && veredicto.ContratoAccesoId == contrato.Id && fecha <= hoy && fecha == DiaDeNegocio.De(instante)
-                && (VigenciaCumplimientoInbound.ContratoEn(contrato, fecha)
-                    || VigenciaCumplimientoInbound.RechazoQueRetira(contrato, aceptada, fecha))
                 && delContrato.SingleOrDefault(e => e.Id == veredicto.EvidenciaId) is { SoloConclusionAptitud: false } origen)
             {
+                var reconstruye = VigenciaCumplimientoInbound.ContratoEn(contrato, fecha)
+                    || VigenciaCumplimientoInbound.RechazoQueRetira(contrato, aceptada, fecha);
                 var soloRetirar = !VigenciaCumplimientoInbound.ContratoEn(contrato, fecha);
                 var exigencias = await ExigenciasAsync(contrato, fecha);
                 var delSujeto = delContrato.Where(e => e.TrabajadorOrigenId == origen.TrabajadorOrigenId).ToList();
-                var exigidos = RecalcularCumplimientoInbound.AdmiteDetalleDelVeredicto(exigencias.Tipo(origen.TipoDocumentoId)?.Sensibilidad)
+                var admiteDetalle = RecalcularCumplimientoInbound.AdmiteDetalleDelVeredicto(exigencias.Tipo(origen.TipoDocumentoId)?.Sensibilidad);
+                var exigidos = reconstruye && admiteDetalle
                     ? exigencias.De(contrato, EntidadDe(origen.TrabajadorOrigenId), origen.TrabajadorOrigenId)
                         .Where(r => r.Niveles.Any(n => n.Tipos.Contains(origen.TipoDocumentoId))).ToList()
                     : [];
+                // Un contrato Activo en el que el día del veredicto aún no contaba puede tener días posteriores grabados.
+                var revisaPosteriores = admiteDetalle && fecha < hoy && contrato.Estado == EstadoContratoAcceso.Activo;
+                // La bandeja conserva los veredictos previos aunque la evidencia se haya vuelto a validar o rechazar.
+                var inicioUtc = DiaDeNegocio.InicioEnUtc(fecha);
+                var corteUtc = DiaDeNegocio.InicioEnUtc(fecha.AddDays(1));
+                var avisos = (exigidos.Count > 0 || revisaPosteriores)
+                    && delSujeto.Any(e => e.RechazadaEnUtc.HasValue && e.ValidadaEnUtc >= inicioUtc)
+                    ? await escritura.LeerVeredictosAsync(contrato.Id, cancellationToken) : [];
+                var porEvidencia = PorEvidencia(avisos.Select(RecalcularCumplimientoInbound.Leer)
+                    .OfType<RecalcularCumplimientoInbound>().Append(veredicto), contrato.Id);
                 if (exigidos.Count > 0)
                 {
-                    // La bandeja conserva los veredictos previos aunque la evidencia se haya vuelto a validar o rechazar.
-                    var inicioUtc = DiaDeNegocio.InicioEnUtc(fecha);
-                    var corteUtc = DiaDeNegocio.InicioEnUtc(fecha.AddDays(1));
-                    var avisos = delSujeto.Any(e => e.RechazadaEnUtc.HasValue && e.ValidadaEnUtc >= inicioUtc)
-                        ? await escritura.LeerVeredictosAsync(contrato.Id, cancellationToken) : [];
-                    var porEvidencia = PorEvidencia(avisos.Select(RecalcularCumplimientoInbound.Leer)
-                        .OfType<RecalcularCumplimientoInbound>().Append(veredicto), contrato.Id);
                     bool AceptadaAntesDe(EvidenciaInbound e, DateTime hastaUtc) =>
                         SuscriptorCumplimientoInbound.AceptadaAntesDe(e, hastaUtc, porEvidencia);
 
@@ -139,9 +154,34 @@ public sealed class SuscriptorCumplimientoInbound(
                             }
 
                             if (fila is null)
+                            {
+                                // Sin nada grabado ese día, una acreditación del pasado no se escribe (solo degradar): la
+                                // fila nace el día de proceso.
+                                if (fecha < hoy && Acredita(valor))
+                                    continue;
                                 actuales.Add(clave, NuevaFila(contrato, participacion, sujeto, tipo));
+                            }
                             historicos.Add(clave, new Reconstruido(fecha, valorado.Resultado, enDiaAsync, VigenteEn));
                         }
+                    }
+                }
+
+                if (revisaPosteriores)
+                {
+                    // Las filas del sujeto que el bucle anterior no cubre (participación, contrato o requisito que empiezan
+                    // después del día del veredicto) pueden tener grabado un Apto que el veredicto desmiente: se revisan
+                    // solo para degradar, y solo los días en que su requisito admite el tipo de la evidencia.
+                    var sujetoDeLaFila = origen.TrabajadorOrigenId ?? Guid.Empty;
+                    foreach (var (clave, fila) in actuales)
+                    {
+                        if (clave.TrabajadorOrigenId != sujetoDeLaFila || fila.SoloEstadoActual || historicos.ContainsKey(clave)
+                            || contrato.Participaciones.SingleOrDefault(p => p.Id == fila.ParticipacionId) is not { } participacion)
+                            continue;
+
+                        historicos.Add(clave, new Reconstruido(fecha, null,
+                            EnDia(origen.TrabajadorOrigenId, fila.TipoDocumentoId, fecha, delSujeto, porEvidencia, origen.TipoDocumentoId),
+                            dia => VigenciaCumplimientoInbound.ContratoEn(contrato, dia)
+                                && VigenciaCumplimientoInbound.ParticipacionEn(contrato, participacion, dia)));
                     }
                 }
             }
@@ -210,14 +250,16 @@ public sealed class SuscriptorCumplimientoInbound(
         }
 
         Func<DateOnly, Task<ResultadoRequisito?>> EnDia(Guid? trabajador, Guid tipo, DateOnly desde,
-            List<EvidenciaInbound> delSujeto, IReadOnlyDictionary<Guid, List<RecalcularCumplimientoInbound>> porEvidencia) =>
+            List<EvidenciaInbound> delSujeto, IReadOnlyDictionary<Guid, List<RecalcularCumplimientoInbound>> porEvidencia,
+            Guid? tipoDeLaEvidencia = null) =>
             async posterior =>
             {
                 var inicioDelPeriodo = await InicioDelPeriodoDeExigenciasAsync(contrato!, desde, posterior);
                 var deEseDia = await ExigenciasAsync(contrato!, inicioDelPeriodo);
                 var exigidoEseDia = deEseDia.De(contrato!, EntidadDe(trabajador), trabajador)
                     .SingleOrDefault(r => r.TipoDocumentoId == tipo);
-                if (exigidoEseDia is null)
+                if (exigidoEseDia is null
+                    || tipoDeLaEvidencia is { } deLaEvidencia && !exigidoEseDia.Niveles.Any(n => n.Tipos.Contains(deLaEvidencia)))
                     return null;
 
                 // Cada veredicto cuenta desde su propio día, aunque su aviso aún no se haya procesado.
@@ -249,9 +291,16 @@ public sealed class SuscriptorCumplimientoInbound(
                 return;
             }
 
-            // Sin avisos: el veredicto de este aviso no está entre los v2 conservados, así que entre dos avisos puede faltar un
-            // rechazo. Solo acredita lo que demuestran los dos últimos veredictos de cada evidencia (AceptadaAntesDe).
-            var sinAvisos = new Dictionary<Guid, List<RecalcularCumplimientoInbound>>();
+            // El veredicto de este aviso no está entre los v2 conservados y no se sabe de qué evidencia es: cuenta como un
+            // rechazo de cada evidencia en el instante del aviso. Un aviso v2 posterior de esa evidencia vuelve a decidir; antes
+            // de él solo acredita lo que demuestran los dos últimos veredictos de la evidencia (AceptadaAntesDe). En caso de
+            // empate el rechazo supuesto va primero, así que falla cerrado.
+            var instanteDelAviso = APrecisionDePostgres(evento.OcurridoEnUtc);
+            var conAvisos = PorEvidencia(delContratoEvidencias
+                .Select(e => new RecalcularCumplimientoInbound(delContrato.Id, string.Empty, PorVeredicto: true, EvidenciaId: e.Id,
+                    InstanteVeredictoUtc: instanteDelAviso, FechaEfectiva: desde, Aceptada: false))
+                .Concat((await escritura.LeerVeredictosAsync(delContrato.Id, cancellationToken))
+                    .Select(RecalcularCumplimientoInbound.Leer).OfType<RecalcularCumplimientoInbound>()), delContrato.Id);
             foreach (var (clave, fila) in actuales)
             {
                 if (fila.SoloEstadoActual || historicos.ContainsKey(clave)
@@ -261,7 +310,7 @@ public sealed class SuscriptorCumplimientoInbound(
                 Guid? trabajador = fila.TrabajadorOrigenId == Guid.Empty ? null : fila.TrabajadorOrigenId;
                 var delSujeto = delContratoEvidencias.Where(e => e.TrabajadorOrigenId == trabajador).ToList();
                 historicos.Add(clave, new Reconstruido(desde.AddDays(-1), null,
-                    EnDia(trabajador, fila.TipoDocumentoId, desde, delSujeto, sinAvisos),
+                    EnDia(trabajador, fila.TipoDocumentoId, desde, delSujeto, conAvisos),
                     dia => VigenciaCumplimientoInbound.ContratoEn(delContrato, dia)
                         && VigenciaCumplimientoInbound.ParticipacionEn(delContrato, participacion, dia)));
             }
@@ -402,7 +451,10 @@ public sealed class SuscriptorCumplimientoInbound(
                     {
                         registrarVeredicto = true;
                     }
-                    else if (actual.RegistrarCambioHistorico(valor.Estado, valor.Causa, valor.Vencimiento, dia) is { } historico)
+                    // Solo degradar: un día pasado que ganaría acreditación conserva lo grabado, y la acreditación se fecha
+                    // el día de proceso (ValorarActualAsync).
+                    else if (!(dia < hoy && SubeAcreditacion(Valor(alCierre), valor))
+                        && actual.RegistrarCambioHistorico(valor.Estado, valor.Causa, valor.Vencimiento, dia) is { } historico)
                     {
                         Grabar(historico);
                         if (ultimo is null || ultimo.FechaEfecto <= dia)
@@ -425,6 +477,10 @@ public sealed class SuscriptorCumplimientoInbound(
                 else
                     fecha = ultimo.FechaEfecto;
             }
+            // Solo degradar: un cambio fechado en un día pasado (por tiempo, o arrastrado al último cambio grabado) no da a
+            // ese día una acreditación que no tenía; entonces se fecha el día de proceso.
+            if (estado is not null && fecha < hoy && SubeAcreditacion(Valor(ultimo), observado))
+                fecha = hoy;
             var cambioDeHistorial = registrarVeredicto || observado != Valor(ultimo);
             var revision = actual.Revision;
             var cambio = actual.Aplicar(estado, causa, vencimiento, fecha, revelaSalud, cambioDeHistorial);
@@ -435,8 +491,11 @@ public sealed class SuscriptorCumplimientoInbound(
         }
 
         // Rehace los días posteriores a la reconstrucción hasta hoy. Mientras no haya otro cambio grabado, cada día toma la
-        // valoración con los veredictos conocidos a su cierre (arrastre del día registrado) hasta la primera retirada. Desde el
-        // primer cambio grabado, o sin arrastre, solo se degrada lo grabado: nunca se sube un día ya grabado.
+        // valoración con los veredictos conocidos a su cierre (arrastre del día registrado) hasta la primera retirada, sin
+        // superar en un día pasado la acreditación que tenía grabada. Desde el primer cambio grabado, o sin arrastre, solo se
+        // degrada lo grabado. En ningún caso un día pasado gana una acreditación (solo degradar, #393).
+        // shortcut: N+1 dentro del cerrojo (una lectura del historial por fila revisada), acotarlo cuando el volumen por sujeto
+        // lo justifique.
         async Task<CambioCumplimientoInbound?> ReconciliarPosterioresAsync(EstadoCumplimientoInbound fila, Reconstruido reconstruido,
             (string? Estado, string? Causa, DateOnly? Vencimiento)? arrastre)
         {
@@ -466,6 +525,9 @@ public sealed class SuscriptorCumplimientoInbound(
                     var vigente = reconstruido.VigenteEn(dia);
                     objetivo = vigente ? Valor(await reconstruido.EnDiaAsync(dia)) : default;
                     retirado = !vigente;
+                    // Solo degradar: un día pasado no supera lo que tenía grabado; sin nada grabado se mantiene el arrastre.
+                    if (dia < hoy && SubeAcreditacion(original, objetivo))
+                        objetivo = Gravedad(original) >= 0 ? original : efectivo;
                 }
                 else
                 {
@@ -515,6 +577,15 @@ public sealed class SuscriptorCumplimientoInbound(
 
     private static bool Acredita((string? Estado, string? Causa, DateOnly? Vencimiento) valor) =>
         Gravedad(valor) is >= 0 and < (int)EstadoAptitudInbound.NoApto;
+
+    /// <summary>
+    /// ¿Escribir <paramref name="nuevo"/> sobre un día que tenía <paramref name="previo"/> le da una acreditación que no tenía?
+    /// Apto o «En tolerancia» sobre nada, una retirada o un «No apto», o Apto sobre «En tolerancia». La regla «solo degradar»
+    /// (#393) lo prohíbe en cualquier día anterior al de proceso.
+    /// </summary>
+    private static bool SubeAcreditacion((string? Estado, string? Causa, DateOnly? Vencimiento) previo,
+        (string? Estado, string? Causa, DateOnly? Vencimiento) nuevo) =>
+        Acredita(nuevo) && (!Acredita(previo) || Gravedad(nuevo) < Gravedad(previo));
 
     private static bool Empeora((string? Estado, string? Causa, DateOnly? Vencimiento) grabado,
         (string? Estado, string? Causa, DateOnly? Vencimiento) valorado) =>

@@ -282,7 +282,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task El_veredicto_y_el_cierre_despachados_tras_medianoche_conservan_su_fecha_efectiva()
+    public async Task Una_validacion_despachada_tras_medianoche_se_fecha_el_dia_de_proceso_y_el_cierre_conserva_su_dia()
     {
         var diaDelVeredicto = DiaDeNegocio.Hoy();
         var reloj = new Reloj(diaDelVeredicto);
@@ -298,9 +298,8 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
 
         // La Licencia no tiene evidencia sembrada, así que el despacho del día deja su requisito no apto. Una evidencia validada
-        // a las 23:59 la acredita desde ese mismo día solo si el aviso lleva la fecha efectiva del veredicto (v2). Con el aviso
-        // v1, la recuperación ve también los veredictos sembrados ese día, no identifica el candidato y el Apto se fecha el día
-        // en que se despacha: el día del veredicto seguiría no apto y la primera aserción tras el despacho fallaría.
+        // a las 23:59 y despachada tras medianoche no acredita el día del veredicto, que ya pasó: solo degradar (#393), el Apto
+        // se fecha el día de proceso. Si la reconstrucción acreditara el pasado, el día del veredicto quedaría Apto.
         var tipo = tipos[2];
         var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
             new AutorizacionInboundQuePermite(), reloj);
@@ -325,7 +324,8 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         reloj.FijarInstante(medianoche.AddSeconds(30));
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
         var apto = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, vencimiento);
-        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(apto);
+        (await handler.Handle(consulta, CancellationToken.None))!.Estado.Should().Be(EstadoAptitudInbound.NoApto,
+            "una acreditación procesada después de su día no se fecha en el pasado");
         (await handler.Handle(consulta with { Fecha = diaSiguiente }, CancellationToken.None)).Should().Be(apto);
 
         var diaDelEventoDeCierre = diaSiguiente.AddDays(1);
