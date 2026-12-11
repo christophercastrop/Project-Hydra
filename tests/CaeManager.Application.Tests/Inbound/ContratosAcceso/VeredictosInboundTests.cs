@@ -6,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
+using MediatR;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
@@ -35,11 +36,12 @@ public partial class EvidenciasInboundTests
         new(new AutorizacionInboundQuePermite(), _contratos, Alcance(_cliente), Gestor(usuario), _veredictos, _unidad, new RelojFijo(ahora));
 
     // Sin argumentos, quien materializa es el Gestor CAE que dio el veredicto, con el contrato en su cartera.
-    private MaterializarVeredictosInboundCommandHandler Materializar(DateTimeOffset ahora, Guid? usuario = null, Guid? clienteVisible = null) =>
-        new(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente), Gestor(usuario), new ActorFijo(SinImpersonacion),
+    private MaterializarVeredictosInboundCommandHandler Materializar(DateTimeOffset ahora, Guid? usuario = null, Guid? clienteVisible = null,
+        ActorAuditoria? actor = null, IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>? registrar = null) =>
+        new(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente), Gestor(usuario), new ActorFijo(actor ?? SinImpersonacion),
             new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos,
-            Registrar(clienteVisible: clienteVisible, usuario: Gestor(usuario), reloj: new RelojFijo(ahora)), _unidad, new RelojFijo(ahora),
-            NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
+            registrar ?? Registrar(clienteVisible: clienteVisible, usuario: Gestor(usuario), actor: actor, reloj: new RelojFijo(ahora)), _unidad,
+            new RelojFijo(ahora), NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
 
     private RegistrarVeredictoInboundCommand ComandoVeredicto(RechazoInicialEvidenciaInbound? rechazo = null) =>
         new(_contrato.Id, _documento, _tipoFormacion.Id, FechasDelOriginal, rechazo);
@@ -242,6 +244,60 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task La_consulta_no_toma_los_veredictos_de_un_contrato_fuera_de_la_cartera()
+    {
+        // Mata quitar el filtro de cartera de la consulta: el registro lo rechazaría igual, pero ocuparía las plazas del tope.
+        var fuera = VeredictoInbound.Validar(new VeredictoInbound.Objeto(Guid.NewGuid(), _tenantContratista, Guid.NewGuid(),
+            HuellaDelContenido, _tipoFormacion.Id, FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento),
+            ViaVeredictoInbound.Manual, Guid.NewGuid(), Ahora.AddSeconds(-60).UtcDateTime);
+        _veredictos.Lista.Add(fuera);
+        var propio = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        var espia = new RegistroEspia();
+
+        await Materializar(Ahora, registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        espia.Veredictos.Should().Equal(propio.Id);
+    }
+
+    [Fact]
+    public async Task Bajo_impersonacion_no_se_materializa_ni_el_rechazo_ajeno()
+    {
+        // Rechazar se admite bajo impersonación al registrar; materializar el veredicto de otro Gestor CAE, no.
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11),
+            rechazo: new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee la fecha"));
+
+        var resultado = await Materializar(Ahora, usuario: Guid.NewGuid(), actor: ConImpersonacion)
+            .Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(0);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _lector.Llamadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Los_que_no_pueden_aplicarse_no_ocupan_siempre_las_mismas_plazas_del_tope()
+    {
+        var total = MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada + 5;
+        for (var i = 0; i < total; i++)
+        {
+            var objeto = new VeredictoInbound.Objeto(_contrato.Id, _tenantContratista, Guid.NewGuid(), HuellaDelContenido,
+                _tipoFormacion.Id, FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento);
+            _veredictos.Lista.Add(VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _gestor, Ahora.AddSeconds(-60 - i).UtcDateTime));
+        }
+        var espia = new RegistroEspia();
+
+        await Materializar(Ahora, registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        var primera = espia.Veredictos.ToList();
+        await Materializar(Ahora.AddSeconds(1), registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        primera.Should().HaveCount(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada).And.OnlyHaveUniqueItems();
+        espia.Veredictos.Distinct().Count().Should().BeGreaterThan(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada,
+            "la lectura siguiente empieza en otro punto y prueba alguno que la anterior no tomó");
+        _veredictos.Lista.Should().OnlyContain(v => v.Estado == EstadoVeredictoInbound.EnVentana, "«no encontrado» no descarta");
+    }
+
+    [Fact]
     public async Task Dentro_de_la_ventana_no_lo_materializa_ni_otro_Gestor_CAE_ni_quien_lo_dio()
     {
         var reciente = VeredictoEnVentana(Ahora.AddSeconds(-5));
@@ -324,6 +380,18 @@ public partial class EvidenciasInboundTests
         otroTipo.Error.Should().Be(VeredictoInboundErrores.NoAplicable);
         _repositorio.Agregadas.Should().BeEmpty();
         enPlazo.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+    }
+
+    // Registra qué veredictos intenta materializar y responde «no encontrado», un error que no descarta.
+    private sealed class RegistroEspia : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>
+    {
+        public List<Guid> Veredictos { get; } = [];
+
+        public Task<Result<Guid>> Handle(RegistrarEvidenciaInboundCommand request, CancellationToken cancellationToken)
+        {
+            Veredictos.Add(request.VeredictoId!.Value);
+            return Task.FromResult(Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada));
+        }
     }
 
     private sealed class VeredictosFalsos : IVeredictoInboundRepository

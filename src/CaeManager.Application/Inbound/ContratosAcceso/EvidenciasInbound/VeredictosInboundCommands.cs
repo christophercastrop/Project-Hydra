@@ -290,12 +290,19 @@ public class MaterializarVeredictosInboundCommandHandler(
         // Los de su cartera, sean suyos o de otro Gestor CAE: los de fuera ni se leen, para que no ocupen el tope.
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(contratosContext.ContratosAcceso, alcanceDatos, currentUser, cancellationToken);
         var limite = reloj.GetUtcNow().UtcDateTime;
-        var vencidos = await veredictosContext.VeredictosInbound
+        var candidatos = veredictosContext.VeredictosInbound
             .Where(v => v.Estado == EstadoVeredictoInbound.EnVentana && v.EfectivoDesdeUtc < limite
                 && legibles.Any(c => c.Id == v.ContratoAccesoId))
-            .OrderBy(v => v.RegistradoEnUtc)
-            .Take(MaximoPorLlamada)
-            .ToListAsync(cancellationToken);
+            .OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id);
+
+        // Con más candidatos que el tope, cada lectura empieza en otro punto (según el segundo del reloj) y da la vuelta: los
+        // que no pueden aplicarse y siguen en ventana porque su error puede ser pasajero (la autorización de hoy, un original
+        // que ya no se lista, D-12 de quien materializa) no ocupan siempre las mismas plazas, y ninguno se queda sin probar.
+        var total = await candidatos.CountAsync(cancellationToken);
+        var inicio = total <= MaximoPorLlamada ? 0 : (int)(limite.Ticks / TimeSpan.TicksPerSecond % total);
+        var vencidos = await candidatos.Skip(inicio).Take(MaximoPorLlamada).ToListAsync(cancellationToken);
+        if (vencidos.Count < MaximoPorLlamada && inicio > 0)
+            vencidos.AddRange(await candidatos.Take(Math.Min(inicio, MaximoPorLlamada - vencidos.Count)).ToListAsync(cancellationToken));
 
         var materializados = 0;
         foreach (var veredicto in vencidos)

@@ -68,8 +68,8 @@ public sealed class ServicioValidacionInboundConBackend(
         // lectura entre Tenants no tendría para qué.
         if (!opciones.Value.Habilitado)
             return RespuestaValidacion<ColaValidacion>.NoDisponible;
-        // B-22: antes de listar, se aplican los veredictos de este Gestor CAE cuya ventana de Deshacer ya pasó, en su propio
-        // contexto (DECISION_LOG 2026-12-11, decisión 2).
+        // B-22: antes de listar, se aplican los veredictos cuya ventana de Deshacer ya pasó de los contratos de la cartera de
+        // este Gestor CAE, suyos o de otro (DECISION_LOG 2026-12-12, opción A), en su contexto.
         // Un fallo al aplicarlos no impide ver la cola: el veredicto sigue en ventana y se reintenta en la siguiente lectura.
         try
         {
