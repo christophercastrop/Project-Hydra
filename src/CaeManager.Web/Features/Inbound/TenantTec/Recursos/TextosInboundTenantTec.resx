@@ -966,20 +966,11 @@
   <data name="IcTitulo" xml:space="preserve">
     <value>Firmar información del Centro</value>
   </data>
-  <data name="IcSubtitulo" xml:space="preserve">
-    <value>Lee el documento y firma el acuse como Empresa contratista.</value>
-  </data>
-  <data name="IcVacioTitulo" xml:space="preserve">
-    <value>Todavía no hay información del Centro publicada</value>
-  </data>
-  <data name="IcVacioDescripcion" xml:space="preserve">
-    <value>Cuando el titular del Centro la publique, podrás leerla y firmarla aquí.</value>
-  </data>
   <data name="IcEtiquetaDocumentos" xml:space="preserve">
     <value>Documentos a firmar</value>
   </data>
   <data name="IcDatosVersion" xml:space="preserve">
-    <value>{0} · {1} · versión {2} · publicada el {3}</value>
+    <value>{0} · versión {1} · publicada el {2}</value>
   </data>
   <data name="IcDescargar" xml:space="preserve">
     <value>Descargar el documento</value>

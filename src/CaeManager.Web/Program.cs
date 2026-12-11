@@ -1747,6 +1747,8 @@ app.MapEntregaArchivoExtensionEndpoints();
 // grupo del Núcleo a propósito: es de Inbound y lo decide ObtenerArchivoParaValidarInboundQuery (ValidarInbound, cartera y
 // autorización de lectura del Tenant TEC).
 app.MapArchivoValidacionInboundEndpoints();
+// B-29 PR 4: el PDF de la Información del Centro para el visor del Tenant TEC; lo decide DescargarInformacionCentroTecQuery.
+app.MapInformacionCentroTecEndpoints();
 // La descarga de la bitácora de ingresos (AF-08) tampoco es del Núcleo: la decide ObtenerBitacoraIngresosQuery (LeerInbound y cartera).
 app.MapBitacoraIngresosEndpoints();
 // La importación masiva de Empresas contratistas (IN-34) comprueba papel, operación, GestionarInbound y autoridad de carga

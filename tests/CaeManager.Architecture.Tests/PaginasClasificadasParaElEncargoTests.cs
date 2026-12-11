@@ -110,7 +110,8 @@ public class PaginasClasificadasParaElEncargoTests
             + "Núcleo no conoce a Inbound (ADR-013 § 4.1, regla 3); lee por ObtenerInformacionCentroTecQuery y descarga por "
             + "DescargarInformacionCentroTecQuery, y acusa por AcusarInformacionCentroCommand, todos con ParticipanteTec, rol efectivo "
             + "Administrador y área AutorizacionesLectura, excluida del encargo no pleno: quien administra por ese encargo no recibe "
-            + "ningún documento ni puede acusar (falla cerrado en la petición). Excluir también la página queda pendiente con la de Requerimientos",
+            + "ningún documento ni puede acusar (falla cerrado en la petición). La entrada de Requerimientos no se ofrece con encargo no "
+            + "pleno; la página sigue abierta por su URL, sin datos, y excluirla queda pendiente con la de Requerimientos",
         ["src/CaeManager.Web/Features/Inbound/TenantTec/Pages/MisContratosAcceso.razor"] =
             "contratos de acceso del Tenant TEC (confirmar al Tenant TCE y aceptar un contrato): no puede ir en "
             + "PaginasExcluidasDelEncargo porque el Núcleo no conoce a Inbound (ADR-013 § 4.1, regla 3); como QuienLeeMisDocumentos, lee "

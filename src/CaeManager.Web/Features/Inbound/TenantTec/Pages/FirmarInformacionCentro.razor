@@ -7,6 +7,7 @@
 @using CaeManager.Domain.Common
 @using CaeManager.Domain.Inbound.InformacionCentro
 @using CaeManager.Web.Features.Inbound.InformacionDelCentro.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using Microsoft.Extensions.Localization
@@ -27,7 +28,6 @@
 
 <div class="contenedor-pagina lista-design">
     <CabeceraListado Titulo="@Textos["IcTitulo"]" />
-    <p class="det-sub" data-pieza="subtitulo">@Textos["IcSubtitulo"]</p>
 
     @if (_cargando)
     {
@@ -39,25 +39,27 @@
     }
     else if (_filas.Count == 0)
     {
-        <EstadoVacio NombreIcono="documentos" Titulo="@Textos["IcVacioTitulo"]" Descripcion="@Textos["IcVacioDescripcion"]" />
+        @* Sin texto nuevo: la clave ya existente de la pantalla de Información del Centro (VacioTitulo). *@
+        <EstadoVacio NombreIcono="documentos" Titulo="@TextosTipo["VacioTitulo"]" />
     }
     else if (Seleccionada is { } fila)
     {
-        @if (_filas.Count > 1)
-        {
-            <Pestanas Definiciones="_pestanas" PestanaActiva="@fila.VersionId.ToString()" PestanaActivaChanged="Elegir"
-                      EtiquetaGrupo="@Textos["IcEtiquetaDocumentos"]" Envolver="true" />
-        }
+        @* Las pestañas se muestran siempre, aunque haya un solo documento (maqueta FirmarInfo y DECISION_LOG, 2026-12-10). *@
+        <Pestanas Definiciones="_pestanas" PestanaActiva="@fila.VersionId.ToString()" PestanaActivaChanged="Elegir"
+                  EtiquetaGrupo="@Textos["IcEtiquetaDocumentos"]" Envolver="true" />
 
         <section class="ic-documento" data-version="@fila.VersionId" aria-label="@fila.Nombre">
             <div class="ic-cabecera">
                 <div>
                     <strong>@fila.Nombre</strong>
-                    <div class="req-sub" data-pieza="datos-version">@Textos["IcDatosVersion", fila.Centro, EtiquetaTipo(fila.Tipo), fila.Numero, Fecha(DiaDeNegocio.De(fila.PublicadaEnUtc))]</div>
+                    <div class="req-sub" data-pieza="datos-version">@RotuloVersion(fila)</div>
                 </div>
                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_ocupado"
                        OnClick="() => DescargarAsync(fila)" data-accion="descargar-documento">@Textos["IcDescargar"]</Boton>
             </div>
+
+            @* El visor: el PDF de esta versión exacta, en línea y solo en el mismo origen (InformacionCentroTecEndpoints). *@
+            <iframe class="ic-visor" data-pieza="visor" src="@InformacionCentroTecEndpoints.Ruta(fila.VersionId)" title="@fila.Nombre"></iframe>
 
             <div class="ic-estado" data-pieza="estado-acuse">
                 @if (fila.AcusadoEnUtc is { } acusado)
@@ -76,7 +78,8 @@
 
             @if (fila.AcusadoEnUtc is null)
             {
-                @if (fila.Numero > 1)
+                @* «Vuelve a firmar» solo se dice en la modalidad de firma: en Leído no hay nada que firmar. *@
+                @if (fila.Numero > 1 && Firmado(fila))
                 {
                     <div class="ic-aviso" role="status" data-pieza="version-nueva">@Textos["IcVersionNuevaFirmar", fila.Numero, Fecha(DiaDeNegocio.De(fila.PublicadaEnUtc))]</div>
                 }
@@ -85,8 +88,8 @@
                     @if (Firmado(fila))
                     {
                         <div class="ic-dos">
-                            <CampoTexto Etiqueta="@Textos["IcNombre"].Value" Valor="@_nombre" ValorChanged="v => _nombre = v" data-campo="nombre" />
-                            <CampoTexto Etiqueta="@Textos["IcCargo"].Value" Valor="@_cargo" ValorChanged="v => _cargo = v" data-campo="cargo" />
+                            <CampoTexto Etiqueta="@Textos["IcNombre"].Value" Valor="@_nombre" ValorChanged="v => _nombre = v" data-campo="nombre" maxlength="@AcuseInformacionCentro.LongitudMaximaFirmante" />
+                            <CampoTexto Etiqueta="@Textos["IcCargo"].Value" Valor="@_cargo" ValorChanged="v => _cargo = v" data-campo="cargo" maxlength="@AcuseInformacionCentro.LongitudMaximaFirmante" />
                         </div>
                     }
                     <label class="campo-checkbox">
@@ -139,7 +142,7 @@
         try
         {
             _filas = await Servicio.ListarAsync();
-            _pestanas = _filas.Select(f => new PestanaDefinicion(f.VersionId.ToString(), f.Nombre)).ToList();
+            _pestanas = _filas.Select(f => new PestanaDefinicion(f.VersionId.ToString(), RotuloVersion(f))).ToList();
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
@@ -166,9 +169,17 @@
         _ => "TipoOtra",
     }].Value;
 
-    // Firmado pide nombre, cargo y la casilla; Leído, solo la casilla (sin firmante).
+    // «Tipo · versión N · publicada el dd/mm/aaaa»: el rótulo de la pestaña y la línea de datos de la versión.
+    private string RotuloVersion(InformacionCentroTecFilaDto fila) =>
+        Textos["IcDatosVersion", EtiquetaTipo(fila.Tipo), fila.Numero, Fecha(DiaDeNegocio.De(fila.PublicadaEnUtc))].Value;
+
+    // Firmado pide nombre, cargo y la casilla; Leído, solo la casilla (sin firmante). Con la misma regla de longitud que el
+    // Command (200 sobre el texto recortado): lo que él rechazaría no se deja enviar.
     private bool PuedeAcusar(InformacionCentroTecFilaDto fila) =>
-        _leido && (!Firmado(fila) || (!string.IsNullOrWhiteSpace(_nombre) && !string.IsNullOrWhiteSpace(_cargo)));
+        _leido && (!Firmado(fila) || (FirmanteValido(_nombre) && FirmanteValido(_cargo)));
+
+    private static bool FirmanteValido(string texto) =>
+        !string.IsNullOrWhiteSpace(texto) && texto.Trim().Length <= AcuseInformacionCentro.LongitudMaximaFirmante;
 
     private void Elegir(string id)
     {

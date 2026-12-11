@@ -171,6 +171,77 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// La ruta del visor bajo runtime: el manejador real del endpoint y el handler real de la query, con RLS, función de la base y
+    /// almacén reales. El Tenant TEC del contrato recibe el PDF en línea, incrustable solo en el mismo origen; otro Tenant TEC, con
+    /// la misma versión, recibe lo mismo que con una versión que no existe: 404, sin un byte ni cabecera de descarga. Es la
+    /// prueba entre Tenants que pide <c>EndpointsQueSirvenBinariosEstanCatalogadosTests</c> para esta ruta.
+    /// </summary>
+    [Fact]
+    public async Task La_ruta_del_visor_sirve_el_PDF_al_Tenant_TEC_del_contrato_y_no_distingue_a_otro_Tenant_TEC_de_una_version_inexistente()
+    {
+        CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.Plantilla
+            .Should().Be("/inbound/informacion-centro-tec/versiones/{versionId:guid}/archivo");
+        var (version, contenido) = await PublicarPdfRealAsync();
+
+        var propia = await ServirLaRutaAsync(_tec.Id, _usuarioTec, version);
+        propia.Estado.Should().Be(200, "control positivo: el Tenant TEC del contrato abre el PDF");
+        propia.Cuerpo.Should().Equal(contenido);
+        propia.Cabeceras["Content-Disposition"].Should().StartWith("inline");
+        propia.Cabeceras["X-Content-Type-Options"].Should().Be("nosniff");
+        propia.Cabeceras["X-Frame-Options"].Should().Be("SAMEORIGIN");
+
+        var ajena = await ServirLaRutaAsync(_otroTec.Id, _usuarioOtroTec, version);
+        var inexistente = await ServirLaRutaAsync(_otroTec.Id, _usuarioOtroTec, Guid.NewGuid());
+
+        ajena.Estado.Should().Be(404, "el otro Tenant TEC no tiene contrato de acceso en el Centro norte");
+        ajena.Cuerpo.Should().BeEmpty("no sale ningún byte del PDF");
+        ajena.Cabeceras.Should().NotContainKey("Content-Disposition");
+        ajena.Estado.Should().Be(inexistente.Estado, "una versión ajena no se distingue de una que no existe");
+        ajena.Cabeceras.Should().Equal(inexistente.Cabeceras, "ni por las cabeceras");
+    }
+
+    private async Task<(int Estado, byte[] Cuerpo, Dictionary<string, string> Cabeceras)> ServirLaRutaAsync(
+        Guid tenant, Guid usuario, Guid version)
+    {
+        var mediador = new DespachoALaDescarga(consulta => DescargarAsync(tenant, usuario, consulta.VersionId));
+        var servicios = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(
+            Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(
+                new Microsoft.Extensions.DependencyInjection.ServiceCollection()));
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = servicios };
+        http.Response.Body = new MemoryStream();
+
+        var resultado = await CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.ServirAsync(
+            version, http, mediador, NullLoggerFactory.Instance, CancellationToken.None);
+        await resultado.ExecuteAsync(http);
+
+        return (http.Response.StatusCode, ((MemoryStream)http.Response.Body).ToArray(),
+            http.Response.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Lleva la query del endpoint al handler real; cualquier otra petición es un error del test.</summary>
+    private sealed class DespachoALaDescarga(
+        Func<DescargarInformacionCentroTecQuery, Task<ArchivoInformacionCentroDescargado?>> despachar) : MediatR.ISender
+    {
+        public async Task<TResponse> Send<TResponse>(MediatR.IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            if (request is not DescargarInformacionCentroTecQuery consulta)
+                throw new InvalidOperationException($"Petición inesperada: {request.GetType().Name}.");
+            return (TResponse)(object)(await despachar(consulta))!;
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : MediatR.IRequest =>
+            throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(MediatR.IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    /// <summary>
     /// Participación vencida: el contrato de acceso sigue vigente, pero la Participación del Tenant TEC se retiró hoy (el día de
     /// la retirada ya no cuenta) y otra Empresa contratista sigue en el contrato. Sin lectura efectiva hoy, no descarga, no lista
     /// y no acusa.

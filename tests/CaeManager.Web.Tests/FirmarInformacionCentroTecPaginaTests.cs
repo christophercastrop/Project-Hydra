@@ -60,14 +60,21 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
             return Task.FromResult(new ResultadoAcuseInformacion(null));
         }
 
-        public Task<PdfInformacionCentro?> DescargarAsync(Guid versionId, CancellationToken ct = default) => Task.FromResult(Descarga);
+        public List<Guid> Descargas { get; } = [];
+
+        public Task<PdfInformacionCentro?> DescargarAsync(Guid versionId, CancellationToken ct = default)
+        {
+            Descargas.Add(versionId);
+            return Task.FromResult(Descarga);
+        }
     }
 
     private static InformacionCentroTecFilaDto Fila(
         string nombre = "Información de riesgos", int numero = 1, ModalidadAcuseInformacion modalidad = ModalidadAcuseInformacion.Firmado,
-        DateTime? acusadoEnUtc = null, string? firmante = null, string? cargo = null, Guid? version = null, Guid? documento = null) =>
+        DateTime? acusadoEnUtc = null, string? firmante = null, string? cargo = null, Guid? version = null, Guid? documento = null,
+        TipoInformacionCentro tipo = TipoInformacionCentro.InformacionRiesgos) =>
         new(documento ?? Guid.NewGuid(), version ?? Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "Planta Zaragoza Norte", nombre,
-            TipoInformacionCentro.InformacionRiesgos, modalidad, numero, Publicada, Vence, new string('a', 64),
+            tipo, modalidad, numero, Publicada, Vence, new string('a', 64),
             acusadoEnUtc, firmante, cargo);
 
     private IRenderedComponent<FirmarInformacionCentro> Mostrar(params InformacionCentroTecFilaDto[] filas)
@@ -91,7 +98,9 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     {
         var cut = Mostrar();
 
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Todavía no hay información del Centro publicada"));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Ningún Centro ha publicado información"));
+        cut.FindAll("[data-pieza=subtitulo]").Should().BeEmpty("sin subtítulo: no consta aprobado");
+        cut.FindAll("[data-pieza=visor]").Should().BeEmpty();
         cut.FindAll("[data-pieza=formulario-acuse]").Should().BeEmpty();
         cut.FindAll("[data-accion=acusar]").Should().BeEmpty();
         cut.FindAll("[data-accion=descargar-documento]").Should().BeEmpty();
@@ -105,8 +114,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
         cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should()
             .Contain("Pendiente de firmar · vence el 10/12/2026"));
-        cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("Planta Zaragoza Norte")
-            .And.Contain("Información de riesgos").And.Contain("versión 1").And.Contain("publicada el 03/12/2026");
+        cut.Find("[data-pieza=datos-version]").TextContent.Trim().Should().Be("Información de riesgos · versión 1 · publicada el 03/12/2026");
         cut.FindAll("[data-pieza=version-nueva]").Should().BeEmpty("la v1 no reabre ningún acuse anterior");
         cut.Find("[data-accion=acusar]").TextContent.Trim().Should().Be("Firmar información");
         cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("falta todo");
@@ -223,7 +231,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     [Fact]
     public async Task Cambiar_de_pestana_no_arrastra_nombre_cargo_ni_la_casilla_al_otro_documento()
     {
-        var cut = Mostrar(Fila("Información de riesgos"), Fila("Medidas de emergencia"));
+        var cut = Mostrar(Fila("Información de riesgos"), Fila("Medidas de emergencia", tipo: TipoInformacionCentro.MedidasEmergencia));
         cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
         await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
         await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
@@ -260,7 +268,8 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     public async Task Con_varios_documentos_un_acuse_fallido_por_version_nueva_sigue_en_el_mismo_documento_sin_arrastrar_lo_tecleado()
     {
         var emergencia = Guid.NewGuid();
-        var cut = Mostrar(Fila("Información de riesgos"), Fila("Medidas de emergencia", documento: emergencia));
+        var cut = Mostrar(Fila("Información de riesgos"),
+            Fila("Medidas de emergencia", documento: emergencia, tipo: TipoInformacionCentro.MedidasEmergencia));
         cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
         cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
         cut.WaitForAssertion(() => cut.Find("section.ic-documento").GetAttribute("aria-label").Should().Be("Medidas de emergencia"));
@@ -301,12 +310,14 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     public void Con_varios_documentos_hay_una_pestana_por_documento_y_cada_uno_conserva_su_estado()
     {
         var riesgos = Fila("Información de riesgos", acusadoEnUtc: Acusada, firmante: "Javier Lacasa Pérez", cargo: "Administrador");
-        var emergencia = Fila("Medidas de emergencia", modalidad: ModalidadAcuseInformacion.Leido);
+        var emergencia = Fila("Medidas de emergencia", modalidad: ModalidadAcuseInformacion.Leido, tipo: TipoInformacionCentro.MedidasEmergencia);
         var cut = Mostrar(riesgos, emergencia);
 
         cut.WaitForAssertion(() => cut.FindAll("[role=tab]").Should().HaveCount(2));
         var pestanas = cut.FindAll("[role=tab]");
-        pestanas.Select(p => p.TextContent.Trim()).Should().BeEquivalentTo("Información de riesgos", "Medidas de emergencia");
+        pestanas.Select(p => p.TextContent.Trim()).Should().BeEquivalentTo(
+            "Información de riesgos · versión 1 · publicada el 03/12/2026",
+            "Medidas de emergencia · versión 1 · publicada el 03/12/2026");
         cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado el 05/12/2026");
 
         pestanas.Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
@@ -321,8 +332,10 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         modulo.SetupVoid("descargarPdf", _ => true);
         var cut = Mostrar(Fila());
 
+        var fila = _servicio.Filas.Single();
         await cut.Find("[data-accion=descargar-documento]").ClickAsync(new MouseEventArgs());
         await cut.WaitForAssertionAsync(() => modulo.Invocations["descargarPdf"].Should().ContainSingle(), Plazo);
+        _servicio.Descargas.Should().Equal(fila.VersionId);
         // Sin comprobar aquí la ausencia de error: el JSInterop de bUnit no serializa DotNetStreamReference y la llamada acaba
         // en excepción después de registrarse, igual que en CarnesTenantTecTests; lo observable es que se entrega una vez.
 
@@ -331,6 +344,66 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=error-descarga]").TextContent.Should()
             .Contain("No se han podido cargar los datos"), Plazo);
         modulo.Invocations["descargarPdf"].Should().ContainSingle("un documento no encontrado no entrega nada");
+    }
+
+    [Fact]
+    public void Un_solo_documento_tambien_muestra_su_pestana_con_el_rotulo_de_la_maqueta()
+    {
+        var cut = Mostrar(Fila());
+
+        var pestanas = cut.FindAll("[role=tab]");
+        pestanas.Should().ContainSingle().Which.TextContent.Trim().Should().Be("Información de riesgos · versión 1 · publicada el 03/12/2026");
+    }
+
+    [Fact]
+    public void El_visor_incrusta_el_PDF_de_la_version_exacta_y_sigue_a_la_pestana()
+    {
+        var riesgos = Fila("Información de riesgos");
+        var emergencia = Fila("Medidas de emergencia", tipo: TipoInformacionCentro.MedidasEmergencia);
+        var cut = Mostrar(riesgos, emergencia);
+
+        var visor = cut.Find("iframe[data-pieza=visor]");
+        visor.GetAttribute("src").Should().Be($"/inbound/informacion-centro-tec/versiones/{riesgos.VersionId}/archivo");
+        visor.GetAttribute("title").Should().Be("Información de riesgos");
+
+        cut.FindAll("[role=tab]").Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
+
+        cut.WaitForAssertion(() => cut.Find("iframe[data-pieza=visor]").GetAttribute("src").Should()
+            .Be($"/inbound/informacion-centro-tec/versiones/{emergencia.VersionId}/archivo"));
+    }
+
+    [Fact]
+    public void En_modalidad_de_lectura_una_version_nueva_no_dice_vuelve_a_firmar()
+    {
+        var cut = Mostrar(Fila(numero: 2, modalidad: ModalidadAcuseInformacion.Leido));
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Acuse pendiente · vence el 10/12/2026"));
+        cut.FindAll("[data-pieza=version-nueva]").Should().BeEmpty("en Leído no hay nada que firmar");
+        cut.Markup.Should().NotContain("vuelve a firmar");
+        cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("versión 2");
+        cut.Find("[data-pieza=formulario-acuse]").Should().NotBeNull("la versión nueva se vuelve a leer y acusar");
+    }
+
+    [Fact]
+    public async Task Nombre_y_cargo_admiten_hasta_200_caracteres_como_el_Command()
+    {
+        var cut = Mostrar(Fila());
+        cut.Find("input[data-campo=nombre]").GetAttribute("maxlength").Should().Be("200");
+        cut.Find("input[data-campo=cargo]").GetAttribute("maxlength").Should().Be("200");
+        cut.Find("input[data-campo=leido]").Change(true);
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+
+        await EscribirAsync(cut, "input[data-campo=nombre]", new string('n', 201));
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("201 caracteres los rechaza el Command");
+
+        await EscribirAsync(cut, "input[data-campo=nombre]", new string('n', 200));
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeFalse();
+
+        await EscribirAsync(cut, "input[data-campo=cargo]", new string('c', 201));
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeTrue("el cargo tiene el mismo tope");
+
+        await EscribirAsync(cut, "input[data-campo=cargo]", " " + new string('c', 200) + " ");
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeFalse("el Command mide el texto recortado");
     }
 
     [Fact]
