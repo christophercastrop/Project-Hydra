@@ -18,7 +18,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -9797,6 +9797,119 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CausaRechazo")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DescartadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DeshechoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DocumentoOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("EfectivoDesdeUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid?>("EvidenciaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("FechaEmisionVista")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("FechaVencimientoVista")
+                        .HasColumnType("date");
+
+                    b.Property<string>("HuellaOriginalSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .IsFixedLength();
+
+                    b.Property<DateTime?>("MaterializadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MotivoRechazo")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTime>("RegistradoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RegistradoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("TipoDocumentoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Via")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "EfectivoDesdeUtc")
+                        .HasDatabaseName("IX_VeredictosInbound_EnVentanaPorVencimiento")
+                        .HasFilter("\"Estado\" = 'EnVentana'");
+
+                    b.HasIndex("TenantId", "TipoDocumentoId");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_VeredictosInbound_UnoEnVentana")
+                        .HasFilter("\"Estado\" = 'EnVentana'");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EvidenciaId");
+
+                    b.ToTable("VeredictosInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_VeredictosInbound_Estado", "\"Estado\" IN ('EnVentana', 'Deshecho', 'Materializado', 'Descartado')");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_EstadoCoherente", "(\"Estado\" = 'EnVentana' AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL AND \"DescartadoEnUtc\" IS NULL) OR (\"Estado\" = 'Deshecho' AND \"DeshechoEnUtc\" IS NOT NULL AND \"DeshechoEnUtc\" >= \"RegistradoEnUtc\" AND \"DeshechoEnUtc\" <= \"EfectivoDesdeUtc\" AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL AND \"DescartadoEnUtc\" IS NULL) OR (\"Estado\" = 'Materializado' AND \"MaterializadoEnUtc\" IS NOT NULL AND \"MaterializadoEnUtc\" > \"EfectivoDesdeUtc\" AND \"EvidenciaId\" IS NOT NULL AND \"DeshechoEnUtc\" IS NULL AND \"DescartadoEnUtc\" IS NULL) OR (\"Estado\" = 'Descartado' AND \"DescartadoEnUtc\" IS NOT NULL AND \"DescartadoEnUtc\" > \"EfectivoDesdeUtc\" AND \"DeshechoEnUtc\" IS NULL AND \"MaterializadoEnUtc\" IS NULL AND \"EvidenciaId\" IS NULL)");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_HuellaOriginal", "\"HuellaOriginalSha256\" IS NULL OR \"HuellaOriginalSha256\" ~ '^[0-9a-f]{64}$'");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_OrigenEnOtroTenant", "\"TenantOrigenId\" <> \"TenantId\"");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_Rechazo", "(\"Tipo\" = 'Validado' AND \"CausaRechazo\" IS NULL AND \"MotivoRechazo\" IS NULL) OR (\"Tipo\" = 'Rechazado' AND \"CausaRechazo\" IS NOT NULL AND \"CausaRechazo\" IN ('Ilegible', 'DocumentoEquivocado', 'DatosErroneos', 'CaducadoAlPresentar', 'FaltaFirmaOSello', 'FormatoNoAdmitido', 'Otro', 'Incompleto') AND \"MotivoRechazo\" IS NOT NULL AND \"MotivoRechazo\" ~ '[^[:space:]\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]')");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_Tipo", "\"Tipo\" IN ('Validado', 'Rechazado')");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_VencimientoNoAnteriorAEmision", "\"FechaVencimientoVista\" IS NULL OR \"FechaVencimientoVista\" >= \"FechaEmisionVista\"");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_Ventana", "\"EfectivoDesdeUtc\" = \"RegistradoEnUtc\" + interval '10 seconds'");
+
+                            t.HasCheckConstraint("CK_VeredictosInbound_Via", "\"Via\" IN ('Manual', 'Lote')");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro", b =>
                 {
                     b.Property<Guid>("Id")
@@ -15925,6 +16038,30 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Documentos.TipoDocumento", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TipoDocumentoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "EvidenciaId")
+                        .HasPrincipalKey("TenantId", "ContratoAccesoId", "DocumentoOrigenId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_VeredictosInbound_EvidenciasInbound_DelMismoPar");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro", b =>

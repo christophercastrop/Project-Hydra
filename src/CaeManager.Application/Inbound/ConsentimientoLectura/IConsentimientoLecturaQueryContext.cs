@@ -6,7 +6,7 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// <summary>
 /// Lectura de las tablas del Tenant TEC que dicen quién lee sus Documentos (B-09b). Todas viven en el Tenant TEC, su
 /// Tenant propietario: el filtro de Tenant y RLS solo dejan ver las del Tenant activo, y el Tenant TCE nunca las ve por aquí.
-/// Las asignaciones de un contrato suyo solo las lee por la función DEFINER <c>app_inbound_tce_asignaciones_del_contrato</c>
+/// Las asignaciones de un contrato suyo solo las lee por la función DEFINER <c>app_inbound_tce_asignaciones_del_contrato_v2</c>
 /// (<c>ILectorAsignacionesContratoTce</c>).
 /// </summary>
 public interface IConsentimientoLecturaQueryContext
