@@ -13,6 +13,8 @@ namespace CaeManager.Web.Exportacion;
 /// solo lee la constante del nombre de la fuente, que el compilador inserta en el sitio de uso y no crea dependencia. La
 /// fuente embebida la registra Program.cs.
 /// </summary>
+// shortcut: solo el resumen de permanencia ajusta por anchura su primera columna y su pie; las demás celdas, las cabeceras y los
+// informes de Reportes no se ajustan. Extender el ajuste por anchura si aparecen celdas más anchas que su columna.
 public static class PdfDeListado
 {
     private const double Margen = 40;
@@ -124,7 +126,8 @@ public static class PdfDeListado
     private static IEnumerable<string> Partir(string nota, double ancho, Func<string, double> medir)
     {
         var linea = string.Empty;
-        foreach (var palabra in nota.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        // Se parte solo por el espacio, como antes: un espacio duro (NBSP) sigue uniendo sus dos palabras.
+        foreach (var palabra in nota.Split(' ', StringSplitOptions.RemoveEmptyEntries))
         {
             var candidata = linea.Length == 0 ? palabra : linea + " " + palabra;
             if (medir(candidata) <= ancho)
@@ -139,15 +142,18 @@ public static class PdfDeListado
             if (medir(linea) <= ancho)
                 continue;
 
-            // Una palabra que no cabe ni en una línea vacía continúa en la siguiente sin perder caracteres.
+            // Una palabra que no cabe ni en una línea vacía continúa en la siguiente sin perder caracteres. Se parte entre
+            // elementos de texto, como el recorte: nunca dentro de un par sustituto ni antes de un acento combinado.
             linea = string.Empty;
-            foreach (var caracter in palabra.EnumerateRunes())
+            var elementos = StringInfo.GetTextElementEnumerator(palabra);
+            while (elementos.MoveNext())
             {
-                var siguiente = linea + caracter;
-                if (medir(siguiente) > ancho)
+                var elemento = elementos.GetTextElement();
+                var siguiente = linea + elemento;
+                if (linea.Length > 0 && medir(siguiente) > ancho)
                 {
                     yield return linea;
-                    linea = caracter.ToString();
+                    linea = elemento;
                 }
                 else
                     linea = siguiente;
