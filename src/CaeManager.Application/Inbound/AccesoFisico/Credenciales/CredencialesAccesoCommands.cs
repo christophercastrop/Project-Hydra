@@ -347,7 +347,7 @@ internal static class SujetoAcreditable
     /// habilitar la revocación subsidiaria (revisión de Codex de la #447). Al emitir y regenerar se vuelve a comprobar bajo
     /// bloqueo la vigencia del contrato y de la asignación que dieron la instantánea del carné. Esa relectura no cubre la
     /// evidencia Aceptada de la que salen el nombre y el documento ni la baja o la anonimización del Trabajador en el Tenant
-    /// TEC: un rechazo de la evidencia confirmado entre la foto y el guardado, o una baja confirmada después de la relectura
+    /// TEC: un rechazo de la evidencia confirmado entre la foto y el COMMIT, o una baja confirmada después de la relectura
     /// y antes del COMMIT, no impiden emitir (residuo conocido, sin serializar).
     /// </para>
     ///
