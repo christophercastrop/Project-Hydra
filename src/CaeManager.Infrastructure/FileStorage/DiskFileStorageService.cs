@@ -170,9 +170,10 @@ public class DiskFileStorageService : IFileStorageService
     /// quien llama retiene con su reserva, sin copiarlo ni ponerlo a cero, así que solo reserva el cifrado y la copia
     /// intermedia del cifrador (<see cref="FactorCifradoSinCopia"/>). Lo reserva sin esperar
     /// (<see cref="IPresupuestoMemoriaDocumentos.TryReservar"/>), igual que <see cref="AbrirHastaAsync"/>: quien llama ya
-    /// retiene la suya. Con el presupuesto al mínimo (80 MiB) y cinco formularios reteniendo un PDF de 10 MiB cada uno, la
-    /// publicación de uno de ellos pide 20 MiB más 4 KiB y cabe; por <see cref="GuardarAsync"/> pediría 30 MiB más 4 KiB y
-    /// esperaría hasta rechazarse.
+    /// retiene la suya. Con el presupuesto al mínimo (80 MiB) y cinco reservas de 10 MiB retenidas, un guardado de 10 MiB por
+    /// esta vía pide 20 MiB más 4 KiB y cabe; por <see cref="GuardarAsync"/> pediría 30 MiB más 4 KiB y esperaría hasta
+    /// rechazarse. Hoy no tiene llamadores de producción: Información del Centro presta la reserva completa con
+    /// <see cref="FlujoConReservaDeGuardado"/>.
     /// </summary>
     public async Task<string> GuardarContenidoReservadoAsync(
         byte[] contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)

@@ -3,6 +3,8 @@ namespace CaeManager.Application.Common;
 /// <summary>
 /// Préstamo del contenido y de la reserva que cubre su guardado completo. El llamador conserva ambos
 /// hasta que termina GuardarAsync. Cerrar el flujo no devuelve la reserva ni borra el contenido.
+/// Una reserva cubre un solo guardado a la vez: no se presta a dos flujos concurrentes (la comprobación de
+/// <see cref="TomarContenido"/> mira su tamaño, no si ya está prestada).
 /// </summary>
 public sealed class FlujoConReservaDeGuardado : MemoryStream
 {

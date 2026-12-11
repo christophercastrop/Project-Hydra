@@ -132,6 +132,19 @@ public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
     }
 
     [Fact]
+    public async Task Un_flujo_ya_leido_en_parte_no_autoriza_el_cifrado()
+    {
+        var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200));
+        var pdf = "%PDF-1.4 contenido"u8.ToArray();
+        using var reserva = await presupuesto.ReservarAsync(FlujoConReservaDeGuardado.Pico(pdf.Length));
+        using var flujo = new FlujoConReservaDeGuardado(pdf, reserva) { Position = 1 };
+        await FluentActions.Awaiting(() => Servicio(presupuesto).GuardarAsync(flujo, "normas.pdf"))
+            .Should().ThrowAsync<InvalidOperationException>();
+        FicherosEnDisco().Should().BeEmpty();
+        presupuesto.Reservado.Should().Be(FlujoConReservaDeGuardado.Pico(pdf.Length));
+    }
+
+    [Fact]
     public async Task Con_cinco_formularios_retenidos_la_publicacion_cabe_por_la_via_reservada_y_por_flujo_no()
     {
         var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200));

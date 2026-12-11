@@ -622,6 +622,39 @@ public class InformacionDelCentroPaginaTests : BunitContext
         _presupuesto.Retenido.Should().Be(0, "con el Command de vuelta, una página desmontada suelta la reserva del PDF rechazado");
         _alerta.Excepciones.Should().BeEmpty();
     }
+
+    /// <summary>
+    /// Durante la publicación se elige otro PDF y el Command la rechaza: el PDF rechazado no vuelve al formulario ni pisa el
+    /// nuevo, y su reserva se devuelve; el formulario conserva el PDF nuevo con su reserva (revisión puente, ronda 1).
+    /// </summary>
+    [Fact]
+    public async Task Un_rechazo_tras_elegir_otro_PDF_durante_la_publicacion_conserva_solo_el_nuevo()
+    {
+        _servicio.Respuesta = new ResultadoPublicacion("El archivo no es un PDF válido.");
+        _servicio.Puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cut = await CargadaAsync();
+        await cut.Find("[data-accion=anadir-documento]").ClickAsync(new MouseEventArgs());
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("se publica como v1"), Plazo);
+        await EscribirAsync(cut, "input[data-campo=titulo]", "Plan de evacuación");
+        await SubirAsync(cut);
+        var guardado = GuardarDrawerAsync(cut);
+        await cut.WaitForAssertionAsync(() => _servicio.Altas.Should().ContainSingle(), Plazo);
+        var rechazado = _servicio.Altas.Single().Archivo;
+
+        await SubirAsync(cut);
+        _presupuesto.Retenido.Should().Be(2L * PicoGuardado, "la publicación conserva la suya y el PDF nuevo tiene otra");
+        _servicio.Puerta.SetResult();
+        await guardado.WaitAsync(Plazo);
+
+        var campo = typeof(InformacionDelCentroPagina).GetField("_archivo",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var actual = campo.GetValue(cut.Instance).Should().BeOfType<ArchivoInformacion>().Subject;
+        actual.Should().NotBeSameAs(rechazado, "el PDF rechazado no pisa el elegido después");
+        rechazado.ReservaGuardado.Bytes.Should().Be(0, "la reserva del PDF rechazado vuelve al presupuesto");
+        actual.ReservaGuardado.Bytes.Should().Be(PicoGuardado);
+        _presupuesto.Retenido.Should().Be(PicoGuardado);
+    }
+
     [Fact]
     public async Task Un_alta_que_termina_tras_cerrar_y_abrir_otro_cajon_no_toca_el_formulario_nuevo()
     {
