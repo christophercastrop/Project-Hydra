@@ -54,6 +54,14 @@ public static class ContratoAccesoAutorizacion
     }
 
     /// <summary>
+    /// Si la cartera del actor recorta los contratos visibles: lo contrario de «ve todos los contratos», con la misma cartera que
+    /// <see cref="VisibleAsync"/> y <see cref="VisiblesAsync"/>. La usa la Información del Centro (R1-06) para no nombrar al
+    /// firmante de un acuse cuyo contrato no puede juzgar.
+    /// </summary>
+    public static async Task<bool> TieneRecorteAsync(IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        await CarteraAsync(alcanceDatos, cancellationToken) is not null;
+
+    /// <summary>
     /// Los Clientes empresariales de la cartera del actor, o <c>null</c> si no tiene recorte. Un solo sitio para las dos
     /// formas de la regla (y para la lista congelada de nombres legacy, que solo puede decrecer).
     /// </summary>

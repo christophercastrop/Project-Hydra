@@ -469,7 +469,8 @@ public class InformacionCentroHandlersTests
         var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
         var tecVisible = ContratoConTenantTec(escenario, visible.Id, new Empresa("Montajes Moncayo S.L.", "B10380194"));
         var tecDeOtroCliente = ContratoConTenantTec(escenario, otroCliente.Id, new Empresa("Instalaciones Ebro S.L.", "B10380202"));
-        // Un acuse sin ninguna Participación en el Centro: no hay Empresa que juzgar y la regla no oculta el firmante.
+        // Un acuse sin ninguna Participación legible en el Centro (p. ej., su contrato se canceló y se dio de baja): con recorte no
+        // hay contrato visible que justifique al firmante; sin recorte sale como antes.
         var tecSinParticipacion = Guid.NewGuid();
         var acusadoEn = DateTime.UtcNow.AddHours(-2);
         foreach (var tec in new[] { tecVisible, tecDeOtroCliente, tecSinParticipacion })
@@ -488,12 +489,18 @@ public class InformacionCentroHandlersTests
             {
                 new AcuseEmpresaContratistaDto(tecVisible, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
                 new AcuseEmpresaContratistaDto(tecDeOtroCliente, null, true, acusadoEn, null, null, false),
-                new AcuseEmpresaContratistaDto(tecSinParticipacion, null, false, acusadoEn, "Ana Pérez", "Gerente", false),
+                new AcuseEmpresaContratistaDto(tecSinParticipacion, null, false, acusadoEn, null, null, false),
             }, $"con el papel {papel}");
         }
 
-        (await ListarTceAsync(escenario, new AlcanceDatosServiceFalso(), PapelActivo.Inbound)).Single().Empresas
-            .Count(f => f.EmpresaContratista is not null && f.FirmanteNombre is not null).Should().Be(2, "el control: sin recorte se nombran las dos");
+        // El control: sin recorte se nombran las dos Empresas contratistas y el firmante del acuse sin Participación sale.
+        (await ListarTceAsync(escenario, new AlcanceDatosServiceFalso(), PapelActivo.TenantDeOrigen)).Should().ContainSingle()
+            .Which.Empresas.Should().BeEquivalentTo(new[]
+            {
+                new AcuseEmpresaContratistaDto(tecVisible, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
+                new AcuseEmpresaContratistaDto(tecDeOtroCliente, "Instalaciones Ebro S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
+                new AcuseEmpresaContratistaDto(tecSinParticipacion, null, false, acusadoEn, "Ana Pérez", "Gerente", false),
+            });
     }
 
     private sealed record EscenarioListado(
