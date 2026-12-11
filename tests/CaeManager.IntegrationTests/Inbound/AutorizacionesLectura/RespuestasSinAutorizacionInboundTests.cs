@@ -1,7 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
-using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.AsignarTrabajadoresAutorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.ConcederAutorizacionLectura;
@@ -88,7 +87,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     private readonly InboundDemoSeederFixture _datos = new();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
     private EscenarioInbound _escenario = null!;
-    private Guid _activo, _usuario, _otroTenant, _operacion;
+    private Guid _activo, _usuario, _otroTenant;
     private ContratoAcceso _contrato = null!;
     private AsignacionTrabajadorContratoAcceso _asignacion = null!;
     private AutorizacionLecturaDocumental _autorizacion = null!;
@@ -135,9 +134,6 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
 
         await using var db = _escenario.Propietario(_contrato.TenantId);
         var autor = await db.Users.Where(u => u.Email == InboundDemoSeeder.EmailAdministradorTce).Select(u => u.Id).SingleAsync();
-        var operacion = AsignacionOperacion.Raiz(_contrato.TenantId, ServicioCae.Inbound, ahora.AddDays(-1), ahora);
-        db.AsignacionesOperacion.Add(operacion);
-        _operacion = operacion.Id;
         var actividad = new ActividadCatalogo("prueba-equivalencia", "Mantenimiento de equipos");
         var tipo = new TipoDocumento("Formación de mantenimiento", null, false, 1, AmbitoAplicacion.Trabajador);
         var certificado = new TipoDocumento("Certificado de mantenimiento", null, false, 2, AmbitoAplicacion.Trabajador);
@@ -197,6 +193,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await propietario.OpenAsync();
         await using var recuentos = PrepararRecuentos(propietario);
         var antes = await ContarAsync(recuentos);
+        antes.Should().NotBeEmpty("control positivo: el recuento ve las filas sembradas");
 
         async Task ComprobarAsync(Guid ajeno, string sql, object? esperado = null)
         {
@@ -226,7 +223,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_tce_asignaciones_del_contrato(@id)");
         await ComprobarAsync(_asignacion.TrabajadorId, "SELECT 1 FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, @centro, @id)");
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(@id)", false);
-        await ComprobarAsync(_operacion, "SELECT public.app_operacion_inbound_amparada(@id)", false);
+        // app_operacion_inbound_amparada no va aquí: con una Asignación de Operación interna devuelve false para cualquier
+        // llamante, así que el caso no podría fallar. Su frontera de Tenant la prueba FuncionAmparoInboundBajoRuntimeTests.
         await ComprobarAsync(_informacion.VersionVigente.Id, "SELECT 1 FROM public.app_inbound_tec_archivo_informacion_centro(@id)");
 
         // Los listados no reciben un identificador. Se comprueba su resultado por la clave que exponen.
@@ -255,8 +253,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await propietario.OpenAsync();
         await using var recuentos = PrepararRecuentos(propietario);
         var antes = await ContarAsync(recuentos);
+        antes.Should().NotBeEmpty("control positivo: el recuento ve las filas sembradas");
         var casos = Casos().ToArray();
-        casos.Select(c => c.Crear(c.Ajeno).GetType()).Should().OnlyHaveUniqueItems().And.HaveCount(53);
+        casos.Select(c => c.Crear(c.Ajeno).GetType()).Should().OnlyHaveUniqueItems().And.HaveCount(51);
 
         async Task<(string Codigo, string Mensaje, TimeSpan? ReintentarTras)> EjecutarAsync(object comando)
         {
@@ -345,9 +344,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(trabajador, id => new EmitirCredencialCommand(_asignacion.TenantId, id));
         yield return new(_credencial.Id, id => new RegenerarCredencialCommand(id, _credencial.Version));
         yield return new(_credencial.Id, id => new RevocarCredencialCommand(id, MotivoRevocacionCredencial.PerdidaOExtravio, _credencial.Version));
-        var clave = Guid.NewGuid();
-        yield return new(c.CentroId, id => new RegistrarEntradaCommand("prueba", id, clave));
-        yield return new(c.CentroId, id => new RegistrarSalidaCommand("prueba", id, clave));
+        // RegistrarEntradaCommand y RegistrarSalidaCommand no van aquí: sin la capacidad de controlar el acceso en ese Centro
+        // responden SinCapacidad antes de buscar nada, con el Centro ajeno y con el inexistente, y el caso no mediría la
+        // búsqueda por identificador.
     }
 
     // Desde la identidad propietaria también se ven inserciones y modificaciones en otros Tenants.
