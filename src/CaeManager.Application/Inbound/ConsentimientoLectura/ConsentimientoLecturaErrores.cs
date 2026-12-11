@@ -22,6 +22,9 @@ public static class ConsentimientoLecturaErrores
     public static readonly Error SinConsentimiento = Error.Crear(
         "ConsentimientoLectura.SinConsentimiento", "No hay ninguna autorización de lectura de tus documentos que retirar.");
 
+    public static readonly Error DecisionCambiada = Error.Crear(
+        "ConsentimientoLectura.DecisionCambiada", "La decisión de lectura ha cambiado. Revisa la decisión vigente antes de continuar.");
+
     public static readonly Error LecturaYaRevocada = Error.Crear(
         "ConsentimientoLectura.LecturaYaRevocada", "Ya has revocado la lectura de tus documentos a este cliente.");
 

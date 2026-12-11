@@ -188,7 +188,7 @@ public class ConsentimientoLecturaHandlersTests
         doble.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.YaDado.Codigo);
         _repositorio.Consentimientos.Should().ContainSingle();
 
-        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(_repositorio.Consentimientos.Single().Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await Dar(admin).Handle(new DarConsentimientoLecturaCommand("v2"), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         _repositorio.Consentimientos.Should().HaveCount(2);
@@ -200,14 +200,14 @@ public class ConsentimientoLecturaHandlersTests
     public async Task Revocar_el_consentimiento_sin_tenerlo_o_por_segunda_vez_falla_sin_guardar()
     {
         var admin = Admin();
-        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(), CancellationToken.None))
+        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(Guid.NewGuid()), CancellationToken.None))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinConsentimiento.Codigo);
 
         var consentimiento = PrepararConsentimiento();
-        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(consentimiento.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
         consentimiento.EstaRevocado.Should().BeTrue();
 
-        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(), CancellationToken.None))
+        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(consentimiento.Id), CancellationToken.None))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinConsentimiento.Codigo);
         _unitOfWork.VecesGuardado.Should().Be(1);
     }
@@ -239,10 +239,10 @@ public class ConsentimientoLecturaHandlersTests
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.LecturaYaRevocada.Codigo);
         _repositorio.Revocaciones.Should().ContainSingle();
 
-        (await Restablecer(admin).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Restablecer(admin).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce, revocacion.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
         revocacion.EstaVigente.Should().BeFalse();
 
-        (await Restablecer(admin).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce), CancellationToken.None))
+        (await Restablecer(admin).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce, revocacion.Id), CancellationToken.None))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinRevocacion.Codigo);
         _unitOfWork.VecesGuardado.Should().Be(2);
 
@@ -254,9 +254,68 @@ public class ConsentimientoLecturaHandlersTests
     [Fact]
     public async Task Restablecer_sin_revocacion_vigente_falla_sin_guardar()
     {
-        (await Restablecer(Admin()).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce), CancellationToken.None))
+        (await Restablecer(Admin()).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce, Guid.NewGuid()), CancellationToken.None))
             .Error.Codigo.Should().Be(ConsentimientoLecturaErrores.SinRevocacion.Codigo);
         _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    // ── Decisión vista (E03, E13): una petición antigua no cierra una fila escrita después ──
+
+    public static TheoryData<bool> IdentificadorVacio => new() { false, true };
+
+    [Theory]
+    [MemberData(nameof(IdentificadorVacio))]
+    public async Task Restablecer_una_revocacion_que_ya_no_es_la_vigente_no_cierra_la_nueva(bool vacio)
+    {
+        var admin = Admin();
+        var vista = PrepararRevocacionVigente(_tenantTce);
+        vista.Restablecer(Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-1));
+        var nueva = PrepararRevocacionVigente(_tenantTce);
+
+        var resultado = await Restablecer(admin).Handle(
+            new RestablecerLecturaTenantTceCommand(_tenantTce, vacio ? Guid.Empty : vista.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.DecisionCambiada.Codigo);
+        nueva.EstaVigente.Should().BeTrue("R2 la escribió otra petición después de que se viera R1");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+
+        (await Restablecer(admin).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce, nueva.Id), CancellationToken.None))
+            .EsExitoso.Should().BeTrue("con la revocación vigente identificada sí se restablece");
+        nueva.EstaVigente.Should().BeFalse();
+    }
+
+    [Theory]
+    [MemberData(nameof(IdentificadorVacio))]
+    public async Task Revocar_un_consentimiento_que_ya_no_es_el_vigente_no_revoca_el_nuevo(bool vacio)
+    {
+        var admin = Admin();
+        var visto = PrepararConsentimiento();
+        visto.Revocar(Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-1));
+        var nuevo = PrepararConsentimiento();
+
+        var resultado = await RevocarGlobal(admin).Handle(
+            new RevocarConsentimientoLecturaCommand(vacio ? Guid.Empty : visto.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.DecisionCambiada.Codigo);
+        nuevo.EstaRevocado.Should().BeFalse("C2 se concedió después de que se viera C1");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+
+        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(nuevo.Id), CancellationToken.None))
+            .EsExitoso.Should().BeTrue("con el consentimiento vigente identificado sí se revoca");
+        nuevo.EstaRevocado.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Los_validadores_rechazan_una_peticion_que_no_identifica_la_decision_vista()
+    {
+        new RestablecerLecturaTenantTceCommandValidator().Validate(new RestablecerLecturaTenantTceCommand(_tenantTce, Guid.Empty))
+            .IsValid.Should().BeFalse();
+        new RestablecerLecturaTenantTceCommandValidator().Validate(new RestablecerLecturaTenantTceCommand(_tenantTce, Guid.NewGuid()))
+            .IsValid.Should().BeTrue();
+        new RevocarConsentimientoLecturaCommandValidator().Validate(new RevocarConsentimientoLecturaCommand(Guid.Empty))
+            .IsValid.Should().BeFalse();
+        new RevocarConsentimientoLecturaCommandValidator().Validate(new RevocarConsentimientoLecturaCommand(Guid.NewGuid()))
+            .IsValid.Should().BeTrue();
     }
 
     /// <summary>Regla confirmada por Chris, 2026-12-02.</summary>
@@ -266,7 +325,7 @@ public class ConsentimientoLecturaHandlersTests
         var admin = Admin();
         (await Dar(admin).Handle(new DarConsentimientoLecturaCommand("v1"), CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await RevocarTce(admin).Handle(new RevocarLecturaTenantTceCommand(_tenantTce), CancellationToken.None)).EsExitoso.Should().BeTrue();
-        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(_repositorio.Consentimientos.Single().Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await Dar(admin).Handle(new DarConsentimientoLecturaCommand("v2"), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         _repositorio.Revocaciones.Should().ContainSingle().Which.EstaVigente.Should().BeTrue();
@@ -300,6 +359,8 @@ public class ConsentimientoLecturaHandlersTests
         var revocado = panorama.TenantsTce.Single(t => t.TenantTceId == _otroTce);
         revocado.Nombre.Should().BeNull("sin contrato vinculado no hay razón social que decir, y no se inventa");
         revocado.RevocadaEnUtc.Should().Be(soloRevocado.RevocadaEnUtc);
+        revocado.RevocacionId.Should().Be(soloRevocado.Id, "la pantalla restablece exactamente esta revocación (E03)");
+        conContrato.RevocacionId.Should().BeNull();
         revocado.Confirmacion.Should().Be(EstadoConfirmacionPar.SinDecidir);
         revocado.Contratos.Should().BeEmpty();
         revocado.Estado.Should().Be(EstadoLecturaTenantTce.RevocadaPorTi);
@@ -631,9 +692,9 @@ public class ConsentimientoLecturaHandlersTests
     private Task<Result> Ejecutar(string handler, ICurrentUserService usuario) => handler switch
     {
         "Dar" => Dar(usuario).Handle(new DarConsentimientoLecturaCommand("v1"), CancellationToken.None),
-        "RevocarGlobal" => RevocarGlobal(usuario).Handle(new RevocarConsentimientoLecturaCommand(), CancellationToken.None),
+        "RevocarGlobal" => RevocarGlobal(usuario).Handle(new RevocarConsentimientoLecturaCommand(_repositorio.Consentimientos.Single().Id), CancellationToken.None),
         "RevocarTce" => RevocarTce(usuario).Handle(new RevocarLecturaTenantTceCommand(_tenantTce), CancellationToken.None),
-        "Restablecer" => Restablecer(usuario).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce), CancellationToken.None),
+        "Restablecer" => Restablecer(usuario).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce, _repositorio.Revocaciones.Single().Id), CancellationToken.None),
         _ => throw new ArgumentOutOfRangeException(nameof(handler), handler, null),
     };
 
@@ -662,9 +723,13 @@ public class ConsentimientoLecturaHandlersTests
     private async Task<List<Result>> EjecutarTodosAsync(ICurrentUserService usuario, IAutorizacionInbound puerta) =>
     [
         await Dar(usuario, puerta).Handle(new DarConsentimientoLecturaCommand("v2"), CancellationToken.None),
-        await RevocarGlobal(usuario, puerta).Handle(new RevocarConsentimientoLecturaCommand(), CancellationToken.None),
+        // Con los identificadores de las filas vigentes: lo único que debe parar la escritura es la autoridad.
+        await RevocarGlobal(usuario, puerta).Handle(
+            new RevocarConsentimientoLecturaCommand(_repositorio.Consentimientos.Single(c => !c.EstaRevocado).Id), CancellationToken.None),
         await RevocarTce(usuario, puerta).Handle(new RevocarLecturaTenantTceCommand(_tenantTce), CancellationToken.None),
-        await Restablecer(usuario, puerta).Handle(new RestablecerLecturaTenantTceCommand(_otroTce), CancellationToken.None),
+        await Restablecer(usuario, puerta).Handle(
+            new RestablecerLecturaTenantTceCommand(_otroTce, _repositorio.Revocaciones.Single(r => r.TenantTceId == _otroTce).Id),
+            CancellationToken.None),
     ];
 
     private ConsentimientoLecturaDocumental PrepararConsentimiento()

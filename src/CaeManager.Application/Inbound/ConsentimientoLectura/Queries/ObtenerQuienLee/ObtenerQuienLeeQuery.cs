@@ -66,6 +66,7 @@ public sealed record ContratoQuienLeeDto(
 /// cuyos Documentos lee o leería.</param>
 /// <param name="UltimaLecturaUtc">La lectura más reciente que dejó traza en el Tenant TEC; null si no hay ninguna.</param>
 /// <param name="Estado">Si lee hoy y, si no, el primer motivo.</param>
+/// <param name="RevocacionId">Identifica la revocación vista para restablecer solo esa fila.</param>
 public sealed record TenantTceQuienLeeDto(
     Guid TenantTceId,
     string? Nombre,
@@ -74,7 +75,8 @@ public sealed record TenantTceQuienLeeDto(
     int TrabajadoresAsignados,
     DateTime? UltimaLecturaUtc,
     IReadOnlyList<ContratoQuienLeeDto> Contratos,
-    EstadoLecturaTenantTce Estado);
+    EstadoLecturaTenantTce Estado,
+    Guid? RevocacionId = null);
 
 /// <param name="Consentimiento">El consentimiento sin revocar; null si no hay ninguno.</param>
 public sealed record QuienLeeDto(ConsentimientoVigenteDto? Consentimiento, IReadOnlyList<TenantTceQuienLeeDto> TenantsTce);
@@ -128,7 +130,7 @@ public class ObtenerQuienLeeQueryHandler(
 
         var revocaciones = await contexto.RevocacionesLecturaTenantTce
             .Where(r => r.RestablecidaEnUtc == null)
-            .Select(r => new { r.TenantTceId, r.RevocadaEnUtc })
+            .Select(r => new { r.Id, r.TenantTceId, r.RevocadaEnUtc })
             .ToListAsync(cancellationToken);
 
         var confirmaciones = await contexto.ConfirmacionesTenantTce
@@ -168,7 +170,7 @@ public class ObtenerQuienLeeQueryHandler(
             .Select(tenantTceId =>
             {
                 var suyos = contratos.Where(c => c.TenantTceId == tenantTceId).ToList();
-                var revocadaEnUtc = revocaciones.FirstOrDefault(r => r.TenantTceId == tenantTceId)?.RevocadaEnUtc;
+                var revocacion = revocaciones.FirstOrDefault(r => r.TenantTceId == tenantTceId);
                 var confirmacion = confirmaciones.FirstOrDefault(c => c.TenantTceId == tenantTceId) switch
                 {
                     null => EstadoConfirmacionPar.SinDecidir,
@@ -185,7 +187,7 @@ public class ObtenerQuienLeeQueryHandler(
                 return new TenantTceQuienLeeDto(
                     tenantTceId,
                     suyos.Select(c => c.NombreTce).FirstOrDefault(n => n is not null),
-                    revocadaEnUtc,
+                    revocacion?.RevocadaEnUtc,
                     confirmacion,
                     trabajadoresAsignados,
                     ultimas.FirstOrDefault(u => u.TenantTceId == tenantTceId)?.Ultima,
@@ -195,7 +197,8 @@ public class ObtenerQuienLeeQueryHandler(
                             c.ContratoAccesoId, c.CentroId, c.CentroNombre, EstadoMostrado(c), c.FechaInicio, c.FechaFin, CuentaHoy(c)))
                         .ToList(),
                     EstadoDeLectura(
-                        revocadaEnUtc is not null, confirmacion, suyos.Any(CuentaHoy), consentimiento is not null));
+                        revocacion is not null, confirmacion, suyos.Any(CuentaHoy), consentimiento is not null),
+                    revocacion?.Id);
             })
             .OrderBy(t => t.Nombre is null).ThenBy(t => t.Nombre, StringComparer.CurrentCulture).ThenBy(t => t.TenantTceId)
             .ToList();

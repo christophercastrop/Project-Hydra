@@ -13,17 +13,20 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.Restable
 
 /// <summary>
 /// El Tenant TEC devuelve la lectura de sus Documentos a un Tenant TCE cuya lectura había revocado: cierra la revocación
-/// vigente, una sola vez. Que el Tenant TCE vuelva a leer depende además del consentimiento vigente y del contrato
-/// aceptado. Revocar de nuevo es otra fila.
+/// que vio quien lo pide (<paramref name="RevocacionId"/>), solo si sigue vigente y una sola vez: una petición hecha sobre
+/// R1 no cierra un R2 escrito después para el mismo Tenant TCE. Que el Tenant TCE vuelva a leer depende además del
+/// consentimiento vigente y del contrato aceptado. Revocar de nuevo es otra fila.
 /// </summary>
+/// <param name="RevocacionId">La revocación que la pantalla mostraba como vigente para ese Tenant TCE.</param>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record RestablecerLecturaTenantTceCommand(Guid TenantTceId) : ICommand;
+public record RestablecerLecturaTenantTceCommand(Guid TenantTceId, Guid RevocacionId) : ICommand;
 
 public class RestablecerLecturaTenantTceCommandValidator : AbstractValidator<RestablecerLecturaTenantTceCommand>
 {
     public RestablecerLecturaTenantTceCommandValidator()
     {
         RuleFor(c => c.TenantTceId).NotEmpty();
+        RuleFor(c => c.RevocacionId).NotEmpty();
     }
 }
 
@@ -60,6 +63,9 @@ public class RestablecerLecturaTenantTceCommandHandler(
         var revocacion = await repositorio.ObtenerRevocacionVigenteAsync(request.TenantTceId, cancellationToken);
         if (revocacion is null)
             return Result.Fallo(ConsentimientoLecturaErrores.SinRevocacion);
+        // Ninguna revocación tiene Id vacío: una petición que no identifica la decisión vista tampoco cierra nada.
+        if (revocacion.Id != request.RevocacionId)
+            return Result.Fallo(ConsentimientoLecturaErrores.DecisionCambiada);
 
         try
         {

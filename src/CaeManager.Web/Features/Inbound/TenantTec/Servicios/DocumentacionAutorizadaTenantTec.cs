@@ -40,6 +40,8 @@ public enum EstadoLecturaClienteTec
 /// Participación vigente vinculada al Tenant TEC.</param>
 /// <param name="RevocadoEl">Desde cuándo tiene la lectura revocada, para poder restablecerla; null si no.</param>
 /// <param name="Estado">Si lee hoy y, si no, por qué. La etiqueta «Lee» sale solo de aquí.</param>
+/// <param name="RevocacionId">La revocación vigente que se muestra, para restablecer exactamente esa y no otra escrita
+/// después; null si no hay revocación vigente.</param>
 public sealed record LecturaClienteTec(
     Guid ClienteEmpresarialId,
     string Cliente,
@@ -49,7 +51,8 @@ public sealed record LecturaClienteTec(
     int Vehiculos,
     DateTimeOffset? UltimaLectura,
     DateOnly? RevocadoEl,
-    EstadoLecturaClienteTec Estado);
+    EstadoLecturaClienteTec Estado,
+    Guid? RevocacionId = null);
 
 public sealed record PanoramaLecturaTec(AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes);
 
@@ -82,8 +85,11 @@ public interface IQuienLeeTenantTec
     /// <summary>Concede la autorización única de reutilización de la Empresa.</summary>
     Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default);
 
-    /// <summary>Vuelve a autorizar la lectura de un Cliente empresarial cuya lectura se había revocado.</summary>
-    Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
+    /// <summary>
+    /// Vuelve a autorizar la lectura de un Cliente empresarial cuya lectura se había revocado: cierra solo la revocación
+    /// <paramref name="revocacionId"/> que se mostró, nunca una escrita después.
+    /// </summary>
+    Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default);
 
     Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
 }
@@ -106,7 +112,7 @@ public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
     public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) =>
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 
-    public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+    public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default) =>
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 
     public Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>

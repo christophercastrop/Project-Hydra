@@ -5,6 +5,7 @@ using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,11 +14,21 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarC
 /// <summary>
 /// Revocación global: el Tenant TEC retira el consentimiento único y, desde ese instante, ningún Tenant TCE lee sus
 /// Documentos (C1 en las funciones <c>app_inbound_*</c>). Es definitiva para esa fila: volver a consentir es dar otro
-/// consentimiento. Las copias que un Tenant TCE ya guardó se quedan. Sin parámetros: hay como mucho un consentimiento sin
-/// revocar por Tenant y el Tenant es el activo.
+/// consentimiento. Las copias que un Tenant TCE ya guardó se quedan. Revoca solo el consentimiento que vio quien lo pide
+/// (<paramref name="ConsentimientoId"/>) y solo si sigue sin revocar en el Tenant activo: una petición hecha sobre C1 no
+/// revoca un C2 concedido después.
 /// </summary>
+/// <param name="ConsentimientoId">El consentimiento que la pantalla mostraba como vigente.</param>
 [AreaDelEncargo("AutorizacionesLectura")]
-public record RevocarConsentimientoLecturaCommand : ICommand;
+public record RevocarConsentimientoLecturaCommand(Guid ConsentimientoId) : ICommand;
+
+public class RevocarConsentimientoLecturaCommandValidator : AbstractValidator<RevocarConsentimientoLecturaCommand>
+{
+    public RevocarConsentimientoLecturaCommandValidator()
+    {
+        RuleFor(c => c.ConsentimientoId).NotEmpty();
+    }
+}
 
 /// <summary>
 /// Solo una cuenta Administrador del propio Tenant TEC, como dar el consentimiento (B9-2, Chris, 2026-12-03). Las
@@ -50,6 +61,9 @@ public class RevocarConsentimientoLecturaCommandHandler(
         var consentimiento = await repositorio.ObtenerConsentimientoSinRevocarAsync(cancellationToken);
         if (consentimiento is null)
             return Result.Fallo(ConsentimientoLecturaErrores.SinConsentimiento);
+        // Ningún consentimiento tiene Id vacío: una petición que no identifica la decisión vista tampoco cierra nada.
+        if (consentimiento.Id != request.ConsentimientoId)
+            return Result.Fallo(ConsentimientoLecturaErrores.DecisionCambiada);
 
         try
         {
