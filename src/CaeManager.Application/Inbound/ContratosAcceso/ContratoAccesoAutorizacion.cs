@@ -54,12 +54,13 @@ public static class ContratoAccesoAutorizacion
     }
 
     /// <summary>
-    /// Si la cartera del actor recorta los contratos visibles: lo contrario de «ve todos los contratos», con la misma cartera que
-    /// <see cref="VisibleAsync"/> y <see cref="VisiblesAsync"/>. La usa la Información del Centro (R1-06) para no nombrar al
-    /// firmante de un acuse cuyo contrato no puede juzgar.
+    /// True solo con acceso total: la cartera de <see cref="VisibleAsync"/> y <see cref="VisiblesAsync"/> es null. La cartera
+    /// universal (Tenant entero), el papel Inbound de Q25 y la entrada por Asignación de Operación devuelven una lista explícita
+    /// y aquí dan false, aunque en la práctica vean todos los contratos. No concede nada: la Información del Centro (R1-06) solo
+    /// lo usa para decidir si nombra al firmante de un acuse cuyo contrato no puede juzgar (falla en cerrado).
     /// </summary>
-    public static async Task<bool> TieneRecorteAsync(IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
-        await CarteraAsync(alcanceDatos, cancellationToken) is not null;
+    public static async Task<bool> TieneAccesoTotalAsync(IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
+        await CarteraAsync(alcanceDatos, cancellationToken) is null;
 
     /// <summary>
     /// Los Clientes empresariales de la cartera del actor, o <c>null</c> si no tiene recorte. Un solo sitio para las dos

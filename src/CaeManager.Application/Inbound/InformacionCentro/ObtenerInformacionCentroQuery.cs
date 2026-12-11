@@ -30,7 +30,8 @@ public sealed record VersionInformacionCentroDto(
 /// <see cref="Esperada"/> a false. <see cref="EmpresaContratista"/> es el nombre de la Empresa contraparte del Tenant TCE
 /// con que la representa en sus contratos, o null si no la encuentra o si el actor no puede verla (R1-06, ver
 /// <see cref="ObtenerInformacionCentroQuery"/>); <see cref="FirmanteNombre"/> y <see cref="FirmanteCargo"/> siguen la misma
-/// regla de autoridad (sin recorte, el firmante de un acuse sin Participación legible sale aunque la razón social falte). <see cref="PorOperadorCaeExterno"/>: acusó una persona de un Operador CAE externo que opera el Tenant TEC.
+/// regla de autoridad (solo con acceso total, el firmante de un acuse sin Participación legible sale aunque la razón social
+/// falte). <see cref="PorOperadorCaeExterno"/>: acusó una persona de un Operador CAE externo que opera el Tenant TEC.
 /// </summary>
 public sealed record AcuseEmpresaContratistaDto(
     Guid TenantContratistaId,
@@ -67,10 +68,10 @@ public sealed record InformacionCentroDto(
 /// de una Participación del Tenant TEC en un contrato de acceso visible (<see cref="ContratoAccesoAutorizacion"/>) y, con un
 /// papel distinto de Inbound, de una Empresa contratista dentro del ámbito de lectura de Empresas
 /// (<see cref="IAlcanceDatosService.ObtenerEmpresaIdsVisiblesAsync"/>). La fila se conserva siempre (el Tenant TEC, si se
-/// espera su acuse, cuándo acusó y si lo hizo un Operador CAE externo). Si el actor tiene recorte (cartera de Clientes
-/// empresariales o, con un papel distinto de Inbound, ámbito de lectura de Empresas) y ninguna Participación del Tenant TEC
-/// cumple esa regla, la razón social y el firmante van a null, también cuando el contrato ya no se lee. No se descartan
-/// contratos ni acuses.
+/// espera su acuse, cuándo acusó y si lo hizo un Operador CAE externo). Si el actor no tiene acceso total
+/// (<see cref="ContratoAccesoAutorizacion.TieneAccesoTotalAsync"/>; la cartera universal, el papel Inbound de Q25 y la entrada
+/// por Asignación de Operación no lo son) y ninguna Participación del Tenant TEC cumple esa regla, la razón social y el
+/// firmante van a null, también cuando el contrato ya no se lee. No se descartan contratos ni acuses.
 /// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -164,7 +165,8 @@ public class ObtenerInformacionCentroQueryHandler(
         var empresasVisibles = await usuario.ObtenerPapelActivoAsync() != PapelActivo.Inbound
             ? await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken)
             : null;
-        var hayRecorte = empresasVisibles is not null || await ContratoAccesoAutorizacion.TieneRecorteAsync(alcanceDatos, cancellationToken);
+        var sinAccesoTotal = empresasVisibles is not null
+            || !await ContratoAccesoAutorizacion.TieneAccesoTotalAsync(alcanceDatos, cancellationToken);
 
         var participaciones = contratos
             .SelectMany(c => c.Participaciones
@@ -204,10 +206,10 @@ public class ObtenerInformacionCentroQueryHandler(
                         var nombre = participacion is not null && empresas.TryGetValue(participacion.EmpresaContratistaId, out var razon)
                             ? razon : null;
                         acusesVigente.TryGetValue(tenant, out var acuse);
-                        // El firmante sigue la regla de la razón social: con recorte, sin una Participación presentable no se
-                        // nombra, tampoco si el contrato que lo justificaba ya no se lee (dado de baja). Sin recorte, toda
+                        // El firmante sigue la regla de la razón social: sin acceso total, sin una Participación presentable no
+                        // se nombra, tampoco si el contrato que lo justificaba ya no se lee (dado de baja). Con acceso total, toda
                         // Participación es presentable y el firmante sale como antes.
-                        var firmante = participacion is null && hayRecorte ? null : acuse;
+                        var firmante = participacion is null && sinAccesoTotal ? null : acuse;
                         return new AcuseEmpresaContratistaDto(
                             tenant, nombre, delCentro.Any(p => p.TenantContratistaId == tenant && p.Vigente),
                             acuse?.AcusadoEnUtc, firmante?.FirmanteNombre, firmante?.FirmanteCargo, acuse?.TenantOrigenId is not null);
