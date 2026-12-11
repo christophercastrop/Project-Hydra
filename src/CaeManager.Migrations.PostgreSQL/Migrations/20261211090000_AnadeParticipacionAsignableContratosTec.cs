@@ -37,6 +37,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// transacción (la Query del detalle), los bloqueos se sueltan al acabar el statement.
     /// </para>
     /// <para>
+    /// Serialización por contrato (ronda 3 de Codex en la PR #483): dos lotes del mismo Tenant TEC sobre el mismo contrato
+    /// llegaban los dos al guardado (FOR SHARE es compatible) y podían interbloquearse (40P01) en el índice único de las
+    /// asignaciones, con un orden de inserción no fijado. Antes de leer, la función toma
+    /// <c>pg_advisory_xact_lock(hashtextextended('inbound.asignacion:' || p_contrato, 0))</c>, un espacio de clave propio
+    /// que no usa ningún otro candado del repositorio, y solo si el contrato está vinculado al Tenant TEC del contexto: un
+    /// id ajeno o inexistente no toma el candado ni bloquea a nadie. Dura hasta el final de la transacción: el segundo lote
+    /// espera al COMMIT del primero y, al leer después, ve sus asignaciones (YaAsignado). Contratos distintos no se esperan.
+    /// Llamada en autocommit (la Query del detalle), espera a una asignación en curso del mismo contrato y lo suelta al acabar.
+    /// </para>
+    /// <para>
     /// Consecuencias declaradas:
     /// <list type="bullet">
     /// <item>la decisión del Tenant TCE sobre una asignación de ese mismo contrato (<c>app_inbound_tce_decidir_asignacion</c>,
@@ -46,7 +56,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <item>la línea Inbound del Tenant TCE (<c>ProductosContratados</c>) no se bloquea: un cambio suyo confirmado durante la
     /// asignación no se ve, y no da lectura (la vuelve a exigir <c>app_inbound_tenant_contratista_del_contrato</c>);</item>
     /// <item>una Participación Activa nueva que se confirme después de la instantánea del statement no se ve: el contrato sale
-    /// como no asignable (falla cerrado).</item>
+    /// como no asignable (falla cerrado);</item>
+    /// <item>durante el relevo azul/verde, la ranura anterior asigna sin llamar a la función y no toma el candado: un lote suyo
+    /// y uno de la ranura nueva sobre el mismo contrato aún pueden dar 40P01. La transacción se deshace entera y la estrategia
+    /// de reintentos lo trata como transitorio; desaparece al retirarse la ranura anterior.</item>
     /// </list>
     /// </para>
     /// <para>
@@ -75,6 +88,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     RAISE EXCEPTION 'Sin contexto firmado con Tenant y usuario: no se lee nada de otro Tenant.' USING ERRCODE = '42501';
                 END IF;
                 v_tec := public.app_ctx_tenant_id();
+                IF EXISTS (SELECT 1 FROM public."ContratosAcceso" c
+                            WHERE c."Id" = p_contrato
+                              AND c."TenantContratistaId" = v_tec AND c."TenantId" <> v_tec AND NOT c."EstaEliminado") THEN
+                    PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('inbound.asignacion:' || p_contrato::text, 0));
+                END IF;
                 RETURN QUERY
                     SELECT DISTINCT s."Id"
                       FROM (SELECT c."Id"

@@ -13,7 +13,8 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// La operación tiene que leer dentro lo que decide (los Trabajadores y las asignaciones vigentes) y guardar dentro. Puede
 /// repetirse si la estrategia de ejecución reintenta. Solo bloquea filas del Tenant activo, bajo su RLS, sin otra identidad ni
 /// función de la base. Mismo patrón que <c>IBloqueoEmpresaContratistaDelAtajo</c>. El contrato y la Participación del Tenant
-/// TCE los bloquea <c>app_inbound_tec_participacion_asignable(p_contrato)</c>, que la operación llama dentro de esta misma transacción
+/// TCE los bloquea <c>app_inbound_tec_participacion_asignable(p_contrato)</c>, que además serializa las asignaciones del mismo
+/// contrato con un candado de transacción, y que la operación llama dentro de esta misma transacción
 /// (ver <see cref="AsignacionTrabajadoresTec"/>).
 /// </para>
 /// </summary>

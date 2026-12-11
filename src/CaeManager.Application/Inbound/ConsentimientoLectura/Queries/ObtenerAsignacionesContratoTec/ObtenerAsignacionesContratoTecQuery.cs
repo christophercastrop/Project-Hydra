@@ -133,7 +133,8 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
 
         // Las mismas comprobaciones que los Commands de asignar, sin repetir la de la lectura: la autoridad y que el contrato
         // admita asignaciones (ronda 2 de Codex: con la Participación retirada o anulada no se ofrece). Si no las pasa, no se le
-        // ofrece. Fuera de una transacción, los FOR SHARE de la función se sueltan al acabar el statement.
+        // ofrece. Fuera de una transacción, los FOR SHARE y el candado por contrato de la función se sueltan al acabar el
+        // statement; mientras tanto, la lectura espera a una asignación en curso del mismo contrato.
         var puedeAsignar = (await AutoridadDecisionTenantTec.ComprobarAsync(
                                autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual,
                                administradorDelTenant, cancellationToken)).EsExitoso

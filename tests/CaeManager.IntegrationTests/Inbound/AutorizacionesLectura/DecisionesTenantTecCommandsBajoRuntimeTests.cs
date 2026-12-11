@@ -340,6 +340,32 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             (await ActualizarConLockTimeoutAsync(sql, id)).Should().BeGreaterThan(0, $"{que}: tras el COMMIT ya no hay bloqueo");
     }
 
+    /// <summary>
+    /// Ronda 3 de Codex en la PR #483: dos asignaciones del mismo Tenant TEC sobre el mismo contrato se serializan con el
+    /// candado de app_inbound_tec_participacion_asignable(p_contrato), en vez de llegar las dos al guardado y arriesgar un
+    /// interbloqueo (40P01) en el índice único. Con el Command detenido dentro de su transacción tras la función, la misma
+    /// función llamada desde otra conexión del Tenant TEC con <c>lock_timeout</c> corto da 55P03 para ese contrato y responde
+    /// sin esperar para otro. Sin el candado, la primera llamada entra (los FOR SHARE son compatibles) y el test falla. Desde
+    /// otro Tenant TEC, la llamada sobre el mismo contrato no espera ni devuelve nada: un id ajeno no toma el candado.
+    /// </summary>
+    [Fact]
+    public async Task Dos_asignaciones_al_mismo_contrato_se_esperan_y_a_otro_contrato_no()
+    {
+        var contrato = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar(trasBloquear: async () =>
+        {
+            var espera = await FluentActions.Awaiting(() => AsignableConLockTimeoutAsync(_pendiente))
+                .Should().ThrowAsync<PostgresException>("el mismo contrato espera al candado de la asignación en curso");
+            espera.Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
+            (await AsignableConLockTimeoutAsync(_otroPendiente)).Should().Equal([_otroPendiente],
+                "otro contrato del mismo Tenant TEC no espera");
+            (await AsignableConLockTimeoutAsync(_pendiente, _otroTec.Id, _usuarioOtroTec)).Should().BeEmpty(
+                "otro Tenant TEC ni espera ni toma el candado de un contrato ajeno: no puede bloquear las asignaciones de TEC");
+        }).Handle(new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default));
+
+        contrato.EsExitoso.Should().BeTrue();
+        (await AsignableConLockTimeoutAsync(_pendiente)).Should().Equal([_pendiente], "tras el COMMIT el candado se suelta");
+    }
+
     [Fact]
     public async Task Una_asignacion_Rechazada_por_el_Tenant_TCE_no_impide_volver_a_asignar_por_el_Command()
     {
@@ -745,6 +771,19 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             resultado.AddRange(await contexto.Database.SqlQueryRaw<Guid>(
                 "SELECT \"ContratoAccesoId\" AS \"Value\" FROM public.app_inbound_tec_participacion_asignable({0})", contrato).ToListAsync());
         return resultado;
+    }
+
+    /// <summary>La función, como el Administrador del Tenant TEC bajo cae_app_runtime, en su propia transacción con
+    /// lock_timeout de 300 ms.</summary>
+    private async Task<List<Guid>> AsignableConLockTimeoutAsync(Guid contrato, Guid? tenant = null, Guid? usuario = null)
+    {
+        await using var contexto = Contexto(tenant ?? _tec.Id, usuario ?? _usuarioTec);
+        await using var transaccion = await contexto.Database.BeginTransactionAsync();
+        await contexto.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '300ms'");
+        var filas = await contexto.Database.SqlQueryRaw<Guid>(
+            "SELECT \"ContratoAccesoId\" AS \"Value\" FROM public.app_inbound_tec_participacion_asignable({0})", contrato).ToListAsync();
+        await transaccion.RollbackAsync();
+        return filas;
     }
 
     /// <summary>Un UPDATE de la identidad propietaria en su propia transacción, con lock_timeout de 300 ms; devuelve las filas.</summary>

@@ -59,6 +59,8 @@ internal static class AsignacionTrabajadoresTec
             // PR #483): una finalización, una suspensión o una retirada de esas filas espera a esta transacción o, si confirmó
             // antes, ya se ve aquí. Residuales declarados en la migración AnadeParticipacionAsignableContratosTec: la línea
             // Inbound del Tenant TCE no se bloquea, y la decisión del Tenant TCE sobre este contrato espera a esta transacción.
+            // Además serializa las asignaciones del mismo contrato con un candado de transacción (ronda 3 de Codex): un segundo
+            // lote espera aquí al COMMIT del primero y, al releer después, ve sus asignaciones; no llegan los dos al índice único.
             if (!await contratosVinculados.ContratoAdmiteAsignacionesAsync(contratoAccesoId, ct))
                 return Result.Fallo(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones);
 

@@ -69,13 +69,28 @@ public class ParticipacionAsignableContratosTecEsquemaTests
 
         cuerpo.Should().Contain("FUNCTION public.app_inbound_tec_participacion_asignable(p_contrato uuid)")
             .And.Contain("VOLATILE", "una función que bloquea filas no puede ser STABLE")
-            .And.NotContain("PERFORM", "bloquear y leer en statements distintos deja una ventana entre los dos")
+            .And.NotContain("PERFORM 1", "bloquear y leer en statements distintos deja una ventana entre los dos")
             .And.NotContain("v_tec := p_contrato", "el id solo filtra: el Tenant TEC sale del contexto");
         lectura.Should().BeGreaterThan(cuerpo.IndexOf("v_tec := public.app_ctx_tenant_id();", StringComparison.Ordinal));
         filtro.Should().BeGreaterThan(lectura, "solo el contrato pedido, no todos los del Tenant TEC");
         bloqueo.Should().BeGreaterThan(filtro, "el FOR SHARE va en la misma subconsulta que lee");
         Regex.Matches(cuerpo, "FOR SHARE").Should().ContainSingle();
     }
+    [Fact]
+    public void Serializa_las_asignaciones_del_mismo_contrato_con_un_candado_propio_y_solo_si_el_contrato_es_del_Tenant_TEC()
+    {
+        var cuerpo = Normalizar(Cuerpo(Funcion, "app_inbound_tec_participacion_asignable"));
+        const string candado = "PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('inbound.asignacion:' || p_contrato::text, 0));";
+        var comprobacion = cuerpo.IndexOf(
+            "IF EXISTS (SELECT 1 FROM public.\"ContratosAcceso\" c WHERE c.\"Id\" = p_contrato AND c.\"TenantContratistaId\" = v_tec AND c.\"TenantId\" <> v_tec AND NOT c.\"EstaEliminado\") THEN " + candado + " END IF;",
+            StringComparison.Ordinal);
+
+        comprobacion.Should().BeGreaterThan(cuerpo.IndexOf("v_tec := public.app_ctx_tenant_id();", StringComparison.Ordinal),
+            "solo tras validar que el contrato es del Tenant TEC del contexto: un id ajeno no bloquea a nadie");
+        cuerpo.IndexOf("RETURN QUERY", StringComparison.Ordinal).Should().BeGreaterThan(comprobacion, "el candado va antes de leer");
+        Regex.Matches(cuerpo, "advisory").Should().ContainSingle("un solo candado, de transacción");
+    }
+
     [Fact]
     public void Es_aditiva_y_el_Down_solo_borra_la_funcion()
     {
