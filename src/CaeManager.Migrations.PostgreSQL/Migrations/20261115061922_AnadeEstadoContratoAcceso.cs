@@ -197,8 +197,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // anterior y no amplía nada (los dos dan lectura hasta el cierre). TenantContratistaId lo guarda
             // TR_ContratosAcceso_TenantContratistaUnaVez solo una vez vinculado; este disparador no lo vigila. Vincular un
             // contrato Cancelado o Finalizado está prohibido (R3-02: por CIF, Chris, 2026-12-10; también con el atajo, extensión
-            // de la coordinación del 2026-12-11). Lo niega, para todos los roles y caminos, otro disparador:
-            // TR_ContratosAcceso_VinculoSoloAbierto (migración ExigeParNoRechazadoYContratoAbiertoInbound); antes lo
+            // de la coordinación del 2026-12-11). Lo niega otro disparador, para todos los roles en cualquier UPDATE; el alta
+            // no lo vigila (ver VinculoSoloAbierto): TR_ContratosAcceso_VinculoSoloAbierto (migración
+            // ExigeParNoRechazadoYContratoAbiertoInbound). Antes lo
             // responden VincularTenantContratistaCommand, app_inbound_vincular_contrato_por_cif con la fila bloqueada y el
             // atajo VincularComoEnContratoCommand. EstaEliminado no entra: dar de baja estrecha, y deshacer una baja
             // devuelve el contrato a lo que era, con su mismo cierre. En la ranura nueva ningún escritor toca estas columnas de
