@@ -22,9 +22,12 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 /// #393). El día de proceso se escribe con la valoración ordinaria y puede acreditar. Un veredicto solo reescribe días
 /// anteriores por una vía, la reconciliación del historial: para cada día <c>d</c> de <c>[F, hoy)</c> de cada fila del
 /// alcance, el estado nuevo es <c>min(estado grabado, valoración(d))</c> con el orden «No apto» &lt; «En tolerancia» &lt;
-/// Apto. Una retirada o un día sin nada grabado no se suben nunca, y a igual estado se conserva lo grabado (una renovación no
-/// cambia el vencimiento de un día pasado). Bajar de Apto a «En tolerancia» está permitido si la valoración de ese día lo da:
-/// sigue siendo degradar y no acredita nada que no estuviera grabado; la regla es «nunca sube», no «solo baja a No apto».
+/// Apto. Una retirada o un día sin nada grabado no se suben nunca. A igual estado se conserva lo grabado, salvo la causa: si
+/// la valoración del día da otra causa, y la daría igual contando cada evidencia aceptada desde su veredicto (no depende de
+/// la espera del despacho), se reescriben la causa y su vencimiento: un rechazo deja «sin documento validado» en un día que
+/// estaba «vencido». A igual causa no se toca nada, así que una renovación o una validación procesada tarde no cambian el
+/// vencimiento ni la causa de un día pasado. Bajar de Apto a «En tolerancia» está permitido si la valoración de ese día lo da: sigue siendo degradar y no
+/// acredita nada que no estuviera grabado; la regla es «nunca sube», no «solo baja a No apto».
 /// </para>
 /// <para>
 /// En la valoración de un día pasado una evidencia cuenta solo si hoy está aceptada, y solo desde el mayor entre el día de su
@@ -32,20 +35,29 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 /// procesar, o si es el aviso en curso, hoy). Una evidencia rechazada o retirada no cuenta ningún día. Así una validación,
 /// revalidación o renovación procesada tarde no acredita ningún día anterior a su proceso, y la reconciliación es
 /// determinista e idempotente: no depende del orden de entrega de los avisos ni de lo que dejó un barrido anterior. Un día en
-/// que la ventana del contrato o la participación no lo incluyen se valora como retirada.
+/// que la fila no contaba tal como se conocía ese día (<see cref="VigenciaCumplimientoInbound.ContabaSegunSeConocia"/>) no
+/// se valora y conserva lo grabado, que ya es la retirada escrita al conocerla. Si con la configuración de hoy el requisito de
+/// la fila ya no se resuelve ese día (requisito quitado de la plantilla), el día baja a «No apto»: no se puede valorar, y
+/// conservar lo grabado dejaría en pie un Apto que la evidencia rechazada sostenía. Un «No aplica» marcado después con
+/// vigencia retroactiva no se distingue de uno conocido ese día y sigue sin degradar (shortcut en la valoración).
 /// </para>
 /// <para>
-/// Todos los avisos de veredicto la llaman: el v2, y el v1 que se identifica con certeza, sobre las filas de su sujeto cuyo
-/// requisito admite ese día el tipo de la evidencia, desde el día del veredicto; el v1 que no se identifica, sobre todas las
-/// filas del contrato desde el día del aviso (lo más antiguo que puede afectar), y queda registrado. Recorre las filas del
-/// historial que existen, no la proyección de hoy: también las de un contrato que ya no está Activo y las de requisitos o
-/// participaciones que empiezan después de F. Corre después de la observación de hoy y de las retiradas, que no dependen de
-/// ella. Una retirada fechada en un día pasado retira también lo grabado después sin conocerla.
+/// Todos los avisos de veredicto la llaman: el v2, y el v1 que se identifica con certeza, sobre todas las filas de su sujeto
+/// desde el día del veredicto (no solo las cuyo requisito admite hoy el tipo de la evidencia: una equivalencia quitada después
+/// no puede ocultar la fila que esa evidencia cubría); el v1 que no se identifica, sobre todas las filas del contrato desde el
+/// día del aviso (lo más antiguo que puede afectar), y queda registrado. Un v2 cuya evidencia no es del contrato (el reparto a
+/// los demás contratos del Centro de un veredicto de Trabajador) no reconcilia el pasado: la valoración de un día pasado solo
+/// lee las evidencias del contrato, así que ese aviso no le aporta nada, y la observación de hoy ya lo incorpora. Recorre las
+/// filas del historial que existen, no la proyección de hoy: también las de un contrato que ya no está Activo y las de
+/// requisitos o participaciones que empiezan después de F. Corre después de la observación de hoy y de las retiradas, que no
+/// dependen de ella. Una retirada vale desde su fecha pero nunca antes del día en que se registró (A1): lo grabado antes de
+/// conocerla se conserva y la consulta a fecha lo muestra; lo grabado después sin conocerla se retira.
 /// </para>
 /// <para>
 /// Hueco aceptado: la configuración documental (plantilla, equivalencias, tolerancia) no tiene vigencia versionada, así que
 /// la valoración de un día pasado usa la que hay al procesar, y un cambio de configuración posterior a ese día puede dejar
-/// en él un «No apto» falso; nunca un Apto falso, porque solo se degrada. Seguimiento en la issue #486.
+/// en él un «No apto» falso. Nunca sube un día, pero una configuración más laxa hoy (una equivalencia añadida después) puede
+/// dejar sin degradar un día que la de entonces habría degradado. Seguimiento en la issue #486.
 /// </para>
 /// </summary>
 public sealed class SuscriptorCumplimientoInbound(
@@ -153,17 +165,23 @@ public sealed class SuscriptorCumplimientoInbound(
             return cambios.ToDictionary(c => c.EstadoCumplimientoId);
         }
 
-        Alcance AlcanceDelVeredicto(ContratoAcceso delContrato)
+        Alcance? AlcanceDelVeredicto(ContratoAcceso delContrato)
         {
             var veredicto = evento.VersionEsquema == 2 ? RecalcularCumplimientoInbound.Leer(evento.Payload) : null;
             var candidatos = 0;
             if (avisoV1SinDetalle)
                 (veredicto, candidatos) = RecuperarVeredictoV1(delContrato.Id, evento.OcurridoEnUtc, evidenciasDelContrato);
 
+            // El reparto de un veredicto de Trabajador a los demás contratos del Centro lleva la evidencia de su contrato. La
+            // valoración de un día pasado no lee evidencias de otros contratos, así que el aviso no puede degradar nada aquí:
+            // no se reconcilia el pasado (la observación de hoy sí incorpora sus «No apto»). Sin abrir ninguna subida.
+            if (veredicto is { EvidenciaId: { } ajena } && evidenciasDelContrato.All(e => e.Id != ajena))
+                return null;
+
             if (veredicto is { InstanteVeredictoUtc: { } instante, FechaEfectiva: { } fecha, EvidenciaId: { } evidenciaId }
                 && veredicto.ContratoAccesoId == delContrato.Id && fecha == DiaDeNegocio.De(instante)
                 && evidenciasDelContrato.SingleOrDefault(e => e.Id == evidenciaId) is { SoloConclusionAptitud: false } origen)
-                return new Alcance(fecha, origen.TrabajadorOrigenId ?? Guid.Empty, origen.TipoDocumentoId);
+                return new Alcance(fecha, origen.TrabajadorOrigenId ?? Guid.Empty);
 
             // Sin un veredicto cierto, lo más antiguo que el aviso puede afectar es su día, en cualquier fila del contrato.
             var diaDelAviso = DiaDeNegocio.De(APrecisionDePostgres(evento.OcurridoEnUtc));
@@ -175,12 +193,15 @@ public sealed class SuscriptorCumplimientoInbound(
                     + "en el contrato {ContratoAccesoId}: se revaloran sus requisitos desde {Desde} solo para degradar.",
                     evento.Id, candidatos, delContrato.Id, diaDelAviso);
             }
-            return new Alcance(diaDelAviso, null, null);
+            return new Alcance(diaDelAviso, null);
         }
 
         // La única vía que reescribe un día pasado a partir de un veredicto: min(estado grabado, valoración del día).
         // shortcut: N+1 dentro del cerrojo (una lectura del historial por fila del alcance), acotarlo cuando el volumen por
         // sujeto lo justifique.
+        // shortcut: los avisos de veredicto del contrato se leen enteros, con sus payloads, dentro del cerrojo. Filtrarlos por
+        // las evidencias del alcance exige buscar dentro del jsonb sin índice (no hay índice por AgregadoId ni por el payload),
+        // que no ahorra la lectura de la tabla; acotarlo con un índice propio (migración) cuando el volumen lo justifique.
         async Task ReconciliarHistorialAsync(ContratoAcceso delContrato, Alcance delVeredicto)
         {
             var avisos = (await escritura.LeerAvisosDeVeredictoAsync(delContrato.Id, Nombre, cancellationToken))
@@ -210,10 +231,16 @@ public sealed class SuscriptorCumplimientoInbound(
                         efectivo = guardado;
 
                     var objetivo = guardado;
-                    if (dia < hoy && Acredita(guardado)
-                        && await ValoracionAsync(participacion, fila, trabajador, delSujeto, dia) is { } valoracion
-                        && Gravedad(valoracion) > Gravedad(guardado))
-                        objetivo = valoracion;
+                    if (dia < hoy && guardado.Estado is not null
+                        && await ValoracionAsync(participacion, fila, trabajador, delSujeto, dia) is { } valoracion)
+                    {
+                        if (Gravedad(valoracion.Valor) > Gravedad(guardado))
+                            objetivo = valoracion.Valor;
+                        // A igual estado, la causa de la valoración (y el vencimiento que va con ella); a igual causa, nada.
+                        else if (valoracion.ParaLaCausa is { } paraLaCausa && paraLaCausa.Estado == guardado.Estado
+                            && paraLaCausa.Causa != guardado.Causa)
+                            objetivo = paraLaCausa;
+                    }
 
                     if (objetivo != efectivo
                         && fila.RegistrarCambioHistorico(objetivo.Estado, objetivo.Causa, objetivo.Vencimiento, dia) is { } cambio)
@@ -224,28 +251,46 @@ public sealed class SuscriptorCumplimientoInbound(
                 }
             }
 
-            // Sin requisito exigido ese día, o si revela salud, no hay valoración y se conserva lo grabado. Si la ventana del
-            // contrato o la participación no incluyen el día, se valora como retirada (con el contrato ya no Activo, el modelo
-            // no guarda desde cuándo dejó de contar: lo grabado dice cuándo contaba).
-            async Task<(string? Estado, string? Causa, DateOnly? Vencimiento)?> ValoracionAsync(
+            // Si la fila no contaba ese día tal como se conocía entonces (A1), o si revela salud, no hay valoración y se
+            // conserva lo grabado: en el primer caso ya es la retirada que se grabó al conocerla. Si con la configuración de hoy
+            // el requisito de la fila no se resuelve ese día (requisito quitado), no se puede valorar y el día baja a «No apto»:
+            // conservarlo dejaría en pie el Apto que sostenía una evidencia que ya no cuenta. Si se resuelve, se valora aunque
+            // hoy no admita el tipo de la evidencia del aviso: una equivalencia quitada después no oculta la fila.
+            // shortcut: un «No aplica» marcado después con vigencia retroactiva deja el requisito sin niveles y la valoración
+            // de ese día da Apto, así que no degrada lo grabado (como en main). No se fuerza «No apto», porque un «No aplica»
+            // vigente y conocido ese día da el mismo resultado y no se distinguen: ExcepcionRequisito no guarda cuándo se marcó
+            // o editó su vigencia. Pendiente de decisión.
+            // La causa, a igual estado, solo se reescribe si no depende de la espera del despacho: la valoración da la misma
+            // con cada evidencia aceptada desde su proceso que desde su veredicto. La espera decide si un día se acredita, no
+            // por qué no lo está: una validación procesada tarde no cambia el «vencido» ni el «sin documento» de un día ya
+            // observado; un rechazo sí deja «sin documento validado».
+            async Task<Valoracion?> ValoracionAsync(
                 ParticipacionContratoAcceso participacion, EstadoCumplimientoInbound fila, Guid? trabajador,
                 List<EvidenciaInbound> delSujeto, DateOnly dia)
             {
-                if (!VigenciaCumplimientoInbound.VentanaDelContratoIncluye(delContrato, dia)
-                    || !VigenciaCumplimientoInbound.ParticipacionEn(delContrato, participacion, dia))
-                    return default((string?, string?, DateOnly?));
+                if (!VigenciaCumplimientoInbound.ContabaSegunSeConocia(delContrato, participacion, dia))
+                    return null;
 
                 var inicioDelPeriodo = await InicioDelPeriodoDeExigenciasAsync(delContrato, delVeredicto.Desde, dia);
                 var deEseDia = await ExigenciasAsync(delContrato, inicioDelPeriodo);
                 var exigido = deEseDia.De(delContrato, EntidadDe(trabajador), trabajador)
                     .SingleOrDefault(r => r.TipoDocumentoId == fila.TipoDocumentoId);
-                if (exigido is null
-                    || delVeredicto.TipoDeLaEvidencia is { } tipo && !exigido.Niveles.Any(n => n.Tipos.Contains(tipo)))
-                    return null;
+                if (exigido is null)
+                    return new((nameof(EstadoAptitudInbound.NoApto), nameof(CausaNoAptitudInbound.SinDocumentoValidado), null), null);
 
                 var valorado = ValoradorRequisitoInbound.Evaluar([exigido], delSujeto, dia, SujetoDe(trabajador),
                     estaAceptada: e => CuentaEn(e, dia))[0];
-                return RevelaSalud(deEseDia, fila.TipoDocumentoId, valorado, delSujeto) ? null : Valor(valorado.Resultado);
+                if (RevelaSalud(deEseDia, fila.TipoDocumentoId, valorado, delSujeto))
+                    return null;
+
+                var valor = Valor(valorado.Resultado);
+                var sinEsperarAlProceso = ValoradorRequisitoInbound.Evaluar([exigido], delSujeto, dia, SujetoDe(trabajador),
+                    estaAceptada: e => EvidenciasInboundProyeccion.EstaAceptada(e)
+                        && DiaDeNegocio.De(APrecisionDePostgres(e.ValidadaEnUtc)) <= dia)[0];
+                var desdeSuVeredicto = Valor(sinEsperarAlProceso.Resultado);
+                var causaFirme = !RevelaSalud(deEseDia, fila.TipoDocumentoId, sinEsperarAlProceso, delSujeto)
+                    && desdeSuVeredicto.Estado == valor.Estado && desdeSuVeredicto.Causa == valor.Causa;
+                return new(valor, causaFirme ? valor : null);
             }
 
             bool CuentaEn(EvidenciaInbound evidencia, DateOnly dia)
@@ -428,7 +473,15 @@ public sealed class SuscriptorCumplimientoInbound(
     }
 
     /// <summary>Desde qué día y sobre qué filas reconcilia un aviso de veredicto (sin sujeto, todas las del contrato).</summary>
-    private sealed record Alcance(DateOnly Desde, Guid? Sujeto, Guid? TipoDeLaEvidencia);
+    private sealed record Alcance(DateOnly Desde, Guid? Sujeto);
+
+    /// <summary>
+    /// La valoración de un día pasado: <see cref="Valor"/> decide si baja; <see cref="ParaLaCausa"/>, a igual estado, la causa
+    /// (null si no se pudo valorar, con el requisito sin resolver).
+    /// </summary>
+    private sealed record Valoracion(
+        (string? Estado, string? Causa, DateOnly? Vencimiento) Valor,
+        (string? Estado, string? Causa, DateOnly? Vencimiento)? ParaLaCausa);
 
     private static bool Acredita((string? Estado, string? Causa, DateOnly? Vencimiento) valor) =>
         Gravedad(valor) is >= 0 and < (int)EstadoAptitudInbound.NoApto;

@@ -16,8 +16,8 @@ internal static class VigenciaCumplimientoInbound
     /// (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>): Activo y vigente ese día. Un contrato que ya no está
     /// Activo no cuenta en ningún día: el modelo no guarda desde cuándo dejó de estarlo, así que no se reconstruyen sus días
     /// anteriores para acreditarlos. Un veredicto procesado después reconcilia lo grabado en ellos solo para degradar
-    /// (<see cref="SuscriptorCumplimientoInbound"/>): lo grabado dice cuándo contaba, y la ventana del contrato
-    /// (<see cref="VentanaDelContratoIncluye"/>) acota los días que se valoran.
+    /// (<see cref="SuscriptorCumplimientoInbound"/>): lo grabado dice cuándo contaba, y
+    /// <see cref="ContabaSegunSeConocia"/> acota los días que se valoran.
     /// </summary>
     public static bool ContratoEn(ContratoAcceso contrato, DateOnly dia) =>
         contrato.Estado == EstadoContratoAcceso.Activo && VentanaDelContratoIncluye(contrato, dia);
@@ -32,24 +32,55 @@ internal static class VigenciaCumplimientoInbound
         participacion.TenantContratistaId is { } tec && contrato.ParticipacionVigenteDe(tec, dia)?.Id == participacion.Id;
 
     /// <summary>
+    /// ¿Contaba la fila de <paramref name="participacion"/> en <paramref name="dia"/> tal como se conocía ese día? Es lo que
+    /// la consulta a fecha muestra y lo que la reconciliación del historial valora (#393, opción A1 de la revisión): una
+    /// retirada de participación o un cierre real registrados después con una fecha anterior no borran lo que se grabó antes
+    /// de conocerlos, como ya pasaba con el fin pactado (<see cref="FinContratadoEn"/>). La retirada cuenta desde
+    /// <see cref="DiaEnQueSeConoceLaRetirada"/>; el cierre real no se mira, porque el contrato no guarda cuándo se finalizó:
+    /// el suscriptor graba la retirada el día del hecho de la finalización (o el día en que la observa), y lo grabado dice
+    /// hasta cuándo contaba. El fin pactado y el alta, que se conocen de antemano, sí acotan.
+    /// </summary>
+    public static bool ContabaSegunSeConocia(ContratoAcceso contrato, ParticipacionContratoAcceso participacion, DateOnly dia) =>
+        !contrato.EstaEliminado
+        && contrato.FechaInicio <= dia
+        && (FinContratadoEn(contrato, dia) is not { } fin || dia <= fin)
+        && participacion.TenantContratistaId is not null
+        && !participacion.EstaEliminado
+        && participacion.FechaAlta <= dia
+        && (participacion.Estado == EstadoParticipacionContrato.Activa
+            || participacion.Estado == EstadoParticipacionContrato.Retirada
+                && (dia < participacion.FechaRetirada || dia < DiaEnQueSeConoceLaRetirada(participacion)));
+
+    /// <summary>
+    /// El día de negocio en que se registró la retirada de <paramref name="participacion"/>. Sin marca de registro (datos
+    /// anteriores a ella), el día de la propia retirada.
+    /// </summary>
+    public static DateOnly? DiaEnQueSeConoceLaRetirada(ParticipacionContratoAcceso participacion) =>
+        participacion.RetiradaEnUtc is { } registrada ? DiaDeNegocio.De(registrada) : participacion.FechaRetirada;
+
+    /// <summary>
     /// Desde qué día deja de contar una participación que hoy no cuenta; sin otro dato, <paramref name="hoy"/>, el día en
-    /// que se observa. Un Finalizado venía de Activo y deja de contar el día del hecho de su finalización
+    /// que se observa. Una retirada vale desde su fecha, pero nunca antes del día en que se registró (A1, #393): lo grabado
+    /// antes de conocerla se conserva. Un Finalizado venía de Activo y deja de contar el día del hecho de su finalización
     /// (<paramref name="diaDeFinalizacion"/>, solo al procesar ese hecho), no al día siguiente de su cierre real: hasta
-    /// finalizarlo la aptitud lo contaba. Un Suspendido con cierre real (finalizado desde Suspendido) no contaba desde su
-    /// suspensión, y como tarde desde el día siguiente al cierre real. Desde ese día la fila no cuenta: el suscriptor retira
-    /// también lo grabado después sin conocer la retirada.
+    /// finalizarlo la aptitud lo contaba. El fin pactado se mira como se conocía cada día. Desde ese día la fila no cuenta:
+    /// el suscriptor retira también lo grabado después sin conocer la retirada.
     /// </summary>
     public static DateOnly FechaDeRetirada(ContratoAcceso contrato, ParticipacionContratoAcceso participacion, DateOnly hoy,
         DateOnly? diaDeFinalizacion = null)
     {
-        var fecha = participacion.FechaRetirada is { } retirada && retirada <= hoy ? retirada : hoy;
+        var fecha = hoy;
+        if (participacion.FechaRetirada is { } retirada && retirada <= hoy)
+        {
+            var conocida = DiaEnQueSeConoceLaRetirada(participacion) is { } registro && registro > retirada ? registro : retirada;
+            fecha = conocida < hoy ? conocida : hoy;
+        }
         if (contrato.Estado != EstadoContratoAcceso.Activo && diaDeFinalizacion is { } finalizado && finalizado < fecha)
             fecha = finalizado;
-        // shortcut: el modelo no guarda cuándo se suspendió un contrato, así que la retirada de un Suspendido se acota con
-        // su cierre real y no con la suspensión; mejorarlo cuando Suspender tenga comando y hecho fechados (B-18; hoy solo
-        // lo llama InboundDemoSeeder).
-        if (contrato.Estado == EstadoContratoAcceso.Suspendido && contrato.FechaCierreReal is { } cierre && cierre.AddDays(1) < fecha)
-            fecha = cierre.AddDays(1);
+        // shortcut: el modelo no guarda cuándo se suspendió ni cuándo se finalizó un contrato, así que la retirada de un
+        // Suspendido (o de un Finalizado cuyo hecho no es el aviso en curso) se fecha el día en que se observa, como en main;
+        // no se adelanta al día siguiente del cierre real, que puede ser anterior a lo grabado mientras el contrato contaba
+        // (A1, #393). Mejorarlo cuando Suspender tenga comando y hecho fechados (B-18; hoy solo lo llama InboundDemoSeeder).
         if (FinContratadoEn(contrato, hoy) is { } fin && fin < hoy)
         {
             var primerDiaFuera = fin.AddDays(1);

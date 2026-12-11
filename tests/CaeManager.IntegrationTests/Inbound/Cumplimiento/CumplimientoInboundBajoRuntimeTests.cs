@@ -448,6 +448,65 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task La_lectura_de_avisos_de_veredicto_devuelve_la_marca_de_proceso_de_este_suscriptor_y_no_la_de_otro()
+    {
+        // Revisión de #393, M4: la marca de proceso acota desde cuándo cuenta una evidencia al reconciliar un día pasado. Fija
+        // que la lectura devuelve el instante en que la procesó este suscriptor (no nulo, no el del registro del aviso) y que
+        // la marca de otro suscriptor no cuenta como suya.
+        var martes = DiaDeNegocio.Hoy();
+        var lunes = martes.AddDays(-1);
+        var domingo = lunes.AddDays(-1);
+        var reloj = new Reloj(domingo);
+        var tce = new Tenant("Tenant TCE de marcas de proceso");
+        var tec = new Tenant("Tenant TEC de marcas de proceso");
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(contexto, tec.Id, domingo, reloj, conEvidencias: false);
+        var evidencia = EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(contrato.Id, tec.Id, Guid.NewGuid(), Guid.NewGuid()), tipos[0].Id,
+            new EvidenciaInbound.Sujeto(null, "Empresa contratista de prueba", null), domingo.AddDays(-15), martes.AddDays(30),
+            false, null, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+            Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(domingo).AddHours(8));
+        contexto.EvidenciasInbound.Add(evidencia);
+        await contexto.SaveChangesAsync();
+
+        // Dos avisos favorables registrados el domingo a horas distintas: el primero lo procesa este suscriptor el lunes, y
+        // los dos los procesa otro suscriptor el domingo.
+        var repositorio = new EvidenciaInboundRepository(contexto, reloj);
+        reloj.FijarInstante(DiaDeNegocio.InicioEnUtc(domingo).AddHours(9));
+        await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, CancellationToken.None);
+        await contexto.SaveChangesAsync();
+        reloj.FijarInstante(DiaDeNegocio.InicioEnUtc(domingo).AddHours(11));
+        await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, CancellationToken.None);
+        await contexto.SaveChangesAsync();
+        var avisos = await contexto.EventosIntegracion.AsNoTracking()
+            .Where(e => e.AgregadoId == contrato.Id && e.Tipo == RecalcularCumplimientoInbound.TipoPorVeredicto)
+            .OrderBy(e => e.OcurridoEnUtc).Select(e => e.Id).ToListAsync();
+        avisos.Should().HaveCount(2);
+        // El nombre estable de SuscriptorCumplimientoInbound, con el que el despachador guarda su marca.
+        const string suscriptor = "Inbound.EstadoCumplimiento";
+        var procesadoElLunes = DiaDeNegocio.InicioEnUtc(lunes).AddHours(7);
+        var procesadoPorOtro = DiaDeNegocio.InicioEnUtc(domingo).AddHours(12);
+        // La marca del otro suscriptor se graba antes, para que una lectura sin filtro por suscriptor la encuentre primero.
+        contexto.ProcesamientosEventoBandejaSalida.Add(ProcesamientoEventoBandejaSalida.Registrar(avisos[0], "Otro.Suscriptor", procesadoPorOtro));
+        contexto.ProcesamientosEventoBandejaSalida.Add(ProcesamientoEventoBandejaSalida.Registrar(avisos[1], "Otro.Suscriptor", procesadoPorOtro));
+        await contexto.SaveChangesAsync();
+        contexto.ProcesamientosEventoBandejaSalida.Add(ProcesamientoEventoBandejaSalida.Registrar(avisos[0], suscriptor, procesadoElLunes));
+        await contexto.SaveChangesAsync();
+
+        var leidos = await ((IEstadoCumplimientoInboundContext)contexto)
+            .LeerAvisosDeVeredictoAsync(contrato.Id, suscriptor, CancellationToken.None);
+
+        leidos.Select(a => a.EventoId).Should().BeEquivalentTo(avisos);
+        leidos.Single(a => a.EventoId == avisos[0]).ProcesadoEnUtc.Should().Be(procesadoElLunes,
+            "es la marca de este suscriptor, no el registro del aviso ni la del otro");
+        leidos.Single(a => a.EventoId == avisos[1]).ProcesadoEnUtc.Should().BeNull("solo lo procesó otro suscriptor");
+    }
+
+    [Fact]
     public async Task La_pasada_diaria_retira_la_proyeccion_al_pasar_el_fin_pactado_del_contrato()
     {
         // Solo el día de partida sale del reloj real, como en los tests vecinos: la siembra, el despacho, la pasada y la

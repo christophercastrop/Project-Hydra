@@ -42,9 +42,9 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
 
         var contratoVisible = await contratos.AsNoTracking().Include(c => c.Participaciones).Include(c => c.HistorialVigencia)
             .SingleOrDefaultAsync(cancellationToken);
-        if (contratoVisible is null || !VigenciaCumplimientoInbound.VentanaDelContratoIncluye(contratoVisible, request.Fecha)
-            || !contratoVisible.Participaciones.Any(p => p.Id == request.ParticipacionId
-                && VigenciaCumplimientoInbound.ParticipacionEn(contratoVisible, p, request.Fecha)))
+        // Como se conocía ese día (A1, #393): una retirada o un cierre real registrados después no ocultan lo grabado antes.
+        if (contratoVisible is null || !contratoVisible.Participaciones.Any(p => p.Id == request.ParticipacionId
+                && VigenciaCumplimientoInbound.ContabaSegunSeConocia(contratoVisible, p, request.Fecha)))
             return null;
 
         var trabajador = request.TrabajadorOrigenId ?? Guid.Empty;
