@@ -37,7 +37,10 @@ public static class InformacionCentroTecEndpoints
             {
                 AuthenticationSchemes = IdentityConstants.ApplicationScheme,
                 Roles = Roles.Administrador,
-            });
+            })
+            // Con encargo de administración no pleno el área AutorizacionesLectura está excluida: la consulta ya lo niega, y la ruta
+            // tampoco se abre.
+            .ExcluidoDelEncargoDeAdministracion();
         return endpoints;
     }
 
