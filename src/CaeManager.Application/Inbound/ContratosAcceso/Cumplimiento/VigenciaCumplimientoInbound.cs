@@ -18,6 +18,8 @@ internal static class VigenciaCumplimientoInbound
     /// anteriores. Ante un veredicto procesado después falla cerrado: una validación sin reconstruir solo puede dejar días no
     /// aptos de más, y un rechazo de un día de la ventana del contrato adelanta a ese día la retirada de lo que cambia
     /// (<see cref="RechazoQueRetira"/>, <see cref="FechaDeRetirada"/>), porque degradar antes nunca anticipa una acreditación.
+    /// Las filas que ese rechazo no retira conservan lo grabado después de su día solo si el rechazo no lo desmiente: el
+    /// suscriptor las revisa para degradar los días en que tienen grabada una acreditación.
     /// </summary>
     public static bool ContratoEn(ContratoAcceso contrato, DateOnly dia) =>
         contrato.Estado == EstadoContratoAcceso.Activo && VentanaDelContratoIncluye(contrato, dia);

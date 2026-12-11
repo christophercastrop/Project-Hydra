@@ -26,7 +26,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 /// <para>
 /// Un veredicto procesado después de su día revisa, solo para degradar, todas las filas grabadas del sujeto cuyo requisito
 /// admite el tipo documental de la evidencia, también las de participaciones, contratos o requisitos que empiezan después
-/// de ese día. Un aviso v1 cuyo veredicto no se identifica con certeza no adivina el candidato: revisa así, solo para
+/// de ese día y las de un contrato que ya no está Activo, en los días en que tienen grabada una acreditación. Un aviso v1 cuyo veredicto no se identifica con certeza no adivina el candidato: revisa así, solo para
 /// degradar, todos los requisitos del contrato desde su día, con los avisos v2 posteriores a él, y queda registrado.
 /// </para>
 /// <para>
@@ -89,13 +89,18 @@ public sealed class SuscriptorCumplimientoInbound(
                 var soloRetirar = !VigenciaCumplimientoInbound.ContratoEn(contrato, fecha);
                 var exigencias = await ExigenciasAsync(contrato, fecha);
                 var delSujeto = delContrato.Where(e => e.TrabajadorOrigenId == origen.TrabajadorOrigenId).ToList();
-                var admiteDetalle = RecalcularCumplimientoInbound.AdmiteDetalleDelVeredicto(exigencias.Tipo(origen.TipoDocumentoId)?.Sensibilidad);
+                // La sensibilidad es la del tipo de la evidencia, no la de las capas que cuentan el día del veredicto: un requisito
+                // que empieza después (una Actividad o un contrato posteriores) puede pedir un tipo que ese día no pedía nadie.
+                var tipoDeLaEvidencia = await tipos.TiposDocumento.AsNoTracking()
+                    .SingleOrDefaultAsync(t => t.Id == origen.TipoDocumentoId, cancellationToken);
+                var admiteDetalle = RecalcularCumplimientoInbound.AdmiteDetalleDelVeredicto(tipoDeLaEvidencia?.Sensibilidad);
                 var exigidos = reconstruye && admiteDetalle
                     ? exigencias.De(contrato, EntidadDe(origen.TrabajadorOrigenId), origen.TrabajadorOrigenId)
                         .Where(r => r.Niveles.Any(n => n.Tipos.Contains(origen.TipoDocumentoId))).ToList()
                     : [];
-                // Un contrato Activo en el que el día del veredicto aún no contaba puede tener días posteriores grabados.
-                var revisaPosteriores = admiteDetalle && fecha < hoy && contrato.Estado == EstadoContratoAcceso.Activo;
+                // Un contrato en el que el día del veredicto aún no contaba, o que ya no está Activo, puede tener días posteriores
+                // grabados que el bucle del día no cubre.
+                var revisaPosteriores = admiteDetalle && fecha < hoy;
                 // La bandeja conserva los veredictos previos aunque la evidencia se haya vuelto a validar o rechazar.
                 var inicioUtc = DiaDeNegocio.InicioEnUtc(fecha);
                 var corteUtc = DiaDeNegocio.InicioEnUtc(fecha.AddDays(1));
@@ -170,18 +175,24 @@ public sealed class SuscriptorCumplimientoInbound(
                 {
                     // Las filas del sujeto que el bucle anterior no cubre (participación, contrato o requisito que empiezan
                     // después del día del veredicto) pueden tener grabado un Apto que el veredicto desmiente: se revisan
-                    // solo para degradar, y solo los días en que su requisito admite el tipo de la evidencia.
+                    // solo para degradar, y solo los días en que su requisito admite el tipo de la evidencia. Un contrato que ya
+                    // no está Activo no cuenta ningún día (ContratoEn) y no guarda desde cuándo dejó de contar: sus filas se
+                    // revisan los días en que tienen grabada una acreditación, que es cuando contaban. La revisión solo baja lo
+                    // grabado (ReconciliarPosterioresAsync sin arrastre) y no escribe en un día sin acreditación grabada. Lo que
+                    // un rechazo ya retira (RechazoQueRetira) no se revisa: se retira entero.
                     var sujetoDeLaFila = origen.TrabajadorOrigenId ?? Guid.Empty;
+                    var activo = contrato.Estado == EstadoContratoAcceso.Activo;
                     foreach (var (clave, fila) in actuales)
                     {
                         if (clave.TrabajadorOrigenId != sujetoDeLaFila || fila.SoloEstadoActual || historicos.ContainsKey(clave)
+                            || retiradasPorRechazo.ContainsKey(clave)
                             || contrato.Participaciones.SingleOrDefault(p => p.Id == fila.ParticipacionId) is not { } participacion)
                             continue;
 
                         historicos.Add(clave, new Reconstruido(fecha, null,
                             EnDia(origen.TrabajadorOrigenId, fila.TipoDocumentoId, fecha, delSujeto, porEvidencia, origen.TipoDocumentoId),
-                            dia => VigenciaCumplimientoInbound.ContratoEn(contrato, dia)
-                                && VigenciaCumplimientoInbound.ParticipacionEn(contrato, participacion, dia)));
+                            dia => !activo || (VigenciaCumplimientoInbound.ContratoEn(contrato, dia)
+                                && VigenciaCumplimientoInbound.ParticipacionEn(contrato, participacion, dia))));
                     }
                 }
             }
@@ -337,7 +348,9 @@ public sealed class SuscriptorCumplimientoInbound(
                     .Select(e => new { Desde = (DateOnly?)e.VigenteDesde, Hasta = e.VigenteHasta }).ToListAsync(cancellationToken);
                 var ajustes = await plantillas.AjustesRequisitoContrato.AsNoTracking().Where(a => a.ContratoAccesoId == delContrato.Id)
                     .Select(a => new { Desde = (DateOnly?)a.VigenteDesde, Hasta = a.VigenteHasta }).ToListAsync(cancellationToken);
-                fechasDeCambioDeExigencias = [];
+                // Antes del inicio del contrato no cuenta ninguna de sus Actividades (ActividadCuentaEn): el inicio también
+                // cambia lo exigido.
+                fechasDeCambioDeExigencias = [delContrato.FechaInicio];
                 foreach (var ventana in actividades.Concat(excepciones).Concat(ajustes))
                 {
                     if (ventana.Desde is { } inicio)
