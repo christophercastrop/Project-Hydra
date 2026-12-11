@@ -152,9 +152,9 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
     /// contrato Finalizado, Cancelado o Suspendido con cierre real no recibe su primer vínculo; el Activo sí (control).
     /// </summary>
     [Theory]
-    [InlineData("Finalizado", """ "Estado" = 'Finalizado', "FechaCierreReal" = CURRENT_DATE """, false)]
+    [InlineData("Finalizado", """ "Estado" = 'Finalizado', "FechaCierreReal" = @hoy """, false)]
     [InlineData("Cancelado", """ "Estado" = 'Cancelado' """, false)]
-    [InlineData("SuspendidoFinalizado", """ "Estado" = 'Suspendido', "FechaCierreReal" = CURRENT_DATE """, false)]
+    [InlineData("SuspendidoFinalizado", """ "Estado" = 'Suspendido', "FechaCierreReal" = @hoy """, false)]
     [InlineData("Activo", """ "Estado" = 'Activo' """, true)]
     public async Task Un_UPDATE_directo_no_vincula_un_contrato_cerrado(string caso, string cerrar, bool vincula)
     {
@@ -163,6 +163,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         await using (var preparar = new NpgsqlCommand($"""UPDATE public."ContratosAcceso" SET {cerrar} WHERE "Id" = @id""", conexion))
         {
             preparar.Parameters.AddWithValue("id", _contrato);
+            preparar.Parameters.AddWithValue("hoy", DiaDeNegocio.Hoy());
             (await preparar.ExecuteNonQueryAsync()).Should().Be(1, caso);
         }
 

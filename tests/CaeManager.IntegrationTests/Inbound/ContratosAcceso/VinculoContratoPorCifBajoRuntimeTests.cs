@@ -137,9 +137,10 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         {
             await cierre.OpenAsync();
             await using var cerrar = new NpgsqlCommand(
-                """SET lock_timeout = '1s'; UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = CURRENT_DATE WHERE "Id" = @id""",
+                """SET lock_timeout = '1s'; UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = @hoy WHERE "Id" = @id""",
                 cierre);
             cerrar.Parameters.AddWithValue("id", _contrato);
+            cerrar.Parameters.AddWithValue("hoy", DiaDeNegocio.Hoy());
             var ejecutar = () => cerrar.ExecuteNonQueryAsync();
             (await ejecutar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable,
                 "el vínculo retiene la fila del contrato desde su lectura (FOR UPDATE)");
@@ -166,10 +167,11 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         await cierre.OpenAsync();
         await using var transaccion = await cierre.BeginTransactionAsync();
         await using (var cerrar = new NpgsqlCommand(
-                         """UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = CURRENT_DATE WHERE "Id" = @id""",
+                         """UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = @hoy WHERE "Id" = @id""",
                          cierre, transaccion))
         {
             cerrar.Parameters.AddWithValue("id", _contrato);
+            cerrar.Parameters.AddWithValue("hoy", DiaDeNegocio.Hoy());
             (await cerrar.ExecuteNonQueryAsync()).Should().Be(1);
         }
 
