@@ -224,6 +224,53 @@ public class VincularTenantContratistaCommandTests
         _unitOfWork.VecesGuardado.Should().Be(1);
     }
 
+    /// <summary>
+    /// R3-02 por cualquier vía (Chris, 2026-12-10): con una referencia vigente y elegible, el atajo tampoco vincula un
+    /// contrato Cancelado o Finalizado, ni el Suspendido finalizado; el mismo error que el vínculo por CIF, sin consultar la
+    /// elegibilidad ni guardar. Control: el Suspendido sin cierre se vincula.
+    /// </summary>
+    [Theory]
+    [InlineData("Finalizado", false)]
+    [InlineData("Cancelado", false)]
+    [InlineData("SuspendidoFinalizado", false)]
+    [InlineData("Suspendido", true)]
+    public async Task El_atajo_no_vincula_un_contrato_cerrado(string caso, bool abierto)
+    {
+        var tenantTec = Guid.NewGuid();
+        Contrato(_empresaContratista, tenantTec, new DateOnly(2026, 1, 1));
+        var cierre = new DateOnly(2026, 6, 1);
+        switch (caso)
+        {
+            case "Finalizado":
+                _contrato.Finalizar(cierre, cierre);
+                break;
+            case "Cancelado":
+                _contrato.Cancelar(new DateOnly(2026, 2, 1), tieneActividad: false);
+                break;
+            case "SuspendidoFinalizado":
+                _contrato.Suspender();
+                _contrato.Finalizar(cierre, cierre);
+                break;
+            default:
+                _contrato.Suspender();
+                break;
+        }
+
+        var resultado = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        if (abierto)
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            _contrato.TenantContratistaId.Should().Be(tenantTec);
+            return;
+        }
+
+        resultado.Error.Should().Be(VinculoTenantContratistaErrores.ContratoCerrado);
+        _contrato.TenantContratistaId.Should().BeNull();
+        _elegibilidad.Consultas.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
     [Fact]
     public async Task El_atajo_con_un_Tenant_TEC_de_referencia_que_ya_no_es_elegible_responde_sin_coincidencia_y_no_escribe()
     {

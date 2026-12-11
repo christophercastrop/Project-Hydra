@@ -97,6 +97,31 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// R3-02 por cualquier vía (Chris, 2026-12-10), bajo <c>cae_app_runtime</c>: con la referencia vigente del control de
+    /// arriba, el atajo no vincula el contrato si está Finalizado. Se finaliza con la identidad propietaria, como haría una
+    /// normalización (el disparador del cierre admite Activo → Finalizado con cierre real).
+    /// </summary>
+    [Fact]
+    public async Task Con_el_contrato_Finalizado_el_atajo_no_lo_vincula()
+    {
+        await using (var conexion = new NpgsqlConnection(_cadena))
+        {
+            await conexion.OpenAsync();
+            await using var finalizar = new NpgsqlCommand(
+                """UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = @hoy WHERE "Id" = @id""", conexion);
+            finalizar.Parameters.AddWithValue("hoy", DiaDeNegocio.Hoy());
+            finalizar.Parameters.AddWithValue("id", _contrato);
+            (await finalizar.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+
+        resultado.Error.Should().Be(VinculoTenantContratistaErrores.ContratoCerrado);
+        (await TenantTecDelContratoAsync()).Should().BeNull();
+    }
+
+    /// <summary>
     /// El caso del defecto: la referencia termina, el CIF de la Empresa contratista se corrige (ya nada lo bloquea) y el atajo
     /// sobre el otro contrato no vincula con el Tenant TEC de antes de la corrección. La pantalla tampoco lo ofrece.
     /// </summary>
