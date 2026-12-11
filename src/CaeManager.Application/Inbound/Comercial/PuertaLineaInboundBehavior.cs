@@ -36,7 +36,9 @@ namespace CaeManager.Application.Inbound.Comercial;
 /// <b>La salida de portería no pasa por la puerta</b> (<see cref="RegistrarSalidaCommand"/>; O0-3, DECISION_LOG del
 /// 2026-11-25: «Sí, siempre puede salir»). Con una entrada abierta, la salida se registra siempre, también después de la
 /// baja de la línea; si la puerta la negara, la bitácora de quién está dentro quedaría con la entrada abierta para siempre.
-/// Su handler sigue exigiendo la entrada abierta de esa credencial en ese Centro, así que no abre ningún acceso nuevo.
+/// Su handler conserva sus guardas y solo registra una salida, así que no abre ningún acceso nuevo: exige la capacidad, un
+/// Centro autorizado, una credencial verificable y la entrada abierta del mismo Trabajador y del mismo Tenant TEC en ese
+/// Centro; si la credencial solo vale para salir, además, que esa entrada abierta sea de esa misma credencial.
 /// </para>
 ///
 /// <para>
@@ -63,6 +65,9 @@ public sealed class PuertaLineaInboundBehavior<TRequest, TResponse>(IServiceProv
                 servicios.GetRequiredService<ILineaInboundQueryContext>(), tenantId, ahora, cancellationToken))
             return Denegar();
 
+        // residual: la puerta garantiza que la línea Inbound esté vigente al admitir el comando, como cualquier guarda de
+        // autorización del pipeline; no la vuelve a mirar en el handler ni la bloquea. Un comando admitido justo antes de que se
+        // confirme la baja de la línea termina; la baja rige para todo comando que se admita después (ronda 1 de Codex, #487).
         return await next(cancellationToken);
     }
 
