@@ -130,10 +130,14 @@ public class CrearContratoAccesoCommandHandler(
 
         // El contacto se repite aquí, después de la autoridad: el handler no depende de que el pipeline haya ejecutado el
         // validador, y el dominio lanza en vez de devolver un fallo. El formato del correo lo comprueba el validador.
-        if (string.IsNullOrWhiteSpace(request.ContactoNombre) || request.ContactoNombre.Trim().Length > ContratoAcceso.LongitudMaximaContactoNombre)
+        if (string.IsNullOrWhiteSpace(request.ContactoNombre))
             return Result.Fallo<Guid>(ContratoAccesoErrores.ContactoNombreObligatorio);
-        if (string.IsNullOrWhiteSpace(request.ContactoCorreo) || request.ContactoCorreo.Trim().Length > ContratoAcceso.LongitudMaximaContactoCorreo)
+        if (request.ContactoNombre.Trim().Length > ContratoAcceso.LongitudMaximaContactoNombre)
+            return Result.Fallo<Guid>(ContratoAccesoErrores.ContactoNombreDemasiadoLargo);
+        if (string.IsNullOrWhiteSpace(request.ContactoCorreo))
             return Result.Fallo<Guid>(ContratoAccesoErrores.ContactoCorreoObligatorio);
+        if (request.ContactoCorreo.Trim().Length > ContratoAcceso.LongitudMaximaContactoCorreo)
+            return Result.Fallo<Guid>(ContratoAccesoErrores.ContactoCorreoDemasiadoLargo);
 
         var contrato = ContratoAcceso.Crear(
             request.ClienteEmpresarialId, request.CentroId, request.EmpresaContratistaId, request.FechaInicio, request.FechaFin, request.Notas,

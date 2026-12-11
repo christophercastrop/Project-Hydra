@@ -154,15 +154,19 @@ public class ContratoAccesoAutorizacionTests
         guardado.ContactoCorreo.Should().Be("administracion@contratista.example");
     }
 
-    [Fact]
-    public async Task Crear_con_un_contacto_demasiado_largo_falla_sin_guardar()
+    [Theory]
+    [InlineData(true, "ContratoAcceso.ContactoNombreDemasiadoLargo")]
+    [InlineData(false, "ContratoAcceso.ContactoCorreoDemasiadoLargo")]
+    public async Task Crear_con_un_contacto_demasiado_largo_falla_sin_guardar(bool nombreLargo, string codigo)
     {
+        var nombre = nombreLargo ? new string('a', ContratoAcceso.LongitudMaximaContactoNombre + 1) : ContactoNombre;
+        var correo = nombreLargo ? ContactoCorreo : new string('a', ContratoAcceso.LongitudMaximaContactoCorreo + 1);
         var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
             new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
-                ContactoNombre: new string('a', ContratoAcceso.LongitudMaximaContactoNombre + 1), ContactoCorreo: ContactoCorreo),
+                ContactoNombre: nombre, ContactoCorreo: correo),
             CancellationToken.None);
 
-        resultado.Error.Codigo.Should().Be("ContratoAcceso.ContactoNombreObligatorio");
+        resultado.Error.Codigo.Should().Be(codigo);
         _unitOfWork.VecesGuardado.Should().Be(0);
     }
 

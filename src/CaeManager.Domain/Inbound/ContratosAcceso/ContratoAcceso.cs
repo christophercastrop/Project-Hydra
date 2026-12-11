@@ -420,8 +420,11 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     {
         ExigirEstado("fijar el contacto de la Empresa contratista",
             EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
-        ContactoNombre = NormalizarContacto(nombre, LongitudMaximaContactoNombre, nameof(nombre));
-        ContactoCorreo = NormalizarContacto(correo, LongitudMaximaContactoCorreo, nameof(correo));
+        // Se normalizan los dos antes de asignar: si uno no vale, el contrato no queda con el contacto a medias.
+        var nombreNormalizado = NormalizarContacto(nombre, LongitudMaximaContactoNombre, nameof(nombre));
+        var correoNormalizado = NormalizarContacto(correo, LongitudMaximaContactoCorreo, nameof(correo));
+        ContactoNombre = nombreNormalizado;
+        ContactoCorreo = correoNormalizado;
     }
 
     private static string NormalizarContacto(string valor, int longitudMaxima, string parametro)

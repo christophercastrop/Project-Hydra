@@ -19,6 +19,14 @@ public static class ContratoAccesoErrores
     public static Error ContactoCorreoObligatorio =>
         Error.Crear("ContratoAcceso.ContactoCorreoObligatorio", "Indica el correo del contacto de la Empresa contratista.");
 
+    public static Error ContactoNombreDemasiadoLargo =>
+        Error.Crear("ContratoAcceso.ContactoNombreDemasiadoLargo",
+            "El nombre del contacto de la Empresa contratista admite como mucho 200 caracteres.");
+
+    public static Error ContactoCorreoDemasiadoLargo =>
+        Error.Crear("ContratoAcceso.ContactoCorreoDemasiadoLargo",
+            "El correo del contacto de la Empresa contratista admite como mucho 254 caracteres.");
+
     public static Error ContactoCorreoNoValido =>
         Error.Crear("ContratoAcceso.ContactoCorreoNoValido", "Introduce un correo electrónico válido.");
 

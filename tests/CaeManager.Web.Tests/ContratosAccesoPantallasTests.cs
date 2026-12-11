@@ -105,6 +105,8 @@ public class ContratosAccesoPantallasTests : BunitContext
 
         /// <summary>Lo que responde FijarCondicionesContratoAccesoCommand: por defecto, fijadas.</summary>
         public Func<FijarCondicionesContratoAccesoCommand, Result> RespuestaCondiciones { get; init; } = _ => Result.Exito();
+        /// <summary>Lo que responde CrearContratoAccesoCommand: por defecto, el contrato creado. Puede lanzar, como el pipeline.</summary>
+        public Func<CrearContratoAccesoCommand, Result<Guid>> RespuestaCrear { get; init; } = _ => Result.Exito(ContratoId);
         public ListaSegura<object> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -139,7 +141,7 @@ public class ContratosAccesoPantallasTests : BunitContext
                 FijarCondicionesContratoAccesoCommand c => RespuestaCondiciones(c),
                 ObtenerEmpresasContratistasQuery => EmpresasContratistas,
                 DarDeAltaEmpresaContratistaCommand => RespuestaAltaEmpresa,
-                CrearContratoAccesoCommand => Result.Exito(ContratoId),
+                CrearContratoAccesoCommand c => RespuestaCrear(c),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             });
         }
@@ -1149,16 +1151,69 @@ public class ContratosAccesoPantallasTests : BunitContext
         contacto.QuerySelectorAll("input")[1].GetAttribute("type").Should().Be("email");
     }
 
+    // Empresa contratista y contacto en el paso 1; Centro y fecha de inicio en el paso 2. Deja el cajón en el paso 2.
+    private static async Task RellenarAltaAsync(IRenderedComponent<ContratosAccesoLista> cut, string nombre, string correo)
+    {
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        if (nombre.Length > 0)
+            await EscribirContactoAsync(cut, 0, nombre);
+        if (correo.Length > 0)
+            await EscribirContactoAsync(cut, 1, correo);
+        await BotonPie(cut, "Continuar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = CentroId.ToString() });
+        // CampoFecha aplica la fecha al teclearla entera (dd/mm/aaaa), como en AccionCenterTests.
+        await cut.FindAll("input[data-campo-fecha]")[0].InputAsync(new ChangeEventArgs { Value = "01/12/2026" });
+    }
+
+    [Theory]
+    [InlineData("Javier Lacasa Pérez", "")]
+    [InlineData("", "administracion@montajesmoncayo.example")]
+    public async Task Con_todo_lo_demas_completo_sin_el_contacto_entero_no_se_da_de_alta(string nombre, string correo)
+    {
+        var cut = await AbrirAltaAsync();
+
+        await RellenarAltaAsync(cut, nombre, correo);
+
+        BotonPie(cut, "Dar de alta contrato de acceso").HasAttribute("disabled").Should().BeTrue(
+            "Empresa contratista, Centro y fecha de inicio están; solo falta parte del contacto");
+    }
+
     [Fact]
-    public async Task Sin_el_contacto_completo_no_se_da_de_alta_pero_se_puede_continuar()
+    public async Task Con_el_contacto_entero_y_lo_demas_completo_se_puede_dar_de_alta()
+    {
+        var cut = await AbrirAltaAsync();
+
+        await RellenarAltaAsync(cut, "Javier Lacasa Pérez", "administracion@montajesmoncayo.example");
+
+        BotonPie(cut, "Dar de alta contrato de acceso").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_correo_del_contacto_rechazado_al_dar_de_alta_vuelve_al_paso_1_con_el_error_en_el_campo()
+    {
+        var mediador = new MediadorDePrueba
+        {
+            RespuestaCrear = _ => throw new FluentValidation.ValidationException(
+                [new FluentValidation.Results.ValidationFailure(nameof(CrearContratoAccesoCommand.ContactoCorreo), "Introduce un correo electrónico válido.")]),
+        };
+        var cut = await AbrirAltaAsync(mediador);
+        await RellenarAltaAsync(cut, "Javier Lacasa Pérez", "no-es-un-correo");
+
+        await BotonPie(cut, "Dar de alta contrato de acceso").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Markup.Should().NotContain("Tipo de contrato", "el error es del paso 1"), TimeSpan.FromSeconds(5));
+        cut.Find("[data-pieza=contacto-contratista]").TextContent.Should().Contain("Introduce un correo electrónico válido.");
+    }
+
+    [Fact]
+    public async Task Sin_el_contacto_completo_se_puede_continuar()
     {
         var cut = await AbrirAltaAsync();
         await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
         await EscribirContactoAsync(cut, 0, "Javier Lacasa Pérez");
 
         BotonPie(cut, "Continuar").HasAttribute("disabled").Should().BeFalse("el contacto se exige al dar de alta, no al cambiar de paso");
-        BotonPie(cut, "Dar de alta contrato de acceso").HasAttribute("disabled").Should().BeTrue("falta el correo del contacto");
-        BotonPie(cut, "Dar de alta contrato de acceso").GetAttribute("title").Should().Contain("con su contacto");
     }
 
     [Fact]
@@ -1166,13 +1221,7 @@ public class ContratosAccesoPantallasTests : BunitContext
     {
         var mediador = new MediadorDePrueba();
         var cut = await AbrirAltaAsync(mediador);
-        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
-        await EscribirContactoAsync(cut, 0, "  Javier Lacasa Pérez ");
-        await EscribirContactoAsync(cut, 1, " administracion@montajesmoncayo.example ");
-        await BotonPie(cut, "Continuar").ClickAsync(new MouseEventArgs());
-        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
-        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = CentroId.ToString() });
-        await cut.FindAll("input[type=date]")[0].ChangeAsync(new ChangeEventArgs { Value = "2026-12-01" });
+        await RellenarAltaAsync(cut, "  Javier Lacasa Pérez ", " administracion@montajesmoncayo.example ");
 
         await BotonPie(cut, "Dar de alta contrato de acceso").ClickAsync(new MouseEventArgs());
 
