@@ -469,8 +469,8 @@ public class InformacionCentroHandlersTests
         var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
         var tecVisible = ContratoConTenantTec(escenario, visible.Id, new Empresa("Montajes Moncayo S.L.", "B10380194"));
         var tecDeOtroCliente = ContratoConTenantTec(escenario, otroCliente.Id, new Empresa("Instalaciones Ebro S.L.", "B10380202"));
-        // Un acuse sin ninguna Participación legible en el Centro (p. ej., su contrato se canceló y se dio de baja): sin acceso total no
-        // hay contrato visible que justifique al firmante; solo con acceso total sale como antes.
+        // Un acuse sin ninguna Participación legible en el Centro (p. ej., su contrato se canceló y se dio de baja): no hay contrato
+        // visible que justifique al firmante, tampoco con acceso total.
         var tecSinParticipacion = Guid.NewGuid();
         var acusadoEn = DateTime.UtcNow.AddHours(-2);
         foreach (var tec in new[] { tecVisible, tecDeOtroCliente, tecSinParticipacion })
@@ -493,14 +493,107 @@ public class InformacionCentroHandlersTests
             }, $"con el papel {papel}");
         }
 
-        // El control: con acceso total se nombran las dos Empresas contratistas y el firmante del acuse sin Participación sale.
-        (await ListarTceAsync(escenario, new AlcanceDatosServiceFalso(), PapelActivo.TenantDeOrigen)).Should().ContainSingle()
-            .Which.Empresas.Should().BeEquivalentTo(new[]
-            {
-                new AcuseEmpresaContratistaDto(tecVisible, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
-                new AcuseEmpresaContratistaDto(tecDeOtroCliente, "Instalaciones Ebro S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
-                new AcuseEmpresaContratistaDto(tecSinParticipacion, null, false, acusadoEn, "Ana Pérez", "Gerente", false),
-            });
+        // Con acceso total se nombran las dos Empresas contratistas, pero el acuse sin Participación legible conserva la fila sin
+        // firmante: una sola regla, sin excepción para el acceso total (revisión Codex de la #520, ronda 1, MEDIA 1).
+        foreach (var papel in new[] { PapelActivo.TenantDeOrigen, PapelActivo.Inbound })
+        {
+            (await ListarTceAsync(escenario, new AlcanceDatosServiceFalso(), papel)).Should().ContainSingle()
+                .Which.Empresas.Should().BeEquivalentTo(new[]
+                {
+                    new AcuseEmpresaContratistaDto(tecVisible, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
+                    new AcuseEmpresaContratistaDto(tecDeOtroCliente, "Instalaciones Ebro S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
+                    new AcuseEmpresaContratistaDto(tecSinParticipacion, null, false, acusadoEn, null, null, false),
+                }, $"con acceso total y el papel {papel}");
+        }
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #520, ronda 1 (BAJA): un mismo Tenant TEC con una Participación en un contrato visible y otra en uno
+    /// oculto. La razón social y el firmante salen de la visible aunque no esté vigente; si se espera su acuse lo decide la
+    /// vigente, aunque esté en el contrato oculto. Sin la visible, la fila se conserva sin nombre ni firmante.
+    /// </summary>
+    [Theory]
+    [InlineData(PapelActivo.Inbound)]
+    [InlineData(PapelActivo.TenantDeOrigen)]
+    public async Task Con_Participaciones_visibles_y_ocultas_del_mismo_Tenant_TEC_el_nombre_sale_de_la_visible_y_la_expectativa_de_todas(
+        PapelActivo papel)
+    {
+        var escenario = EscenarioListadoTce();
+        var visible = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
+        var moncayo = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        var ebro = new Empresa("Instalaciones Ebro S.L.", "B10380202");
+        // La visible empieza dentro de cinco días (presentable, no vigente); la oculta es la vigente que hace esperar el acuse.
+        var tec = ContratoConTenantTec(escenario, visible.Id, moncayo, desdeDias: 5);
+        ContratoConTenantTec(escenario, otroCliente.Id, ebro, tec: tec);
+        var acusadoEn = DateTime.UtcNow.AddHours(-2);
+        escenario.Informacion.Acuses.Add(Acuse(escenario.VersionId, tec, acusadoEn));
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible.Id],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [moncayo.Id, ebro.Id]);
+
+        (await ListarTceAsync(escenario, cartera, papel)).Should().ContainSingle().Which.Empresas.Should().Equal(
+            new AcuseEmpresaContratistaDto(tec, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false));
+
+        // Sin la Participación visible (ahora el contrato de Moncayo es de otro Cliente empresarial), nada la nombra.
+        var soloOtro = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [moncayo.Id, ebro.Id]);
+        (await ListarTceAsync(escenario, soloOtro, papel)).Should().ContainSingle().Which.Empresas.Should().Equal(
+            new AcuseEmpresaContratistaDto(tec, null, true, acusadoEn, null, null, false));
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #520, ronda 1 (BAJA): una fila oculta que todavía no ha acusado se conserva como esperada, sin
+    /// razón social y sin firmante ni fecha de acuse.
+    /// </summary>
+    [Theory]
+    [InlineData(PapelActivo.Inbound)]
+    [InlineData(PapelActivo.TenantDeOrigen)]
+    public async Task Una_fila_oculta_sin_acuse_se_conserva_como_esperada_sin_nombre(PapelActivo papel)
+    {
+        var escenario = EscenarioListadoTce();
+        var visible = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
+        var tecVisible = ContratoConTenantTec(escenario, visible.Id, new Empresa("Montajes Moncayo S.L.", "B10380194"));
+        var tecOculto = ContratoConTenantTec(escenario, otroCliente.Id, new Empresa("Instalaciones Ebro S.L.", "B10380202"));
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible.Id],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: escenario.Empresas.ListaEmpresas.Select(e => e.Id).ToList());
+
+        (await ListarTceAsync(escenario, cartera, papel)).Should().ContainSingle().Which.Empresas.Should().BeEquivalentTo(new[]
+        {
+            new AcuseEmpresaContratistaDto(tecVisible, "Montajes Moncayo S.L.", true, null, null, null, false),
+            new AcuseEmpresaContratistaDto(tecOculto, null, true, null, null, null, false),
+        });
+    }
+
+    /// <summary>
+    /// Q25 (DECISION_LOG Q25, opción B) con la forma que le da el alcance: el Gestor CAE con papel Inbound y Asignación de
+    /// Operación sin Asignación de Cartera no tiene acceso total, ve una lista explícita con todos los Clientes empresariales y
+    /// su ámbito de lectura de Empresas (la cartera Outbound) no contiene la Empresa contraparte. Con papel Inbound basta el
+    /// contrato visible: se nombra la Empresa contratista; el acuse sin Participación legible sale sin firmante. La autorización
+    /// real (<c>AlcanceDatosService</c>, en Infrastructure) no está al alcance de este arnés: el Tenant entero de Q25 lo prueba
+    /// <c>AlcanceConPapelInboundTests</c> en Web.Tests y la lista de Clientes empresariales necesita PostgreSQL.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_forma_de_alcance_de_Q25_se_nombra_por_contrato_visible_sin_ambito_de_Empresas()
+    {
+        var escenario = EscenarioListadoTce();
+        var cliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
+        var tecMoncayo = ContratoConTenantTec(escenario, cliente.Id, new Empresa("Montajes Moncayo S.L.", "B10380194"));
+        var tecEbro = ContratoConTenantTec(escenario, otroCliente.Id, new Empresa("Instalaciones Ebro S.L.", "B10380202"));
+        var tecSinParticipacion = Guid.NewGuid();
+        var acusadoEn = DateTime.UtcNow.AddHours(-2);
+        foreach (var tec in new[] { tecMoncayo, tecSinParticipacion })
+            escenario.Informacion.Acuses.Add(Acuse(escenario.VersionId, tec, acusadoEn, tenantOrigenId: Guid.NewGuid()));
+        var q25 = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [cliente.Id, otroCliente.Id],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: []);
+
+        (await ListarTceAsync(escenario, q25, PapelActivo.Inbound)).Should().ContainSingle().Which.Empresas.Should().BeEquivalentTo(new[]
+        {
+            new AcuseEmpresaContratistaDto(tecMoncayo, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", true),
+            new AcuseEmpresaContratistaDto(tecEbro, "Instalaciones Ebro S.L.", true, null, null, null, false),
+            new AcuseEmpresaContratistaDto(tecSinParticipacion, null, false, acusadoEn, null, null, true),
+        });
     }
 
     private sealed record EscenarioListado(
@@ -519,16 +612,20 @@ public class InformacionCentroHandlersTests
             documento.Versiones.Single().Id);
     }
 
-    /// <summary>Un contrato de acceso vigente del Centro, del Cliente empresarial dado, con un Tenant TEC nuevo; devuelve ese Tenant.</summary>
-    private Guid ContratoConTenantTec(EscenarioListado escenario, Guid clienteEmpresarialId, Empresa contratista)
+    /// <summary>
+    /// Un contrato de acceso del Centro, del Cliente empresarial dado, que empieza a los <paramref name="desdeDias"/> días de hoy
+    /// (vigente por defecto), con el Tenant TEC dado o uno nuevo; devuelve ese Tenant.
+    /// </summary>
+    private Guid ContratoConTenantTec(EscenarioListado escenario, Guid clienteEmpresarialId, Empresa contratista, Guid? tec = null,
+        int desdeDias = -10)
     {
-        var tec = Guid.NewGuid();
+        var tenant = tec ?? Guid.NewGuid();
         var contrato = TenantDeEntidad.Fijar(
-            ContratoAcceso.Crear(clienteEmpresarialId, _centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(-10), null, null), _tce);
-        contrato.VincularTenantContratista(tec);
+            ContratoAcceso.Crear(clienteEmpresarialId, _centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(desdeDias), null, null), _tce);
+        contrato.VincularTenantContratista(tenant);
         escenario.Contratos.ListaContratos.Add(contrato);
         escenario.Empresas.ListaEmpresas.Add(contratista);
-        return tec;
+        return tenant;
     }
 
     // El acuse lo escribe la función definer del Tenant TEC; el dominio no tiene constructor público.

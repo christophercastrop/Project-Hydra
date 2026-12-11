@@ -54,15 +54,6 @@ public static class ContratoAccesoAutorizacion
     }
 
     /// <summary>
-    /// True solo con acceso total: la cartera de <see cref="VisibleAsync"/> y <see cref="VisiblesAsync"/> es null. La cartera
-    /// universal (Tenant entero), el papel Inbound de Q25 y la entrada por Asignación de Operación devuelven una lista explícita
-    /// y aquí dan false, aunque en la práctica vean todos los contratos. No concede nada: la Información del Centro (R1-06) solo
-    /// lo usa para decidir si nombra al firmante de un acuse cuyo contrato no puede juzgar (falla en cerrado).
-    /// </summary>
-    public static async Task<bool> TieneAccesoTotalAsync(IAlcanceDatosService alcanceDatos, CancellationToken cancellationToken) =>
-        await CarteraAsync(alcanceDatos, cancellationToken) is null;
-
-    /// <summary>
     /// Los Clientes empresariales de la cartera del actor, o <c>null</c> si no tiene recorte. Un solo sitio para las dos
     /// formas de la regla (y para la lista congelada de nombres legacy, que solo puede decrecer).
     /// </summary>
