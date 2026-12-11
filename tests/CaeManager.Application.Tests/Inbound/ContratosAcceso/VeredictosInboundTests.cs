@@ -11,7 +11,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 /// <summary>
-/// B-22, PR 2: veredicto previo con Deshacer de 10 s y su materialización en el contexto de quien lo dio, con los dobles de
+/// B-22, PR 2: veredicto previo con Deshacer de 10 s y su materialización, por quien lo dio o por otro Gestor CAE con el
+/// contrato en su cartera (DECISION_LOG 2026-12-12, opción A), con los dobles de
 /// <see cref="EvidenciasInboundTests"/>. Lo que garantiza la base (privilegios, disparador, RLS) lo prueban en CI
 /// <c>VeredictosInboundBajoRuntimeTests</c> y el test de esquema de <c>ConcedeEscrituraVeredictosInbound</c>.
 /// </summary>
@@ -33,9 +34,11 @@ public partial class EvidenciasInboundTests
     private DeshacerVeredictoInboundCommandHandler Deshacer(DateTimeOffset ahora, Guid? usuario = null) =>
         new(new AutorizacionInboundQuePermite(), _contratos, Alcance(_cliente), Gestor(usuario), _veredictos, _unidad, new RelojFijo(ahora));
 
-    private MaterializarVeredictosInboundCommandHandler Materializar(DateTimeOffset ahora) =>
-        new(new AutorizacionInboundQuePermite(), _contratos, Alcance(_cliente), Gestor(), new ActorFijo(SinImpersonacion), new VeredictosQueryContextFalso(_veredictos.Lista),
-            _veredictos, Registrar(usuario: Gestor(), reloj: new RelojFijo(ahora)), _unidad, new RelojFijo(ahora),
+    // Sin argumentos, quien materializa es el Gestor CAE que dio el veredicto, con el contrato en su cartera.
+    private MaterializarVeredictosInboundCommandHandler Materializar(DateTimeOffset ahora, Guid? usuario = null, Guid? clienteVisible = null) =>
+        new(new AutorizacionInboundQuePermite(), _contratos, Alcance(clienteVisible ?? _cliente), Gestor(usuario), new ActorFijo(SinImpersonacion),
+            new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos,
+            Registrar(clienteVisible: clienteVisible, usuario: Gestor(usuario), reloj: new RelojFijo(ahora)), _unidad, new RelojFijo(ahora),
             NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
 
     private RegistrarVeredictoInboundCommand ComandoVeredicto(RechazoInicialEvidenciaInbound? rechazo = null) =>
@@ -206,15 +209,63 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
-    public async Task Dentro_de_la_ventana_o_de_otro_usuario_no_se_materializa()
+    public async Task Otro_Gestor_CAE_con_el_contrato_en_su_cartera_materializa_el_veredicto_vencido_a_nombre_de_quien_lo_dio()
     {
-        var reciente = VeredictoEnVentana(Ahora.AddSeconds(-5));
-        var ajeno = VeredictoEnVentana(Ahora.AddSeconds(-30), usuario: Guid.NewGuid());
+        // DECISION_LOG 2026-12-12, opción A: si quien dio el veredicto no vuelve a la cola, su par no queda bloqueado.
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11),
+            rechazo: new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.DatosErroneos, "El DNI no coincide"));
+        var otroGestor = Guid.NewGuid();
 
-        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        var resultado = await Materializar(Ahora, usuario: otroGestor).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(1);
+        var evidencia = _repositorio.Agregadas.Should().ContainSingle().Subject;
+        (evidencia.ValidadaPorUsuarioId, evidencia.RechazadaPorUsuarioId).Should().Be((_gestor, _gestor),
+            "la evidencia conserva quién dio el veredicto, no quién lo materializa");
+        evidencia.HuellaSha256.Should().Be(veredicto.HuellaOriginalSha256);
+        (veredicto.Estado, veredicto.EvidenciaId).Should().Be((EstadoVeredictoInbound.Materializado, evidencia.Id));
+    }
+
+    [Fact]
+    public async Task Un_Gestor_CAE_sin_el_contrato_en_su_cartera_no_materializa_el_veredicto_ajeno_ni_lee_el_otro_Tenant()
+    {
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-30));
+
+        var resultado = await Materializar(Ahora, usuario: Guid.NewGuid(), clienteVisible: Guid.NewGuid())
+            .Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
 
         resultado.Valor.Should().Be(0);
-        (reciente.Estado, ajeno.Estado).Should().Be((EstadoVeredictoInbound.EnVentana, EstadoVeredictoInbound.EnVentana));
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "ni se materializa ni se descarta");
+        _repositorio.Agregadas.Should().BeEmpty();
+        _lector.Llamadas.Should().BeEmpty("un contrato fuera de su cartera ni se toma en la consulta");
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Fact]
+    public async Task Dentro_de_la_ventana_no_lo_materializa_ni_otro_Gestor_CAE_ni_quien_lo_dio()
+    {
+        var reciente = VeredictoEnVentana(Ahora.AddSeconds(-5));
+
+        var otro = await Materializar(Ahora, usuario: Guid.NewGuid()).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        var propio = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        var directo = await Registrar(usuario: Gestor(Guid.NewGuid())).Handle(Comando() with { VeredictoId = reciente.Id }, CancellationToken.None);
+
+        (otro.Valor, propio.Valor).Should().Be((0, 0));
+        directo.Error.Should().Be(VeredictoInboundErrores.EnPlazo);
+        reciente.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "dentro de la ventana solo cabe el Deshacer de quien lo dio");
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_otro_Gestor_CAE_subio_la_version_no_materializa_ni_descarta_el_veredicto_ajeno()
+    {
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        MarcarSubidoPorQuienLee();
+
+        var resultado = await Materializar(Ahora, usuario: Guid.NewGuid()).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(0);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "queda para quien lo dio o para otro Gestor CAE con cartera");
         _repositorio.Agregadas.Should().BeEmpty();
     }
 
@@ -260,19 +311,16 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
-    public async Task El_registro_con_veredicto_exige_que_sea_propio_vencido_y_diga_lo_mismo()
+    public async Task El_registro_con_veredicto_exige_que_este_vencido_y_diga_lo_mismo()
     {
         var enPlazo = VeredictoEnVentana(Ahora.AddSeconds(-5));
         var comando = Comando() with { VeredictoId = enPlazo.Id };
 
         var dentro = await Registrar(usuario: Gestor()).Handle(comando, CancellationToken.None);
-        var ajeno = await Registrar(usuario: Gestor(Guid.NewGuid()), reloj: new RelojFijo(Ahora.AddSeconds(6)))
-            .Handle(comando, CancellationToken.None);
         var otroTipo = await Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora.AddSeconds(6)))
             .Handle(comando with { Rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Otro, "x") }, CancellationToken.None);
 
         dentro.Error.Should().Be(VeredictoInboundErrores.EnPlazo);
-        ajeno.Error.Should().Be(VeredictoInboundErrores.NoAplicable);
         otroTipo.Error.Should().Be(VeredictoInboundErrores.NoAplicable);
         _repositorio.Agregadas.Should().BeEmpty();
         enPlazo.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);

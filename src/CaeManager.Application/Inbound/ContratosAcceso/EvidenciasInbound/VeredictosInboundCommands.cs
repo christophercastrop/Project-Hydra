@@ -247,15 +247,18 @@ public class DeshacerVeredictoInboundCommandHandler(
 }
 
 /// <summary>
-/// B-22 (DECISION_LOG 2026-12-11, decisión 2): materializa los veredictos de quien llama cuya ventana ya pasó, en su propio
-/// contexto y sin servicio en segundo plano. Lo pide la cola de validación al leerse. Cada veredicto se materializa con
-/// <see cref="RegistrarEvidenciaInboundCommand"/> y su <c>VeredictoId</c>, que repite la cartera, D-12 y las fechas, comprueba
-/// la huella y guarda la evidencia y la transición en el mismo guardado. Si sus efectos ya no pueden aplicarse nunca (el
-/// original o su archivo cambiaron, o el par ya tiene evidencia), el veredicto se descarta, con la cartera comprobada, y
-/// libera su par; el motivo queda en el registro. Lo que puede ser pasajero («no encontrado» por la cartera o la
-/// autorización de hoy) lo deja en ventana para la siguiente lectura.
-/// Bajo impersonación no materializa nada: lo hace el Gestor CAE que dio el veredicto. El aviso diferido a la Empresa
-/// contratista es de B-31.
+/// B-22 (DECISION_LOG 2026-12-11, decisión 2, corregida el 2026-12-12 con la opción A): materializa los veredictos cuya
+/// ventana ya pasó, en el contexto de quien llama y sin servicio en segundo plano. Lo pide la cola de validación al leerse.
+/// No solo los suyos: también los de otro Gestor CAE del mismo Tenant, siempre que el contrato esté en la cartera de quien
+/// llama (la consulta solo toma esos, con la regla de <see cref="LecturaInboundAutoridad.LegiblesAsync"/>), para que un
+/// veredicto cuyo autor no vuelve a la cola no deje su par bloqueado. Cada veredicto se materializa con
+/// <see cref="RegistrarEvidenciaInboundCommand"/> y su <c>VeredictoId</c>, que repite la capacidad, la cartera, D-12 y las
+/// fechas, comprueba la huella y guarda la evidencia, a nombre de quien dio el veredicto, y la transición en el mismo
+/// guardado. Si sus efectos ya no pueden aplicarse nunca (el original o su archivo cambiaron, o el par ya tiene evidencia),
+/// el veredicto se descarta, con la cartera comprobada, y libera su par; el motivo queda en el registro. Lo que puede ser
+/// pasajero («no encontrado» por la cartera o la autorización de hoy) lo deja en ventana para la siguiente lectura.
+/// Deshacer sigue siendo solo de quien dio el veredicto y dentro de su ventana (<see cref="DeshacerVeredictoInboundCommand"/>).
+/// Bajo impersonación no materializa nada. El aviso diferido a la Empresa contratista es de B-31.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record MaterializarVeredictosInboundCommand : ICommand<int>, IComandoInbound;
@@ -284,10 +287,12 @@ public class MaterializarVeredictosInboundCommandHandler(
             || await GuardaD12.HayImpersonacionAsync(actorAuditoria))
             return Result.Exito(0);
 
+        // Los de su cartera, sean suyos o de otro Gestor CAE: los de fuera ni se leen, para que no ocupen el tope.
+        var legibles = await LecturaInboundAutoridad.LegiblesAsync(contratosContext.ContratosAcceso, alcanceDatos, currentUser, cancellationToken);
         var limite = reloj.GetUtcNow().UtcDateTime;
         var vencidos = await veredictosContext.VeredictosInbound
-            .Where(v => v.RegistradoPorUsuarioId == usuarioId && v.Estado == EstadoVeredictoInbound.EnVentana
-                && v.EfectivoDesdeUtc < limite)
+            .Where(v => v.Estado == EstadoVeredictoInbound.EnVentana && v.EfectivoDesdeUtc < limite
+                && legibles.Any(c => c.Id == v.ContratoAccesoId))
             .OrderBy(v => v.RegistradoEnUtc)
             .Take(MaximoPorLlamada)
             .ToListAsync(cancellationToken);
@@ -310,21 +315,23 @@ public class MaterializarVeredictosInboundCommandHandler(
 
             // Solo se descarta lo definitivo. Lo que puede ser pasajero (la cartera o la autorización de hoy, que responden
             // «no encontrado», el plazo según los relojes, la impersonación) deja el veredicto en ventana para la siguiente.
-            if (EsDefinitivo(resultado.Error))
+            if (EsDefinitivo(resultado.Error, deQuienLlama: veredicto.RegistradoPorUsuarioId == usuarioId))
                 await DescartarAsync(veredicto.Id, resultado.Error, cancellationToken);
         }
 
         return Result.Exito(materializados);
     }
 
-    // El original o su par cambiaron de forma que este veredicto ya no puede aplicarse nunca.
-    private static bool EsDefinitivo(Error error) =>
+    // El original o su par cambiaron de forma que este veredicto ya no puede aplicarse nunca. D-12 se comprueba con quien
+    // materializa: si subió él la versión, el veredicto de otro Gestor CAE no se descarta, queda para quien lo dio o para
+    // otro Gestor CAE con el contrato en su cartera.
+    private static bool EsDefinitivo(Error error, bool deQuienLlama) =>
         error == EvidenciaInboundErrores.YaRegistrada
         || error == VeredictoInboundErrores.OriginalCambiado
         || error.Codigo == ConcurrenciaOptimista.CodigoConflicto
         || error == EvidenciaInboundErrores.TipoNoEncontrado
         || error == EvidenciaInboundErrores.OriginalSinArchivo
-        || error == EvidenciaInboundErrores.ValidaLoQueSubio
+        || (deQuienLlama && error == EvidenciaInboundErrores.ValidaLoQueSubio)
         || error == EvidenciaInboundErrores.FaltaConclusion
         || error == EvidenciaInboundErrores.SoloConclusionNoAdmitida;
 
