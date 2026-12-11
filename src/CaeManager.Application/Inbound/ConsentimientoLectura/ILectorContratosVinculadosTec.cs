@@ -35,9 +35,11 @@ public interface ILectorContratosVinculadosTec
     Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Identificadores de los contratos vinculados que hoy admiten asignaciones de Trabajadores del Tenant TEC activo
-    /// (<c>app_inbound_tec_participacion_asignable()</c>): contrato Pendiente de confirmar, Activo o Suspendido y sin cierre
-    /// real, con una Participación Activa del Tenant TEC; sin exigir que el contrato haya empezado.
+    /// Si el contrato vinculado admite hoy asignaciones de Trabajadores del Tenant TEC activo
+    /// (<c>app_inbound_tec_participacion_asignable(p_contrato)</c>): contrato Pendiente de confirmar, Activo o Suspendido y sin cierre
+    /// real, con una Participación Activa del Tenant TEC; sin exigir que el contrato haya empezado. Toma <c>FOR SHARE</c> de
+    /// ese contrato y de las Participaciones Activas del Tenant TEC en él, y de nada más, hasta el final de la transacción que
+    /// la llame: dentro de la del guardado, nadie los cierra ni los retira hasta el COMMIT.
     /// </summary>
-    Task<IReadOnlySet<Guid>> ContratosAsignablesAsync(CancellationToken cancellationToken = default);
+    Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default);
 }

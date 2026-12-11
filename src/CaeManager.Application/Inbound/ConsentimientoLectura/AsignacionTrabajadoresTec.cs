@@ -15,7 +15,7 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// <item>el contrato, vinculado con el Tenant TEC del contexto (<see cref="ILectorContratosVinculadosTec"/>) y nunca del propio
 /// Tenant; si no, el mismo error para «no existe» y «no es tuyo»;</item>
 /// <item>su Centro actual: una asignación a otro Centro nunca daría lectura;</item>
-/// <item>que hoy admita asignaciones (<see cref="ILectorContratosVinculadosTec.ContratosAsignablesAsync"/>): Participación
+/// <item>que hoy admita asignaciones (<see cref="ILectorContratosVinculadosTec.ContratoAdmiteAsignacionesAsync"/>): Participación
 /// Activa del Tenant TEC y contrato Pendiente de confirmar, Activo o Suspendido sin cierre real, aunque no haya empezado;</item>
 /// <item>con los Trabajadores bloqueados (<see cref="IBloqueoTrabajadoresAsignables"/>) y releídos después del bloqueo: del
 /// Tenant TEC activo (además del filtro global, la RLS y la FK compuesta), no eliminados ni anonimizados, y sin una asignación
@@ -53,11 +53,13 @@ internal static class AsignacionTrabajadoresTec
         var resultado = await bloqueo.EjecutarConTrabajadoresBloqueadosAsync(trabajadorIds, async ct =>
         {
             // Hallazgo 1 de Codex (PR #483): el vínculo no basta. Hace falta una Participación Activa del Tenant TEC y un
-            // contrato no terminal (app_inbound_tec_participacion_asignable), sin exigir que haya empezado. Dentro de la
-            // transacción y en cada intento, para estrechar la ventana. Residual declarado: el Tenant TEC no puede bloquear filas
-            // del Tenant TCE, así que una finalización o una retirada confirmada entre esta lectura y el COMMIT no se ve. Esa
-            // asignación no da lectura, porque la decide app_inbound_tenant_contratista_del_contrato.
-            if (!(await contratosVinculados.ContratosAsignablesAsync(ct)).Contains(contratoAccesoId))
+            // contrato no terminal (app_inbound_tec_participacion_asignable), sin exigir que haya empezado. Va dentro de la
+            // transacción del guardado, antes del INSERT y en cada intento, porque la función toma FOR SHARE de este contrato y de
+            // las Participaciones Activas del Tenant TEC en él, en el mismo statement que lee, hasta el COMMIT (rondas 2 y 3 de la
+            // PR #483): una finalización, una suspensión o una retirada de esas filas espera a esta transacción o, si confirmó
+            // antes, ya se ve aquí. Residuales declarados en la migración AnadeParticipacionAsignableContratosTec: la línea
+            // Inbound del Tenant TCE no se bloquea, y la decisión del Tenant TCE sobre este contrato espera a esta transacción.
+            if (!await contratosVinculados.ContratoAdmiteAsignacionesAsync(contratoAccesoId, ct))
                 return Result.Fallo(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones);
 
             var pedidos = trabajadorIds.ToList();

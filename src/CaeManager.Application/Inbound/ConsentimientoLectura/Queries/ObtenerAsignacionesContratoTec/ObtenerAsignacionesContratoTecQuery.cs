@@ -131,10 +131,13 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
             .ToListAsync(cancellationToken);
         var empresaPropia = propias.Count == 1 ? propias[0] : null;
 
-        // La misma comprobación que los Commands de asignar, sin repetir la de la lectura: si no la pasa, no se le ofrece.
+        // Las mismas comprobaciones que los Commands de asignar, sin repetir la de la lectura: la autoridad y que el contrato
+        // admita asignaciones (ronda 2 de Codex: con la Participación retirada o anulada no se ofrece). Si no las pasa, no se le
+        // ofrece. Fuera de una transacción, los FOR SHARE de la función se sueltan al acabar el statement.
         var puedeAsignar = (await AutoridadDecisionTenantTec.ComprobarAsync(
-            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual, administradorDelTenant,
-            cancellationToken)).EsExitoso;
+                               autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual,
+                               administradorDelTenant, cancellationToken)).EsExitoso
+                           && await contratosVinculados.ContratoAdmiteAsignacionesAsync(contrato.ContratoAccesoId, cancellationToken);
 
         return new AsignacionesContratoTecDto(
             contrato.ContratoAccesoId, contrato.CentroId, contrato.CentroNombre, contrato.NombreTce, empresaPropia,

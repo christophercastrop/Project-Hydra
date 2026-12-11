@@ -833,6 +833,24 @@ public class DecisionesTenantTecHandlersTests
         (await Detalle().Handle(new(_activo.ContratoAccesoId), default))!.PuedeAsignar.Should().BeFalse();
     }
 
+    /// <summary>
+    /// Ronda 2 de Codex en la PR #483: con el contrato Activo y la Participación del Tenant TEC retirada (fuera de la lista de
+    /// app_inbound_tec_participacion_asignable), el detalle se lee pero no ofrece asignar, igual que los Commands.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_contrato_fuera_de_los_asignables_el_detalle_no_ofrece_asignar()
+    {
+        _lector.Asignables = [];
+
+        var detalle = await Detalle().Handle(new(_activo.ContratoAccesoId), default);
+
+        detalle.Should().NotBeNull("la lectura del detalle no depende de poder asignar");
+        detalle!.PuedeAsignar.Should().BeFalse();
+        (await Lote().Handle(
+            new AsignarTrabajadoresContratoAccesoCommand(_activo.ContratoAccesoId, _activo.CentroId, [NuevoTrabajador(_tenantPropio).Id]), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoAdmiteAsignaciones.Codigo, "el mismo criterio que el Command");
+    }
+
     private ObtenerAsignacionesContratoTecQueryHandler Detalle(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null,
         CaeManager.Application.Empresas.IEmpresasQueryContext? empresas = null) =>
@@ -988,11 +1006,11 @@ public class DecisionesTenantTecHandlersTests
         public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Las decisiones del Tenant TEC no miran la Participación vigente.");
 
-        /// <summary>Lo que diría app_inbound_tec_participacion_asignable(); por defecto, todos los contratos de la lista.</summary>
+        /// <summary>Lo que diría app_inbound_tec_participacion_asignable(p_contrato); por defecto, todos los contratos de la lista.</summary>
         public HashSet<Guid>? Asignables { get; set; }
 
-        public Task<IReadOnlySet<Guid>> ContratosAsignablesAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlySet<Guid>>(Asignables ?? Contratos.Select(c => c.ContratoAccesoId).ToHashSet());
+        public Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
+            Task.FromResult((Asignables ?? Contratos.Select(c => c.ContratoAccesoId).ToHashSet()).Contains(contratoAccesoId));
     }
 
     private sealed class DecisorFalso : IDecisorContratoAccesoTec

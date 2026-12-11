@@ -32,12 +32,13 @@ public class LectorContratosVinculadosTecEnBase(CaeManagerDbContext dbContext) :
         return filas.Where(f => f.ParticipacionVigente).Select(f => f.ContratoAccesoId).ToHashSet();
     }
 
-    /// <remarks>Por <c>app_inbound_tec_participacion_asignable()</c> (migración <c>AnadeParticipacionAsignableContratosTec</c>), sin parámetros.</remarks>
-    public async Task<IReadOnlySet<Guid>> ContratosAsignablesAsync(CancellationToken cancellationToken = default)
+    /// <remarks>Por <c>app_inbound_tec_participacion_asignable(p_contrato)</c> (migración
+    /// <c>AnadeParticipacionAsignableContratosTec</c>): el id solo filtra; el Tenant TEC sale del contexto firmado.</remarks>
+    public async Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default)
     {
-        var filas = await dbContext.Database.SqlQuery<Guid>($"SELECT \"ContratoAccesoId\" AS \"Value\" FROM app_inbound_tec_participacion_asignable()").ToListAsync(cancellationToken);
+        var filas = await dbContext.Database.SqlQuery<Guid>($"SELECT \"ContratoAccesoId\" AS \"Value\" FROM app_inbound_tec_participacion_asignable({contratoAccesoId})").ToListAsync(cancellationToken);
 
-        return filas.ToHashSet();
+        return filas.Contains(contratoAccesoId);
     }
 
     private sealed class FilaParticipacionVigente

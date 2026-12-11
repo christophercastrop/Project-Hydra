@@ -36,8 +36,8 @@ public class ParticipacionAsignableContratosTecEsquemaTests
 
         var normalizado = Normalizar(Funcion);
         normalizado.Should()
-            .Contain("REVOKE ALL ON FUNCTION public.app_inbound_tec_participacion_asignable() FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
-            .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_participacion_asignable() TO cae_app_runtime;");
+            .Contain("REVOKE ALL ON FUNCTION public.app_inbound_tec_participacion_asignable(uuid) FROM PUBLIC, cae_app_soporte, cae_app_aprovisionamiento;")
+            .And.Contain("GRANT EXECUTE ON FUNCTION public.app_inbound_tec_participacion_asignable(uuid) TO cae_app_runtime;");
         Regex.Matches(Funcion, "GRANT ").Should().ContainSingle("solo se expone la función nueva, y solo al runtime");
     }
 
@@ -60,6 +60,23 @@ public class ParticipacionAsignableContratosTecEsquemaTests
     }
 
     [Fact]
+    public void Bloquea_con_FOR_SHARE_solo_el_contrato_pedido_y_sus_Participaciones_en_el_mismo_statement_que_lee()
+    {
+        var cuerpo = Normalizar(Cuerpo(Funcion, "app_inbound_tec_participacion_asignable"));
+        var lectura = cuerpo.IndexOf("RETURN QUERY SELECT DISTINCT s.\"Id\" FROM (SELECT c.\"Id\" FROM public.\"ContratosAcceso\" c JOIN public.\"ParticipacionesContratoAcceso\" pa", StringComparison.Ordinal);
+        var filtro = cuerpo.IndexOf("AND c.\"Id\" = p_contrato", StringComparison.Ordinal);
+        var bloqueo = cuerpo.IndexOf("FOR SHARE OF c, pa) s;", StringComparison.Ordinal);
+
+        cuerpo.Should().Contain("FUNCTION public.app_inbound_tec_participacion_asignable(p_contrato uuid)")
+            .And.Contain("VOLATILE", "una función que bloquea filas no puede ser STABLE")
+            .And.NotContain("PERFORM", "bloquear y leer en statements distintos deja una ventana entre los dos")
+            .And.NotContain("v_tec := p_contrato", "el id solo filtra: el Tenant TEC sale del contexto");
+        lectura.Should().BeGreaterThan(cuerpo.IndexOf("v_tec := public.app_ctx_tenant_id();", StringComparison.Ordinal));
+        filtro.Should().BeGreaterThan(lectura, "solo el contrato pedido, no todos los del Tenant TEC");
+        bloqueo.Should().BeGreaterThan(filtro, "el FOR SHARE va en la misma subconsulta que lee");
+        Regex.Matches(cuerpo, "FOR SHARE").Should().ContainSingle();
+    }
+    [Fact]
     public void Es_aditiva_y_el_Down_solo_borra_la_funcion()
     {
         var migracion = new AnadeParticipacionAsignableContratosTec();
@@ -68,6 +85,6 @@ public class ParticipacionAsignableContratosTecEsquemaTests
             .Which.Sql.Should().Be(Funcion);
         Funcion.Should().StartWith("CREATE FUNCTION ", "una función nueva, no un CREATE OR REPLACE de una existente");
         migracion.DownOperations.Should().ContainSingle().Which.Should().BeOfType<SqlOperation>()
-            .Which.Sql.Should().Be("DROP FUNCTION public.app_inbound_tec_participacion_asignable();");
+            .Which.Sql.Should().Be("DROP FUNCTION public.app_inbound_tec_participacion_asignable(uuid);");
     }
 }

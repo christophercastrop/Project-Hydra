@@ -48,10 +48,13 @@
                 <Badge Tono="TonoBadge.Neutro">@TextoEstado(d.Estado)</Badge>
             </Descripcion>
             <Acciones>
-                @* Sin la autoridad de los Commands de asignar (p. ej. el Administrador de un Operador CAE externo), sin la acción. *@
+                @* Sin la autoridad de los Commands de asignar (p. ej. el Administrador de un Operador CAE externo) o con un contrato
+                   que no admite asignaciones (Participación retirada o anulada, contrato cerrado), sin la acción. *@
                 @if (d.PuedeAsignar)
                 {
-                    @* Léeme n.º 4 de 2.1: solo con el contrato Activo; pendiente de aceptar, deshabilitado con su motivo. *@
+                    @* Léeme n.º 4 de 2.1: solo con el contrato Activo; pendiente de aceptar, deshabilitado con su motivo. Es una
+                       restricción de pantalla (decisión de la coordinación, hueco declarado en la PR #483): los Commands también
+                       admiten Pendiente de confirmar y Suspendido, pero la maqueta no tiene la acción habilitada en esos estados. *@
                     <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(d.Estado != EstadoContratoTec.Activo)"
                            OnClick="() => _drawerAbierto = true">@Textos["AcAsignarTrabajadores"]</Boton>
                     @if (d.Estado == EstadoContratoTec.PendienteDeAceptar)

@@ -770,7 +770,7 @@ public class ConsentimientoLecturaHandlersTests
 
         public int LlamadasParticipacion { get; private set; }
 
-        public Task<IReadOnlySet<Guid>> ContratosAsignablesAsync(CancellationToken cancellationToken = default) =>
+        public Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("Aquí no se asigna.");
 
         public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default)

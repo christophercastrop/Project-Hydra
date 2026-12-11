@@ -316,12 +316,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaParticipacionVigente>($"SELECT * FROM app_inbound_tec_participacion_vigente()").ToListAsync(cancellationToken);""")] = 1,
 
-        // Asignar Trabajadores del Tenant TEC (revisión Codex de la PR #483, hallazgo 1): app_inbound_tec_participacion_asignable()
+        // Asignar Trabajadores del Tenant TEC (revisión Codex de la PR #483, hallazgo 1): app_inbound_tec_participacion_asignable(p_contrato)
         // de la migración AnadeParticipacionAsignableContratosTec. Contratos y Participaciones son de los Tenants TCE y RLS los
         // oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del contexto firmado, exige la guardia de rol y de
-        // contexto y solo devuelve el id de los contratos vinculados que admiten asignaciones. Sin parámetros.
+        // contexto y solo devuelve el id del contrato pedido si está vinculado y admite asignaciones. El id va parametrizado
+        // (interpolación de SqlQuery) y solo filtra.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<Guid>($"SELECT \"ContratoAccesoId\" AS \"Value\" FROM app_inbound_tec_participacion_asignable()").ToListAsync(cancellationToken);""")] = 1,
+            """var filas = await dbContext.Database.SqlQuery<Guid>($"SELECT \"ContratoAccesoId\" AS \"Value\" FROM app_inbound_tec_participacion_asignable({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
 
         // Aceptar o rechazar un contrato de acceso Pendiente de confirmar (B-09b, PR 2): app_inbound_tec_decidir_contrato de
         // la misma migración. El contrato es del Tenant TCE y RLS lo oculta a la conexión del Tenant TEC; la función toma el
