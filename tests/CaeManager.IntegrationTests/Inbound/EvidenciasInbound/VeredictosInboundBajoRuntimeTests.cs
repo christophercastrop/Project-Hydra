@@ -216,22 +216,32 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     {
         // Mata: aceptar la hora de la transición que escribe la aplicación (la Auditoría registraría una hora falsa).
         // El veredicto se siembra con la hora del servidor en la misma orden que el UPDATE: la ventana de 10 s se abre
-        // justo antes, así que PlazoDeshacer no puede vencer por lo que tarde la CI y solo puede saltar HoraDeshacer.
+        // justo antes, así que solo una parada de más de 10 s haría saltar PlazoDeshacer antes que HoraDeshacer.
         // La hora falsa queda muy fuera de la tolerancia de 5 s.
-        var id = Guid.NewGuid();
         await using var tce = Contexto(_tce.Id, _gestora);
 
-        var falsificada = () => tce.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO "VeredictosInbound"
-                ("Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "Tipo", "Via", "FechaEmisionVista",
-                 "RegistradoPorUsuarioId", "RegistradoEnUtc", "EfectivoDesdeUtc", "Estado")
-            VALUES ({id}, {_tce.Id}, {_contrato}, {_otro.Id}, {Guid.NewGuid()}, {_tipo}, 'Validado', 'Manual', DATE '2026-01-01',
-                    {_gestora}, pg_catalog.statement_timestamp(), pg_catalog.statement_timestamp() + interval '10 seconds', 'EnVentana');
-            UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" - interval '1 hour' WHERE "Id" = {id};
-            """);
+        PostgresException excepcion = null!;
+        // PlazoDeshacer lee el reloj en vivo: si la CI para la orden más de 10 s salta antes; se repite (nunca cuenta como éxito).
+        for (var intento = 1; intento <= 3; intento++)
+        {
+            var id = Guid.NewGuid();
+            var falsificada = () => tce.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO "VeredictosInbound"
+                    ("Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "Tipo", "Via", "FechaEmisionVista",
+                     "RegistradoPorUsuarioId", "RegistradoEnUtc", "EfectivoDesdeUtc", "Estado")
+                VALUES ({id}, {_tce.Id}, {_contrato}, {_otro.Id}, {Guid.NewGuid()}, {_tipo}, 'Validado', 'Manual', DATE '2026-01-01',
+                        {_gestora}, pg_catalog.statement_timestamp(), pg_catalog.statement_timestamp() + interval '10 seconds', 'EnVentana');
+                UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" - interval '1 hour' WHERE "Id" = {id};
+                """);
 
-        var excepcion = (await falsificada.Should().ThrowAsync<PostgresException>()).Which;
+            excepcion = (await falsificada.Should().ThrowAsync<PostgresException>()).Which;
+            if (excepcion.ConstraintName != "TR_VeredictosInbound_PlazoDeshacer")
+            {
+                break;
+            }
+        }
+
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
         excepcion.ConstraintName.Should().Be("TR_VeredictosInbound_HoraDeshacer");
     }
