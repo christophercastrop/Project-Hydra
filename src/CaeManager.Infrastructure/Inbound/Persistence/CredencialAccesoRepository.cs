@@ -1,6 +1,10 @@
+using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
@@ -10,6 +14,37 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// </summary>
 public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICredencialAccesoRepository
 {
+    public async Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
+        Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+        Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
+            throw new InvalidOperationException("La emisión de la credencial necesita su propia transacción.");
+
+        return (Result<T>)await new TransaccionDeComando(dbContext).EjecutarAsync(async ct =>
+        {
+            // Una foto fijada antes de esperar el cerrojo del Tenant TEC no vería la retirada confirmada.
+            if (dbContext.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
+                throw new InvalidOperationException("La comprobación de vigencia de la credencial necesita READ COMMITTED.");
+
+            // FOR SHARE espera al UPDATE del cierre y al FOR NO KEY UPDATE de la decisión del Tenant TCE.
+            await BloqueoContratosAcceso.TomarAsync(dbContext, null, contratoId, ct);
+            // Compartido: frente al exclusivo de RetirarTrabajadorContratoAccesoCommandHandler, no frente a otra emisión.
+            await dbContext.BloquearAsignacionAsync(contratoId, trabajadorId, compartido: true, ct);
+
+            // Una sentencia posterior a la espera en READ COMMITTED. El Tenant TCE solo lee las asignaciones
+            // mediante la función autorizada. Además de Activo, el carné exige que no haya cierre real.
+            var asignaciones = await ((IContratosAccesoQueryContext)dbContext)
+                .ListarAsignacionesConfirmadasAsync(tenantOrigenId, null, trabajadorId, ct);
+            var clienteEmpresarialId = asignaciones.Any(a => a.ContratoAccesoId == contratoId)
+                ? await dbContext.ContratosAcceso
+                    .Where(c => c.Id == contratoId && c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null)
+                    .Select(c => (Guid?)c.ClienteEmpresarialId).SingleOrDefaultAsync(ct)
+                : null;
+            return await operacion(clienteEmpresarialId, ct);
+        }, cancellationToken);
+    }
+
     // Las lecturas con seguimiento pasan por ObtenerActualAsync, como los demás repositorios de agregados versionados: el
     // contexto vive lo que el circuito y, tras emitir, conserva la credencial rastreada. Si otra sesión la regenera o la revoca,
     // una lectura normal devolvería la copia de entonces y la comparación con la versión que vio el diálogo

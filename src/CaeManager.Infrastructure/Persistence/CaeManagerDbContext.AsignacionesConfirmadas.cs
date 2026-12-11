@@ -7,6 +7,22 @@ namespace CaeManager.Infrastructure.Persistence;
 
 public partial class CaeManagerDbContext
 {
+    /// <summary>
+    /// Cerrojo de asesoramiento de transacción de la pareja contrato y Trabajador: exclusivo en la retirada de la asignación
+    /// (<c>DecisionesTenantTecRepository.BloquearAsignacionParaRetirarAsync</c>) y compartido en la emisión y la regeneración
+    /// de la credencial de acceso (<c>CredencialAccesoRepository.ConVigenciaBloqueadaAsync</c>). La RLS oculta al Tenant TCE
+    /// la fila que retira el Tenant TEC, así que no puede bloquearla con FOR SHARE; los dos conocen la pareja sin leer datos
+    /// del otro Tenant. Espacio de clave propio, distinto del candado por contrato de la asignación de Trabajadores
+    /// (<c>inbound.asignacion:</c>) y de los del estado materializado.
+    /// </summary>
+    internal Task BloquearAsignacionAsync(Guid contratoId, Guid trabajadorId, bool compartido, CancellationToken cancellationToken)
+    {
+        var clave = $"inbound.vigencia_asignacion:{contratoId}:{trabajadorId}";
+        return compartido
+            ? Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({clave}, 0))", cancellationToken)
+            : Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
+    }
+
     async Task<IReadOnlyList<AsignacionIndividualConfirmada>> IContratosAccesoQueryContext.ListarAsignacionesConfirmadasAsync(
         Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken)
     {
