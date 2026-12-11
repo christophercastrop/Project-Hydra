@@ -391,7 +391,8 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
             primero = (Guid)(await comando.ExecuteScalarAsync())!;
 
             segundaConexion = Task.Run(async () => segundo = await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Otra persona", "Otro cargo"));
-            await Task.Delay(750);
+            // Se observa la espera efectiva antes de confirmar: una tercera conexión ve a la segunda bloqueada en un Lock.
+            await EsperarUnaConexionBloqueadaAsync();
             segundaConexion.IsCompleted.Should().BeFalse("la segunda conexión espera a que la primera confirme su acuse");
         });
         await segundaConexion!;
@@ -402,6 +403,28 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         var guardados = await contexto.AcusesInformacionCentro.IgnoreQueryFilters().ToListAsync();
         guardados.Should().ContainSingle().Which.Id.Should().Be(primero);
         guardados.Single().FirmanteNombre.Should().Be("Ana Pérez", "conserva el primer acuse");
+    }
+
+    /// <summary>Espera, con tope, a que alguna conexión de la base de pruebas esté bloqueada esperando un bloqueo (<c>wait_event_type = 'Lock'</c>).</summary>
+    private async Task EsperarUnaConexionBloqueadaAsync()
+    {
+        await using var observadora = new NpgsqlConnection(_cadena);
+        await observadora.OpenAsync();
+        var limite = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < limite)
+        {
+            await using var comando = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock';",
+                observadora);
+            if ((long)(await comando.ExecuteScalarAsync())! > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException("Ninguna conexión llegó a esperar un bloqueo en 20 s: la segunda no llegó al índice único.");
     }
 
     [Fact]

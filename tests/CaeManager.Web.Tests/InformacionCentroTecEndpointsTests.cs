@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Web.Features.Inbound.TenantTec;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -53,6 +54,24 @@ public class InformacionCentroTecEndpointsTests
         contexto.Response.Headers.ContentDisposition.ToString().Should().BeEmpty();
     }
 
+    /// <summary>
+    /// Sin <c>WebApplicationFactory</c> ni <c>TestHost</c> en el repositorio, la propiedad se fija en la característica que el
+    /// middleware de páginas de estado de <c>Program.cs</c> consulta: con el rechazo desactivada, ese middleware no escribe el HTML
+    /// de la aplicación sobre el 404 del visor. Límite: no se ejecuta el middleware, solo se comprueba que el endpoint lo apaga.
+    /// </summary>
+    [Fact]
+    public async Task El_rechazo_apaga_las_paginas_de_estado_y_sigue_siendo_incrustable()
+    {
+        var paginas = new PaginasDeEstadoFalsas { Enabled = true };
+
+        var contexto = await ServirAsync(new SenderFalso(() => null), paginas);
+
+        contexto.Response.StatusCode.Should().Be(StatusCodes.Status404NotFound);
+        paginas.Enabled.Should().BeFalse("el visor queda en blanco, sin la página de error de la aplicación");
+        contexto.Response.Headers["X-Frame-Options"].ToString().Should().Be("SAMEORIGIN");
+        ((MemoryStream)contexto.Response.Body).Length.Should().Be(0);
+    }
+
     [Fact]
     public void La_ruta_lleva_el_VersionId_en_el_unico_literal_de_la_plantilla()
     {
@@ -60,7 +79,7 @@ public class InformacionCentroTecEndpointsTests
             .Be("/inbound/informacion-centro-tec/versiones/0199c0de-0000-7000-8000-000000000042/archivo");
     }
 
-    private static async Task<DefaultHttpContext> ServirAsync(SenderFalso sender)
+    private static async Task<DefaultHttpContext> ServirAsync(SenderFalso sender, PaginasDeEstadoFalsas? paginas = null)
     {
         // Los ejecutores de los resultados piden un ILogger al contenedor de la petición.
         var contexto = new DefaultHttpContext
@@ -68,10 +87,17 @@ public class InformacionCentroTecEndpointsTests
             RequestServices = new ServiceCollection().AddLogging().BuildServiceProvider(),
         };
         contexto.Response.Body = new MemoryStream();
+        if (paginas is not null)
+            contexto.Features.Set<IStatusCodePagesFeature>(paginas);
         var resultado = await InformacionCentroTecEndpoints.ServirAsync(
             VersionId, contexto, sender, NullLoggerFactory.Instance, CancellationToken.None);
         await resultado.ExecuteAsync(contexto);
         return contexto;
+    }
+
+    private sealed class PaginasDeEstadoFalsas : IStatusCodePagesFeature
+    {
+        public bool Enabled { get; set; }
     }
 
     private sealed class SenderFalso(Func<ArchivoInformacionCentroDescargado?> respuesta) : ISender

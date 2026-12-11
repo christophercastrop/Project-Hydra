@@ -973,13 +973,13 @@
     <value>{0} · versión {1} · publicada el {2}</value>
   </data>
   <data name="IcEstadoFirmado" xml:space="preserve">
-    <value>Firmado el {0}</value>
+    <value>Firmado {0}</value>
+  </data>
+  <data name="IcEstadoFirmadoPor" xml:space="preserve">
+    <value>Firmado {0} por {1}</value>
   </data>
   <data name="IcEstadoLeido" xml:space="preserve">
-    <value>Leído el {0}</value>
-  </data>
-  <data name="IcFirmadoPor" xml:space="preserve">
-    <value>Firmado por {0}</value>
+    <value>Leído {0}</value>
   </data>
   <data name="IcPendienteFirmar" xml:space="preserve">
     <value>Pendiente de firmar · vence el {0}</value>

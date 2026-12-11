@@ -68,11 +68,8 @@
             <div class="ic-estado" data-pieza="estado-acuse">
                 @if (fila.AcusadoEnUtc is { } acusado)
                 {
-                    <Badge Tono="TonoBadge.Exito">@Textos[Firmado(fila) ? "IcEstadoFirmado" : "IcEstadoLeido", Fecha(DiaDeNegocio.De(acusado))]</Badge>
-                    @if (Firmado(fila) && !string.IsNullOrWhiteSpace(fila.FirmanteNombre))
-                    {
-                        <span class="req-sub" data-pieza="firmante">@Textos["IcFirmadoPor", string.IsNullOrWhiteSpace(fila.FirmanteCargo) ? fila.FirmanteNombre : $"{fila.FirmanteNombre}, {fila.FirmanteCargo}"]</span>
-                    }
+                    @* Las fórmulas literales de la maqueta aprobada: «Firmado dd/mm/aaaa por nombre, cargo» y «Leído dd/mm/aaaa». *@
+                    <Badge Tono="TonoBadge.Exito">@TextoDelAcuse(fila, acusado)</Badge>
                 }
                 else
                 {
@@ -162,6 +159,23 @@
         {
             _cargando = false;
         }
+    }
+
+    private string TextoDelAcuse(InformacionCentroTecFilaDto fila, DateTime acusadoEnUtc)
+    {
+        var fecha = Fecha(DiaDeNegocio.De(acusadoEnUtc));
+        if (!Firmado(fila))
+        {
+            return Textos["IcEstadoLeido", fecha].Value;
+        }
+
+        if (string.IsNullOrWhiteSpace(fila.FirmanteNombre))
+        {
+            return Textos["IcEstadoFirmado", fecha].Value;
+        }
+
+        var firmante = string.IsNullOrWhiteSpace(fila.FirmanteCargo) ? fila.FirmanteNombre : $"{fila.FirmanteNombre}, {fila.FirmanteCargo}";
+        return Textos["IcEstadoFirmadoPor", fecha, firmante].Value;
     }
 
     private static bool Firmado(InformacionCentroTecFilaDto fila) => fila.Modalidad == ModalidadAcuseInformacion.Firmado;

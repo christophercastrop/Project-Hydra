@@ -140,7 +140,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
         await cut.WaitForAssertionAsync(() => _servicio.Acuses.Should().ContainSingle(), Plazo);
         _servicio.Acuses.Single().Should().Be((fila.VersionId, "Javier Lacasa Pérez", "Administrador"));
-        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado el 05/12/2026"), Plazo);
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado 05/12/2026 por Javier Lacasa Pérez, Administrador"), Plazo);
         cut.FindAll("[data-pieza=formulario-acuse]").Should().BeEmpty("un acuse registrado no se vuelve a firmar");
     }
 
@@ -149,8 +149,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     {
         var cut = Mostrar(Fila(acusadoEnUtc: Acusada, firmante: "Javier Lacasa Pérez", cargo: "Administrador"));
 
-        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado el 05/12/2026"));
-        cut.Find("[data-pieza=firmante]").TextContent.Should().Contain("Firmado por Javier Lacasa Pérez, Administrador");
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Trim().Should().Be("Firmado 05/12/2026 por Javier Lacasa Pérez, Administrador"));
         cut.FindAll("[data-pieza=formulario-acuse]").Should().BeEmpty();
         cut.FindAll("[data-accion=acusar]").Should().BeEmpty();
         cut.FindAll("[data-pieza=version-nueva]").Should().BeEmpty();
@@ -169,7 +168,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         cut.FindAll("[data-pieza=version-nueva]").Should().BeEmpty();
         cut.Markup.Should().NotContain("vuelve a firmar");
         cut.Find("[data-pieza=datos-version]").TextContent.Should().Contain("versión 2");
-        cut.FindAll("[data-pieza=firmante]").Should().BeEmpty("el firmante de la versión anterior no se arrastra a la nueva");
+        cut.Find("[data-pieza=estado-acuse]").TextContent.Should().NotContain(" por ", "el firmante de la versión anterior no se arrastra a la nueva");
         cut.Find("[data-pieza=formulario-acuse]").Should().NotBeNull();
         cut.Markup.Should().NotContain("Tu acuse anterior");
 
@@ -199,8 +198,8 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
         await cut.WaitForAssertionAsync(() => _servicio.Acuses.Should().ContainSingle(), Plazo);
         _servicio.Acuses.Single().Should().Be((fila.VersionId, null, null));
-        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Leído el 05/12/2026"), Plazo);
-        cut.FindAll("[data-pieza=firmante]").Should().BeEmpty();
+        await cut.WaitForAssertionAsync(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Leído 05/12/2026"), Plazo);
+        cut.Find("[data-pieza=estado-acuse]").TextContent.Trim().Should().Be("Leído 05/12/2026", "en Leído no hay firmante");
     }
 
     [Fact]
@@ -360,7 +359,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         pestanas.Select(p => p.TextContent.Trim()).Should().BeEquivalentTo(
             "Información de riesgos · versión 1 · publicada el 03/12/2026",
             "Medidas de emergencia · versión 1 · publicada el 03/12/2026");
-        cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado el 05/12/2026");
+        cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado 05/12/2026");
 
         pestanas.Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
 
