@@ -967,6 +967,68 @@ public class ContratoAccesoTests
         contrato.TenantContratistaId.Should().BeNull("un vínculo rechazado no toca el contrato");
     }
 
+    // ── Contacto de la Empresa contratista (B-06) ────────────────────────────────────
+
+    [Fact]
+    public void Un_contrato_nace_sin_contacto_y_EstablecerContacto_lo_guarda_recortado()
+    {
+        var contrato = Contrato();
+        contrato.ContactoNombre.Should().BeNull("los contratos anteriores a B-06 no tienen contacto");
+        contrato.ContactoCorreo.Should().BeNull();
+
+        contrato.EstablecerContacto("  Javier Lacasa Pérez ", " administracion@contratista.example ");
+
+        contrato.ContactoNombre.Should().Be("Javier Lacasa Pérez");
+        contrato.ContactoCorreo.Should().Be("administracion@contratista.example");
+    }
+
+    [Theory]
+    [InlineData("", "a@b.example")]
+    [InlineData("   ", "a@b.example")]
+    [InlineData("Javier", "")]
+    [InlineData("Javier", "  ")]
+    public void EstablecerContacto_exige_nombre_y_correo(string nombre, string correo)
+    {
+        var contrato = Contrato();
+
+        FluentActions.Invoking(() => contrato.EstablecerContacto(nombre, correo)).Should().Throw<ArgumentException>();
+        contrato.ContactoNombre.Should().BeNull("un contacto incompleto no deja nada a medias");
+        contrato.ContactoCorreo.Should().BeNull();
+    }
+
+    [Fact]
+    public void EstablecerContacto_rechaza_lo_que_no_cabe_en_la_columna()
+    {
+        var contrato = Contrato();
+
+        FluentActions.Invoking(() => contrato.EstablecerContacto(new string('a', ContratoAcceso.LongitudMaximaContactoNombre + 1), "a@b.example"))
+            .Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => contrato.EstablecerContacto("Javier", new string('a', ContratoAcceso.LongitudMaximaContactoCorreo + 1)))
+            .Should().Throw<ArgumentException>();
+        contrato.EstablecerContacto(new string('a', ContratoAcceso.LongitudMaximaContactoNombre), "a@b.example");
+        contrato.ContactoNombre.Should().HaveLength(ContratoAcceso.LongitudMaximaContactoNombre);
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Finalizado)]
+    [InlineData(EstadoContratoAcceso.Cancelado)]
+    [InlineData(EstadoContratoAcceso.Rechazado)]
+    public void EstablecerContacto_solo_en_un_contrato_abierto(EstadoContratoAcceso estado)
+    {
+        var contrato = EnEstado(estado);
+
+        FluentActions.Invoking(() => contrato.EstablecerContacto("Javier", "a@b.example")).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void El_contacto_no_llega_en_claro_al_historial_de_auditoria()
+    {
+        IPropiedadesSensiblesAuditoria contrato = Contrato();
+
+        contrato.PropiedadesSensiblesAuditoria.Should().BeEquivalentTo(
+            nameof(ContratoAcceso.ContactoNombre), nameof(ContratoAcceso.ContactoCorreo));
+    }
+
     /// <summary>La expresión que traducen las consultas y el método en memoria son el mismo criterio.</summary>
     private static void CoincideConLaExpresion(ContratoAcceso contrato, DateOnly fecha) =>
         ContratoAcceso.EstaVigenteEn(fecha).Compile()(contrato).Should().Be(contrato.VigenteEn(fecha),

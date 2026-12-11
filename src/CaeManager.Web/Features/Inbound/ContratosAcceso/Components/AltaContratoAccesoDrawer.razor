@@ -29,8 +29,9 @@
     }
     else if (_paso == PasoEmpresa)
     {
-        @* shortcut: alta mínima (B-06: CIF y razón social, con el cotejo de CIF de B-07c, que solo rellena la razón social);
-           cablear el domicilio fiscal cuando el cotejo lo devuelva y el resto de B-06 (país y contacto obligatorio). *@
+        @* shortcut: alta mínima (B-06: CIF y razón social, con el cotejo de CIF de B-07c, que solo rellena la razón social, y el
+           contacto obligatorio de la tarjeta 1); cablear el domicilio fiscal cuando el cotejo lo devuelva, el país y el teléfono
+           del contacto, que aún no tiene columna. *@
         @if (_empresas.Count == 0)
         {
             <EstadoVacio NombreIcono="empresas" Titulo="@Textos["AltaSinEmpresasTitulo"]" Descripcion="@Textos["AltaSinEmpresasDescripcion"]" />
@@ -53,6 +54,22 @@
         }
         <AltaEmpresaContratistaFormulario @ref="_altaEmpresa" OnDadaDeAlta="EmpresaDadaDeAltaAsync" OnEnCursoCambiado="v => _altaEmpresaEnCurso = v"
                                           AvisarDatosSinDarDeAlta="_avisoAltaEmpresaSinTerminar" OnDescartado="() => _avisoAltaEmpresaSinTerminar = false" />
+
+        @* B-06 (DECISION_LOG 2026-11-13; tarjeta 1, «Contacto de la Empresa contratista»): obligatorio siempre en el alta. *@
+        <section class="campo" data-pieza="contacto-contratista" aria-labelledby="alta-contacto-titulo">
+            <h3 id="alta-contacto-titulo">@Textos["AltaContactoTitulo"]</h3>
+            <div>
+                <CampoTexto Etiqueta="@Textos["AltaContactoNombre"]" Valor="@_contactoNombre"
+                            ValorChanged="v => { _contactoNombre = v; _errores.Remove(nameof(CrearContratoAccesoCommand.ContactoNombre)); }"
+                            MensajeError="@ErrorDe(nameof(CrearContratoAccesoCommand.ContactoNombre))" />
+            </div>
+            <div>
+                <CampoTexto Etiqueta="@Textos["AltaContactoCorreo"]" Type="email" Valor="@_contactoCorreo"
+                            ValorChanged="v => { _contactoCorreo = v; _errores.Remove(nameof(CrearContratoAccesoCommand.ContactoCorreo)); }"
+                            MensajeError="@ErrorDe(nameof(CrearContratoAccesoCommand.ContactoCorreo))" />
+                <p class="inbound-secundario">@Textos["AltaContactoAyuda"]</p>
+            </div>
+        </section>
     }
     else if (_paso == PasoContrato)
     {
@@ -189,6 +206,8 @@
     private string _cupoSubcontratas = string.Empty;
     private string _motivoCupo = string.Empty;
     private string _notas = string.Empty;
+    private string _contactoNombre = string.Empty;
+    private string _contactoCorreo = string.Empty;
     private DateOnly? _inicio;
     private DateOnly? _fin;
     private bool _inicioNoValido;
@@ -223,8 +242,11 @@
         if (_errores.Count == 0)
             return;
 
-        // La Empresa contratista es el paso 1; Centro, fechas, cupos, nivel y notas viven en el paso 2.
-        _paso = _errores.ContainsKey(nameof(CrearContratoAccesoCommand.EmpresaContratistaId)) ? PasoEmpresa : PasoContrato;
+        // La Empresa contratista y su contacto son el paso 1; Centro, fechas, cupos, nivel y notas viven en el paso 2.
+        _paso = _errores.ContainsKey(nameof(CrearContratoAccesoCommand.EmpresaContratistaId))
+            || _errores.ContainsKey(nameof(CrearContratoAccesoCommand.ContactoNombre))
+            || _errores.ContainsKey(nameof(CrearContratoAccesoCommand.ContactoCorreo))
+            ? PasoEmpresa : PasoContrato;
     }
 
     private async Task IniciarAsync()
@@ -236,6 +258,8 @@
         _empresaId = Origen?.Contrato.EmpresaContratistaId.ToString() ?? string.Empty;
         _centroId = Origen?.Contrato.CentroId.ToString() ?? string.Empty;
         _tipo = _propiaActividad = _cupoTrabajadores = _cupoSubcontratas = _motivoCupo = _notas = string.Empty;
+        // El contacto no se precarga del contrato de origen: es de cada alta, y la fila del listado no lo trae.
+        _contactoNombre = _contactoCorreo = string.Empty;
         // El alta propone el nivel por defecto (DECISION_LOG 3585); el Tenant TCE puede cambiarlo o dejarlo sin fijar.
         _nivel = ContratoAccesoUi.NivelPropuesto;
         _inicio = _fin = null;
@@ -267,6 +291,7 @@
         !string.IsNullOrEmpty(_tipo) || !string.IsNullOrEmpty(_propiaActividad) || _nivel != ContratoAccesoUi.NivelPropuesto
         || !string.IsNullOrEmpty(_cupoTrabajadores) || !string.IsNullOrEmpty(_cupoSubcontratas) || !string.IsNullOrEmpty(_motivoCupo)
         || !string.IsNullOrEmpty(_notas) || _inicio is not null || _fin is not null
+        || !string.IsNullOrEmpty(_contactoNombre) || !string.IsNullOrEmpty(_contactoCorreo)
         || (_altaEmpresa?.HayDatosEscritos ?? false)
         || (Origen is null ? !string.IsNullOrEmpty(_empresaId) || !string.IsNullOrEmpty(_centroId)
             : _empresaId != Origen.Contrato.EmpresaContratistaId.ToString() || _centroId != Origen.Contrato.CentroId.ToString());
@@ -279,11 +304,15 @@
         _ => null,
     };
 
-    // «Dar de alta» desde cualquier paso: necesita lo mismo que el comando (Empresa contratista, Centro y fecha de inicio).
+    // «Dar de alta» desde cualquier paso: necesita lo mismo que el comando (Empresa contratista con su contacto, Centro y fecha de
+    // inicio). El contacto no frena «Continuar»: como el resto de lo obligatorio del alta, se exige al dar de alta.
     private string? MotivoGuardar => _altaEmpresaEnCurso ? Textos["AltaMotivoEmpresaEnCurso"].Value
-        : EmpresaElegida && ContratoCompleto ? null : Textos["AltaMotivoGuardar"].Value;
+        : EmpresaElegida && ContactoCompleto && ContratoCompleto ? null : Textos["AltaMotivoGuardar"].Value;
 
     private bool EmpresaElegida => Guid.TryParse(_empresaId, out _);
+
+    // El formato del correo lo comprueba el validador del comando, que devuelve el error al campo.
+    private bool ContactoCompleto => !string.IsNullOrWhiteSpace(_contactoNombre) && !string.IsNullOrWhiteSpace(_contactoCorreo);
 
     private bool ContratoCompleto => Guid.TryParse(_centroId, out _) && _inicio is not null && !_inicioNoValido && !_finNoValido;
 
@@ -349,7 +378,8 @@
         _errores.Clear();
         _mensajeError = null;
 
-        if (!Guid.TryParse(_empresaId, out var empresaId) || !Guid.TryParse(_centroId, out var centroId) || _inicio is not { } inicio)
+        if (!Guid.TryParse(_empresaId, out var empresaId) || !ContactoCompleto || !Guid.TryParse(_centroId, out var centroId)
+            || _inicio is not { } inicio)
         {
             _mensajeError = MotivoGuardar;
             return;
@@ -384,7 +414,8 @@
         {
             var resultado = await Mediator.Send(new CrearContratoAccesoCommand(
                 centro.ClienteEmpresarialId, centroId, empresaId, inicio, _fin,
-                string.IsNullOrWhiteSpace(_notas) ? null : _notas.Trim(), condiciones));
+                string.IsNullOrWhiteSpace(_notas) ? null : _notas.Trim(), condiciones,
+                ContactoNombre: _contactoNombre.Trim(), ContactoCorreo: _contactoCorreo.Trim()));
 
             if (!resultado.EsExitoso)
             {

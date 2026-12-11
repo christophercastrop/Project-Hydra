@@ -4,6 +4,7 @@ using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
@@ -138,6 +139,7 @@ public class ContratosAccesoPantallasTests : BunitContext
                 FijarCondicionesContratoAccesoCommand c => RespuestaCondiciones(c),
                 ObtenerEmpresasContratistasQuery => EmpresasContratistas,
                 DarDeAltaEmpresaContratistaCommand => RespuestaAltaEmpresa,
+                CrearContratoAccesoCommand => Result.Exito(ContratoId),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             });
         }
@@ -1125,6 +1127,78 @@ public class ContratosAccesoPantallasTests : BunitContext
         BotonAltaEmpresa(cut).TextContent.Trim().Should().Be("Dar de alta Empresa contratista");
         cut.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Dar de alta contrato de acceso",
             "en el cajón, cada «Dar de alta» dice qué da de alta");
+    }
+
+    // B-06 (DECISION_LOG 2026-11-13; tarjeta 1, «Contacto de la Empresa contratista»): nombre y correo, obligatorios siempre.
+    private static async Task EscribirContactoAsync(IRenderedComponent<ContratosAccesoLista> cut, int indice, string valor)
+    {
+        await cut.FindAll("[data-pieza=contacto-contratista] input")[indice].InputAsync(new ChangeEventArgs { Value = valor });
+        await cut.FindAll("[data-pieza=contacto-contratista] input")[indice]
+            .BlurAsync(new Microsoft.AspNetCore.Components.Web.FocusEventArgs());
+    }
+
+    [Fact]
+    public async Task El_paso_1_pide_el_contacto_de_la_Empresa_contratista()
+    {
+        var cut = await AbrirAltaAsync();
+
+        var contacto = cut.Find("[data-pieza=contacto-contratista]");
+        contacto.TextContent.Should().Contain("Contacto de la Empresa contratista")
+            .And.Contain("Nombre y apellidos").And.Contain("Correo").And.Contain("Obligatorio siempre.");
+        contacto.QuerySelectorAll("input").Should().HaveCount(2);
+        contacto.QuerySelectorAll("input")[1].GetAttribute("type").Should().Be("email");
+    }
+
+    [Fact]
+    public async Task Sin_el_contacto_completo_no_se_da_de_alta_pero_se_puede_continuar()
+    {
+        var cut = await AbrirAltaAsync();
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await EscribirContactoAsync(cut, 0, "Javier Lacasa Pérez");
+
+        BotonPie(cut, "Continuar").HasAttribute("disabled").Should().BeFalse("el contacto se exige al dar de alta, no al cambiar de paso");
+        BotonPie(cut, "Dar de alta contrato de acceso").HasAttribute("disabled").Should().BeTrue("falta el correo del contacto");
+        BotonPie(cut, "Dar de alta contrato de acceso").GetAttribute("title").Should().Contain("con su contacto");
+    }
+
+    [Fact]
+    public async Task Dar_de_alta_el_contrato_envia_el_contacto_recortado()
+    {
+        var mediador = new MediadorDePrueba();
+        var cut = await AbrirAltaAsync(mediador);
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await EscribirContactoAsync(cut, 0, "  Javier Lacasa Pérez ");
+        await EscribirContactoAsync(cut, 1, " administracion@montajesmoncayo.example ");
+        await BotonPie(cut, "Continuar").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = CentroId.ToString() });
+        await cut.FindAll("input[type=date]")[0].ChangeAsync(new ChangeEventArgs { Value = "2026-12-01" });
+
+        await BotonPie(cut, "Dar de alta contrato de acceso").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        var comando = mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Single();
+        comando.ContactoNombre.Should().Be("Javier Lacasa Pérez");
+        comando.ContactoCorreo.Should().Be("administracion@montajesmoncayo.example");
+        comando.EmpresaContratistaId.Should().Be(EmpresaId);
+    }
+
+    [Fact]
+    public void Los_textos_del_contacto_estan_en_es_y_ca_sin_jerga_interna()
+    {
+        var recursos = new System.Resources.ResourceManager(typeof(TextosContratosAcceso));
+        string[] claves = ["AltaContactoTitulo", "AltaContactoNombre", "AltaContactoCorreo", "AltaContactoAyuda", "AltaMotivoGuardar"];
+        foreach (var cultura in new[] { System.Globalization.CultureInfo.GetCultureInfo("es-ES"), System.Globalization.CultureInfo.GetCultureInfo("ca-ES") })
+        {
+            foreach (var clave in claves)
+            {
+                var texto = recursos.GetString(clave, cultura);
+                texto.Should().NotBeNullOrWhiteSpace($"{clave} existe en {cultura.Name}");
+                texto.Should().NotContainAny("Tenant", "TCE", "TEC", "Inbound", "Outbound");
+            }
+        }
+
+        recursos.GetString("AltaContactoNombre", System.Globalization.CultureInfo.GetCultureInfo("ca-ES")).Should().Be("Nom i cognoms");
     }
 
     [Fact]
