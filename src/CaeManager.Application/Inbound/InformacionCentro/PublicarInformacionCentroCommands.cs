@@ -19,8 +19,7 @@ namespace CaeManager.Application.Inbound.InformacionCentro;
 /// del acuse es de <see cref="DocumentoInformacionCentro.PlazoAcuseDias"/> días (D-14).
 /// <para>
 /// Quien envía el Command retiene <paramref name="Contenido"/> con su propia reserva del presupuesto de memoria mientras dura:
-/// el handler lo guarda con <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>, que no lo copia y, si no cabe el
-/// cifrado, lanza <see cref="PresupuestoMemoriaAgotadoException"/> sin esperar.
+/// el formulario presta también la reserva del cifrado para guardar sin copiar ni pedir más memoria.
 /// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -30,7 +29,8 @@ public record PublicarInformacionCentroCommand(
     TipoInformacionCentro Tipo,
     ModalidadAcuseInformacion Modalidad,
     byte[] Contenido,
-    string NombreArchivo) : ICommand<Guid>, IComandoInbound;
+    string NombreArchivo,
+    ReservaMemoriaDocumentos ReservaGuardado) : ICommand<Guid>, IComandoInbound;
 
 /// <summary>
 /// El Tenant TCE publica una versión nueva de un documento: la vigente pasa a sustituida y los acuses de todas las Empresas
@@ -44,7 +44,8 @@ public record PublicarVersionInformacionCentroCommand(
     byte[] Contenido,
     string NombreArchivo,
     string Cambio,
-    Guid Version) : ICommand<Guid>, IComandoInbound;
+    Guid Version,
+    ReservaMemoriaDocumentos ReservaGuardado) : ICommand<Guid>, IComandoInbound;
 
 public class PublicarInformacionCentroCommandValidator : AbstractValidator<PublicarInformacionCentroCommand>
 {
@@ -105,7 +106,7 @@ public class PublicarInformacionCentroCommandHandler(
             return Result.Fallo<Guid>(InformacionCentroErrores.CentroNoEncontrado);
 
         if (await ArchivosInformacionCentro.GuardarSiEsValidoAsync(
-                request.Contenido, request.NombreArchivo, centro.TenantId, almacen, cancellationToken) is not { } archivo)
+                request.Contenido, request.NombreArchivo, centro.TenantId, almacen, request.ReservaGuardado, cancellationToken) is not { } archivo)
             return Result.Fallo<Guid>(InformacionCentroErrores.ArchivoNoValido);
 
         var documento = DocumentoInformacionCentro.Publicar(
@@ -157,7 +158,7 @@ public class PublicarVersionInformacionCentroCommandHandler(
             return Result.Fallo<Guid>(conflicto);
 
         if (await ArchivosInformacionCentro.GuardarSiEsValidoAsync(
-                request.Contenido, request.NombreArchivo, centro.TenantId, almacen, cancellationToken) is not { } archivo)
+                request.Contenido, request.NombreArchivo, centro.TenantId, almacen, request.ReservaGuardado, cancellationToken) is not { } archivo)
             return Result.Fallo<Guid>(InformacionCentroErrores.ArchivoNoValido);
 
         var nueva = documento.PublicarVersion(

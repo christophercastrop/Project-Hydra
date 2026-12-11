@@ -1,3 +1,5 @@
+using CaeManager.Application.Common;
+
 namespace CaeManager.Web.Features.Inbound.InformacionDelCentro;
 
 /// <summary>Modalidad del acuse que pide un documento de Información del Centro: la Empresa contratista lo firma o acusa su lectura.</summary>
@@ -54,8 +56,8 @@ public sealed record CentrosParaPublicar(bool PuedePublicar, IReadOnlyList<Centr
     public static CentrosParaPublicar SinPublicacion { get; } = new(false, []);
 }
 
-/// <summary>Un PDF elegido en el formulario, con su nombre original.</summary>
-public sealed record ArchivoInformacion(byte[] Contenido, string Nombre);
+/// <summary>Un PDF elegido en el formulario, con su nombre y la reserva que cubre también el cifrado.</summary>
+public sealed record ArchivoInformacion(byte[] Contenido, string Nombre, ReservaMemoriaDocumentos ReservaGuardado);
 
 /// <summary>El resultado de publicar: el error que enseñar, o null si se publicó; <see cref="Id"/> es lo que devolvió la publicación.</summary>
 public sealed record ResultadoPublicacion(string? Error, Guid Id = default)

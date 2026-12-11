@@ -16,8 +16,8 @@ namespace CaeManager.Web.Documentos;
 /// de llamar al almacenamiento, que reserva por su cuenta el claro y el cifrado y esperaría a esta reserva (y, con
 /// otra petición mayor en cola entre las dos, se bloquearían hasta rechazarse). Quien retiene el contenido más allá de
 /// la petición (el PDF elegido en el alta de una plantilla) conserva el objeto, y con él la reserva, hasta
-/// sustituirlo, descartarlo o desmontarse, y si lo guarda conservándola, lo hace con
-/// <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>, que no lo copia y no espera con ella retenida.
+/// sustituirlo, descartarlo o desmontarse. Para publicar sin otra reserva, <see cref="LeerParaGuardarAsync"/>
+/// incluye el pico del cifrado desde el principio y lo conserva para <see cref="FlujoConReservaDeGuardado"/>.
 /// </para>
 /// </summary>
 public sealed class ArchivoSubidoReservado : IDisposable
@@ -40,7 +40,7 @@ public sealed class ArchivoSubidoReservado : IDisposable
     public byte[] Contenido { get; }
 
     /// <summary>
-    /// La reserva viva (tras la lectura, el tamaño del contenido). Quien retiene el contenido la conserva y la suelta él;
+    /// La reserva viva del contenido y, con <see cref="LeerParaGuardarAsync"/>, de su cifrado. Quien retiene el contenido la conserva y la suelta él;
     /// <see cref="Dispose"/> hace lo mismo, así que no hace falta conservar también este objeto.
     /// </summary>
     public ReservaMemoriaDocumentos Reserva => _reserva;
@@ -57,20 +57,31 @@ public sealed class ArchivoSubidoReservado : IDisposable
     /// El archivo supera <see cref="LimitesArchivoSubido.TamanoMaximoBytes"/>, o el flujo trajo más o menos bytes de los
     /// que declaró. La reserva ya hecha se devuelve antes de relanzar.
     /// </exception>
-    public static async Task<ArchivoSubidoReservado> LeerAsync(
-        IBrowserFile archivo, IPresupuestoMemoriaDocumentos presupuesto, CancellationToken cancellationToken = default)
+    public static Task<ArchivoSubidoReservado> LeerAsync(
+        IBrowserFile archivo, IPresupuestoMemoriaDocumentos presupuesto, CancellationToken cancellationToken = default) =>
+        LeerConReservaAsync(archivo, presupuesto, incluirCifrado: false, cancellationToken);
+
+    /// <summary>La lectura y el cifrado son sucesivos: una única reserva cubre el mayor de ambos picos.</summary>
+    public static Task<ArchivoSubidoReservado> LeerParaGuardarAsync(
+        IBrowserFile archivo, IPresupuestoMemoriaDocumentos presupuesto, CancellationToken cancellationToken = default) =>
+        LeerConReservaAsync(archivo, presupuesto, incluirCifrado: true, cancellationToken);
+
+    private static async Task<ArchivoSubidoReservado> LeerConReservaAsync(
+        IBrowserFile archivo, IPresupuestoMemoriaDocumentos presupuesto, bool incluirCifrado, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(archivo);
         ArgumentNullException.ThrowIfNull(presupuesto);
 
         // Antes de reservar: un tamaño declarado absurdo no debe pedir (ni esperar) un presupuesto que no existe.
-        if (archivo.Size < 0 || archivo.Size > LimitesArchivoSubido.TamanoMaximoBytes)
+        var tamano = archivo.Size;
+        if (tamano < 0 || tamano > LimitesArchivoSubido.TamanoMaximoBytes)
             throw new IOException($"El archivo supera los {LimitesArchivoSubido.TamanoMaximoMb} MB.");
 
-        var reserva = await presupuesto.ReservarAsync(archivo.Size * FactorMemoriaLectura, cancellationToken);
+        var retenido = incluirCifrado ? FlujoConReservaDeGuardado.Pico(tamano) : tamano;
+        var reserva = await presupuesto.ReservarAsync(Math.Max(tamano * FactorMemoriaLectura, retenido), cancellationToken);
         try
         {
-            var contenido = new byte[archivo.Size];
+            var contenido = new byte[tamano];
             await using var flujo = archivo.OpenReadStream(LimitesArchivoSubido.TamanoMaximoBytes, cancellationToken);
             await flujo.ReadExactlyAsync(contenido, cancellationToken);
 
@@ -79,8 +90,7 @@ public sealed class ArchivoSubidoReservado : IDisposable
             if (await flujo.ReadAsync(sonda, cancellationToken) > 0)
                 throw new IOException("El archivo trae más bytes de los que declaró.");
 
-            // Pasado el pico de la lectura solo queda el búfer exacto.
-            reserva.ReducirA(contenido.Length);
+            reserva.ReducirA(retenido);
             return new ArchivoSubidoReservado(contenido, reserva);
         }
         catch

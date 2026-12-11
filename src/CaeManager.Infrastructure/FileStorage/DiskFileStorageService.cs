@@ -33,7 +33,8 @@ namespace CaeManager.Infrastructure.FileStorage;
 /// del proceso (<see cref="IPresupuestoMemoriaDocumentos"/>); la lectura conserva
 /// su reserva hasta que se cierra el flujo devuelto. Un contenido que quien llama ya
 /// retiene con su propia reserva se cifra sin copiarlo
-/// (<see cref="GuardarContenidoReservadoAsync"/>), y solo se reserva lo que añade el cifrado.
+/// (<see cref="GuardarContenidoReservadoAsync"/>). Si la reserva incluye el cifrado
+/// (<see cref="FlujoConReservaDeGuardado"/>), no se pide memoria adicional.
 ///
 /// <b>Formato versionado (v2)</b>: todo archivo nuevo se escribe con la marca
 /// <c>CAEBLOBv2</c> delante del payload protegido. Existe para deshacer una
@@ -122,6 +123,12 @@ public class DiskFileStorageService : IFileStorageService
     {
         var tenantId = TenantParaGuardar();
 
+        if (contenido is FlujoConReservaDeGuardado reservado)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return await CifrarYEscribirAsync(tenantId, nombreArchivoOriginal, reservado.TomarContenido(), cancellationToken);
+        }
+
         // Seguimiento de S-C-3 (ASVS 4.0.3 V12.1.1): el claro y el cifrado viven a
         // la vez en memoria —Data Protection no cifra en flujo y el formato v2 es
         // marca + un único payload protegido—, así que ambos se reservan del
@@ -179,14 +186,16 @@ public class DiskFileStorageService : IFileStorageService
 
         try
         {
-            var cifrado = ProtectorDeTenant(tenantId).Protect(contenido);
-            return await EscribirCifradoAsync(tenantId, nombreArchivoOriginal, cifrado, cancellationToken);
+            return await CifrarYEscribirAsync(tenantId, nombreArchivoOriginal, contenido, cancellationToken);
         }
         finally
         {
             reserva.Dispose();
         }
     }
+
+    private Task<string> CifrarYEscribirAsync(Guid tenantId, string nombre, byte[] contenido, CancellationToken cancellationToken) =>
+        EscribirCifradoAsync(tenantId, nombre, ProtectorDeTenant(tenantId).Protect(contenido), cancellationToken);
 
     private Guid TenantParaGuardar() => _tenantActual.TenantId
         ?? throw new InvalidOperationException("No se puede guardar un archivo sin un tenant resuelto.");
@@ -255,14 +264,14 @@ public class DiskFileStorageService : IFileStorageService
     /// Lo que Data Protection añade al claro (cabecera, IV, relleno y MAC): unos
     /// cientos de bytes; 4 KiB lo cubre con holgura.
     /// </summary>
-    private const int MargenCifradoBytes = 4 * 1024;
+    private const int MargenCifradoBytes = FlujoConReservaDeGuardado.MargenCifradoBytes;
 
     /// <summary>
     /// Veces el claro que un guardado tiene a la vez en memoria: el claro, el cifrado
     /// y la copia intermedia que el cifrador gestionado de Data Protection (el de
     /// Linux) puede hacer antes de componer su salida. Es una cota, no una medida.
     /// </summary>
-    private const int FactorClaroYCifrado = 3;
+    private const int FactorClaroYCifrado = FlujoConReservaDeGuardado.FactorClaroYCifrado;
 
     /// <summary>
     /// Lo mismo sin el claro, para un contenido que ya cubre la reserva de quien llama: el cifrado y la copia intermedia.
