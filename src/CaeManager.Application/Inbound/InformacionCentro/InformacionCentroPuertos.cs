@@ -135,8 +135,10 @@ public static class ArchivosInformacionCentro
     /// Guarda el PDF en una clave nueva y devuelve lo que se publica; null, sin guardar nada, si no es un PDF válido. Si la
     /// clave que devuelve el almacén no fuera de la carpeta del Tenant propietario del Centro (el Tenant activo no es el del
     /// Centro), la borra y devuelve null. Quien llama retiene <paramref name="contenido"/> con su propia reserva del presupuesto
-    /// de memoria, incluido el cifrado, y la presta al almacén hasta terminar el guardado.
+    /// de memoria; aquí esa misma reserva crece hasta cubrir el cifrado (<see cref="FlujoConReservaDeGuardado.Prestar"/>) y se
+    /// presta al almacén hasta terminar el guardado. Quien llama la devuelve o la reduce después.
     /// </summary>
+    /// <exception cref="PresupuestoMemoriaAgotadoException">Sin hueco ahora para el cifrado: no se guarda nada.</exception>
     public static async Task<VersionInformacionCentro.ArchivoPublicado?> GuardarSiEsValidoAsync(
         byte[] contenido, string nombreArchivo, Guid tenantPropietarioId, IFileStorageService almacen,
         ReservaMemoriaDocumentos reservaGuardado, CancellationToken cancellationToken)
@@ -147,7 +149,7 @@ public static class ArchivosInformacionCentro
             return null;
 
         var nombre = nombreArchivo.Trim();
-        using var flujo = new FlujoConReservaDeGuardado(contenido, reservaGuardado);
+        using var flujo = FlujoConReservaDeGuardado.Prestar(contenido, reservaGuardado);
         var clave = await almacen.GuardarAsync(flujo, nombre, cancellationToken);
 
         if (!EsPdf(clave) || !ClavesDeAlmacen.EsDeLaCarpetaDelTenant(clave, tenantPropietarioId))

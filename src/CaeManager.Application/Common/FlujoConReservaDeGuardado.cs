@@ -5,6 +5,11 @@ namespace CaeManager.Application.Common;
 /// hasta que termina GuardarAsync. Cerrar el flujo no devuelve la reserva ni borra el contenido.
 /// Una reserva cubre un solo guardado a la vez: no se presta a dos flujos concurrentes (la comprobación de
 /// <see cref="TomarContenido"/> mira su tamaño, no si ya está prestada).
+/// <para>
+/// Mientras el PDF espera en el formulario, su reserva cubre solo el contenido; <see cref="Prestar"/> la hace crecer
+/// hasta el pico del guardado justo al publicar, y quien la conserva para reintentar la vuelve a reducir
+/// (decisión de la coordinadora, 2026-12-12: no se retiene el triple mientras el formulario espera).
+/// </para>
 /// </summary>
 public sealed class FlujoConReservaDeGuardado : MemoryStream
 {
@@ -23,6 +28,24 @@ public sealed class FlujoConReservaDeGuardado : MemoryStream
     public const int FactorClaroYCifrado = 3;
     public const int MargenCifradoBytes = 4 * 1024;
     public static long Pico(long longitud) => checked(FactorClaroYCifrado * longitud + MargenCifradoBytes);
+
+    /// <summary>
+    /// Hace crecer la reserva de quien llama (la misma, no otra) hasta el pico del guardado de <paramref name="contenido"/> y
+    /// la presta con él. No espera hueco: quien llama ya retiene su reserva, y esperar con ella retenida haría que varias
+    /// operaciones se esperasen entre sí.
+    /// </summary>
+    /// <exception cref="PresupuestoMemoriaAgotadoException">
+    /// No hay hueco ahora para el cifrado: la reserva queda como estaba y quien llama conserva el contenido.
+    /// </exception>
+    public static FlujoConReservaDeGuardado Prestar(byte[] contenido, ReservaMemoriaDocumentos reserva)
+    {
+        ArgumentNullException.ThrowIfNull(contenido);
+        ArgumentNullException.ThrowIfNull(reserva);
+        if (!reserva.TryAmpliarA(Pico(contenido.LongLength)))
+            throw new PresupuestoMemoriaAgotadoException();
+
+        return new FlujoConReservaDeGuardado(contenido, reserva);
+    }
 
     public byte[] TomarContenido()
     {

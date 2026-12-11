@@ -142,6 +142,33 @@ public sealed class ReservaMemoriaDocumentos : IDisposable
         }
     }
 
+    /// <summary>
+    /// Hace crecer esta misma reserva hasta <paramref name="bytes"/> sin esperar: si el presupuesto no tiene ahora el hueco
+    /// que falta (o hay alguien en la cola), no cambia nada y devuelve false. Sobre una reserva desechada o sin presupuesto
+    /// no crece. Es una sola reserva, no dos: lo que suma lo devuelve su <see cref="Dispose"/> o su <see cref="ReducirA"/>.
+    /// </summary>
+    internal bool TryAmpliarA(long bytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+        while (true)
+        {
+            var actual = Interlocked.Read(ref _bytes);
+            if (bytes <= actual)
+                return true;
+            if (actual == 0 || _presupuesto is null)
+                return false;
+
+            var falta = bytes - actual;
+            if (!_presupuesto.TryTomar(falta))
+                return false;
+            if (Interlocked.CompareExchange(ref _bytes, bytes, actual) == actual)
+                return true;
+
+            // Entretanto se redujo o se desechó: lo tomado se devuelve y se vuelve a mirar.
+            _presupuesto.Devolver(falta);
+        }
+    }
+
     public void Dispose()
     {
         var restante = Interlocked.Exchange(ref _bytes, 0);
@@ -270,6 +297,23 @@ public sealed class PresupuestoMemoriaDocumentos : IPresupuestoMemoriaDocumentos
 
         reserva = new ReservaMemoriaDocumentos(null, 0);
         return false;
+    }
+
+    /// <summary>
+    /// Suma <paramref name="bytes"/> a lo reservado si caben ahora mismo y no hay nadie en la cola, igual que
+    /// <see cref="TryReservar"/>; sin crear reserva: la cuenta la lleva la reserva que crece
+    /// (<see cref="ReservaMemoriaDocumentos.TryAmpliarA"/>).
+    /// </summary>
+    internal bool TryTomar(long bytes)
+    {
+        lock (_cerrojo)
+        {
+            if (bytes > Maximo || _cola.Count > 0 || _reservado + bytes > Maximo)
+                return false;
+
+            _reservado += bytes;
+            return true;
+        }
     }
 
     internal void Devolver(long bytes)

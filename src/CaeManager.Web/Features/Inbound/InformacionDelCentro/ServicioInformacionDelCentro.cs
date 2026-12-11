@@ -56,7 +56,10 @@ public sealed record CentrosParaPublicar(bool PuedePublicar, IReadOnlyList<Centr
     public static CentrosParaPublicar SinPublicacion { get; } = new(false, []);
 }
 
-/// <summary>Un PDF elegido en el formulario, con su nombre y la reserva que cubre también el cifrado.</summary>
+/// <summary>
+/// Un PDF elegido en el formulario, con su nombre y la reserva que lo cubre; al publicar, el handler hace crecer esa misma
+/// reserva hasta cubrir el cifrado.
+/// </summary>
 public sealed record ArchivoInformacion(byte[] Contenido, string Nombre, ReservaMemoriaDocumentos ReservaGuardado);
 
 /// <summary>El resultado de publicar: el error que enseñar, o null si se publicó; <see cref="Id"/> es lo que devolvió la publicación.</summary>

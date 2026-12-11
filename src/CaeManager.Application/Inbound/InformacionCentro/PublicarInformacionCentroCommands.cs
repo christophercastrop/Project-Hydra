@@ -19,7 +19,8 @@ namespace CaeManager.Application.Inbound.InformacionCentro;
 /// del acuse es de <see cref="DocumentoInformacionCentro.PlazoAcuseDias"/> días (D-14).
 /// <para>
 /// Quien envía el Command retiene <paramref name="Contenido"/> con su propia reserva del presupuesto de memoria mientras dura:
-/// el formulario presta también la reserva del cifrado para guardar sin copiar ni pedir más memoria.
+/// el handler la hace crecer hasta cubrir el cifrado (sin esperar: <see cref="PresupuestoMemoriaAgotadoException"/> si no cabe)
+/// y guarda el PDF sin copiarlo ni pedir otra reserva.
 /// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
