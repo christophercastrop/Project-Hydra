@@ -338,10 +338,14 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Leer las asignaciones de Trabajadores del Tenant TEC a un contrato del Tenant TCE (asignaciones confirmables, D2 y
         // D7): app_inbound_tce_asignaciones_del_contrato de AnadeAsignacionesDelContratoParaTce. Asignación y Trabajador son
         // del Tenant TEC y RLS los oculta a la conexión del Tenant TCE; la función toma el Tenant TCE del contexto firmado,
-        // exige el gate C1 a C3 del contrato y solo da el DNI de una asignación Confirmada. El contrato va interpolado como
-        // parámetro de la consulta, no como texto.
+        // exige el gate C1 a C3 del contrato y solo da el DNI de una asignación Confirmada. Desde la traza confirmada (PR 2,
+        // AnadeLecturaAsignacionesConTestigo) son dos llamadas: la reserva (app_inbound_reservar_lectura, que solo devuelve el
+        // testigo) y la v2, que solo entrega filas contra una reserva confirmada del mismo actor y contrato. El contrato y el
+        // testigo van interpolados como parámetros de la consulta, no como texto; el tipo es un literal.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
+            """var testigo = (await dbContext.Database.SqlQuery<Guid?>($"SELECT public.app_inbound_reservar_lectura('Asignaciones', {contratoAccesoId}, NULL) AS \"Value\"").ToListAsync(cancellationToken)).Single();""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2({contratoAccesoId}, {reserva})").ToListAsync(cancellationToken);""")] = 1,
 
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la
