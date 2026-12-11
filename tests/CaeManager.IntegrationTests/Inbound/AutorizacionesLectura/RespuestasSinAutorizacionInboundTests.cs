@@ -59,7 +59,6 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.InformacionCentro;
 using CaeManager.Domain.Inbound.Requisitos;
-using CaeManager.Domain.Operaciones;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.Identity;
@@ -273,8 +272,12 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             using var comprobaciones = new AssertionScope(ajeno.GetType().Name);
             var error = await EjecutarAsync(ajeno);
             error.Should().Be(await EjecutarAsync(caso.Crear(Guid.NewGuid())));
+            // Un rechazo previo a la búsqueda que no depende del identificador también daría la misma respuesta a los
+            // dos: la puerta de línea, la capacidad, el papel y la concurrencia optimista se excluyen por su código. Un
+            // validador no llega aquí, porque ValidationBehavior lanza en vez de devolver un Result.
             error.Codigo.Should().NotBe(ErroresPuertaLineaInbound.SinLineaInbound.Codigo)
-                .And.NotBe(AutorizacionInboundErrores.SinCapacidad.Codigo).And.NotContain("SoloAdministrador");
+                .And.NotBe(AutorizacionInboundErrores.SinCapacidad.Codigo).And.NotContain("SoloAdministrador")
+                .And.NotContain("Concurren");
         }
     }
 
