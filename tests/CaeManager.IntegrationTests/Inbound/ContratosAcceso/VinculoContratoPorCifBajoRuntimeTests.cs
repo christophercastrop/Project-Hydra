@@ -108,6 +108,110 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         (await VincularComoRuntimeAsync(_otroTce.Id, _contratoAjeno, await VersionAsync(_contratoAjeno))).Valor.Should().Be("Vinculado");
     }
 
+    /// <summary>
+    /// R3-02 con un cierre concurrente del contrato DESTINO (ronda 1 de Codex). El vínculo lee el contrato con
+    /// <c>FOR UPDATE</c> y comprueba que está abierto antes de tomar los candados del cotejo. Con el candado del usuario
+    /// retenido por otra transacción, el vínculo queda parado justo después de esa lectura, y un cierre del mismo contrato
+    /// tiene que esperar a la fila: con <c>lock_timeout</c> recibe 55P03. Sin <c>FOR UPDATE</c> el cierre pasaría, y el
+    /// vínculo ya habría dado el contrato por abierto. Al soltar el candado, el vínculo termina y el contrato queda abierto.
+    /// </summary>
+    [Fact]
+    public async Task El_vinculo_bloquea_el_contrato_destino_antes_del_cotejo_y_un_cierre_concurrente_espera()
+    {
+        var version = await VersionAsync(_contrato);
+        await using var candado = new NpgsqlConnection(_cadena);
+        await candado.OpenAsync();
+        await using var retencion = await candado.BeginTransactionAsync();
+        await using (var tomar = new NpgsqlCommand(
+                         "SELECT pg_advisory_xact_lock(hashtextextended('app_inbound_empresa_por_cif:usuario:' || @usuario::text, 0));",
+                         candado, retencion))
+        {
+            tomar.Parameters.AddWithValue("usuario", _gestora);
+            await tomar.ExecuteNonQueryAsync();
+        }
+
+        var vinculo = VincularComoRuntimeAsync(_tce.Id, _contrato, version);
+        await EsperarABloqueoAsync("advisory", vinculo);
+
+        await using (var cierre = new NpgsqlConnection(_cadena))
+        {
+            await cierre.OpenAsync();
+            await using var cerrar = new NpgsqlCommand(
+                """SET lock_timeout = '1s'; UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = CURRENT_DATE WHERE "Id" = @id""",
+                cierre);
+            cerrar.Parameters.AddWithValue("id", _contrato);
+            var ejecutar = () => cerrar.ExecuteNonQueryAsync();
+            (await ejecutar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable,
+                "el vínculo retiene la fila del contrato desde su lectura (FOR UPDATE)");
+        }
+
+        await retencion.CommitAsync();
+        (await vinculo).Valor.Should().Be("Vinculado");
+        (await EscalarAsync($"""SELECT "Estado" || '/' || coalesce("FechaCierreReal"::text, '-') FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'"""))
+            .Should().Be("Activo/-", "el cierre que esperaba no se aplicó");
+    }
+
+    /// <summary>
+    /// El caso inverso: el cierre del contrato DESTINO está en curso cuando llega el vínculo, que espera a la fila en su
+    /// <c>FOR UPDATE</c>. Al confirmarse el cierre, el vínculo relee la fila cerrada y responde <c>SinCoincidencia</c>, sin
+    /// vincular ni dejar traza. El cierre no renueva la Version, para que lo decida la comprobación de contrato abierto y no
+    /// la de la Version. Sin <c>FOR UPDATE</c> el vínculo leería el contrato abierto, cotejaría y acabaría en el error del
+    /// disparador <c>TR_ContratosAcceso_VinculoSoloAbierto</c>, no en <c>SinCoincidencia</c>.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_cierre_del_destino_confirmado_mientras_esperaba_el_vinculo_no_vincula()
+    {
+        var version = await VersionAsync(_contrato);
+        await using var cierre = new NpgsqlConnection(_cadena);
+        await cierre.OpenAsync();
+        await using var transaccion = await cierre.BeginTransactionAsync();
+        await using (var cerrar = new NpgsqlCommand(
+                         """UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = CURRENT_DATE WHERE "Id" = @id""",
+                         cierre, transaccion))
+        {
+            cerrar.Parameters.AddWithValue("id", _contrato);
+            (await cerrar.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        var vinculo = VincularComoRuntimeAsync(_tce.Id, _contrato, version);
+        await EsperarABloqueoAsync("transactionid", vinculo);
+        await transaccion.CommitAsync();
+
+        (await vinculo).Valor.Should().Be("SinCoincidencia");
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
+        (await ContarTrazaAsync(_tce.Id)).Should().Be(0, "el contrato cerrado no coteja ni cuenta para los límites");
+    }
+
+    /// <summary>
+    /// Espera, sondeando el catálogo, a que una conexión de esta base esté esperando un bloqueo del tipo dado. Si la tarea
+    /// termina antes, no esperaba a nadie, y el test falla.
+    /// </summary>
+    private async Task EsperarABloqueoAsync(string tipo, Task esperando)
+    {
+        await using var observadora = new NpgsqlConnection(_cadena);
+        await observadora.OpenAsync();
+        var limite = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            if (esperando.IsCompleted)
+            {
+                await esperando;
+                throw new InvalidOperationException($"Terminó sin esperar un bloqueo {tipo}: nada lo retenía.");
+            }
+            await using (var espera = new NpgsqlCommand(
+                             // De esta base solamente: el clúster de pruebas es compartido y pg_locks no da la base de un transactionid.
+                             "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = @tipo",
+                             observadora))
+            {
+                espera.Parameters.AddWithValue("tipo", tipo);
+                if ((long)(await espera.ExecuteScalarAsync())! >= 1)
+                    return;
+            }
+            DateTime.UtcNow.Should().BeBefore(limite, $"la conexión no llegó a esperar un bloqueo {tipo}");
+            await Task.Delay(20);
+        }
+    }
+
     [Fact]
     public async Task Sin_coincidencia_cuenta_y_deja_traza_y_otra_Version_no_escribe()
     {

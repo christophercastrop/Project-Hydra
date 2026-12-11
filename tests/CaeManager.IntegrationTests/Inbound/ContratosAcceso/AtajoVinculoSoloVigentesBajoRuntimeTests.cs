@@ -120,6 +120,72 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// R3-02 en la base (ronda 1 de Codex): la ranura anterior no tiene la guarda <c>EstaAbierto</c> del atajo. Se simula
+    /// su camino EF bajo <c>cae_app_runtime</c>: el contrato Finalizado se lee, se vincula en dominio y se guarda sin pasar
+    /// por el handler. <c>TR_ContratosAcceso_VinculoSoloAbierto</c> lo rechaza con 23514 y no queda vínculo.
+    /// </summary>
+    [Fact]
+    public async Task Sin_la_guarda_del_handler_la_base_no_deja_guardar_por_EF_el_vinculo_de_un_contrato_Finalizado()
+    {
+        await using (var propietario = Contexto(_propietario.Id))
+        {
+            var hoy = DiaDeNegocio.Hoy();
+            (await propietario.ContratosAcceso.SingleAsync(c => c.Id == _contrato)).Finalizar(hoy, hoy);
+            await propietario.SaveChangesAsync();
+        }
+
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+        var contrato = await new ContratoAccesoRepository(contexto).ObtenerPorIdAsync(_contrato, CancellationToken.None);
+        contrato!.VincularTenantContratista(_tenantTecDeLaReferencia);
+
+        var guardar = () => contexto.SaveChangesAsync();
+
+        var error = (await guardar.Should().ThrowAsync<DbUpdateException>()).Which.InnerException.Should().BeOfType<PostgresException>().Subject;
+        error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        error.ConstraintName.Should().Be("TR_ContratosAcceso_VinculoSoloAbierto");
+        (await TenantTecDelContratoAsync()).Should().BeNull();
+    }
+
+    /// <summary>
+    /// El disparador de R3-02 frente a un <c>UPDATE</c> directo, con la identidad propietaria (no depende del rol): un
+    /// contrato Finalizado, Cancelado o Suspendido con cierre real no recibe su primer vínculo; el Activo sí (control).
+    /// </summary>
+    [Theory]
+    [InlineData("Finalizado", """ "Estado" = 'Finalizado', "FechaCierreReal" = CURRENT_DATE """, false)]
+    [InlineData("Cancelado", """ "Estado" = 'Cancelado' """, false)]
+    [InlineData("SuspendidoFinalizado", """ "Estado" = 'Suspendido', "FechaCierreReal" = CURRENT_DATE """, false)]
+    [InlineData("Activo", """ "Estado" = 'Activo' """, true)]
+    public async Task Un_UPDATE_directo_no_vincula_un_contrato_cerrado(string caso, string cerrar, bool vincula)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using (var preparar = new NpgsqlCommand($"""UPDATE public."ContratosAcceso" SET {cerrar} WHERE "Id" = @id""", conexion))
+        {
+            preparar.Parameters.AddWithValue("id", _contrato);
+            (await preparar.ExecuteNonQueryAsync()).Should().Be(1, caso);
+        }
+
+        await using var vincular = new NpgsqlCommand(
+            """UPDATE public."ContratosAcceso" SET "TenantContratistaId" = @tec WHERE "Id" = @id""", conexion);
+        vincular.Parameters.AddWithValue("tec", _tenantTecDeLaReferencia);
+        vincular.Parameters.AddWithValue("id", _contrato);
+        var ejecutar = () => vincular.ExecuteNonQueryAsync();
+
+        if (vincula)
+        {
+            (await ejecutar()).Should().Be(1);
+            (await TenantTecDelContratoAsync()).Should().Be(_tenantTecDeLaReferencia);
+            return;
+        }
+
+        var error = (await ejecutar.Should().ThrowAsync<PostgresException>()).Which;
+        error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation, caso);
+        error.ConstraintName.Should().Be("TR_ContratosAcceso_VinculoSoloAbierto");
+        (await TenantTecDelContratoAsync()).Should().BeNull();
+    }
+
+    /// <summary>
     /// El caso del defecto: la referencia termina, el CIF de la Empresa contratista se corrige (ya nada lo bloquea) y el atajo
     /// sobre el otro contrato no vincula con el Tenant TEC de antes de la corrección. La pantalla tampoco lo ofrece.
     /// </summary>

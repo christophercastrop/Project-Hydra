@@ -21,14 +21,18 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// Cancelado o un Finalizado (también el Suspendido o el Activo con cierre real, cuyo estado efectivo es Finalizado)
     /// responde <c>SinCoincidencia</c> antes de tomar los candados del cotejo: no cuenta para los límites ni deja traza.
     /// <c>VincularTenantContratistaCommand</c> lo responde antes con su propio error; en la función solo llega si se salta la
-    /// aplicación, porque cerrar el contrato renueva su Version y la carrera da <c>ConflictoVersion</c>.</item>
+    /// aplicación, porque cerrar el contrato renueva su Version y la carrera da <c>ConflictoVersion</c>. Para el resto de
+    /// caminos, y para la ranura anterior durante el relevo, el disparador <see cref="VinculoSoloAbierto"/> rechaza en
+    /// <c>ContratosAcceso</c> el vínculo de un contrato cerrado.</item>
     /// </list>
     /// </summary>
     /// <remarks>
     /// <c>CREATE OR REPLACE</c> con la misma firma, el mismo tipo de resultado y los mismos valores posibles: conserva
     /// <c>SECURITY DEFINER</c>, volatilidad, <c>search_path</c> fijo, propietario y privilegios, y se repiten igual el
-    /// <c>REVOKE</c> y el <c>GRANT</c>. No toca tablas, políticas ni la RLS. Compatible con la ranura anterior, que llama a las
-    /// mismas firmas y entiende las mismas respuestas. El Down devuelve las dos funciones al texto exacto de
+    /// <c>REVOKE</c> y el <c>GRANT</c>. No toca columnas, políticas ni la RLS; añade un disparador sobre
+    /// <c>ContratosAcceso</c>. Compatible con la ranura anterior, que llama a las mismas firmas y entiende las mismas
+    /// respuestas; su atajo sobre un contrato cerrado recibe ahora un error de la base en lugar de vincular, que es lo que
+    /// R3-02 pide. El Down quita el disparador y su función, y devuelve las dos funciones al texto exacto de
     /// <see cref="AnadeAsignacionYCorteLecturaInbound"/> y <see cref="AnadeVinculoContratoPorCifInbound"/>, que ninguna migración
     /// posterior redefine: se toma de esas mismas constantes, cambiando solo <c>CREATE</c> por <c>CREATE OR REPLACE</c>.
     /// </remarks>
@@ -233,16 +237,57 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             return "CREATE OR REPLACE FUNCTION " + migracion[(desde + Crear.Length)..(hasta + Fin.Length)];
         }
 
+        /// <summary>
+        /// R3-02 en la base, para todos los caminos y las dos ranuras (ronda 1 de Codex): el atajo «vincular como en el
+        /// contrato» escribe el vínculo por EF, y el binario de la ranura anterior no tiene la guarda <c>EstaAbierto</c> de
+        /// <c>VincularComoEnContratoCommand</c>. <c>TR_ContratosAcceso_VinculoSoloAbierto</c> rechaza, para cualquier rol, que
+        /// <c>TenantContratistaId</c> pase a un valor nuevo si el contrato, antes o después de la fila, no está abierto: el mismo
+        /// predicado que la función por CIF y que <c>ContratoAcceso.EstaAbierto</c> (sin cierre real y en Pendiente de
+        /// confirmar, Activo o Suspendido). Solo <c>UPDATE</c>: el alta (<c>CrearContratoAccesoCommand</c>) crea sin vínculo y
+        /// las siembras vinculan al crear, antes de cerrar. Cerrar no toca <c>TenantContratistaId</c>, y nada lo vacía
+        /// (<c>TR_ContratosAcceso_TenantContratistaUnaVez</c>), así que no hay desvínculo que permitir.
+        /// </summary>
+        public static readonly string VinculoSoloAbierto =
+            """
+            CREATE FUNCTION public.contrato_acceso_vinculo_solo_abierto() RETURNS trigger
+                LANGUAGE plpgsql
+                SET search_path TO 'pg_catalog', 'pg_temp'
+                AS $$
+            BEGIN
+                RAISE EXCEPTION 'El contrato de acceso % está cerrado: no se vincula con el Tenant de la Empresa contratista (R3-02).', OLD."Id"
+                    USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_ContratosAcceso_VinculoSoloAbierto';
+            END;
+            $$;
+
+            CREATE TRIGGER "TR_ContratosAcceso_VinculoSoloAbierto"
+                BEFORE UPDATE OF "TenantContratistaId" ON public."ContratosAcceso"
+                FOR EACH ROW
+                WHEN (NEW."TenantContratistaId" IS NOT NULL
+                      AND NEW."TenantContratistaId" IS DISTINCT FROM OLD."TenantContratistaId"
+                      AND (OLD."FechaCierreReal" IS NOT NULL OR OLD."Estado" NOT IN ('PendienteDeConfirmar', 'Activo', 'Suspendido')
+                           OR NEW."FechaCierreReal" IS NOT NULL OR NEW."Estado" NOT IN ('PendienteDeConfirmar', 'Activo', 'Suspendido')))
+                EXECUTE FUNCTION public.contrato_acceso_vinculo_solo_abierto();
+            """.ReplaceLineEndings("\n");
+
+        /// <summary>El Down del disparador: el esquema vuelve a no tenerlo.</summary>
+        public static readonly string QuitaVinculoSoloAbierto =
+            """
+            DROP TRIGGER "TR_ContratosAcceso_VinculoSoloAbierto" ON public."ContratosAcceso";
+            DROP FUNCTION public.contrato_acceso_vinculo_solo_abierto();
+            """.ReplaceLineEndings("\n");
+
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(DecidirContrato);
             migrationBuilder.Sql(VincularContratoPorCif);
+            migrationBuilder.Sql(VinculoSoloAbierto);
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql(QuitaVinculoSoloAbierto);
             migrationBuilder.Sql(DecidirContratoAnterior);
             migrationBuilder.Sql(VincularContratoPorCifAnterior);
         }
