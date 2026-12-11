@@ -27,14 +27,22 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 /// </param>
 /// <param name="Rechazo">
 /// El veredicto del Gestor CAE es Rechazar: la evidencia se registra y se rechaza en el mismo guardado, con su causa
-/// tipificada y su motivo literal, y nunca queda Aceptada entre medias. Es la vía de la demo mínima (DECISION_LOG
-/// 2026-11-17, opción b) hasta que B-22 traiga el veredicto previo a la copia: mientras tanto, el rechazado también deja su
-/// copia en el Tenant del Cliente empresarial, como el validado.
+/// tipificada y su motivo literal, y nunca queda Aceptada entre medias. Fue la vía de la demo mínima (DECISION_LOG
+/// 2026-11-17, opción b); desde B-22 la pantalla de validación da el veredicto previo (<see cref="RegistrarVeredictoInboundCommand"/>)
+/// y este Command lo materializa. El rechazado también deja su copia en el Tenant del Cliente empresarial, como el validado.
+/// </param>
+/// <param name="VeredictoId">
+/// B-22: la materialización del veredicto previo (<see cref="MaterializarVeredictosInboundCommand"/>). El veredicto tiene que
+/// estar en ventana, ser de quien llama, haber pasado su plazo de Deshacer y decir lo mismo que el Command (par, tipo,
+/// fechas vistas y rechazo); bajo el bloqueo de su fila, la huella del binario copiado tiene que ser la que vio el Gestor
+/// CAE. La evidencia y la transición a Materializado van en el mismo guardado. Sin él, el registro es firme y no se admite
+/// en un par con un veredicto en ventana (<see cref="VeredictoInboundErrores.EnVentana"/>).
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
 public record RegistrarEvidenciaInboundCommand(
     Guid ContratoAccesoId, Guid DocumentoOrigenId, Guid TipoDocumentoId, ConclusionAptitud? Conclusion,
-    FechasDocumentoVistas FechasVistas, RechazoInicialEvidenciaInbound? Rechazo = null) : ICommand<Guid>, IComandoInbound;
+    FechasDocumentoVistas FechasVistas, RechazoInicialEvidenciaInbound? Rechazo = null, Guid? VeredictoId = null)
+    : ICommand<Guid>, IComandoInbound;
 
 /// <summary>Emisión y vencimiento del Documento original tal como se mostraron al Gestor CAE.</summary>
 public record FechasDocumentoVistas(DateOnly Emision, DateOnly? Vencimiento)
@@ -68,6 +76,10 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>Una evidencia por Documento original y contrato: si ya hay una, <see cref="EvidenciaInboundErrores.YaRegistrada"/>
 /// sin leer ni copiar nada. Se vuelve a comprobar bajo el bloqueo para detectar otro registro que confirmó durante la
 /// espera. El índice único <c>(TenantId, ContratoAccesoId, DocumentoOrigenId)</c> lo repite en la base.</item>
+/// <item>B-22: sin <see cref="RegistrarEvidenciaInboundCommand.VeredictoId"/>, un par con un veredicto previo en ventana
+/// responde <see cref="VeredictoInboundErrores.EnVentana"/>, antes de leer y otra vez con el Documento original bloqueado.
+/// Con él, el veredicto tiene que ser materializable (propio, vencido y con los mismos datos), se relee con su fila
+/// bloqueada y su huella tiene que ser la del binario copiado; la evidencia y la transición van en el mismo guardado.</item>
 /// <item>Lectura por <see cref="ILectorDocumentosInbound"/> fuera de la transacción que guarda el veredicto para conservar
 /// su traza en el Tenant propietario. La comprobación final de fechas y de la referencia del binario bloquea la fila del
 /// Documento hasta el fin de esa transacción.</item>
@@ -102,7 +114,8 @@ public class RegistrarEvidenciaInboundCommandHandler(
     TimeProvider reloj,
     IEvidenciasInboundQueryContext evidenciasContext,
     ILogger<RegistrarEvidenciaInboundCommandHandler> logger, IAutorizacionInbound autorizacionInbound,
-    IActorAuditoria actorAuditoria, ISerializacionFechasDocumentoOriginal serializacionFechas)
+    IActorAuditoria actorAuditoria, ISerializacionFechasDocumentoOriginal serializacionFechas,
+    IVeredictosInboundQueryContext veredictosContext, IVeredictoInboundRepository veredictos)
     : IRequestHandler<RegistrarEvidenciaInboundCommand, Result<Guid>>
 {
     public async Task<Result<Guid>> Handle(RegistrarEvidenciaInboundCommand request, CancellationToken cancellationToken)
@@ -130,6 +143,11 @@ public class RegistrarEvidenciaInboundCommandHandler(
 
         if (await YaRegistradaAsync(cancellationToken))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.YaRegistrada);
+
+        // B-22, antes de leer el otro Tenant: el registro firme no se cruza con un veredicto en ventana del mismo par, y la
+        // materialización solo vale para un veredicto propio, vencido y que diga lo mismo que este Command.
+        if (await ErrorDelVeredictoAsync(request, usuarioId, cancellationToken) is { } errorPrevio)
+            return Result.Fallo<Guid>(errorPrevio);
 
         var tipo = await tiposContext.TiposDocumento
             .Where(t => t.Id == request.TipoDocumentoId && !t.Archivado)
@@ -260,19 +278,72 @@ public class RegistrarEvidenciaInboundCommandHandler(
                         return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
                     if (await YaRegistradaAsync(ct))
                         return Result.Fallo<Guid>(EvidenciaInboundErrores.YaRegistrada);
+                    // Con el Documento original bloqueado (FOR UPDATE), el mismo bloqueo que toma RegistrarVeredictoInboundCommand:
+                    // ningún veredicto del par puede nacer entre esta comprobación y el COMMIT.
+                    if (request.VeredictoId is null
+                        && await ErrorDelVeredictoAsync(request, usuarioId, ct) is { } enVentana)
+                        return Result.Fallo<Guid>(enVentana);
                     if (!bloqueado.CoincidenCon(listado)
                         || !request.FechasVistas!.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento)
                         || (archivoCopiado is not null && !bloqueado.ArchivoCoincide))
                         return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
+                    // La materialización relee el veredicto con su fila bloqueada: un Deshacer concurrente o espera al
+                    // COMMIT (y el disparador lo rechaza) o ya lo deshizo (y aquí no está en ventana).
+                    VeredictoInbound? veredicto = null;
+                    if (request.VeredictoId is { } veredictoId)
+                    {
+                        veredicto = await veredictos.ObtenerBloqueadoAsync(veredictoId, ct);
+                        if (veredicto is null || VeredictoNoAplicable(veredicto, request, usuarioId) is not null)
+                            return Result.Fallo<Guid>(VeredictoInboundErrores.NoAplicable);
+                        if (veredicto.HuellaOriginalSha256 != archivoCopiado?.HuellaSha256)
+                            return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
+                    }
+
+                    var ahora = reloj.GetUtcNow().UtcDateTime;
                     var evidencia = EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
-                        soloConclusion, request.Conclusion, archivoCopiado, usuarioId, reloj.GetUtcNow().UtcDateTime);
+                        soloConclusion, request.Conclusion, archivoCopiado, usuarioId, ahora);
                     AplicarRechazo(evidencia, request.Rechazo, usuarioId);
+                    veredicto?.Materializar(evidencia.Id, ahora);
                     await repositorio.AgregarAsync(evidencia, ct);
                     await unitOfWork.SaveChangesAsync(ct);
                     return Result.Exito(evidencia.Id);
                 }, cancellationToken, archivoCopiado is null ? null : () => conservarCopia = true);
+    }
+
+    // Sin veredicto: el registro firme no entra en un par con un veredicto en ventana. Con veredicto: tiene que poder
+    // materializarse con este Command.
+    private async Task<Error?> ErrorDelVeredictoAsync(RegistrarEvidenciaInboundCommand request, Guid usuarioId, CancellationToken ct)
+    {
+        if (request.VeredictoId is not { } veredictoId)
+            return await veredictosContext.VeredictosInbound.AnyAsync(
+                v => v.ContratoAccesoId == request.ContratoAccesoId && v.DocumentoOrigenId == request.DocumentoOrigenId
+                    && v.Estado == EstadoVeredictoInbound.EnVentana, ct)
+                ? VeredictoInboundErrores.EnVentana
+                : null;
+
+        var veredicto = await veredictosContext.VeredictosInbound.FirstOrDefaultAsync(v => v.Id == veredictoId, ct);
+        return veredicto is null ? VeredictoInboundErrores.NoAplicable : VeredictoNoAplicable(veredicto, request, usuarioId);
+    }
+
+    // El veredicto está en ventana, es de quien llama, su plazo de Deshacer pasó y dice lo mismo que el Command.
+    private Error? VeredictoNoAplicable(VeredictoInbound veredicto, RegistrarEvidenciaInboundCommand request, Guid usuarioId)
+    {
+        var rechazo = veredicto.Tipo == TipoVeredictoInbound.Rechazado && veredicto.CausaRechazo is { } causa
+            ? new RechazoInicialEvidenciaInbound(causa, veredicto.MotivoRechazo ?? string.Empty)
+            : null;
+        var coincide = veredicto.Estado == EstadoVeredictoInbound.EnVentana
+            && veredicto.RegistradoPorUsuarioId == usuarioId
+            && veredicto.ContratoAccesoId == request.ContratoAccesoId
+            && veredicto.DocumentoOrigenId == request.DocumentoOrigenId
+            && veredicto.TipoDocumentoId == request.TipoDocumentoId
+            && request.Conclusion is null
+            && request.FechasVistas.CoincidenCon(veredicto.FechaEmisionVista, veredicto.FechaVencimientoVista)
+            && request.Rechazo == rechazo;
+        if (!coincide)
+            return VeredictoInboundErrores.NoAplicable;
+        return veredicto.PasadaLaVentana(reloj.GetUtcNow().UtcDateTime) ? null : VeredictoInboundErrores.EnPlazo;
     }
 
     private async Task BorrarCopiaSinEvidenciaAsync(string copia)
