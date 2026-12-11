@@ -28,6 +28,7 @@ using CaeManager.Web.Features.Extension;
 using CaeManager.Web.Features.Importacion;
 using CaeManager.Web.Features.Inbound.AccesoFisico;
 using CaeManager.Web.Features.Inbound.ContratosAcceso;
+using CaeManager.Web.Features.Inbound.TenantTec;
 using CaeManager.Web.Features.Inbound.Validacion;
 using CaeManager.Web.Features.Facturacion;
 using CaeManager.Web.Features.Incidencias;
