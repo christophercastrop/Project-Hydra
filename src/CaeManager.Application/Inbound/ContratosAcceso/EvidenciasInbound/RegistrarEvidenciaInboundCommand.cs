@@ -244,6 +244,10 @@ public class RegistrarEvidenciaInboundCommandHandler(
         }
 
         var huella = Convert.ToHexString(SHA256.HashData(contenido)).ToLowerInvariant();
+        // B-22: un original que cambió desde el veredicto no llega a copiarse; bajo el bloqueo se vuelve a comprobar.
+        if (request.VeredictoId is { } idVeredicto
+            && await veredictosContext.VeredictosInbound.AnyAsync(v => v.Id == idVeredicto && v.HuellaOriginalSha256 != huella, cancellationToken))
+            return Result.Fallo<Guid>(VeredictoInboundErrores.OriginalCambiado);
         string copia;
         using (var flujo = new MemoryStream(contenido, writable: false))
             copia = await almacen.GuardarAsync(flujo, Path.GetFileName(archivo.ArchivoUrl!), cancellationToken);

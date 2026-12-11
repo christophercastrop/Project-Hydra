@@ -34,7 +34,7 @@ public partial class EvidenciasInboundTests
         new(new AutorizacionInboundQuePermite(), _contratos, Alcance(_cliente), Gestor(usuario), _veredictos, _unidad, new RelojFijo(ahora));
 
     private MaterializarVeredictosInboundCommandHandler Materializar(DateTimeOffset ahora) =>
-        new(new AutorizacionInboundQuePermite(), Gestor(), new ActorFijo(SinImpersonacion), new VeredictosQueryContextFalso(_veredictos.Lista),
+        new(new AutorizacionInboundQuePermite(), _contratos, Alcance(_cliente), Gestor(), new ActorFijo(SinImpersonacion), new VeredictosQueryContextFalso(_veredictos.Lista),
             _veredictos, Registrar(usuario: Gestor(), reloj: new RelojFijo(ahora)), _unidad, new RelojFijo(ahora),
             NullLogger<MaterializarVeredictosInboundCommandHandler>.Instance);
 
@@ -228,7 +228,35 @@ public partial class EvidenciasInboundTests
         resultado.Valor.Should().Be(0);
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado, "libera el par para decidir de nuevo");
         _repositorio.Agregadas.Should().BeEmpty();
-        _almacen.Eliminados.Should().Equal(_almacen.Guardados.Select(g => g.Referencia));
+        _almacen.Guardados.Should().BeEmpty("la huella se compara antes de copiar nada al Tenant del Cliente empresarial");
+    }
+
+    [Fact]
+    public async Task Sin_cartera_hoy_el_veredicto_no_se_descarta_y_sigue_en_ventana()
+    {
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        _lector.Autorizacion = _lector.Autorizacion! with { VigenteHoy = false };
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(0);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "«no encontrado» puede ser pasajero y descartar es irrevocable");
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Fact]
+    public async Task Con_otro_tipo_o_con_otras_fechas_el_veredicto_no_se_materializa()
+    {
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
+
+        var otroTipo = await Registrar(usuario: Gestor()).Handle(
+            Comando(_tipoEmpresa) with { VeredictoId = veredicto.Id }, CancellationToken.None);
+        var otrasFechas = await Registrar(usuario: Gestor()).Handle(
+            Comando() with { VeredictoId = veredicto.Id, FechasVistas = FechasDelOriginal with { Vencimiento = null } }, CancellationToken.None);
+
+        otroTipo.Error.Should().Be(VeredictoInboundErrores.NoAplicable);
+        otrasFechas.Error.Should().Be(VeredictoInboundErrores.NoAplicable);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
     }
 
     [Fact]

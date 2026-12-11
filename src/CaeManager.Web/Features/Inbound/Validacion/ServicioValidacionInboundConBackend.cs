@@ -9,6 +9,7 @@ using FluentValidation;
 using MediatR;
 using CaeManager.Web.Features.Inbound.Validacion.Recursos;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace CaeManager.Web.Features.Inbound.Validacion;
@@ -34,7 +35,8 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// </para>
 /// </summary>
 public sealed class ServicioValidacionInboundConBackend(
-    ISender mediator, IOptions<OpcionesValidacionInbound> opciones, IStringLocalizer<TextosValidacionInbound> textos)
+    ISender mediator, IOptions<OpcionesValidacionInbound> opciones, IStringLocalizer<TextosValidacionInbound> textos,
+    ILogger<ServicioValidacionInboundConBackend> logger)
     : IServicioValidacionInbound
 {
     private const string RolEmpresaContratista = "Empresa contratista";
@@ -68,7 +70,15 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<ColaValidacion>.NoDisponible;
         // B-22: antes de listar, se aplican los veredictos de este Gestor CAE cuya ventana de Deshacer ya pasó, en su propio
         // contexto (DECISION_LOG 2026-12-11, decisión 2).
-        await mediator.Send(new MaterializarVeredictosInboundCommand(), cancellationToken);
+        // Un fallo al aplicarlos no impide ver la cola: el veredicto sigue en ventana y se reintenta en la siguiente lectura.
+        try
+        {
+            await mediator.Send(new MaterializarVeredictosInboundCommand(), cancellationToken);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            logger.LogError(error, "No se pudieron aplicar los veredictos Inbound vencidos antes de leer la cola de validación.");
+        }
         var pendientes = await mediator.Send(new ObtenerColaValidacionInboundQuery(), cancellationToken);
         _filas = pendientes.ToDictionary(p => IdDeFila(p.ContratoAccesoId, p.DocumentoOrigenId));
         var documentos = _filas.Select(f => AFila(f.Key, f.Value)).ToList();

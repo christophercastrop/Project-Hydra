@@ -22,7 +22,7 @@ namespace CaeManager.Web.Tests;
 /// Las pantallas de validación del Tenant TCE sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b):
 /// <see cref="ServicioValidacionInboundConBackend"/> con un mediador falso. Fija lo que cambia de comportamiento al
 /// cablearlas: la cola pinta los pendientes reales, Validar y Rechazar mandan <see cref="RegistrarVeredictoInboundCommand"/>
-/// (Rechazar, con su causa y su motivo), el motivo sigue siendo obligatorio, un veredicto firme no ofrece Deshacer y el
+/// (Rechazar, con su causa y su motivo), el motivo sigue siendo obligatorio, el veredicto previo ofrece Deshacer durante 10 s y el
 /// documento resuelto deja la cola. Datos ficticios.
 /// </summary>
 public class ValidacionInboundConBackendTests : BunitContext

@@ -98,11 +98,13 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Sin_consumidor_el_runtime_solo_lee_y_Soporte_TALVEG_solo_lee()
+    public void El_runtime_escribe_solo_el_alta_y_la_transicion_y_Soporte_TALVEG_solo_lee()
     {
-        // Tal como deja la base la migración, antes de que esta prueba conceda la escritura: el INSERT y el UPDATE de la
-        // transición llegan con el Command de la PR 2, que los usa con comprobación de cartera.
-        _privilegiosMigrados.Should().BeEquivalentTo("cae_app_runtime:SELECT", "cae_app_soporte:SELECT");
+        // Tal como deja la base la serie de migraciones: B-22 PR 2 (ConcedeEscrituraVeredictosInbound) concede a runtime el
+        // INSERT y el UPDATE de las columnas de la transición, nunca DELETE; Soporte TALVEG solo lee.
+        _privilegiosMigrados.Should().BeEquivalentTo("cae_app_runtime:SELECT", "cae_app_runtime:INSERT", "cae_app_soporte:SELECT",
+            "cae_app_runtime:UPDATE:Estado", "cae_app_runtime:UPDATE:DeshechoEnUtc", "cae_app_runtime:UPDATE:MaterializadoEnUtc",
+            "cae_app_runtime:UPDATE:DescartadoEnUtc", "cae_app_runtime:UPDATE:EvidenciaId");
     }
 
     private async Task<List<string>> PrivilegiosAsync()

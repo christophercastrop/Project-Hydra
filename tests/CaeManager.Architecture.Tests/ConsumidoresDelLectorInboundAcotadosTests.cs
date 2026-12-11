@@ -149,7 +149,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     [Fact]
     public void Solo_los_handlers_de_veredicto_piden_el_bloqueo_del_Documento_original()
     {
-        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler)];
+        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler), typeof(RegistrarVeredictoInboundCommandHandler)];
         var registroDi = typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions);
         NombranEnIl(typeof(ISerializacionFechasDocumentoOriginal)).Select(Exterior).Distinct().Should().BeEquivalentTo(
             [

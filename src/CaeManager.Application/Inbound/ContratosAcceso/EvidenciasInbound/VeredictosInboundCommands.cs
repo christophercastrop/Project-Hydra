@@ -250,8 +250,10 @@ public class DeshacerVeredictoInboundCommandHandler(
 /// B-22 (DECISION_LOG 2026-12-11, decisión 2): materializa los veredictos de quien llama cuya ventana ya pasó, en su propio
 /// contexto y sin servicio en segundo plano. Lo pide la cola de validación al leerse. Cada veredicto se materializa con
 /// <see cref="RegistrarEvidenciaInboundCommand"/> y su <c>VeredictoId</c>, que repite la cartera, D-12 y las fechas, comprueba
-/// la huella y guarda la evidencia y la transición en el mismo guardado. Si sus efectos ya no pueden aplicarse (el original
-/// cambió, ya no se lee o ya tiene evidencia), el veredicto se descarta y libera su par; el motivo queda en el registro.
+/// la huella y guarda la evidencia y la transición en el mismo guardado. Si sus efectos ya no pueden aplicarse nunca (el
+/// original o su archivo cambiaron, o el par ya tiene evidencia), el veredicto se descarta, con la cartera comprobada, y
+/// libera su par; el motivo queda en el registro. Lo que puede ser pasajero («no encontrado» por la cartera o la
+/// autorización de hoy) lo deja en ventana para la siguiente lectura.
 /// Bajo impersonación no materializa nada: lo hace el Gestor CAE que dio el veredicto. El aviso diferido a la Empresa
 /// contratista es de B-31.
 /// </summary>
@@ -260,6 +262,8 @@ public record MaterializarVeredictosInboundCommand : ICommand<int>, IComandoInbo
 
 public class MaterializarVeredictosInboundCommandHandler(
     IAutorizacionInbound autorizacionInbound,
+    IContratosAccesoQueryContext contratosContext,
+    IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUser,
     IActorAuditoria actorAuditoria,
     IVeredictosInboundQueryContext veredictosContext,
@@ -304,22 +308,32 @@ public class MaterializarVeredictosInboundCommandHandler(
                 continue;
             }
 
-            // Ni el plazo (los relojes) ni la impersonación son motivo para perder el veredicto: se intenta en la siguiente.
-            if (resultado.Error == VeredictoInboundErrores.EnPlazo
-                || resultado.Error == EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible)
-                continue;
-
-            await DescartarAsync(veredicto.Id, resultado.Error, cancellationToken);
+            // Solo se descarta lo definitivo. Lo que puede ser pasajero (la cartera o la autorización de hoy, que responden
+            // «no encontrado», el plazo según los relojes, la impersonación) deja el veredicto en ventana para la siguiente.
+            if (EsDefinitivo(resultado.Error))
+                await DescartarAsync(veredicto.Id, resultado.Error, cancellationToken);
         }
 
         return Result.Exito(materializados);
     }
 
+    // El original o su par cambiaron de forma que este veredicto ya no puede aplicarse nunca.
+    private static bool EsDefinitivo(Error error) =>
+        error == EvidenciaInboundErrores.YaRegistrada
+        || error == VeredictoInboundErrores.OriginalCambiado
+        || error.Codigo == ConcurrenciaOptimista.CodigoConflicto
+        || error == EvidenciaInboundErrores.TipoNoEncontrado
+        || error == EvidenciaInboundErrores.OriginalSinArchivo
+        || error == EvidenciaInboundErrores.ValidaLoQueSubio
+        || error == EvidenciaInboundErrores.FaltaConclusion
+        || error == EvidenciaInboundErrores.SoloConclusionNoAdmitida;
+
     private async Task DescartarAsync(Guid veredictoId, Error motivo, CancellationToken cancellationToken)
     {
         var veredicto = await veredictos.ObtenerPorIdAsync(veredictoId, cancellationToken);
         var ahora = reloj.GetUtcNow().UtcDateTime;
-        if (veredicto is not { Estado: EstadoVeredictoInbound.EnVentana } || !veredicto.PasadaLaVentana(ahora))
+        if (veredicto is not { Estado: EstadoVeredictoInbound.EnVentana } || !veredicto.PasadaLaVentana(ahora)
+            || !await LecturaInboundAutoridad.PuedeLeerAsync(veredicto.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken))
             return;
 
         veredicto.Descartar(ahora);
