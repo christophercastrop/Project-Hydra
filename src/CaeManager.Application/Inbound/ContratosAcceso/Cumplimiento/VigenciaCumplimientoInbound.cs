@@ -15,21 +15,12 @@ internal static class VigenciaCumplimientoInbound
     /// ¿Cuenta el contrato en <paramref name="dia"/> para el cumplimiento? Con el mismo predicado que la aptitud
     /// (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>): Activo y vigente ese día. Un contrato que ya no está
     /// Activo no cuenta en ningún día: el modelo no guarda desde cuándo dejó de estarlo, así que no se reconstruyen sus días
-    /// anteriores. Ante un veredicto procesado después falla cerrado: una validación sin reconstruir solo puede dejar días no
-    /// aptos de más, y un rechazo de un día de la ventana del contrato adelanta a ese día la retirada de lo que cambia
-    /// (<see cref="RechazoQueRetira"/>, <see cref="FechaDeRetirada"/>), porque degradar antes nunca anticipa una acreditación.
-    /// Las filas que ese rechazo no retira conservan lo grabado después de su día solo si el rechazo no lo desmiente: el
-    /// suscriptor las revisa para degradar los días en que tienen grabada una acreditación.
+    /// anteriores para acreditarlos. Un veredicto procesado después reconcilia lo grabado en ellos solo para degradar
+    /// (<see cref="SuscriptorCumplimientoInbound"/>): lo grabado dice cuándo contaba, y la ventana del contrato
+    /// (<see cref="VentanaDelContratoIncluye"/>) acota los días que se valoran.
     /// </summary>
     public static bool ContratoEn(ContratoAcceso contrato, DateOnly dia) =>
         contrato.Estado == EstadoContratoAcceso.Activo && VentanaDelContratoIncluye(contrato, dia);
-
-    /// <summary>
-    /// Un rechazo de <paramref name="dia"/> en un contrato que ya no está Activo y cuya ventana incluye ese día: no se sabe si
-    /// el contrato aún contaba entonces, así que no se reconstruye, pero lo que cambia se retira desde ese día.
-    /// </summary>
-    public static bool RechazoQueRetira(ContratoAcceso contrato, bool aceptada, DateOnly dia) =>
-        !aceptada && contrato.Estado != EstadoContratoAcceso.Activo && VentanaDelContratoIncluye(contrato, dia);
 
     public static bool VentanaDelContratoIncluye(ContratoAcceso contrato, DateOnly dia) =>
         !contrato.EstaEliminado
@@ -45,11 +36,11 @@ internal static class VigenciaCumplimientoInbound
     /// que se observa. Un Finalizado venía de Activo y deja de contar el día del hecho de su finalización
     /// (<paramref name="diaDeFinalizacion"/>, solo al procesar ese hecho), no al día siguiente de su cierre real: hasta
     /// finalizarlo la aptitud lo contaba. Un Suspendido con cierre real (finalizado desde Suspendido) no contaba desde su
-    /// suspensión, y como tarde desde el día siguiente al cierre real. Un rechazo que retira
-    /// (<see cref="RechazoQueRetira"/>) adelanta la retirada de su fila al día del rechazo (<paramref name="diaDeRechazo"/>).
+    /// suspensión, y como tarde desde el día siguiente al cierre real. Desde ese día la fila no cuenta: el suscriptor retira
+    /// también lo grabado después sin conocer la retirada.
     /// </summary>
     public static DateOnly FechaDeRetirada(ContratoAcceso contrato, ParticipacionContratoAcceso participacion, DateOnly hoy,
-        DateOnly? diaDeFinalizacion = null, DateOnly? diaDeRechazo = null)
+        DateOnly? diaDeFinalizacion = null)
     {
         var fecha = participacion.FechaRetirada is { } retirada && retirada <= hoy ? retirada : hoy;
         if (contrato.Estado != EstadoContratoAcceso.Activo && diaDeFinalizacion is { } finalizado && finalizado < fecha)
@@ -59,8 +50,6 @@ internal static class VigenciaCumplimientoInbound
         // lo llama InboundDemoSeeder).
         if (contrato.Estado == EstadoContratoAcceso.Suspendido && contrato.FechaCierreReal is { } cierre && cierre.AddDays(1) < fecha)
             fecha = cierre.AddDays(1);
-        if (diaDeRechazo is { } rechazo && rechazo < fecha)
-            fecha = rechazo;
         if (FinContratadoEn(contrato, hoy) is { } fin && fin < hoy)
         {
             var primerDiaFuera = fin.AddDays(1);

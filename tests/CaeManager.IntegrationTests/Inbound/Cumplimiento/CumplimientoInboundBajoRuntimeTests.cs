@@ -385,9 +385,66 @@ public sealed class CumplimientoInboundBajoRuntimeTests
 
         reloj.FijarDia(miercoles);
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
-        foreach (var dia in new[] { lunes, martes, miercoles })
+        // La fila nace el martes: el lunes no tiene nada grabado y la reconciliación no lo escribe.
+        (await handler.Handle(consulta with { Fecha = lunes }, CancellationToken.None)).Should().BeNull();
+        foreach (var dia in new[] { martes, miercoles })
             (await handler.Handle(consulta with { Fecha = dia }, CancellationToken.None))!.Estado.Should()
                 .Be(EstadoAptitudInbound.NoApto, $"el {dia} la evidencia ya estaba rechazada");
+    }
+
+    [Fact]
+    public async Task Un_rechazo_y_una_revalidacion_despachados_tarde_no_dejan_apto_el_dia_de_la_revalidacion()
+    {
+        // Codex, ronda 2, ALTA 1, bajo RLS: la evidencia deja Apto el lunes y el martes; el martes se confirma su rechazo con
+        // el instante del lunes y se revalida; los dos avisos v2 se despachan juntos el miércoles. La revalidación cuenta desde
+        // su proceso (la marca del despachador), así que el martes no vuelve a quedar Apto.
+        var martes = DiaDeNegocio.Hoy();
+        var lunes = martes.AddDays(-1);
+        var miercoles = martes.AddDays(1);
+        var reloj = new Reloj(lunes);
+        var tce = new Tenant("Tenant TCE de revalidación tardía");
+        var tec = new Tenant("Tenant TEC de revalidación tardía");
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(contexto, tec.Id, lunes, reloj, conEvidencias: false);
+        var evidencia = EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(contrato.Id, tec.Id, Guid.NewGuid(), Guid.NewGuid()), tipos[0].Id,
+            new EvidenciaInbound.Sujeto(null, "Empresa contratista de prueba", null), lunes.AddDays(-15), miercoles.AddDays(30),
+            false, null, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+            Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(lunes).AddHours(8));
+        contexto.EvidenciasInbound.Add(evidencia);
+        await contexto.SaveChangesAsync();
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), reloj);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, contrato.Participaciones.Single().Id,
+            null, tipos[0].Id, lunes);
+
+        await PublicarPasadaAsync(arnes, despachador, tce.Id, lunes);
+        reloj.FijarDia(martes);
+        await PublicarPasadaAsync(arnes, despachador, tce.Id, martes);
+        foreach (var dia in new[] { lunes, martes })
+            (await handler.Handle(consulta with { Fecha = dia }, CancellationToken.None))!.Estado.Should().Be(EstadoAptitudInbound.Apto);
+
+        var repositorio = new EvidenciaInboundRepository(contexto, reloj);
+        evidencia.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", Guid.NewGuid(),
+            DiaDeNegocio.InicioEnUtc(lunes).AddHours(10));
+        await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, CancellationToken.None);
+        await contexto.SaveChangesAsync();
+        evidencia.Validar(Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(martes).AddHours(10));
+        await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, CancellationToken.None);
+        await contexto.SaveChangesAsync();
+
+        reloj.FijarDia(miercoles);
+        (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(2);
+        foreach (var dia in new[] { lunes, martes })
+            (await handler.Handle(consulta with { Fecha = dia }, CancellationToken.None))!.Estado.Should()
+                .Be(EstadoAptitudInbound.NoApto, $"el {dia} es anterior al proceso de la revalidación");
+        (await handler.Handle(consulta with { Fecha = miercoles }, CancellationToken.None))!.Estado.Should()
+            .Be(EstadoAptitudInbound.Apto, "la revalidación se procesa el miércoles");
     }
 
     [Fact]

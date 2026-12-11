@@ -12,14 +12,18 @@ public interface IEstadoCumplimientoInboundContext
 {
     Task SerializarRecalculoAsync(Guid contratoId);
     /// <summary>
-    /// Avisos de veredicto v2 conservados para reconstruir los cambios de una misma evidencia, incluidos los ya despachados.
-    /// La bandeja de salida es aquí la fuente de los veredictos anteriores: una retención que purgue los avisos despachados
-    /// tiene que conservar estos o llevarlos antes a un historial propio. La evidencia solo guarda sus dos últimos veredictos
-    /// (la validación y el rechazo más recientes): sin los avisos, la reconstrucción da la evidencia por no aceptada en
-    /// cualquier corte anterior a ambos. Falla cerrado: nunca acredita de más, aunque pueda dejar sin acreditar un tramo
-    /// en que sí estuvo aceptada.
+    /// Avisos de veredicto del contrato (v1 y v2), incluidos los ya despachados, con el instante en que
+    /// <paramref name="suscriptor"/> los procesó (la marca que el despachador guarda con su efecto) o nulo si aún no.
+    /// De ellos sale el día de proceso de un veredicto favorable, que acota desde cuándo cuenta su evidencia al
+    /// reconciliar un día pasado. La bandeja de salida es aquí la fuente: una retención que purgue los avisos despachados
+    /// tiene que conservar estos, con sus marcas, o llevarlos antes a un historial propio. Sin el aviso, un veredicto cuenta
+    /// desde su día.
     /// </summary>
-    Task<List<string>> LeerVeredictosAsync(Guid contratoId, CancellationToken cancellationToken);
+    Task<List<AvisoDeVeredictoInbound>> LeerAvisosDeVeredictoAsync(Guid contratoId, string suscriptor, CancellationToken cancellationToken);
     void Agregar(EstadoCumplimientoInbound estado);
     void Agregar(CambioCumplimientoInbound cambio);
 }
+
+/// <summary>Un aviso de veredicto conservado y, si ya lo procesó el suscriptor, cuándo.</summary>
+public sealed record AvisoDeVeredictoInbound(
+    Guid EventoId, short VersionEsquema, DateTime OcurridoEnUtc, string Payload, DateTime? ProcesadoEnUtc);
