@@ -45,9 +45,13 @@ public enum EstadoLecturaTenantTce
     SinConsentimiento,
 }
 
-/// <summary>El consentimiento único vigente, sin su id: el id nunca sale del Tenant TEC, y aquí no hace falta.</summary>
+/// <summary>
+/// El consentimiento único vigente. Este panorama solo lo lee el propio Tenant TEC, así que su id no sale de él.
+/// </summary>
+/// <param name="ConsentimientoId">El que se muestra: revocarlo (<c>RevocarConsentimientoLecturaCommand</c>) exige este id
+/// y no «el vigente», para que una petición hecha sobre C1 no revoque un C2 concedido después (E13).</param>
 /// <param name="OtorgadoPor">Nombre visible de quien lo dio, si es alcanzable desde el Tenant activo; null si no.</param>
-public sealed record ConsentimientoVigenteDto(DateTime OtorgadoEnUtc, string VersionTexto, string? OtorgadoPor);
+public sealed record ConsentimientoVigenteDto(Guid ConsentimientoId, DateTime OtorgadoEnUtc, string VersionTexto, string? OtorgadoPor);
 
 /// <param name="Estado">El estado del contrato tal y como lo guarda la base, salvo que un Activo o un Suspendido con cierre
 /// real llega como «Finalizado» (<see cref="ObtenerQuienLeeQueryHandler.EstadoMostrado"/>); la pantalla no lo muestra en crudo.</param>
@@ -115,7 +119,7 @@ public class ObtenerQuienLeeQueryHandler(
 
         var consentimiento = await contexto.ConsentimientosLecturaDocumental
             .Where(c => c.RevocadoEnUtc == null)
-            .Select(c => new { c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
+            .Select(c => new { c.Id, c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
             .FirstOrDefaultAsync(cancellationToken);
 
         // El vínculo histórico y la vigencia para la lectura se consultan por separado. La base aplica el mismo
@@ -204,7 +208,7 @@ public class ObtenerQuienLeeQueryHandler(
             .ToList();
 
         return new QuienLeeDto(
-            consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
+            consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.Id, consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
             tenantsTce);
     }
 

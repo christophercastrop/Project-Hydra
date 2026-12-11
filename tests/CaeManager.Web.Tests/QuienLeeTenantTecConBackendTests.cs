@@ -25,7 +25,7 @@ public class QuienLeeTenantTecConBackendTests
     private static readonly Guid Revocacion = Guid.NewGuid();
 
     private static QuienLeeDto Panorama() => new(
-        new ConsentimientoVigenteDto(new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc), "v1", "Javier Lacasa"),
+        new ConsentimientoVigenteDto(Guid.NewGuid(), new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc), "v1", "Javier Lacasa"),
         [
             new TenantTceQuienLeeDto(Tce, "Logística Delta Sur S.A.", null, EstadoConfirmacionPar.Confirmado, 4,
                 new DateTime(2026, 11, 12, 9, 30, 0, DateTimeKind.Utc),

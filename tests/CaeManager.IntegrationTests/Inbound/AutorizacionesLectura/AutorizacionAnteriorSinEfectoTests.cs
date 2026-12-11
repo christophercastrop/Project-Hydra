@@ -19,8 +19,12 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
 {
     [Fact]
-    public async Task La_autorizacion_anterior_por_contrato_no_habilita_documentos_perfil_ni_asignaciones()
+    public async Task La_autorizacion_anterior_por_contrato_no_habilita_documentos_asignaciones_ni_la_senal_del_perfil()
     {
+        // El Perfil del Trabajador se prueba de forma indirecta: el runtime todavía no tiene EXECUTE sobre
+        // app_inbound_perfiles_del_contrato (la lectura directa falla siempre con 42501), así que la propiedad la fija la
+        // señal PerfilTrabajadorCambiado, que comparte su predicado de lectura. Cuando el runtime reciba EXECUTE, esta
+        // prueba debe leer el perfil directamente.
         // El segundo Tenant TEC aún no ha consentido ni confirmado a ningún Tenant TCE.
         ContratoAcceso contrato;
         await using (var tce = Contexto(_tce.Id))

@@ -316,8 +316,8 @@
 
     private Task ConcederAsync() => EjecutarAsync(() => QuienLee.ConcederAutorizacionUnicaAsync(), "QlAutorizarError", () => _dialogoAutorizacion = false);
 
-    // Se restablece la revocación que se ve en la fila, no «la vigente»: si otra Administradora la restableció y volvió a
-    // revocar, el Command no cierra la nueva y el panorama se recarga. Sin revocación identificada no hay nada que enviar.
+    // Se restablece la revocación que se ve en la fila, no «la vigente»: si otra cuenta Administrador del Tenant TEC la
+    // restableció y volvió a revocar, el Command no cierra la nueva y el panorama se recarga. Sin revocación identificada no hay nada que enviar.
     private Task AutorizarClienteAsync(LecturaClienteTec cliente) =>
         EjecutarAsync(() => cliente.RevocacionId is { } revocacionId
             ? QuienLee.AutorizarAsync(cliente.ClienteEmpresarialId, revocacionId)

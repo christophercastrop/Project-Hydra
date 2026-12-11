@@ -306,6 +306,26 @@ public class ConsentimientoLecturaHandlersTests
     }
 
     [Fact]
+    public async Task Sin_autoridad_un_identificador_que_no_coincide_no_distingue_decision_cambiada_de_la_denegacion()
+    {
+        // La comparación con la fila vista va después de capacidad y autoridad: si no, una cuenta sin autoridad sabría si
+        // hay consentimiento o revocación vigente y cuál es su id.
+        var consentimiento = PrepararConsentimiento();
+        var revocacion = PrepararRevocacionVigente(_tenantTce);
+        var gestor = new UsuarioConPapel(Guid.NewGuid(), "GestorCae", PapelActivo.TenantDeOrigen);
+        var puerta = new AutorizacionInboundQuePermite();
+
+        (await RevocarGlobal(gestor, puerta).Handle(new RevocarConsentimientoLecturaCommand(Guid.NewGuid()), CancellationToken.None))
+            .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo);
+        (await Restablecer(gestor, puerta).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce, Guid.NewGuid()), CancellationToken.None))
+            .Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministrador.Codigo);
+
+        consentimiento.EstaRevocado.Should().BeFalse();
+        revocacion.EstaVigente.Should().BeTrue();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public void Los_validadores_rechazan_una_peticion_que_no_identifica_la_decision_vista()
     {
         new RestablecerLecturaTenantTceCommandValidator().Validate(new RestablecerLecturaTenantTceCommand(_tenantTce, Guid.Empty))
@@ -334,10 +354,11 @@ public class ConsentimientoLecturaHandlersTests
     // ── Panorama ──────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task El_panorama_da_el_consentimiento_sin_id_y_cada_Tenant_TCE_con_su_revocacion_confirmacion_y_contratos()
+    public async Task El_panorama_da_el_consentimiento_visto_y_cada_Tenant_TCE_con_su_revocacion_confirmacion_y_contratos()
     {
         var otorgante = Guid.NewGuid();
-        _repositorio.Consentimientos.Add(ConsentimientoLecturaDocumental.Otorgar(otorgante, "v1", new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc)));
+        var visto = ConsentimientoLecturaDocumental.Otorgar(otorgante, "v1", new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc));
+        _repositorio.Consentimientos.Add(visto);
         _repositorio.Confirmaciones.Add(ConfirmacionTenantTce.Confirmar(_tenantTce, otorgante, DateTime.UtcNow));
         Asignar(_tenantTce, _lector.Contratos[0], NuevoTrabajador());
         var soloRevocado = PrepararRevocacionVigente(_otroTce);
@@ -347,7 +368,8 @@ public class ConsentimientoLecturaHandlersTests
             .Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
 
         panorama.Should().NotBeNull();
-        panorama!.Consentimiento.Should().Be(new ConsentimientoVigenteDto(new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc), "v1", "Javier Lacasa"));
+        panorama!.Consentimiento.Should().Be(new ConsentimientoVigenteDto(
+            visto.Id, new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc), "v1", "Javier Lacasa"), "revocarlo exige el id del visto (E13)");
         var conContrato = panorama.TenantsTce.Single(t => t.TenantTceId == _tenantTce);
         conContrato.Nombre.Should().Be("Cliente S.A.");
         conContrato.RevocadaEnUtc.Should().BeNull();
