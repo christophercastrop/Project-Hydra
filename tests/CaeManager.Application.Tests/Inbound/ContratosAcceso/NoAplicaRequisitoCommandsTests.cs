@@ -95,7 +95,38 @@ public class NoAplicaRequisitoCommandsTests
         excepcion.VigenteHasta.Should().BeNull();
         excepcion.DocumentoRespaldoId.Should().Be(_respaldo.Id);
         excepcion.MarcadoPorUsuarioId.Should().Be(_usuario);
+        _contratos.Bloqueados.Should().Equal([_contrato.Id], "el contrato se lee bloqueado frente al cierre");
         _unitOfWork.VecesGuardado.Should().Be(1);
+        _transaccion.Confirmadas.Should().Be(1);
+    }
+
+    /// <summary>
+    /// E05a: el cierre confirma mientras Marcar o Editar esperan el bloqueo del contrato; lo leen cerrado, responden
+    /// ContratoCerrado y no guardan. Sin el bloqueo lo habrían leído abierto, antes del cierre.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_cierre_que_confirma_durante_la_espera_del_bloqueo_impide_marcar_o_ampliar(bool editar)
+    {
+        Result resultado;
+        if (editar)
+        {
+            var existente = Existente(new DateOnly(2026, 11, 2));
+            _contratos.CierreMientrasEspera = c => c.Finalizar(Hoy, Hoy);
+            resultado = await Editar().Handle(Edicion(existente, Hoy.AddDays(30)), CancellationToken.None);
+            existente.VigenteHasta.Should().BeNull();
+        }
+        else
+        {
+            _contratos.CierreMientrasEspera = c => c.Finalizar(Hoy, Hoy);
+            resultado = await Marcar().Handle(Peticion(_convenio, Guid.NewGuid()), CancellationToken.None);
+            _plantillasConsulta.Excepciones.Should().BeEmpty();
+        }
+
+        resultado.Error.Should().Be(NoAplicaRequisitoErrores.ContratoCerrado);
+        _contratos.Bloqueados.Should().Equal([_contrato.Id]);
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
@@ -360,6 +391,7 @@ public class NoAplicaRequisitoCommandsTests
         excepcion.VigenteHasta.Should().Be(Hoy);
         excepcion.VigenteDesde.Should().Be(new DateOnly(2026, 11, 2), "editar no cambia desde cuándo vale (Q11)");
         excepcion.EstaVigente(Hoy.AddDays(1)).Should().BeFalse("retirado con fin hoy, mañana ya no vale (D-23)");
+        _contratos.Bloqueados.Should().Equal([_contrato.Id], "el contrato se lee bloqueado frente al cierre");
         _unitOfWork.VecesGuardado.Should().Be(1);
     }
 

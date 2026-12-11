@@ -59,7 +59,8 @@ public class EditarNoAplicaRequisitoCommandHandler(
     {
         // La autoridad es la del contrato: un «No aplica» de un contrato que no se ve responde lo mismo que uno que no existe.
         var excepcion = await excepciones.ObtenerPorIdAsync(request.ExcepcionId, cancellationToken);
-        var contrato = excepcion is null ? null : await contratos.ObtenerPorIdAsync(excepcion.ContratoAccesoId, cancellationToken);
+        // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
+        var contrato = excepcion is null ? null : await contratos.ObtenerBloqueandoCierreAsync(excepcion.ContratoAccesoId, cancellationToken);
         if (excepcion is null || contrato is null
             || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(NoAplicaRequisitoErrores.NoEncontrado);

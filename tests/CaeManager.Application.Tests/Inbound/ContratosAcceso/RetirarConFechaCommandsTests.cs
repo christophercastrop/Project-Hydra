@@ -141,6 +141,68 @@ public class RetirarConFechaCommandsTests
     private CrearAjusteRequisitoContratoCommand Modificacion(ContratoAcceso contrato, Guid requisitoId, DateOnly desde) =>
         new(contrato.Id, requisitoId, NoBloquea, null, null, "Exigencia del contrato", desde, null);
 
+    // ── Serialización con el cierre del contrato (E05b) ─────────────────────────────
+
+    public enum EscritorQueExigeAbierto { CrearAjuste, EditarAjusteFuturo, SustituirAjusteEnVigor, AlargarAjuste, AnadirActividad }
+
+    /// <summary>
+    /// El cierre confirma mientras el escritor espera el bloqueo del contrato: el escritor lo lee cerrado, lo rechaza y no
+    /// guarda. Leer el contrato sin el bloqueo (antes del cierre) lo vería abierto y guardaría.
+    /// </summary>
+    [Theory]
+    [InlineData(EscritorQueExigeAbierto.CrearAjuste)]
+    [InlineData(EscritorQueExigeAbierto.EditarAjusteFuturo)]
+    [InlineData(EscritorQueExigeAbierto.SustituirAjusteEnVigor)]
+    [InlineData(EscritorQueExigeAbierto.AlargarAjuste)]
+    [InlineData(EscritorQueExigeAbierto.AnadirActividad)]
+    public async Task Un_cierre_que_confirma_durante_la_espera_del_bloqueo_impide_la_escritura(EscritorQueExigeAbierto escritor)
+    {
+        var contrato = Empezado(fin: new DateOnly(2026, 12, 31));
+        var (requisito, _) = Requisito();
+        var futuro = Ajuste(contrato, Hoy.AddDays(5), Hoy.AddDays(10));
+        var enVigor = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy.AddDays(10));
+        var antes = _ajustes.Lista.Select(a => (a.Id, a.VigenteDesde, a.VigenteHasta, a.Version)).ToList();
+        _contratos.CierreMientrasEspera = c => c.Finalizar(Hoy, Hoy);
+
+        Result resultado = escritor switch
+        {
+            EscritorQueExigeAbierto.CrearAjuste =>
+                await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None),
+            EscritorQueExigeAbierto.EditarAjusteFuturo => await Cambiar(Acotado()).Handle(
+                new CambiarAjusteRequisitoContratoCommand(futuro.Id, NoBloquea, null, "Otro motivo", Hoy.AddDays(6), Hoy.AddDays(20),
+                    futuro.Version), CancellationToken.None),
+            EscritorQueExigeAbierto.SustituirAjusteEnVigor => await Cambiar(Acotado()).Handle(
+                new CambiarAjusteRequisitoContratoCommand(enVigor.Id, NoBloquea, null, "Otro motivo", null, Hoy.AddDays(20),
+                    enVigor.Version), CancellationToken.None),
+            EscritorQueExigeAbierto.AlargarAjuste => await Acabar(Acotado()).Handle(
+                new AcabarAjusteRequisitoContratoCommand(enVigor.Id, Hoy.AddDays(20), enVigor.Version), CancellationToken.None),
+            _ => await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None),
+        };
+
+        resultado.EsFallido.Should().BeTrue("el contrato que el escritor lee después del bloqueo ya está cerrado");
+        _contratos.Bloqueados.Should().Equal([contrato.Id], "el contrato se lee una vez y bloqueado frente al cierre");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        _ajustes.Lista.Select(a => (a.Id, a.VigenteDesde, a.VigenteHasta, a.Version)).Should().Equal(antes);
+        _actividades.Lista.Should().BeEmpty();
+    }
+
+    /// <summary>Acortar un ajuste sigue permitido con el contrato cerrado, también si el cierre confirma durante la espera.</summary>
+    [Fact]
+    public async Task Acortar_un_ajuste_sigue_permitido_aunque_el_cierre_confirme_durante_la_espera()
+    {
+        var contrato = Empezado(fin: new DateOnly(2026, 12, 31));
+        var enVigor = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy.AddDays(10));
+        _contratos.CierreMientrasEspera = c => c.Finalizar(Hoy, Hoy);
+
+        var resultado = await Acabar(Acotado()).Handle(
+            new AcabarAjusteRequisitoContratoCommand(enVigor.Id, Hoy, enVigor.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        contrato.EstaAbierto.Should().BeFalse();
+        enVigor.VigenteHasta.Should().Be(Hoy);
+        _contratos.Bloqueados.Should().Equal([contrato.Id]);
+    }
+
     // ── Crear ajuste ─────────────────────────────────────────────────────────────────
 
     [Fact]

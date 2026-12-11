@@ -14,6 +14,27 @@ public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
     public Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Contratos.FirstOrDefault(c => c.Id == id && !c.EstaEliminado));
 
+    /// <summary>Contratos leídos con <see cref="ObtenerBloqueandoCierreAsync"/>, en orden.</summary>
+    public List<Guid> Bloqueados { get; } = [];
+
+    /// <summary>
+    /// Un cierre que confirma mientras el escritor espera el bloqueo: se aplica al contrato antes de devolverlo, así que solo
+    /// lo ve quien lee con <see cref="ObtenerBloqueandoCierreAsync"/>, no quien lo leyó con <see cref="ObtenerPorIdAsync"/>.
+    /// </summary>
+    public Action<ContratoAcceso>? CierreMientrasEspera { get; set; }
+
+    public async Task<ContratoAcceso?> ObtenerBloqueandoCierreAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        Bloqueados.Add(id);
+        var contrato = await ObtenerPorIdAsync(id, cancellationToken);
+        if (contrato is not null && CierreMientrasEspera is { } cierre)
+        {
+            CierreMientrasEspera = null; // un cierre ocurre una vez
+            cierre(contrato);
+        }
+        return contrato;
+    }
+
     public Task<ContratoAcceso?> ObtenerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         ObtenerPorIdAsync(id, cancellationToken);
 
