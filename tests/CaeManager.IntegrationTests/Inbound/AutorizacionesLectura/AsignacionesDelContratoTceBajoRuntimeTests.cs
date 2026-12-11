@@ -680,6 +680,46 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             "control: sin el bloqueo, el mismo testigo lee");
     }
 
+    // Revisor-puente sobre a9af3c2ea: la sentencia final puede esperar un bloqueo de tabla después de las guardas, con la
+    // hora de v_ahora ya vieja. Un testigo con 28 s pasa las guardas, espera unos 3 s a Trabajadores y, con el reloj propio
+    // de la sentencia final, ya no se consume ni da filas.
+    [Fact]
+    public async Task Un_testigo_que_caduca_mientras_la_sentencia_final_espera_un_bloqueo_no_se_consume()
+    {
+        var alLimite = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        var reciente = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        await ComoPropietarioAsync("""UPDATE public."AccesosLecturaInbound" SET "MomentoUtc" = "MomentoUtc" - interval '28 seconds' WHERE "Id" = @id""", alLimite);
+
+        var (filas, espera) = await LeerConTrabajadoresBloqueadosAsync(alLimite);
+        filas.Should().BeEmpty("al llegar la sentencia final el testigo ya tiene más de 30 s");
+        espera.Should().BeGreaterThan(TimeSpan.FromSeconds(2.5), "control: la lectura esperó al bloqueo de Trabajadores");
+        (await EstadoDeLaReservaAsync(alLimite)).Should().Be(("committed", false));
+
+        var (filasControl, esperaControl) = await LeerConTrabajadoresBloqueadosAsync(reciente);
+        filasControl.Should().HaveCount(3, "control: con el mismo bloqueo, un testigo reciente lee");
+        esperaControl.Should().BeGreaterThan(TimeSpan.FromSeconds(2.5));
+        (await EstadoDeLaReservaAsync(reciente)).Should().Be(("committed", true));
+    }
+
+    private async Task<(List<Guid> Filas, TimeSpan Espera)> LeerConTrabajadoresBloqueadosAsync(Guid testigo)
+    {
+        await using var otra = new NpgsqlConnection(_cadena);
+        await otra.OpenAsync();
+        await using var transaccion = await otra.BeginTransactionAsync();
+        await using (var bloquear = new NpgsqlCommand("""LOCK TABLE public."Trabajadores" IN ACCESS EXCLUSIVE MODE""", otra, transaccion))
+        {
+            await bloquear.ExecuteNonQueryAsync();
+        }
+
+        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        var lectura = LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo);
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        lectura.IsCompleted.Should().BeFalse("control: la sentencia final espera al bloqueo de Trabajadores");
+        await transaccion.RollbackAsync();
+        var filas = await lectura;
+        return (filas, reloj.Elapsed);
+    }
+
     [Fact]
     public async Task Una_revocacion_entre_la_reserva_y_la_lectura_deja_la_traza_sin_datos()
     {
