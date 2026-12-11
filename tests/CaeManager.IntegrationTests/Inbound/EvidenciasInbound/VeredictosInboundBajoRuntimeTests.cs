@@ -215,12 +215,21 @@ public class VeredictosInboundBajoRuntimeTests : IAsyncLifetime
     public async Task Deshacer_dentro_de_la_ventana_con_una_hora_que_no_es_la_de_ahora_no_pasa()
     {
         // Mata: aceptar la hora de la transición que escribe la aplicación (la Auditoría registraría una hora falsa).
-        // Una hora falsa muy fuera de la tolerancia de 5 s, para que el resultado no dependa de lo que tarde el UPDATE.
-        var id = await RegistrarAsync(_gestora);
+        // El veredicto se siembra con la hora del servidor en la misma orden que el UPDATE: la ventana de 10 s se abre
+        // justo antes, así que PlazoDeshacer no puede vencer por lo que tarde la CI y solo puede saltar HoraDeshacer.
+        // La hora falsa queda muy fuera de la tolerancia de 5 s.
+        var id = Guid.NewGuid();
         await using var tce = Contexto(_tce.Id, _gestora);
 
         var falsificada = () => tce.Database.ExecuteSqlInterpolatedAsync(
-            $"""UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" - interval '1 hour' WHERE "Id" = {id}""");
+            $"""
+            INSERT INTO "VeredictosInbound"
+                ("Id", "TenantId", "ContratoAccesoId", "TenantOrigenId", "DocumentoOrigenId", "TipoDocumentoId", "Tipo", "Via", "FechaEmisionVista",
+                 "RegistradoPorUsuarioId", "RegistradoEnUtc", "EfectivoDesdeUtc", "Estado")
+            VALUES ({id}, {_tce.Id}, {_contrato}, {_otro.Id}, {Guid.NewGuid()}, {_tipo}, 'Validado', 'Manual', DATE '2026-01-01',
+                    {_gestora}, pg_catalog.statement_timestamp(), pg_catalog.statement_timestamp() + interval '10 seconds', 'EnVentana');
+            UPDATE "VeredictosInbound" SET "Estado" = 'Deshecho', "DeshechoEnUtc" = "RegistradoEnUtc" - interval '1 hour' WHERE "Id" = {id};
+            """);
 
         var excepcion = (await falsificada.Should().ThrowAsync<PostgresException>()).Which;
         excepcion.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
