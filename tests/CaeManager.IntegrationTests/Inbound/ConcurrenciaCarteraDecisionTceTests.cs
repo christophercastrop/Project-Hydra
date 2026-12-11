@@ -1,0 +1,176 @@
+using System.Data.Common;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Application.Plataforma;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Operaciones;
+using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
+using CaeManager.Infrastructure.Persistence.Seed;
+using CaeManager.IntegrationTests.Arranque;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound;
+
+public class ConcurrenciaCarteraDecisionTceTests : IAsyncLifetime
+{
+    // Cada orden de confirmación necesita su propia Asignación de Cartera vigente.
+    private readonly InboundDemoSeederFixture _datos = new();
+    public Task InitializeAsync() => _datos.InitializeAsync();
+    public Task DisposeAsync() => _datos.DisposeAsync();
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Solo_la_retirada_anterior_a_la_recomprobacion_deshace_la_decision(bool duranteLaEspera)
+    {
+        var escenario = new EscenarioInbound(_datos);
+        await using var control = escenario.Propietario();
+        var gestora = await control.Users.IgnoreQueryFilters().SingleAsync(u => u.Email == InboundDemoSeeder.EmailGestoraTce);
+        var contrato = await control.ContratosAcceso.IgnoreQueryFilters().SingleAsync(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo);
+        var asignacion = await control.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters()
+            .FirstAsync(a => a.ContratoAccesoId == contrato.Id && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada);
+        var cartera = await control.AsignacionesCartera.IgnoreQueryFilters()
+            .SingleAsync(c => c.UsuarioId == gestora.Id && c.Estado == EstadoAsignacion.Vigente);
+        using var limite = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = limite.Token;
+        await using var retirada = await control.Database.BeginTransactionAsync(ct);
+
+        async Task RetirarAsync()
+        {
+            cartera.Cerrar(MotivoCierreAsignacion.Revocada, DateTime.UtcNow);
+            await control.SaveChangesAsync(ct);
+            await retirada.CommitAsync(ct);
+        }
+
+        // Gestora CAE interna en su Tenant de origen. El papel Inbound por Asignación de
+        // Operación externa tiene otra regla y no se autoriza por Asignación de Cartera.
+        var usuario = new CurrentUserServiceFalso(gestora.Id, Roles.GestorCae, contrato.TenantId, papel: PapelActivo.TenantDeOrigen);
+        var tenant = new TenantActualAmbiental { TenantId = contrato.TenantId };
+        await using var db = escenario.Runtime(tenant, usuario, duranteLaEspera ? null : new AntesDelCommit(RetirarAsync));
+        await db.Database.OpenConnectionAsync(ct);
+        var pid = ((NpgsqlConnection)db.Database.GetDbConnection()).ProcessID;
+        var sesion = new SinSesionPrivilegiada();
+        var alcance = new AlcanceDatosService(db, usuario, tenant, sesion);
+        var handler = new DecidirAsignacionTrabajadorCommandHandler(
+            new AutorizacionInbound(usuario), alcance, sesion, new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(gestora.Id)),
+            new ContratoAccesoRepository(db), new DecisorAsignacionTrabajadorTceEnBase(db),
+            new RegistroAccesoDatoSensibleRepository(db, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance),
+            new TransaccionDeComando(db), alcance);
+
+        if (duranteLaEspera)
+            await control.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM public.\"ContratosAcceso\" WHERE \"Id\" = {contrato.Id} FOR NO KEY UPDATE", ct);
+
+        // Rechazar una asignación confirmada produce una transición y una auditoría observables.
+        var decision = handler.Handle(new DecidirAsignacionTrabajadorCommand(
+            contrato.Id, asignacion.Id, DecisionAsignacionTrabajador.Rechazar), ct);
+        if (duranteLaEspera)
+        {
+            try
+            {
+                while (!await control.Database.SqlQuery<bool>(
+                    $"SELECT pg_backend_pid() = ANY(pg_blocking_pids({pid})) AS \"Value\"").SingleAsync(ct))
+                {
+                    if (decision.IsCompleted)
+                        throw new InvalidOperationException($"La decisión terminó sin esperar por el contrato: {(await decision).Error.Codigo}");
+                    await Task.Delay(20, ct);
+                }
+                await RetirarAsync();
+            }
+            catch
+            {
+                await limite.CancelAsync();
+                await retirada.RollbackAsync();
+                await decision;
+                throw;
+            }
+        }
+
+        var resultado = await decision;
+        await using var lectura = escenario.Propietario();
+        (await lectura.AsignacionesCartera.IgnoreQueryFilters().SingleAsync(c => c.Id == cartera.Id))
+            .Estado.Should().Be(EstadoAsignacion.Cerrada);
+        var actual = await lectura.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters().SingleAsync(a => a.Id == asignacion.Id);
+        var auditorias = await lectura.RegistrosAuditoria.IgnoreQueryFilters().Where(r =>
+            r.TenantId == contrato.TenantId && r.EntidadId == asignacion.Id &&
+            r.Accion == RegistroAuditoria.AccionAsignacionRechazada).Select(r => r.ActorRealUsuarioId).ToListAsync();
+
+        if (duranteLaEspera)
+        {
+            resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+            actual.Estado.Should().Be(EstadoAsignacionTrabajadorContrato.Confirmada);
+            actual.DecididaEnUtc.Should().Be(asignacion.DecididaEnUtc);
+            auditorias.Should().BeEmpty();
+        }
+        else
+        {
+            resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Rechazada);
+            actual.Estado.Should().Be(EstadoAsignacionTrabajadorContrato.Rechazada);
+            auditorias.Should().ContainSingle().Which.Should().Be(gestora.Id);
+        }
+    }
+
+    private sealed class AntesDelCommit(Func<Task> retirar) : DbTransactionInterceptor
+    {
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            await retirar();
+            return result;
+        }
+    }
+
+    private sealed class SinSesionPrivilegiada : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
+            ObtenerAsync(cancellationToken);
+    }
+}
+
+internal sealed class EscenarioInbound(InboundDemoSeederFixture datos)
+{
+    internal string Cadena => datos.Arnes.CadenaPropietario;
+
+    internal CaeManagerDbContext Propietario(Guid? tenantId = null)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(Cadena)
+            .AddInterceptors(new TenantSelladoInterceptor(tenant), new ConcurrenciaOptimistaInterceptor());
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    internal CaeManagerDbContext Runtime(TenantActualAmbiental tenant, ICurrentUserService usuario, IInterceptor? adicional = null)
+    {
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(Cadena))
+            .AddInterceptors(new TenantSelladoInterceptor(tenant), new TenantRlsConnectionInterceptor(
+                tenant, new SinSeleccion(), usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls), new ConcurrenciaOptimistaInterceptor());
+        if (adicional is not null) opciones.AddInterceptors(adicional);
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    internal sealed class SinSeleccion : IClienteActivoSeleccionado
+    {
+        public Guid? TenantIdSeleccionado => null;
+        public Guid? AsignacionOperacionIdSeleccionada => null;
+        public Guid? SesionPrivilegiadaIdSeleccionada => null;
+    }
+}
