@@ -353,9 +353,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     {
         var contrato = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar(trasBloquear: async () =>
         {
-            var espera = await FluentActions.Awaiting(() => AsignableConLockTimeoutAsync(_pendiente))
-                .Should().ThrowAsync<PostgresException>("el mismo contrato espera al candado de la asignación en curso");
-            espera.Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
+            var espera = ErrorDePostgres((await FluentActions.Awaiting(() => AsignableConLockTimeoutAsync(_pendiente))
+                .Should().ThrowAsync<Exception>("el mismo contrato espera al candado de la asignación en curso")).Which);
+            espera.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
             (await AsignableConLockTimeoutAsync(_otroPendiente)).Should().Equal([_otroPendiente],
                 "otro contrato del mismo Tenant TEC no espera");
             (await AsignableConLockTimeoutAsync(_pendiente, _otroTec.Id, _usuarioOtroTec)).Should().BeEmpty(
@@ -774,7 +774,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>La función, como el Administrador del Tenant TEC bajo cae_app_runtime, en su propia transacción con
-    /// lock_timeout de 300 ms.</summary>
+    /// lock_timeout de 300 ms. Va por EF: un 55P03 llega envuelto (ver <see cref="ErrorDePostgres"/>).</summary>
     private async Task<List<Guid>> AsignableConLockTimeoutAsync(Guid contrato, Guid? tenant = null, Guid? usuario = null)
     {
         await using var contexto = Contexto(tenant ?? _tec.Id, usuario ?? _usuarioTec);
@@ -784,6 +784,21 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             "SELECT \"ContratoAccesoId\" AS \"Value\" FROM public.app_inbound_tec_participacion_asignable({0})", contrato).ToListAsync();
         await transaccion.RollbackAsync();
         return filas;
+    }
+
+    /// <summary>
+    /// La PostgresException de la cadena. Por EF, Npgsql trata 55P03 como transitorio y la estrategia de ejecución la envuelve
+    /// en una InvalidOperationException; por NpgsqlCommand directo llega tal cual.
+    /// </summary>
+    private static PostgresException ErrorDePostgres(Exception excepcion)
+    {
+        for (var actual = excepcion; actual is not null; actual = actual.InnerException)
+        {
+            if (actual is PostgresException postgres)
+                return postgres;
+        }
+
+        throw new InvalidOperationException($"Se esperaba una PostgresException en la cadena y llegó: {excepcion}");
     }
 
     /// <summary>Un UPDATE de la identidad propietaria en su propia transacción, con lock_timeout de 300 ms; devuelve las filas.</summary>
