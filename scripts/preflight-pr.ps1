@@ -22,7 +22,7 @@
 
     Plaza de compilacion (solo en la maquina de desarrollo, nunca en CI): si existe el modulo
     %USERPROFILE%\.claude\scripts\PlazaCompilacion.ps1 (o el que diga HYDRA_PLAZA_COMPILACION) y no hay CI
-    (GITHUB_ACTIONS=true o CI), los pasos 1 a 4 se hacen con una de las 4 plazas de la maquina (mutex
+    (GITHUB_ACTIONS=true o CI), los pasos 1 a 4 en local usan una de las 4 plazas de la maquina (mutex
     Global\HydraCompilacion-1..4) y con -maxcpucount:4 en restore, build y test; en los tests, ademas,
     xUnit.MaxParallelThreads = nucleos / 4 plazas, minimo 2 (ver Get-ArgumentosXunitEnPlaza). Los procesos van en prioridad
     BelowNormal solo si HYDRA_BLD_PRIORIDAD_BAJA=1 (transicion: mientras haya ramas con el preflight antiguo,
@@ -414,6 +414,37 @@ function Start-CompilacionEnDell($Pasos) {
     return [pscustomobject]@{ Proc = $proc; Log = $log; Sha = $head; Resultados = @() }
 }
 
+function Test-ErrorDeRamaDell([string]$Comando, [string]$Salida) {
+    # El prefijo CS tambien cubre escritura de binarios y simbolos (CS0016/0041/2012), lectura
+    # (CS1504/2001), referencias (CS0006) y carga de analizadores (CS8032). Admitir solo errores
+    # conocidos del codigo. Si se mezclan con otro diagnostico dudoso, repetir todo el plan.
+    # Una excepcion de la herramienta puede salir sin codigo, incluso tras los avisos de formato.
+    if ($Salida -match '\b(?:Unhandled exception|System\.[\w.]*Exception)\b') { return $false }
+    $compila = $Comando -like 'dotnet build *'
+    $formato = $Comando -like 'dotnet format *'
+    $encontrado = $false
+    foreach ($linea in ($Salida -split "`n")) {
+        if ($linea -notmatch '^\s*(?:(.*?):\s*)?(?:fatal\s+)?error\b\s*([^\s:]*)') { continue }
+        $origen = $Matches[1]
+        $codigo = $Matches[2]
+        $encontrado = $true
+        if ($compila -and $codigo -cin @(
+            'CS0029', 'CS0103', 'CS0117', 'CS0120', 'CS0161', 'CS0165', 'CS0266',
+            'CS1001', 'CS1002', 'CS1003', 'CS1026', 'CS1061', 'CS1503', 'CS1513', 'CS1519',
+            'CS8600', 'CS8602', 'CS8603', 'CS8604', 'CS8618'
+        )) { continue }
+        # Solo conflictos de versiones. Fuentes, cache y auditoria de NuGet dependen de la maquina.
+        if (-not $formato -and $codigo -cin @('NU1605', 'NU1608')) { continue }
+        if ($origen -match '\(\d+,\d+\)\s*$') {
+            if ($formato -and $codigo -ceq 'WHITESPACE') { continue }
+            if (($compila -or $formato) -and $codigo -cmatch '^(CA|IDE|RZ|BL|SYSLIB|ASP|xUnit)\d+$') { continue }
+        }
+        # Incluye MSBuild (copias, bloqueos, SDK), errores sin codigo y codigos desconocidos.
+        return $false
+    }
+    return $encontrado
+}
+
 function Get-ResultadoDell($Remoto, $Pasos, [int]$LimiteMs = 7200000) {
     # El limite incluye sondeo, reserva, transporte y los siete pasos. Al morir el propietario
     # del mutex, PlazaCompilacion recupera la plaza como abandonada. Cortar ssh no confirma que
@@ -474,12 +505,8 @@ function Get-ResultadoDell($Remoto, $Pasos, [int]$LimiteMs = 7200000) {
             if ($paso.EsTest) {
                 if ($salida -notmatch '(Failed|Con error|Errores):\s*[1-9]') { return "invalido ($nombre sin pruebas fallidas)" }
             }
-            else {
-                $deCodigo = [regex]::Matches($salida, '(?<![\w])error (CS|CA|IDE|RZ|BL|SYSLIB|ASP|xUnit|NU)(\d+)') |
-                    Where-Object { $c = $_.Groups[1].Value + $_.Groups[2].Value; ($c -cnotin @('CS2012', 'CS0016')) -and ($_.Groups[1].Value -cne 'NU' -or $c -cin @('NU1605', 'NU1608')) }
-                if (@($deCodigo).Count -eq 0 -and -not ($paso.Comando -like 'dotnet format *' -and $salida -match 'error WHITESPACE')) {
-                    return "invalido ($nombre sin error de la rama)"
-                }
+            elseif (-not (Test-ErrorDeRamaDell $paso.Comando $salida)) {
+                return "invalido ($nombre sin error de la rama)"
             }
             $estado = 'FALLA'
         }
