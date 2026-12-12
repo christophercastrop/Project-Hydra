@@ -210,8 +210,10 @@ public class LecturaInboundPorParticipacionTests
         {
             sql.Should().StartWith("CREATE OR REPLACE FUNCTION public.app_inbound_tec_ingresos(",
                 "CREATE OR REPLACE conserva propietario y privilegios; un DROP los borraría");
-            sql.Should().NotContain(LecturaInboundPorParticipacion.FiltroPorContrato);
-            Regex.Matches(sql, Regex.Escape(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)).Should().ContainSingle();
+            // IngresosEndurecida normaliza los saltos de línea a LF; las constantes de origen siguen los del checkout.
+            Plano(sql).Should().NotContain(Plano(LecturaInboundPorParticipacion.FiltroPorContrato));
+            Regex.Matches(Plano(sql), Regex.Escape(Plano(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)))
+                .Should().ContainSingle();
         }
 
         down.Should().Be(EndureceFuncionesDefinerInbound.IngresosEndurecida, "la última definición anterior de los ingresos");
