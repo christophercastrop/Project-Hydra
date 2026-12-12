@@ -114,6 +114,24 @@ public class DocumentoInformacionCentroTests
     }
 
     [Fact]
+    public void Una_huella_invalida_al_publicar_otra_version_conserva_la_vigente_y_el_token_de_concurrencia()
+    {
+        var documento = Publicar();
+        var primera = documento.VersionVigente;
+        var versionAntes = documento.Version;
+
+        var publicar = () => documento.PublicarVersion(
+            Archivo('g'), "Nuevo punto de reunión", Usuario, Ahora.AddDays(3), Hoy.AddDays(3));
+
+        publicar.Should().Throw<ArgumentException>().WithParameterName("archivo");
+        documento.Versiones.Should().ContainSingle();
+        primera.Estado.Should().Be(EstadoVersionInformacionCentro.Publicada);
+        primera.SustituidaEnUtc.Should().BeNull();
+        documento.VersionVigente.Should().BeSameAs(primera);
+        documento.Version.Should().Be(versionAntes);
+    }
+
+    [Fact]
     public void Una_version_nueva_exige_decir_que_cambia()
     {
         var documento = Publicar();
