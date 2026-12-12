@@ -461,26 +461,27 @@ public class DespachadorBandejaSalidaTests
     }
 
     /// <summary>Efecto contable y sin idempotencia propia: una notificación por llamada. Solo la marca lo protege.</summary>
-    private class SuscriptorContable(CaeManagerDbContext dbContext) : ISuscriptorEventoBandejaSalida
+    private class SuscriptorContable(CaeManagerDbContext dbContext, TimeProvider reloj) : ISuscriptorEventoBandejaSalida
     {
         public virtual string Nombre => "Pruebas.Contable";
 
         public virtual bool Atiende(string tipo) => tipo == HechoDePrueba.TipoPorDefecto;
 
-        public virtual Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
+        public virtual Task<DateTime> ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
         {
             dbContext.NotificacionesUsuario.Add(new NotificacionUsuario(UsuarioDelEfecto, "Efecto", $"Evento {evento.Id}"));
-            return Task.CompletedTask;
+            return Task.FromResult(reloj.GetUtcNow().UtcDateTime);
         }
     }
 
-    private sealed class SuscriptorContableQueEspera(CaeManagerDbContext dbContext, PuntoDeEncuentro encuentro)
-        : SuscriptorContable(dbContext)
+    private sealed class SuscriptorContableQueEspera(CaeManagerDbContext dbContext, TimeProvider reloj, PuntoDeEncuentro encuentro)
+        : SuscriptorContable(dbContext, reloj)
     {
-        public override async Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
+        public override async Task<DateTime> ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
         {
-            await base.ProcesarAsync(evento, cancellationToken);
+            var procesadoEnUtc = await base.ProcesarAsync(evento, cancellationToken);
             await encuentro.EsperarAsync();
+            return procesadoEnUtc;
         }
     }
 
@@ -488,23 +489,24 @@ public class DespachadorBandejaSalidaTests
     /// Hace su efecto y, antes de que el despachador guarde, el «otro despacho» confirma la marca del mismo evento y
     /// suscriptor desde su propio scope, su DbContext y su conexión. El SaveChanges del despachador choca siempre.
     /// </summary>
-    private sealed class SuscriptorQueSeAdelantaConLaMarca(CaeManagerDbContext dbContext, IServiceScopeFactory ambitoFactory)
-        : SuscriptorContable(dbContext)
+    private sealed class SuscriptorQueSeAdelantaConLaMarca(CaeManagerDbContext dbContext, TimeProvider reloj, IServiceScopeFactory ambitoFactory)
+        : SuscriptorContable(dbContext, reloj)
     {
-        public override async Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
+        public override async Task<DateTime> ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
         {
-            await base.ProcesarAsync(evento, cancellationToken);
+            var procesadoEnUtc = await base.ProcesarAsync(evento, cancellationToken);
 
             using var otro = ambitoFactory.CreateScope();
             var dbContextDelOtro = otro.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
             dbContextDelOtro.ProcesamientosEventoBandejaSalida.Add(
                 ProcesamientoEventoBandejaSalida.Registrar(evento.Id, Nombre, DateTime.UtcNow));
             await dbContextDelOtro.SaveChangesAsync(cancellationToken);
+            return procesadoEnUtc;
         }
     }
 
     /// <summary>Lanza al decidir si atiende un tipo concreto: un fallo en la lectura del evento, antes de los suscriptores.</summary>
-    private sealed class SuscriptorQueNoLeeElVeneno(CaeManagerDbContext dbContext) : SuscriptorContable(dbContext)
+    private sealed class SuscriptorQueNoLeeElVeneno(CaeManagerDbContext dbContext, TimeProvider reloj) : SuscriptorContable(dbContext, reloj)
     {
         public const string TipoVeneno = "Pruebas.Veneno";
 
@@ -520,7 +522,7 @@ public class DespachadorBandejaSalidaTests
 
         public bool Atiende(string tipo) => tipo == HechoDePrueba.TipoPorDefecto;
 
-        public Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken) =>
+        public Task<DateTime> ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Fallo provocado por el test.");
     }
 

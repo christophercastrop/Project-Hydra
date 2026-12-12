@@ -447,6 +447,58 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             .Be(EstadoAptitudInbound.Apto, "la revalidación se procesa el miércoles");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Una_validacion_que_cruza_medianoche_conserva_el_mismo_dia_en_ambos_ordenes_de_entrega(bool validacionPrimero)
+    {
+        var lunes = DiaDeNegocio.Hoy();
+        var medianoche = DiaDeNegocio.InicioEnUtc(lunes.AddDays(1));
+        var reloj = new Reloj(lunes);
+        var tce = new Tenant("Tenant TCE de despacho a medianoche");
+        var tec = new Tenant("Tenant TEC de despacho a medianoche");
+        Guid validacion = default;
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, s =>
+        {
+            s.RemoveAll<ISuscriptorEventoBandejaSalida>();
+            s.AddScoped<SuscriptorCumplimientoInbound>();
+            s.AddScoped<ISuscriptorEventoBandejaSalida>(sp => new SuscriptorConPausa(
+                sp.GetRequiredService<SuscriptorCumplimientoInbound>(), (evento, _) =>
+                {
+                    if (evento.Id == validacion)
+                        reloj.FijarInstante(medianoche.AddSeconds(1));
+                    return Task.CompletedTask;
+                }));
+        }, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(contexto, tec.Id, lunes, reloj);
+        var evidencias = await contexto.EvidenciasInbound.Where(e => e.ContratoAccesoId == contrato.Id)
+            .ToDictionaryAsync(e => e.TipoDocumentoId, e => e.Id);
+        var avisos = (await contexto.EventosIntegracion.AsNoTracking().Where(e => e.AgregadoId == contrato.Id
+                && e.Tipo == RecalcularCumplimientoInbound.TipoPorVeredicto && e.VersionEsquema == 2).ToListAsync())
+            .ToDictionary(a => JsonSerializer.Deserialize<RecalcularCumplimientoInbound>(a.Payload)!.EvidenciaId!.Value, a => a.Id);
+        validacion = avisos[evidencias[tipos[0].Id]];
+        var otro = avisos[evidencias[tipos[1].Id]];
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        reloj.FijarInstante(medianoche.AddSeconds(-1));
+        foreach (var id in validacionPrimero ? new[] { validacion, otro } : new[] { otro, validacion })
+            await despachador.DespacharEventoAsync(tce.Id, id, CancellationToken.None);
+        (await contexto.ProcesamientosEventoBandejaSalida.AnyAsync(p => p.EventoId == otro)).Should().BeTrue();
+
+        // Si el otro aviso llega el martes, reconcilia el lunes con la marca de la validación del seguro.
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), reloj);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, contrato.Participaciones.Single().Id, null, tipos[0].Id, lunes);
+        (await handler.Handle(consulta, CancellationToken.None))!.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        var marca = await contexto.ProcesamientosEventoBandejaSalida.SingleAsync(p => p.EventoId == validacion);
+        marca.ProcesadoEnUtc.Should().Be(medianoche.AddSeconds(-1));
+        (await contexto.EventosIntegracion.AsNoTracking().SingleAsync(e => e.Id == validacion))
+            .DespachadoEnUtc.Should().Be(medianoche.AddSeconds(1));
+    }
+
     [Fact]
     public async Task La_lectura_de_avisos_de_veredicto_devuelve_la_marca_de_proceso_de_este_suscriptor_y_no_la_de_otro()
     {
@@ -609,6 +661,10 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await contexto.EstadosCumplimientoInbound.AnyAsync()).Should().BeFalse();
         var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
         using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var medianoche = DiaDeNegocio.InicioEnUtc(hoy.AddDays(1));
+        var antes = medianoche.AddSeconds(-1);
+        var despues = medianoche.AddSeconds(1);
+        reloj.FijarInstante(antes);
         var despachos = new List<Task> { despachador.DespacharEventoAsync(tce.Id, primerId, plazo.Token) };
         try
         {
@@ -617,6 +673,8 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             despachos.Add(segundo);
             await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(arnes.CadenaPropietario, pid, segundo,
                 "el segundo recálculo espera el cerrojo transaccional del contrato");
+            // El primero ya valoró y aún no guardó su marca. El segundo ya empezó, pero sigue esperando el cerrojo.
+            reloj.FijarInstante(despues);
         }
         finally
         {
@@ -626,14 +684,17 @@ public sealed class CumplimientoInboundBajoRuntimeTests
 
         eventos = await contexto.EventosIntegracion.AsNoTracking().ToListAsync();
         eventos.Should().HaveCount(2).And.OnlyContain(e => e.Estado == EstadoEventoBandejaSalida.Despachado && e.Intentos == 0);
-        (await contexto.ProcesamientosEventoBandejaSalida.Select(p => p.EventoId).ToListAsync())
-            .Should().BeEquivalentTo([primerId, segundoId]);
+        var marcas = await contexto.ProcesamientosEventoBandejaSalida.ToDictionaryAsync(p => p.EventoId, p => p.ProcesadoEnUtc);
+        marcas.Keys.Should().BeEquivalentTo([primerId, segundoId]);
+        marcas[primerId].Should().Be(antes, "la marca conserva el instante de la valoración aunque se guarde mañana");
+        marcas[segundoId].Should().Be(despues, "el día de proceso se fija después de adquirir el cerrojo");
         var filas = await contexto.EstadosCumplimientoInbound.AsNoTracking().ToListAsync();
         filas.Select(f => f.TipoDocumentoId).Should().BeEquivalentTo(tipos.Where(t => !t.RevelaSalud).Select(t => t.Id));
         filas.Should().OnlyContain(f => f.ContratoAccesoId == contrato.Id && f.Revision == 1);
         var cambios = await contexto.CambiosCumplimientoInbound.AsNoTracking().ToListAsync();
         cambios.Select(c => c.EstadoCumplimientoId).Should().BeEquivalentTo(filas.Select(f => f.Id));
         cambios.Should().OnlyContain(c => c.Revision == 1);
+        cambios.Should().OnlyContain(c => c.FechaEfecto == hoy);
     }
 
     [Fact]
@@ -784,10 +845,11 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         public string Nombre => suscriptor.Nombre;
         public bool Atiende(string tipo) => suscriptor.Atiende(tipo);
 
-        public async Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
+        public async Task<DateTime> ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
         {
-            await suscriptor.ProcesarAsync(evento, cancellationToken);
+            var procesadoEnUtc = await suscriptor.ProcesarAsync(evento, cancellationToken);
             await pausar(evento, cancellationToken);
+            return procesadoEnUtc;
         }
     }
 

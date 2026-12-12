@@ -274,9 +274,9 @@ public sealed class DespachadorBandejaSalida(
                         .AnyAsync(p => p.EventoId == evento.Id && p.Suscriptor == nombreSuscriptor, ct))
                     return Result.Exito();
 
-                await suscriptor.ProcesarAsync(evento, ct);
+                var procesadoEnUtc = await suscriptor.ProcesarAsync(evento, ct);
                 dbContext.ProcesamientosEventoBandejaSalida.Add(
-                    ProcesamientoEventoBandejaSalida.Registrar(evento.Id, nombreSuscriptor, Ahora()));
+                    ProcesamientoEventoBandejaSalida.Registrar(evento.Id, nombreSuscriptor, procesadoEnUtc));
                 await dbContext.SaveChangesAsync(ct);
                 return Result.Exito();
             }, cancellationToken);

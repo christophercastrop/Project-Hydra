@@ -581,9 +581,12 @@ public class CaducidadesInboundTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Un_aviso_v1_atrasado_de_un_rechazo_degrada_su_dia_y_solo_se_registra_como_incierto_si_no_es_recuperable(bool ambiguo)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Un_aviso_v1_atrasado_de_un_rechazo_degrada_su_dia_y_solo_se_registra_como_incierto_si_no_es_recuperable(
+        bool ambiguo, bool publicadoTrasMedianoche)
     {
         var lunes = Hoy.AddDays(2);
         var martes = lunes.AddDays(1);
@@ -598,12 +601,14 @@ public class CaducidadesInboundTests
         _evidencias[0].Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario, instante);
         if (ambiguo)
             _evidencias[1].Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario, instante.AddMinutes(-1));
+        var publicacion = instante.AddMinutes(publicadoTrasMedianoche ? 3 : 1);
         var antiguo = contexto.Registrar(new EventoBandejaSalidaLeido(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoPorVeredicto,
-            1, _contrato.Id, JsonSerializer.Serialize(new { ContratoAccesoId = _contrato.Id }), instante.AddMinutes(1)));
+            1, _contrato.Id, JsonSerializer.Serialize(new { ContratoAccesoId = _contrato.Id }), publicacion));
         var registro = new RegistroFalso();
 
-        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(martes), registro).ProcesarAsync(antiguo, CancellationToken.None);
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(martes).AddMinutes(2), registro).ProcesarAsync(antiguo, CancellationToken.None);
 
+        contexto.CambioAFecha(_seguro.Id, lunes.AddDays(-1))!.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
         contexto.CambioAFecha(_seguro.Id, lunes)!.Estado.Should().Be(nameof(EstadoAptitudInbound.NoApto),
             "el rechazo del lunes, recuperado o supuesto, desmiente el Apto grabado");
         // Solo el aviso cuyo rechazo no se identifica con certeza se revalora a ciegas y queda registrado.
@@ -1632,8 +1637,10 @@ public class CaducidadesInboundTests
         }
     }
 
-    [Fact]
-    public async Task Un_rechazo_tardio_de_un_Trabajador_solo_degrada_el_historial_de_ese_Trabajador()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Un_rechazo_tardio_de_un_Trabajador_solo_degrada_el_historial_de_ese_Trabajador(bool avisoV1TrasMedianoche)
     {
         var lunes = Hoy.AddDays(2);
         var martes = lunes.AddDays(1);
@@ -1654,8 +1661,18 @@ public class CaducidadesInboundTests
             1, _contrato.Id, "{}", nueveDelLunes), CancellationToken.None);
         dePilar.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario, DiaDeNegocio.InicioEnUtc(lunes).AddHours(10));
 
-        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(miercoles).AddHours(9))
-            .ProcesarAsync(Aviso(contexto, dePilar, aceptada: false), CancellationToken.None);
+        var despacho = DiaDeNegocio.InicioEnUtc(miercoles).AddHours(9);
+        EventoBandejaSalidaLeido aviso;
+        if (avisoV1TrasMedianoche)
+        {
+            // Otro veredicto el día de publicación no identifica el aviso. El rechazo anterior solo afecta a Pilar.
+            Dar(_seguro, venc: miercoles.AddDays(10), validadaEnUtc: despacho.AddMinutes(-2));
+            aviso = new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoPorVeredicto, 1, _contrato.Id, "{}", despacho.AddMinutes(-1));
+        }
+        else
+            aviso = Aviso(contexto, dePilar, aceptada: false);
+
+        await CrearSuscriptor(contexto, despacho).ProcesarAsync(aviso, CancellationToken.None);
 
         var filaDePilar = contexto.Actuales.Single(f => f.TrabajadorOrigenId == pilar);
         var filaDeJorge = contexto.Actuales.Single(f => f.TrabajadorOrigenId == jorge);
@@ -1819,16 +1836,23 @@ public class CaducidadesInboundTests
         var contexto = new CumplimientoFalso();
         await CrearSuscriptor(contexto).ProcesarAsync(new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
             1, _contrato.Id, "{}", AhoraUtc), CancellationToken.None);
-        _contrato.RetirarParticipacionPorId(participacion.Id, dia1, _usuario, DiaDeNegocio.InicioEnUtc(dia21).AddHours(10));
-        var onceDelDia21 = DiaDeNegocio.InicioEnUtc(dia21).AddHours(11);
+        var registro = DiaDeNegocio.InicioEnUtc(dia21).AddHours(10);
+        _contrato.RetirarParticipacionPorId(participacion.Id, dia1, _usuario, registro);
+        var aviso = registro.AddDays(1);
+        var despacho = dia21.AddDays(3);
 
-        await CrearSuscriptor(contexto, onceDelDia21).ProcesarAsync(new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
-            1, _contrato.Id, "{}", onceDelDia21), CancellationToken.None);
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(despacho)).ProcesarAsync(new(Guid.NewGuid(),
+            RecalcularCumplimientoInbound.TipoEstable, 1, _contrato.Id, "{}", aviso), CancellationToken.None);
 
+        var fila = contexto.Actuales.Single(f => f.ParticipacionId == participacion.Id && f.TipoDocumentoId == _seguro.Id);
+        var baja = CambioDeLaFila(contexto, fila, despacho)!;
+        baja.Estado.Should().BeNull();
+        baja.FechaEfecto.Should().Be(dia21, "la retirada se fecha al registrarla");
         foreach (var dia in new[] { dia1, Hoy.AddDays(10), dia21.AddDays(-1) })
-            ((await ConsultarAsync(contexto, participacion.Id, _seguro.Id, dia, dia21))?.Estado).Should()
+            ((await ConsultarAsync(contexto, participacion.Id, _seguro.Id, dia, despacho))?.Estado).Should()
                 .Be(EstadoAptitudInbound.NoApto, $"el {dia} se grabó antes de conocer la retirada");
-        (await ConsultarAsync(contexto, participacion.Id, _seguro.Id, dia21, dia21)).Should().BeNull("desde que se registra, cuenta");
+        foreach (var dia in new[] { dia21, despacho.AddDays(-1), despacho })
+            (await ConsultarAsync(contexto, participacion.Id, _seguro.Id, dia, despacho)).Should().BeNull("desde el registro ya no cuenta");
     }
 
     [Fact]
@@ -1957,18 +1981,17 @@ public class CaducidadesInboundTests
     private SuscriptorConMarca CrearSuscriptor(
         CumplimientoFalso contexto, DateTime? ahoraUtc = null, RegistroFalso? registro = null) =>
         new(new SuscriptorCumplimientoInbound(contexto, contexto, _contratos, new EvidenciasQueryContextFalso(_evidencias),
-            _plantillasConsulta, _tipos, new RelojCumplimiento(ahoraUtc), registro), contexto, ahoraUtc ?? AhoraUtc);
+            _plantillasConsulta, _tipos, new RelojCumplimiento(ahoraUtc), registro), contexto);
 
     /// <summary>Como el despachador: guarda la marca de proceso del aviso después del efecto del suscriptor.</summary>
-    private sealed class SuscriptorConMarca(SuscriptorCumplimientoInbound suscriptor, CumplimientoFalso contexto, DateTime ahoraUtc)
+    private sealed class SuscriptorConMarca(SuscriptorCumplimientoInbound suscriptor, CumplimientoFalso contexto)
     {
         public bool Atiende(string tipo) => suscriptor.Atiende(tipo);
 
         public async Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
         {
             contexto.Registrar(evento);
-            await suscriptor.ProcesarAsync(evento, cancellationToken);
-            contexto.Procesados[evento.Id] = ahoraUtc;
+            contexto.Procesados[evento.Id] = await suscriptor.ProcesarAsync(evento, cancellationToken);
         }
     }
 
