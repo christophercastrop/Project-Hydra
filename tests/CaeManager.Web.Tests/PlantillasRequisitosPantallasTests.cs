@@ -535,12 +535,13 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     [Fact]
     public void Editar_un_requisito_guardado_para_Extranjeros_devuelve_su_SePideA_sin_cambiarlo()
     {
-        // shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista sigue vigente (decisión 2026-11-17)
-        // La pantalla no lo enseña, pero tampoco puede reescribir el dato que la migración dejó intacto.
+        // En el Trabajador decide la modalidad de contratación. La edición conserva SePideA sin ofrecer el selector.
         var mediador = Preparar();
         ConEpi(mediador, DestinatarioRequisito.Extranjeros, TiposContratacion.Extranjero, ["NIE"]);
         var cut = AbrirEdicionDeEpi();
         cut.Markup.Should().Contain("Equivalencias para extranjeros");
+        cut.FindAll("#e-ori").Should().BeEmpty();
+        cut.FindAll("button[role='radio']").Should().BeEmpty();
 
         Guardar(cut);
 
