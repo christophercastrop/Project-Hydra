@@ -265,10 +265,13 @@ public class RegistrarEvidenciaInboundCommandHandler(
                         || (archivoCopiado is not null && !bloqueado.ArchivoCoincide))
                         return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el Documento original"));
 
+                    // Un solo instante para el alta y el rechazo inicial: dos lecturas del reloj podrían quedar invertidas
+                    // (ajuste del reloj de pared) y el rechazo no admite un instante anterior a la validación.
+                    var ahora = reloj.GetUtcNow().UtcDateTime;
                     var evidencia = EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
-                        soloConclusion, request.Conclusion, archivoCopiado, usuarioId, reloj.GetUtcNow().UtcDateTime);
-                    AplicarRechazo(evidencia, request.Rechazo, usuarioId);
+                        soloConclusion, request.Conclusion, archivoCopiado, usuarioId, ahora);
+                    AplicarRechazo(evidencia, request.Rechazo, usuarioId, ahora);
                     await repositorio.AgregarAsync(evidencia, ct);
                     await unitOfWork.SaveChangesAsync(ct);
                     return Result.Exito(evidencia.Id);
@@ -291,10 +294,10 @@ public class RegistrarEvidenciaInboundCommandHandler(
     }
 
     // Antes de Agregar y del único guardado: la evidencia rechazada nunca llega a la base como Aceptada.
-    private void AplicarRechazo(EvidenciaInbound evidencia, RechazoInicialEvidenciaInbound? rechazo, Guid usuarioId)
+    private static void AplicarRechazo(EvidenciaInbound evidencia, RechazoInicialEvidenciaInbound? rechazo, Guid usuarioId, DateTime ahora)
     {
         if (rechazo is not null)
-            evidencia.Rechazar(rechazo.Causa, rechazo.Motivo, usuarioId, reloj.GetUtcNow().UtcDateTime);
+            evidencia.Rechazar(rechazo.Causa, rechazo.Motivo, usuarioId, ahora);
     }
 }
 

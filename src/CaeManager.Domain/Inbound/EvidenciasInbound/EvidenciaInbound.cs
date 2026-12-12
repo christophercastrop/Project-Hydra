@@ -42,7 +42,7 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
 {
     IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
-        [nameof(SujetoNombre), nameof(SujetoDocumentoIdentidad), nameof(ConclusionAptitud)];
+        [nameof(SujetoNombre), nameof(SujetoDocumentoIdentidad), nameof(ConclusionAptitud), nameof(MotivoRechazo)];
 
     public const int LongitudMaximaSujetoNombre = 300;
     public const int LongitudMaximaDocumentoIdentidad = 50;

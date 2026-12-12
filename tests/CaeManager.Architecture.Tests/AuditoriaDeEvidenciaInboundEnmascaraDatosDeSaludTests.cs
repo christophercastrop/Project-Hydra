@@ -26,7 +26,8 @@ public class AuditoriaDeEvidenciaInboundEnmascaraDatosDeSaludTests
     private const string Documento = "00000000T";
 
     private static readonly string[] Sensibles =
-        [nameof(EvidenciaInbound.SujetoNombre), nameof(EvidenciaInbound.SujetoDocumentoIdentidad), nameof(EvidenciaInbound.ConclusionAptitud)];
+        [nameof(EvidenciaInbound.SujetoNombre), nameof(EvidenciaInbound.SujetoDocumentoIdentidad), nameof(EvidenciaInbound.ConclusionAptitud),
+         nameof(EvidenciaInbound.MotivoRechazo)];
 
     [Fact]
     public void Registrar_una_evidencia_medica_deja_el_registro_sin_la_aptitud_ni_la_identidad_en_claro()
@@ -53,6 +54,24 @@ public class AuditoriaDeEvidenciaInboundEnmascaraDatosDeSaludTests
 
         registro.Accion.Should().Be("Eliminado");
         ComprobarEnmascarado(registro.DatosAntes!, evidencia);
+    }
+
+    [Fact]
+    public void Rechazar_una_evidencia_medica_no_copia_el_motivo_literal_en_el_registro_de_la_modificacion()
+    {
+        const string motivo = "Informe médico ficticio: hipoacusia severa";
+        using var contexto = CrearContexto();
+        var evidencia = Medica();
+        contexto.Attach(evidencia);
+        evidencia.Rechazar(CausaRechazoEvidenciaInbound.Otro, motivo, Guid.NewGuid(), evidencia.ValidadaEnUtc.AddHours(1));
+
+        var registro = Registros(contexto).Should().ContainSingle(r => r.EntidadTipo == nameof(EvidenciaInbound)).Subject;
+
+        registro.DatosDespues.Should().NotContain(motivo);
+        using var datos = JsonDocument.Parse(registro.DatosDespues!);
+        datos.RootElement.GetProperty(nameof(EvidenciaInbound.MotivoRechazo)).GetString().Should().Be("***");
+        datos.RootElement.TryGetProperty(nameof(EvidenciaInbound.Estado), out _)
+            .Should().BeTrue("control positivo: la modificación del estado se audita");
     }
 
     private static void ComprobarEnmascarado(string json, EvidenciaInbound evidencia)
