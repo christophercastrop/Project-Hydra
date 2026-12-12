@@ -73,6 +73,52 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         (await handler.Handle(consulta with { Fecha = hoy }, CancellationToken.None)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task La_retirada_sin_transicion_conserva_el_estado_anterior_solo_hasta_el_fin_pactado()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var fin = hoy.AddDays(-3);
+        var inicio = fin.AddDays(-2);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, fin, null);
+        var participacion = contrato.Participaciones.Single();
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, Guid.NewGuid());
+        var cambio = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, inicio)!;
+        estado.Aplicar(null, null, null, fin.AddDays(1)).Should().BeNull();
+        var handler = Handler(contrato, estado, cambio, hoy);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, fin);
+
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, null));
+        (await handler.Handle(consulta with { Fecha = fin.AddDays(1) }, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Hoy_manda_la_proyeccion_y_un_requisito_retirado_no_devuelve_estado()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var inicio = hoy.AddDays(-2);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
+        var participacion = contrato.Participaciones.Single();
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, Guid.NewGuid());
+        var cambio = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, inicio)!;
+        estado.Aplicar(null, null, null, hoy).Should().BeNull();
+        var handler = Handler(contrato, estado, cambio, hoy);
+
+        (await handler.Handle(new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null,
+            estado.TipoDocumentoId, hoy), CancellationToken.None)).Should().BeNull();
+    }
+
+    private static ObtenerCumplimientoInboundAFechaQueryHandler Handler(
+        ContratoAcceso contrato, EstadoCumplimientoInbound estado, CambioCumplimientoInbound cambio, DateOnly hoy)
+    {
+        var contratos = new ContratosAccesoQueryContextFalso();
+        contratos.ListaContratos.Add(contrato);
+        return new ObtenerCumplimientoInboundAFechaQueryHandler(new Historial(estado, cambio), contratos,
+            new AlcancePorAsignacionDeCartera(true, true, contrato.ClienteEmpresarialId, contrato.CentroId),
+            new Autorizacion(CapacidadInbound.ValidarInbound), new RelojFijo(hoy));
+    }
+
     private sealed class AlcancePorAsignacionDeCartera(bool tenantEntero, bool ladoGestion, Guid clienteEmpresarialId, Guid centroId)
         : AlcanceDatosServiceFalso(tieneAccesoTotal: false, ladoDeGestion: ladoGestion,
             clienteIdsVisibles: [clienteEmpresarialId], centroIdsVisibles: [centroId]), IAlcanceDatosService
