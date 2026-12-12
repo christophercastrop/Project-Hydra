@@ -352,7 +352,7 @@ public class AptitudEInformeCumplimientoCoincidenTests
             .EvaluarAsync(_centro.Id, null, CancellationToken.None);
         var informe = await new ObtenerInformeCumplimientoInboundQueryHandler(
                 _contratos, evidencias, _plantillasConsulta, _tipos, _centros, _empresas, new AlcanceDatosServiceFalso(),
-                new AutorizacionInboundQuePermite())
+                new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso())
             .Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None);
 
         var fila = evaluacion.Trabajadores.Should().ContainSingle().Subject.Dto;

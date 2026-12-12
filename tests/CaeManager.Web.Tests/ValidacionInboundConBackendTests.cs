@@ -136,6 +136,26 @@ public class ValidacionInboundConBackendTests : BunitContext
         cut.FindAll("button").Last(b => b.TextContent.Contains("Validar")).Click();
 
     [Fact]
+    public async Task La_cola_y_la_ficha_usan_el_rotulo_de_Empresa_no_disponible_sin_inventar_un_CIF()
+    {
+        _mediador.Cola.Clear();
+        _mediador.Cola.Add(Pendiente(DocA, "Empresa") with
+        {
+            TrabajadorId = null, Titular = null, Identificador = null, EmpresaContratista = null, CifEmpresaContratista = null,
+        });
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+
+        var fila = (await servicio.ObtenerColaAsync()).Valor!.Documentos.Single();
+        var ficha = (await servicio.ObtenerDocumentoAsync(Fila(DocA))).Valor!;
+
+        fila.Titular.Should().Be("Empresa no disponible");
+        fila.EmpresaContratista.Should().Be("Empresa no disponible");
+        ficha.EmpresaContratista.Should().Be("Empresa no disponible");
+        ficha.DatosAVerificar.Should().ContainSingle().Which.ValorFicha.Should().Be("Empresa no disponible");
+        ficha.CifEmpresaContratista.Should().Be("—");
+    }
+
+    [Fact]
     public void La_cola_pinta_los_pendientes_del_backend_sin_inventar_una_lectura_con_IA()
     {
         var cut = Render<DocumentosPorValidar>();

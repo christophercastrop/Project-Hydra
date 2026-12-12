@@ -234,7 +234,8 @@ public class ObtenerPresentesAhoraQueryTests
 
         var presentes = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
         var bitacora = await new ObtenerBitacoraIngresosQueryHandler(
-                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite())
+                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso())
             .Handle(new ObtenerBitacoraIngresosQuery(CentroId: _centroA.Id, TamanoPagina: 500), CancellationToken.None);
 
         var sinSalida = bitacora.Ingresos.Elementos.Where(i => i.SalidaUtc == null).ToList();
@@ -258,13 +259,20 @@ public class ObtenerPresentesAhoraQueryTests
     {
         Entrada(_contratoA, _ana, A(8));
         Entrada(_contratoB, _luis, A(8), "Luis Gil");
-        var conCarteraA = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centroA.Id]);
+        var conCarteraA = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, centroIdsVisibles: [_centroA.Id], empresaIdsVisibles: []);
         var sinCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []);
 
         var propio = await Gestor(alcance: conCarteraA).Handle(new(_centroA.Id), CancellationToken.None);
         var ajeno = await Gestor(alcance: conCarteraA).Handle(new(_centroB.Id), CancellationToken.None);
         var ninguno = await Gestor(alcance: sinCartera).Handle(new(_centroA.Id), CancellationToken.None);
         var todoElTenant = await Gestor().Handle(new(_centroB.Id), CancellationToken.None);
+
+        propio.Presentes.Single().EmpresaContratista.Should().BeNull();
+        var grupo = propio.PorEmpresaContratista.Should().ContainSingle().Which;
+        grupo.EmpresaContratistaId.Should().Be(_montajes.Id);
+        grupo.EmpresaContratista.Should().BeNull();
+        grupo.Presentes.Should().Be(1);
 
         propio.Presentes.Select(p => p.Trabajador).Should().Equal("Ana Pérez");
         ajeno.Should().Be(PresentesAhoraDto.Vacio(_centroB.Id), "el Centro del Cliente empresarial B no está en su cartera");
@@ -278,7 +286,8 @@ public class ObtenerPresentesAhoraQueryTests
         Entrada(_contratoA, _ana, A(8));
         Entrada(_contratoB, _luis, A(8), "Luis Gil");
 
-        var asignado = await Porteria(_portero).Handle(new(_centroA.Id), CancellationToken.None);
+        var sinEmpresas = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: []);
+        var asignado = await Porteria(_portero, alcance: sinEmpresas).Handle(new(_centroA.Id), CancellationToken.None);
         var noAsignado = await Porteria(_portero).Handle(new(_centroB.Id), CancellationToken.None);
 
         asignado.Presentes.Select(p => (p.Trabajador, p.EmpresaContratista)).Should().Equal(("Ana Pérez", "Montajes Moncayo S.L."));
@@ -318,7 +327,7 @@ public class ObtenerPresentesAhoraQueryTests
 
     private ObtenerPresentesAhoraDelCentroQueryHandler Gestor(
         CapacidadInbound capacidad = CapacidadInbound.LeerInbound, AlcanceDatosServiceFalso? alcance = null) =>
-        new(Bitacora(), _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new Puerta(capacidad));
+        new(Bitacora(), _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new Puerta(capacidad), new UsuarioLecturaInboundFalso());
 
     private ObtenerPresentesAhoraEnPorteriaQueryHandler Porteria(
         Guid? usuario, CapacidadInbound capacidad = CapacidadInbound.ControlarAcceso, AlcanceDatosServiceFalso? alcance = null) =>

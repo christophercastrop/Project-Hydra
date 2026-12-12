@@ -101,7 +101,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_tceX.Id, _usuarioX);
         var repositorio = new RegistroAccesoRepository(contexto);
         var consulta = new ObtenerPresentesAhoraDelCentroQueryHandler(
-            contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+            contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuarioX, papel: PapelActivo.TenantDeOrigen));
 
         foreach (var (lugar, ganaEntrada) in new[] { (_a, false), (_b, true) })
         {
@@ -205,7 +206,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(tce.Id, usuario);
         return await new ObtenerInformePermanenciaQueryHandler(
-                contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(clienteIds: cartera), new AutorizacionInboundQuePermite())
+                contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(clienteIds: cartera),
+                new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(usuario, papel: PapelActivo.TenantDeOrigen))
             .Handle(consulta, CancellationToken.None);
     }
 
@@ -214,7 +216,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(tce.Id, usuario);
         return await new ObtenerBitacoraIngresosQueryHandler(
-                contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(clienteIds: cartera), new AutorizacionInboundQuePermite())
+                contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(clienteIds: cartera),
+                new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(usuario, papel: PapelActivo.TenantDeOrigen))
             .Handle(consulta, CancellationToken.None);
     }
 

@@ -33,7 +33,7 @@ public record RecuentoCumplimientoInbound(
 }
 
 /// <summary>El cumplimiento de una Empresa contratista en un Centro (sus contratos de acceso que cuentan en él y que el actor ve).</summary>
-public record CumplimientoEmpresaContratistaDto(Guid EmpresaContratistaId, string EmpresaContratista, RecuentoCumplimientoInbound Recuento);
+public record CumplimientoEmpresaContratistaDto(Guid EmpresaContratistaId, string? EmpresaContratista, RecuentoCumplimientoInbound Recuento);
 
 /// <summary>El cumplimiento de un Centro, por Empresa contratista, con su total.</summary>
 public record CumplimientoCentroDto(
@@ -101,7 +101,8 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     ICentrosQueryContext centrosContext,
     IEmpresasQueryContext empresasContext,
     IAlcanceDatosService alcanceDatos,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ICurrentUserService usuario)
     : IRequestHandler<ObtenerInformeCumplimientoInboundQuery, InformeCumplimientoInboundDto>
 {
     public async Task<InformeCumplimientoInboundDto> Handle(
@@ -130,7 +131,9 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             return InformeCumplimientoInboundDto.Vacio;
 
         var empresaIds = porCentro.SelectMany(c => c.PorEmpresa.Keys).Distinct().ToList();
-        var empresas = await empresasContext.Empresas
+        var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
+            empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
+        var empresas = await presentables
             .Where(e => empresaIds.Contains(e.Id))
             .Select(e => new { e.Id, e.RazonSocial })
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
@@ -143,7 +146,7 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
             .Select(c =>
             {
                 var filas = c.PorEmpresa
-                    .Select(p => new CumplimientoEmpresaContratistaDto(p.Key, empresas.GetValueOrDefault(p.Key) ?? string.Empty, p.Value))
+                    .Select(p => new CumplimientoEmpresaContratistaDto(p.Key, empresas.GetValueOrDefault(p.Key), p.Value))
                     .OrderBy(f => f.EmpresaContratista, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.EmpresaContratistaId)
                     .ToList();
                 return new CumplimientoCentroDto(

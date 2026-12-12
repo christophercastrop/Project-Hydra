@@ -85,7 +85,7 @@ public record AvisoVencimientoDto(
 /// resuelve el destinatario con <see cref="EmpresaContratistaId"/>.
 /// </summary>
 public record ReclamacionEmpresaContratistaDto(
-    Guid EmpresaContratistaId, string EmpresaContratista, IReadOnlyList<RequisitoPendienteDto> Pendientes,
+    Guid EmpresaContratistaId, string? EmpresaContratista, IReadOnlyList<RequisitoPendienteDto> Pendientes,
     IReadOnlyList<AvisoVencimientoDto> Avisos);
 
 /// <summary>Lo que el Gestor CAE tiene que reclamar en el día de negocio de la petición, agrupado por Empresa contratista.</summary>
@@ -178,7 +178,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
     ITiposDocumentoQueryContext tiposContext,
     IEmpresasQueryContext empresasContext,
     IAlcanceDatosService alcanceDatos,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ICurrentUserService usuario)
     : IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto>
 {
     private static readonly IReadOnlyList<int> OlasEnDias = OlasAvisoVencimientoInbound.Dias;
@@ -245,13 +246,15 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         if (empresaIds.Count == 0)
             return ReclamacionRequisitosInboundDto.Vacio;
 
-        var nombres = await empresasContext.Empresas
+        var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
+            empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
+        var nombres = await presentables
             .Where(e => empresaIds.Contains(e.Id))
             .Select(e => new { e.Id, e.RazonSocial })
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
         var empresas = empresaIds
             .Select(id => new ReclamacionEmpresaContratistaDto(
-                id, nombres.GetValueOrDefault(id) ?? string.Empty,
+                id, nombres.GetValueOrDefault(id),
                 pendientes.Where(p => p.EmpresaId == id).Select(p => p.Fila)
                     .OrderBy(f => f.Requisito, StringComparer.CurrentCultureIgnoreCase).ThenBy(f => f.Trabajador).ThenBy(f => f.ContratoAccesoId).ToList(),
                 avisos.Where(a => a.EmpresaId == id).Select(a => a.Fila)

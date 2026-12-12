@@ -275,7 +275,8 @@ public class ObtenerInformePermanenciaQueryTests
         {
             var informe = await Handler().Handle(new(Lunes, Domingo, CentroId: centro), CancellationToken.None);
             var bitacora = await new ObtenerBitacoraIngresosQueryHandler(
-                    Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite())
+                    Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(),
+                    new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso())
                 .Handle(new ObtenerBitacoraIngresosQuery(CentroId: centro, Desde: Lunes, Hasta: Domingo, TamanoPagina: 500), CancellationToken.None);
             var filas = bitacora.Ingresos.Elementos;
 
@@ -299,7 +300,8 @@ public class ObtenerInformePermanenciaQueryTests
         Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 9));
         Ingreso(_contratoB, _luis, A(Lunes, 8), A(Lunes, 10), "Luis Gil");
 
-        var conCarteraA = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id]))
+        var conCarteraA = await Handler(new AlcanceDatosServiceFalso(
+                tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id], empresaIdsVisibles: []))
             .Handle(new(Lunes, Domingo), CancellationToken.None);
         var sinCartera = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []))
             .Handle(new(Lunes, Domingo), CancellationToken.None);
@@ -308,6 +310,8 @@ public class ObtenerInformePermanenciaQueryTests
         conCarteraA.PorTrabajador.Select(t => t.Nombre).Should().Equal("Ana Pérez");
         conCarteraA.PorCentro.Select(c => c.Id).Should().Equal(_centroA.Id);
         conCarteraA.PorEmpresaContratista.Single().Permanencia.Should().Be(TimeSpan.FromHours(1), "las horas del Cliente empresarial B no suman");
+        conCarteraA.PorEmpresaContratista.Single().Nombre.Should().BeNull("el contrato es visible pero la Empresa queda fuera del ámbito de lectura");
+
         sinCartera.PorTrabajador.Should().BeEmpty();
         sinCartera.PorCentro.Should().BeEmpty();
         sinCartera.PorEmpresaContratista.Should().BeEmpty();
@@ -320,10 +324,12 @@ public class ObtenerInformePermanenciaQueryTests
         Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 9));
 
         var informe = await new ObtenerInformePermanenciaQueryHandler(
-                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso), new UsuarioLecturaInboundFalso())
             .Handle(new(Lunes, Domingo), CancellationToken.None);
         var largo = await new ObtenerInformePermanenciaQueryHandler(
-                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso), new UsuarioLecturaInboundFalso())
             .Handle(new(Domingo.AddDays(-1000), Domingo), CancellationToken.None);
 
         (informe.Desde, informe.Hasta, informe.DiasLaborables).Should().Be((Lunes, Domingo, 0));
@@ -444,7 +450,8 @@ public class ObtenerInformePermanenciaQueryTests
         var sinCartera = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []))
             .Handle(new(Lunes, Domingo), CancellationToken.None);
         var sinCapacidad = await new ObtenerInformePermanenciaQueryHandler(
-                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso), new UsuarioLecturaInboundFalso())
             .Handle(new(Lunes, Domingo), CancellationToken.None);
 
         conCarteraA.Totales.Should().Be(new TotalesPermanenciaDto(1, 1, 1, 1, 0, TimeSpan.FromHours(1)), "solo el Cliente empresarial A");
@@ -453,7 +460,8 @@ public class ObtenerInformePermanenciaQueryTests
     }
 
     private ObtenerInformePermanenciaQueryHandler Handler(AlcanceDatosServiceFalso? alcance = null) =>
-        new(Bitacora(), _contratos, _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+        new(Bitacora(), _contratos, _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso());
 
     private BitacoraAccesoQueryContextFalso Bitacora() => new(_registros);
 

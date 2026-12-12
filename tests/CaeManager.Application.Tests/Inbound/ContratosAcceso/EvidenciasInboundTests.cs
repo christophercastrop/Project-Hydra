@@ -866,9 +866,31 @@ public partial class EvidenciasInboundTests
     }
 
     private ObtenerColaValidacionInboundQueryHandler Cola(string? rol = "GestorCae", Guid? clienteVisible = null) =>
-        new(_contratos, Alcance(clienteVisible ?? _cliente), new UsuarioConRol(rol), _lector,
-            new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite(),
-            new VeredictosQueryContextFalso(_veredictos.Lista));
+        ColaCon(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteVisible ?? _cliente],
+            empresaIdsVisibles: _empresas.ListaEmpresas.Select(e => e.Id).ToList()), rol);
+
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, false)]
+    [InlineData(PapelActivo.Inbound, true)]
+    public async Task La_cola_conserva_los_documentos_y_solo_nombra_a_la_Empresa_si_el_papel_lo_permite(
+        PapelActivo papel, bool presentable)
+    {
+        var deEmpresa = Documento(Guid.NewGuid(), soloConclusion: false, deTrabajador: false);
+        _lector.Documentos.Add(deEmpresa);
+        var sinEmpresa = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], empresaIdsVisibles: []);
+
+        var cola = await ColaCon(sinEmpresa, papel: papel).Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        var nombre = presentable ? "Contratista de prueba" : null;
+        var cif = presentable ? "B12345674" : null;
+        cola.Should().HaveCount(2).And.OnlyContain(d => d.EmpresaContratista == nombre && d.CifEmpresaContratista == cif);
+        var empresa = cola.Single(d => d.DocumentoOrigenId == deEmpresa.DocumentoId);
+        empresa.Titular.Should().Be(nombre);
+        empresa.Identificador.Should().Be(cif);
+        var trabajador = cola.Single(d => d.DocumentoOrigenId == _documento);
+        trabajador.Titular.Should().Be("Ana Pérez");
+        trabajador.Identificador.Should().Be("12345678Z");
+    }
 
     [Fact]
     public async Task La_cola_lista_los_Documentos_autorizados_sin_evidencia_y_el_tipo_del_catalogo_propio_por_su_nombre()
@@ -1025,8 +1047,9 @@ public partial class EvidenciasInboundTests
         conAmbos.Single(d => d.DocumentoOrigenId == conS.DocumentoId).TipoDocumentoId.Should().Be(tipo.Id);
     }
 
-    private ObtenerColaValidacionInboundQueryHandler ColaCon(AlcanceDatosServiceFalso alcance, string? rol = "GestorCae") =>
-        new(_contratos, alcance, new UsuarioConRol(rol), _lector,
+    private ObtenerColaValidacionInboundQueryHandler ColaCon(
+        AlcanceDatosServiceFalso alcance, string? rol = "GestorCae", PapelActivo papel = PapelActivo.TenantDeOrigen) =>
+        new(_contratos, alcance, new UsuarioLecturaInboundFalso(papel, rol), _lector,
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite(),
             new VeredictosQueryContextFalso(_veredictos.Lista));
 

@@ -7,6 +7,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentValidation;
 using MediatR;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.Validacion.Recursos;
 using Microsoft.Extensions.Localization;
 using Microsoft.Extensions.Logging;
@@ -36,10 +37,12 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// </summary>
 public sealed class ServicioValidacionInboundConBackend(
     ISender mediator, IOptions<OpcionesValidacionInbound> opciones, IStringLocalizer<TextosValidacionInbound> textos,
-    ILogger<ServicioValidacionInboundConBackend> logger)
+    ILogger<ServicioValidacionInboundConBackend> logger, IStringLocalizerFactory localizadores)
     : IServicioValidacionInbound
 {
     private const string RolEmpresaContratista = "Empresa contratista";
+    private readonly IStringLocalizer _textosContrato = localizadores.Create(typeof(TextosContratosAcceso));
+    private string EmpresaNoDisponible => _textosContrato["EmpresaNoDisponible"].Value;
 
     /// <summary>La del motivo literal de la evidencia: más largo, el Command lo rechazaría.</summary>
     public const int LongitudMaximaExplicacion = EvidenciaInbound.LongitudMaximaMotivoRechazo;
@@ -227,13 +230,15 @@ public sealed class ServicioValidacionInboundConBackend(
     private static DateTime Subido(DocumentoPendienteInboundDto fila) =>
         DateTime.SpecifyKind(fila.FechaEmision.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
 
-    private static DocumentoPorValidar AFila(Guid id, DocumentoPendienteInboundDto fila) =>
-        new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular, fila.Identificador ?? "—", fila.EmpresaContratista,
+    private DocumentoPorValidar AFila(Guid id, DocumentoPendienteInboundDto fila) =>
+        new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular ?? EmpresaNoDisponible, fila.Identificador ?? "—",
+            fila.EmpresaContratista ?? EmpresaNoDisponible,
             RolEmpresaContratista, [fila.Centro], Subido(fila), ResultadoLectura.SinDetectar, DatosAfectados: 0,
             Propio: fila.SubidoPorQuienValida);
 
     private DocumentoAValidar ADocumento(Guid id, DocumentoPendienteInboundDto fila) =>
-        new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular, fila.Identificador ?? "—", fila.EmpresaContratista,
+        new(id, fila.TipoDocumentoNombre, Entidad(fila), fila.Titular ?? EmpresaNoDisponible, fila.Identificador ?? "—",
+            fila.EmpresaContratista ?? EmpresaNoDisponible,
             RolEmpresaContratista, fila.CifEmpresaContratista ?? "—", [fila.Centro], Subido(fila),
             Origen: "Empresa contratista", Requisito: fila.TipoDocumentoNombre, NombreArchivo: fila.TipoDocumentoNombre,
             UrlDescarga: ArchivoValidacionInboundEndpoints.Ruta(fila.ContratoAccesoId, fila.DocumentoOrigenId), Paginas: [], DatosAVerificar: DatosDeLaFicha(fila), Chequeos: [], new CriterioAceptacion(string.Empty, []),
@@ -247,7 +252,8 @@ public sealed class ServicioValidacionInboundConBackend(
     private IReadOnlyList<DatoAVerificar> DatosDeLaFicha(DocumentoPendienteInboundDto fila)
     {
         string nota = textos["NotaSinLectura"];
-        var titular = new DatoAVerificar("titular", fila.TrabajadorId is null ? textos["EtiquetaEmpresa"] : textos["EtiquetaTrabajador"], fila.Titular,
+        var titular = new DatoAVerificar("titular", fila.TrabajadorId is null ? textos["EtiquetaEmpresa"] : textos["EtiquetaTrabajador"],
+            fila.Titular ?? EmpresaNoDisponible,
             ValorDocumento: null, ResultadoLectura.SinDetectar, nota, Pagina: null);
         return fila.Identificador is { } identificador
             ? [titular, new DatoAVerificar("identificador", fila.TrabajadorId is null ? textos["EtiquetaCif"] : textos["EtiquetaDniNie"], identificador,

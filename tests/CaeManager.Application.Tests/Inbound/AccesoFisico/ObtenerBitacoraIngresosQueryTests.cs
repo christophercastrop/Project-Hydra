@@ -179,16 +179,19 @@ public class ObtenerBitacoraIngresosQueryTests
         Entrar(_contratoA, _ana, A(Dia, 9));
         Entrar(_contratoA, _luis, A(Dia, 8), empresaContratistaId: segunda.Id);
         Entrar(_contratoB, _ana, A(Dia, 7), empresaContratistaId: ajena.Id);
-        var handler = Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id]));
+        var handler = Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id],
+            empresaIdsVisibles: [segunda.Id]));
         var consulta = new ObtenerBitacoraIngresosQuery(TamanoPagina: 1);
 
         var pagina = await handler.Handle(consulta, CancellationToken.None);
         var opciones = await handler.Handle(consulta with { SoloOpciones = true }, CancellationToken.None);
 
-        pagina.Ingresos.Elementos.Should().ContainSingle().Which.EmpresaContratistaId.Should().Be(_contratista.Id);
+        var entrada = pagina.Ingresos.Elementos.Should().ContainSingle().Which;
+        entrada.EmpresaContratistaId.Should().Be(_contratista.Id);
+        entrada.EmpresaContratista.Should().BeNull();
         opciones.EmpresasContratistas.Should().BeEquivalentTo(new[]
         {
-            new OpcionFiltroBitacoraDto(_contratista.Id, _contratista.RazonSocial),
+            new OpcionFiltroBitacoraDto(_contratista.Id, null),
             new OpcionFiltroBitacoraDto(segunda.Id, segunda.RazonSocial),
         });
         opciones.Centros.Should().ContainSingle().Which.Should().Be(new OpcionFiltroBitacoraDto(_centroA.Id, _centroA.Nombre));
@@ -201,7 +204,8 @@ public class ObtenerBitacoraIngresosQueryTests
         Entrar(_contratoA, _ana, A(Dia, 8));
 
         var bitacora = await new ObtenerBitacoraIngresosQueryHandler(
-                _bitacora, _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+                _bitacora, _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso), new UsuarioLecturaInboundFalso())
             .Handle(new ObtenerBitacoraIngresosQuery(Pagina: 3, TamanoPagina: 10), CancellationToken.None);
 
         bitacora.Ingresos.Elementos.Should().BeEmpty();
@@ -216,7 +220,8 @@ public class ObtenerBitacoraIngresosQueryTests
         Entrar(_contratoA, _ana, A(Dia, 8));
 
         var opciones = await new ObtenerBitacoraIngresosQueryHandler(
-                _bitacora, _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+                _bitacora, _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso), new UsuarioLecturaInboundFalso())
             .Handle(new ObtenerBitacoraIngresosQuery { SoloOpciones = true }, CancellationToken.None);
 
         opciones.Centros.Should().BeEmpty("el rol de control de acceso no tiene LeerInbound");
@@ -338,7 +343,8 @@ public class ObtenerBitacoraIngresosQueryTests
     }
 
     private ObtenerBitacoraIngresosQueryHandler Handler(AlcanceDatosServiceFalso? alcance = null) =>
-        new(_bitacora, _contratos, _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+        new(_bitacora, _contratos, _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso());
 
     private static DateTime A(DateOnly dia, int hora, int minuto = 0) =>
         DiaDeNegocio.InicioEnUtc(dia).AddHours(hora).AddMinutes(minuto);

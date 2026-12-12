@@ -4,6 +4,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using MediatR;
@@ -44,7 +45,7 @@ public sealed record PresentesAhoraDto(
 internal static class PresentesAhora
 {
     public static async Task<PresentesAhoraDto> LeerAsync(
-        IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IEmpresasQueryContext empresas,
+        IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IQueryable<Empresa> empresas,
         Guid centroId, CancellationToken cancellationToken)
     {
         var registros = bitacora.RegistrosAcceso.Where(r => r.CentroId == centroId);
@@ -66,7 +67,7 @@ internal static class PresentesAhora
             return new PresentesAhoraDto(centroId, nombreCentro, 0, [], []);
 
         var empresaIds = presentes.Select(p => p.EmpresaContratistaId).Distinct().ToList();
-        var razonesSociales = (await empresas.Empresas
+        var razonesSociales = (await empresas
                 .Where(e => empresaIds.Contains(e.Id))
                 .Select(e => new { e.Id, e.RazonSocial })
                 .ToListAsync(cancellationToken))
@@ -108,7 +109,8 @@ public class ObtenerPresentesAhoraDelCentroQueryHandler(
     ICentrosQueryContext centros,
     IEmpresasQueryContext empresas,
     IAlcanceDatosService alcanceDatos,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ICurrentUserService usuario)
     : IRequestHandler<ObtenerPresentesAhoraDelCentroQuery, PresentesAhoraDto>
 {
     public async Task<PresentesAhoraDto> Handle(ObtenerPresentesAhoraDelCentroQuery request, CancellationToken cancellationToken)
@@ -117,7 +119,9 @@ public class ObtenerPresentesAhoraDelCentroQueryHandler(
             || !await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken))
             return PresentesAhoraDto.Vacio(request.CentroId);
 
-        return await PresentesAhora.LeerAsync(bitacora, centros, empresas, request.CentroId, cancellationToken);
+        var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
+            empresas.Empresas, alcanceDatos, usuario, cancellationToken);
+        return await PresentesAhora.LeerAsync(bitacora, centros, presentables, request.CentroId, cancellationToken);
     }
 }
 
@@ -158,6 +162,6 @@ public class ObtenerPresentesAhoraEnPorteriaQueryHandler(
         if (!puede)
             return PresentesAhoraDto.Vacio(request.CentroId);
 
-        return await PresentesAhora.LeerAsync(bitacora, centros, empresas, request.CentroId, cancellationToken);
+        return await PresentesAhora.LeerAsync(bitacora, centros, empresas.Empresas, request.CentroId, cancellationToken);
     }
 }

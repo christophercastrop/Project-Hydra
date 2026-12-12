@@ -43,9 +43,9 @@ public record DocumentoPendienteInboundDto(
     string TipoDocumentoNombre,
     Guid? TipoDocumentoId,
     Guid? TrabajadorId,
-    string Titular,
+    string? Titular,
     string? Identificador,
-    string EmpresaContratista,
+    string? EmpresaContratista,
     string? CifEmpresaContratista,
     string Centro,
     DateOnly FechaEmision,
@@ -117,7 +117,9 @@ public class ObtenerColaValidacionInboundQueryHandler(
             .ToLookup(e => e.ContratoAccesoId, e => e.DocumentoOrigenId);
 
         var empresaIds = contratos.Select(c => c.EmpresaContratistaId).Distinct().ToList();
-        var empresas = (await empresasContext.Empresas
+        var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
+            empresasContext.Empresas, alcanceDatos, currentUser, cancellationToken);
+        var empresas = (await presentables
                 .Where(e => empresaIds.Contains(e.Id))
                 .Select(e => new { e.Id, e.RazonSocial, e.Cif })
                 .ToListAsync(cancellationToken))
@@ -156,9 +158,9 @@ public class ObtenerColaValidacionInboundQueryHandler(
                     documento.TrabajadorId,
                     deTrabajador
                         ? $"{documento.TrabajadorNombre} {documento.TrabajadorApellidos}".Trim()
-                        : empresa?.RazonSocial ?? string.Empty,
+                        : empresa?.RazonSocial,
                     deTrabajador ? documento.TrabajadorDni : empresa?.Cif,
-                    empresa?.RazonSocial ?? string.Empty,
+                    empresa?.RazonSocial,
                     empresa?.Cif,
                     centro ?? string.Empty,
                     documento.FechaEmision,

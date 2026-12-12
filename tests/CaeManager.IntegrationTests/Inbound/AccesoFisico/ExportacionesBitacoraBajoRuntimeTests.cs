@@ -83,9 +83,9 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
         servicios.AddLocalization();
         servicios.AddMediatR(c => c.RegisterServicesFromAssemblyContaining<ObtenerBitacoraIngresosQuery>());
         servicios.AddSingleton<IRequestHandler<ObtenerBitacoraIngresosQuery, BitacoraIngresosDto>>(
-            new ObtenerBitacoraIngresosQueryHandler(contexto, contexto, contexto, contexto, visibilidad, capacidad));
+            new ObtenerBitacoraIngresosQueryHandler(contexto, contexto, contexto, contexto, visibilidad, capacidad, sesion.UsuarioActual));
         servicios.AddSingleton<IRequestHandler<ObtenerInformePermanenciaQuery, InformePermanenciaDto>>(
-            new ObtenerInformePermanenciaQueryHandler(contexto, contexto, contexto, contexto, visibilidad, capacidad));
+            new ObtenerInformePermanenciaQueryHandler(contexto, contexto, contexto, contexto, visibilidad, capacidad, sesion.UsuarioActual));
         await using var proveedor = servicios.BuildServiceProvider();
         var mediador = proveedor.GetRequiredService<IMediator>();
         var textos = proveedor.GetRequiredService<IStringLocalizer<TextosBitacoraIngresos>>();
