@@ -51,7 +51,7 @@ public sealed record VigenciaNivel
 
 /// <summary>
 /// Un nivel que se exige a un sujeto, con los valores que cuentan en ese contrato de acceso y los tipos de documento que lo cubren:
-/// el suyo y, si no es N1, los de sus equivalencias activas (IN-07). Cada nivel se cumple con su propia vigencia, tolerancia y bloqueo
+/// el suyo y los de sus equivalencias activas (IN-07). Cada nivel se cumple con su propia vigencia, tolerancia y bloqueo
 /// (DECISION_LOG 2026-11-14).
 /// <para>
 /// <see cref="Requisito"/> y <see cref="Capa"/> son nulos en el nivel que añade un ajuste «Incluir». <see cref="Vigencias"/> lleva
@@ -137,7 +137,7 @@ public sealed record RequisitoEfectivo(
 /// <item>«Cubre N niveles»: los niveles que piden el mismo tipo de documento al mismo sujeto forman un solo requisito, que no
 /// fusiona sus atributos: cada nivel conserva vigencia, tolerancia, bloqueo y equivalencias, y quien evalúa toma el peor.</item>
 /// <item>Equivalencias: una <see cref="EquivalenciaDocumental"/> activa añade su tipo a los que cubren el nivel al que apunta, y
-/// solo a ese. Nunca a un N1 (DECISION_LOG 2026-12-05): si el requisito sube a N1, sus equivalencias dejan de cubrirlo.</item>
+/// solo a ese.</item>
 /// </list>
 /// </para>
 /// </summary>
@@ -277,14 +277,9 @@ public static class ResolucionRequisitosPorCapas
             : esN1 ? modificaciones.Select(a => SoloLoQueEndurece(propios, a)).Aggregate(MasExigente)
             : modificaciones.Count > 1 ? modificaciones.Aggregate(propios, (acumulado, a) => MasExigente(acumulado, Sustituidos(requisito, a)))
             : Sustituidos(requisito, modificaciones[0]);
-        // Un N1 no se cubre con otro documento (DECISION_LOG 2026-12-05, IN-07): una equivalencia creada cuando el requisito no
-        // era N1 deja de contar en cuanto lo es. Es la misma pregunta que impone EquivalenciaDocumental.Crear.
-        var cubren = EquivalenciaDocumental.AdmiteEquivalencias(requisito)
-            ? equivalentes.Append(requisito.TipoDocumentoId)
-            : [requisito.TipoDocumentoId];
         return new NivelExigido(
             requisito, enCapa.Capa, requisito.NivelOrigen, valores.Vigencias, valores.ToleranciaDias, valores.BloqueaAcceso,
-            requisito.BloqueaPago, cubren.ToHashSet());
+            requisito.BloqueaPago, equivalentes.Append(requisito.TipoDocumentoId).ToHashSet());
     }
 
     /// <summary>

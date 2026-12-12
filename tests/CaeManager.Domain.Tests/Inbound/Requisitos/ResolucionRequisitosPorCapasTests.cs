@@ -244,24 +244,6 @@ public class ResolucionRequisitosPorCapasTests
         efectivo.Niveles[1].TiposQueLoCubren.Should().BeEquivalentTo([tipo.Id]);
     }
 
-    [Fact]
-    public void Una_equivalencia_creada_en_N2_deja_de_cubrir_el_requisito_cuando_sube_a_N1()
-    {
-        var tipo = Tipo();
-        var equivalente = Tipo();
-        var requisito = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N2), Basicos with { Origen = OrigenRequisito.Convenio });
-        var equivalencia = EquivalenciaDocumental.Crear(equivalente, requisito);
-        Resolver([EnCapa(_centro, requisito)], equivalencias: [equivalencia]).Single().Niveles.Single().TiposQueLoCubren
-            .Should().BeEquivalentTo([tipo.Id, equivalente.Id], "control: en N2 la equivalencia cubre");
-
-        // La edición no sube el nivel (la base no cambia y el origen no supera su nivel): sube con los datos, por una recarga del
-        // catálogo base o en una equivalencia anterior a la regla del 2026-12-05. Se simula como en el test del «No aplica» sobre N1.
-        typeof(RequisitoPlantilla).GetProperty(nameof(RequisitoPlantilla.NivelOrigen))!.SetValue(requisito, NivelExigencia.N1);
-
-        Resolver([EnCapa(_centro, requisito)], equivalencias: [equivalencia]).Single().Niveles.Single().TiposQueLoCubren
-            .Should().BeEquivalentTo([tipo.Id], "un N1 no se cubre con otro documento (DECISION_LOG 2026-12-05)");
-    }
-
     // B-15b: país de la Empresa contratista, ajustes «Modificar» e «Incluir».
 
     private static TipoDocumento TipoConTolerancia(AmbitoAplicacion ambito = AmbitoAplicacion.Trabajador)
