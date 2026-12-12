@@ -21,9 +21,14 @@ on:
 # — evita gastar minutos de CI en un estado ya obsoleto. La cola de merge queda
 # fuera a propósito: cada entrada tiene su propia referencia, y cancelar una
 # construcción de la cola la retiraría de la fila.
+#
+# Tampoco se cancela la de main: «Desplegar» solo arranca cuando una CI de main termina
+# en verde, y con fusiones seguidas cada una cancelaba la anterior, así que ninguna
+# acababa (2026-12-12: las 13 últimas, canceladas). La que está en curso termina y, de
+# las que esperan, GitHub conserva solo la más reciente del grupo.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'merge_group' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   DOTNET_NOLOGO: true
