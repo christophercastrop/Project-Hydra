@@ -153,11 +153,13 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
         ExigirId(usuarioId, "el usuario que revoca");
         if (Estado != EstadoCredencialAcceso.Emitida)
             throw new InvalidOperationException("Solo una credencial emitida se revoca.");
-        ExigirOrdenTemporal(momentoUtc);
 
+        // Una credencial perdida se revoca siempre (DECISION_LOG): si el reloj retrocedió tras emitir o regenerar la serie
+        // vigente, la revocación no falla y se fecha en el instante de esa serie, nunca antes.
+        var serieVigenteDesde = RegeneradaEnUtc ?? EmitidaEnUtc;
         Estado = EstadoCredencialAcceso.Revocada;
         MotivoRevocacion = motivo;
-        RevocadaEnUtc = momentoUtc;
+        RevocadaEnUtc = momentoUtc < serieVigenteDesde ? serieVigenteDesde : momentoUtc;
         RevocadaPorUsuarioId = usuarioId;
         _accionAuditoria = CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada;
     }

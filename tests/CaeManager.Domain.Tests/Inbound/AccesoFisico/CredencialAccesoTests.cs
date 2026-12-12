@@ -176,12 +176,27 @@ public class CredencialAccesoTests
 
         credencial.Invoking(c => c.Regenerar("Otro nombre", "87654321X", Guid.NewGuid(), anterior))
             .Should().Throw<ArgumentException>();
-        credencial.Invoking(c => c.Revocar(MotivoRevocacionCredencial.Otro, Guid.NewGuid(), anterior))
-            .Should().Throw<ArgumentException>();
         credencial.Invoking(c => c.Caducar(anterior)).Should().Throw<ArgumentException>();
 
         Instantanea(credencial).Should().Be(antes);
         Consumir(credencial).Should().Be(regenerada ? CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada : null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Revocar_con_el_reloj_atrasado_no_falla_y_se_fecha_en_la_serie_vigente(bool regenerada)
+    {
+        var credencial = Emitida();
+        if (regenerada)
+            credencial.Regenerar("Ana María", null, Usuario, Ahora.AddHours(1));
+        var serieVigenteDesde = credencial.RegeneradaEnUtc ?? credencial.EmitidaEnUtc;
+
+        credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, Usuario, serieVigenteDesde.AddMinutes(-5));
+
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada, "una credencial perdida se revoca siempre");
+        credencial.RevocadaEnUtc.Should().Be(serieVigenteDesde);
+        credencial.MotivoRevocacion.Should().Be(MotivoRevocacionCredencial.PerdidaOExtravio);
     }
 
     [Fact]

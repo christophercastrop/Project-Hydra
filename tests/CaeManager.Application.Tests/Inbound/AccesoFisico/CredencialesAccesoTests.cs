@@ -70,9 +70,9 @@ public class CredencialesAccesoTests
         new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias, _contratos), alcance ?? Alcance(_cliente), Invalidador(alcance), new UsuarioFalso(_usuario),
             _unidad, _descarte, new RelojFijo(Ahora.AddHours(1)), new AutorizacionInboundQuePermite());
 
-    private RevocarCredencialCommandHandler Revocar(IAlcanceDatosService? alcance = null) =>
+    private RevocarCredencialCommandHandler Revocar(IAlcanceDatosService? alcance = null, DateTimeOffset? ahora = null) =>
         new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias, _contratos), alcance ?? Alcance(_cliente), Invalidador(alcance), new UsuarioFalso(_usuario),
-            _unidad, _descarte, new RelojFijo(Ahora.AddHours(2)), new AutorizacionInboundQuePermite());
+            _unidad, _descarte, new RelojFijo(ahora ?? Ahora.AddHours(2)), new AutorizacionInboundQuePermite());
 
     private EmitirCredencialCommand ComandoEmitir() => new(_tenantContratista, _trabajador);
 
@@ -428,6 +428,24 @@ public class CredencialesAccesoTests
         credencial.MotivoRevocacion.Should().Be(MotivoRevocacionCredencial.UsoIndebido);
         credencial.RevocadaPorUsuarioId.Should().Be(_usuario);
         credencial.RevocadaEnUtc.Should().Be(Ahora.AddHours(2).UtcDateTime);
+    }
+
+    /// <summary>
+    /// Un carné perdido se revoca siempre: si el reloj del servidor retrocedió tras emitir la serie vigente, la revocación
+    /// no falla ni deja la serie emitida; se fecha en el instante de la emisión, nunca antes.
+    /// </summary>
+    [Fact]
+    public async Task Revocar_por_perdida_con_el_reloj_atrasado_revoca_y_fecha_en_la_emision()
+    {
+        var credencial = await EmitidaAsync();
+
+        var resultado = await Revocar(ahora: Ahora.AddMinutes(-5)).Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+        credencial.MotivoRevocacion.Should().Be(MotivoRevocacionCredencial.PerdidaOExtravio);
+        credencial.RevocadaEnUtc.Should().Be(Ahora.UtcDateTime);
     }
 
     /// <summary>Decisiones n.º 12 y 13: un carné perdido se revoca y se emite uno nuevo con otra serie, nunca la de uno anterior.</summary>

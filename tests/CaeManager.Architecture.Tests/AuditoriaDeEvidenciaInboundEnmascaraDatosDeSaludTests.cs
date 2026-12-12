@@ -74,6 +74,70 @@ public class AuditoriaDeEvidenciaInboundEnmascaraDatosDeSaludTests
             .Should().BeTrue("control positivo: la modificación del estado se audita");
     }
 
+    // El veredicto previo a la copia lleva el mismo motivo literal que la evidencia que materializa: misma regla.
+    private const string MotivoVeredicto = "Informe médico ficticio: restricción por patología cardiaca";
+
+    [Fact]
+    public void Dar_un_veredicto_de_rechazo_no_copia_el_motivo_literal_en_el_alta()
+    {
+        using var contexto = CrearContexto();
+        var veredicto = VeredictoRechazado();
+        contexto.Add(veredicto);
+
+        var registro = Registros(contexto).Should().ContainSingle(r => r.EntidadTipo == nameof(VeredictoInbound)).Subject;
+
+        registro.Accion.Should().Be("Creado", "control positivo: el alta se audita");
+        ComprobarMotivoEnmascarado(registro.DatosDespues!);
+        using var datos = JsonDocument.Parse(registro.DatosDespues!);
+        datos.RootElement.GetProperty(nameof(VeredictoInbound.DocumentoOrigenId)).GetGuid()
+            .Should().Be(veredicto.DocumentoOrigenId, "control positivo: lo no sensible sigue en claro");
+    }
+
+    [Fact]
+    public void Modificar_el_motivo_de_un_veredicto_no_lo_copia_ni_antes_ni_despues()
+    {
+        const string nuevo = "Otro motivo clínico ficticio";
+        using var contexto = CrearContexto();
+        var veredicto = VeredictoRechazado();
+        contexto.Attach(veredicto);
+        // Ningún método del dominio reescribe el motivo; una escritura que se salte el dominio tampoco debe dejarlo en claro.
+        contexto.Entry(veredicto).Property(nameof(VeredictoInbound.MotivoRechazo)).CurrentValue = nuevo;
+
+        var registro = Registros(contexto).Should().ContainSingle(r => r.EntidadTipo == nameof(VeredictoInbound)).Subject;
+
+        registro.Accion.Should().Be("Modificado");
+        ComprobarMotivoEnmascarado(registro.DatosAntes!);
+        ComprobarMotivoEnmascarado(registro.DatosDespues!);
+        registro.DatosDespues.Should().NotContain(nuevo);
+    }
+
+    [Fact]
+    public void Borrar_un_veredicto_de_rechazo_no_copia_el_motivo_en_los_datos_anteriores()
+    {
+        using var contexto = CrearContexto();
+        var veredicto = VeredictoRechazado();
+        contexto.Attach(veredicto);
+        contexto.Remove(veredicto);
+
+        var registro = Registros(contexto).Should().ContainSingle(r => r.EntidadTipo == nameof(VeredictoInbound)).Subject;
+
+        registro.Accion.Should().Be("Eliminado");
+        ComprobarMotivoEnmascarado(registro.DatosAntes!);
+    }
+
+    private static void ComprobarMotivoEnmascarado(string json)
+    {
+        json.Should().NotContain(MotivoVeredicto);
+        using var datos = JsonDocument.Parse(json);
+        datos.RootElement.GetProperty(nameof(VeredictoInbound.MotivoRechazo)).GetString().Should().Be("***");
+    }
+
+    private static VeredictoInbound VeredictoRechazado() => VeredictoInbound.Rechazar(
+        new VeredictoInbound.Objeto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null, Guid.NewGuid(),
+            new DateOnly(2026, 11, 1), null),
+        ViaVeredictoInbound.Manual, CausaRechazoEvidenciaInbound.Otro, MotivoVeredicto, Guid.NewGuid(),
+        new DateTime(2026, 12, 10, 18, 0, 0, DateTimeKind.Utc));
+
     private static void ComprobarEnmascarado(string json, EvidenciaInbound evidencia)
     {
         json.Should().NotContain(Nombre).And.NotContain(Documento);
