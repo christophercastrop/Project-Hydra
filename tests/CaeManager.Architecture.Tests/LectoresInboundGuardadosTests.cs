@@ -489,11 +489,16 @@ public class LectoresInboundGuardadosTests
                 if (!tocaLaBase.Value)
                     continue;
 
-                // Una lambda o función local que toque la base podría ejecutarse después, fuera de la guarda (devuelta o
-                // guardada); el SQL va en el cuerpo del método.
+                // Una lambda o función local que toque la base (también por una consulta IQueryable ya construida) podría
+                // ejecutarse después, fuera de la guarda (devuelta o guardada); el SQL va en el cuerpo del método. Única
+                // excepción, A-5 (2026-12-12): la operación que VincularAsync pasa a ExecuteInTransactionAsync de la
+                // estrategia de ejecución, que se ejecuta en el acto, después de la guarda, en la transacción propia que
+                // revalida la Asignación de Cartera con el contrato bloqueado.
                 if (metodo.DescendantNodes().Where(n => n is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax)
-                    .Any(f => f.DescendantNodes().OfType<ExpressionSyntax>().Any(e => EsDeLaBase(modelo.GetTypeInfo(e).Type)
-                                                                                     && modelo.GetSymbolInfo(e).Symbol is not ITypeSymbol)))
+                    .Where(f => !(clave == VincularBajoTransaccionPropia && EsOperacionDeTransaccionPropia(f)))
+                    .Any(f => f.DescendantNodes().OfType<ExpressionSyntax>().Any(e =>
+                        (EsDeLaBase(modelo.GetTypeInfo(e).Type) || EsConsulta(modelo.GetTypeInfo(e).Type))
+                        && modelo.GetSymbolInfo(e).Symbol is not ITypeSymbol)))
                     fallos.Add($"{configuracion}: {clave} toca la base dentro de una lambda o una función local");
 
                 if (clave == AuditarVinculo)
@@ -656,6 +661,27 @@ public class LectoresInboundGuardadosTests
     }
 
     private static readonly string[] InterfacesDeLaBase = ["System.Data.IDbConnection", "System.Data.IDbCommand"];
+
+    private const string VincularBajoTransaccionPropia = nameof(VinculoContratoPorCifEnBase) + "." + nameof(VinculoContratoPorCifEnBase.VincularAsync);
+
+    // Una consulta de LINQ a la base ya construida (IQueryable): ejecutarla en una lambda es tocar la base.
+    private static bool EsConsulta(ITypeSymbol? tipo) =>
+        tipo is not null && tipo.AllInterfaces.Append(tipo).Any(i =>
+            i.Name == "IQueryable" && i.ContainingNamespace?.ToDisplayString() == "System.Linq");
+
+    // La lambda es el primer argumento de CreateExecutionStrategy().ExecuteInTransactionAsync(...), que la ejecuta en el acto.
+    private static bool EsOperacionDeTransaccionPropia(SyntaxNode funcion) =>
+        funcion is AnonymousFunctionExpressionSyntax
+        && funcion.Parent is ArgumentSyntax { NameColon: null } argumento
+        && argumento.Parent is ArgumentListSyntax lista && lista.Arguments.IndexOf(argumento) == 0
+        && lista.Parent is InvocationExpressionSyntax
+        {
+            Expression: MemberAccessExpressionSyntax
+            {
+                Name.Identifier.ValueText: "ExecuteInTransactionAsync",
+                Expression: InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "CreateExecutionStrategy" } },
+            },
+        };
 
     private static readonly Regex FuncionSql = new(@"\bapp_\w+", RegexOptions.Compiled);
 

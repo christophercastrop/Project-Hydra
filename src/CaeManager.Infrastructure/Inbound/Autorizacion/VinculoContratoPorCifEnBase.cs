@@ -58,13 +58,13 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
                 {
                     var valor = await consulta.SingleAsync(ct);
                     if (!await revalidarCartera(ct))
-                        throw new CarteraRetiradaException();
+                        throw new CarteraPerdidaEnVinculoException();
                     return valor;
                 },
                 verifySucceeded: _ => Task.FromResult(false),
                 cancellationToken: cancellationToken);
         }
-        catch (CarteraRetiradaException)
+        catch (CarteraPerdidaEnVinculoException)
         {
             return ResultadoVinculoPorCif.FueraDeCartera;
         }
@@ -82,8 +82,6 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
             await AuditarAsync(contratoAccesoId);
         return resultado;
     }
-
-    private sealed class CarteraRetiradaException : Exception { }
 
     private async Task AuditarAsync(Guid contratoAccesoId)
     {

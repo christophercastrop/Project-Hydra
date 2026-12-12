@@ -198,6 +198,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     [Theory]
     [InlineData("Cancelado")]
     [InlineData("Finalizado")]
+    [InlineData("Suspendido finalizado")]
     [InlineData("Participación retirada")]
     [InlineData("Par rechazado")]
     public async Task La_base_y_el_comando_impiden_confirmar_pero_permiten_rechazar(string caso)
@@ -213,6 +214,16 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
                 await using (var contexto = Contexto(_tce.Id))
                 {
                     var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+                    contrato.Finalizar(_hoy.AddDays(2), _hoy);
+                    await contexto.SaveChangesAsync();
+                }
+                break;
+            case "Suspendido finalizado":
+                // La columna se queda en Suspendido con el cierre real (EstadoContratoAcceso): solo FechaCierreReal lo bloquea.
+                await using (var contexto = Contexto(_tce.Id))
+                {
+                    var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+                    contrato.Suspender();
                     contrato.Finalizar(_hoy.AddDays(2), _hoy);
                     await contexto.SaveChangesAsync();
                 }

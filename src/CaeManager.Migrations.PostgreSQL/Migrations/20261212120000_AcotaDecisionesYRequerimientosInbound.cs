@@ -16,6 +16,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
         // El contrato y la asignación ya están bloqueados. La Participación Activa queda protegida frente
         // a una retirada hasta el COMMIT. Rechazar y repetir una decisión no pasan por esta comprobación.
+        // FechaCierreReal cubre el Suspendido finalizado, cuya columna sigue en Suspendido. A-6 enumera los casos y no nombra
+        // el contrato Rechazado por el Tenant TEC: aquí se sigue confirmando (sin lectura, que exige Activo o Finalizado). Si
+        // debe bloquear, es una decisión de producto, no de esta migración.
         private const string Confirmacion =
             """
             IF p_confirmar THEN
