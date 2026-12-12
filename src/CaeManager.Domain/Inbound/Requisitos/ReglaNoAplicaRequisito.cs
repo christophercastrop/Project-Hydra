@@ -1,3 +1,5 @@
+using CaeManager.Domain.Inbound.CatalogoBase;
+
 namespace CaeManager.Domain.Inbound.Requisitos;
 
 /// <summary>
@@ -7,7 +9,7 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// <item>lleva una descripción obligatoria (Q10); el adjunto es opcional y lo decide quien persiste;</item>
 /// <item>vale solo desde que se marca: ni fecha pasada ni programada a futuro (Q11);</item>
 /// <item>no puede haber dos activas sobre el mismo requisito y el mismo <see cref="SujetoNoAplica"/> (Q12);</item>
-/// <item>nunca recae en un requisito de nivel N1, es decir, de origen <see cref="OrigenRequisito.LegalN1"/> (plan B-16).</item>
+/// <item>nunca recae en un requisito de nivel N1, aunque el nivel provenga de la base adoptada (plan B-16).</item>
 /// </list>
 /// «Nunca N1» es la guarda completa: DECISION_LOG 2026-11-26 fija que el «No aplica» solo está prohibido en los requisitos legales
 /// (N1) y que los preventivos lo admiten. El front, que hoy lo bloquea también en «Preventivo»
@@ -22,7 +24,11 @@ public static class ReglaNoAplicaRequisito
 {
     public const int LongitudMaximaDescripcion = 2000;
 
-    public static bool AdmiteNoAplica(OrigenRequisito origen) => origen != OrigenRequisito.LegalN1;
+    public static bool AdmiteNoAplica(RequisitoPlantilla requisito)
+    {
+        ArgumentNullException.ThrowIfNull(requisito);
+        return requisito.NivelOrigen != NivelExigencia.N1;
+    }
 
     /// <summary>La descripción recortada; vacía, de blancos o demasiado larga no vale.</summary>
     public static string ValidarDescripcion(string? descripcion)
