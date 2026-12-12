@@ -27,4 +27,17 @@ namespace CaeManager.Application.Common;
 public interface ITransaccionDeComando
 {
     Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// La operación guarda una fila nueva de auditoría en cada intento. Si se pierde la respuesta del COMMIT
+    /// propio, comprueba la transacción y esa fila incluso en el último intento. Solo repite tras una reversión.
+    /// Si no puede determinar el resultado, lanza <see cref="ConfirmacionDeComandoInciertaException"/>.
+    /// Si hay una transacción exterior, la confirmación y sus reintentos corresponden a quien la abrió.
+    /// </summary>
+    Task<Result> EjecutarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        => EjecutarAsync(operacion, cancellationToken);
 }
+
+/// <summary>La operación pudo confirmarse. Hay que consultar el estado antes de decidir de nuevo.</summary>
+public sealed class ConfirmacionDeComandoInciertaException(Exception causa)
+    : Exception("No se pudo determinar si el comando se confirmó.", causa);
