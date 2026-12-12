@@ -57,12 +57,13 @@ public sealed class InformacionDelCentroConBackend(
         Guid centroId, string nombre, TipoInformacion tipo, ModalidadInformacion modalidad, ArchivoInformacion archivo,
         CancellationToken cancellationToken = default) =>
         EnviarAsync(new PublicarInformacionCentroCommand(
-            centroId, nombre.Trim(), TipoDominio(tipo), ModalidadDominio(modalidad), archivo.Contenido, archivo.Nombre), cancellationToken);
+            centroId, nombre.Trim(), TipoDominio(tipo), ModalidadDominio(modalidad),
+            archivo.Contenido, archivo.Nombre, archivo.ReservaGuardado), cancellationToken);
 
     public Task<ResultadoPublicacion> PublicarVersionAsync(
         Guid documentoId, Guid token, ArchivoInformacion archivo, string cambio, CancellationToken cancellationToken = default) =>
-        EnviarAsync(new PublicarVersionInformacionCentroCommand(documentoId, archivo.Contenido, archivo.Nombre, cambio.Trim(), token),
-            cancellationToken);
+        EnviarAsync(new PublicarVersionInformacionCentroCommand(
+            documentoId, archivo.Contenido, archivo.Nombre, cambio.Trim(), token, archivo.ReservaGuardado), cancellationToken);
 
     private async Task<ResultadoPublicacion> EnviarAsync(IRequest<Result<Guid>> comando, CancellationToken cancellationToken)
     {

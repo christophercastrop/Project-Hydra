@@ -194,9 +194,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             // (ronda 3 de Codex): ni FechaInicio ni FechaFin, porque el Actualizar de la ranura anterior no mira el cierre, y
             // ampliar el fin de un contrato que acabó ayer y se finalizó con cierre futuro le devolvería la lectura hasta el
             // cierre; ni Estado, salvo Activo → Finalizado, que es lo que haría una normalización de los cierres de la ranura
-            // anterior y no amplía nada (los dos dan acceso hasta el cierre). TenantContratistaId lo guarda
-            // TR_ContratosAcceso_TenantContratistaUnaVez solo una vez vinculado: vincular un cerrado sin vínculo sigue
-            // valiendo, y da lectura solo dentro de sus fechas y su cierre, que aquí quedan congelados. EstaEliminado no entra: dar de baja estrecha, y deshacer una baja
+            // anterior y no amplía nada (los dos dan lectura hasta el cierre). TenantContratistaId lo guarda
+            // TR_ContratosAcceso_TenantContratistaUnaVez solo una vez vinculado; este disparador no lo vigila. Vincular un
+            // contrato Cancelado o Finalizado está prohibido (R3-02: por CIF, Chris, 2026-12-10; también con el atajo, extensión
+            // de la coordinación del 2026-12-11). Lo niega otro disparador, para todos los roles en cualquier UPDATE; el alta
+            // no lo vigila (ver VinculoSoloAbierto): TR_ContratosAcceso_VinculoSoloAbierto (migración
+            // ExigeParNoRechazadoYContratoAbiertoInbound). Antes lo
+            // responden VincularTenantContratistaCommand, app_inbound_vincular_contrato_por_cif con la fila bloqueada y el
+            // atajo VincularComoEnContratoCommand. EstaEliminado no entra: dar de baja estrecha, y deshacer una baja
             // devuelve el contrato a lo que era, con su mismo cierre. En la ranura nueva ningún escritor toca estas columnas de
             // un contrato cerrado: ExigirEstado rechaza toda acción si hay cierre real, y el inicio solo se escribe al crear.
             migrationBuilder.Sql("""

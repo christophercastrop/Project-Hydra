@@ -129,8 +129,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// <summary>
     /// El estado que vale para las transiciones y que se muestra: <see cref="Estado"/>, salvo un contrato Activo o
     /// Suspendido con <see cref="FechaCierreReal"/>, que es Finalizado. El Activo con cierre real solo lo produce el
-    /// <c>Cerrar</c> de la versión anterior a B-05 durante el relevo azul/verde, que no conoce la columna <c>Estado</c>; el
-    /// periodo que da acceso es el mismo de un Finalizado (<see cref="VigenteEn"/>). El Suspendido con cierre real lo
+    /// <c>Cerrar</c> de la versión anterior a B-05 durante el relevo azul/verde, que no conoce la columna <c>Estado</c>; su
+    /// periodo de lectura documental es el mismo de un Finalizado (<see cref="VigenteEn"/>). El Suspendido con cierre real lo
     /// produce, además de esa versión, <see cref="Finalizar"/> sobre un Suspendido ya empezado (DECISION_LOG 2026-12-06), y
     /// es su forma definitiva, no un resto del relevo: <see cref="VigenteEn"/> sigue sin darle acceso ningún día (falla
     /// cerrado) aunque se muestre Finalizado, y la base no deja pasarlo a Finalizado
@@ -456,11 +456,14 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// misma desde los dos estados: la misma acción de auditoría aquí y el mismo hecho <c>ContratoAccesoFinalizado</c> en
     /// el comando.
     /// <para>
-    /// Un Activo pasa a <see cref="EstadoContratoAcceso.Finalizado"/> y da acceso hasta su cierre real
-    /// (<see cref="VigenteEn"/>). Un Suspendido conserva <see cref="Estado"/> Suspendido con el cierre real, que es
-    /// Finalizado para las transiciones y para lo que se muestra (<see cref="EstadoEfectivo"/>), y no da acceso ningún día:
-    /// pasarlo a Finalizado con un cierre de hoy o futuro le devolvería el acceso que la suspensión le retiró, también la
-    /// lectura entre Tenants de la base (<c>"Estado" IN ('Activo', 'Finalizado')</c>). Falla cerrado, y la base lo congela
+    /// Un Activo pasa a <see cref="EstadoContratoAcceso.Finalizado"/> en el acto. Desde ese momento no cuenta para la
+    /// aptitud, la portería ni la emisión de credenciales, que solo cuentan un Activo; sí sigue dando lectura documental
+    /// entre Tenants hasta su cierre real, inclusive (<see cref="VigenteEn"/>; decisión de Chris del 2026-12-10, R1-01: los
+    /// días entre Finalizado y el cierre real dan lectura documental, también de la Información del Centro). Un Suspendido
+    /// conserva <see cref="Estado"/> Suspendido con el cierre real, que es Finalizado para las transiciones y para lo que se
+    /// muestra (<see cref="EstadoEfectivo"/>), y no da acceso ningún día: pasarlo a Finalizado con un cierre de hoy o futuro
+    /// le devolvería la lectura entre Tenants de la base (<c>"Estado" IN ('Activo', 'Finalizado')</c>) que la suspensión le
+    /// retiró. Falla cerrado, y la base lo congela
     /// así: <c>TR_ContratosAcceso_CierreIrreversible</c> no deja cambiar el estado de un contrato con cierre real salvo
     /// Activo → Finalizado.
     /// </para>
@@ -576,9 +579,11 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     }
 
     /// <summary>
-    /// ¿Da acceso el contrato en <paramref name="fecha"/>? No eliminado, en estado Activo o Finalizado, ya empezado, sin
+    /// ¿Está vigente el contrato en <paramref name="fecha"/>? No eliminado, en estado Activo o Finalizado, ya empezado, sin
     /// pasar su fin contratado y sin pasar su cierre real; el día de inicio, el de fin y el de cierre cuentan como
-    /// vigentes. Pendiente de confirmar, Rechazado y Cancelado no dan acceso nunca (X-1: hasta confirmar, el Tenant TCE no
+    /// vigentes. Es el periodo de la lectura documental entre Tenants, que incluye los días entre Finalizado y el cierre real
+    /// (decisión de Chris del 2026-12-10, R1-01; también la Información del Centro). La aptitud, la portería y la emisión de
+    /// credenciales exigen además el estado Activo: un Finalizado no da acceso físico ningún día. Pendiente de confirmar, Rechazado y Cancelado no dan acceso nunca (X-1: hasta confirmar, el Tenant TCE no
     /// recibe nada). Suspendido tampoco, a falta de decidir qué deja ver una suspensión (B-18): falla cerrado, también el
     /// Suspendido finalizado (<see cref="Finalizar"/>), que conserva el estado Suspendido con su cierre real. Es la
     /// versión en memoria de <see cref="EstaVigenteEn"/>: un test de dominio comprueba que las dos coinciden en cada borde.

@@ -318,25 +318,25 @@ public class EvaluadorAptitudInboundTests
         }
     }
 
-    [Fact]
-    public async Task Con_tipo_de_contratacion_desconocido_se_exige_el_requisito_bloqueante_de_autonomos()
+    [Theory]
+    [InlineData(TiposContratacion.Autonomo, "Formación de personal autónomo")]
+    [InlineData(TiposContratacion.Extranjero, "Permiso de trabajo")]
+    public async Task El_Tenant_TCE_sin_conocer_la_modalidad_exige_el_requisito_bloqueante(TiposContratacion mascara, string nombre)
     {
-        var formacionAutonomos = Tipo("Formación de personal autónomo", AmbitoAplicacion.Trabajador,
+        var tipo = Tipo(nombre, AmbitoAplicacion.Trabajador,
             GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
         var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
-        Requisito(exigencias, formacionAutonomos, ModoVigenciaRequisito.Fija, 12, contratacion: TiposContratacion.Autonomo);
+        Requisito(exigencias, tipo, ModoVigenciaRequisito.Fija, 12, contratacion: mascara);
         _plantillas.Plantillas.Add(exigencias);
-        var pilar = Guid.NewGuid();
-        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
-        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var pilar = PilarAcreditada();
 
         var antes = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which;
 
         antes.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
-        antes.Dto.Requisito.Should().Be(formacionAutonomos.Nombre);
+        antes.Dto.Requisito.Should().Be(tipo.Nombre);
         antes.Dto.Causa.Should().Be(CausaNoAptitudInbound.SinDocumentoValidado);
 
-        Dar(pilar, "Pilar Sanjuán Aznar", formacionAutonomos, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", tipo, new DateOnly(2026, 6, 1));
 
         var despues = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which;
         despues.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);

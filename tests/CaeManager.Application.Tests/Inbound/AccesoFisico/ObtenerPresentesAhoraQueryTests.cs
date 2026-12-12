@@ -135,6 +135,25 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     [Fact]
+    public async Task En_empate_de_evento_y_registro_solo_cuenta_quien_tiene_el_Id_mayor_en_la_entrada()
+    {
+        var id = typeof(Entity).GetProperty(nameof(Entity.Id))!;
+        var ana = Entrada(_contratoA, _ana, A(9));
+        Salida(ana, A(9));
+        id.SetValue(ana, Guid.CreateVersion7(new DateTimeOffset(A(8))));
+        id.SetValue(_registros[^1], Guid.CreateVersion7(new DateTimeOffset(A(10))));
+        var luis = Entrada(_contratoA, _luis, A(9), "Luis Gil");
+        Salida(luis, A(9));
+        id.SetValue(luis, Guid.CreateVersion7(new DateTimeOffset(A(11))));
+        id.SetValue(_registros[^1], Guid.CreateVersion7(new DateTimeOffset(A(7))));
+
+        var resultado = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
+
+        resultado.Presentes.Should().ContainSingle().Which.Trabajador.Should().Be("Luis Gil");
+        resultado.PorEmpresaContratista.Should().ContainSingle().Which.Presentes.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Con_dos_entradas_de_la_misma_hora_de_evento_sale_la_registrada_la_ultima()
     {
         Entrada(_contratoA, _ana, A(9), "Ana Pérez Gil", registradoEnUtc: A(9).AddMinutes(3));

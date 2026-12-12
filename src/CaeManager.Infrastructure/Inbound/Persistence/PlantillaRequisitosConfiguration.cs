@@ -124,7 +124,7 @@ public class RequisitoPlantillaConfiguration : IEntityTypeConfiguration<Requisit
         builder.Property(r => r.Entidad).HasConversion<string>().HasMaxLength(30);
         builder.Property(r => r.Origen).HasConversion<string>().HasMaxLength(30);
         builder.Property(r => r.ModoVigencia).HasConversion<string>().HasMaxLength(30);
-        // shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista sigue vigente (decisión 2026-11-17)
+        // Se conserva SePideA también en los requisitos de Trabajador para que la edición respete el valor guardado.
         builder.Property(r => r.SePideA).HasConversion<string>().HasMaxLength(30);
         builder.Property(r => r.AmbitoDocumento).HasConversion<string>().HasMaxLength(30);
         // Máscara de bits, entera como TipoDocumento.TiposContratacionDeSerie.
