@@ -762,8 +762,10 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // y FOR SHARE de sus contratos de acceso antes de releer si hay uno vinculado.
         // EF Core no expresa FOR UPDATE/FOR SHARE; va parametrizado, corre bajo la RLS de
         // cae_app_runtime sin cambio de identidad ni IgnoreQueryFilters, y solo bloquea
-        // filas del Tenant activo.
-        [("src/CaeManager.Infrastructure/Inbound/Persistence/UsoCifEmpresaContratistaEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 2,
+        // filas del Tenant activo. Dos más para el carné (decisiones A-3 y A-4 de Inbound,
+        // 2026-12-12): FOR SHARE de los contratos del Trabajador y de sus Centros antes de
+        // emitir o regenerar, con las mismas garantías.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/UsoCifEmpresaContratistaEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 4,
         // Atajo «vincular como en el contrato» (DECISION_LOG 2026-12-06): FOR SHARE de la
         // Empresa contratista antes de releer la referencia, frente al FOR UPDATE del cambio
         // de CIF de arriba. Mismas razones: parametrizado, bajo la RLS de cae_app_runtime y
@@ -801,6 +803,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // para que dos solicitudes concurrentes no pasen las dos la comprobación del límite. Solo toma
         // pg_advisory_xact_lock con la clave interpolada como parámetro; no toca filas.
         [("src/CaeManager.Infrastructure/Exportacion/CandadoExportacionCompleta.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+
+        // AF-01, hallazgo 6 de la auditoría Inbound: candado por Tenant propietario y cuenta para que guardar una selección
+        // antigua de Centros de Control de acceso no retire lo que otra persona acaba de asignar. Solo toma
+        // pg_advisory_xact_lock con la clave interpolada como parámetro; no toca filas.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/UsuarioControlAccesoCentroRepository.cs", "return dbContext.Database.ExecuteSqlAsync(")] = 1,
 
         // #2008: el servicio de fondo reclama la solicitud pendiente del Tenant en curso con FOR UPDATE SKIP LOCKED,
         // como TrabajoAnalisisDocumentoRepository, para que dos réplicas no generen la misma exportación si la

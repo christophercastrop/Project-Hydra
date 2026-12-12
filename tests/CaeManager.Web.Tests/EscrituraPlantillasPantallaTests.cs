@@ -1,6 +1,5 @@
 using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
-using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearPlantillaRequisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
@@ -40,7 +39,7 @@ public sealed class EscrituraPlantillasPantallaTests : BunitContext
             switch (peticion)
             {
                 case ObtenerPlantillasRequisitosQuery:
-                    return new ResultadoPaginado<PlantillaRequisitosResumenDto>(plantillas.ToList(), plantillas.Count, 1, 100);
+                    return new PaginaPlantillasRequisitos(plantillas.ToList(), plantillas.Count, 1, 100, new(true, null, null));
                 case ObtenerCatalogoBaseQuery:
                     return new CatalogoBaseDto([], []);
                 case ObtenerCentrosParaSelectorQuery:
@@ -54,7 +53,7 @@ public sealed class EscrituraPlantillasPantallaTests : BunitContext
                 case ObtenerPlantillaRequisitosPorIdQuery consulta:
                     var fila = plantillas.Single(p => p.Id == consulta.Id);
                     return new PlantillaRequisitosDto(fila.Id, fila.Tipo, fila.ReferenciaId, true,
-                        fila.Id == nueva.Id ? versionDetalle : fila.Version, []);
+                        fila.Id == nueva.Id ? versionDetalle : fila.Version, [], PuedeEditar: true);
                 case CrearPlantillaRequisitosCommand:
                     plantillas.Add(nueva);
                     return Result.Exito(nueva.Id);

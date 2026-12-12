@@ -387,6 +387,9 @@ public class ObtenerPresentesAhoraQueryTests
         public void Agregar(UsuarioControlAccesoCentro asignacion) => Filas.Add(asignacion);
 
         public void Retirar(UsuarioControlAccesoCentro asignacion) => Filas.Remove(asignacion);
+
+        public Task BloquearDeUsuarioAsync(Guid tenantId, Guid usuarioId, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class UsuarioActual(Guid? id) : ICurrentUserService
