@@ -231,7 +231,7 @@ services:
     mem_limit: ${LIMITE_MEMORIA_SEQ:-0}
     #
     # Misma versión exacta + digest que docker-compose.produccion.yml.
-    image: datalust/seq:2026.1.17114@sha256:fa405502a3c57884c88477b78b55ca76c5a3fb1a4d20c6a185c24e750db34056
+    image: datalust/seq:2026.2.17886@sha256:64ade58f3f5e4100f6ee6b0b7374460985193204a132c24063a3d00a99fa980e
     container_name: caemanager-staging-seq
     restart: unless-stopped
     environment:

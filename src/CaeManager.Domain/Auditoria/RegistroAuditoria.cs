@@ -130,7 +130,7 @@ public class RegistroAuditoria : EntidadConTenant
     /// <summary>
     /// Acciones de negocio de una <c>CredencialAcceso</c> de Inbound (plan de control de acceso físico, AF-09; plan backend
     /// Inbound completo, O0-1): la emisión, con <see cref="AccionCredencialEmitida"/> en lugar de «Creado», vía
-    /// <see cref="IAccionAuditoriaAlta"/>; regenerar (la serie anterior deja de valer) y revocar, con su acción propia vía
+    /// <see cref="IAccionAuditoriaAlta"/>. Regenerar y revocar dejan cada una su acción propia vía
     /// <see cref="IAccionAuditoriaPropia"/>. Las escribe el interceptor, con la instantánea del Trabajador enmascarada.
     /// </summary>
     public const string AccionCredencialEmitida = "CredencialEmitida";
