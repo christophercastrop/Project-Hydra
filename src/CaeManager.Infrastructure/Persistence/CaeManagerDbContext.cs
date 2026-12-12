@@ -822,7 +822,30 @@ public partial class CaeManagerDbContext(
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw new CaeManager.Domain.Inbound.Requisitos.AjusteRechazadoPorElDiaDeLaBaseException(ex);
         }
+        catch (DbUpdateException ex) when (RechazoDelPerfilTrabajador(ex) is { } motivo)
+        {
+            // Lo que la base rechazó no se reintenta en un guardado posterior del circuito, ni se audita.
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw new CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajadorRechazadoPorLaBaseException(motivo, ex);
+        }
     }
+
+    /// <summary>
+    /// Solo el <c>check_violation</c> (23514) de los dos disparadores de <c>PerfilesTrabajador</c>, por el nombre de restricción
+    /// que declaran (migraciones <c>AnadePerfilTrabajador</c> y <c>AnadeVigenciaPerfilTrabajador</c>). El CHECK del convenio es
+    /// otro nombre y sigue siendo un error.
+    /// </summary>
+    internal static CaeManager.Domain.Inbound.PerfilesTrabajador.MotivoRechazoPerfilTrabajador? RechazoDelPerfilTrabajador(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.CheckViolation } postgres
+            ? postgres.ConstraintName switch
+            {
+                "TR_PerfilesTrabajador_VersionEmpezadaNoCambia" =>
+                    CaeManager.Domain.Inbound.PerfilesTrabajador.MotivoRechazoPerfilTrabajador.VersionEmpezada,
+                "TR_PerfilesTrabajador_TrabajadorNoAnonimizado" =>
+                    CaeManager.Domain.Inbound.PerfilesTrabajador.MotivoRechazoPerfilTrabajador.TrabajadorAnonimizado,
+                _ => null,
+            }
+            : null;
 
     private void AvisarRechazoDelDiaDeLaBase(Npgsql.PostgresException rechazo)
     {
