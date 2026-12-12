@@ -52,10 +52,16 @@ public sealed class DosTenantsTceFixture : IAsyncLifetime
     {
         contexto.Users.Add(new ApplicationUser
         {
-            Id = id, TenantId = tenant.Id, NombreCompleto = "Cuenta de prueba",
-            UserName = $"{id:N}@caemanager.local", NormalizedUserName = $"{id:N}@CAEMANAGER.LOCAL",
-            Email = $"{id:N}@caemanager.local", NormalizedEmail = $"{id:N}@CAEMANAGER.LOCAL",
-            EmailConfirmed = true, SecurityStamp = Guid.NewGuid().ToString(), ConcurrencyStamp = Guid.NewGuid().ToString()
+            Id = id,
+            TenantId = tenant.Id,
+            NombreCompleto = "Cuenta de prueba",
+            UserName = $"{id:N}@caemanager.local",
+            NormalizedUserName = $"{id:N}@CAEMANAGER.LOCAL",
+            Email = $"{id:N}@caemanager.local",
+            NormalizedEmail = $"{id:N}@CAEMANAGER.LOCAL",
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString()
         });
         contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = rolId });
     }
