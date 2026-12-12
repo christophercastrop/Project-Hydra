@@ -9614,6 +9614,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateOnly>("FechaEfecto")
                         .HasColumnType("date");
 
+                    b.Property<bool>("FechadoAlProcesar")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<int>("Revision")
                         .HasColumnType("integer");
 
@@ -9684,6 +9689,39 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasDatabaseName("UX_EstadosCumplimientoInbound_Requisito");
 
                     b.ToTable("EstadosCumplimientoInbound", (string)null);
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Cumplimiento.VigenciaCumplimientoInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("FechaEfecto")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("FechaFin")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("InicioCobertura")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId", "Revision")
+                        .IsUnique()
+                        .HasDatabaseName("UX_VigenciasCumplimientoInbound_Revision");
+
+                    b.ToTable("VigenciasCumplimientoInbound", (string)null);
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound", b =>
@@ -16036,6 +16074,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_EstadosCumplimientoInbound_Participacion");
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Cumplimiento.VigenciaCumplimientoInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_VigenciasCumplimientoInbound_Contrato");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound", b =>

@@ -154,4 +154,20 @@ public class EstadoCumplimientoInboundTests
         actual.Vencimiento.Should().BeNull();
         actual.Revision.Should().Be(5);
     }
+
+    [Fact]
+    public void La_nueva_cobertura_no_reabre_el_historial_de_salud_aunque_se_repita_el_estado()
+    {
+        var actual = Nuevo();
+        actual.Aplicar("NoApto", "Vencido", Hoy, Hoy, revelaSalud: true).Should().BeNull();
+        actual.InterrumpirCobertura();
+        actual.Estado.Should().BeNull();
+        actual.Aplicar("NoApto", "Vencido", Hoy, Hoy.AddDays(2)).Should().BeNull();
+        var revision = actual.Revision;
+        actual.Aplicar("NoApto", "Vencido", Hoy, Hoy.AddDays(3)).Should().BeNull();
+        actual.Revision.Should().Be(revision);
+        actual.SoloEstadoActual.Should().BeTrue();
+        actual.Causa.Should().BeNull();
+        actual.Vencimiento.Should().BeNull();
+    }
 }
