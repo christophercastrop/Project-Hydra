@@ -555,8 +555,7 @@ public static class InboundDemoAdministrativa
                     var documentos = await dbContext.Documentos.Operativos().CountAsync(cancellationToken);
                     var sinArchivo = await dbContext.Documentos.Operativos().CountAsync(d => d.ArchivoUrl == null, cancellationToken);
                     // La lectura del Tenant TCE desde B-09a2: el consentimiento único, la confirmación del Tenant TCE y las
-                    // asignaciones de Trabajadores a contrato y Centro. La autorización M1 ya no da lectura entre Tenants, pero
-                    // se siembra para el menú y Requerimientos del Tenant TEC hasta B-09b: una vigente y una revocada.
+                    // asignaciones de Trabajadores a contrato y Centro. La siembra ya no crea autorizaciones M1.
                     var consentimientos = await dbContext.ConsentimientosLecturaDocumental.ToListAsync(cancellationToken);
                     var confirmaciones = await dbContext.ConfirmacionesTenantTce.CountAsync(cancellationToken);
                     var asignaciones = await dbContext.AsignacionesTrabajadorContratoAcceso.ToListAsync(cancellationToken);
@@ -573,8 +572,9 @@ public static class InboundDemoAdministrativa
                     // Las dos vigentes de Montajes Moncayo, confirmadas en nombre del Tenant TCE (ConfirmacionAsignacionesDemoSeeder):
                     // sin ellas el Tenant TCE no leería ningún Documento de Trabajador (C4). La retirada se queda pendiente.
                     Esperar(nombre, "asignaciones de Trabajadores Confirmadas", asignaciones.Count(a => a.EstaVigente && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada), esMoncayo ? 2 : 0);
-                    Esperar(nombre, "autorizaciones de lectura M1", autorizacionesM1.Count, esMoncayo ? 2 : 0);
-                    Esperar(nombre, "autorizaciones de lectura M1 revocadas", autorizacionesM1.Count(a => a.EstaRevocada), esMoncayo ? 1 : 0);
+                    // Las M1 solo se miden, no se esperan: la siembra ya no las crea, pero un Tenant TEC sembrado antes
+                    // conserva las suyas (la siembra no lo resiembra ni las borra) y no dan lectura entre Tenants.
+                    // Que una base nueva nazca sin ellas lo fija InboundDemoSeederTests.
                     if (esMoncayo)
                         Esperar(nombre, "Documentos sin el PDF de prueba", sinArchivo, 0);
 

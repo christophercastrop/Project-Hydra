@@ -25,7 +25,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record VincularTenantContratistaCommand(Guid ContratoAccesoId, Guid Version = default) : ICommand, IComandoInbound;
+public record VincularTenantContratistaCommand(Guid ContratoAccesoId, Guid Version) : ICommand, IComandoInbound;
 
 public class VincularTenantContratistaCommandValidator : AbstractValidator<VincularTenantContratistaCommand>
 {
@@ -49,6 +49,12 @@ public static class VinculoTenantContratistaErrores
         ConcurrenciaOptimista.CodigoConflicto,
         "Otra persona modificó este contrato de acceso mientras lo editabas. Vuelve a abrirlo para ver los cambios y aplica los tuyos de nuevo.");
 
+    /// <summary>
+    /// R3-02: un contrato cerrado no se vincula por CIF (decisión de Chris del 2026-12-10) ni con el atajo (extensión de la
+    /// coordinación del 2026-12-11, por la misma causa). El mismo código y texto que <c>CerrarContratoAccesoCommand</c> da al contrato ya cerrado.
+    /// </summary>
+    public static readonly Error ContratoCerrado = Error.Crear("ContratoAcceso.YaCerrado", "Este contrato de acceso ya está cerrado.");
+
     public static readonly Error SinCoincidencia = Error.Crear(
         "ContratoAcceso.SinCoincidenciaCif",
         "No hay ninguna organización en TALVEG con el CIF de la Empresa contratista de este contrato.");
@@ -60,8 +66,16 @@ public static class VinculoTenantContratistaErrores
 /// contrato (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>), con el mismo error para un contrato fuera de cartera que
 /// para uno que no existe. La cartera va aquí y no en la función porque la base no conoce las Asignaciones de Cartera; la
 /// autoridad de Tenant (el contrato es del Tenant del contexto) y la línea Inbound las repite la función, que no se fía de la
-/// aplicación. «Ya vinculado» y la Version se comprueban aquí, en ese orden, para responder sin cotejar ni contar, y la
-/// función las repite en el mismo orden con el contrato bloqueado.
+/// aplicación. Una vez exigida la versión vista, se comprueba «Ya vinculado» antes de comparar versiones para responder
+/// sin cotejar ni contar. La función repite ambas comprobaciones en el mismo orden con el contrato bloqueado.
+/// <para>
+/// <b>Solo un contrato abierto (R3-02, decisión de Chris del 2026-12-10).</b> Después de la Version, y antes de cotejar ni
+/// contar: <see cref="ContratoAcceso.EstaAbierto"/>, es decir, estado efectivo Pendiente de confirmar, Activo o Suspendido y
+/// sin cierre real. Un Cancelado o un Finalizado (también el Suspendido finalizado, que se muestra Finalizado) responde
+/// <see cref="VinculoTenantContratistaErrores.ContratoCerrado"/>. La función aplica el mismo predicado con el contrato
+/// bloqueado (migración <c>ExigeParNoRechazadoYContratoAbiertoInbound</c>) y, si lo ve cerrado, responde «sin coincidencia»
+/// sin cotejar ni contar.
+/// </para>
 /// </summary>
 public class VincularTenantContratistaCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound,
@@ -79,7 +93,10 @@ public class VincularTenantContratistaCommandHandler(
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
 
-        // «Ya vinculado» antes que la Version, como hace la función: es un resultado propio (maqueta de Vincular, n.º 14)
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
+
+        // «Ya vinculado» antes de comparar versiones, como hace la función: es un resultado propio (maqueta de Vincular, n.º 14)
         // aunque la pantalla tuviera una Version anterior, que es lo normal si otra persona acaba de vincularlo.
         if (contrato.TenantContratistaId is not null)
             return Result.Fallo(VinculoTenantContratistaErrores.YaVinculado);
@@ -87,7 +104,9 @@ public class VincularTenantContratistaCommandHandler(
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);
 
-        // La Version que se pasa es la leída: si la petición traía una, ya coincide con ella (arriba).
+        if (!contrato.EstaAbierto)
+            return Result.Fallo(VinculoTenantContratistaErrores.ContratoCerrado);
+
         return await vinculo.VincularAsync(contrato.Id, contrato.Version, cancellationToken) switch
         {
             ResultadoVinculoPorCif.Vinculado => Result.Exito(),

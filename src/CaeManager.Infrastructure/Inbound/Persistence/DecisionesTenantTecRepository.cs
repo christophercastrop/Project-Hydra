@@ -31,4 +31,12 @@ public class DecisionesTenantTecRepository(CaeManagerDbContext dbContext) : IDec
 
     public void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion) =>
         dbContext.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+
+    public Task BloquearAsignacionParaRetirarAsync(Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default)
+    {
+        // Fuera de una transacción, pg_advisory_xact_lock se soltaría al acabar la propia sentencia.
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("La retirada de la asignación necesita bloquearla dentro de su transacción.");
+        return dbContext.BloquearAsignacionAsync(contratoAccesoId, trabajadorId, compartido: false, cancellationToken);
+    }
 }

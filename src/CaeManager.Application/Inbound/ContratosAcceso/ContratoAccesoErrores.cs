@@ -30,6 +30,10 @@ public static class ContratoAccesoErrores
     public static Error ContactoCorreoNoValido =>
         Error.Crear("ContratoAcceso.ContactoCorreoNoValido", "Introduce un correo electrónico válido.");
 
+    /// <summary>Sin la versión vista no se puede comprobar si el contrato cambió.</summary>
+    public static Error VersionRequerida =>
+        Error.Crear("ContratoAcceso.VersionRequerida", "No se pudo completar la acción. Inténtalo de nuevo.");
+
     /// <summary>El historial de vigencia registra quién cambió el fin: sin usuario no se escribe.</summary>
     public static Error SinUsuario =>
         Error.Crear("ContratoAcceso.SinUsuario", "No se puede identificar al usuario que hace el cambio.");

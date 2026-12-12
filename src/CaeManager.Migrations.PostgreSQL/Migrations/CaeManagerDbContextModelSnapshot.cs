@@ -10207,9 +10207,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
+                    b.Property<DateOnly>("VigenteDesde")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("date")
+                        .HasDefaultValueSql("(now() AT TIME ZONE 'Europe/Madrid')::date");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "TrabajadorId")
+                    b.HasIndex("TenantId", "TrabajadorId", "VigenteDesde")
                         .IsUnique();
 
                     b.ToTable("PerfilesTrabajador", null, t =>
@@ -16123,9 +16128,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             modelBuilder.Entity("CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador", b =>
                 {
                     b.HasOne("CaeManager.Domain.Trabajadores.Trabajador", null)
-                        .WithOne()
-                        .HasForeignKey("CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajador", "TenantId", "TrabajadorId")
-                        .HasPrincipalKey("CaeManager.Domain.Trabajadores.Trabajador", "TenantId", "Id")
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TrabajadorId")
+                        .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -832,6 +832,8 @@ public static class InfrastructureServiceCollectionExtensions
         // Lectura inversa X-2 (demo Inbound, P1): los requisitos que los Tenants TCE piden al Tenant TEC del contexto firmado.
         services.AddScoped<CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec.ILectorRequerimientosTec, LectorRequerimientosTecEnBase>();
         services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IEvidenciaInboundRepository, EvidenciaInboundRepository>();
+        services.AddScoped<CaeManager.Domain.Inbound.EvidenciasInbound.IVeredictoInboundRepository, VeredictoInboundRepository>();
+        services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext>(sp => sp.GetRequiredService<CaeManagerDbContext>());
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.ICredencialAccesoRepository, CredencialAccesoRepository>();
         services.AddScoped<CaeManager.Domain.Inbound.AccesoFisico.IRegistroAccesoRepository, RegistroAccesoRepository>();
         // Solo la lectura, para la comprobación de la portería (O6: comprobar no escribe nada).
@@ -853,6 +855,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.CredencialesAcceso.ILectorCredencialesTec, LectorCredencialesTecEnBase>();
         // B-09b: los contratos de acceso vinculados con el Tenant TEC, por app_inbound_tec_contratos_vinculados() (DEFINER).
         services.AddScoped<CaeManager.Application.Inbound.ConsentimientoLectura.ILectorContratosVinculadosTec, LectorContratosVinculadosTecEnBase>();
+        // Bloqueo de las asignaciones del Tenant TEC (revisión Codex de la PR #483): FOR SHARE de los Trabajadores frente a su baja.
+        services.AddScoped<CaeManager.Application.Inbound.ConsentimientoLectura.IBloqueoTrabajadoresAsignables, CaeManager.Infrastructure.Inbound.Persistence.BloqueoTrabajadoresAsignablesEnBase>();
         // B-09b, PR 2: aceptar o rechazar un contrato de acceso Pendiente de confirmar, por app_inbound_tec_decidir_contrato (DEFINER).
         services.AddScoped<CaeManager.Application.Inbound.ConsentimientoLectura.IDecisorContratoAccesoTec, DecisorContratoAccesoTecEnBase>();
         // Mis ingresos (AF-15): las entradas y salidas que los Tenants TCE registraron de los Trabajadores del Tenant TEC del

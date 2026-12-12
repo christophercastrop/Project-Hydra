@@ -11,6 +11,7 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -30,6 +31,12 @@ public class PuertaLineaInboundBehaviorTests
     private static readonly Guid OtroTenant = Guid.NewGuid();
 
     private readonly List<ProductoContratado> _filas = [];
+
+    private static CancelarContratoAccesoCommand Cancelacion()
+    {
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), DiaDeNegocio.Hoy().AddDays(1), null, null);
+        return new(contrato.Id, contrato.Version);
+    }
 
     private async Task<(TResponse Respuesta, bool LlegoAlHandler)> EjecutarAsync<TRequest, TResponse>(
         TRequest request, TResponse exito, Guid? tenantActivo, bool sinServicios = false) where TRequest : notnull
@@ -135,7 +142,7 @@ public class PuertaLineaInboundBehaviorTests
     {
         Contratar(TenantActivo);
 
-        var (respuesta, llego) = await EjecutarAsync(new CancelarContratoAccesoCommand(Guid.NewGuid()), Result.Exito(), TenantActivo);
+        var (respuesta, llego) = await EjecutarAsync(Cancelacion(), Result.Exito(), TenantActivo);
 
         llego.Should().BeTrue();
         respuesta.EsExitoso.Should().BeTrue();
@@ -147,7 +154,7 @@ public class PuertaLineaInboundBehaviorTests
         // R2-02: un Tenant TCE que dio de baja la línea tampoco sigue escribiendo sobre sus contratos de acceso.
         Contratar(TenantActivo).Finalizar(Ahora.AddDays(-1), ahoraUtc: Ahora);
 
-        var (respuesta, llego) = await EjecutarAsync(new CancelarContratoAccesoCommand(Guid.NewGuid()), Result.Exito(), TenantActivo);
+        var (respuesta, llego) = await EjecutarAsync(Cancelacion(), Result.Exito(), TenantActivo);
 
         llego.Should().BeFalse();
         DebeSerLaDenegacionDeLaPuerta(respuesta);
@@ -169,7 +176,7 @@ public class PuertaLineaInboundBehaviorTests
     {
         Contratar(TenantActivo);
 
-        var (respuesta, llego) = await EjecutarAsync(new CancelarContratoAccesoCommand(Guid.NewGuid()), Result.Exito(), null);
+        var (respuesta, llego) = await EjecutarAsync(Cancelacion(), Result.Exito(), null);
 
         llego.Should().BeFalse();
         DebeSerLaDenegacionDeLaPuerta(respuesta);
@@ -185,7 +192,7 @@ public class PuertaLineaInboundBehaviorTests
         await using var proveedor = servicios.BuildServiceProvider();
 
         var accion = () => new PuertaLineaInboundBehavior<CancelarContratoAccesoCommand, Result>(proveedor)
-            .Handle(new CancelarContratoAccesoCommand(Guid.NewGuid()), _ => Task.FromResult(Result.Exito()), CancellationToken.None);
+            .Handle(Cancelacion(), _ => Task.FromResult(Result.Exito()), CancellationToken.None);
 
         await accion.Should().ThrowAsync<InvalidOperationException>("una lectura caída no abre la puerta");
     }

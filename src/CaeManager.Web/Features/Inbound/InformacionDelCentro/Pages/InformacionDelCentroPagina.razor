@@ -186,13 +186,13 @@
                 <Icono Nombre="adjunto" Tamano="TamanoIcono.Pequeno" />@Textos["SubirPdf"]
                 <InputFile accept=".pdf,application/pdf" OnChange="ElegirArchivoAsync" />
             </label>
-            @if (_archivo is null)
+            @if (_nombreArchivo is null)
             {
                 <span class="inbound-secundario">@Textos["NingunDocumento"]</span>
             }
             else
             {
-                <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@_archivo.Nombre</Badge>
+                <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@_nombreArchivo</Badge>
             }
         </div>
         @if (_errPdf is not null)
@@ -212,7 +212,7 @@
 </DrawerFormulario>
 
 <ModalFormulario @bind-Visible="_modalVisible" @bind-Visible:after="SoltarSiSeCerro" Titulo="@(_edicion is null ? string.Empty : Textos["TituloModal", _edicion.VersionNueva, _edicion.Nombre].Value)"
-                 HayCambios="() => _archivo is not null" Guardando="_guardando" MensajeError="@_errorPublicar" MotivoGuardarDeshabilitado="@MotivoSinPdf" OnGuardar="PublicarVersionAsync"
+                 HayCambios="() => _nombreArchivo is not null" Guardando="_guardando" MensajeError="@_errorPublicar" MotivoGuardarDeshabilitado="@MotivoSinPdf" OnGuardar="PublicarVersionAsync"
                  TextoGuardar="@Textos["PublicarVersionNueva"]" TextoCancelar="@Textos["CancelarPublicacion"]">
     @if (_edicion is { } ped)
     {

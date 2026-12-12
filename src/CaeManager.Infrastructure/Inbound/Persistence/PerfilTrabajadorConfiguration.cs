@@ -22,10 +22,13 @@ public class PerfilTrabajadorConfiguration : IEntityTypeConfiguration<PerfilTrab
         builder.Property(p => p.CodigosRiesgos)
             .HasField("_codigosRiesgos").HasColumnType("text[]").IsRequired();
 
-        builder.HasIndex(p => new { p.TenantId, p.TrabajadorId }).IsUnique();
-        builder.HasOne<Trabajador>().WithOne()
-            .HasForeignKey<PerfilTrabajador>(p => new { p.TenantId, p.TrabajadorId })
-            .HasPrincipalKey<Trabajador>(t => new { t.TenantId, t.Id })
+        // Una versión por Trabajador y día de inicio (P-6): dos cambios el mismo día sustituyen la de mañana, no la duplican.
+        // El valor por defecto (hoy en Europe/Madrid) solo lo usa un alta que no lo informa, la de la ranura anterior del relevo.
+        builder.Property(p => p.VigenteDesde).HasDefaultValueSql("(now() AT TIME ZONE 'Europe/Madrid')::date");
+        builder.HasIndex(p => new { p.TenantId, p.TrabajadorId, p.VigenteDesde }).IsUnique();
+        builder.HasOne<Trabajador>().WithMany()
+            .HasForeignKey(p => new { p.TenantId, p.TrabajadorId })
+            .HasPrincipalKey(t => new { t.TenantId, t.Id })
             .OnDelete(DeleteBehavior.Restrict);
     }
 }

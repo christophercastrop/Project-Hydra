@@ -599,10 +599,55 @@ public class InboundDemoAdministrativaLecturaM1Tests
             (await sembrar.Should().ThrowAsync<InvalidOperationException>().WithMessage(
                 $"*«{InboundDemoSeeder.NombreTenantRibera}»*otra versión*modelo M1*--retirar-tenant-demo*volver a sembrar*"))
                 .Which.Message.Should().NotContain(InboundDemoSeeder.NombreTenantMoncayo,
-                    "Montajes Moncayo tiene sus autorizaciones M1 de la presentación, pero junto al consentimiento: es de esta versión");
+                    "Montajes Moncayo tiene el consentimiento único: es de esta versión");
             (await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantRibera)).Should().Be(riberaId, "la guarda no retira nada");
             (await arnes.EnTenantAsync(riberaId, (db, _) => db.AutorizacionesLecturaDocumental.CountAsync()))
                 .Should().Be(1, "ni borra la autorización M1");
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Una base sembrada antes de retirar M1 de la siembra conserva en Montajes Moncayo las autorizaciones M1 que la siembra
+    /// le concedía, junto al consentimiento único. Volver a sembrar no las borra ni las cuenta como discrepancia: la siembra
+    /// ya no las crea, pero tampoco exige que no existan.
+    /// </summary>
+    [Fact]
+    public async Task Una_base_ya_sembrada_con_autorizaciones_M1_y_consentimiento_se_vuelve_a_sembrar_sin_discrepancias()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        var directorio = Directory.CreateTempSubdirectory("inbound-demo-m1-heredada-").FullName;
+        try
+        {
+            var lote = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+            lote.Discrepancias.Should().BeEmpty("control positivo: el lote de staging está sembrado entero");
+            var tceId = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantTce);
+            var moncayoId = await arnes.TenantIdAsync(InboundDemoSeeder.NombreTenantMoncayo);
+            var contratoId = await arnes.EnTenantAsync(tceId, (db, _) =>
+                db.ContratosAcceso.Where(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo).Select(c => c.Id).SingleAsync());
+            var emailUsuarioTec = InboundDemoAdministrativa.CuentasDe(InboundDemoAdministrativaFixture.Dominio).UsuarioMoncayo;
+
+            await arnes.EnTenantAsync(moncayoId, async (db, _) =>
+            {
+                (await db.ConsentimientosLecturaDocumental.AnyAsync()).Should().BeTrue("control: Montajes Moncayo consiente la lectura");
+                (await db.AutorizacionesLecturaDocumental.AnyAsync()).Should().BeFalse("control: la siembra ya no concede M1");
+                var usuarioTec = await db.Users.Where(u => u.Email == emailUsuarioTec).Select(u => u.Id).SingleAsync();
+                db.AutorizacionesLecturaDocumental.Add(AutorizacionLecturaDocumental.Conceder(
+                    tceId, contratoId, incluyeDocumentosEmpresa: true, DiaDeNegocio.Hoy().AddDays(-120), vigenciaHasta: null,
+                    usuarioTec, DateTime.UtcNow));
+                return await db.SaveChangesAsync();
+            });
+
+            var segunda = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+
+            segunda.Discrepancias.Should().BeEmpty("una M1 heredada de una siembra anterior no es una discrepancia");
+            (await arnes.EnTenantAsync(moncayoId, (db, _) => db.AutorizacionesLecturaDocumental.CountAsync()))
+                .Should().Be(1, "la siembra no borra la autorización M1 heredada");
         }
         finally
         {

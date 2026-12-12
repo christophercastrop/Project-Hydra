@@ -22,9 +22,11 @@ public class QuienLeeTenantTecConBackendTests
 {
     private static readonly Guid Tce = Guid.NewGuid();
     private static readonly Guid SinNombre = Guid.NewGuid();
+    private static readonly Guid Revocacion = Guid.NewGuid();
+    private static readonly Guid Consentimiento = Guid.NewGuid();
 
     private static QuienLeeDto Panorama() => new(
-        new ConsentimientoVigenteDto(new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc), "v1", "Javier Lacasa"),
+        new ConsentimientoVigenteDto(Consentimiento, new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc), "v1", "Javier Lacasa"),
         [
             new TenantTceQuienLeeDto(Tce, "Logística Delta Sur S.A.", null, EstadoConfirmacionPar.Confirmado, 4,
                 new DateTime(2026, 11, 12, 9, 30, 0, DateTimeKind.Utc),
@@ -36,8 +38,8 @@ public class QuienLeeTenantTecConBackendTests
                 ],
                 EstadoLecturaTenantTce.Lee),
             new TenantTceQuienLeeDto(SinNombre, null, new DateTime(2026, 10, 1, 10, 0, 0, DateTimeKind.Utc), EstadoConfirmacionPar.SinDecidir,
-                0, null, [], EstadoLecturaTenantTce.RevocadaPorTi),
-        ]);
+                0, null, [], EstadoLecturaTenantTce.RevocadaPorTi, Revocacion),
+        ], TieneCuentaPropiaAdministradora: true);
 
     [Fact]
     public async Task Traduce_el_panorama_sin_inventar_nombres_y_con_el_Tenant_TCE_como_identificador()
@@ -47,7 +49,8 @@ public class QuienLeeTenantTecConBackendTests
         var panorama = await new QuienLeeTenantTecConBackend(mediador, new TextosFalsos()).ObtenerAsync();
 
         panorama.Should().NotBeNull();
-        panorama!.Autorizacion.Should().Be(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), "Javier Lacasa"));
+        // El consentimiento visto viaja con su id: la revocación global (B-09c) enviará este, no «el vigente» (E13).
+        panorama!.Autorizacion.Should().Be(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), "Javier Lacasa", Consentimiento));
         var lee = panorama.Clientes.Single(c => c.ClienteEmpresarialId == Tce);
         lee.Cliente.Should().Be("Logística Delta Sur S.A.");
         lee.ContratosActivos.Should().Be(2, "ni el pendiente de confirmar ni el vencido están en vigor");
@@ -75,7 +78,8 @@ public class QuienLeeTenantTecConBackendTests
     {
         var mediador = new MediatorFalso
         {
-            Panorama = new QuienLeeDto(null, [new TenantTceQuienLeeDto(Tce, "X", null, EstadoConfirmacionPar.Confirmado, 0, null, [], estado)]),
+            Panorama = new QuienLeeDto(null, [new TenantTceQuienLeeDto(Tce, "X", null, EstadoConfirmacionPar.Confirmado, 0, null, [], estado)],
+                TieneCuentaPropiaAdministradora: true),
         };
 
         var panorama = await new QuienLeeTenantTecConBackend(mediador, new TextosFalsos()).ObtenerAsync();
@@ -95,7 +99,7 @@ public class QuienLeeTenantTecConBackendTests
     [Fact]
     public async Task Un_fallo_de_negocio_trae_su_motivo_en_el_idioma_de_la_pantalla_y_uno_desconocido_no()
     {
-        var mediador = new MediatorFalso { Resultado = Result.Fallo(ConsentimientoLecturaErrores.LecturaYaRevocada) };
+        var mediador = new MediatorFalso { Panorama = Panorama(), Resultado = Result.Fallo(ConsentimientoLecturaErrores.LecturaYaRevocada) };
         var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
 
         var revocar = await servicio.RevocarAsync(Tce);
@@ -103,7 +107,13 @@ public class QuienLeeTenantTecConBackendTests
         revocar.Mensaje.Should().Be("QlErrorYaRevocada");
 
         mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.SinRevocacion);
-        (await servicio.AutorizarAsync(Tce)).Mensaje.Should().Be("QlErrorSinRevocacion");
+        (await servicio.AutorizarAsync(SinNombre, Revocacion)).Mensaje.Should().Be("QlErrorSinRevocacion");
+
+        // E03: la revocación vista ya no es la vigente. Sin texto propio: cae al mensaje genérico y la página recarga.
+        mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.DecisionCambiada);
+        var cambiada = await servicio.AutorizarAsync(SinNombre, Revocacion);
+        cambiada.Resultado.Should().Be(ResultadoAccionTec.Error);
+        cambiada.Mensaje.Should().BeNull();
 
         // B9-2: el Administrador que opera la organización desde otra recibe su motivo, no el de «no eres Administrador».
         mediador.Resultado = Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
@@ -126,18 +136,36 @@ public class QuienLeeTenantTecConBackendTests
     [Fact]
     public async Task Cada_accion_va_a_su_Command_con_el_Tenant_TCE_y_un_fallo_es_Error()
     {
-        var mediador = new MediatorFalso();
+        var mediador = new MediatorFalso { Panorama = Panorama() };
         var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
 
         (await servicio.RevocarAsync(Tce)).Resultado.Should().Be(ResultadoAccionTec.Hecho);
-        (await servicio.AutorizarAsync(Tce)).Resultado.Should().Be(ResultadoAccionTec.Hecho);
+        (await servicio.AutorizarAsync(SinNombre, Revocacion)).Resultado.Should().Be(ResultadoAccionTec.Hecho);
 
         mediador.Enviados.Should().HaveCount(2);
         mediador.Enviados[0].Should().Be(new RevocarLecturaTenantTceCommand(Tce));
-        mediador.Enviados[1].Should().Be(new RestablecerLecturaTenantTceCommand(Tce));
+        mediador.Enviados[1].Should().Be(new RestablecerLecturaTenantTceCommand(SinNombre, Revocacion));
 
         mediador.Resultado = Result.Fallo(Error.Crear("X", "fallo"));
         (await servicio.RevocarAsync(Tce)).Resultado.Should().Be(ResultadoAccionTec.Error);
+    }
+
+    [Fact]
+    public async Task Cada_fila_lleva_la_revocacion_que_muestra_y_una_sin_revocar_no_lleva_ninguna()
+    {
+        // E03: dos panoramas del mismo día pueden mostrar revocaciones distintas del mismo Tenant TCE (R1 restablecida y R2
+        // nueva); la fecha sola no las distingue, el identificador sí.
+        var primero = Panorama();
+        var mediador = new MediatorFalso { Panorama = primero };
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+        var anterior = (await servicio.ObtenerAsync())!.Clientes;
+        var nueva = Guid.NewGuid();
+        mediador.Panorama = primero with { TenantsTce = [primero.TenantsTce.Single(t => t.RevocacionId != null) with { RevocacionId = nueva }] };
+        var actual = (await servicio.ObtenerAsync())!.Clientes.Single();
+
+        anterior.Single(c => c.ClienteEmpresarialId == SinNombre).RevocacionId.Should().Be(Revocacion);
+        anterior.Single(c => c.ClienteEmpresarialId == Tce).RevocacionId.Should().BeNull();
+        actual.RevocacionId.Should().Be(nueva);
     }
 
     [Fact]
@@ -164,7 +192,7 @@ public class QuienLeeTenantTecConBackendTests
 
     private sealed class MediatorFalso : IMediator
     {
-        public QuienLeeDto? Panorama { get; init; }
+        public QuienLeeDto? Panorama { get; set; }
         public Result Resultado { get; set; } = Result.Exito();
         public List<object> Enviados { get; } = [];
 

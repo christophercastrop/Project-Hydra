@@ -293,7 +293,7 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
             ExcepcionRequisito NoAplicaEliminado(Guid? sujeto)
             {
                 var excepcion = ExcepcionRequisito.Marcar(_activo, requisito, sujeto, "Visita sin trabajos", "Ana Ruiz",
-                    "Directora de PRL", respaldo.Id, _usuarioTce, _hoy.AddDays(-2), null, _hoy);
+                    "Directora de PRL", respaldo.Id, _usuarioTce, _hoy.AddDays(-2), null, _hoy.AddDays(-2));
                 excepcion.MarcarComoEliminado(_usuarioTce);
                 return excepcion;
             }
@@ -358,7 +358,7 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             var requisito = await contexto.RequisitosPlantilla.SingleAsync(r => r.Id == _requisitoCentro);
             contexto.ExcepcionesRequisito.Add(ExcepcionRequisito.Marcar(_activo, requisito, trabajador, "Visita sin trabajos", "Ana Ruiz",
-                "Directora de PRL", respaldo.Id, _usuarioTce, _hoy.AddDays(-2), null, _hoy));
+                "Directora de PRL", respaldo.Id, _usuarioTce, _hoy.AddDays(-2), null, _hoy.AddDays(-2)));
             await contexto.SaveChangesAsync();
         }
 

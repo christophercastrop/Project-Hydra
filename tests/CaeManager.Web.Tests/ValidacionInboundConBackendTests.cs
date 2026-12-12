@@ -21,8 +21,8 @@ namespace CaeManager.Web.Tests;
 /// <summary>
 /// Las pantallas de validación del Tenant TCE sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b):
 /// <see cref="ServicioValidacionInboundConBackend"/> con un mediador falso. Fija lo que cambia de comportamiento al
-/// cablearlas: la cola pinta los pendientes reales, Validar y Rechazar mandan <see cref="RegistrarEvidenciaInboundCommand"/>
-/// (Rechazar, con su causa y su motivo), el motivo sigue siendo obligatorio, un veredicto firme no ofrece Deshacer y el
+/// cablearlas: la cola pinta los pendientes reales, Validar y Rechazar mandan <see cref="RegistrarVeredictoInboundCommand"/>
+/// (Rechazar, con su causa y su motivo), el motivo sigue siendo obligatorio, el veredicto previo ofrece Deshacer durante 10 s y el
 /// documento resuelto deja la cola. Datos ficticios.
 /// </summary>
 public class ValidacionInboundConBackendTests : BunitContext
@@ -163,7 +163,7 @@ public class ValidacionInboundConBackendTests : BunitContext
     }
 
     [Fact]
-    public void Validar_manda_el_registro_de_la_evidencia_y_el_documento_queda_resuelto_sin_ofrecer_Deshacer()
+    public void Validar_manda_el_veredicto_previo_y_ofrece_Deshacer_durante_su_ventana()
     {
         var cut = Detalle(DocA);
 
@@ -173,11 +173,11 @@ public class ValidacionInboundConBackendTests : BunitContext
         Confirmar(cut);
 
         var comando = _mediador.Comandos.Should().ContainSingle().Subject;
-        (comando.ContratoAccesoId, comando.DocumentoOrigenId, comando.TipoDocumentoId, comando.Conclusion, comando.Rechazo)
-            .Should().Be((Contrato, DocA, TipoTce, (ConclusionAptitud?)null, (RechazoInicialEvidenciaInbound?)null));
+        (comando.ContratoAccesoId, comando.DocumentoOrigenId, comando.TipoDocumentoId, comando.Rechazo)
+            .Should().Be((Contrato, DocA, TipoTce, (RechazoInicialEvidenciaInbound?)null));
         comando.FechasVistas.Should().Be(new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)),
-            "el Command solo registra la evidencia si el original conserva las fechas que vio el Gestor CAE");
-        cut.Markup.Should().NotContain("Deshacer (", "sin B-22 el veredicto es firme");
+            "el Command solo registra el veredicto si el original conserva las fechas que vio el Gestor CAE");
+        cut.Markup.Should().Contain("Deshacer (", "B-22: el veredicto queda 10 s en su ventana de Deshacer");
         cut.FindAll("button").Where(b => b.TextContent.Trim() == "Validar").Should().OnlyContain(b => b.HasAttribute("disabled"),
             "el documento ya tiene veredicto");
     }
@@ -199,7 +199,7 @@ public class ValidacionInboundConBackendTests : BunitContext
         var comando = _mediador.Comandos.Should().ContainSingle().Subject;
         comando.Rechazo.Should().Be(new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.CaducadoAlPresentar, "La fecha de emisión es de 2019."));
         comando.FechasVistas.Should().Be(new FechasDocumentoVistas(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1)));
-        cut.Markup.Should().NotContain("Deshacer (");
+        cut.Markup.Should().Contain("Deshacer (");
     }
 
     [Fact]
@@ -341,23 +341,74 @@ public class ValidacionInboundConBackendTests : BunitContext
         var cut = Detalle(DocA);
         Pulsar(cut, "Validar");
         Confirmar(cut);
-        _mediador.Cola.RemoveAll(p => p.DocumentoOrigenId == DocA);
 
         var cola = await servicio.ObtenerColaAsync();
 
+        // La prueba no quita la fila: el mediador falso solo la deja de listar porque la pantalla registró el veredicto de ese
+        // par, como hace ObtenerColaValidacionInboundQuery con un veredicto en ventana (VeredictosInboundTests).
+        _mediador.Comandos.Should().ContainSingle().Which.DocumentoOrigenId.Should().Be(DocA);
+        _mediador.Cola.Should().Contain(p => p.DocumentoOrigenId == DocA, "control: el original sigue en el otro Tenant");
         cola.Valor!.Documentos.Select(d => d.Titular).Should().Equal("Luis Gil");
+    }
+
+    [Fact]
+    public async Task Un_veredicto_deshecho_devuelve_el_documento_a_la_cola()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        var registrado = await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), new DateOnly(2026, 3, 1),
+            new DateOnly(2027, 3, 1), ConfirmadoConErrores: false, DestinosAdicionales: []));
+
+        await servicio.DeshacerAsync(registrado.Valor!.VeredictoId);
+        var cola = await servicio.ObtenerColaAsync();
+
+        cola.Valor!.Documentos.Select(d => d.Titular).Should().Contain("Ana Pérez");
+    }
+
+    [Fact]
+    public async Task Leer_la_cola_aplica_antes_los_veredictos_vencidos_de_quien_la_lee()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+
+        await servicio.ObtenerColaAsync();
+
+        _mediador.Orden.Should().Equal("Materializar", "Cola");
+    }
+
+    [Fact]
+    public async Task Deshacer_manda_el_Command_con_el_veredicto_y_dice_el_rechazo_del_servidor()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        var veredicto = Guid.NewGuid();
+
+        var aceptado = await servicio.DeshacerAsync(veredicto);
+        _mediador.RespuestaDeshacer = Result.Fallo(VeredictoInboundErrores.PlazoPasado);
+        var tarde = await servicio.DeshacerAsync(veredicto);
+
+        _mediador.Deshechos.Select(d => d.VeredictoId).Should().Equal(veredicto, veredicto);
+        aceptado.Aceptada.Should().BeTrue();
+        tarde.Aceptada.Should().BeFalse();
+        tarde.Mensaje.Should().Be(VeredictoInboundErrores.PlazoPasado.Mensaje);
     }
 
     private sealed class MediadorFalso : IMediator
     {
         public List<DocumentoPendienteInboundDto> Cola { get; } = [];
-        public List<RegistrarEvidenciaInboundCommand> Comandos { get; } = [];
+        public List<RegistrarVeredictoInboundCommand> Comandos { get; } = [];
+        public List<DeshacerVeredictoInboundCommand> Deshechos { get; } = [];
+        public List<string> Orden { get; } = [];
+        public Result RespuestaDeshacer { get; set; } = Result.Exito();
         public int Consultas { get; private set; }
+
+        // Los pares con un veredicto registrado y no deshecho, por veredicto: la consulta real no los lista mientras el
+        // veredicto está en ventana.
+        private readonly Dictionary<Guid, (Guid Contrato, Guid Documento)> _enVentana = [];
 
         private List<DocumentoPendienteInboundDto> Consultar()
         {
             Consultas++;
-            return Cola.ToList();
+            Orden.Add("Cola");
+            return Cola.Where(p => !_enVentana.ContainsValue((p.ContratoAccesoId, p.DocumentoOrigenId))).ToList();
         }
         public Result<Guid> Respuesta { get; set; } = Result.Exito(Guid.NewGuid());
 
@@ -365,8 +416,10 @@ public class ValidacionInboundConBackendTests : BunitContext
         {
             object respuesta = request switch
             {
+                MaterializarVeredictosInboundCommand => Materializar(),
                 ObtenerColaValidacionInboundQuery => Consultar(),
-                RegistrarEvidenciaInboundCommand comando => Registrar(comando),
+                RegistrarVeredictoInboundCommand comando => Registrar(comando),
+                DeshacerVeredictoInboundCommand deshacer => Deshacer(deshacer),
                 _ => throw new NotSupportedException(request.GetType().Name),
             };
             return Task.FromResult((TResponse)respuesta);
@@ -374,10 +427,28 @@ public class ValidacionInboundConBackendTests : BunitContext
 
         public Exception? Excepcion { get; set; }
 
-        private Result<Guid> Registrar(RegistrarEvidenciaInboundCommand comando)
+        private Result<int> Materializar()
+        {
+            Orden.Add("Materializar");
+            return Result.Exito(0);
+        }
+
+        private Result Deshacer(DeshacerVeredictoInboundCommand comando)
+        {
+            Deshechos.Add(comando);
+            if (RespuestaDeshacer.EsExitoso)
+                _enVentana.Remove(comando.VeredictoId);
+            return RespuestaDeshacer;
+        }
+
+        private Result<Guid> Registrar(RegistrarVeredictoInboundCommand comando)
         {
             Comandos.Add(comando);
-            return Excepcion is { } excepcion ? throw excepcion : Respuesta;
+            if (Excepcion is { } excepcion)
+                throw excepcion;
+            if (Respuesta.EsExitoso)
+                _enVentana[Respuesta.Valor] = (comando.ContratoAccesoId, comando.DocumentoOrigenId);
+            return Respuesta;
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default)

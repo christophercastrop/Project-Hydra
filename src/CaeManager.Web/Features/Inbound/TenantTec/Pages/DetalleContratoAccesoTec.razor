@@ -1,0 +1,178 @@
+@page "/inbound/mis-contratos-acceso/{ContratoAccesoId:guid}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@inherits CaeManager.Web.Components.PaginaInteractiva
+@attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
+@using CaeManager.Domain.Common
+@using CaeManager.Web.Features.Inbound.TenantTec.Components
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@inject IAsignacionesContratoTenantTec Asignaciones
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject NavigationManager Navegacion
+@inject IServiceProvider Servicios
+@inject ILogger<DetalleContratoAccesoTec> Registro
+
+@* Maqueta «Acceso a Centros · confirmar, asignar y emitir» (2026-12-05), tablero 2.1 (contrato de acceso con «Asignar
+   Trabajadores»). Lo que el Tenant TEC todavía no puede leer no se pinta: el máximo del contrato (tarjeta «Trabajadores
+   asignados» y aviso de 2.3), «Requisitos del Centro», la columna «Acceso hoy» y las pestañas distintas de Trabajadores. *@
+<LimiteDeErrores Pagina="this">
+<PageTitle>@TituloPagina — @Marca.Nombre</PageTitle>
+<TituloDePaginaSinPrerender Titulo="@($"{TituloPagina} — {Marca.Nombre}")" />
+
+<div class="contenedor-pagina lista-design">
+    <Breadcrumb Elementos="Migas" ElementoSeleccionadoChanged="_ => Navegacion.NavigateTo(RutaLista)" />
+
+    @if (_cargando)
+    {
+        <EstadoCargando Filas="6" />
+    }
+    else if (_errorCarga)
+    {
+        <div class="ct-error">
+            <AvisoFormulario EnPanel="true" Mensaje="@($"{Textos["McErrorCargaTitulo"]}. {Textos["McErrorCargaTexto"]}")" />
+            <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["McRecargar"]</Boton>
+        </div>
+    }
+    else if (_detalle is null)
+    {
+        <EstadoVacio NombreIcono="solicitud" Titulo="@Textos["McErrorNoEncontrado"]" />
+    }
+    else
+    {
+        var d = _detalle;
+        <CabeceraPagina Titulo="@d.Centro">
+            <Descripcion>
+                <span>@d.Cliente · <span class="ct-cifras">@Vigencia(d)</span></span>
+                <Badge Tono="TonoBadge.Neutro">@TextoEstado(d.Estado)</Badge>
+            </Descripcion>
+            <Acciones>
+                @* Sin la autoridad de los Commands de asignar (p. ej. el Administrador de un Operador CAE externo) o con un contrato
+                   que no admite asignaciones (Participación retirada o anulada, contrato cerrado), sin la acción. *@
+                @if (d.PuedeAsignar)
+                {
+                    @* Léeme n.º 4 de 2.1: solo con el contrato Activo; pendiente de aceptar, deshabilitado con su motivo. Es una
+                       restricción de pantalla (decisión de la coordinación, hueco declarado en la PR #483): los Commands también
+                       admiten Pendiente de confirmar y Suspendido, pero la maqueta no tiene la acción habilitada en esos estados. *@
+                    <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(d.Estado != EstadoContratoTec.Activo)"
+                           OnClick="() => _drawerAbierto = true">@Textos["AcAsignarTrabajadores"]</Boton>
+                    @if (d.Estado == EstadoContratoTec.PendienteDeAceptar)
+                    {
+                        <span class="ct-motivo" data-acepta-antes>@Textos["AcAceptaAntes"]</span>
+                    }
+                }
+            </Acciones>
+        </CabeceraPagina>
+
+        <div class="ct-metricas">
+            <TarjetaMetrica Etiqueta="@Textos["AcTarjetaPendientes"]" Valor="@d.Pendientes.ToString()"
+                            Pista="@Textos["AcTarjetaPendientesDetalle"]" />
+        </div>
+
+        <section class="ct-lista" aria-label="@Textos["AcSeccionAsignados"]">
+            <table class="tabla-datos">
+                <thead>
+                    <tr>
+                        <th scope="col">@Textos["AcColTrabajador"]</th>
+                        <th scope="col">@Textos["AcColDocumento"]</th>
+                        <th scope="col">@Textos["AcColAsignacion"]</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var a in d.Asignaciones)
+                    {
+                        <tr @key="a.AsignacionId" data-asignacion="@a.AsignacionId">
+                            <td class="ct-principal">@a.Trabajador
+                                @if (!string.IsNullOrWhiteSpace(a.Puesto))
+                                {
+                                    <span class="ct-secundaria">@a.Puesto</span>
+                                }
+                            </td>
+                            <td class="ct-cifras">@Documento(a)</td>
+                            <td>
+                                @if (a.Confirmada)
+                                {
+                                    <span class="ct-secundaria">@Textos["AcAsignado"]</span>
+                                }
+                                else
+                                {
+                                    <Badge Tono="TonoBadge.Neutro">@Textos["AcPendienteConfirmar"]</Badge>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (_cargadoA is { } hora)
+            {
+                <div class="ct-pie"><span>@Textos["McDatosDeLas", hora.ToString("HH:mm")]</span></div>
+            }
+        </section>
+
+        @if (d.PuedeAsignar)
+        {
+            <AsignarTrabajadoresDrawer @bind-Visible="_drawerAbierto" Detalle="d" AlAsignar="CargarAsync" />
+        }
+    }
+</div>
+</LimiteDeErrores>
+
+@code {
+    private const string RutaLista = "/inbound/mis-contratos-acceso";
+
+    [Parameter] public Guid ContratoAccesoId { get; set; }
+
+    private DetalleContratoTec? _detalle;
+    private bool _cargando = true;
+    private bool _errorCarga;
+    private bool _drawerAbierto;
+    private DateTime? _cargadoA;
+
+    private string TituloPagina => _detalle?.Centro ?? Textos["McTitulo"];
+
+    private IReadOnlyList<BreadcrumbElemento> Migas =>
+        _detalle is null ? [new(Textos["McTitulo"])] : [new(Textos["McTitulo"]), new(_detalle.Centro)];
+
+    protected override Task OnParametersSetAsync() => CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        _cargando = _detalle is null;
+        _errorCarga = false;
+        try
+        {
+            _detalle = await Asignaciones.ObtenerAsync(ContratoAccesoId);
+            var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
+            _cargadoA = reloj.GetUtcNow().UtcDateTime.EnHoraPeninsular();
+        }
+        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        {
+            Registro.LogError(excepcion, "No se ha podido cargar el contrato de acceso del Tenant TEC.");
+            _errorCarga = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+
+    /// <summary>«DNI ****678Z» o «NIE ****772D». Sin documento, la celda queda vacía.</summary>
+    private string Documento(AsignacionTec a) => string.IsNullOrEmpty(a.Documento)
+        ? string.Empty
+        : $"{(a.EsNie ? Textos["AcNie"] : Textos["AcDni"])} {a.Documento}";
+
+    private string Vigencia(DetalleContratoTec d) => d.FechaFin is { } fin
+        ? Textos["McVigencia", PresentacionTenantTec.Fecha(d.FechaInicio), PresentacionTenantTec.Fecha(fin)]
+        : Textos["McVigenciaDesde", PresentacionTenantTec.Fecha(d.FechaInicio)];
+
+    private string TextoEstado(EstadoContratoTec estado) => estado switch
+    {
+        EstadoContratoTec.PendienteDeAceptar => Textos["McEstadoPendiente"],
+        EstadoContratoTec.Activo => Textos["McEstadoActivo"],
+        EstadoContratoTec.Suspendido => Textos["McEstadoSuspendido"],
+        EstadoContratoTec.Finalizado => Textos["McEstadoFinalizado"],
+        EstadoContratoTec.Cancelado => Textos["McEstadoCancelado"],
+        _ => Textos["McEstadoRechazado"],
+    };
+}

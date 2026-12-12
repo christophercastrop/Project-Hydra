@@ -83,6 +83,7 @@ public sealed class ExcepcionRequisito : EntidadBase
             throw new ArgumentException(
                 "El sujeto concreto es un Trabajador o un vehículo o máquina; en un requisito de Empresa no se indica.", nameof(sujetoId));
 
+        ReglaNoAplicaRequisito.ValidarDesde(vigenteDesde, hoy);
         var excepcion = new ExcepcionRequisito
         {
             ContratoAccesoId = contratoAccesoId,
@@ -102,6 +103,8 @@ public sealed class ExcepcionRequisito : EntidadBase
     {
         if (VigenteHasta is { } fin && fin < hoy)
             throw new InvalidOperationException("Un «No aplica» vencido no se edita: se marca otro.");
+        if (vigenteDesde != VigenteDesde)
+            throw new ArgumentException("El «No aplica» conserva el día en que se marcó (Q11).", nameof(vigenteDesde));
         Aplicar(motivo, autorizadoPorNombre, autorizadoPorCargo, documentoRespaldoId, vigenteDesde, vigenteHasta, hoy);
     }
 

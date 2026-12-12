@@ -90,6 +90,9 @@ public class TieneContratoAccesoVinculadoQueryTests
         }
 
         // Basta con que el contrato esté vinculado: el handler no mira si da lectura hoy.
+        public Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("Aquí no se asigna.");
+
         public Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default) =>
             throw new NotSupportedException("TieneContratoAccesoVinculado no mira la Participación vigente.");
     }
