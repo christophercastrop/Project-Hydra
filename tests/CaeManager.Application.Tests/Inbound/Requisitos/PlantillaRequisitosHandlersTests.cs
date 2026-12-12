@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearPlantillaRequisitos;
@@ -448,8 +449,61 @@ public class PlantillaRequisitosHandlersTests
 
         acotado.Elementos.Select(p => p.Id).Should().BeEquivalentTo([porActividad.Id, deCentro.Id, exigencias.Id]);
         acotado.TotalElementos.Should().Be(3);
+        acotado.Altas!.PorActividadORiesgo.Should().BeFalse();
+        acotado.Altas.Centros.Should().BeEquivalentTo(new[] { _centro.Id });
+        acotado.Altas.ClientesEmpresariales.Should().BeEquivalentTo(new[] { _cliente.Id });
         total.TotalElementos.Should().Be(5);
+        total.Altas!.PorActividadORiesgo.Should().BeTrue();
         portal.Elementos.Should().BeEmpty();
+        portal.Altas.Should().BeNull();
+    }
+
+    // Mutación: confundir visibilidad con gestión, o exigir acceso total a una Asignación de Cartera universal.
+    [Fact]
+    public async Task El_detalle_distingue_la_cartera_acotada_la_universal_y_el_Centro_solo_visible()
+    {
+        var actividad = PlantillaDe(PlantillaRequisitos.ParaActividad(_actividad));
+        var riesgo = PlantillaDe(PlantillaRequisitos.ParaRiesgo(RiesgoCatalogo.Nuevo("altura", "Altura")));
+        var centro = PlantillaDe(PlantillaRequisitos.ParaCentro(_centro.Id));
+        var contexto = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        var permisos = new AutorizacionInboundQuePermite();
+        var acotada = new ObtenerPlantillaRequisitosPorIdQueryHandler(contexto, Acotado(), permisos);
+        var universal = new ObtenerPlantillaRequisitosPorIdQueryHandler(contexto, new AlcanceUniversalSinAccesoTotal(), permisos);
+        foreach (var plantilla in new[] { actividad, riesgo })
+        {
+            (await acotada.Handle(new(plantilla.Id), CancellationToken.None))!.PuedeEditar.Should().BeFalse();
+            (await universal.Handle(new(plantilla.Id), CancellationToken.None))!.PuedeEditar.Should().BeTrue();
+        }
+
+        (await acotada.Handle(new(centro.Id), CancellationToken.None))!.PuedeEditar.Should().BeTrue();
+        var soloVisible = new AlcanceDatosServiceFalso(false, centroIdsVisibles: [_centro.Id], centroIdsParaGestion: []);
+        var detalle = await new ObtenerPlantillaRequisitosPorIdQueryHandler(contexto, soloVisible, permisos)
+            .Handle(new(centro.Id), CancellationToken.None);
+        detalle!.PuedeEditar.Should().BeFalse();
+        var lista = await new ObtenerPlantillasRequisitosQueryHandler(contexto, soloVisible, permisos)
+            .Handle(new(), CancellationToken.None);
+        lista.Altas!.Centros.Should().BeEmpty();
+    }
+
+    private sealed class SoloLectura : IAutorizacionInbound
+    {
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad == CapacidadInbound.LeerInbound);
+    }
+
+    // Mutación: deducir la capacidad GestionarInbound de la cobertura completa del Tenant.
+    [Fact]
+    public async Task Sin_GestionarInbound_se_puede_consultar_pero_no_crear_ni_editar()
+    {
+        var actividad = PlantillaDe(PlantillaRequisitos.ParaActividad(_actividad));
+        var contexto = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        var lista = await new ObtenerPlantillasRequisitosQueryHandler(contexto, Total(), new SoloLectura())
+            .Handle(new(), CancellationToken.None);
+        lista.Elementos.Should().ContainSingle();
+        lista.Altas.Should().BeNull();
+        var detalle = await new ObtenerPlantillaRequisitosPorIdQueryHandler(contexto, Total(), new SoloLectura())
+            .Handle(new(actividad.Id), CancellationToken.None);
+        detalle!.PuedeEditar.Should().BeFalse();
     }
 
     [Fact]

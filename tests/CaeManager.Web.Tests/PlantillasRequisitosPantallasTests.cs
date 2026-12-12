@@ -60,7 +60,9 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
     private sealed class MediadorDePrueba : IMediator
     {
-        public IReadOnlyList<PlantillaRequisitosResumenDto> Plantillas { get; init; } = [];
+        public IReadOnlyList<PlantillaRequisitosResumenDto> Plantillas { get; set; } = [];
+        public AltasPlantillasRequisitos? Altas { get; set; } = new(true, null, null);
+        public IReadOnlyList<CentroSelectorDto> Centros { get; set; } = [];
 
         public PlantillaRequisitosDto? Detalle { get; set; }
 
@@ -93,10 +95,10 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             return (TResponse)(request switch
             {
                 ObtenerPlantillasRequisitosQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
-                ObtenerPlantillasRequisitosQuery => new ResultadoPaginado<PlantillaRequisitosResumenDto>(Plantillas, Plantillas.Count, 1, 100),
+                ObtenerPlantillasRequisitosQuery => new PaginaPlantillasRequisitos(Plantillas, Plantillas.Count, 1, 100, Altas),
                 ObtenerPlantillaRequisitosPorIdQuery => (object?)Detalle!,
                 ObtenerCatalogoBaseQuery => new CatalogoBaseDto([new ActividadCatalogoDto(ActividadId, "A-1", "Mantenimiento industrial", [])], []),
-                ObtenerCentrosParaSelectorQuery => Array.Empty<CentroSelectorDto>() as IReadOnlyList<CentroSelectorDto>,
+                ObtenerCentrosParaSelectorQuery => Centros,
                 ObtenerTiposDocumentoQuery { ParaAltaNueva: true } => Tipos.Where(t => !Archivados.Contains(t.Id)).ToList() as IReadOnlyList<TipoDocumentoListaDto>,
                 ObtenerTiposDocumentoQuery => Tipos,
                 CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla.AnadirRequisitoAPlantillaCommand
@@ -134,7 +136,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             [
                 Requisito(ReqLegalId, TipoLegalId, OrigenRequisito.LegalN1, EntidadRequisito.Trabajador, ModoVigenciaRequisito.Fija, 12),
                 Requisito(ReqPropioId, TipoPropioId, OrigenRequisito.PropioTenant, EntidadRequisito.Trabajador),
-            ]);
+            ], PuedeEditar: true);
         var mediador = new MediadorDePrueba
         {
             Plantillas = conDatos
@@ -283,7 +285,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     public void Editar_requisito_sin_requisitos_enseña_el_estado_vacio()
     {
         var mediador = Preparar();
-        mediador.Detalle = new PlantillaRequisitosDto(PlantillaId, TipoPlantillaRequisitos.PorActividad, ActividadId, true, VersionPlantilla, []);
+        mediador.Detalle = new PlantillaRequisitosDto(PlantillaId, TipoPlantillaRequisitos.PorActividad, ActividadId, true, VersionPlantilla, [], PuedeEditar: true);
 
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
 
@@ -436,7 +438,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     {
         var mediador = Preparar();
         mediador.Detalle = new PlantillaRequisitosDto(
-            PlantillaId, TipoPlantillaRequisitos.ExigenciasClienteEmpresarial, Guid.NewGuid(), true, VersionPlantilla, []);
+            PlantillaId, TipoPlantillaRequisitos.ExigenciasClienteEmpresarial, Guid.NewGuid(), true, VersionPlantilla, [], PuedeEditar: true);
         var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Esta plantilla todavía no tiene requisitos."));
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
@@ -747,6 +749,103 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.FindAll("a[href*='anadir=true']").Should().BeEmpty();
         cut.FindAll("a[href*='editar=']").Should().BeEmpty();
         cut.FindAll("button").Where(b => b.TextContent.Trim() == "Retirar").Should().BeEmpty();
+    }
+
+    // Mutación: usar solo el rol y Activa para ofrecer enlaces y retirada en el listado.
+    [Theory]
+    [InlineData(TipoPlantillaRequisitos.PorActividad, false)]
+    [InlineData(TipoPlantillaRequisitos.PorRiesgo, false)]
+    [InlineData(TipoPlantillaRequisitos.PorRiesgo, true)]
+    [InlineData(TipoPlantillaRequisitos.DeCentro, true)]
+    public void La_plantilla_sigue_consultable_y_solo_se_ofrecen_las_acciones_del_detalle(
+        TipoPlantillaRequisitos tipo, bool puedeEditar)
+    {
+        var mediador = Preparar();
+        mediador.Plantillas = [mediador.Plantillas.Single() with { Tipo = tipo }];
+        mediador.Detalle = mediador.Detalle! with { Tipo = tipo, PuedeEditar = puedeEditar };
+
+        var cut = Cargada(Render<PlantillasRequisitos>());
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        cut.FindAll("a[href*='anadir=true']").Any().Should().Be(puedeEditar);
+        cut.FindAll("a[href*='editar=']").Any().Should().Be(puedeEditar);
+        cut.FindAll(".pl-cab-acciones button").Any(b => b.TextContent.Trim() == "Retirar").Should().Be(puedeEditar);
+    }
+
+    // Mutación: ocultar los botones pero abrir el panel por ?anadir o ?editar sin comprobar la capacidad.
+    [Theory]
+    [InlineData(TipoPlantillaRequisitos.PorActividad, false, false)]
+    [InlineData(TipoPlantillaRequisitos.PorRiesgo, false, true)]
+    [InlineData(TipoPlantillaRequisitos.PorActividad, true, false)]
+    [InlineData(TipoPlantillaRequisitos.DeCentro, true, true)]
+    public void El_enlace_directo_y_los_botones_respetan_la_edicion_efectiva(
+        TipoPlantillaRequisitos tipo, bool puedeEditar, bool editar)
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with { Tipo = tipo, PuedeEditar = puedeEditar };
+        var consulta = editar ? $"editar={ReqPropioId}" : "anadir=true";
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/plantillas/{PlantillaId}/requisitos?{consulta}");
+
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        if (editar) cut.Instance.Editar.Should().Be(ReqPropioId);
+        else cut.Instance.Anadir.Should().BeTrue();
+        cut.FindAll("[role=dialog]").Any().Should().Be(puedeEditar);
+        cut.FindAll("button[aria-label='Editar requisito Registro de entrega de EPI']").Any().Should().Be(puedeEditar);
+        if (!puedeEditar)
+            cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Añadir" || b.TextContent.Trim() == "Retirar");
+    }
+
+    // Mutación: conservar el panel anterior o dejar «Añadir» en el estado vacío de una plantilla de solo lectura.
+    [Fact]
+    public void Pasar_de_un_Centro_editable_a_una_plantilla_sin_requisitos_de_solo_lectura_cierra_la_edicion()
+    {
+        var mediador = Preparar();
+        mediador.Detalle = mediador.Detalle! with { Tipo = TipoPlantillaRequisitos.DeCentro };
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.Find("button[aria-label='Editar requisito Registro de entrega de EPI']").Click();
+        cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().ContainSingle());
+
+        var otra = Guid.NewGuid();
+        mediador.Detalle = new(otra, TipoPlantillaRequisitos.PorActividad, ActividadId, true, Guid.NewGuid(), [], PuedeEditar: false);
+        cut.Render(p => p.Add(c => c.Id, otra));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Esta plantilla todavía no tiene requisitos."));
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Añadir");
+    }
+
+    // Mutación: ofrecer todos los niveles y todos los Centros visibles, o seleccionar Actividad por defecto.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void El_alta_sin_plantillas_distingue_la_cartera_acotada_de_la_cobertura_del_Tenant(bool completa)
+    {
+        var mediador = Preparar(conDatos: false);
+        var centro = Guid.NewGuid();
+        mediador.Centros = [new(centro, "Planta Norte", "Delta", "Delta"), new(Guid.NewGuid(), "Almacén Sur", "Delta", "Delta")];
+        mediador.Altas = new(completa, completa ? null : new HashSet<Guid> { centro }, null);
+        var cut = Cargada(Render<PlantillasRequisitos>());
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+
+        var niveles = cut.FindAll("input[name=alta-nivel]");
+        var nombres = niveles.Select(n => n.ParentElement!.TextContent.Trim()).ToList();
+        nombres.Contains("Actividad").Should().Be(completa);
+        nombres.Contains("Riesgo").Should().Be(completa);
+        var opcionCentro = niveles.Single(n => n.ParentElement!.TextContent.Trim() == "Centro");
+        if (completa) opcionCentro.Change(true);
+        else opcionCentro.HasAttribute("checked").Should().BeTrue();
+        var selector = cut.Find("[role=dialog] select");
+        selector.TextContent.Should().Contain("Planta Norte");
+        selector.TextContent.Contains("Almacén Sur").Should().Be(completa);
+    }
+
+    // Mutación: mantener la acción de cabecera o de estado vacío sin capacidad de gestión.
+    [Fact]
+    public void Sin_capacidad_de_gestion_no_se_ofrece_el_alta_en_la_lista_vacia()
+    {
+        Preparar(conDatos: false).Altas = null;
+        var cut = Cargada(Render<PlantillasRequisitos>());
+        cut.Markup.Should().Contain("Todavía no hay plantillas de requisitos");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Añadir");
     }
 
     // ------------------------------------------------------------ Menú y autorización
