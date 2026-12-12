@@ -17,9 +17,6 @@ public class AutorizacionLecturaRepositorioFalso : IAutorizacionLecturaRepositor
     public List<AutorizacionLecturaDocumental> Autorizaciones { get; } = [];
     public List<AutorizacionLecturaTrabajador> Trabajadores { get; } = [];
 
-    public Task<AutorizacionLecturaDocumental?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Autorizaciones.FirstOrDefault(a => a.Id == id));
-
     public Task<IReadOnlyList<AutorizacionLecturaTrabajador>> ObtenerTrabajadoresAsync(
         Guid autorizacionId, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<AutorizacionLecturaTrabajador>>(
@@ -32,8 +29,6 @@ public class AutorizacionLecturaRepositorioFalso : IAutorizacionLecturaRepositor
     public void Agregar(AutorizacionLecturaDocumental autorizacion) => Autorizaciones.Add(autorizacion);
 
     public void AgregarTrabajador(AutorizacionLecturaTrabajador trabajador) => Trabajadores.Add(trabajador);
-
-    public void RetirarTrabajador(AutorizacionLecturaTrabajador trabajador) => Trabajadores.Remove(trabajador);
 }
 
 public class AutorizacionesLecturaQueryContextFalso(AutorizacionLecturaRepositorioFalso repositorio) : IAutorizacionesLecturaQueryContext

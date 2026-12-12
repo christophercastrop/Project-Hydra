@@ -15,7 +15,7 @@ using Xunit;
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 /// <summary>
-/// El alta de un contrato de acceso aplica en el servidor el mismo universo de Empresas contratistas que el selector del alta
+/// El alta de un contrato de acceso mantiene la autorización de escritura aunque el selector muestre más Empresas por A-2
 /// (AlcanceEmpresasContratistas, B-06): con Asignación de Cartera, su cartera más las contraparte libres (sin rol de Outbound en
 /// la fila ni Relación Empresarial); con papel Inbound, las contraparte libres y las Empresas contratistas de sus contratos de
 /// acceso, nunca un Cliente empresarial ni una Subcontrata de Outbound, tampoco sin relaciones (R2-01). Fuera de ese universo responde el mismo «no encontrado» que un Centro inexistente, sin el Id ni
@@ -81,7 +81,8 @@ public class CrearContratoAccesoAlcanceContratistaTests
         new CrearContratoAccesoCommandHandler(
                 _repositorio, _centros, _empresas, _contratos, alcance, new Usuario(papel),
                 new TenantActualFijo(sinTenant ? null : tenantSesion ?? _tenant), _unitOfWork, new AutorizacionInboundQuePermite())
-            .Handle(new CrearContratoAccesoCommand(_clienteA.Id, _centroDeA.Id, contratista.Id, Inicio, null, null), CancellationToken.None);
+            .Handle(new CrearContratoAccesoCommand(_clienteA.Id, _centroDeA.Id, contratista.Id, Inicio, null, null,
+                ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@contratista.example"), CancellationToken.None);
 
     private void DebeRechazarseSinNombrarla(Result<Guid> resultado, Empresa contratista)
     {
@@ -131,6 +132,15 @@ public class CrearContratoAccesoAlcanceContratistaTests
         var contratista = Por(nombre);
 
         DebeRechazarseSinNombrarla(await CrearAsync(contratista, CarteraSoloA()), contratista);
+    }
+
+    [Fact]
+    public async Task En_origen_ver_una_Empresa_por_un_contrato_visible_en_el_selector_no_autoriza_el_alta_con_ella()
+    {
+        _contratos.ListaContratos.Add(TenantDeEntidad.Fijar(
+            ContratoAcceso.Crear(_clienteA.Id, _centroDeA.Id, _subcontrataB.Id, Inicio.AddYears(-1), null, null), _tenant));
+
+        DebeRechazarseSinNombrarla(await CrearAsync(_subcontrataB, CarteraSoloA()), _subcontrataB);
     }
 
     // ── 3. Papel Inbound ─────────────────────────────────────────────────────────────────────────────────────────────────

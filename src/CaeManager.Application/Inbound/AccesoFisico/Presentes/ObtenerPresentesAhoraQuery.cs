@@ -4,6 +4,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using MediatR;
@@ -44,7 +45,7 @@ public sealed record PresentesAhoraDto(
 internal static class PresentesAhora
 {
     public static async Task<PresentesAhoraDto> LeerAsync(
-        IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IEmpresasQueryContext empresas,
+        IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IQueryable<Empresa> empresas,
         Guid centroId, CancellationToken cancellationToken)
     {
         // Una asignación de portería o una cartera ya calculada pueden sobrevivir a la baja lógica del Centro.
@@ -69,7 +70,7 @@ internal static class PresentesAhora
             return new PresentesAhoraDto(centroId, centro.Nombre, 0, [], []);
 
         var empresaIds = presentes.Select(p => p.EmpresaContratistaId).Distinct().ToList();
-        var razonesSociales = (await empresas.Empresas
+        var razonesSociales = (await empresas
                 .Where(e => empresaIds.Contains(e.Id))
                 .Select(e => new { e.Id, e.RazonSocial })
                 .ToListAsync(cancellationToken))
@@ -111,7 +112,8 @@ public class ObtenerPresentesAhoraDelCentroQueryHandler(
     ICentrosQueryContext centros,
     IEmpresasQueryContext empresas,
     IAlcanceDatosService alcanceDatos,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ICurrentUserService usuario)
     : IRequestHandler<ObtenerPresentesAhoraDelCentroQuery, PresentesAhoraDto>
 {
     public async Task<PresentesAhoraDto> Handle(ObtenerPresentesAhoraDelCentroQuery request, CancellationToken cancellationToken)
@@ -120,7 +122,9 @@ public class ObtenerPresentesAhoraDelCentroQueryHandler(
             || !await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken))
             return PresentesAhoraDto.Vacio(request.CentroId);
 
-        return await PresentesAhora.LeerAsync(bitacora, centros, empresas, request.CentroId, cancellationToken);
+        var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
+            empresas.Empresas, alcanceDatos, usuario, cancellationToken);
+        return await PresentesAhora.LeerAsync(bitacora, centros, presentables, request.CentroId, cancellationToken);
     }
 }
 
@@ -134,7 +138,11 @@ public record ObtenerPresentesAhoraEnPorteriaQuery(Guid CentroId) : IRequest<Pre
 /// (<c>ComprobadorCredencialEnCentro.PuedeOperarElCentroAsync</c>): sin <see cref="CapacidadInbound.ValidarInbound"/>, el Centro
 /// que el Gestor CAE le asignó (<c>UsuarioControlAccesoCentro</c>), porque ese rol no tiene Asignación de Cartera; con ella (un
 /// rol con escritura), el Centro dentro de su Asignación de Cartera. El usuario es el actual, nunca un parámetro. Sin capacidad,
-/// sin usuario o con un Centro fuera de ese criterio, el resultado es vacío, sin decir cuál falla. La proyección es la misma que la del Gestor CAE (nombre, Empresa contratista y hora de entrada).
+/// sin usuario o con un Centro fuera de ese criterio, el resultado es vacío, sin decir cuál falla. Proyecta nombre, Empresa
+/// contratista y hora de entrada, como la del Gestor CAE, con una diferencia autorizada: aquí la razón social sale siempre, sin
+/// el ámbito de lectura de Empresas que <see cref="ObtenerPresentesAhoraDelCentroQueryHandler"/> aplica por la decisión A-2
+/// (la portería identifica a quien entra). La excepción es de esta consulta, no del rol: la usa la pantalla de portería, que
+/// solo admite el rol Control de acceso.
 /// </summary>
 public class ObtenerPresentesAhoraEnPorteriaQueryHandler(
     IBitacoraAccesoQueryContext bitacora,
@@ -161,6 +169,6 @@ public class ObtenerPresentesAhoraEnPorteriaQueryHandler(
         if (!puede)
             return PresentesAhoraDto.Vacio(request.CentroId);
 
-        return await PresentesAhora.LeerAsync(bitacora, centros, empresas, request.CentroId, cancellationToken);
+        return await PresentesAhora.LeerAsync(bitacora, centros, empresas.Empresas, request.CentroId, cancellationToken);
     }
 }
