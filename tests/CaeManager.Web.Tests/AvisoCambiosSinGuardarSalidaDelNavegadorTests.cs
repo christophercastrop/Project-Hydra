@@ -251,6 +251,7 @@ public class AvisoCambiosSinGuardarSalidaDelNavegadorTests : BunitContext
         RecorridosReanudados.Should().Be(1);
         (await ConsultarDetalladoAsync(cut, esRecorrido: true)).Should().Be(ResultadoConsultaSalida.Detenida, "terminado el descarte, el hueco se cierra");
     }
+
     [Fact]
     public async Task Escribir_un_filtro_de_la_propia_pagina_en_la_url_no_pregunta_aunque_haya_cambios()
     {

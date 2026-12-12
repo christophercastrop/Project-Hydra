@@ -283,7 +283,9 @@
             else if (estado.tipo === 'reanudando') estado = LIBRE;
             terminarObjetivo();
             return;
-        }        if (!guardia) return;
+        }
+
+        if (!guardia) return;
 
         const destino = location.href;
         const nuevo = function (vista) { return { destino: destino, destinoKey: clave, estado: evento.state, vista: vista }; };
