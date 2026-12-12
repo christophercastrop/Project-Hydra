@@ -117,6 +117,7 @@
     private IReadOnlyList<InformacionCentroTecFilaDto>? _filas;
     private IReadOnlyList<PestanaDefinicion> _pestanas = [];
     private bool _cargando = true;
+    private bool _desechado;
     private bool _ocupado;
     private bool _errorDescarga;
     private string? _errorAcuse;
@@ -148,7 +149,11 @@
             _filas = await Servicio.ListarAsync();
             _pestanas = _filas.Select(f => new PestanaDefinicion(f.VersionId.ToString(), RotuloVersion(f))).ToList();
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (OperationCanceledException) when (_desechado)
+        {
+            return;
+        }
+        catch (Exception excepcion)
         {
             Registro.LogError(excepcion, "No se ha podido cargar la Información del Centro del Tenant TEC.");
             if (!conservarSiFalla)
@@ -270,7 +275,11 @@
             await CargarAsync(conservarSiFalla: true);
             SincronizarFormulario();
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (OperationCanceledException) when (_desechado)
+        {
+            return;
+        }
+        catch (Exception excepcion)
         {
             Registro.LogWarning(excepcion, "No se ha podido registrar el acuse de la versión {VersionId}.", fila.VersionId);
             _errorAcuse = TextosTipo["ErrorGuardar"].Value;
@@ -303,7 +312,11 @@
             using var referencia = new DotNetStreamReference(new MemoryStream(pdf.Contenido, writable: false));
             await _modulo.InvokeVoidAsync("descargarPdf", pdf.Nombre, referencia);
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (OperationCanceledException) when (_desechado)
+        {
+            return;
+        }
+        catch (Exception excepcion)
         {
             Registro.LogWarning(excepcion, "No se ha podido descargar la versión {VersionId} de la Información del Centro.", fila.VersionId);
             _errorDescarga = true;
@@ -316,6 +329,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _desechado = true;
         if (_modulo is not null)
         {
             try

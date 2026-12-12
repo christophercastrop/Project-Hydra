@@ -244,10 +244,11 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
 
         QuienLeeDto? deTec;
         await using (var contexto = Contexto(_tec.Id, _usuarioTec))
-            deTec = await Quien(contexto, Usuario(_tec.Id, _usuarioTec)).Handle(new ObtenerQuienLeeQuery(), default);
+            deTec = await Quien(contexto, Usuario(_tec.Id, _usuarioTec), _tec.Id).Handle(new ObtenerQuienLeeQuery(), default);
 
         deTec.Should().NotBeNull();
-        deTec!.Consentimiento!.VersionTexto.Should().Be("v1", "el consentimiento de OTRO_TEC no es el de TEC");
+        deTec!.TieneCuentaPropiaAdministradora.Should().BeTrue();
+        deTec.Consentimiento!.VersionTexto.Should().Be("v1", "el consentimiento de OTRO_TEC no es el de TEC");
         var tceDesdeTec = deTec.TenantsTce.Should().ContainSingle().Subject;
         tceDesdeTec.TenantTceId.Should().Be(_tce.Id);
         tceDesdeTec.RevocadaEnUtc.Should().BeNull("la revocación de OTRO_TEC no es de TEC");
@@ -258,7 +259,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
 
         QuienLeeDto? deOtro;
         await using (var contexto = Contexto(_otroTec.Id, _usuarioOtroTec))
-            deOtro = await Quien(contexto, Usuario(_otroTec.Id, _usuarioOtroTec)).Handle(new ObtenerQuienLeeQuery(), default);
+            deOtro = await Quien(contexto, Usuario(_otroTec.Id, _usuarioOtroTec), _otroTec.Id).Handle(new ObtenerQuienLeeQuery(), default);
 
         deOtro!.Consentimiento!.VersionTexto.Should().Be("otro-v7");
         var tceDesdeOtro = deOtro.TenantsTce.Should().ContainSingle().Subject;
@@ -298,7 +299,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
             vinculado.FechaFin.Should().BeNull();
             vinculado.FechaCierreReal.Should().Be(ayer, "la función real devuelve el cierre real, que es donde corta el gate D10");
 
-            var quien = await Quien(contexto, Usuario(_tec.Id, _usuarioTec)).Handle(new ObtenerQuienLeeQuery(), default);
+            var quien = await Quien(contexto, Usuario(_tec.Id, _usuarioTec), _tec.Id).Handle(new ObtenerQuienLeeQuery(), default);
             var tce = quien!.TenantsTce.Should().ContainSingle().Subject;
             tce.Estado.Should().Be(EstadoLecturaTenantTce.SinContratoEnVigor);
             tce.Contratos.Should().ContainSingle().Which.EnVigor.Should().BeFalse("el cierre real ya pasó");
@@ -323,8 +324,9 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         new(repositorio ?? new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
             new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant));
 
-    private static ObtenerQuienLeeQueryHandler Quien(CaeManagerDbContext c, ICurrentUserService u) =>
-        new(c, new LectorContratosVinculadosTecEnBase(c), c, new DirectorioSinNombres(), u, new PuertaQuePermite());
+    private static ObtenerQuienLeeQueryHandler Quien(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
+        new(c, new LectorContratosVinculadosTecEnBase(c), c, new DirectorioSinNombres(), u, new PuertaQuePermite(),
+            new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant));
 
     /// <summary>El predicado real de cuenta Administrador del propio Tenant (B9-2), leído en Identity bajo la misma conexión.</summary>
     private static AdministradorDelTenantPropietarioEnBase Cuentas(CaeManagerDbContext c, Guid tenant) =>

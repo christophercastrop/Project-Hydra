@@ -73,6 +73,8 @@ public class SenalInbound : EntidadConTenant
     {
         if (EstaProcesada)
             throw new InvalidOperationException("La señal ya estaba procesada.");
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
         if (ahoraUtc < CreadaEnUtc)
             throw new ArgumentException("La señal no se procesa antes de nacer.", nameof(ahoraUtc));
 
