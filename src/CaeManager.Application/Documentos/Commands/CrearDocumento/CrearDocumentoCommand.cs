@@ -177,8 +177,10 @@ public class CrearDocumentoCommandHandler(
         // OWASP ASVS 4.0.3 V12.1/V12.2: la clave de archivo ya está almacenada, pero quien la manda al comando puede no
         // haber validado su contenido (el formulario web lo hace en el cliente, otros llamadores no). Se comprueba aquí
         // la firma del contenido real, tras el alcance para no leer archivos a quien ni ve al propietario.
-        if (!string.IsNullOrWhiteSpace(request.ArchivoUrl)
-            && !await verificadorArchivo.EsDocumentoValidoAsync(request.ArchivoUrl, cancellationToken))
+        // «Seguir sin archivo» admite null y la cadena vacía. Una clave de solo espacios o U+FEFF es inválida.
+        if (!string.IsNullOrEmpty(request.ArchivoUrl)
+            && (request.ArchivoUrl.All(c => char.IsWhiteSpace(c) || c == '\uFEFF')
+                || !await verificadorArchivo.EsDocumentoValidoAsync(request.ArchivoUrl, cancellationToken)))
             return Result.Fallo<Guid>(Error.Crear("Documento.ArchivoNoValido", ValidadorFirmaArchivo.MensajeDocumentoNoValido));
 
         // Un Documento de Empresa se acredita en los accesos de plataforma de los Centros de su Empresa (regla A-1):
