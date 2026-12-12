@@ -91,6 +91,12 @@ public class BitacoraIngresosPantallaTests : BunitContext
             return (TResponse)(request switch
             {
                 ObtenerBitacoraIngresosQuery when FallaLaBitacora => throw new InvalidOperationException("sin bitácora"),
+                ObtenerBitacoraIngresosQuery { SoloOpciones: true } => new BitacoraIngresosDto(
+                    new ResultadoPaginado<IngresoBitacoraDto>([], 0, 1, 25), 0)
+                {
+                    Centros = [new(CentroId, "Planta Zaragoza Norte"), new(Guid.NewGuid(), "Nave sur")],
+                    EmpresasContratistas = [new(EmpresaId, "Montajes Moncayo S.L."), new(Guid.NewGuid(), "Instalaciones del Sur")],
+                },
                 ObtenerBitacoraIngresosQuery q => new BitacoraIngresosDto(
                     new ResultadoPaginado<IngresoBitacoraDto>(Selector?.Invoke(q) ?? Ingresos, Total, q.Pagina, q.TamanoPagina), SinSalida),
                 ObtenerInformePermanenciaQuery => Informe,
@@ -321,13 +327,14 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Las_opciones_de_Centro_y_Empresa_salen_de_los_contratos_de_acceso_visibles()
+    public void Las_opciones_de_Centro_y_Empresa_incluyen_ingresos_que_no_estan_en_la_pagina()
     {
-        Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 25);
         var cut = Cargada();
 
-        Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Texto).Should().Equal("Planta Zaragoza Norte");
-        Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Equal("Montajes Moncayo S.L.");
+        Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Texto).Should().Equal("Nave sur", "Planta Zaragoza Norte");
+        Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Equal("Instalaciones del Sur", "Montajes Moncayo S.L.");
+        mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Should().BeEmpty();
     }
 
     [Fact]

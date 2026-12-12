@@ -123,6 +123,28 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Las_opciones_de_los_filtros_se_traducen_a_SQL_sin_repetir_y_con_la_cartera()
+    {
+        await EntrarAsync(_tceX, _usuarioX, _a, A(8));
+        await EntrarAsync(_tceX, _usuarioX, _a, A(10));
+        await EntrarAsync(_tceX, _usuarioX, _b, A(9));
+        // Y tiene una Empresa contratista con la misma razón social: si cruzara a X, saldría un tercer nombre.
+        await EntrarAsync(_tceY, _usuarioY, _y, A(7));
+        var soloOpciones = new ObtenerBitacoraIngresosQuery(TamanoPagina: 1) { SoloOpciones = true };
+
+        var todo = await ConsultarAsync(_tceX, _usuarioX, soloOpciones);
+        var conCarteraA = await ConsultarAsync(_tceX, _usuarioX, soloOpciones, [_a.ClienteEmpresarialId]);
+
+        todo.Centros.Should().BeEquivalentTo(
+            [new OpcionFiltroBitacoraDto(_a.Sitio.CentroId, "Nave logística norte"), new OpcionFiltroBitacoraDto(_b.Sitio.CentroId, "Planta sur")],
+            "las opciones salen de todos los ingresos visibles, no de la página de tamaño 1");
+        todo.EmpresasContratistas.Select(e => e.Nombre).Should().BeEquivalentTo("Montajes Moncayo S.L.", "Otra contratista S.L.");
+        conCarteraA.Centros.Should().ContainSingle().Which.Nombre.Should().Be("Nave logística norte");
+        conCarteraA.EmpresasContratistas.Should().ContainSingle()
+            .Which.Should().Be(new OpcionFiltroBitacoraDto(_a.Sitio.EmpresaContratistaId, "Montajes Moncayo S.L."));
+    }
+
+    [Fact]
     public async Task El_informe_de_permanencia_resume_el_mismo_universo_con_su_emparejado_y_su_cartera()
     {
         var cerrada = await EntrarAsync(_tceX, _usuarioX, _a, A(8));

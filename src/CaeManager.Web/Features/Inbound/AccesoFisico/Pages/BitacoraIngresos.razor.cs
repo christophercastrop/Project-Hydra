@@ -1,9 +1,7 @@
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
-using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Exportacion;
-using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 
@@ -22,7 +20,6 @@ public partial class BitacoraIngresos
     private const string SinDato = "—";
 
     [Inject] private IMediator Mediator { get; set; } = default!;
-    [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
 
     private IReadOnlyList<IngresoBitacoraDto> _ingresos = [];
     private IReadOnlyList<OpcionEstado> _opcionesCentro = [];
@@ -123,17 +120,14 @@ public partial class BitacoraIngresos
         await CargarAsync();
     }
 
-    // shortcut: las opciones de Centro y de Empresa contratista salen de los contratos de acceso que el usuario ve, no de los
-    // ingresos; un Centro o una Empresa sin contrato de acceso no se puede filtrar. Mejorar con una lectura propia de la bitácora.
     // Si la lectura falla, los filtros de Centro y Empresa quedan vacíos y el resto de la pantalla sigue funcionando.
     private async Task CargarOpcionesAsync()
     {
         try
         {
-            var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery());
-            var filas = await Resolutor.ResolverAsync(contratos);
-            _opcionesCentro = Opciones(filas.Where(f => f.CentroNombre is not null).Select(f => (f.Contrato.CentroId, f.CentroNombre!)));
-            _opcionesEmpresa = Opciones(filas.Where(f => f.EmpresaNombre is not null).Select(f => (f.Contrato.EmpresaContratistaId, f.EmpresaNombre!)));
+            var opciones = await Mediator.Send(new ObtenerBitacoraIngresosQuery { SoloOpciones = true });
+            _opcionesCentro = Opciones(opciones.Centros);
+            _opcionesEmpresa = Opciones(opciones.EmpresasContratistas);
         }
         catch (Exception)
         {
@@ -142,9 +136,8 @@ public partial class BitacoraIngresos
         }
     }
 
-    private static IReadOnlyList<OpcionEstado> Opciones(IEnumerable<(Guid Id, string Nombre)> origen) =>
-        origen.GroupBy(o => o.Id)
-            .Select(g => new OpcionEstado(g.Key.ToString(), g.First().Nombre))
+    private static IReadOnlyList<OpcionEstado> Opciones(IEnumerable<OpcionFiltroBitacoraDto> origen) =>
+        origen.Select(o => new OpcionEstado(o.Id.ToString(), o.Nombre))
             .OrderBy(o => o.Texto, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
