@@ -32,14 +32,18 @@ namespace CaeManager.Application.Tests.Inbound.InformacionCentro;
 /// descarga solo sirve el contenido cuya huella es la publicada). El alcance entre Tenants de las funciones definer y el
 /// almacén real los prueba <c>InformacionCentroBajoRuntimeTests</c> en CI.
 /// </summary>
-public class InformacionCentroHandlersTests
+public class InformacionCentroHandlersTests : IDisposable
 {
     private const string Administrador = "Administrador";
 
     private readonly Guid _tce = Guid.NewGuid();
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly CentrosQueryContextFalso _centros = new();
-    private readonly FileStorageServiceFalso _almacen = new();
+    private readonly AlmacenQueAnotaLaVia _almacen = new();
+    // Lo que retiene el formulario: una reserva real del PDF, que el handler hace crecer al guardar y reduce al terminar.
+    private readonly PresupuestoMemoriaDocumentos _presupuesto = new(
+        Microsoft.Extensions.Options.Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+    private readonly ReservaMemoriaDocumentos _reserva;
     private readonly RepositorioFalso _repositorio = new();
     private readonly UnitOfWorkFalso _unidad = new();
     private readonly Centro _centro;
@@ -47,10 +51,14 @@ public class InformacionCentroHandlersTests
     public InformacionCentroHandlersTests()
     {
         _almacen.TenantId = _tce;
+        _presupuesto.TryReservar(Pdf.Length, out _reserva).Should().BeTrue();
+        _almacen.Reservado = () => _presupuesto.Reservado;
         var cliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
         _centro = TenantDeEntidad.Fijar(new Centro(cliente.Id, cliente.Id, "Nave norte"), _tce);
         _centros.ListaCentros.Add(_centro);
     }
+
+    public void Dispose() => _reserva.Dispose();
 
     private static byte[] Pdf => "%PDF-1.4 contenido"u8.ToArray();
 
@@ -74,7 +82,7 @@ public class InformacionCentroHandlersTests
 
     private PublicarInformacionCentroCommand Comando(byte[]? contenido = null, string nombreArchivo = "Normas de seguridad.pdf") =>
         new(_centro.Id, "Normas de seguridad", TipoInformacionCentro.InformacionRiesgos, ModalidadAcuseInformacion.Firmado,
-            contenido ?? Pdf, nombreArchivo);
+            contenido ?? Pdf, nombreArchivo, _reserva);
 
     private DocumentoInformacionCentro DocumentoPublicado()
     {
@@ -133,7 +141,7 @@ public class InformacionCentroHandlersTests
         documento.VersionVigente.ArchivoUrl.Should().NotBe(deOtroCentro);
 
         (await PublicarVersion().Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva),
             CancellationToken.None)).EsExitoso.Should().BeTrue();
         documento.Versiones.Select(v => v.ArchivoUrl).Should().OnlyHaveUniqueItems().And.NotContain(deOtroCentro);
         _almacen.ArchivosGuardados.Should().Be(3, "el PDF de otro Centro y uno nuevo por cada publicación");
@@ -205,7 +213,7 @@ public class InformacionCentroHandlersTests
 
         var accion = version
             ? FluentActions.Awaiting(() => PublicarVersion().Handle(
-                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version), CancellationToken.None))
+                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva), CancellationToken.None))
             : FluentActions.Awaiting(() => Publicar().Handle(Comando(), CancellationToken.None));
 
         await accion.Should().ThrowExactlyAsync<DbUpdateException>("se relanza la excepción del alta");
@@ -227,7 +235,7 @@ public class InformacionCentroHandlersTests
 
         var accion = version
             ? FluentActions.Awaiting(() => PublicarVersion().Handle(
-                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version), CancellationToken.None))
+                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva), CancellationToken.None))
             : FluentActions.Awaiting(() => Publicar().Handle(Comando(), CancellationToken.None));
 
         await accion.Should().ThrowExactlyAsync<InvalidOperationException>();
@@ -246,7 +254,7 @@ public class InformacionCentroHandlersTests
         (await Publicar().Handle(Comando(), vigente.Token)).EsExitoso.Should().BeTrue();
         _unidad.TokensDeGuardado.Should().Equal([CancellationToken.None], "el alta, una vez empezada, no se cancela");
 
-        var archivo = await ArchivosInformacionCentro.GuardarSiEsValidoAsync(Pdf, "v2.pdf", _tce, _almacen, CancellationToken.None);
+        var archivo = await ArchivosInformacionCentro.GuardarSiEsValidoAsync(Pdf, "v2.pdf", _tce, _almacen, _reserva, CancellationToken.None);
         using var cancelada = new CancellationTokenSource();
         await cancelada.CancelAsync();
         await FluentActions.Awaiting(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
@@ -257,42 +265,45 @@ public class InformacionCentroHandlersTests
         _almacen.ArchivosGuardados.Should().Be(1, "el PDF de la publicación cancelada se borra; queda solo el publicado");
     }
 
-    /// <summary>
-    /// Quien publica retiene el PDF con su reserva durante el Command: el guardado va por la vía que no lo copia ni espera
-    /// con esa reserva retenida (<see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>), con el mismo array, sin
-    /// tocarlo.
-    /// </summary>
-    [Fact]
-    public async Task El_pdf_publicado_se_guarda_por_la_via_del_contenido_reservado_sin_copiarlo_ni_tocarlo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_alta_y_la_version_prestan_al_almacen_el_mismo_PDF_con_su_reserva(bool version)
     {
-        var almacen = new AlmacenQueAnotaLaVia { TenantId = _tce };
         var pdf = Pdf;
         var original = pdf.ToArray();
+        if (version)
+        {
+            var documento = DocumentoPublicado();
+            var comando = new PublicarVersionInformacionCentroCommand(documento.Id, pdf, "v2.pdf", "Cambio", documento.Version, _reserva);
+            (await PublicarVersion().Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        }
+        else
+            (await Publicar().Handle(Comando(pdf), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
-        var archivo = await ArchivosInformacionCentro.GuardarSiEsValidoAsync(pdf, "v2.pdf", _tce, almacen, CancellationToken.None);
-
-        archivo.Should().NotBeNull();
-        almacen.ContenidosReservados.Should().ContainSingle().Which.Should().BeSameAs(pdf);
-        almacen.GuardadosPorFlujo.Should().Be(0, "el flujo obligaría al almacén real a copiar el PDF y a esperar hueco");
+        _almacen.ContenidosReservados.Should().ContainSingle().Which.Should().BeSameAs(pdf);
+        _almacen.ReservadoAlGuardar.Should().Equal([FlujoConReservaDeGuardado.Pico(pdf.Length)],
+            "durante la escritura, la misma reserva cubre el cifrado; no hay otra");
+        _reserva.Bytes.Should().Be(pdf.Length, "terminada la escritura, el suplemento del cifrado se devuelve (Codex, #534)");
+        _presupuesto.Reservado.Should().Be(pdf.Length, "el formulario conserva la reserva del PDF");
         pdf.Should().Equal(original, "el PDF sigue siendo de quien publica, que lo recupera si la publicación se rechaza");
     }
 
     private sealed class AlmacenQueAnotaLaVia : FileStorageServiceFalso, IFileStorageService
     {
         public List<byte[]> ContenidosReservados { get; } = [];
-        public int GuardadosPorFlujo { get; private set; }
+        public List<long> ReservadoAlGuardar { get; } = [];
+        public Func<long>? Reservado { get; set; }
 
         Task<string> IFileStorageService.GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken)
         {
-            GuardadosPorFlujo++;
+            if (contenido is FlujoConReservaDeGuardado reservado)
+            {
+                ReservadoAlGuardar.Add(Reservado?.Invoke() ?? -1);
+                ContenidosReservados.Add(reservado.TomarContenido());
+                reservado.Position = 0;
+            }
             return GuardarAsync(contenido, nombreArchivoOriginal, cancellationToken);
-        }
-
-        Task<string> IFileStorageService.GuardarContenidoReservadoAsync(
-            byte[] contenido, string nombreArchivoOriginal, CancellationToken cancellationToken)
-        {
-            ContenidosReservados.Add(contenido);
-            return GuardarAsync(new MemoryStream(contenido, writable: false), nombreArchivoOriginal, cancellationToken);
         }
     }
 
@@ -302,13 +313,13 @@ public class InformacionCentroHandlersTests
         var documento = DocumentoPublicado();
 
         var conflicto = await PublicarVersion().Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambia el punto de reunión", Guid.NewGuid()),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambia el punto de reunión", Guid.NewGuid(), _reserva),
             CancellationToken.None);
         conflicto.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         _almacen.ArchivosGuardados.Should().Be(0, "el conflicto se detecta antes de guardar el PDF");
 
         var resultado = await PublicarVersion().Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambia el punto de reunión", documento.Version),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambia el punto de reunión", documento.Version, _reserva),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -328,9 +339,9 @@ public class InformacionCentroHandlersTests
     {
         var validador = new PublicarVersionInformacionCentroCommandValidator();
 
-        validador.Validate(new PublicarVersionInformacionCentroCommand(Guid.NewGuid(), Pdf, "v2.pdf", "Cambio", Guid.Empty))
+        validador.Validate(new PublicarVersionInformacionCentroCommand(Guid.NewGuid(), Pdf, "v2.pdf", "Cambio", Guid.Empty, _reserva))
             .Errors.Should().Contain(e => e.PropertyName == nameof(PublicarVersionInformacionCentroCommand.Version));
-        validador.Validate(new PublicarVersionInformacionCentroCommand(Guid.NewGuid(), Pdf, "v2.pdf", "Cambio", Guid.NewGuid()))
+        validador.Validate(new PublicarVersionInformacionCentroCommand(Guid.NewGuid(), Pdf, "v2.pdf", "Cambio", Guid.NewGuid(), _reserva))
             .IsValid.Should().BeTrue();
     }
 
@@ -341,7 +352,7 @@ public class InformacionCentroHandlersTests
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [], centroIdsParaGestion: []);
 
         var resultado = await PublicarVersion(alcance).Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva),
             CancellationToken.None);
 
         resultado.Error.Should().Be(InformacionCentroErrores.DocumentoNoEncontrado);

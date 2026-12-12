@@ -725,7 +725,7 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         public RetirarTrabajadorContratoAccesoCommandHandler Retirar() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
-                new DecisionesTenantTecRepository(C), C, C, TimeProvider.System);
+                new DecisionesTenantTecRepository(C), new TransaccionDeComando(C), C, C, TimeProvider.System);
 
         public DarConsentimientoLecturaCommandHandler Dar() =>
             new(new ConsentimientoLecturaRepository(C), U, TimeProvider.System, C, new PuertaQuePermite(), C, TenantActual(), Cuentas());

@@ -182,6 +182,7 @@ public static class InboundTenantTecServiceCollectionExtensions
         servicios.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
         servicios.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();
         servicios.AddScoped<ICarnesTenantTec, CarnesTenantTecConBackend>();
+        servicios.AddScoped<IInformacionCentroTenantTec, InformacionCentroTenantTecConBackend>();
         servicios.AddScoped<IIngresosTenantTec, IngresosTenantTecConBackend>();
         servicios.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecConBackend>();
         servicios.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();

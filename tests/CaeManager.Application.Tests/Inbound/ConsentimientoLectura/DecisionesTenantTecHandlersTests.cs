@@ -631,6 +631,31 @@ public class DecisionesTenantTecHandlersTests
     }
 
     [Fact]
+    public async Task Retirar_toma_el_cerrojo_de_la_pareja_dentro_de_la_transaccion_y_antes_de_retirar()
+    {
+        var trabajador = Guid.NewGuid();
+        var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
+            _tenantTce, _activo.ContratoAccesoId, _activo.CentroId, trabajador, Guid.NewGuid(), DateTime.UtcNow.AddMinutes(-5));
+        _repositorio.Asignaciones.Add(asignacion);
+        _repositorio.EnTransaccion = () => _transaccion.Ejecutadas > _transaccion.Confirmadas + _transaccion.Deshechas;
+
+        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(asignacion.Id), default)).EsExitoso.Should().BeTrue();
+
+        // La emisión de la credencial toma el mismo cerrojo compartido: sin él, podría guardarse con la asignación ya retirada.
+        _repositorio.Bloqueos.Should().Equal([(_activo.ContratoAccesoId, trabajador, false, true)]);
+        _transaccion.Confirmadas.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Retirar_sin_asignacion_vigente_no_toma_el_cerrojo()
+    {
+        (await Retirar().Handle(new RetirarTrabajadorContratoAccesoCommand(Guid.NewGuid()), default))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.AsignacionNoEncontrada.Codigo);
+
+        _repositorio.Bloqueos.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Dos_retiradas_a_la_vez_dejan_pasar_una()
     {
         var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
@@ -1005,7 +1030,8 @@ public class DecisionesTenantTecHandlersTests
     private RetirarTrabajadorContratoAccesoCommandHandler Retirar(
         ICurrentUserService? usuario = null, IAutorizacionInbound? puerta = null, IActorAuditoria? actor = null) =>
         new(puerta ?? new PuertaQuePermite(), _sesion, actor ?? new ActorFijo(ActorAuditoria.Normal(Guid.NewGuid())),
-            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _repositorio, _unitOfWork, _descarte, TimeProvider.System);
+            usuario ?? Admin(), new TenantActualFalso(_tenantPropio), _cuentas, _repositorio, _transaccion, _unitOfWork, _descarte,
+            TimeProvider.System);
 
     private async Task<List<Error>> EjecutarTodosAsync(ICurrentUserService usuario, IAutorizacionInbound puerta, IActorAuditoria? actor = null) =>
     [
@@ -1066,6 +1092,17 @@ public class DecisionesTenantTecHandlersTests
             Task.FromResult(Asignaciones.FirstOrDefault(a => a.Id == asignacionId));
 
         public void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion) => Asignaciones.Add(asignacion);
+
+        public Func<bool> EnTransaccion { get; set; } = () => false;
+        public List<(Guid ContratoAccesoId, Guid TrabajadorId, bool YaRetirada, bool EnTransaccion)> Bloqueos { get; } = [];
+
+        public Task BloquearAsignacionParaRetirarAsync(Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default)
+        {
+            Bloqueos.Add((contratoAccesoId, trabajadorId,
+                Asignaciones.Any(a => a.ContratoAccesoId == contratoAccesoId && a.TrabajadorId == trabajadorId && !a.EstaVigente),
+                EnTransaccion()));
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class LectorFalso : ILectorContratosVinculadosTec
