@@ -330,8 +330,9 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         guardado.CodigoConvenio.Should().Be(Convenio);
         guardado.CodigosActividades.Should().Equal("soldadura");
         guardado.CodigosRiesgos.Should().Equal("polvo");
+        // Entity.Equals solo compara la identidad: por miembros se ven también el contenido y el token.
         (await tec.PerfilesTrabajador.AsNoTracking().SingleAsync(p => p.Id == vigente)).Should().BeEquivalentTo(deHoy,
-            "D-1: la versión vigente hoy no cambia");
+            opciones => opciones.ComparingByMembers<PerfilTrabajador>(), "D-1: la versión vigente hoy no cambia");
 
         var registros = await tec.RegistrosAuditoria.Where(r => r.EntidadId == perfil).ToListAsync();
         registros.Select(r => r.Accion).Should().BeEquivalentTo(["Creado", "Modificado"]);
@@ -442,7 +443,8 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
         var versiones = await tec.PerfilesTrabajador.AsNoTracking().OrderBy(p => p.VigenteDesde).ToListAsync();
         versiones.Select(p => p.Id).Should().Equal(deHoy, tercera.Id);
-        versiones[1].Should().BeEquivalentTo(tercera, "la tercera declaración conserva su contenido y su token");
+        versiones[1].Should().BeEquivalentTo(tercera, opciones => opciones.ComparingByMembers<PerfilTrabajador>(),
+            "la tercera declaración conserva su contenido y su token");
     }
 
     [Theory]
@@ -531,7 +533,8 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
 
         ayer.Lecturas.Should().Be(1, "el comando calculó la sucesora con el día anterior al de la base");
         resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
-        (await tec.PerfilesTrabajador.AsNoTracking().SingleAsync()).Should().BeEquivalentTo(vigente);
+        (await tec.PerfilesTrabajador.AsNoTracking().SingleAsync()).Should().BeEquivalentTo(vigente,
+            opciones => opciones.ComparingByMembers<PerfilTrabajador>());
     }
 
     [Fact]
