@@ -237,6 +237,33 @@ public class ConfiguracionInboundTenantApplicationTests
         dto.Historial.Should().OnlyContain(h => h.Ajuste == "C-2" && h.CambiadoPorUsuarioId == _usuario.Id);
     }
 
+    [Fact]
+    public async Task El_historial_continua_por_version_sin_repetir_ni_saltar_cambios_si_se_inserta_otro()
+    {
+        var guardada = ConfiguracionInboundTenant.PorOmision();
+        for (var version = 1; version <= 101; version++)
+            guardada.CambiarModo(CadenaInbound.ContratoFinalizado, version % 2 == 1 ? ModoCadena.Activa : ModoCadena.Apagada,
+                _usuario.Id, Ahora.UtcDateTime);
+        var otra = ConfiguracionInboundTenant.PorOmision();
+        otra.CambiarModo(CadenaInbound.CierreDelDia, ModoCadena.Activa, Guid.NewGuid(), Ahora.UtcDateTime);
+        List<CambioConfiguracionInbound> cambios = [.. guardada.Historial, .. otra.Historial];
+        var consulta = QueryHandler(new QueryContextFalso([guardada], cambios));
+
+        var primera = await consulta.Handle(new ObtenerConfiguracionInboundQuery(), default);
+        primera!.Historial.Select(c => c.VersionNueva).Should().Equal(Enumerable.Range(2, 100).Reverse());
+
+        guardada.CambiarModo(CadenaInbound.ContratoFinalizado, ModoCadena.Apagada, _usuario.Id, Ahora.UtcDateTime);
+        cambios.Add(guardada.Historial[^1]);
+        var segunda = await consulta.Handle(new ObtenerConfiguracionInboundQuery
+        {
+            AntesDeVersion = primera.Historial[^1].VersionNueva,
+        }, default);
+
+        segunda!.NumeroVersion.Should().Be(102);
+        segunda.Historial.Should().ContainSingle().Which.VersionNueva.Should().Be(1);
+        segunda.Historial.Single().CambiadoPorUsuarioId.Should().Be(_usuario.Id);
+    }
+
     [Theory]
     [InlineData("GestorCae", PapelActivo.TenantDeOrigen, true)]
     [InlineData("Consulta", PapelActivo.TenantDeOrigen, true)]

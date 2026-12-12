@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.InformacionCentro;
@@ -20,6 +21,10 @@ public class InformacionDelCentroConBackendTests
     private static readonly Guid Documento = Guid.NewGuid();
     private static readonly Guid Centro = Guid.NewGuid();
     private static readonly Guid Token = Guid.NewGuid();
+
+    private static ValueTask<ReservaMemoriaDocumentos> ReservarAsync(byte[] pdf) =>
+        new PresupuestoMemoriaDocumentos(Microsoft.Extensions.Options.Options.Create(new OpcionesPresupuestoMemoriaDocumentos()),
+            TimeProvider.System).ReservarAsync(FlujoConReservaDeGuardado.Pico(pdf.Length));
 
     private sealed class MediadorFalso : IMediator
     {
@@ -96,6 +101,7 @@ public class InformacionDelCentroConBackendTests
         d.Token.Should().Be(Token);
         d.Fecha.Should().Be(new DateOnly(2026, 12, 2));
         d.Versiones.Select(v => (v.Version, v.Cambio)).Should().Equal(("v2", "Nuevo punto de encuentro"), ("v1", "Primera versión"));
+        d.Versiones.Select(v => v.Id).Should().Equal([v2.Id, v1.Id], "el aviso reconoce la versión publicada por su Id");
         d.Empresas.Select(e => e.Empresa).Should().Equal(["Electro Aragón S.L.", "Montajes Moncayo S.L."],
             "solo cuentan las Esperadas, con las pendientes primero");
         d.Empresas[0].Should().Be(new AcuseEmpresaContratista("Electro Aragón S.L.", false, "Acuse pendiente · vence el 09/12/2026",
@@ -165,12 +171,14 @@ public class InformacionDelCentroConBackendTests
         var mediador = new MediadorFalso { Respuesta = Result.Exito(id) };
         byte[] pdf = [1, 2, 3];
 
+        using var reserva = await ReservarAsync(pdf);
         var resultado = await Adaptador(mediador).PublicarAsync(Centro, "  Plan  ", tipo, ModalidadInformacion.Leido,
-            new ArchivoInformacion(pdf, "plan.pdf"));
+            new ArchivoInformacion(pdf, "plan.pdf", reserva));
 
         resultado.Should().Be(ResultadoPublicacion.Publicada(id));
         var comando = mediador.Peticiones.OfType<PublicarInformacionCentroCommand>().Single();
-        comando.Should().BeEquivalentTo(new PublicarInformacionCentroCommand(Centro, "Plan", esperado, ModalidadAcuseInformacion.Leido, pdf, "plan.pdf"));
+        comando.ReservaGuardado.Should().BeSameAs(reserva);
+        comando.Should().BeEquivalentTo(new PublicarInformacionCentroCommand(Centro, "Plan", esperado, ModalidadAcuseInformacion.Leido, pdf, "plan.pdf", reserva));
     }
 
     [Fact]
@@ -179,12 +187,24 @@ public class InformacionDelCentroConBackendTests
         var mediador = new MediadorFalso { Respuesta = Result.Fallo<Guid>(Error.Crear("conflicto", "Alguien ha cambiado el documento.")) };
         byte[] pdf = [4, 5];
 
-        var resultado = await Adaptador(mediador).PublicarVersionAsync(Documento, Token, new ArchivoInformacion(pdf, "v2.pdf"), " Salidas ");
+        using var reserva = await ReservarAsync(pdf);
+        var resultado = await Adaptador(mediador).PublicarVersionAsync(Documento, Token, new ArchivoInformacion(pdf, "v2.pdf", reserva), " Salidas ");
 
         resultado.Exito.Should().BeFalse();
         resultado.Error.Should().Be("Alguien ha cambiado el documento.");
-        mediador.Peticiones.OfType<PublicarVersionInformacionCentroCommand>().Single()
-            .Should().BeEquivalentTo(new PublicarVersionInformacionCentroCommand(Documento, pdf, "v2.pdf", "Salidas", Token));
+        var comando = mediador.Peticiones.OfType<PublicarVersionInformacionCentroCommand>().Single();
+        comando.ReservaGuardado.Should().BeSameAs(reserva);
+        comando.Should().BeEquivalentTo(new PublicarVersionInformacionCentroCommand(Documento, pdf, "v2.pdf", "Salidas", Token, reserva));
+    }
+
+    [Fact]
+    public async Task Publicar_version_devuelve_el_Id_de_la_version_creada()
+    {
+        var id = Guid.NewGuid();
+        var adaptador = Adaptador(new MediadorFalso { Respuesta = Result.Exito(id) });
+        using var reserva = await ReservarAsync([1]);
+        var resultado = await adaptador.PublicarVersionAsync(Documento, Token, new ArchivoInformacion([1], "v2.pdf", reserva), "Salidas");
+        resultado.Should().Be(ResultadoPublicacion.Publicada(id));
     }
 
     [Fact]
@@ -192,8 +212,9 @@ public class InformacionDelCentroConBackendTests
     {
         var adaptador = Adaptador(new MediadorFalso { Excepcion = new FluentValidation.ValidationException("no válido") });
 
+        using var reserva = await ReservarAsync([1]);
         var resultado = await adaptador.PublicarAsync(Centro, "Plan", TipoInformacion.InformacionRiesgos, ModalidadInformacion.Firmado,
-            new ArchivoInformacion([1], "plan.pdf"));
+            new ArchivoInformacion([1], "plan.pdf", reserva));
 
         resultado.Error.Should().Be("No pudimos guardar los cambios. Intenta nuevamente en unos segundos.");
     }
@@ -203,7 +224,8 @@ public class InformacionDelCentroConBackendTests
     {
         var adaptador = Adaptador(new MediadorFalso { Excepcion = new CaeManager.Application.Common.PresupuestoMemoriaAgotadoException() });
 
-        var resultado = await adaptador.PublicarVersionAsync(Documento, Token, new ArchivoInformacion([1], "v2.pdf"), "Salidas");
+        using var reserva = await ReservarAsync([1]);
+        var resultado = await adaptador.PublicarVersionAsync(Documento, Token, new ArchivoInformacion([1], "v2.pdf", reserva), "Salidas");
 
         resultado.Error.Should().Be(CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario);
     }

@@ -484,6 +484,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
                  {
                      "SELECT * FROM public.app_inbound_tec_contratos_vinculados()",
                      "SELECT * FROM public.app_inbound_tec_participacion_vigente()",
+                     $"SELECT * FROM public.app_inbound_tec_participacion_asignable('{_pendiente}')",
                      $"SELECT public.app_inbound_tec_decidir_contrato('{_pendiente}', true)",
                  })
         {

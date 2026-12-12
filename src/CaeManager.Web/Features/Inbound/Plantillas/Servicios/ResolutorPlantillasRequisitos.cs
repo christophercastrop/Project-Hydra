@@ -1,5 +1,8 @@
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Inbound.CatalogoBase.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
 using CaeManager.Domain.Inbound.Requisitos;
 using MediatR;
@@ -78,18 +81,47 @@ public sealed class ResolutorPlantillasRequisitos(IMediator mediator)
     }
 }
 
-/// <summary>Contratos de acceso que usan una plantilla («Usada en N contratos de acceso»). Hoy sin backend: B-15.</summary>
+/// <summary>Contratos de acceso visibles que usan cada plantilla del listado.</summary>
 public interface IUsoDePlantillasRequisitos
 {
-    /// <summary>Un contrato ausente del resultado significa «sin dato», no cero.</summary>
+    /// <summary>Una plantilla ausente del resultado significa «sin dato», no cero.</summary>
     Task<IReadOnlyDictionary<Guid, int>> ContratosPorPlantillaAsync(
-        IReadOnlyCollection<Guid> plantillaIds, CancellationToken cancellationToken = default);
+        IReadOnlyCollection<PlantillaRequisitosResumenDto> plantillas, CancellationToken cancellationToken = default);
+}
+
+public sealed class UsoDePlantillasRequisitos(IMediator mediator) : IUsoDePlantillasRequisitos
+{
+    public async Task<IReadOnlyDictionary<Guid, int>> ContratosPorPlantillaAsync(
+        IReadOnlyCollection<PlantillaRequisitosResumenDto> plantillas, CancellationToken cancellationToken = default)
+    {
+        if (plantillas.Count == 0)
+            return new Dictionary<Guid, int>();
+
+        IReadOnlyList<ContratoAccesoDto> contratos;
+        try
+        {
+            contratos = await mediator.Send(new ObtenerContratosAccesoQuery { Plantillas = plantillas }, cancellationToken);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Una lectura de contratos fallida deja el listado de plantillas disponible y sin cifras.
+            return new Dictionary<Guid, int>();
+        }
+
+        if (contratos.Any(c => c.PlantillaIds is null))
+            return new Dictionary<Guid, int>();
+
+        var usos = plantillas.Select(p => p.Id).Distinct().ToDictionary(id => id, _ => 0);
+        var pares = contratos.SelectMany(c => c.PlantillaIds!.Select(id => (ContratoId: c.Id, PlantillaId: id)));
+        foreach (var par in pares.Distinct())
+            usos[par.PlantillaId]++;
+        return usos;
+    }
 }
 
 public sealed class UsoDePlantillasRequisitosNoDisponible : IUsoDePlantillasRequisitos
 {
-    // shortcut: sin backend, cablear cuando entre B-15 (resolución por capas: qué plantillas aplican a cada contrato de acceso).
     public Task<IReadOnlyDictionary<Guid, int>> ContratosPorPlantillaAsync(
-        IReadOnlyCollection<Guid> plantillaIds, CancellationToken cancellationToken = default) =>
+        IReadOnlyCollection<PlantillaRequisitosResumenDto> plantillas, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
 }

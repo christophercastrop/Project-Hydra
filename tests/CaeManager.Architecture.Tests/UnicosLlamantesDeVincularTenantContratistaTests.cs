@@ -12,7 +12,9 @@ namespace CaeManager.Architecture.Tests;
 /// si el Gestor CAE puede ver ese Tenant TEC ni si es elegible. El vínculo por CIF no pasa por él (lo escribe la función
 /// <c>app_inbound_vincular_contrato_por_cif</c>); los únicos que lo llaman en producción son el atajo «como en el contrato más
 /// reciente», que copia el Tenant TEC de un contrato de su propia cartera tras comprobar su elegibilidad en la base, y las
-/// dos siembras de demostración y de volumen. Un llamante nuevo podría vincular con un Tenant TEC que venga de la petición.
+/// dos siembras de demostración y de volumen. Un llamante nuevo podría vincular con un Tenant TEC que venga de la petición,
+/// o vincular un contrato cerrado: el método tampoco exige <see cref="ContratoAcceso.EstaAbierto"/> (R3-02), que hoy
+/// comprueba el handler del atajo y, por CIF, el Command y la función.
 ///
 /// <para>
 /// <b>Cómo se mide.</b> Con <see cref="GrafoDeLlamadasIl.QueReferencian"/> sobre el IL de Application, Domain, Infrastructure

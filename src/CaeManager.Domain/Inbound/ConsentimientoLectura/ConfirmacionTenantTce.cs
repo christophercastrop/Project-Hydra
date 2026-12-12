@@ -50,15 +50,17 @@ public class ConfirmacionTenantTce : EntidadConTenant
             throw new ArgumentException("El cambio de decisión debe tener un autor.", nameof(decididaPorUsuarioId));
         if (!EstaVigente)
             throw new InvalidOperationException("La decisión sobre el Tenant TCE ya estaba sustituida.");
+
+        var contraria = Estado == EstadoConfirmacionTenantTce.Confirmado
+            ? EstadoConfirmacionTenantTce.Rechazado
+            : EstadoConfirmacionTenantTce.Confirmado;
+        var nueva = Decidir(TenantTceId, contraria, decididaPorUsuarioId, ahoraUtc);
         if (ahoraUtc < DecididaEnUtc)
             throw new ArgumentException("El cambio de decisión no puede ser anterior a la decisión.", nameof(ahoraUtc));
 
         SustituidaPorUsuarioId = decididaPorUsuarioId;
         SustituidaEnUtc = ahoraUtc;
-        var contraria = Estado == EstadoConfirmacionTenantTce.Confirmado
-            ? EstadoConfirmacionTenantTce.Rechazado
-            : EstadoConfirmacionTenantTce.Confirmado;
-        return Decidir(TenantTceId, contraria, decididaPorUsuarioId, ahoraUtc);
+        return nueva;
     }
 
     private static ConfirmacionTenantTce Decidir(Guid tenantTceId, EstadoConfirmacionTenantTce estado, Guid decididaPorUsuarioId, DateTime ahoraUtc)
@@ -67,6 +69,9 @@ public class ConfirmacionTenantTce : EntidadConTenant
             throw new ArgumentException("La decisión debe nombrar al Tenant TCE.", nameof(tenantTceId));
         if (decididaPorUsuarioId == Guid.Empty)
             throw new ArgumentException("La decisión debe tener un autor.", nameof(decididaPorUsuarioId));
+
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
 
         return new ConfirmacionTenantTce
         {
