@@ -228,9 +228,11 @@ public class HandlersInboundDeniegaSinCapacidadTests
             return !permitido;
         if (respuesta is System.Collections.IEnumerable lista)
             return !lista.Cast<object>().Any();
-        // La bitácora de ingresos envuelve su página con el recuento de entradas sin salida: todo a cero.
+        // La bitácora de ingresos envuelve su página con el recuento de entradas sin salida y las opciones de sus filtros:
+        // todo a cero y sin opciones.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Bitacora.BitacoraIngresosDto bitacora)
-            return bitacora.Ingresos.Elementos.Count == 0 && bitacora.Ingresos.TotalElementos == 0 && bitacora.EntradasSinSalida == 0;
+            return bitacora.Ingresos.Elementos.Count == 0 && bitacora.Ingresos.TotalElementos == 0 && bitacora.EntradasSinSalida == 0
+                && bitacora.Centros.Count == 0 && bitacora.EmpresasContratistas.Count == 0;
         // El informe de permanencia: sin ninguna de sus tres listas.
         if (respuesta is CaeManager.Application.Inbound.AccesoFisico.Informes.InformePermanenciaDto informe)
             return informe.DiasLaborables == 0 && informe.PorTrabajador.Count == 0
