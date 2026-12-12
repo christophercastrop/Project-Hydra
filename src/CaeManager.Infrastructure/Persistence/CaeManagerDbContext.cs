@@ -673,6 +673,8 @@ public partial class CaeManagerDbContext(
     internal Guid? TenantPropietarioId => tenantActual.TenantId;
 
     // La subida necesita otra conexión de tráfico con el mismo Tenant, filtros e interceptores tras tomar el bloqueo.
+    // Límite: cada subida de un Trabajador ocupa dos conexiones a la vez. Si tantas subidas simultáneas como plazas tiene
+    // el pool retienen la primera, todas esperan la segunda hasta agotar el tiempo de conexión y fallan sin escribir.
     private readonly DbContextOptions<CaeManagerDbContext> _opciones = options;
     internal Guid? TransaccionConAsignacionBloqueada { get; set; }
     internal CaeManagerDbContext? CrearLecturaDeSubida() =>
