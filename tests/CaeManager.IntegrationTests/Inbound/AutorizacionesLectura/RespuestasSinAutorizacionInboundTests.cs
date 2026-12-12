@@ -245,10 +245,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             }
         }
 
-        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_autorizacion_del_contrato(@id)");
-        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_documentos_autorizados(@id)");
-        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_archivo_autorizado(@id, @documento)");
-        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_bloquear_fechas_documento(@id, @documento, @archivo)");
+        // La _v2 va la primera, mientras el testigo tiene menos de 30 s.
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_tce_asignaciones_del_contrato_v2(@id, @testigo)");
         await using (var consumida = new NpgsqlCommand(
             """SELECT "ConsumidaEnUtc" IS NULL FROM public."AccesosLecturaInbound" WHERE "Id" = @testigo""", propietario))
@@ -256,6 +253,16 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             consumida.Parameters.AddWithValue("testigo", testigo);
             (await consumida.ExecuteScalarAsync()).Should().Be(true, "la _v2 no consume el testigo ajeno");
         }
+        // Control positivo: el mismo testigo seguía valiendo, así que el cero de arriba no viene de un testigo caducado. Leer
+        // lo consume y cambia el recuento, que se vuelve a tomar.
+        (await LeerAsignacionesComoTceAsync(testigo)).Should().BeGreaterThan(0,
+            "control: con el Tenant TCE que lo reservó, el testigo todavía da filas");
+        antes = await ContarAsync(recuentos);
+
+        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_autorizacion_del_contrato(@id)");
+        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_documentos_autorizados(@id)");
+        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_archivo_autorizado(@id, @documento)");
+        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_bloquear_fechas_documento(@id, @documento, @archivo)");
         await ComprobarAsync(_asignacion.TrabajadorId, "SELECT 1 FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, @centro, @id)");
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(@id)", false);
         // app_operacion_inbound_amparada no va aquí: con una Asignación de Operación interna devuelve false para cualquier
@@ -278,11 +285,22 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await ComprobarAsync(_documento.Id, "SELECT 1 FROM public.app_inbound_senalar('DocumentoSubido', @id)", 1);
     }
 
+    private CaeManagerDbContext RuntimeComoAdministradorTce() =>
+        _escenario.Runtime(new TenantActualAmbiental { TenantId = _contrato.TenantId },
+            new CurrentUserServiceFalso(_administradorTce, Roles.Administrador, _contrato.TenantId));
+
+    private async Task<int> LeerAsignacionesComoTceAsync(Guid testigo)
+    {
+        await using var db = RuntimeComoAdministradorTce();
+        return (await db.Database.SqlQueryRaw<Guid>(
+            """SELECT "AsignacionId" AS "Value" FROM public.app_inbound_tce_asignaciones_del_contrato_v2(@contrato, @testigo)""",
+            new NpgsqlParameter("contrato", _contrato.Id), new NpgsqlParameter("testigo", testigo)).ToListAsync()).Count;
+    }
+
     // En autocommit, como el lector: la reserva queda confirmada antes de que la _v2 la mire.
     private async Task<Guid> ReservarAsignacionesComoTceAsync()
     {
-        await using var db = _escenario.Runtime(new TenantActualAmbiental { TenantId = _contrato.TenantId },
-            new CurrentUserServiceFalso(_administradorTce, Roles.Administrador, _contrato.TenantId));
+        await using var db = RuntimeComoAdministradorTce();
         var testigo = (await db.Database.SqlQueryRaw<string>(
             """SELECT public.app_inbound_reservar_lectura('Asignaciones', @contrato, NULL)::text AS "Value" """,
             new NpgsqlParameter("contrato", _contrato.Id)).ToListAsync()).Single();
