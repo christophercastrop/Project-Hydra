@@ -38,10 +38,10 @@ public partial class ContratosAccesoBajoRuntimeTests
         await ComprobarSinCambiosAsync(antes);
 
         var retirada = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(-1), antes.Version);
-        retirada.EsExitoso.Should().BeTrue();
+        retirada.EsExitoso.Should().BeTrue(because: Motivo(retirada));
         await SalirAsync(retirada.Valor, anular: false);
         var anulada = await AnadirAsync(_contratoVigente, _segundaContratista, hoy.AddDays(1), (await LeerAsync()).Version);
-        anulada.EsExitoso.Should().BeTrue();
+        anulada.EsExitoso.Should().BeTrue(because: Motivo(anulada));
         await SalirAsync(anulada.Valor, anular: true);
 
         await using var lectura = Contexto(_propietario.Id, _administrador);
@@ -52,6 +52,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         var trazas = await lectura.RegistrosAuditoria.Where(r => r.EntidadTipo == nameof(ParticipacionContratoAcceso)).ToListAsync();
         foreach (var id in new[] { retirada.Valor, anulada.Valor })
             trazas.Where(r => r.EntidadId == id).Select(r => r.Accion).Should().BeEquivalentTo(["Creado", "Modificado"]);
+
+        static string Motivo(Result resultado) => resultado.EsExitoso ? "ok" : $"{resultado.Error.Codigo}: {resultado.Error.Mensaje}";
 
         static void Denegado(Result resultado)
         {
@@ -77,7 +79,8 @@ public partial class ContratosAccesoBajoRuntimeTests
             // La misma participación y versión son válidas para su Tenant propietario inmediatamente después.
             Denegado(await EjecutarAsync(ajena, _administradorAjeno));
             await ComprobarSinCambiosAsync(activa);
-            (await EjecutarAsync(propia, _administrador)).EsExitoso.Should().BeTrue();
+            var propio = await EjecutarAsync(propia, _administrador);
+            propio.EsExitoso.Should().BeTrue(because: Motivo(propio));
 
             async Task<Result> EjecutarAsync(TenantActualAmbiental tenant, Guid usuarioId)
             {

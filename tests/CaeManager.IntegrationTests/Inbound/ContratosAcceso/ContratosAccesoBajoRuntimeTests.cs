@@ -60,7 +60,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
             var cliente = Empresa.CrearComoCliente("Cliente empresarial titular", "B10380186", false, null, null);
             var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380202", false, null, null);
             var contratista = new Empresa("Empresa contratista", "B10380194");
-            var segunda = new Empresa("Segunda Empresa contratista", "B10380210");
+            // Contraparte libre (EsPropia = false): una Empresa propia nunca es elegible como Empresa contratista.
+            var segunda = Empresa.CrearComoContraparte("Segunda Empresa contratista", "B10380210");
             contexto.Empresas.AddRange(cliente, otroCliente, contratista, segunda);
             _segundaContratista = segunda.Id;
             var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
@@ -76,7 +77,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_ajeno.Id))
         {
             var cliente = Empresa.CrearComoCliente("Cliente empresarial ajeno", "B10380186", false, null, null);
-            var contratista = new Empresa("Empresa contratista ajena", "B10380194");
+            // Contraparte libre: así la denegación entre Tenants la decide el Tenant, no la inelegibilidad de una Empresa propia.
+            var contratista = Empresa.CrearComoContraparte("Empresa contratista ajena", "B10380194");
             contexto.Empresas.AddRange(cliente, contratista);
             var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo ajeno");
             contexto.Centros.Add(centro);
