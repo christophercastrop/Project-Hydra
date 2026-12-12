@@ -461,29 +461,30 @@ public class ObtenerInformePermanenciaQueryTests
     }
 
     [Fact]
-    public async Task Miles_de_entradas_conservan_los_tres_resumenes_los_distintos_y_el_ultimo_nombre()
+    public async Task Tres_lotes_conservan_los_tres_resumenes_los_distintos_y_el_ultimo_nombre()
     {
         Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 10));
         Ingreso(_contratoB, _ana, A(Lunes.AddDays(1), 8), A(Lunes.AddDays(1), 12));
         Ingreso(_contratoA, _luis, A(Lunes, 9), A(Lunes, 10), "Luis");
-        for (var i = 0; i < 2000; i++)
+        const int abiertas = 1100;
+        for (var i = 0; i < abiertas; i++)
             Ingreso(_contratoB, _ana, A(Lunes.AddDays(2), 8).AddSeconds(i), null, $"Ana {i}");
 
         var informe = await Handler().Handle(new(Lunes, Domingo), default);
 
-        informe.Totales.Should().Be(new TotalesPermanenciaDto(2, 1, 2, 3, 2000, TimeSpan.FromHours(7)));
+        informe.Totales.Should().Be(new TotalesPermanenciaDto(2, 1, 2, 3, abiertas, TimeSpan.FromHours(7)));
         informe.PorTrabajador.Should().Equal(
-            new ResumenPermanenciaDto(null, "Ana 1999", 2, 0.4m, TimeSpan.FromHours(6), 2, 2000)
+            new ResumenPermanenciaDto(null, "Ana 1099", 2, 0.4m, TimeSpan.FromHours(6), 2, abiertas)
             { CentrosVisitados = 2, Trabajadores = 1, MediaPorJornada = TimeSpan.FromHours(3) },
             new ResumenPermanenciaDto(null, "Luis", 1, 0.2m, TimeSpan.FromHours(1), 1, 0)
             { CentrosVisitados = 1, Trabajadores = 1, MediaPorJornada = TimeSpan.FromHours(1) });
         informe.PorEmpresaContratista.Should().Equal(
-            new ResumenPermanenciaDto(_contratista.Id, _contratista.RazonSocial, 2, 0.4m, TimeSpan.FromHours(7), 3, 2000)
+            new ResumenPermanenciaDto(_contratista.Id, _contratista.RazonSocial, 2, 0.4m, TimeSpan.FromHours(7), 3, abiertas)
             { CentrosVisitados = 2, Trabajadores = 2 });
         informe.PorCentro.Should().Equal(
             new ResumenPermanenciaDto(_centroA.Id, _centroA.Nombre, 1, 0.2m, TimeSpan.FromHours(3), 2, 0)
             { CentrosVisitados = 1, Trabajadores = 2 },
-            new ResumenPermanenciaDto(_centroB.Id, _centroB.Nombre, 1, 0.2m, TimeSpan.FromHours(4), 1, 2000)
+            new ResumenPermanenciaDto(_centroB.Id, _centroB.Nombre, 1, 0.2m, TimeSpan.FromHours(4), 1, abiertas)
             { CentrosVisitados = 1, Trabajadores = 1 });
     }
 

@@ -206,7 +206,8 @@ public class ObtenerInformePermanenciaQueryHandler(
 
             var fecha = ultimo.EntradaUtc;
             var id = ultimo.EntradaId;
-            restantes = universo.Where(i => i.EntradaUtc < fecha || (i.EntradaUtc == fecha && i.EntradaId.CompareTo(id) < 0));
+            restantes = universo.Where(i => i.EntradaUtc <= fecha
+                && (i.EntradaUtc < fecha || (i.EntradaUtc == fecha && i.EntradaId.CompareTo(id) < 0)));
         }
     }
 

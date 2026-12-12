@@ -36,7 +36,7 @@ public partial class ContratosAccesoLista
     private DateOnly _hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
 
     private TaskCompletionSource? _actualizacion;
-    private bool _cargando => _actualizacion is not null;
+    private bool _indiceDisponible;
     private bool _errorCarga;
     private string _busqueda = string.Empty;
     private string _centro = string.Empty;
@@ -92,15 +92,29 @@ public partial class ContratosAccesoLista
                 if (_indicePendiente)
                 {
                     _indicePendiente = false;
+                    _indiceDisponible = false;
                     await CargarIndiceAsync();
+                    _indiceDisponible = true;
                 }
-                if (_pendiente == PendienteVence && _proximosAVencer is null && _todas.Count > 0)
-                    _proximosAVencer = (await Mediator.Send(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true)
-                    { SoloIndice = true })).Select(c => c.Id).ToHashSet();
-                Recalcular();
-                var filas = _visibles.Skip((_numeroPagina - 1) * _tamanoPagina).Take(_tamanoPagina).ToList();
-                Pagina = await Resolutor.CompletarPaginaAsync(filas);
-                _actividad = await Actividad.ObtenerAsync(Pagina.Select(f => f.Contrato.Id).ToList());
+                var pagina = await LeerPaginaAsync();
+                if (pagina is null && !_indicePendiente)
+                {
+                    // Si vuelve a cambiar entre lecturas, se ofrece el reintento manual.
+                    await CargarIndiceAsync();
+                    if (_paginaPendiente)
+                        continue;
+                    pagina = await LeerPaginaAsync();
+                }
+                if (_paginaPendiente)
+                    continue;
+
+                if (pagina is null)
+                {
+                    _errorCarga = true;
+                    return;
+                }
+                _actividad = await Actividad.ObtenerAsync(pagina.Select(f => f.Contrato.Id).ToList());
+                Pagina = pagina;
             } while (_paginaPendiente);
         }
         catch (Exception)
@@ -112,6 +126,19 @@ public partial class ContratosAccesoLista
             _actualizacion = null;
             actualizacion.SetResult();
         }
+    }
+
+    private async Task<IReadOnlyList<ContratoAccesoFila>?> LeerPaginaAsync()
+    {
+        if (_pendiente == PendienteVence && _proximosAVencer is null && _todas.Count > 0)
+            _proximosAVencer = (await Mediator.Send(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true)
+            { SoloIndice = true })).Select(c => c.Id).ToHashSet();
+        Recalcular();
+        var filas = _visibles.Skip((_numeroPagina - 1) * _tamanoPagina).Take(_tamanoPagina).ToList();
+        var pagina = await Resolutor.CompletarPaginaAsync(filas);
+        // El resolutor conserva el orden. SequenceEqual detecta también las filas que han desaparecido.
+        return pagina.Select(f => f.Contrato.Version).SequenceEqual(filas.Select(f => f.Contrato.Version))
+            ? pagina : null;
     }
 
     private async Task CargarIndiceAsync()

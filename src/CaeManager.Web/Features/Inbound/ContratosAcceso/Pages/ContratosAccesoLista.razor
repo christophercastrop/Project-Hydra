@@ -18,14 +18,14 @@
 
 <div class="contenedor-pagina lista-design">
     @* Sin exportación a Excel: no hay endpoint de descarga de contratos de acceso (shortcut: cablear cuando exista). *@
-    <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_cargando || _errorCarga ? null : _todas.Count)">
+    <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_indiceDisponible ? _todas.Count : null)">
         <Primaria>
             <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => AbrirAlta(null)">@Textos["BotonDarDeAlta"]</Boton></SoloConEscritura>
         </Primaria>
     </CabeceraListado>
     <p class="inbound-secundario" data-pieza="subtitulo-contratos">@Textos["Subtitulo"]</p>
 
-    @if (!_errorCarga)
+    @if (_indiceDisponible || !_errorCarga)
     {
         @* Mismo marcado y clases que BarraFiltros en modo pastillas (list-page.css), sin «Filtros guardados»: la maqueta de
            Contratos de acceso no los trae y guardarlos necesita backend (shortcut: cablear con las vistas recordadas). *@
@@ -77,7 +77,7 @@
         </section>
     }
 
-    @if (_cargando)
+    @if (!_indiceDisponible && !_errorCarga)
     {
         <EstadoCargando Filas="5" />
     }
@@ -91,7 +91,7 @@
     {
         <TarjetaListado>
             <Contenido>
-                <table class="tabla-datos" aria-label="@Textos["TituloPagina"]">
+                <table class="tabla-datos" aria-label="@Textos["TituloPagina"]" aria-busy="@(_actualizacion is not null ? "true" : "false")">
                     <thead><tr>
                         <th scope="col">@Textos["ColEmpresa"]</th>
                         <th scope="col">@Textos["ColCentro"]</th>
