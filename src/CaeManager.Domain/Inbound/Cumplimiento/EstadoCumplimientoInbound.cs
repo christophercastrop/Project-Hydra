@@ -31,9 +31,22 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
         TipoDocumentoId = tipoDocumentoId;
     }
 
+    /// <summary>
+    /// Devuelve la transición que hay que guardar, o nada si no cambia o el requisito solo conserva el estado actual. La
+    /// retirada (<paramref name="estado"/> nulo, sin causa ni vencimiento) deja la proyección sin estado y también escribe
+    /// su fila de historial, para que la consulta a fecha no devuelva el estado anterior en los días posteriores
+    /// (DECISION_LOG, B-3 corregida el 2026-12-12).
+    /// </summary>
     public CambioCumplimientoInbound? Aplicar(
         string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha, bool revelaSalud = false)
     {
+        if (ContratoAccesoId == Guid.Empty || ParticipacionId == Guid.Empty
+            || EmpresaContratistaId == Guid.Empty || TipoDocumentoId == Guid.Empty)
+            throw new InvalidOperationException(
+                "El cumplimiento requiere identificar el contrato de acceso, la Participación, la Empresa contratista y el tipo de documento.");
+        if (estado is null && (causa is not null || vencimiento is not null))
+            throw new ArgumentException("La retirada de un requisito no admite causa ni vencimiento.");
+
         var soloEstadoActual = SoloEstadoActual || revelaSalud;
         if (soloEstadoActual)
         {
