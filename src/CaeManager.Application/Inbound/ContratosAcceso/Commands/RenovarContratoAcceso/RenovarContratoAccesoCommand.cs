@@ -14,13 +14,14 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContrat
 /// vigencia (B-05).
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record RenovarContratoAccesoCommand(Guid Id, DateOnly NuevaFechaFin, Guid Version = default) : ICommand, IComandoInbound;
+public record RenovarContratoAccesoCommand(Guid Id, DateOnly NuevaFechaFin, Guid Version) : ICommand, IComandoInbound;
 
 public class RenovarContratoAccesoCommandValidator : AbstractValidator<RenovarContratoAccesoCommand>
 {
     public RenovarContratoAccesoCommandValidator()
     {
         RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.Version).NotEmpty();
     }
 }
 
@@ -37,6 +38,9 @@ public class RenovarContratoAccesoCommandHandler(
         var contrato = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);

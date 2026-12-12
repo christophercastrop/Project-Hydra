@@ -242,6 +242,40 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
+    public async Task Actualizar_sin_version_vista_falla_con_VersionRequerida_sin_tocarlo_y_sin_revelar_contratos_ajenos()
+    {
+        var contrato = ContratoExistente();
+
+        var propio = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), "Cambiada", Guid.Empty), CancellationToken.None);
+        var ajeno = await Actualizar(AlcanceSinAcceso())
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), "Cambiada", Guid.Empty), CancellationToken.None);
+
+        propio.Error.Codigo.Should().Be("ContratoAcceso.VersionRequerida");
+        ajeno.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado", "la versión ausente no debe revelar que el contrato existe");
+        contrato.FechaFin.Should().BeNull();
+        contrato.Notas.Should().Be("Nota");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Renovar_sin_version_vista_falla_con_VersionRequerida_sin_tocarlo_y_sin_revelar_contratos_ajenos()
+    {
+        var contrato = ContratoConFin();
+
+        var propio = await Renovar(AlcanceSinAcceso(_cliente.Id))
+            .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), Guid.Empty), CancellationToken.None);
+        var ajeno = await Renovar(AlcanceSinAcceso())
+            .Handle(new RenovarContratoAccesoCommand(contrato.Id, Inicio.AddDays(60), Guid.Empty), CancellationToken.None);
+
+        propio.Error.Codigo.Should().Be("ContratoAcceso.VersionRequerida");
+        ajeno.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
+        contrato.FechaFin.Should().Be(Inicio.AddDays(30));
+        contrato.HistorialVigencia.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Actualizar_dentro_del_alcance_cambia_fin_y_notas_y_guarda()
     {
         var contrato = ContratoExistente();
