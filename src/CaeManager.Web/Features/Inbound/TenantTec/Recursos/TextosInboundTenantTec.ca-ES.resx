@@ -1120,7 +1120,7 @@
     <value>Aquesta assignació ja estava retirada. No s&apos;ha canviat res.</value>
   </data>
   <data name="RaErrNoEncontrada" xml:space="preserve">
-    <value>No trobem aquesta assignació. Actualitza la pàgina.</value>
+    <value>No trobem aquesta assignació. No s&apos;ha canviat res. Actualitza la pàgina.</value>
   </data>
   <data name="RaSoloAdministrador" xml:space="preserve">
     <value>Només l&apos;Administrador de {0}, amb el seu propi compte, pot retirar assignacions.</value>
@@ -1154,5 +1154,47 @@
   </data>
   <data name="RaRechazadaAccion" xml:space="preserve">
     <value>Per tornar-la a incloure, assigna-la de nou</value>
+  </data>
+  <data name="RaNadaCambiado" xml:space="preserve">
+    <value>No s&apos;ha canviat res.</value>
+  </data>
+  <data name="RaCambioEstado" xml:space="preserve">
+    <value>Aquesta assignació ha canviat mentre la revisaves. No s&apos;ha retirat res. Comprova l&apos;avís i confirma-ho una altra vegada si vols retirar-la.</value>
+  </data>
+  <data name="RaYaNoEsta" xml:space="preserve">
+    <value>Aquesta assignació ja no figura al contracte, així que no s&apos;ha enviat la retirada. No s&apos;ha canviat res.</value>
+  </data>
+  <data name="RaRechazadaMientras" xml:space="preserve">
+    <value>{0} ha rebutjat aquesta assignació mentre la revisaves, així que no s&apos;ha enviat la retirada. No s&apos;ha canviat res. Per tornar-la a incloure, assigna-la de nou.</value>
+  </data>
+  <data name="RaNoComprobadaTitulo" xml:space="preserve">
+    <value>No hem pogut comprovar l&apos;estat actual de l&apos;assignació.</value>
+  </data>
+  <data name="RaNoComprobadaTexto" xml:space="preserve">
+    <value>No s&apos;ha enviat la retirada i no s&apos;ha canviat res. Torna-ho a provar.</value>
+  </data>
+  <data name="RaAutoridadNoComprobada" xml:space="preserve">
+    <value>No hem pogut comprovar si pots retirar assignacions. Recarrega la pàgina per tornar-ho a provar.</value>
+  </data>
+  <data name="RaAvisoConfirmadaDestacadoNoVigente" xml:space="preserve">
+    <value>Es retirarà aquesta assignació confirmada.</value>
+  </data>
+  <data name="RaAvisoPendienteNoVigente" xml:space="preserve">
+    <value>Es retirarà aquesta assignació pendent de confirmar.</value>
+  </data>
+  <data name="RaAvisoNoVigenteResto" xml:space="preserve">
+    <value>El contracte no admet assignacions noves ara mateix, així que des d&apos;aquí no es podrà tornar a assignar aquest Treballador.</value>
+  </data>
+  <data name="RaMotivoSoloConsulta" xml:space="preserve">
+    <value>El teu rol només permet consultar dades.</value>
+  </data>
+  <data name="RaMotivoSesionSoloConsulta" xml:space="preserve">
+    <value>Aquesta sessió és només de consulta.</value>
+  </data>
+  <data name="RaMotivoSinPermiso" xml:space="preserve">
+    <value>No tens permís per retirar assignacions en aquesta organització.</value>
+  </data>
+  <data name="RaMotivoSeleccionObsoleta" xml:space="preserve">
+    <value>L&apos;organització amb què treballes ha canviat en una altra pestanya. Actualitza la pàgina i torna-ho a provar.</value>
   </data>
 </root>

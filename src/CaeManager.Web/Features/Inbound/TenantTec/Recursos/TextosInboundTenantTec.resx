@@ -1120,7 +1120,7 @@
     <value>Esta asignación ya estaba retirada. No se ha cambiado nada.</value>
   </data>
   <data name="RaErrNoEncontrada" xml:space="preserve">
-    <value>No encontramos esta asignación. Actualiza la página.</value>
+    <value>No encontramos esta asignación. No se ha cambiado nada. Actualiza la página.</value>
   </data>
   <data name="RaSoloAdministrador" xml:space="preserve">
     <value>Solo el Administrador de {0}, con su propia cuenta, puede retirar asignaciones.</value>
@@ -1154,5 +1154,47 @@
   </data>
   <data name="RaRechazadaAccion" xml:space="preserve">
     <value>Para volver a incluirla, asígnala de nuevo</value>
+  </data>
+  <data name="RaNadaCambiado" xml:space="preserve">
+    <value>No se ha cambiado nada.</value>
+  </data>
+  <data name="RaCambioEstado" xml:space="preserve">
+    <value>Esta asignación ha cambiado mientras la revisabas. No se ha retirado nada. Comprueba el aviso y confirma otra vez si quieres retirarla.</value>
+  </data>
+  <data name="RaYaNoEsta" xml:space="preserve">
+    <value>Esta asignación ya no figura en el contrato, así que no se ha enviado la retirada. No se ha cambiado nada.</value>
+  </data>
+  <data name="RaRechazadaMientras" xml:space="preserve">
+    <value>{0} ha rechazado esta asignación mientras la revisabas, así que no se ha enviado la retirada. No se ha cambiado nada. Para volver a incluirla, asígnala de nuevo.</value>
+  </data>
+  <data name="RaNoComprobadaTitulo" xml:space="preserve">
+    <value>No hemos podido comprobar el estado actual de la asignación.</value>
+  </data>
+  <data name="RaNoComprobadaTexto" xml:space="preserve">
+    <value>No se ha enviado la retirada y no se ha cambiado nada. Inténtalo de nuevo.</value>
+  </data>
+  <data name="RaAutoridadNoComprobada" xml:space="preserve">
+    <value>No hemos podido comprobar si puedes retirar asignaciones. Recarga la página para volver a intentarlo.</value>
+  </data>
+  <data name="RaAvisoConfirmadaDestacadoNoVigente" xml:space="preserve">
+    <value>Se retirará esta asignación confirmada.</value>
+  </data>
+  <data name="RaAvisoPendienteNoVigente" xml:space="preserve">
+    <value>Se retirará esta asignación pendiente de confirmar.</value>
+  </data>
+  <data name="RaAvisoNoVigenteResto" xml:space="preserve">
+    <value>El contrato no admite asignaciones nuevas ahora mismo, así que desde aquí no se podrá volver a asignar a este Trabajador.</value>
+  </data>
+  <data name="RaMotivoSoloConsulta" xml:space="preserve">
+    <value>Tu rol solo permite consultar datos.</value>
+  </data>
+  <data name="RaMotivoSesionSoloConsulta" xml:space="preserve">
+    <value>Esta sesión es de solo consulta.</value>
+  </data>
+  <data name="RaMotivoSinPermiso" xml:space="preserve">
+    <value>No tienes permiso para retirar asignaciones en esta organización.</value>
+  </data>
+  <data name="RaMotivoSeleccionObsoleta" xml:space="preserve">
+    <value>La organización con la que trabajas ha cambiado en otra pestaña. Actualiza la página e inténtalo de nuevo.</value>
   </data>
 </root>

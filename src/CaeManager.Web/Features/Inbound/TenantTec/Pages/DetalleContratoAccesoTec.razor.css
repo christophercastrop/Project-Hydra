@@ -61,8 +61,20 @@
     white-space: nowrap;
 }
 
-/* Terciaria destructiva de fila: el DS no tiene variante fantasma destructiva, así que «accion-fila-enlace» (acento) cede el color
-   al token de peligro. Ambas llevan !important, gana la más específica (esta lleva además el atributo de aislamiento). */
-.ct-retirar {
-    color: var(--color-danger-700) !important;
+/* Terciaria destructiva de fila: el DS no tiene variante fantasma destructiva y «accion-fila-enlace» (list-page.css) impone el
+   acento con !important, así que el botón no la lleva y su aspecto de enlace con el color de peligro se escribe aquí. El
+   <button> lo pinta el componente Boton: el aislamiento de esta página no llega a él sin ::deep. Sin !important: gana por
+   especificidad al estilo del propio Boton. */
+.ct-acciones ::deep .ct-retirar {
+    background-color: transparent;
+    border-color: transparent;
+    color: var(--color-danger-700);
+    padding-left: 0;
+    padding-right: 0;
+}
+
+.ct-acciones ::deep .ct-retirar:not(:disabled):hover {
+    background-color: transparent;
+    transform: none;
+    text-decoration: underline;
 }

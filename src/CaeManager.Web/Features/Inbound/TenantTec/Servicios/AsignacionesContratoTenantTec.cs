@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso;
@@ -47,6 +48,13 @@ public sealed record DetalleContratoTec(
     bool PuedeAsignar = false)
 {
     public int Pendientes => Asignaciones.Count(a => !a.Confirmada && !a.Rechazada);
+
+    /// <summary>
+    /// El contrato está activo y admite asignaciones nuevas (y quien mira puede hacerlas): solo entonces los textos de retirar
+    /// pueden decir que el Cliente empresarial deja de leer por el contrato y que el Trabajador se puede volver a asignar. Con el
+    /// contrato terminado, suspendido o sin admitir asignaciones, la pantalla describe la retirada sin prometer ninguna de las dos.
+    /// </summary>
+    public bool AdmiteVolverAAsignar => Estado == EstadoContratoTec.Activo && PuedeAsignar;
 }
 
 /// <summary>Cómo acabó «Asignar Trabajadores»: todo o nada (tablero 2.4), o sin permiso para asignar.</summary>
@@ -79,7 +87,10 @@ public enum ResultadoRetiradaTec
 }
 
 /// <param name="Resultado">Cómo acabó.</param>
-/// <param name="Motivo">Solo con <see cref="ResultadoRetiradaTec.Fallo"/>: el motivo que escribió quien rechazó, ya redactado para la persona.</param>
+/// <param name="Motivo">
+/// Solo con <see cref="ResultadoRetiradaTec.Fallo"/>: el motivo ya traducido con los recursos de la pantalla, solo para los códigos
+/// de rechazo conocidos. Nunca es el texto del servidor tal cual: sin motivo conocido es null y la pantalla usa su texto genérico.
+/// </param>
 public sealed record RespuestaRetiradaTec(ResultadoRetiradaTec Resultado, string? Motivo = null);
 
 /// <summary>
@@ -97,7 +108,9 @@ public interface IAsignacionesContratoTenantTec
     /// Si la cuenta de quien mira es Administrador del propio Tenant TEC: decide si la fila ofrece «Retirar asignación» o la enseña
     /// deshabilitada con su motivo. No es la autoridad (esa es la del Command), solo lo que la pantalla enseña. Distinto de
     /// <see cref="DetalleContratoTec.PuedeAsignar"/>, que además exige que el contrato admita asignaciones: retirar vale con el
-    /// contrato ya no vigente.
+    /// contrato ya no vigente. Consulta auxiliar y costosa (reconstruye el panorama documental): la página solo la hace cuando
+    /// <see cref="DetalleContratoTec.PuedeAsignar"/> es falso, porque si es verdadero la autoridad (la misma de los Commands de
+    /// retirar) ya está comprobada. Si lanza, la página conserva el detalle y deshabilita la retirada con su explicación.
     /// </summary>
     Task<bool> PuedeRetirarAsync(CancellationToken ct = default);
 
@@ -197,13 +210,20 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
     }
 
     /// <summary>
-    /// Solo los errores que ponen los behaviors antes del handler (<c>Autorizacion.*</c>, <c>AutorizacionInbound.*</c> y
-    /// <c>Contexto.SeleccionObsoleta</c>) llevan un texto escrito para la persona. Otro rechazo (p. ej. <c>DecisionesTenantTec.Invalido</c>,
-    /// que repite el mensaje de una excepción de dominio) no se enseña tal cual: la pantalla usa su texto genérico.
+    /// Códigos de los behaviors (antes del handler) que la pantalla sabe explicar, cada uno con su recurso en los dos idiomas. El
+    /// código es el contrato: nunca se enseña el <see cref="Error.Mensaje"/> del servidor, que está escrito en castellano, puede
+    /// nombrar mecanismos internos (p. ej. <c>Autorizacion.BreakGlassSinCaminoDeEscritura</c>) y no sigue el idioma de la persona.
+    /// Cualquier otro código (también un <c>Autorizacion.*</c> nuevo) cae al texto genérico hasta que se le dé su recurso.
     /// </summary>
-    private static string? MotivoQueSeEnsena(Error error) =>
-        error.Codigo.StartsWith("Autorizacion", StringComparison.Ordinal)
-        || error.Codigo.StartsWith("Contexto.", StringComparison.Ordinal)
-            ? error.Mensaje
-            : null;
+    private static readonly Dictionary<string, string> RecursoDelMotivo = new(StringComparer.Ordinal)
+    {
+        ["Autorizacion.SoloLectura"] = "RaMotivoSoloConsulta",
+        ["Autorizacion.SesionPrivilegiadaSoloLectura"] = "RaMotivoSesionSoloConsulta",
+        [AutorizacionInboundErrores.SinCapacidad.Codigo] = "RaMotivoSinPermiso",
+        // Es el valor de GuardaPestanaObsoletaBehavior<,>.CodigoError (genérica: no se puede citar la constante sin tipos).
+        ["Contexto.SeleccionObsoleta"] = "RaMotivoSeleccionObsoleta",
+    };
+
+    private string? MotivoQueSeEnsena(Error error) =>
+        RecursoDelMotivo.TryGetValue(error.Codigo, out var recurso) ? textos[recurso].Value : null;
 }

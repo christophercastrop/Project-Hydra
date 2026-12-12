@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
@@ -74,9 +77,20 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         public List<IReadOnlyList<Guid>> Asignados { get; } = [];
         public (Guid Contrato, Guid Centro)? Destino { get; private set; }
         public bool PuedeRetirar { get; set; } = true;
+        public int VecesPuedeRetirar { get; private set; }
+        public bool FallaAlComprobarAutoridad { get; set; }
         public Task<RespuestaRetiradaTec>? RetiradaRetenida { get; set; }
         public RespuestaRetiradaTec RespuestaRetirada { get; set; } = new(ResultadoRetiradaTec.Hecho);
         public bool FallaAlRetirar { get; set; }
+
+        /// <summary>Lo que lanza la retirada si no es la caída genérica: p. ej. una cancelación.</summary>
+        public Exception? ExcepcionAlRetirar { get; set; }
+
+        /// <summary>Lo que lee el servidor ahora: una prueba lo cambia con el diálogo abierto para simular otra persona.</summary>
+        public DetalleContratoTec? Servidor { get; set; } = detalle;
+
+        /// <summary>Respuestas de las cargas, en orden de llegada de la petición; cuando se agotan, rige <see cref="CargaRetenida"/> o <see cref="Servidor"/>.</summary>
+        public Queue<Task<DetalleContratoTec?>> Cargas { get; } = new();
 
         /// <summary>Se ejecuta al recibir la retirada, antes de responder: para que la relectura de después falle.</summary>
         public Action? AlRetirar { get; set; }
@@ -85,12 +99,20 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         /// <summary>Lo que lee el servidor después de retirar: la relectura tiene que enseñarlo.</summary>
         public DetalleContratoTec? DetalleTrasRetirar { get; set; }
 
-        public Task<bool> PuedeRetirarAsync(CancellationToken ct = default) => Task.FromResult(PuedeRetirar);
+        public Task<bool> PuedeRetirarAsync(CancellationToken ct = default)
+        {
+            VecesPuedeRetirar++;
+            if (FallaAlComprobarAutoridad)
+                throw new InvalidOperationException("caída al comprobar la autoridad");
+            return Task.FromResult(PuedeRetirar);
+        }
 
         public Task<RespuestaRetiradaTec> RetirarAsync(Guid asignacionId, CancellationToken ct = default)
         {
             Retiradas.Add(asignacionId);
             AlRetirar?.Invoke();
+            if (ExcepcionAlRetirar is not null)
+                throw ExcepcionAlRetirar;
             if (FallaAlRetirar)
                 throw new InvalidOperationException("caída al retirar");
             return RetiradaRetenida ?? Task.FromResult(RespuestaRetirada);
@@ -99,11 +121,13 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         public Task<DetalleContratoTec?> ObtenerAsync(Guid contratoAccesoId, CancellationToken ct = default)
         {
             VecesObtenido++;
+            if (Cargas.TryDequeue(out var enCola))
+                return enCola;
             if (CargaRetenida is { } retenida)
                 return retenida;
             if (FallaAlCargar)
                 throw new InvalidOperationException("caída");
-            return Task.FromResult(Retiradas.Count > 0 && DetalleTrasRetirar is not null ? DetalleTrasRetirar : detalle);
+            return Task.FromResult(Retiradas.Count > 0 && DetalleTrasRetirar is not null ? DetalleTrasRetirar : Servidor);
         }
 
         public Task<ResultadoAsignacionTec> AsignarAsync(
@@ -423,7 +447,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         var cut = RetirarConfirmando(doble, AsignacionConfirmadaId);
 
         doble.Retiradas.Should().Equal(AsignacionConfirmadaId);
-        doble.VecesObtenido.Should().Be(2, "después de retirar se vuelve a leer del servidor");
+        doble.VecesObtenido.Should().Be(3, "carga inicial, relectura antes de enviar y relectura después de retirar");
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         cut.FindAll("[data-asignacion]").Should().ContainSingle().Which.GetAttribute("data-asignacion").Should().Be(AsignacionPendienteId.ToString());
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Exito
@@ -438,7 +462,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         RetirarConfirmando(doble, AsignacionPendienteId);
 
         doble.Retiradas.Should().Equal(AsignacionPendienteId);
-        doble.VecesObtenido.Should().Be(2);
+        doble.VecesObtenido.Should().Be(3);
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Exito
             && m.Mensaje == "Has retirado a Ana Ruiz Sanz de este contrato.");
     }
@@ -468,7 +492,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         cut.Markup.Should().Contain("No se han podido cargar los contratos de acceso");
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Error
-            && m.Mensaje == "No encontramos esta asignación. Actualiza la página.");
+            && m.Mensaje == "No encontramos esta asignación. No se ha cambiado nada. Actualiza la página.");
     }
 
     [Fact]
@@ -556,7 +580,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
     [Fact]
     public void Quien_no_tiene_autoridad_ve_Retirar_deshabilitado_con_el_motivo_escrito_y_no_abre_el_dialogo()
     {
-        var cut = Pintar(new AsignacionesDoble(Detalle()) { PuedeRetirar = false });
+        var cut = Pintar(new AsignacionesDoble(Detalle(puedeAsignar: false)) { PuedeRetirar = false });
 
         var motivo = cut.Find("[data-sin-autoridad-retirar]");
         motivo.TextContent.Should().Contain(AvisoSinAutoridadRetirar);
@@ -574,7 +598,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
     [Fact]
     public void Sin_nombre_de_Empresa_el_motivo_habla_de_tu_Empresa_contratista()
     {
-        var cut = Pintar(new AsignacionesDoble(Detalle(empresa: null)) { PuedeRetirar = false });
+        var cut = Pintar(new AsignacionesDoble(Detalle(empresa: null, puedeAsignar: false)) { PuedeRetirar = false });
 
         cut.Find("[data-sin-autoridad-retirar]").TextContent.Should().Contain(
             "Solo el Administrador de tu Empresa contratista, con su propia cuenta, puede retirar asignaciones.");
@@ -598,12 +622,65 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         doble.Retiradas.Should().Equal(AsignacionConfirmadaId);
     }
 
+    /// <summary>
+    /// La autoridad de asignar es la misma de retirar (<c>AutoridadDecisionTenantTec</c>): con <c>PuedeAsignar</c> verdadero ya está
+    /// comprobada y la consulta auxiliar, que reconstruye todo el panorama documental, no hace falta ni se hace.
+    /// </summary>
     [Fact]
-    public void Con_autoridad_para_asignar_pero_no_para_retirar_Retirar_sigue_deshabilitado()
+    public void Con_PuedeAsignar_la_autoridad_ya_esta_comprobada_y_no_se_consulta_otra_vez()
     {
-        var cut = Pintar(new AsignacionesDoble(Detalle(puedeAsignar: true)) { PuedeRetirar = false });
+        var doble = new AsignacionesDoble(Detalle(puedeAsignar: true)) { PuedeRetirar = false };
+
+        var cut = Pintar(doble);
+
+        BotonRetirar(cut, AsignacionConfirmadaId).HasAttribute("disabled").Should().BeFalse();
+        cut.FindAll("[data-sin-autoridad-retirar]").Should().BeEmpty();
+        doble.VecesPuedeRetirar.Should().Be(0);
+    }
+
+    [Fact]
+    public void Sin_PuedeAsignar_la_autoridad_se_consulta_y_si_es_negativa_Retirar_sigue_deshabilitado()
+    {
+        var doble = new AsignacionesDoble(Detalle(puedeAsignar: false)) { PuedeRetirar = false };
+
+        var cut = Pintar(doble);
 
         BotonRetirar(cut, AsignacionConfirmadaId).HasAttribute("disabled").Should().BeTrue();
+        doble.VecesPuedeRetirar.Should().Be(1);
+    }
+
+    /// <summary>Un fallo de la consulta auxiliar no inutiliza un detalle bien leído: la ficha sigue, retirar se deshabilita y se explica.</summary>
+    [Fact]
+    public void Si_falla_la_consulta_auxiliar_de_autoridad_la_ficha_se_conserva_y_retirar_queda_deshabilitado_con_explicacion()
+    {
+        var doble = new AsignacionesDoble(Detalle(puedeAsignar: false)) { FallaAlComprobarAutoridad = true };
+
+        var cut = Pintar(doble);
+
+        cut.FindAll(".ct-error").Should().BeEmpty("el detalle se leyó bien");
+        cut.Markup.Should().NotContain("No se han podido cargar los contratos de acceso");
+        cut.Find("h1").TextContent.Should().Contain("Fábrica Vigo Bouzas");
+        cut.FindAll("[data-asignacion]").Should().HaveCount(2);
+        var motivo = cut.Find("[data-sin-autoridad-retirar]");
+        motivo.TextContent.Should().Contain("No hemos podido comprobar si puedes retirar asignaciones. Recarga la página para volver a intentarlo.");
+        motivo.TextContent.Should().NotContain("Solo el Administrador");
+        foreach (var id in new[] { AsignacionConfirmadaId, AsignacionPendienteId })
+        {
+            var boton = BotonRetirar(cut, id);
+            boton.HasAttribute("disabled").Should().BeTrue();
+            boton.GetAttribute("aria-describedby").Should().Be(motivo.Id);
+        }
+    }
+
+    [Fact]
+    public void Con_solo_Rechazadas_y_sin_autoridad_no_hay_nada_que_explicar_y_no_sale_el_aviso()
+    {
+        var rechazada = new AsignacionTec(AsignacionRechazadaId, "Carmen Viñas Lahoz", "Montadora", "****305P", EsNie: false,
+            Confirmada: false, Rechazada: true, RechazadaEl: new DateOnly(2026, 12, 5));
+        var cut = Pintar(new AsignacionesDoble(Detalle(puedeAsignar: false, asignaciones: [rechazada])) { PuedeRetirar = false });
+
+        cut.FindAll("[data-asignacion]").Should().ContainSingle();
+        cut.FindAll("[data-sin-autoridad-retirar]").Should().BeEmpty("la única fila es Rechazada: no tiene acción de retirar que explicar");
     }
 
     [Fact]
@@ -615,7 +692,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Info
             && m.Mensaje == "Esta asignación ya estaba retirada. No se ha cambiado nada.");
-        doble.VecesObtenido.Should().Be(2);
+        doble.VecesObtenido.Should().Be(3);
         cut.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
@@ -627,8 +704,8 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         var cut = RetirarConfirmando(doble, AsignacionPendienteId);
 
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Error
-            && m.Mensaje == "No encontramos esta asignación. Actualiza la página.");
-        doble.VecesObtenido.Should().Be(2);
+            && m.Mensaje == "No encontramos esta asignación. No se ha cambiado nada. Actualiza la página.");
+        doble.VecesObtenido.Should().Be(3);
         cut.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
@@ -640,14 +717,14 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         RetirarConfirmando(doble, AsignacionConfirmadaId);
 
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Error
-            && m.Mensaje == $"{AvisoSinAutoridadRetirar} Pídeselo al Administrador de Montajes Norte S.L.");
-        doble.VecesObtenido.Should().Be(2);
+            && m.Mensaje == $"{AvisoSinAutoridadRetirar} No se ha cambiado nada. Pídeselo al Administrador de Montajes Norte S.L.");
+        doble.VecesObtenido.Should().Be(3);
     }
 
     [Fact]
     public void Un_fallo_de_un_behavior_dice_que_no_se_cambio_nada_y_su_motivo()
     {
-        const string motivo = "Tu rol no permite crear, editar ni eliminar datos — solo consultarlos.";
+        const string motivo = "Tu rol solo permite consultar datos.";
         var doble = new AsignacionesDoble(Detalle()) { RespuestaRetirada = new RespuestaRetiradaTec(ResultadoRetiradaTec.Fallo, motivo) };
 
         var cut = RetirarConfirmando(doble, AsignacionConfirmadaId);
@@ -655,7 +732,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Error
             && m.Mensaje == $"No hemos podido retirar la asignación. No se ha cambiado nada. {motivo}");
         cut.FindAll("[role=dialog]").Should().BeEmpty();
-        doble.VecesObtenido.Should().Be(2);
+        doble.VecesObtenido.Should().Be(3);
     }
 
     [Fact]
@@ -681,12 +758,343 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         aviso.Tono.Should().Be(TonoToast.Error, "los de error no se autodescartan");
         aviso.Mensaje.Should().Be("No hemos podido confirmar si se ha retirado la asignación. Comprueba en la tabla si sigue asignada antes de volver a intentarlo.");
         aviso.Mensaje.Should().NotContain("Has retirado").And.NotContain("No se ha cambiado nada");
-        doble.VecesObtenido.Should().Be(2);
+        doble.VecesObtenido.Should().Be(3);
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         cut.FindAll("button").Should().NotContain(b => b.HasAttribute("disabled") && b.TextContent.Contains("Retirar"),
             "la excepción no deja la página bloqueada");
     }
 
+    // ---------- Retirar asignación · cierre de la revisión adversarial (Astra, ronda 1) ----------
+
+    private static readonly Guid OtroContratoId = Guid.Parse("cccccccc-0000-0000-0000-000000000002");
+
+    private static DetalleContratoTec OtroContrato() =>
+        Detalle() with
+        {
+            ContratoAccesoId = OtroContratoId,
+            Centro = "Planta Ferrol",
+            Asignaciones = [new AsignacionTec(Guid.Parse("eeeeeeee-0000-0000-0000-0000000000a1"), "Pablo Rey Souto", null, "****111K", EsNie: false, Confirmada: true)],
+        };
+
+    private static AsignacionTec Lucia() => new(AsignacionConfirmadaId, "Lucía Pérez Gil", "Soldadora", "****678Z", EsNie: false, Confirmada: true);
+
+    private static AsignacionTec Ana(bool confirmada = false, bool rechazada = false) =>
+        new(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: confirmada, Rechazada: rechazada,
+            RechazadaEl: rechazada ? new DateOnly(2026, 12, 11) : null);
+
+    /// <summary>
+    /// Hallazgo 1 (ALTA): cada carga o cambio de contrato cierra el diálogo e invalida la selección. Sin eso, la respuesta del
+    /// contrato B reabría el diálogo con el Centro de B sobre la asignación de A, y el Command recibe solo el id de la asignación.
+    /// </summary>
+    [Fact]
+    public void Cambiar_de_contrato_con_el_dialogo_abierto_lo_cierra_y_no_lo_reabre_sobre_datos_del_otro_contrato()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionConfirmadaId).Click();
+        cut.Find("[role=dialog]").Should().NotBeNull();
+
+        var carga = new TaskCompletionSource<DetalleContratoTec?>();
+        doble.Cargas.Enqueue(carga.Task);
+        cut.Render(p => p.Add(c => c.ContratoAccesoId, OtroContratoId));
+
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.FindAll("table").Should().BeEmpty("mientras llega el contrato nuevo no se enseña nada del anterior");
+        cut.Find("[aria-busy=true]").Should().NotBeNull();
+
+        carga.SetResult(OtroContrato());
+        cut.WaitForAssertion(() => cut.Find("h1").TextContent.Should().Contain("Planta Ferrol"));
+        cut.FindAll("[role=dialog]").Should().BeEmpty("la selección era una asignación del otro contrato");
+        doble.Retiradas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Recargar_el_contrato_con_el_dialogo_abierto_cierra_el_dialogo()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+        cut.Find("[role=dialog]").Should().NotBeNull();
+
+        cut.Render(p => p.Add(c => c.ContratoAccesoId, ContratoId));
+
+        doble.VecesObtenido.Should().Be(2);
+        cut.FindAll("[role=dialog]").Should().BeEmpty("lo que se iba a retirar pertenecía al detalle anterior");
+        doble.Retiradas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Una_respuesta_de_carga_atrasada_se_descarta_y_no_pisa_la_ultima()
+    {
+        var lenta = new TaskCompletionSource<DetalleContratoTec?>();
+        var doble = new AsignacionesDoble(Detalle());
+        doble.Cargas.Enqueue(lenta.Task);
+        var cut = Pintar(doble);
+        doble.Cargas.Enqueue(Task.FromResult<DetalleContratoTec?>(Detalle() with { Centro = "Segunda lectura" }));
+        cut.Render(p => p.Add(c => c.ContratoAccesoId, ContratoId));
+        cut.Find("h1").TextContent.Should().Contain("Segunda lectura");
+
+        // El repintado llega cuando la carga atrasada termina, la descarte o no: es la señal de que ya se ha procesado.
+        var renderizados = cut.RenderCount;
+        lenta.SetResult(Detalle() with { Centro = "Primera lectura" });
+        cut.WaitForAssertion(() => cut.RenderCount.Should().BeGreaterThan(renderizados));
+
+        cut.Find("h1").TextContent.Should().Contain("Segunda lectura");
+        cut.Markup.Should().NotContain("Primera lectura");
+    }
+
+    /// <summary>Hallazgo 2 (ALTA): se relee antes de enviar; si la asignación ya no figura, no se envía y se informa.</summary>
+    [Fact]
+    public void Si_la_asignacion_ya_no_esta_al_confirmar_no_se_envia_nada_y_se_informa()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionConfirmadaId).Click();
+        doble.Servidor = Detalle(asignaciones: [Ana()]);
+
+        Confirmar(cut).Click();
+
+        doble.Retiradas.Should().BeEmpty("la asignación ya no figura en el contrato: no hay nada que enviar");
+        Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Info
+            && m.Mensaje == "Esta asignación ya no figura en el contrato, así que no se ha enviado la retirada. No se ha cambiado nada.");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.FindAll("[data-asignacion]").Should().ContainSingle().Which.GetAttribute("data-asignacion").Should().Be(AsignacionPendienteId.ToString());
+        doble.VecesObtenido.Should().Be(3);
+    }
+
+    [Fact]
+    public void Si_el_contrato_ya_no_se_ve_al_confirmar_no_se_envia_nada_y_la_pagina_lo_dice()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionConfirmadaId).Click();
+        doble.Servidor = null;
+
+        Confirmar(cut).Click();
+
+        doble.Retiradas.Should().BeEmpty();
+        Avisos.Should().ContainSingle().Which.Mensaje.Should().StartWith("Esta asignación ya no figura en el contrato");
+        cut.Markup.Should().Contain("No encontramos este contrato de acceso entre los tuyos");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Hallazgo 2: una Pendiente que el Cliente empresarial confirma con el diálogo abierto perdería la lectura documental sin el
+    /// aviso de las Confirmadas. No se envía: el diálogo se actualiza al estado real, avisa y exige confirmar otra vez.
+    /// </summary>
+    [Fact]
+    public void Si_la_Pendiente_pasa_a_Confirmada_antes_de_enviar_el_dialogo_se_actualiza_avisa_y_exige_confirmar_otra_vez()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+        cut.FindAll("[data-retirar-confirmada]").Should().BeEmpty();
+        doble.Servidor = Detalle(asignaciones: [Lucia(), Ana(confirmada: true)]);
+
+        Confirmar(cut).Click();
+
+        doble.Retiradas.Should().BeEmpty("el estado cambió: hace falta confirmar con el aviso del estado real");
+        Avisos.Should().BeEmpty();
+        cut.Find("[role=dialog] .modal-sobretitulo").TextContent.Should().Be("Asignación confirmada");
+        cut.Find("[data-retirar-cambio]").TextContent.Should().Contain(
+            "Esta asignación ha cambiado mientras la revisabas. No se ha retirado nada. Comprueba el aviso y confirma otra vez si quieres retirarla.");
+        cut.Find("[data-retirar-confirmada]").TextContent.Should().Contain("Conservas Rías Altas S.A. dejará de leer sus documentos por este contrato.");
+        cut.FindAll("[data-retirar-pendiente]").Should().BeEmpty();
+        Confirmar(cut).HasAttribute("disabled").Should().BeFalse("se puede confirmar otra vez");
+
+        Confirmar(cut).Click();
+
+        doble.Retiradas.Should().Equal(AsignacionPendienteId);
+        Avisos.Should().ContainSingle().Which.Mensaje.Should().Be(
+            "Has retirado a Ana Ruiz Sanz de este contrato. Conservas Rías Altas S.A. ya no lee sus documentos por él.");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Si_el_Cliente_rechaza_la_asignacion_antes_de_enviar_no_se_retira_y_se_dice_como_volver_a_incluirla()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+        doble.Servidor = Detalle(asignaciones: [Lucia(), Ana(rechazada: true)]);
+
+        Confirmar(cut).Click();
+
+        doble.Retiradas.Should().BeEmpty("el Command admitiría retirar una Rechazada, la pantalla no");
+        Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Info
+            && m.Mensaje == "Conservas Rías Altas S.A. ha rechazado esta asignación mientras la revisabas, así que no se ha enviado la retirada. "
+                          + "No se ha cambiado nada. Para volver a incluirla, asígnala de nuevo.");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.Find($"tr[data-asignacion='{AsignacionPendienteId}']").QuerySelectorAll("button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Si_falla_la_relectura_previa_no_se_envia_nada_se_dice_y_el_dialogo_sigue_abierto_para_reintentar()
+    {
+        var doble = new AsignacionesDoble(Detalle());
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionConfirmadaId).Click();
+        doble.FallaAlCargar = true;
+
+        Confirmar(cut).Click();
+
+        doble.Retiradas.Should().BeEmpty();
+        Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Error
+            && m.Mensaje == "No hemos podido comprobar el estado actual de la asignación. No se ha enviado la retirada y no se ha cambiado nada. Inténtalo de nuevo.");
+        cut.Find("[role=dialog]").Should().NotBeNull();
+        Confirmar(cut).TextContent.Trim().Should().Be("Retirar asignación");
+        Confirmar(cut).HasAttribute("disabled").Should().BeFalse();
+
+        doble.FallaAlCargar = false;
+        Confirmar(cut).Click();
+
+        doble.Retiradas.Should().Equal(AsignacionConfirmadaId);
+    }
+
+    /// <summary>Hallazgo 3 (MEDIA): una cancelación también es un desenlace incierto mientras la página siga activa.</summary>
+    [Theory]
+    [InlineData(typeof(OperationCanceledException))]
+    [InlineData(typeof(TaskCanceledException))]
+    public void Una_cancelacion_al_retirar_es_un_desenlace_incierto_si_la_pagina_sigue_activa(Type tipo)
+    {
+        var doble = new AsignacionesDoble(Detalle()) { ExcepcionAlRetirar = (Exception)Activator.CreateInstance(tipo)! };
+
+        var cut = RetirarConfirmando(doble, AsignacionConfirmadaId);
+
+        var aviso = Avisos.Should().ContainSingle().Which;
+        aviso.Tono.Should().Be(TonoToast.Error);
+        aviso.Mensaje.Should().Be("No hemos podido confirmar si se ha retirado la asignación. Comprueba en la tabla si sigue asignada antes de volver a intentarlo.");
+        aviso.Mensaje.Should().NotContain("Has retirado").And.NotContain("No se ha cambiado nada");
+        doble.VecesObtenido.Should().Be(3, "la tabla se vuelve a leer para que diga qué pasó");
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_cancelacion_con_la_pagina_descartada_no_escribe_nada_en_ella()
+    {
+        var retenida = new TaskCompletionSource<RespuestaRetiradaTec>();
+        var doble = new AsignacionesDoble(Detalle()) { RetiradaRetenida = retenida.Task };
+        var cut = Pintar(doble);
+        BotonRetirar(cut, AsignacionConfirmadaId).Click();
+        var dialogo = cut.FindComponent<RetirarAsignacionDialogo>();
+        var confirmacion = cut.InvokeAsync(() => dialogo.Instance.OnConfirmar.InvokeAsync());
+        doble.Retiradas.Should().ContainSingle("la retirada ya salió y queda pendiente de respuesta");
+
+        cut.Instance.Dispose();
+        retenida.SetCanceled();
+        await confirmacion;
+
+        Avisos.Should().BeEmpty("la página se descartó: ni aviso ni relectura");
+        doble.VecesObtenido.Should().Be(2, "carga inicial y relectura previa; una página descartada no vuelve a leer");
+    }
+
+    /// <summary>Hallazgo 4 (MEDIA): «No encontrada» y «Sin autoridad» también dicen que no se ha cambiado nada (ver sus pruebas de resultado).</summary>
+    [Theory]
+    [InlineData(ResultadoRetiradaTec.NoEncontrada)]
+    [InlineData(ResultadoRetiradaTec.SinAutoridad)]
+    [InlineData(ResultadoRetiradaTec.YaRetirada)]
+    [InlineData(ResultadoRetiradaTec.Fallo)]
+    public void Los_resultados_definitivos_dicen_todos_que_no_se_ha_cambiado_nada(ResultadoRetiradaTec resultado)
+    {
+        var doble = new AsignacionesDoble(Detalle()) { RespuestaRetirada = new RespuestaRetiradaTec(resultado) };
+
+        RetirarConfirmando(doble, AsignacionConfirmadaId);
+
+        Avisos.Should().ContainSingle().Which.Mensaje.Should().Contain("No se ha cambiado nada");
+    }
+    /// <summary>Hallazgo 6 (MEDIA): sin promesas falsas con el contrato terminado, suspendido o que no admite asignaciones.</summary>
+    [Theory]
+    [InlineData(EstadoContratoTec.Finalizado, false)]
+    [InlineData(EstadoContratoTec.Cancelado, false)]
+    [InlineData(EstadoContratoTec.Suspendido, true)]
+    [InlineData(EstadoContratoTec.Activo, false)]
+    public void Con_un_contrato_que_no_admite_volver_a_asignar_el_dialogo_no_promete_lectura_ni_reasignacion(EstadoContratoTec estado, bool puedeAsignar)
+    {
+        var cut = Pintar(new AsignacionesDoble(Detalle(estado, puedeAsignar: puedeAsignar)));
+
+        BotonRetirar(cut, AsignacionConfirmadaId).Click();
+        var confirmada = cut.Find("[data-retirar-confirmada]");
+        confirmada.HasAttribute("data-retirar-sin-promesa").Should().BeTrue();
+        confirmada.TextContent.Should().Contain("Se retirará esta asignación confirmada.")
+            .And.Contain("El contrato no admite asignaciones nuevas ahora mismo, así que desde aquí no se podrá volver a asignar a este Trabajador.")
+            .And.NotContain("dejará de leer").And.NotContain("Si la vuelves a asignar");
+        cut.FindAll("[role=dialog] button").Single(b => b.TextContent.Trim() == "Cancelar").Click();
+
+        BotonRetirar(cut, AsignacionPendienteId).Click();
+        var pendiente = cut.Find("[data-retirar-pendiente]");
+        pendiente.HasAttribute("data-retirar-sin-promesa").Should().BeTrue();
+        pendiente.TextContent.Should().Contain("Se retirará esta asignación pendiente de confirmar.")
+            .And.Contain("desde aquí no se podrá volver a asignar a este Trabajador.")
+            .And.NotContain("Puedes asignarlo otra vez").And.NotContain("dejará de ver");
+    }
+
+    [Fact]
+    public void Con_el_contrato_vigente_los_textos_del_dialogo_son_los_de_la_maqueta()
+    {
+        var cut = Pintar(new AsignacionesDoble(Detalle(EstadoContratoTec.Activo, puedeAsignar: true)));
+
+        BotonRetirar(cut, AsignacionConfirmadaId).Click();
+
+        cut.Find("[data-retirar-confirmada]").HasAttribute("data-retirar-sin-promesa").Should().BeFalse();
+        cut.FindAll("[data-retirar-cambio]").Should().BeEmpty("sin cambio de estado no hay aviso de cambio");
+    }
+
+    [Fact]
+    public void Retirar_con_el_contrato_terminado_no_dice_que_el_Cliente_ya_no_lee()
+    {
+        var doble = new AsignacionesDoble(Detalle(EstadoContratoTec.Finalizado, puedeAsignar: false));
+
+        RetirarConfirmando(doble, AsignacionConfirmadaId);
+
+        Avisos.Should().ContainSingle().Which.Mensaje.Should().Be("Has retirado a Lucía Pérez Gil de este contrato.");
+    }
+
+    /// <summary>Hallazgo 8 (BAJA): el selector aislado no alcanzaba el &lt;button&gt; de Boton, y el color lo imponía una clase con !important.</summary>
+    [Fact]
+    public void El_estilo_de_retirar_llega_al_boton_con_deep_sin_important_y_sin_la_clase_que_impone_el_acento()
+    {
+        var cut = Pintar(new AsignacionesDoble(Detalle()));
+
+        var boton = BotonRetirar(cut, AsignacionConfirmadaId);
+        boton.ClassList.Should().Contain("ct-retirar").And.NotContain("accion-fila-enlace");
+
+        var css = Regex.Replace(LeerWeb("Features", "Inbound", "TenantTec", "Pages", "DetalleContratoAccesoTec.razor.css"), @"/\*.*?\*/", string.Empty, RegexOptions.Singleline);
+        css.Should().MatchRegex(@"\.ct-acciones\s+::deep\s+\.ct-retirar\s*\{");
+        Regex.Matches(css, @"(?<!::deep\s)\.ct-retirar").Should().BeEmpty("un .ct-retirar aislado no alcanza el <button> que pinta Boton");
+        css.Should().NotContain("!important");
+    }
+
+    /// <summary>Los dos recursos tienen las mismas claves de retirar y, en cada una, los mismos marcadores de formato.</summary>
+    [Fact]
+    public void Los_dos_recursos_tienen_las_mismas_claves_de_retirar_con_los_mismos_marcadores()
+    {
+        static Dictionary<string, string> Claves(string fichero) =>
+            XDocument.Load(RutaWeb("Features", "Inbound", "TenantTec", "Recursos", fichero)).Root!.Elements("data")
+                .Where(d => ((string)d.Attribute("name")!).StartsWith("Ra", StringComparison.Ordinal))
+                .ToDictionary(d => (string)d.Attribute("name")!, d => (string)d.Element("value")!);
+        static string[] Marcadores(string valor) => Regex.Matches(valor, @"\{\d+\}").Select(m => m.Value).Distinct().Order().ToArray();
+
+        var es = Claves("TextosInboundTenantTec.resx");
+        var ca = Claves("TextosInboundTenantTec.ca-ES.resx");
+
+        es.Should().NotBeEmpty();
+        ca.Keys.Should().BeEquivalentTo(es.Keys);
+        foreach (var (clave, valor) in es)
+        {
+            Marcadores(ca[clave]).Should().Equal(Marcadores(valor), clave);
+        }
+    }
+
+    private static string RutaWeb(params string[] partes)
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "CaeManager.slnx")))
+            dir = Path.GetDirectoryName(dir);
+        dir.Should().NotBeNull("se necesita la raíz del repositorio para leer el fichero");
+        return Path.Combine([dir!, "src", "CaeManager.Web", .. partes]);
+    }
+
+    private static string LeerWeb(params string[] partes) => File.ReadAllText(RutaWeb(partes));
     [Fact]
     public void Sin_jerga_interna_en_el_dialogo_de_retirar()
     {
@@ -1003,36 +1411,68 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         }
     }
 
-    /// <summary>Los errores de los behaviors (antes del handler) llevan un texto para la persona y se enseñan con su motivo.</summary>
+    /// <summary>Hallazgo 5 (MEDIA): los códigos conocidos de los behaviors se traducen con recursos; el texto del servidor nunca llega a la pantalla.</summary>
     [Fact]
-    public async Task El_adaptador_lleva_el_motivo_de_los_errores_de_los_behaviors()
+    public async Task El_adaptador_traduce_con_recursos_los_codigos_conocidos_de_los_behaviors()
     {
         async Task<RespuestaRetiradaTec> Con(Error error) =>
             await Adaptador(new MediadorFijo(alRetirar: Result.Fallo(error))).RetirarAsync(AsignacionConfirmadaId);
 
-        foreach (var (codigo, mensaje) in new[]
+        foreach (var (codigo, esperado) in new[]
                  {
-                     ("Autorizacion.SoloLectura", "Tu rol no permite crear, editar ni eliminar datos — solo consultarlos."),
-                     ("Autorizacion.SesionPrivilegiadaSoloLectura", "Un acceso de soporte de plataforma es de solo lectura."),
-                     ("AutorizacionInbound.SinCapacidad", "No tienes permiso para esta acción de Valida en esta organización."),
-                     ("Contexto.SeleccionObsoleta", "La organización con la que trabajas ha cambiado en otra pestaña."),
+                     ("Autorizacion.SoloLectura", "Tu rol solo permite consultar datos."),
+                     ("Autorizacion.SesionPrivilegiadaSoloLectura", "Esta sesión es de solo consulta."),
+                     ("AutorizacionInbound.SinCapacidad", "No tienes permiso para retirar asignaciones en esta organización."),
+                     ("Contexto.SeleccionObsoleta", "La organización con la que trabajas ha cambiado en otra pestaña. Actualiza la página e inténtalo de nuevo."),
                  })
         {
-            (await Con(Error.Crear(codigo, mensaje))).Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.Fallo, mensaje), codigo);
+            (await Con(Error.Crear(codigo, "Texto del servidor, que no se enseña."))).Should()
+                .Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.Fallo, esperado), codigo);
         }
     }
 
     [Fact]
-    public async Task El_adaptador_no_ensena_el_mensaje_de_otros_rechazos()
+    public async Task El_adaptador_traduce_el_motivo_al_idioma_de_la_persona()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+
+            var respuesta = await Adaptador(new MediadorFijo(alRetirar: Result.Fallo(Error.Crear("Contexto.SeleccionObsoleta", "Texto en castellano."))))
+                .RetirarAsync(AsignacionConfirmadaId);
+
+            respuesta.Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.Fallo,
+                "L'organització amb què treballes ha canviat en una altra pestanya. Actualitza la pàgina i torna-ho a provar."));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    /// <summary>
+    /// Ni por el prefijo del código ni por ser un <c>Autorizacion.*</c>: un código sin recurso propio cae al texto genérico, aunque su
+    /// mensaje nombre mecanismos internos (el real de <c>AutorizacionEscrituraBehavior</c> dice «break-glass» y «camino de escritura»).
+    /// </summary>
+    [Fact]
+    public async Task El_adaptador_no_ensena_el_mensaje_de_otros_rechazos_ni_el_de_un_codigo_de_autorizacion_sin_recurso()
     {
         async Task<RespuestaRetiradaTec> Con(Error error) =>
             await Adaptador(new MediadorFijo(alRetirar: Result.Fallo(error))).RetirarAsync(AsignacionConfirmadaId);
 
-        (await Con(DecisionesTenantTecErrores.Invalido("detalle de una excepción de dominio")))
-            .Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.Fallo));
-        (await Con(Error.Crear("Otro.Fallo", "x"))).Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.Fallo));
+        foreach (var error in new[]
+                 {
+                     DecisionesTenantTecErrores.Invalido("detalle de una excepción de dominio"),
+                     Error.Crear("Otro.Fallo", "x"),
+                     Error.Crear("Autorizacion.BreakGlassSinCaminoDeEscritura", "Sesión break-glass: no hay camino de escritura en este contexto."),
+                     Error.Crear("Autorizacion.CodigoNuevoSinRecurso", "mensaje interno"),
+                     Error.Crear("Contexto.OtroCodigo", "mensaje interno"),
+                 })
+        {
+            (await Con(error)).Should().Be(new RespuestaRetiradaTec(ResultadoRetiradaTec.Fallo), error.Codigo);
+        }
     }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -18,17 +18,40 @@
             else
             {
                 <div class="ra-cuerpo">
-                    @if (asignacion.Confirmada)
+                    @if (!string.IsNullOrEmpty(Aviso))
+                    {
+                        @* La asignación cambió mientras el diálogo estaba abierto: no se ha enviado nada y hace falta confirmar otra vez. *@
+                        <div class="ra-aviso ra-aviso-advertencia" role="alert" data-retirar-cambio>
+                            <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" /><span>@Aviso</span>
+                        </div>
+                    }
+                    @* Con el contrato vigente, los textos literales de la maqueta. Con el contrato terminado, suspendido o sin admitir
+                       asignaciones no se promete lo que ya no es cierto: ni que el Cliente empresarial deja de leer por él, ni que el
+                       Trabajador se puede volver a asignar. *@
+                    @if (asignacion.Confirmada && Detalle.AdmiteVolverAAsignar)
                     {
                         <div class="ra-aviso ra-aviso-advertencia" role="alert" data-retirar-confirmada>
                             <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" />
                             <span><strong>@Textos["RaAvisoConfirmadaDestacado", Detalle.Cliente]</strong> @Textos["RaAvisoConfirmadaResto"]</span>
                         </div>
                     }
-                    else
+                    else if (asignacion.Confirmada)
+                    {
+                        <div class="ra-aviso ra-aviso-advertencia" role="alert" data-retirar-confirmada data-retirar-sin-promesa>
+                            <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" />
+                            <span><strong>@Textos["RaAvisoConfirmadaDestacadoNoVigente"]</strong> @Textos["RaAvisoNoVigenteResto"]</span>
+                        </div>
+                    }
+                    else if (Detalle.AdmiteVolverAAsignar)
                     {
                         <div class="ra-aviso ra-aviso-info" role="note" data-retirar-pendiente>
                             <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["RaAvisoPendiente", Detalle.Cliente]</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ra-aviso ra-aviso-info" role="note" data-retirar-pendiente data-retirar-sin-promesa>
+                            <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["RaAvisoPendienteNoVigente"] @Textos["RaAvisoNoVigenteResto"]</span>
                         </div>
                     }
                     <dl class="ra-datos">
@@ -61,6 +84,9 @@
 
     /// <summary>Mientras el Command trabaja: el cuerpo pasa a «Retirando la asignación…», los dos botones se bloquean y no hay cierre.</summary>
     [Parameter] public bool EnProgreso { get; set; }
+
+    /// <summary>Si la asignación cambió mientras el diálogo estaba abierto: lo dice y la retirada exige confirmar otra vez.</summary>
+    [Parameter] public string? Aviso { get; set; }
 
     [Parameter] public EventCallback OnConfirmar { get; set; }
 
