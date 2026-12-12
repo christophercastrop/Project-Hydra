@@ -417,6 +417,39 @@ if ($plan.Count -ne 7 -or ($plan[0..2].Comando -join '|') -cne ($previos -join '
 }
 else { Write-Host 'OK: restore, build estricto, verificacion de formato, Domain, Application, Architecture y Web' }
 
+# El hilo del limite no es de fondo: con `exit` el auxiliar seguia vivo hasta agotarlo y el veredicto,
+# ya escrito, se daba por invalido. Se ejecuta el auxiliar real con un bld simulado, en verde y en rojo.
+$bldSimulado = Join-Path $tmp 'bld-auxiliar.ps1'
+[IO.File]::WriteAllText($bldSimulado, 'function Invoke-ParallelBuild { if ($env:PF_ORDEN -eq "rojo") { throw "bld roto" }; [pscustomobject]@{ Output = "ok"; Dest = "dell"; Sha = $env:PF_HEAD; ExitCode = 0 } }')
+foreach ($caso in @(@('verde', 0, '(?m)^PF-FIN dell a{40} 0\s*\z'), @('rojo', 1, '^bld roto\z'))) {
+    $pruebas++
+    $logAuxiliar = Join-Path $tmp "auxiliar-$($caso[0]).log"
+    $codigoHijo = 'function git { $global:LASTEXITCODE = 0; "$env:PF_HEAD refs" }; & {' + (Get-AuxiliarDell).ToString() + '} -LimiteMs 60000'
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = (Get-Process -Id $PID).Path
+    $psi.Arguments = '-NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($codigoHijo))
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.EnvironmentVariables['PF_HEAD'] = 'a' * 40
+    $psi.EnvironmentVariables['PF_BLD'] = $bldSimulado
+    $psi.EnvironmentVariables['PF_ORDEN'] = $caso[0]
+    $psi.EnvironmentVariables['PF_LOG'] = $logAuxiliar
+    $hijo = [Diagnostics.Process]::Start($psi)
+    try {
+        if ($hijo.WaitForExit(30000) -and $hijo.ExitCode -eq $caso[1] -and [IO.File]::ReadAllText($logAuxiliar) -match $caso[2]) {
+            Write-Host "OK: el auxiliar en $($caso[0]) termina al escribir el resultado, sin agotar su limite"
+        }
+        else {
+            Write-Host "FALLO: el auxiliar en $($caso[0]) no termino al escribir el resultado" -ForegroundColor Red
+            $fallos++
+        }
+    }
+    finally {
+        if (-not $hijo.HasExited) { $hijo.Kill() }
+        $hijo.Dispose()
+    }
+}
+
 # Solo el auxiliar, sin el padre que normalmente lo corta. El git simulado nunca llega a cargar bld.
 $pruebas++
 $codigoHijo = 'function git { [Console]::WriteLine("esperando"); [Threading.Thread]::Sleep(30000); exit 0 }; & {' +

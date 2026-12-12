@@ -374,10 +374,12 @@ function Get-AuxiliarDell {
             . $env:PF_BLD
             $r = Invoke-ParallelBuild -Branch $env:PF_RAMA -SoloDell -Command $env:PF_ORDEN -RepoRoot $PWD.Path
             [IO.File]::WriteAllText($env:PF_LOG, "$($r.Output)`nPF-FIN $($r.Dest) $($r.Sha) $($r.ExitCode)`n")
+            # Con `exit`, el hilo de $vigia mantendria vivo el proceso hasta agotar el limite.
+            [Environment]::Exit(0)
         }
         catch {
             [IO.File]::WriteAllText($env:PF_LOG, $_.Exception.Message)
-            exit 1
+            [Environment]::Exit(1)
         }
     }
 }
