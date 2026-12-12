@@ -1,6 +1,8 @@
 // Puerto a C# del lexer del Caddyfile de Caddy v2.11.4:
 //   https://github.com/caddyserver/caddy/blob/v2.11.4/caddyconfig/caddyfile/lexer.go
-// Contrastado el 2026-12-04 con v2.11.7, la versión que fija el compose de producción:
+// El 2026-12-12 se leyó además el diff v2.11.7...v2.11.9 (la versión que fija el compose): en
+// lexer.go solo cambia cómo se busca el fin de un heredoc, sin cambiar qué tokens salen.
+// Contrastado el 2026-12-04 con v2.11.7:
 // entre las dos, lexer.go solo añade isOpenCurlyBrace e isCloseCurlyBrace (#7875), que no
 // cambian cómo se tokeniza, y lexer_test.go no cambia. Lo que #7875 sí cambia, que una
 // llave entrecomillada deja de ser estructura, lo sigue ArbolCaddyfile (EsLlave). Que la
