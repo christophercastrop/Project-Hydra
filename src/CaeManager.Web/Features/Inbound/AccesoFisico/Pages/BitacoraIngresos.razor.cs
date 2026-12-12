@@ -135,8 +135,8 @@ public partial class BitacoraIngresos
         try
         {
             var opciones = await Mediator.Send(new ObtenerBitacoraIngresosQuery { SoloOpciones = true });
-            _opcionesCentro = Opciones(opciones.Centros);
-            _opcionesEmpresa = Opciones(opciones.EmpresasContratistas);
+            _opcionesCentro = Opciones(opciones.Centros, Textos["CentroNoDisponible"].Value);
+            _opcionesEmpresa = Opciones(opciones.EmpresasContratistas, Textos["EmpresaNoDisponible"].Value);
             _opcionesFallaron = false;
         }
         catch (Exception)
@@ -147,8 +147,8 @@ public partial class BitacoraIngresos
         }
     }
 
-    private static IReadOnlyList<OpcionEstado> Opciones(IEnumerable<OpcionFiltroBitacoraDto> origen) =>
-        origen.Select(o => new OpcionEstado(o.Id.ToString(), o.Nombre))
+    private static IReadOnlyList<OpcionEstado> Opciones(IEnumerable<OpcionFiltroBitacoraDto> origen, string noDisponible) =>
+        origen.Select(o => new OpcionEstado(o.Id.ToString(), o.Nombre ?? noDisponible))
             .OrderBy(o => o.Texto, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 

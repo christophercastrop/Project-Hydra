@@ -11,9 +11,11 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae}")]
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using CaeManager.Web.Features.Inbound.Reclamacion.Recursos
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosDocumentacionPendiente> Textos
+@inject IStringLocalizer<TextosContratosAcceso> TextosContrato
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["TituloPagina"] — @Marca.Nombre</PageTitle>
@@ -67,7 +69,7 @@
                         @foreach (var empresa in Visibles)
                         {
                             var abierta = _abiertas.Contains(empresa.EmpresaContratistaId);
-                            var nombre = string.IsNullOrWhiteSpace(empresa.EmpresaContratista) ? Textos["SujetoEmpresa"].Value : empresa.EmpresaContratista;
+                            var nombre = NombreEmpresa(empresa);
                             var idDetalle = IdDetalle(empresa.EmpresaContratistaId);
                             <tbody @key="empresa.EmpresaContratistaId" data-empresa="@empresa.EmpresaContratistaId">
                                 <tr>
