@@ -2,10 +2,13 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
+using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
@@ -59,7 +62,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
             var cliente = Empresa.CrearComoCliente("Cliente empresarial titular", "B10380186", false, null, null);
             var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380202", false, null, null);
             var contratista = new Empresa("Empresa contratista", "B10380194");
-            var segunda = new Empresa("Segunda Empresa contratista", "B10380210");
+            // Contraparte libre (EsPropia = false): una Empresa propia nunca es elegible como Empresa contratista.
+            var segunda = Empresa.CrearComoContraparte("Segunda Empresa contratista", "B10380210");
             contexto.Empresas.AddRange(cliente, otroCliente, contratista, segunda);
             _segundaContratista = segunda.Id;
             var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
@@ -75,7 +79,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_ajeno.Id))
         {
             var cliente = Empresa.CrearComoCliente("Cliente empresarial ajeno", "B10380186", false, null, null);
-            var contratista = new Empresa("Empresa contratista ajena", "B10380194");
+            // Contraparte libre: así la denegación entre Tenants la decide el Tenant, no la inelegibilidad de una Empresa propia.
+            var contratista = Empresa.CrearComoContraparte("Empresa contratista ajena", "B10380194");
             contexto.Empresas.AddRange(cliente, contratista);
             var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo ajeno");
             contexto.Centros.Add(centro);
@@ -270,9 +275,56 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         (await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None))
             .Select(c => c.Id).Should().NotContain(_contratoAjeno);
 
+        // El uso de plantillas: las lecturas en lote de Actividades no anuladas y de riesgos Validados de los contratos
+        // visibles (Contains sobre la lista de Id y Distinct) van a PostgreSQL bajo el runtime.
+        var deCentro = new PlantillaRequisitosResumenDto(Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, _centro, true, 0, Guid.NewGuid());
+        var conUso = await handler.Handle(new ObtenerContratosAccesoQuery(CentroId: _centro) { Plantillas = [deCentro] }, CancellationToken.None);
+        conUso.Select(c => c.Id).Should().BeEquivalentTo([_contratoVigente, _contratoCaducado]);
+        conUso.Should().OnlyContain(c => c.PlantillaIds != null && c.PlantillaIds.SequenceEqual(new[] { deCentro.Id }));
+
         var porId = await new ObtenerContratoAccesoPorIdQueryHandler(contexto, alcance, new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerContratoAccesoPorIdQuery(_contratoVigente), CancellationToken.None);
         porId!.Participaciones.Select(p => p.EmpresaContratistaId).Should().Equal([_contratista]);
+    }
+
+    [Fact]
+    public async Task Los_datos_de_las_filas_se_traducen_a_SQL_y_no_cruzan_de_Tenant()
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, tenantOrigenId: _propietario.Id,
+            papel: PapelActivo.TenantDeOrigen);
+        var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var alcance = new AlcanceDatosService(contexto, usuario, tenant, new SesionPrivilegiadaAusente());
+        var handler = new ObtenerDatosDeFilasContratoAccesoQueryHandler(
+            contexto, contexto, contexto, alcance, new AutorizacionInboundQuePermite(), tenant, usuario);
+
+        // Los tres LEFT JOIN, el Contains sobre la lista de Ids y la proyección con nulos van a PostgreSQL bajo el runtime.
+        var datos = await handler.Handle(
+            new ObtenerDatosDeFilasContratoAccesoQuery([_contratoVigente, _contratoCaducado, _contratoAjeno]), CancellationToken.None);
+
+        datos.Select(d => d.ContratoAccesoId).Should().BeEquivalentTo([_contratoVigente, _contratoCaducado],
+            "el contrato del Tenant ajeno no aporta fila aunque se pida por su Id");
+        datos.Should().AllBeEquivalentTo(new
+        {
+            EmpresaNombre = "Empresa contratista",
+            EmpresaCif = "B10380194",
+            CentroNombre = "Centro de trabajo del titular",
+            ClienteEmpresarialNombre = "Cliente empresarial titular",
+        });
+
+        // Con cartera acotada, el filtro de Clientes empresariales y el de Centros también van a SQL.
+        Task<IReadOnlyList<DatosFilaContratoAccesoDto>> ConCartera(IReadOnlyList<Guid> clientes, IReadOnlyList<Guid> centros) =>
+            new ObtenerDatosDeFilasContratoAccesoQueryHandler(contexto, contexto, contexto,
+                    new AlcanceDatosServiceFalso(clienteIds: clientes, centroIds: centros, empresaIds: [_contratista]),
+                    new AutorizacionInboundQuePermite(), tenant, usuario)
+                .Handle(new ObtenerDatosDeFilasContratoAccesoQuery([_contratoVigente, _contratoCaducado]), CancellationToken.None);
+
+        (await ConCartera([_cliente], [_centro])).Should().HaveCount(2)
+            .And.OnlyContain(d => d.CentroNombre == "Centro de trabajo del titular" && d.EmpresaCif == "B10380194");
+        (await ConCartera([_cliente], [Guid.NewGuid()])).Should().HaveCount(2)
+            .And.OnlyContain(d => d.EmpresaNombre == "Empresa contratista" && d.CentroNombre == null && d.ClienteEmpresarialNombre == null,
+                "un Centro fuera del ámbito efectivo no aporta su nombre ni el de su Cliente empresarial");
+        (await ConCartera([_otroCliente], [_centro])).Should().BeEmpty("el contrato de un Cliente empresarial fuera de la cartera no aporta fila");
     }
 
     // ── B-05: estado, condiciones e historial de vigencia ───────────────────────────────────────────────────────────

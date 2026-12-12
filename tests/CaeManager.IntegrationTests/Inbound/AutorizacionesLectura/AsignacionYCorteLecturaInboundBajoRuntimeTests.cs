@@ -475,14 +475,61 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         (await ContratosVinculadosAsync(_tce.Id, _usuarioTce)).Should().BeEmpty("el Tenant TCE no es contratista de nadie");
     }
 
+    /// <summary>
+    /// B-06: el contacto de la Empresa contratista (ContactoNombre y ContactoCorreo del contrato de acceso) es un dato del
+    /// Tenant TCE y no sale por ninguna función del Tenant TEC (revisión Codex 6.3 de la PR #528). Se mira el catálogo de la
+    /// base migrada, no el texto de una migración: las columnas de salida de las dos funciones que proyectan contratos quedan
+    /// fijadas tal cual, ninguna función <c>app_inbound_tec_*</c> tiene una columna de salida «Contacto…» y ninguna nombra
+    /// esas dos columnas en su cuerpo. Lo que no observa: una función futura que serialice la fila entera del contrato
+    /// (<c>to_jsonb(c)</c>, <c>row_to_json(c)</c>) en una columna propia; eso lo tiene que ver la revisión de esa función.
+    /// <c>unnest</c> de dos arrays va sin esquema a propósito: solo así PostgreSQL lo trata como la forma de varios arrays
+    /// (igual que en CredencialesTecBajoRuntimeTests).
+    /// </summary>
     [Fact]
-    public async Task Las_dos_funciones_del_Tenant_TEC_sin_contexto_firmado_responden_42501()
+    public async Task Ninguna_funcion_del_Tenant_TEC_proyecta_ni_lee_el_contacto_de_la_Empresa_contratista()
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        var funciones = new Dictionary<string, (List<string> Salida, string Cuerpo)>();
+        await using (var comando = new NpgsqlCommand(
+            """
+            SELECT p.proname::text, p.prosrc,
+                   COALESCE((SELECT pg_catalog.array_agg(a.nombre ORDER BY a.orden)
+                               FROM unnest(p.proargnames, p.proargmodes::text[]) WITH ORDINALITY AS a(nombre, modo, orden)
+                              WHERE a.modo IN ('t', 'o')), ARRAY[]::text[])
+              FROM pg_catalog.pg_proc p
+              JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname = 'public' AND p.proname LIKE 'app\_inbound\_tec\_%'
+            """, conexion))
+        await using (var lector = await comando.ExecuteReaderAsync())
+        {
+            while (await lector.ReadAsync())
+                funciones[lector.GetString(0)] = ([.. lector.GetFieldValue<string[]>(2)], lector.GetString(1));
+        }
+
+        funciones.Should().ContainKeys(["app_inbound_tec_contratos_vinculados", "app_inbound_tec_participacion_vigente"],
+            "el instrumento ve las funciones del Tenant TEC de la base migrada");
+        funciones["app_inbound_tec_contratos_vinculados"].Salida.Should().Equal(
+            ["ContratoAccesoId", "TenantTceId", "NombreTce", "CentroId", "CentroNombre", "Estado", "FechaInicio", "FechaFin", "FechaCierreReal"],
+            "la proyección permitida al Tenant TEC de un contrato de acceso es esta, sin el contacto de la Empresa contratista");
+        funciones["app_inbound_tec_participacion_vigente"].Salida.Should().Equal(["ContratoAccesoId", "ParticipacionVigente"]);
+        foreach (var (nombre, (salida, cuerpo)) in funciones)
+        {
+            salida.Should().NotContain(c => c.StartsWith("Contacto", StringComparison.Ordinal), nombre);
+            cuerpo.Should().NotContainAny(["ContactoNombre", "ContactoCorreo"], nombre);
+        }
+    }
+
+    [Fact]
+    public async Task Las_funciones_del_Tenant_TEC_sin_contexto_firmado_responden_42501()
     {
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         foreach (var sql in new[]
                  {
                      "SELECT * FROM public.app_inbound_tec_contratos_vinculados()",
+                     "SELECT * FROM public.app_inbound_tec_participacion_vigente()",
+                     $"SELECT * FROM public.app_inbound_tec_participacion_asignable('{_pendiente}')",
                      $"SELECT public.app_inbound_tec_decidir_contrato('{_pendiente}', true)",
                  })
         {
@@ -492,6 +539,101 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
         }
 
         (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+    }
+
+    /// <summary>
+    /// Hallazgo 11 de la auditoría: «Quién lee mis documentos» toma de <c>app_inbound_tec_participacion_vigente()</c> si cada
+    /// contrato vinculado da lectura hoy, con el predicado de la lectura efectiva. Retirada la Participación vinculada, el
+    /// contrato sigue Activo y en la lista de vinculados, pero ya no da lectura, ni al Tenant TCE ni en la pantalla.
+    /// <para>
+    /// Se comparan las filas SQL completas que devuelve la función bajo <c>cae_app_runtime</c>, incluidas las propias con
+    /// <c>false</c>, y no solo lo que deja pasar el lector, que descarta las <c>false</c>: así la prueba también cae si la
+    /// función devuelve un contrato de otro Tenant TEC aunque sea con <c>false</c>. La llamada sin contexto firmado (42501) la
+    /// fija <see cref="Las_funciones_del_Tenant_TEC_sin_contexto_firmado_responden_42501"/>.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Participacion_vigente_sigue_a_la_lectura_efectiva_y_la_retirada_la_quita_sin_quitar_el_vinculo()
+    {
+        var delTec = await FilasParticipacionVigenteAsync(_tec.Id, _usuarioTec);
+        delTec.Should().BeEquivalentTo(
+            [
+                (_contrato, true), (_otroContrato, true), (_deOtroTce, true),
+                (_pendiente, false), (_otroPendiente, false), (_rechazado, false),
+            ],
+            "control: una fila por contrato vinculado; dan lectura los aceptados y en vigor con la Participación del alta, " +
+            "ni los Pendientes ni el Rechazado");
+        delTec.Select(f => f.Contrato).Should().NotContain([_conOtroTec, _pendienteOtroTec],
+            "ningún contrato de otro Tenant TEC sale, ni con false");
+
+        var delOtroTec = await FilasParticipacionVigenteAsync(_otroTec.Id, _usuarioOtroTec);
+        delOtroTec.Should().BeEquivalentTo([(_conOtroTec, true), (_pendienteOtroTec, false)],
+            "cada Tenant TEC ve solo sus contratos; la Participación no depende de su consentimiento");
+        delOtroTec.Select(f => f.Contrato).Should().NotContain(
+            [_contrato, _otroContrato, _deOtroTce, _pendiente, _otroPendiente, _rechazado],
+            "ningún contrato de otro Tenant TEC sale, ni con false");
+
+        (await FilasParticipacionVigenteAsync(_tce.Id, _usuarioTce)).Should().BeEmpty("el Tenant TCE no es contratista de nadie");
+        (await ConParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().BeEquivalentTo(
+            [_contrato, _otroContrato, _deOtroTce], "el lector deja solo las filas que dan lectura");
+        await LeeAsync(_tce.Id, _usuarioTce, _contrato, [_deEmpresa, _deAna]);
+
+        var otraEmpresa = Empresa.CrearComoContraparte("Otra Empresa contratista del contrato", "B10380202");
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            contexto.Empresas.Add(otraEmpresa);
+            await contexto.SaveChangesAsync();
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato);
+            contrato.AnadirParticipacion(otraEmpresa.Id, _hoy);
+            await contexto.SaveChangesAsync();
+        }
+
+        (await FilasParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().Contain((_contrato, true),
+            "añadir otra Empresa contratista sin vínculo conserva la lectura del Tenant TEC");
+
+        await using (var contexto = Contexto(_tce.Id, _adminTce))
+        {
+            var contrato = await contexto.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contrato);
+            var participacion = contrato.Participaciones.Should().ContainSingle(p => p.EmpresaContratistaId == otraEmpresa.Id).Which;
+            participacion.TenantContratistaId.Should().BeNull("la otra Empresa contratista participa sin vincular su propio Tenant TEC");
+            var ahora = DateTime.UtcNow;
+            contrato.RetirarParticipacion(contrato.EmpresaContratistaId, DiaDeNegocio.De(ahora), _adminTce, ahora);
+            await contexto.SaveChangesAsync();
+            participacion.EstaActiva.Should().BeTrue();
+        }
+
+        (await FilasParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().BeEquivalentTo(
+            [
+                (_contrato, false), (_otroContrato, true), (_deOtroTce, true),
+                (_pendiente, false), (_otroPendiente, false), (_rechazado, false),
+            ],
+            "el día de su retirada la Participación ya no da lectura (D3), como en la lectura del Tenant TCE, y el contrato sigue en la lista");
+        (await ConParticipacionVigenteAsync(_tec.Id, _usuarioTec)).Should().BeEquivalentTo([_otroContrato, _deOtroTce],
+            "el lector sigue a la función");
+        await NoLeeAsync(_tce.Id, _usuarioTce, _contrato, "la Participación vinculada está retirada");
+        var vinculado = (await ContratosVinculadosAsync(_tec.Id, _usuarioTec)).Single(v => v.ContratoAccesoId == _contrato);
+        vinculado.Estado.Should().Be("Activo", "el vínculo histórico se conserva: el contrato sigue Activo y en la lista");
+    }
+
+    private async Task<IReadOnlySet<Guid>> ConParticipacionVigenteAsync(Guid tenant, Guid usuario)
+    {
+        await using var contexto = Contexto(tenant, usuario);
+        return await new LectorContratosVinculadosTecEnBase(contexto).ContratosConParticipacionVigenteAsync();
+    }
+
+    private sealed class FilaParticipacionVigente
+    {
+        public Guid ContratoAccesoId { get; set; }
+        public bool ParticipacionVigente { get; set; }
+    }
+
+    // Las filas tal como salen de la función bajo cae_app_runtime con contexto firmado, sin pasar por el lector.
+    private async Task<List<(Guid Contrato, bool Vigente)>> FilasParticipacionVigenteAsync(Guid tenant, Guid usuario)
+    {
+        await using var contexto = Contexto(tenant, usuario);
+        var filas = await contexto.Database.SqlQueryRaw<FilaParticipacionVigente>(
+            "SELECT * FROM public.app_inbound_tec_participacion_vigente()").ToListAsync();
+        return filas.Select(f => (f.ContratoAccesoId, f.ParticipacionVigente)).ToList();
     }
 
     [Fact]

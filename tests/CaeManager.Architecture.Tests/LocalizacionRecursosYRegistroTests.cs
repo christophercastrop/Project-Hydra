@@ -124,11 +124,11 @@ public class LocalizacionRecursosYRegistroTests
         foreach (var componente in componentes)
         {
             var texto = string.Concat(componente.Select(File.ReadAllText));
-            foreach (Match declaracion in Regex.Matches(texto, @"IStringLocalizer<(\w+)>\s+(\w+)"))
+            foreach (Match declaracion in Regex.Matches(texto, @"IStringLocalizer<(?:[\w.]+\.)?(\w+)>\s+(\w+)"))
             {
                 var tipo = declaracion.Groups[1].Value;
                 var nombre = declaracion.Groups[2].Value;
-                var claves = Regex.Matches(texto, $@"\b{nombre}\[\s*""(\w+)""")
+                var claves = Regex.Matches(texto, $@"\b{nombre}\[\s*""(\w+)""\s*[\],]")
                     .Select(m => m.Groups[1].Value)
                     .ToHashSet();
                 if (claves.Count == 0)

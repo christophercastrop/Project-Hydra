@@ -104,10 +104,11 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
             var handler = new AnadirParticipacionContratoAccesoCommandHandler(
                 new ContratoAccesoRepository(contexto), contexto, contexto, alcance, usuario, tenantActual, contexto, autorizacion);
 
-            var iniciada = await handler.Handle(new(contratoId, contratistaIniciada.Id, hoy.AddDays(-1)), CancellationToken.None);
+            var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == contratoId);
+            var iniciada = await handler.Handle(new(contratoId, contratistaIniciada.Id, hoy.AddDays(-1), contrato.Version), CancellationToken.None);
             iniciada.EsExitoso.Should().BeTrue();
             retiradaId = iniciada.Valor;
-            var futura = await handler.Handle(new(contratoId, contratistaFutura.Id, hoy.AddDays(1)), CancellationToken.None);
+            var futura = await handler.Handle(new(contratoId, contratistaFutura.Id, hoy.AddDays(1), contrato.Version), CancellationToken.None);
             futura.EsExitoso.Should().BeTrue();
             anuladaId = futura.Valor;
         }
@@ -116,14 +117,16 @@ public class AuditoriaContratoAccesoTests : IAsyncLifetime
             var handler = new RetirarParticipacionContratoAccesoCommandHandler(
                 new ContratoAccesoRepository(contexto), alcance, contexto, usuario, tenantActual, reloj, autorizacion);
 
-            (await handler.Handle(new(contratoId, retiradaId, hoy), CancellationToken.None)).EsExitoso.Should().BeTrue();
+            var version = await contexto.ContratosAcceso.Where(c => c.Id == contratoId).Select(c => c.Version).SingleAsync();
+            (await handler.Handle(new(contratoId, retiradaId, hoy, version), CancellationToken.None)).EsExitoso.Should().BeTrue();
         }
         await using (var contexto = CrearContexto())
         {
             var handler = new AnularParticipacionContratoAccesoCommandHandler(
                 new ContratoAccesoRepository(contexto), alcance, contexto, usuario, tenantActual, reloj, autorizacion);
 
-            (await handler.Handle(new(contratoId, anuladaId), CancellationToken.None)).EsExitoso.Should().BeTrue();
+            var version = await contexto.ContratosAcceso.Where(c => c.Id == contratoId).Select(c => c.Version).SingleAsync();
+            (await handler.Handle(new(contratoId, anuladaId, version), CancellationToken.None)).EsExitoso.Should().BeTrue();
         }
 
         await using var lectura = CrearContexto();

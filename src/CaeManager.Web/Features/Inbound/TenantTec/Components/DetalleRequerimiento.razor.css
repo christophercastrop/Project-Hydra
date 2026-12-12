@@ -57,19 +57,6 @@
     color: var(--color-danger-700);
 }
 
-.det-enlace {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    color: var(--color-primary-700);
-    font: inherit;
-    cursor: pointer;
-}
-
-.det-enlace:hover {
-    text-decoration: underline;
-}
-
 .det-lectura,
 .det-niveles,
 .det-historial {

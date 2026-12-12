@@ -54,12 +54,23 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// solapados no se prohíben, como en Proyecto (varios Proyectos abiertos en un Centro).
 /// </para>
 /// </summary>
-public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
+public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesSensiblesAuditoria
 {
     public const int LongitudMaximaNotas = 1000;
 
     /// <summary>Longitud del código ISO 3166-1 alfa-2 de <see cref="PaisEmpresaContratista"/>.</summary>
     public const int LongitudPais = 2;
+
+    /// <summary>Longitud máxima de <see cref="ContactoNombre"/>.</summary>
+    public const int LongitudMaximaContactoNombre = 200;
+
+    /// <summary>Longitud máxima de <see cref="ContactoCorreo"/>: la de un correo de la ficha de Empresa (RFC 5321).</summary>
+    public const int LongitudMaximaContactoCorreo = 254;
+
+    // El nombre y el correo del contacto de la Empresa contratista son datos personales de un tercero: el historial conserva
+    // que se fijaron, quién y cuándo, nunca el valor (mismo criterio que el contacto de la Visita 360 y de la ficha de Empresa).
+    IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(ContactoNombre), nameof(ContactoCorreo)];
 
     private readonly List<HistorialVigenciaContrato> _historialVigencia = [];
     private readonly List<ParticipacionContratoAcceso> _participaciones = [];
@@ -100,6 +111,22 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     public string? PaisEmpresaContratista { get; private set; }
 
     /// <summary>
+    /// Nombre de la persona de contacto de la Empresa contratista en el alta de este contrato (B-06; DECISION_LOG 2026-11-13,
+    /// «el contacto de la Empresa contratista es obligatorio en el alta»). Va siempre con <see cref="ContactoCorreo"/>: los dos o
+    /// ninguno, y la base lo repite con un CHECK. Obligatorio en las altas nuevas (lo exige <c>CrearContratoAccesoCommand</c>);
+    /// nulo en los contratos dados de alta antes de esta columna. Vive en el contrato y no en la Empresa contraparte (decisión
+    /// de B-08). Es un dato personal de un tercero: no llega en claro al historial de auditoría
+    /// (<see cref="IPropiedadesSensiblesAuditoria"/>). Ver <see cref="EstablecerContacto"/>.
+    /// </summary>
+    public string? ContactoNombre { get; private set; }
+
+    /// <summary>
+    /// Correo de la persona de contacto de la Empresa contratista en el alta (ver <see cref="ContactoNombre"/>). Si ninguna
+    /// organización de TALVEG tiene el CIF de la Empresa contratista, es a quien se invita a darse de alta (B-08).
+    /// </summary>
+    public string? ContactoCorreo { get; private set; }
+
+    /// <summary>
     /// El Tenant de la Empresa contratista (Inbound M1, PR 2): el otro extremo del contrato, donde viven los Documentos
     /// originales de la Empresa contratista y donde ella concede su <c>AutorizacionLecturaDocumental</c> para este
     /// contrato. Null mientras no se haya vinculado. No es <see cref="EmpresaContratistaId"/>: aquel es la Empresa
@@ -129,8 +156,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// <summary>
     /// El estado que vale para las transiciones y que se muestra: <see cref="Estado"/>, salvo un contrato Activo o
     /// Suspendido con <see cref="FechaCierreReal"/>, que es Finalizado. El Activo con cierre real solo lo produce el
-    /// <c>Cerrar</c> de la versión anterior a B-05 durante el relevo azul/verde, que no conoce la columna <c>Estado</c>; el
-    /// periodo que da acceso es el mismo de un Finalizado (<see cref="VigenteEn"/>). El Suspendido con cierre real lo
+    /// <c>Cerrar</c> de la versión anterior a B-05 durante el relevo azul/verde, que no conoce la columna <c>Estado</c>; su
+    /// periodo de lectura documental es el mismo de un Finalizado (<see cref="VigenteEn"/>). El Suspendido con cierre real lo
     /// produce, además de esa versión, <see cref="Finalizar"/> sobre un Suspendido ya empezado (DECISION_LOG 2026-12-06), y
     /// es su forma definitiva, no un resto del relevo: <see cref="VigenteEn"/> sigue sin darle acceso ningún día (falla
     /// cerrado) aunque se muestre Finalizado, y la base no deja pasarlo a Finalizado
@@ -304,7 +331,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 
     /// <summary>
     /// Las guardas comunes de la salida de una Empresa contratista. El contrato conserva siempre al menos una participación
-    /// activa, igual que hoy no existe un contrato sin Empresa contratista; una Anulada o una Retirada no cuentan. Para
+    /// activa, igual que hoy no existe un contrato sin Empresa contratista; una Anulada, una Retirada o una eliminada no
+    /// cuentan (<see cref="ParticipacionContratoAcceso.EstaActiva"/>). Para
     /// quedarse sin ninguna, el contrato se finaliza o se cancela. La retirada añade su condición de continuidad
     /// (<see cref="RetirarParticipacion"/>).
     /// </summary>
@@ -327,6 +355,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// contratado solo lo cambia la edición de un contrato Activo: el de un Suspendido se amplía con <see cref="Renovar"/>,
     /// y el de un Pendiente de confirmar no se toca mientras el Tenant TEC no confirme las fechas que se le pidieron. Si
     /// cambia el fin, queda en <see cref="HistorialVigencia"/> como <see cref="OrigenCambioVigencia.Edicion"/>.
+    /// Para acortarlo hay que cargar las Participaciones. Ninguna activa puede empezar después del nuevo fin.
     /// </summary>
     public void Actualizar(DateOnly? fechaFin, string? notas, Guid usuarioId, DateTime ahoraUtc)
     {
@@ -335,6 +364,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         if (cambiaFin)
             ExigirEstado("cambiar de fecha de fin al editarlo", EstadoContratoAcceso.Activo);
         ExigirFinNoAnteriorAlInicio(FechaInicio, fechaFin);
+        if (fechaFin is { } fin && (FechaFin is null || fin < FechaFin)
+            && _participaciones.FirstOrDefault(p => p.EstaActiva && p.FechaAlta > fin) is { } posterior)
+            throw new ParticipacionPosteriorAlNuevoFinException(posterior.Id, posterior.FechaAlta);
         if (notas?.Length > LongitudMaximaNotas)
             throw new ArgumentException($"Las notas no pueden superar {LongitudMaximaNotas} caracteres.", nameof(notas));
 
@@ -382,6 +414,35 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 
         PaisEmpresaContratista = normalizado;
         return true;
+    }
+
+    /// <summary>
+    /// Fija el contacto de la Empresa contratista del alta (<see cref="ContactoNombre"/> y <see cref="ContactoCorreo"/>), los
+    /// dos a la vez y recortados. Solo en un contrato abierto, como <see cref="FijarPaisEmpresaContratista"/>. El correo ha de
+    /// cumplir <see cref="CorreoDeContacto.TieneFormatoValido"/>, la misma regla que aplican el validador y el handler del
+    /// comando; las longitudes se miden, como allí, sobre el valor recortado.
+    /// </summary>
+    public void EstablecerContacto(string nombre, string correo)
+    {
+        ExigirEstado("fijar el contacto de la Empresa contratista",
+            EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+        // Se normalizan los dos antes de asignar: si uno no vale, el contrato no queda con el contacto a medias.
+        var nombreNormalizado = NormalizarContacto(nombre, LongitudMaximaContactoNombre, nameof(nombre));
+        var correoNormalizado = NormalizarContacto(correo, LongitudMaximaContactoCorreo, nameof(correo));
+        if (!CorreoDeContacto.TieneFormatoValido(correoNormalizado))
+            throw new ArgumentException("El correo del contacto de la Empresa contratista no es una dirección válida.", nameof(correo));
+        ContactoNombre = nombreNormalizado;
+        ContactoCorreo = correoNormalizado;
+    }
+
+    private static string NormalizarContacto(string valor, int longitudMaxima, string parametro)
+    {
+        if (string.IsNullOrWhiteSpace(valor))
+            throw new ArgumentException("El contacto de la Empresa contratista lleva nombre y correo.", parametro);
+        var recortado = valor.Trim();
+        if (recortado.Length > longitudMaxima)
+            throw new ArgumentException($"El contacto de la Empresa contratista admite como mucho {longitudMaxima} caracteres.", parametro);
+        return recortado;
     }
 
     private static string? NormalizarPais(string? pais)
@@ -456,11 +517,14 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// misma desde los dos estados: la misma acción de auditoría aquí y el mismo hecho <c>ContratoAccesoFinalizado</c> en
     /// el comando.
     /// <para>
-    /// Un Activo pasa a <see cref="EstadoContratoAcceso.Finalizado"/> y da acceso hasta su cierre real
-    /// (<see cref="VigenteEn"/>). Un Suspendido conserva <see cref="Estado"/> Suspendido con el cierre real, que es
-    /// Finalizado para las transiciones y para lo que se muestra (<see cref="EstadoEfectivo"/>), y no da acceso ningún día:
-    /// pasarlo a Finalizado con un cierre de hoy o futuro le devolvería el acceso que la suspensión le retiró, también la
-    /// lectura entre Tenants de la base (<c>"Estado" IN ('Activo', 'Finalizado')</c>). Falla cerrado, y la base lo congela
+    /// Un Activo pasa a <see cref="EstadoContratoAcceso.Finalizado"/> en el acto. Desde ese momento no cuenta para la
+    /// aptitud, la portería ni la emisión de credenciales, que solo cuentan un Activo; sí sigue dando lectura documental
+    /// entre Tenants hasta su cierre real, inclusive (<see cref="VigenteEn"/>; decisión de Chris del 2026-12-10, R1-01: los
+    /// días entre Finalizado y el cierre real dan lectura documental, también de la Información del Centro). Un Suspendido
+    /// conserva <see cref="Estado"/> Suspendido con el cierre real, que es Finalizado para las transiciones y para lo que se
+    /// muestra (<see cref="EstadoEfectivo"/>), y no da acceso ningún día: pasarlo a Finalizado con un cierre de hoy o futuro
+    /// le devolvería la lectura entre Tenants de la base (<c>"Estado" IN ('Activo', 'Finalizado')</c>) que la suspensión le
+    /// retiró. Falla cerrado, y la base lo congela
     /// así: <c>TR_ContratosAcceso_CierreIrreversible</c> no deja cambiar el estado de un contrato con cierre real salvo
     /// Activo → Finalizado.
     /// </para>
@@ -576,9 +640,11 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     }
 
     /// <summary>
-    /// ¿Da acceso el contrato en <paramref name="fecha"/>? No eliminado, en estado Activo o Finalizado, ya empezado, sin
+    /// ¿Está vigente el contrato en <paramref name="fecha"/>? No eliminado, en estado Activo o Finalizado, ya empezado, sin
     /// pasar su fin contratado y sin pasar su cierre real; el día de inicio, el de fin y el de cierre cuentan como
-    /// vigentes. Pendiente de confirmar, Rechazado y Cancelado no dan acceso nunca (X-1: hasta confirmar, el Tenant TCE no
+    /// vigentes. Es el periodo de la lectura documental entre Tenants, que incluye los días entre Finalizado y el cierre real
+    /// (decisión de Chris del 2026-12-10, R1-01; también la Información del Centro). La aptitud, la portería y la emisión de
+    /// credenciales exigen además el estado Activo: un Finalizado no da acceso físico ningún día. Pendiente de confirmar, Rechazado y Cancelado no dan acceso nunca (X-1: hasta confirmar, el Tenant TCE no
     /// recibe nada). Suspendido tampoco, a falta de decidir qué deja ver una suspensión (B-18): falla cerrado, también el
     /// Suspendido finalizado (<see cref="Finalizar"/>), que conserva el estado Suspendido con su cierre real. Es la
     /// versión en memoria de <see cref="EstaVigenteEn"/>: un test de dominio comprueba que las dos coinciden en cada borde.
@@ -612,7 +678,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// requisito, alargar su fin (a un día posterior o sin fin) y añadir una Actividad. Solo en un contrato abierto, como su
     /// edición (Pendiente de confirmar, Activo o Suspendido, sin cierre real: <see cref="ExigirEstado"/>), y con días dentro del
     /// contrato: ni el primer día ni, si lo hay, el último pasan de su fin contratado. Acortar el fin de un ajuste, anularlo y
-    /// quitar una Actividad solo reducen, y no la piden.
+    /// quitar una Actividad solo reducen, y no la piden. El primer día que se elige para un ajuste tampoco es anterior al
+    /// inicio del contrato: <see cref="ExigirAjustableDesde"/>.
     /// </summary>
     public void ExigirAjustable(DateOnly primerDia, DateOnly? ultimoDia)
     {
@@ -620,6 +687,20 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
             EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
         if (FechaFin is { } fin && (primerDia > fin || ultimoDia > fin))
             throw new ArgumentException("Las fechas no pasan del fin del contrato de acceso.", nameof(primerDia));
+    }
+
+    /// <summary>
+    /// <see cref="ExigirAjustable"/> para el primer día que se elige para un ajuste de requisito (decisión del 2026-12-08): el
+    /// del alta y el nuevo inicio de uno que aún no ha empezado y se edita, que además no es anterior al inicio del contrato. Antes de que
+    /// empiece el contrato no vale nada en él. Queda fuera lo que no elige primer día: el sustituto desde mañana de un ajuste
+    /// en vigor y alargar el fin, que siguen con <see cref="ExigirAjustable"/>, y la Actividad, que tiene su propia guarda
+    /// (<see cref="ActividadContrato"/>).
+    /// </summary>
+    public void ExigirAjustableDesde(DateOnly primerDia, DateOnly? ultimoDia)
+    {
+        ExigirAjustable(primerDia, ultimoDia);
+        if (primerDia < FechaInicio)
+            throw new ArgumentException("Un ajuste no empieza antes que su contrato de acceso.", nameof(primerDia));
     }
 
     /// <summary>

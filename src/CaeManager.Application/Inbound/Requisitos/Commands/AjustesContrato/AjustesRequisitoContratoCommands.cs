@@ -52,7 +52,8 @@ internal static class AjustesContrato
 {
     /// <summary>
     /// El ajuste y su contrato, si quien escribe puede gestionar el contrato (<see cref="ContratoAccesoAutorizacion.GestionableAsync"/>);
-    /// si no, nulo, igual que si no existiera.
+    /// si no, nulo, igual que si no existiera. El contrato se lee bloqueado frente al cierre hasta el COMMIT
+    /// (<see cref="IContratoAccesoRepository.ObtenerBloqueandoCierreAsync"/>), así que va dentro de la transacción del Command.
     /// </summary>
     public static async Task<AjusteYContrato?> GestionableAsync(
         IAjusteRequisitoContratoRepository ajustes, IContratoAccesoRepository contratos, IAlcanceDatosService alcance, Guid ajusteId,
@@ -61,7 +62,7 @@ internal static class AjustesContrato
         var ajuste = await ajustes.ObtenerPorIdAsync(ajusteId, cancellationToken);
         if (ajuste is null)
             return null;
-        var contrato = await contratos.ObtenerPorIdAsync(ajuste.ContratoAccesoId, cancellationToken);
+        var contrato = await contratos.ObtenerBloqueandoCierreAsync(ajuste.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcance, cancellationToken))
             return null;
         return new AjusteYContrato(ajuste, contrato);
@@ -71,11 +72,21 @@ internal static class AjustesContrato
     /// Lo que pide el contrato para dar de alta o cambiar un ajuste con esas fechas (<see cref="ContratoAcceso.ExigirAjustable"/>):
     /// abierto y sin pasar de su fin contratado.
     /// </summary>
-    public static Error? ExigirAjustable(ContratoAcceso contrato, DateOnly primerDia, DateOnly? ultimoDia)
+    public static Error? ExigirAjustable(ContratoAcceso contrato, DateOnly primerDia, DateOnly? ultimoDia) =>
+        Traducir(() => contrato.ExigirAjustable(primerDia, ultimoDia));
+
+    /// <summary>
+    /// <see cref="ExigirAjustable"/> para el primer día que se elige en el alta o en la edición de un ajuste que aún no ha
+    /// empezado, que además no es anterior al inicio del contrato (<see cref="ContratoAcceso.ExigirAjustableDesde"/>).
+    /// </summary>
+    public static Error? ExigirAjustableDesde(ContratoAcceso contrato, DateOnly primerDia, DateOnly? ultimoDia) =>
+        Traducir(() => contrato.ExigirAjustableDesde(primerDia, ultimoDia));
+
+    private static Error? Traducir(Action guarda)
     {
         try
         {
-            contrato.ExigirAjustable(primerDia, ultimoDia);
+            guarda();
             return null;
         }
         catch (InvalidOperationException ex)
@@ -158,8 +169,8 @@ internal static class AjustesContrato
 /// <summary>
 /// Da de alta un ajuste en un contrato de acceso (contrato de acceso § 4.1, capa 5): con <c>RequisitoId</c> y <c>Valores</c>
 /// modifica un requisito de plantilla visible que alcanza al contrato; con <c>TipoDocumentoId</c> y <c>Atributos</c> incluye uno que ninguna capa pide.
-/// Empieza hoy como pronto (<see cref="AjustesContrato.ExigirInicioDeAlta"/>), en un contrato abierto y sin pasar de su fin
-/// contratado (<see cref="ContratoAcceso.ExigirAjustable"/>). Responde el Id del ajuste.
+/// Empieza hoy como pronto (<see cref="AjustesContrato.ExigirInicioDeAlta"/>), en un contrato abierto, no antes de su inicio
+/// y sin pasar de su fin contratado (<see cref="ContratoAcceso.ExigirAjustableDesde"/>). Responde el Id del ajuste.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record CrearAjusteRequisitoContratoCommand(
@@ -195,7 +206,8 @@ public class CrearAjusteRequisitoContratoCommandHandler(
         // En una transacción para que un choque con la exclusión por periodo (23P01) deshaga y vacíe el contexto.
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
-            var contrato = await contratos.ObtenerPorIdAsync(request.ContratoAccesoId, ct);
+            // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
+            var contrato = await contratos.ObtenerBloqueandoCierreAsync(request.ContratoAccesoId, ct);
             if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
                 return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
             if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
@@ -204,7 +216,7 @@ public class CrearAjusteRequisitoContratoCommandHandler(
             var hoy = DiaDeNegocio.De(reloj.GetUtcNow().UtcDateTime);
             if (AjustesContrato.ExigirInicioDeAlta(request.VigenteDesde, hoy) is { } inicioNoPermitido)
                 return Result.Fallo(inicioNoPermitido);
-            if (AjustesContrato.ExigirAjustable(contrato, request.VigenteDesde, request.VigenteHasta) is { } noAjustable)
+            if (AjustesContrato.ExigirAjustableDesde(contrato, request.VigenteDesde, request.VigenteHasta) is { } noAjustable)
                 return Result.Fallo(noAjustable);
 
             AjusteRequisitoContrato ajuste;
@@ -257,7 +269,8 @@ public class CrearAjusteRequisitoContratoCommandHandler(
 /// mañana con los valores nuevos, en una sola transacción; <c>VigenteDesde</c> va nulo o es mañana. Las fechas nulas conservan
 /// las del ajuste: <c>VigenteDesde</c> nulo, su inicio; <c>VigenteHasta</c> nulo, su fin, también en el sustituto de uno en
 /// vigor. Dejarlo sin fin se pide aparte, con <c>QuitarFin</c> y sin <c>VigenteHasta</c>. <c>Valores</c> si el ajuste
-/// modifica, <c>Atributos</c> si incluye. Como el alta, solo en un contrato abierto y sin pasar de su fin contratado. Responde
+/// modifica, <c>Atributos</c> si incluye. Como el alta, solo en un contrato abierto y sin pasar de su fin contratado; el
+/// inicio de uno que aún no ha empezado no se mueve antes del del contrato (el sustituto desde mañana no lo mira). Responde
 /// el Id del ajuste que lleva los valores nuevos: el mismo si se editó, el nuevo si se sustituyó.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -331,7 +344,11 @@ public class CambiarAjusteRequisitoContratoCommandHandler(
             if (ajuste.VigenteDesde > hoy)
             {
                 var desde = request.VigenteDesde ?? ajuste.VigenteDesde;
-                if (AjustesContrato.ExigirAjustable(contrato, desde, hasta) is { } noAjustable)
+                // Mover el inicio no lo lleva antes del contrato; conservarlo no obliga a corregir uno dado de alta antes de la guarda.
+                var noAjustable = desde == ajuste.VigenteDesde
+                    ? AjustesContrato.ExigirAjustable(contrato, desde, hasta)
+                    : AjustesContrato.ExigirAjustableDesde(contrato, desde, hasta);
+                if (noAjustable is not null)
                     return Result.Fallo(noAjustable);
                 try
                 {

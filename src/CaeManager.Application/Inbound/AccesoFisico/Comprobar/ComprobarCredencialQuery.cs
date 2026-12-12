@@ -134,9 +134,9 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// </para>
 /// <para>
 /// <b>Veredicto.</b> El de <see cref="EvaluadorAptitudInbound"/>, el mismo cálculo que «Aptos hoy», recalculado en cada lectura
-/// (P-3) y leído sin seguimiento (un rechazo hecho desde otra sesión se ve en la comprobación siguiente), con sus huecos declarados. Un Trabajador sin evidencia en un contrato que cuente hoy en el Centro (o de otro Tenant TEC
-/// que el de la credencial, o cuyo Tenant TEC no tiene hoy una participación vigente en ese contrato: IN-44, parte 2c1) es No
-/// autorizado, sin requisitos. La identidad (nombre y documento) es la instantánea de la credencial,
+/// (P-3) y leído sin seguimiento. Sin evidencia, participación vigente o asignación individual confirmada y vigente del mismo
+/// Trabajador y Tenant TEC de la credencial en un contrato que cuente hoy en el Centro, el veredicto es No autorizado,
+/// sin requisitos. La identidad (nombre y documento) es la instantánea de la credencial,
 /// la del carné que la portería compara con el documento del Trabajador.
 /// </para>
 /// <para>

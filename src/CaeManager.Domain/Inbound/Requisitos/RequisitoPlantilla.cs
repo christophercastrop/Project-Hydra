@@ -85,7 +85,6 @@ public sealed class RequisitoPlantilla : EntidadConTenant
     /// <see cref="TiposContratacion.Extranjero"/>; la migración <c>TraduceExtranjeroAModeloDeContratacion</c> tradujo los valores
     /// guardados a la máscara. En uno de Empresa contratista sigue decidiendo (el país de la Empresa, decisión del 2026-11-14).
     /// </summary>
-    // shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista sigue vigente (decisión 2026-11-17)
     public DestinatarioRequisito SePideA { get; private set; }
 
     /// <summary>
@@ -192,10 +191,8 @@ public sealed class RequisitoPlantilla : EntidadConTenant
             throw new ArgumentException($"El criterio tiene como máximo {AtributosRequisito.LongitudMaximaCriterio} caracteres.", nameof(atributos.Criterio));
 
         var entidad = EntidadDe(tipo);
-        // shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista sigue vigente (decisión 2026-11-17)
-        // En un requisito de Trabajador se sigue validando y guardando porque es parte del contrato de los Commands
-        // (AtributosRequisito), pero no decide a quién se pide. En uno de Empresa contratista sí se sigue leyendo: la decisión
-        // del Extranjero solo trata del Trabajador, y la del 2026-11-14 (el país de la Empresa) sigue vigente.
+        // Se valida y conserva SePideA para ambos sujetos. Solo filtra por país a la Empresa contratista.
+        // Para el Trabajador decide la modalidad de contratación (decisión del 2026-11-17).
         var sePideA = ReglasCatalogoBase.ValidarEnum(atributos.SePideA, nameof(atributos.SePideA));
         if (entidad == EntidadRequisito.VehiculoOMaquina && sePideA != DestinatarioRequisito.Todos)
             throw new ArgumentException("Un vehículo o máquina no es nacional ni extranjero: se pide a todos.", nameof(atributos.SePideA));
@@ -223,6 +220,8 @@ public sealed class RequisitoPlantilla : EntidadConTenant
         if (referencia is not null && baseNormativa is null)
             throw new ArgumentException("Una referencia normativa acompaña a una base normativa citada.", nameof(atributos.ReferenciaNormativa));
 
+        var ambito = ReglasCatalogoBase.ValidarEnum(atributos.AmbitoDocumento, nameof(atributos.AmbitoDocumento));
+
         RequisitoBaseId = requisitoBase?.Id;
         Origen = origen;
         NivelOrigen = NivelDe(origen, requisitoBase);
@@ -237,7 +236,7 @@ public sealed class RequisitoPlantilla : EntidadConTenant
         SePideA = sePideA;
         TiposContratacion = contratacion;
         _equivalencias = equivalencias;
-        AmbitoDocumento = ReglasCatalogoBase.ValidarEnum(atributos.AmbitoDocumento, nameof(atributos.AmbitoDocumento));
+        AmbitoDocumento = ambito;
     }
 
     /// <summary>

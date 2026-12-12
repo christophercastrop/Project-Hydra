@@ -18,17 +18,31 @@ public class DecisionesTenantTecRepository(CaeManagerDbContext dbContext) : IDec
 
     public void AgregarConfirmacion(ConfirmacionTenantTce confirmacion) => dbContext.ConfirmacionesTenantTce.Add(confirmacion);
 
-    public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionVigenteAsync(
-        Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
-        dbContext.AsignacionesTrabajadorContratoAcceso.FirstOrDefaultAsync(
+    public async Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionVigenteAsync(
+        Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default)
+    {
+        await BloquearParejaAsync(contratoAccesoId, trabajadorId, cancellationToken);
+        return await dbContext.AsignacionesTrabajadorContratoAcceso.FirstOrDefaultAsync(
             // El mismo criterio que IX_AsignacionesTrabajadorContrato_UnaVigente: una Rechazada no ocupa el hueco.
             a => a.ContratoAccesoId == contratoAccesoId && a.TrabajadorId == trabajadorId && a.RetiradaEnUtc == null
                  && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada,
             cancellationToken);
+    }
 
     public Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default) =>
         dbContext.AsignacionesTrabajadorContratoAcceso.FirstOrDefaultAsync(a => a.Id == asignacionId, cancellationToken);
 
     public void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion) =>
         dbContext.AsignacionesTrabajadorContratoAcceso.Add(asignacion);
+
+    public Task BloquearAsignacionParaRetirarAsync(Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
+        BloquearParejaAsync(contratoAccesoId, trabajadorId, cancellationToken);
+
+    private Task BloquearParejaAsync(Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken)
+    {
+        // Fuera de una transacción, pg_advisory_xact_lock se soltaría al acabar la propia sentencia.
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Asignar o retirar un Trabajador requiere bloquear la pareja dentro de su transacción.");
+        return dbContext.BloquearAsignacionAsync(contratoAccesoId, trabajadorId, compartido: false, cancellationToken);
+    }
 }

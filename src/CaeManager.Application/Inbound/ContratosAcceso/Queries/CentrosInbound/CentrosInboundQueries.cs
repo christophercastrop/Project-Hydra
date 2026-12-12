@@ -50,12 +50,14 @@ public sealed class ObtenerCentrosParaAltaContratoAccesoQueryHandler(
             || tenantActual.TenantId is not { } tenantId)
             return [];
 
-        var centros = centrosContext.Centros.Where(c => c.TenantId == tenantId && !c.EstaEliminado);
+        var empresas = empresasContext.Empresas.Where(e => e.TenantId == tenantId && !e.EstaEliminado);
+        var centros = centrosContext.Centros.Where(c => c.TenantId == tenantId && !c.EstaEliminado)
+            .Where(c => empresas.Any(e => e.Id == c.EmpresaId));
         var idsVisibles = await alcanceDatos.CentrosVisiblesAsync(cancellationToken);
         if (idsVisibles is not null)
             centros = centros.Where(centro => idsVisibles.Contains(centro.Id));
 
-        var clientes = empresasContext.Empresas.Where(e => e.TenantId == tenantId && !e.EstaEliminado);
+        var clientes = empresas;
         var cartera = await ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync(alcanceDatos, cancellationToken);
         if (cartera is not null)
             clientes = clientes.Where(empresa => cartera.Contains(empresa.Id));
@@ -71,8 +73,9 @@ public sealed class ObtenerCentrosParaAltaContratoAccesoQueryHandler(
 
 /// <summary>
 /// Pide <see cref="CapacidadInbound.LeerInbound"/>, como el resto de lecturas de la ficha (contratos de acceso y Aptos hoy).
-/// Un Centro sin baja del Tenant actual dentro del ámbito efectivo de Centros, con su Cliente empresarial sin baja del mismo
-/// Tenant; si no, <c>null</c>, sin distinguir «no existe» de «no lo ves».
+/// El Centro y sus dos Empresas deben estar activos en el Tenant propietario. Como en el alta, se comprueba
+/// la visibilidad del Centro y la del Cliente empresarial.
+/// En otro caso devuelve <c>null</c>, sin distinguir «no existe» de «no lo ves».
 /// </summary>
 public sealed class ObtenerCentroInboundPorIdQueryHandler(
     ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos,
@@ -86,12 +89,11 @@ public sealed class ObtenerCentroInboundPorIdQueryHandler(
             || !await alcanceDatos.CentroVisibleAsync(request.Id, cancellationToken))
             return null;
 
-        var centro = centrosContext.Centros.Where(c => c.TenantId == tenantId && !c.EstaEliminado).Where(c => c.Id == request.Id);
-        var par = (await centro
-                .ConSuClienteEmpresarial(empresasContext.Empresas.Where(e => e.TenantId == tenantId && !e.EstaEliminado))
-                .ToListAsync(cancellationToken))
-            .FirstOrDefault();
-        if (par is null)
+        var empresas = empresasContext.Empresas.Where(e => e.TenantId == tenantId && !e.EstaEliminado);
+        var centro = centrosContext.Centros.Where(c => c.TenantId == tenantId && !c.EstaEliminado && c.Id == request.Id)
+            .Where(c => empresas.Any(e => e.Id == c.EmpresaId));
+        var par = await centro.ConSuClienteEmpresarial(empresas).FirstOrDefaultAsync(cancellationToken);
+        if (par is null || !await ContratoAccesoAutorizacion.VisibleAsync(par.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return null;
 
         var direccion = await centro.Select(c => c.Direccion).FirstOrDefaultAsync(cancellationToken);

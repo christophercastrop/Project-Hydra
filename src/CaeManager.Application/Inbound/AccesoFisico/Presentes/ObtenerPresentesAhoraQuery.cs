@@ -4,6 +4,7 @@ using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using MediatR;
@@ -36,7 +37,7 @@ public sealed record PresentesAhoraDto(
 /// <summary>
 /// La definición única de «presente» (AF-10, sin tabla nueva): un Trabajador está presente en un Centro cuando la <b>última</b>
 /// fila de su registro en él es una entrada. El orden es el del comando de salida (<c>UltimoDelTrabajadorEnCentroAsync</c>: hora
-/// del evento y después hora de registro), así que quien tiene una entrada abierta que el comando admitiría cerrar es el que sale
+/// del evento, hora de registro e Id), así que quien tiene una entrada abierta que el comando admitiría cerrar es el que sale
 /// aquí. Una entrada anterior sin salida, con otra posterior del mismo Trabajador, no cuenta: es la bitácora la que la señala
 /// «Sin salida», y el Trabajador no está dos veces dentro. Precondición: el llamador ya comprobó la capacidad y el alcance del
 /// Centro; aquí no se vuelve a decidir quién puede verlo, y por eso nada de él (ni su nombre) se lee antes.
@@ -44,26 +45,21 @@ public sealed record PresentesAhoraDto(
 internal static class PresentesAhora
 {
     public static async Task<PresentesAhoraDto> LeerAsync(
-        IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IEmpresasQueryContext empresas,
+        IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IQueryable<Empresa> empresas,
         Guid centroId, CancellationToken cancellationToken)
     {
         var registros = bitacora.RegistrosAcceso.Where(r => r.CentroId == centroId);
-        // shortcut: sin el desempate por Id del comando de salida (Guid no se compara igual en memoria y en PostgreSQL); un empate
-        // exacto de hora de evento y de registro entre dos filas del mismo Trabajador deja ambas candidatas y abajo sale una sola.
-        // Revisar si aparece un caso real.
-        var candidatas = await registros
+        var presentes = await registros
             .Where(r => r.Tipo == TipoRegistroAcceso.Entrada)
-            .Where(e => !registros.Any(x =>
-                x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId
-                && (x.OcurridoEnUtc > e.OcurridoEnUtc
-                    || (x.OcurridoEnUtc == e.OcurridoEnUtc && x.RegistradoEnUtc > e.RegistradoEnUtc))))
-            .Select(e => new Entrada(e.TenantOrigenId, e.TrabajadorOrigenId, e.SujetoNombre, e.EmpresaContratistaId, e.OcurridoEnUtc, e.RegistradoEnUtc, e.Id))
+            .Where(e => e.Id == registros
+                .Where(x => x.TenantOrigenId == e.TenantOrigenId && x.TrabajadorOrigenId == e.TrabajadorOrigenId)
+                .OrderByDescending(x => x.OcurridoEnUtc)
+                .ThenByDescending(x => x.RegistradoEnUtc)
+                .ThenByDescending(x => x.Id)
+                .Select(x => x.Id).First())
+            .Select(e => new { e.SujetoNombre, e.EmpresaContratistaId, e.OcurridoEnUtc })
             .ToListAsync(cancellationToken);
 
-        var presentes = candidatas
-            .GroupBy(c => (c.TenantOrigenId, c.TrabajadorOrigenId))
-            .Select(g => g.OrderByDescending(c => c.OcurridoEnUtc).ThenByDescending(c => c.RegistradoEnUtc).ThenByDescending(c => c.Id).First())
-            .ToList();
         // El nombre se lee aquí, tras la capacidad y el alcance que ya comprobó el manejador, y también cuando no hay nadie dentro:
         // un Centro visible y vacío sale con su nombre y Total 0, no como el resultado vacío de quien no puede verlo.
         var nombreCentro = await centros.Centros.Where(c => c.Id == centroId).Select(c => c.Nombre).FirstOrDefaultAsync(cancellationToken);
@@ -71,7 +67,7 @@ internal static class PresentesAhora
             return new PresentesAhoraDto(centroId, nombreCentro, 0, [], []);
 
         var empresaIds = presentes.Select(p => p.EmpresaContratistaId).Distinct().ToList();
-        var razonesSociales = (await empresas.Empresas
+        var razonesSociales = (await empresas
                 .Where(e => empresaIds.Contains(e.Id))
                 .Select(e => new { e.Id, e.RazonSocial })
                 .ToListAsync(cancellationToken))
@@ -95,10 +91,6 @@ internal static class PresentesAhora
 
         return new PresentesAhoraDto(centroId, nombreCentro, lista.Count, recuento, lista);
     }
-
-    private sealed record Entrada(
-        Guid TenantOrigenId, Guid TrabajadorOrigenId, string SujetoNombre, Guid EmpresaContratistaId,
-        DateTime OcurridoEnUtc, DateTime RegistradoEnUtc, Guid Id);
 }
 
 /// <summary>Quién está dentro del Centro ahora, para el Gestor CAE (AF-10, pestaña «Presentes ahora» y lista de evacuación).</summary>
@@ -117,7 +109,8 @@ public class ObtenerPresentesAhoraDelCentroQueryHandler(
     ICentrosQueryContext centros,
     IEmpresasQueryContext empresas,
     IAlcanceDatosService alcanceDatos,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ICurrentUserService usuario)
     : IRequestHandler<ObtenerPresentesAhoraDelCentroQuery, PresentesAhoraDto>
 {
     public async Task<PresentesAhoraDto> Handle(ObtenerPresentesAhoraDelCentroQuery request, CancellationToken cancellationToken)
@@ -126,7 +119,9 @@ public class ObtenerPresentesAhoraDelCentroQueryHandler(
             || !await alcanceDatos.CentroVisibleAsync(request.CentroId, cancellationToken))
             return PresentesAhoraDto.Vacio(request.CentroId);
 
-        return await PresentesAhora.LeerAsync(bitacora, centros, empresas, request.CentroId, cancellationToken);
+        var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
+            empresas.Empresas, alcanceDatos, usuario, cancellationToken);
+        return await PresentesAhora.LeerAsync(bitacora, centros, presentables, request.CentroId, cancellationToken);
     }
 }
 
@@ -140,7 +135,11 @@ public record ObtenerPresentesAhoraEnPorteriaQuery(Guid CentroId) : IRequest<Pre
 /// (<c>ComprobadorCredencialEnCentro.PuedeOperarElCentroAsync</c>): sin <see cref="CapacidadInbound.ValidarInbound"/>, el Centro
 /// que el Gestor CAE le asignó (<c>UsuarioControlAccesoCentro</c>), porque ese rol no tiene Asignación de Cartera; con ella (un
 /// rol con escritura), el Centro dentro de su Asignación de Cartera. El usuario es el actual, nunca un parámetro. Sin capacidad,
-/// sin usuario o con un Centro fuera de ese criterio, el resultado es vacío, sin decir cuál falla. La proyección es la misma que la del Gestor CAE (nombre, Empresa contratista y hora de entrada).
+/// sin usuario o con un Centro fuera de ese criterio, el resultado es vacío, sin decir cuál falla. Proyecta nombre, Empresa
+/// contratista y hora de entrada, como la del Gestor CAE, con una diferencia autorizada: aquí la razón social sale siempre, sin
+/// el ámbito de lectura de Empresas que <see cref="ObtenerPresentesAhoraDelCentroQueryHandler"/> aplica por la decisión A-2
+/// (la portería identifica a quien entra). La excepción es de esta consulta, no del rol: la usa la pantalla de portería, que
+/// solo admite el rol Control de acceso.
 /// </summary>
 public class ObtenerPresentesAhoraEnPorteriaQueryHandler(
     IBitacoraAccesoQueryContext bitacora,
@@ -167,6 +166,6 @@ public class ObtenerPresentesAhoraEnPorteriaQueryHandler(
         if (!puede)
             return PresentesAhoraDto.Vacio(request.CentroId);
 
-        return await PresentesAhora.LeerAsync(bitacora, centros, empresas, request.CentroId, cancellationToken);
+        return await PresentesAhora.LeerAsync(bitacora, centros, empresas.Empresas, request.CentroId, cancellationToken);
     }
 }

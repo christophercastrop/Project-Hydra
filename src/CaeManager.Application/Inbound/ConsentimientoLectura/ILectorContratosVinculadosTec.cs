@@ -26,4 +26,22 @@ public sealed record ContratoVinculadoTecDto(
 public interface ILectorContratosVinculadosTec
 {
     Task<IReadOnlyList<ContratoVinculadoTecDto>> ContratosVinculadosAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Identificadores de los contratos vinculados que cuentan hoy para la lectura del Tenant TCE por una Participación
+    /// vigente vinculada al Tenant TEC activo. <c>app_inbound_tec_participacion_vigente()</c> usa el criterio de
+    /// <c>app_inbound_tenant_contratista_del_contrato</c>, incluida la vigencia del contrato (D10).
+    /// </summary>
+    Task<IReadOnlySet<Guid>> ContratosConParticipacionVigenteAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Si el contrato vinculado admite hoy asignaciones de Trabajadores del Tenant TEC activo
+    /// (<c>app_inbound_tec_participacion_asignable(p_contrato)</c>): contrato Pendiente de confirmar, Activo o Suspendido y sin cierre
+    /// real, con una Participación Activa del Tenant TEC; sin exigir que el contrato haya empezado. Toma <c>FOR SHARE</c> de
+    /// ese contrato y de las Participaciones Activas del Tenant TEC en él, y de nada más, hasta el final de la transacción que
+    /// la llame: dentro de la del guardado, nadie los cierra ni los retira hasta el COMMIT. Antes toma además un candado
+    /// exclusivo de transacción por contrato (<c>pg_advisory_xact_lock</c>), solo si el contrato es del Tenant TEC: serializa
+    /// las asignaciones del mismo contrato, y una llamada en autocommit espera a la asignación en curso de ese contrato.
+    /// </summary>
+    Task<bool> ContratoAdmiteAsignacionesAsync(Guid contratoAccesoId, CancellationToken cancellationToken = default);
 }

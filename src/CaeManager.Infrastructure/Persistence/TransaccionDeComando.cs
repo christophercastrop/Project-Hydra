@@ -1,7 +1,11 @@
 using CaeManager.Application.Common;
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Plataforma;
 using CaeManager.Infrastructure.EstadoMaterializado;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CaeManager.Infrastructure.Persistence;
 
@@ -35,6 +39,13 @@ public class TransaccionDeComando(
     : ITransaccionDeComando
 {
     public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        => EjecutarAsync(operacion, cancellationToken, confirmarOConservarEfectos: null);
+
+    public Task<Result> EjecutarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        => EjecutarAsync(operacion, cancellationToken, confirmarOConservarEfectos: null, recuperarConfirmacion: true);
+
+    internal async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken,
+        Action? confirmarOConservarEfectos, bool recuperarConfirmacion = false)
     {
         // Reentrante: un Command que abre su transacción y se ejecuta dentro de otra (el paso
         // de un plan de Vega envía CrearClienteCommand dentro de la suya) se une a la de
@@ -42,17 +53,57 @@ public class TransaccionDeComando(
         // devuelve el fallo y quien está fuera tiene que deshacer, como hace
         // EjecutarPlanTareaAsistenteCommandHandler devolviendo ese fallo.
         if (dbContext.Database.CurrentTransaction is not null)
-            return operacion(cancellationToken);
+        {
+            if (confirmarOConservarEfectos is not null)
+                throw new InvalidOperationException("Para observar la confirmación, el comando necesita su propia transacción.");
+            return await operacion(cancellationToken);
+        }
 
         var estrategia = dbContext.Database.CreateExecutionStrategy();
+        var verificar = recuperarConfirmacion && dbContext.Database.IsNpgsql();
+        Intento? intento = null;
 
-        return estrategia.ExecuteAsync(async ct =>
+        try
+        {
+            return await estrategia.ExecuteAsync(EjecutarIntentoAsync, cancellationToken);
+        }
+        catch (Exception) when (intento is { } ultimo)
+        {
+            // EF puede agotar sus reintentos al confirmar o al consultar el estado. Esta estrategia
+            // solo repite lecturas, incluso si se canceló la petición después de enviar el COMMIT.
+            try
+            {
+                if (await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(
+                    ct => ConfirmadoAsync(ultimo, ct), CancellationToken.None))
+                    return ultimo.Resultado;
+            }
+            catch (Exception ex)
+            {
+                throw new ConfirmacionDeComandoInciertaException(ex);
+            }
+            throw;
+        }
+
+        async Task<Result> EjecutarIntentoAsync(CancellationToken ct)
         {
             invalidadorAlcance?.Invalidar();
             foreach (var memo in memos ?? []) memo.Invalidar();
+            if (intento is { } anterior)
+            {
+                if (await ConfirmadoAsync(anterior, ct))
+                    return anterior.Resultado;
+                intento = null;
+            }
+
             await using var transaccion = await dbContext.Database.BeginTransactionAsync(ct);
+            var testigo = verificar ? new TestigoAuditoria() : null;
             try
             {
+                var xid = verificar
+                    ? await dbContext.Database.SqlQuery<string>($"SELECT pg_catalog.pg_current_xact_id()::text AS \"Value\"").SingleAsync(ct)
+                    : null;
+                if (testigo is not null)
+                    dbContext.ChangeTracker.StateChanged += testigo.Registrar;
                 var resultado = await operacion(ct);
                 if (resultado.EsFallido)
                 {
@@ -64,17 +115,87 @@ public class TransaccionDeComando(
 
                 if (DetectorCambiosEstadoInterceptor.De(dbContext) is { } detector)
                     await detector.ProcesarAntesDeConfirmarAsync(dbContext);
+                if (xid is not null && testigo is not null)
+                    intento = new Intento(xid, resultado, testigo);
                 await transaccion.CommitAsync(ct);
+                confirmarOConservarEfectos?.Invoke();
                 return resultado;
             }
             catch
             {
-                // Sin RollbackAsync explícito: el DisposeAsync de la transacción ya la
-                // deshace, y una conexión rota lanzaría aquí tapando la excepción real.
+                // Si hay efectos externos, solo un rollback confirmado de esta transacción permite retirarlos.
+                // Un fallo de rollback conserva el error original.
+                if (confirmarOConservarEfectos is not null && !await ConfirmarRollbackAsync(transaccion))
+                    confirmarOConservarEfectos();
                 dbContext.ChangeTracker.Clear();
                 DetectorCambiosEstadoInterceptor.De(dbContext)?.Descartar(dbContext);
                 throw;
             }
-        }, cancellationToken);
+            finally
+            {
+                if (testigo is not null)
+                    dbContext.ChangeTracker.StateChanged -= testigo.Registrar;
+            }
+        }
+    }
+
+    private sealed record Intento(string Xid, Result Resultado, TestigoAuditoria Testigo);
+
+    private async Task<bool> ConfirmadoAsync(Intento anterior, CancellationToken ct)
+    {
+        var estado = await dbContext.Database
+            .SqlQuery<string>($"SELECT pg_catalog.pg_xact_status({anterior.Xid}::xid8) AS \"Value\"")
+            .SingleAsync(ct);
+        switch (estado)
+        {
+            case "aborted": return false;
+            case "in progress": throw new TimeoutException("La confirmación del comando sigue en curso.");
+            case "committed" when await anterior.Testigo.ExisteAsync(dbContext, ct): return true;
+            default: throw new InvalidOperationException("No se pudo atribuir la confirmación al comando.");
+        }
+    }
+
+    // Tras perderse el WAL de asignación, otra transacción puede confirmar incluso el mismo xid8.
+    // Solo sirve una auditoría insertada en este intento. El contexto puede rastrear filas antiguas
+    // y se vacía tras el fallo del COMMIT. Conservamos solo el Id y la tabla, con los filtros y la RLS al leer.
+    private sealed class TestigoAuditoria
+    {
+        private Guid? _id;
+        private bool _dePlataforma;
+
+        public void Registrar(object? origen, EntityStateChangedEventArgs cambio)
+        {
+            if (_id is not null || cambio.OldState != EntityState.Added || cambio.NewState != EntityState.Unchanged)
+                return;
+            if (cambio.Entry.Entity is RegistroAuditoria registro)
+                _id = registro.Id;
+            else if (cambio.Entry.Entity is RegistroAuditoriaPlataforma plataforma)
+            {
+                _id = plataforma.Id;
+                _dePlataforma = true;
+            }
+        }
+
+        public Task<bool> ExisteAsync(CaeManagerDbContext contexto, CancellationToken ct)
+        {
+            if (_id is not { } id)
+                return Task.FromResult(false);
+            return _dePlataforma
+                ? contexto.RegistrosAuditoriaPlataforma.AnyAsync(r => r.Id == id, ct)
+                : contexto.RegistrosAuditoria.AnyAsync(r => r.Id == id, ct);
+        }
+    }
+
+    private static async Task<bool> ConfirmarRollbackAsync(IDbContextTransaction transaccion)
+    {
+        try
+        {
+            await transaccion.RollbackAsync(CancellationToken.None);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 }

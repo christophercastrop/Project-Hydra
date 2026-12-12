@@ -14,7 +14,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarCont
 /// <c>RenovarContratoAccesoCommand</c>. Un cambio del fin queda en el historial de vigencia como edición (B-05).
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record ActualizarContratoAccesoCommand(Guid Id, DateOnly? FechaFin, string? Notas, Guid Version = default) : ICommand, IComandoInbound;
+public record ActualizarContratoAccesoCommand(Guid Id, DateOnly? FechaFin, string? Notas, Guid Version) : ICommand, IComandoInbound;
 
 public class ActualizarContratoAccesoCommandValidator : AbstractValidator<ActualizarContratoAccesoCommand>
 {
@@ -35,9 +35,13 @@ public class ActualizarContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
+        var contrato = await repositorio.ObtenerConParticipacionesPorIdAsync(request.Id, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(Error.Crear("ContratoAcceso.NoEncontrado", "El contrato de acceso no existe o no tienes acceso."));
+
+        // Única fuente del código contractual: el validador no rechaza la versión vacía, porque su ValidationException se saltaría este código.
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);
@@ -55,6 +59,10 @@ public class ActualizarContratoAccesoCommandHandler(
         try
         {
             contrato.Actualizar(request.FechaFin, request.Notas, usuarioId, reloj.GetUtcNow().UtcDateTime);
+        }
+        catch (ParticipacionPosteriorAlNuevoFinException)
+        {
+            return Result.Fallo(ContratoAccesoErrores.FinAnteriorAUnaParticipacion);
         }
         catch (ArgumentException ex)
         {

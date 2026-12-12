@@ -8,6 +8,12 @@ src/CaeManager.Application/Empresas/Queries/ObtenerEmpresaPorId/ObtenerEmpresaPo
 src/CaeManager.Application/Importacion/Commands/EjecutarImportacion/EjecutarImportacionCommand.cs :: EsCritico = 1
 src/CaeManager.Application/Importacion/Commands/EjecutarImportacionCombinada/EjecutarImportacionCombinadaCommand.cs :: EsCritico = 3
 src/CaeManager.Application/Importacion/Commands/EjecutarImportacionMaestra/EjecutarImportacionMaestraCommand.cs :: EsCritico = 1
+# R2-01 (auditoría multi-Tenant de Inbound, 2026-12-10): la contraparte libre del alcance de Empresas contratistas excluye los
+# Clientes empresariales y las Subcontratas sin Relación Empresarial. Sin una marca nueva (migración), el discriminador es lo
+# único que los distingue de una contraparte de Inbound; es la misma definición que AlcanceDatosService. Una lectura en el
+# filtro de EF (Acotar) y otra sobre la Empresa ya cargada (EsElegibleAsync). Pasa al puerto de clasificación (Fase 3).
+src/CaeManager.Application/Inbound/ContratosAcceso/AlcanceEmpresasContratistas.cs :: EsCritico = 2
+src/CaeManager.Application/Inbound/ContratosAcceso/AlcanceEmpresasContratistas.cs :: NivelServicio = 2
 src/CaeManager.Application/Inbound/Requisitos/Commands/CrearPlantillaRequisitos/CrearPlantillaRequisitosCommand.cs :: EsCritico = 1
 src/CaeManager.Application/Integraciones/ResponsableBuzonElegible.cs :: EsCritico = 1
 src/CaeManager.Application/Subcontratas/Commands/RestaurarSubcontrata/RestaurarSubcontrataCommand.cs :: NivelServicio = 1

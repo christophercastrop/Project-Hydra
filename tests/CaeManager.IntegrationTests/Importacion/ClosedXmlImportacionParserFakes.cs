@@ -60,6 +60,8 @@ internal sealed class DocumentosQueryContextFalso : IDocumentosQueryContext
     public List<Documento> ListaDocumentos { get; } = [];
 
     public IQueryable<Documento> Documentos => new TestAsyncQueryable<Documento>(ListaDocumentos.AsQueryable());
+    public Task<bool> ExisteDocumentoReservadoAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(ListaDocumentos.Any(d => d.Id == id));
     public IQueryable<RevisionIaDocumento> RevisionesIaDocumento => new TestAsyncQueryable<RevisionIaDocumento>(Enumerable.Empty<RevisionIaDocumento>().AsQueryable());
     public IQueryable<AprobacionDocumento> AprobacionesDocumento => new TestAsyncQueryable<AprobacionDocumento>(Enumerable.Empty<AprobacionDocumento>().AsQueryable());
     public IQueryable<VerificacionDocumentoOficial> VerificacionesDocumentoOficial => new TestAsyncQueryable<VerificacionDocumentoOficial>(Enumerable.Empty<VerificacionDocumentoOficial>().AsQueryable());

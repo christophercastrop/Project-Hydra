@@ -13,7 +13,7 @@ public class AccesoLecturaInboundConfiguration : IEntityTypeConfiguration<Acceso
         {
             t.HasCheckConstraint(
                 "CK_AccesosLecturaInbound_DocumentoSegunTipo",
-                "(\"Tipo\" IN ('Listado', 'Perfiles') AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
+                "(\"Tipo\" IN ('Listado', 'Perfiles', 'Asignaciones') AND \"DocumentoId\" IS NULL) OR (\"Tipo\" = 'Apertura' AND \"DocumentoId\" IS NOT NULL)");
             // B-09a2: cada lectura la ampara exactamente una cosa, el consentimiento (desde B-09a2) o la autorización M1 (antes).
             t.HasCheckConstraint(
                 "CK_AccesosLecturaInbound_UnAmparo",

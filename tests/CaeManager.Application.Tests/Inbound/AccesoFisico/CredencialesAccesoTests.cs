@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
@@ -16,7 +17,7 @@ namespace CaeManager.Application.Tests.Inbound.AccesoFisico;
 
 /// <summary>
 /// Comportamiento de los tres comandos de la credencial de acceso físico (AF-02) en el Tenant TCE: quién es acreditable
-/// (supuesto H5: evidencia en un contrato Activo y vinculado que el actor ve por su Asignación de Cartera), una sola Emitida
+/// (evidencia y asignación individual confirmada en un contrato activo visible por la Asignación de Cartera), una sola Emitida
 /// por Trabajador, regenerar sube la serie, revocar guarda el motivo cerrado y los choques de la base se responden sin
 /// excepción. La denegación sin capacidad la cubre HandlersInboundDeniegaSinCapacidadTests y lo que la base garantiza
 /// (RLS, índice único parcial, CHECK, privilegios), CredencialesAccesoBajoRuntimeTests.
@@ -32,15 +33,19 @@ public class CredencialesAccesoTests
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly List<EvidenciaInbound> _evidencias = [];
     private readonly RepositorioFalso _repositorio = new();
-    private readonly UnidadDeTrabajoFalsa _unidad = new();
+    private readonly UnidadDeTrabajoFalsa _unidad;
     private readonly DescarteFalso _descarte = new();
     private readonly ContratoAcceso _contrato;
 
     public CredencialesAccesoTests()
     {
+        _unidad = new UnidadDeTrabajoFalsa(_repositorio);
+        _repositorio.ClienteEmpresarialVigente = (contratoId, _, _) =>
+            _contratos.ListaContratos.Single(c => c.Id == contratoId).ClienteEmpresarialId;
         _contrato = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
         _contrato.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(_contrato);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, _trabajador);
         _evidencias.Add(Evidencia(_contrato.Id, _trabajador, "Ana Pérez", "12345678Z"));
     }
 
@@ -51,28 +56,54 @@ public class CredencialesAccesoTests
             soloConclusionAptitud: false, conclusion: null,
             new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)), Guid.NewGuid(), Ahora.UtcDateTime);
 
+    /// <summary>El del alcance si lo memoiza (<see cref="AlcanceMemoizadoRevocableFalso"/>); si no, no hay nada que descartar.</summary>
+    private static IInvalidadorAlcance Invalidador(IAlcanceDatosService? alcance) => alcance as IInvalidadorAlcance ?? new InvalidadorAlcanceInerte();
+
     private static AlcanceDatosServiceFalso Alcance(params Guid[] clientesVisibles) =>
         new(tieneAccesoTotal: false, clienteIdsVisibles: clientesVisibles);
 
-    private EmitirCredencialCommandHandler Emitir(AlcanceDatosServiceFalso? alcance = null, Guid? usuario = null) =>
-        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias), alcance ?? Alcance(_cliente), new UsuarioFalso(usuario ?? _usuario),
+    private EmitirCredencialCommandHandler Emitir(IAlcanceDatosService? alcance = null, Guid? usuario = null) =>
+        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias, _contratos), alcance ?? Alcance(_cliente), Invalidador(alcance), new UsuarioFalso(usuario ?? _usuario),
             _unidad, _descarte, new RelojFijo(Ahora), new AutorizacionInboundQuePermite());
 
-    private RegenerarCredencialCommandHandler Regenerar(AlcanceDatosServiceFalso? alcance = null) =>
-        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias), alcance ?? Alcance(_cliente), new UsuarioFalso(_usuario),
+    private RegenerarCredencialCommandHandler Regenerar(IAlcanceDatosService? alcance = null) =>
+        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias, _contratos), alcance ?? Alcance(_cliente), Invalidador(alcance), new UsuarioFalso(_usuario),
             _unidad, _descarte, new RelojFijo(Ahora.AddHours(1)), new AutorizacionInboundQuePermite());
 
-    private RevocarCredencialCommandHandler Revocar(AlcanceDatosServiceFalso? alcance = null) =>
-        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias), alcance ?? Alcance(_cliente), new UsuarioFalso(_usuario),
-            _unidad, _descarte, new RelojFijo(Ahora.AddHours(2)), new AutorizacionInboundQuePermite());
+    private RevocarCredencialCommandHandler Revocar(IAlcanceDatosService? alcance = null, DateTimeOffset? ahora = null) =>
+        new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias, _contratos), alcance ?? Alcance(_cliente), Invalidador(alcance), new UsuarioFalso(_usuario),
+            _unidad, _descarte, new RelojFijo(ahora ?? Ahora.AddHours(2)), new AutorizacionInboundQuePermite());
 
     private EmitirCredencialCommand ComandoEmitir() => new(_tenantContratista, _trabajador);
+
+    /// <summary>
+    /// La versión vigente, la que la pantalla habría leído. La unidad de trabajo falsa la renueva al guardar una credencial que
+    /// cambió, como <c>ConcurrenciaOptimistaInterceptor</c>: la versión de antes de un guardado es una versión anterior real.
+    /// </summary>
+    private Guid VersionDe(Guid credencialId) => _repositorio.Credenciales.Single(c => c.Id == credencialId).Version;
 
     private async Task<CredencialAcceso> EmitidaAsync()
     {
         var resultado = await Emitir().Handle(ComandoEmitir(), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
         return _repositorio.Credenciales.Single(c => c.Id == resultado.Valor);
+    }
+
+    [Fact]
+    public async Task Emitir_y_regenerar_exigen_asignacion_individual_y_revocar_sigue_disponible_tras_retirarla()
+    {
+        _contratos.AsignacionesIndividuales.Clear();
+        (await Emitir().Handle(ComandoEmitir(), CancellationToken.None)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _repositorio.Credenciales.Should().BeEmpty();
+
+        var asignacion = _contratos.SembrarAsignacion(_contrato, _tenantContratista, _trabajador);
+        var credencial = await EmitidaAsync();
+        asignacion.Retirar(_usuario, Ahora.UtcDateTime);
+
+        (await Regenerar().Handle(new(credencial.Id, credencial.Version), CancellationToken.None)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        credencial.Serie.Should().Be(1);
+        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, credencial.Version), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
     }
 
     [Fact]
@@ -143,6 +174,7 @@ public class CredencialesAccesoTests
         contratoAjeno.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(contratoAjeno);
         var otroTrabajador = Guid.NewGuid();
+        _contratos.SembrarAsignacion(contratoAjeno, _tenantContratista, otroTrabajador);
         _evidencias.Add(Evidencia(contratoAjeno.Id, otroTrabajador, "Luis Gómez", "11111111H"));
         var credencial = await EmitidaAsync();
 
@@ -151,9 +183,9 @@ public class CredencialesAccesoTests
         var ajena = CredencialAcceso.Emitir(
             new CredencialAcceso.Sujeto(_tenantContratista, otroTrabajador, "Luis Gómez", "11111111H"), _usuario, Ahora.UtcDateTime, serieAnterior: null);
         _repositorio.Agregar(ajena);
-        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(ajena.Id), CancellationToken.None);
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(ajena.Id, VersionDe(ajena.Id)), CancellationToken.None);
         var revocar = await Revocar().Handle(
-            new RevocarCredencialCommand(ajena.Id, MotivoRevocacionCredencial.Otro), CancellationToken.None);
+            new RevocarCredencialCommand(ajena.Id, MotivoRevocacionCredencial.Otro, VersionDe(ajena.Id)), CancellationToken.None);
 
         emitir.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
@@ -175,6 +207,55 @@ public class CredencialesAccesoTests
         sinOtra.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         conOtra.EsExitoso.Should().BeTrue();
         _repositorio.Credenciales.Single().SujetoNombre.Should().Be("Ana Pérez Correcta");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Si_pierde_vigencia_entre_la_foto_y_el_bloqueo_no_se_emite_ni_se_regenera(bool regenerar, bool cerrar)
+    {
+        var credencial = regenerar ? await EmitidaAsync() : null;
+        var guardados = _unidad.Guardados;
+        _repositorio.ClienteEmpresarialVigente = (contrato, tenant, trabajador) =>
+        {
+            (contrato, tenant, trabajador).Should().Be((_contrato.Id, _tenantContratista, _trabajador));
+            var asignacion = _contratos.AsignacionesIndividuales.Single();
+            if (cerrar)
+                _contrato.Finalizar(new DateOnly(2026, 11, 1));
+            else
+                asignacion.Retirar(_usuario, Ahora.UtcDateTime);
+            return _contrato.FechaCierreReal is null && asignacion.EstaVigente ? _cliente : null;
+        };
+
+        Result resultado = credencial is null
+            ? await Emitir().Handle(ComandoEmitir(), CancellationToken.None)
+            : await Regenerar().Handle(new(credencial.Id, credencial.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _unidad.Guardados.Should().Be(guardados);
+        if (credencial is null)
+            _repositorio.Credenciales.Should().BeEmpty();
+        else
+            credencial.Serie.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_se_cierra_la_cartera_durante_la_espera_no_se_emite_con_la_cartera_memoizada()
+    {
+        var alcance = new AlcanceMemoizadoRevocableFalso(Alcance(_cliente));
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) =>
+        {
+            alcance.Revocar();
+            return _cliente;
+        };
+
+        var resultado = await Emitir(alcance).Handle(ComandoEmitir(), CancellationToken.None);
+
+        resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _repositorio.Credenciales.Should().BeEmpty();
+        _unidad.Guardados.Should().Be(0);
     }
 
     [Fact]
@@ -214,7 +295,7 @@ public class CredencialesAccesoTests
     public async Task Tras_revocar_se_puede_emitir_otra_con_la_serie_siguiente()
     {
         var primera = await EmitidaAsync();
-        (await Revocar().Handle(new RevocarCredencialCommand(primera.Id, MotivoRevocacionCredencial.PerdidaOExtravio), CancellationToken.None))
+        (await Revocar().Handle(new RevocarCredencialCommand(primera.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(primera.Id)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
 
         var segunda = await Emitir().Handle(ComandoEmitir(), CancellationToken.None);
@@ -256,7 +337,7 @@ public class CredencialesAccesoTests
         _evidencias.Clear();
         _evidencias.Add(Evidencia(_contrato.Id, _trabajador, "Ana María Pérez", "87654321X"));
 
-        var resultado = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id), CancellationToken.None);
+        var resultado = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(2);
@@ -271,12 +352,41 @@ public class CredencialesAccesoTests
     {
         var credencial = await EmitidaAsync();
 
-        var inexistente = await Regenerar().Handle(new RegenerarCredencialCommand(Guid.NewGuid()), CancellationToken.None);
-        var ajena = await Regenerar(Alcance(Guid.NewGuid())).Handle(new RegenerarCredencialCommand(credencial.Id), CancellationToken.None);
+        var inexistente = await Regenerar().Handle(new RegenerarCredencialCommand(Guid.NewGuid(), Guid.NewGuid()), CancellationToken.None);
+        var ajena = await Regenerar(Alcance(Guid.NewGuid())).Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
 
         inexistente.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         ajena.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         credencial.Serie.Should().Be(1);
+    }
+
+    /// <summary>
+    /// Una credencial de un Trabajador de otro Tenant TEC, sin evidencia en ningún contrato que el actor vea, que llegase al
+    /// handler (aquí el repositorio falso la devuelve): conocer su Id no basta para regenerarla ni revocarla.
+    ///
+    /// <para>
+    /// <b>Lo que este test no prueba.</b> Una credencial cuyo Tenant propietario es otro Tenant TCE para el <i>mismo</i>
+    /// Trabajador del <i>mismo</i> Tenant TEC no se puede simular en Application sin falsear el doble: el handler no lee el
+    /// Tenant propietario de la credencial y la evidencia del actor sí acredita a ese Trabajador, así que la denegación tendría
+    /// que hacerla el repositorio falso. Esa barrera es el filtro global de EF y la RLS de <c>CredencialesAcceso</c>, y la
+    /// prueban CredencialesAccesoBajoRuntimeTests (<c>Dos_Tenants_TCE_emiten_credencial_al_mismo_Trabajador_y_ninguno_ve_la_del_otro</c>
+    /// y <c>El_id_del_token_de_una_credencial_del_Tenant_X_leido_desde_el_Tenant_Y_no_encuentra_fila</c>).
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task Regenerar_y_revocar_una_credencial_de_un_Trabajador_sin_evidencia_visible_responden_no_encontrada_sin_tocarla()
+    {
+        var ajena = CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Otra Persona", "00000000T"), Guid.NewGuid(), Ahora.UtcDateTime, null);
+        _repositorio.Agregar(ajena);
+
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(ajena.Id, VersionDe(ajena.Id)), CancellationToken.None);
+        var revocar = await Revocar().Handle(new RevocarCredencialCommand(ajena.Id, MotivoRevocacionCredencial.Otro, VersionDe(ajena.Id)), CancellationToken.None);
+
+        regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        revocar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (ajena.Serie, ajena.Estado).Should().Be((1, EstadoCredencialAcceso.Emitida));
+        _unidad.Guardados.Should().Be(0);
     }
 
     [Fact]
@@ -285,7 +395,7 @@ public class CredencialesAccesoTests
         var credencial = await EmitidaAsync();
         credencial.Revocar(MotivoRevocacionCredencial.UsoIndebido, _usuario, Ahora.UtcDateTime);
 
-        var resultado = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id), CancellationToken.None);
+        var resultado = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
 
         resultado.Error.Should().Be(CredencialAccesoErrores.EstadoNoAdmite);
         credencial.Serie.Should().Be(1);
@@ -297,8 +407,8 @@ public class CredencialesAccesoTests
         var credencial = await EmitidaAsync();
         _contrato.Finalizar(new DateOnly(2026, 11, 1));
 
-        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id), CancellationToken.None);
-        var revocar = await Revocar().Handle(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion), CancellationToken.None);
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
+        var revocar = await Revocar().Handle(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
 
         regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         revocar.EsExitoso.Should().BeTrue("el carné sigue en el bolsillo del Trabajador cuando el contrato acaba");
@@ -311,7 +421,7 @@ public class CredencialesAccesoTests
         var credencial = await EmitidaAsync();
 
         var resultado = await Revocar().Handle(
-            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.UsoIndebido), CancellationToken.None);
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.UsoIndebido, VersionDe(credencial.Id)), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
@@ -320,13 +430,31 @@ public class CredencialesAccesoTests
         credencial.RevocadaEnUtc.Should().Be(Ahora.AddHours(2).UtcDateTime);
     }
 
+    /// <summary>
+    /// Un carné perdido se revoca siempre: si el reloj del servidor retrocedió tras emitir la serie vigente, la revocación
+    /// no falla ni deja la serie emitida; se fecha en el instante de la emisión, nunca antes.
+    /// </summary>
+    [Fact]
+    public async Task Revocar_por_perdida_con_el_reloj_atrasado_revoca_y_fecha_en_la_emision()
+    {
+        var credencial = await EmitidaAsync();
+
+        var resultado = await Revocar(ahora: Ahora.AddMinutes(-5)).Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+        credencial.MotivoRevocacion.Should().Be(MotivoRevocacionCredencial.PerdidaOExtravio);
+        credencial.RevocadaEnUtc.Should().Be(Ahora.UtcDateTime);
+    }
+
     /// <summary>Decisiones n.º 12 y 13: un carné perdido se revoca y se emite uno nuevo con otra serie, nunca la de uno anterior.</summary>
     [Fact]
     public async Task Tras_revocar_la_emision_siguiente_es_otra_fila_con_la_serie_siguiente()
     {
         var primera = await EmitidaAsync();
         primera.Serie.Should().Be(1, "la primera credencial del Trabajador en el Tenant TCE");
-        (await Revocar().Handle(new RevocarCredencialCommand(primera.Id, MotivoRevocacionCredencial.PerdidaOExtravio), CancellationToken.None))
+        (await Revocar().Handle(new RevocarCredencialCommand(primera.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(primera.Id)), CancellationToken.None))
             .EsExitoso.Should().BeTrue();
 
         var segunda = await EmitidaAsync();
@@ -339,8 +467,8 @@ public class CredencialesAccesoTests
     public async Task Tras_regenerar_y_revocar_la_emision_siguiente_supera_la_serie_mas_alta()
     {
         var primera = await EmitidaAsync();
-        (await Regenerar().Handle(new RegenerarCredencialCommand(primera.Id), CancellationToken.None)).Valor.Should().Be(2);
-        await Revocar().Handle(new RevocarCredencialCommand(primera.Id, MotivoRevocacionCredencial.PerdidaOExtravio), CancellationToken.None);
+        (await Regenerar().Handle(new RegenerarCredencialCommand(primera.Id, VersionDe(primera.Id)), CancellationToken.None)).Valor.Should().Be(2);
+        await Revocar().Handle(new RevocarCredencialCommand(primera.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(primera.Id)), CancellationToken.None);
 
         var segunda = await EmitidaAsync();
 
@@ -352,16 +480,205 @@ public class CredencialesAccesoTests
     {
         var credencial = await EmitidaAsync();
         var ajena = await Revocar(Alcance(Guid.NewGuid())).Handle(
-            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro), CancellationToken.None);
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None);
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Emitida);
-        await Revocar().Handle(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio), CancellationToken.None);
+        await Revocar().Handle(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, VersionDe(credencial.Id)), CancellationToken.None);
 
         var repetida = await Revocar().Handle(
-            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.UsoIndebido), CancellationToken.None);
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.UsoIndebido, VersionDe(credencial.Id)), CancellationToken.None);
 
         ajena.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         repetida.Error.Should().Be(CredencialAccesoErrores.EstadoNoAdmite);
         credencial.MotivoRevocacion.Should().Be(MotivoRevocacionCredencial.PerdidaOExtravio, "la segunda revocación no pisa el motivo");
+    }
+
+    // ------------------------------------------------------------ R4-01: la cartera que sostiene la credencial
+
+    private ContratoAcceso ContratoDe(Guid cliente)
+    {
+        var contrato = ContratoAcceso.Crear(cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        contrato.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(contrato);
+        return contrato;
+    }
+
+    /// <summary>
+    /// La Gestora CAE B, con la cartera del Cliente empresarial Y, emite la credencial del Trabajador desde su contrato C2 (activo,
+    /// asignación confirmada, evidencia Aceptada). El Trabajador también tiene evidencia en C1 (<c>_contrato</c>, Cliente
+    /// empresarial X), que el actor A sí ve.
+    /// </summary>
+    private async Task<(CredencialAcceso Credencial, Guid ClienteY)> EmitidaDesdeOtraCarteraAsync()
+    {
+        var clienteY = Guid.NewGuid();
+        var c2 = ContratoDe(clienteY);
+        _contratos.SembrarAsignacion(c2, _tenantContratista, _trabajador);
+        _evidencias.Add(Evidencia(c2.Id, _trabajador, "Ana Pérez", "12345678Z"));
+        var emitida = await Emitir(Alcance(clienteY)).Handle(ComandoEmitir(), CancellationToken.None);
+        emitida.EsExitoso.Should().BeTrue();
+        return (_repositorio.Credenciales.Single(c => c.Id == emitida.Valor), clienteY);
+    }
+
+    /// <summary>
+    /// Hallazgo R4-01. A (cartera del Cliente empresarial X) ve al Trabajador por C1, pero C1 ya no sostiene la credencial: su
+    /// evidencia está rechazada, el contrato ha acabado o la asignación individual está retirada. La sostiene C2, de la cartera de
+    /// B. Regenerar y revocar responden NoEncontrada sin escribir nada; con la regla anterior (cualquier evidencia en un contrato
+    /// visible) A revocaba en los tres casos. Control: B, con la cartera que la sostiene, sí revoca.
+    /// </summary>
+    [Theory]
+    [InlineData("evidencia rechazada")]
+    [InlineData("contrato finalizado")]
+    [InlineData("asignación retirada")]
+    public async Task Fuera_de_la_cartera_que_sostiene_la_credencial_no_se_regenera_ni_se_revoca(string comoVeA)
+    {
+        var (credencial, clienteY) = await EmitidaDesdeOtraCarteraAsync();
+        switch (comoVeA)
+        {
+            case "evidencia rechazada":
+                _evidencias.Single(e => e.ContratoAccesoId == _contrato.Id).Rechazar(
+                    CaeManager.Domain.Documentos.CausaRechazoAcreditacion.DatosErroneos, "El DNI no coincide", _usuario, Ahora.UtcDateTime);
+                break;
+            case "contrato finalizado":
+                _contrato.Finalizar(new DateOnly(2026, 11, 1));
+                break;
+            default:
+                _contratos.AsignacionesIndividuales.Single(a => a.ContratoAccesoId == _contrato.Id).Retirar(_usuario, Ahora.UtcDateTime);
+                break;
+        }
+
+        var antes = Instantanea(credencial);
+        var guardadosAntes = _unidad.Guardados;
+
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
+        var revocar = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+
+        regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        revocar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "ver al Trabajador por otro contrato no basta");
+        Instantanea(credencial).Should().Be(antes, "nada cambia en la credencial");
+        _unidad.Guardados.Should().Be(guardadosAntes, "no se guarda nada");
+        _descarte.Descartes.Should().Be(0);
+
+        var control = await Revocar(Alcance(clienteY)).Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+        control.EsExitoso.Should().BeTrue("control: la cartera que la sostiene sí revoca");
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+    }
+
+    /// <summary>
+    /// Con dos contratos que sostienen la credencial, uno en cada cartera, basta uno de la propia: es el criterio de la emisión
+    /// (EmitirCredencialCommand emite si alguno de la cartera del actor acredita al Trabajador). Regenerar y revocar escriben.
+    /// </summary>
+    [Fact]
+    public async Task Si_un_contrato_de_la_cartera_tambien_la_sostiene_regenerar_y_revocar_escriben_como_al_emitir()
+    {
+        var (credencial, _) = await EmitidaDesdeOtraCarteraAsync();
+
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
+        var revocar = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None);
+
+        regenerar.Valor.Should().Be(2);
+        revocar.EsExitoso.Should().BeTrue();
+        (credencial.Serie, credencial.Estado, credencial.RevocadaPorUsuarioId).Should().Be((2, EstadoCredencialAcceso.Revocada, (Guid?)_usuario));
+    }
+
+    /// <summary>
+    /// Sin ningún contrato que la sostenga (el de la emisión acabó), revocar sigue disponible para la cartera del contrato que la
+    /// sostuvo, el de la evidencia Aceptada. Una cartera que solo ve al Trabajador por una evidencia rechazada no revoca.
+    /// </summary>
+    [Fact]
+    public async Task Sin_contrato_que_la_sostenga_revoca_la_cartera_con_evidencia_Aceptada_y_no_la_que_solo_la_tiene_rechazada()
+    {
+        var credencial = await EmitidaAsync();
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+        var clienteZ = Guid.NewGuid();
+        var c3 = ContratoDe(clienteZ);
+        var rechazada = Evidencia(c3.Id, _trabajador, "Ana Pérez", "12345678Z");
+        rechazada.Rechazar(CaeManager.Domain.Documentos.CausaRechazoAcreditacion.DatosErroneos, "El DNI no coincide", _usuario, Ahora.UtcDateTime);
+        _evidencias.Add(rechazada);
+        var guardadosAntes = _unidad.Guardados;
+
+        var conRechazada = await Revocar(Alcance(clienteZ)).Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None);
+        conRechazada.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (credencial.Estado, _unidad.Guardados).Should().Be((EstadoCredencialAcceso.Emitida, guardadosAntes));
+
+        var conAceptada = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None);
+        conAceptada.EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+    }
+
+    /// <summary>
+    /// Revisión de Codex de la #447: decidir si algún contrato sostiene la credencial combina asignaciones, contratos y
+    /// evidencias, y leídas en momentos distintos podrían mezclar el antes y el después de un relevo entre contratos. Emitir,
+    /// regenerar y revocar hacen todas esas lecturas dentro de la instantánea de lectura del contexto (REPEATABLE READ en
+    /// PostgreSQL). El doble no reproduce el aislamiento: comprueba que ninguna lectura de asignaciones o de contratos queda
+    /// fuera de una instantánea, que es lo que la garantía necesita.
+    /// </summary>
+    [Fact]
+    public async Task Emitir_regenerar_y_revocar_leen_asignaciones_y_contratos_dentro_de_una_instantanea()
+    {
+        var credencial = await EmitidaAsync();
+        (await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+        var antesDeRevocar = _contratos.InstantaneasAbiertas;
+        (await Revocar().Handle(
+                new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+
+        _contratos.InstantaneasAbiertas.Should().BeGreaterThan(antesDeRevocar, "revocar decide dentro de una instantánea");
+        _contratos.LecturasFueraDeInstantanea.Should().Be(0,
+            "ninguna lectura de asignaciones, contratos o evidencias queda fuera de la foto, tampoco la última de evidencia de emitir y regenerar");
+    }
+
+    /// <summary>
+    /// Revisión Codex, ronda 2 de la #447: si la estrategia de ejecución reintenta la instantánea, el segundo intento no decide
+    /// con la cartera memoizada en el primero. El alcance es el del circuito (memoizado hasta que alguien lo invalida) y la
+    /// Asignación de Cartera del Gestor CAE se cierra entre los dos intentos: emitir, regenerar y revocar responden NoEncontrada
+    /// sin escribir. Sin descartar el alcance al empezar cada intento, el segundo autorizaba con la lista del primero. Control:
+    /// con la cartera intacta entre los intentos, el mismo reintento escribe.
+    /// </summary>
+    [Theory]
+    [InlineData("emitir", true)]
+    [InlineData("regenerar", true)]
+    [InlineData("revocar", true)]
+    [InlineData("emitir", false)]
+    [InlineData("regenerar", false)]
+    [InlineData("revocar", false)]
+    public async Task Un_reintento_de_la_instantanea_decide_con_la_cartera_vigente_y_no_con_la_memoizada(string accion, bool cerrarCarteraEntreIntentos)
+    {
+        var credencial = accion == "emitir" ? null : await EmitidaAsync();
+        var alcance = new AlcanceMemoizadoRevocableFalso(Alcance(_cliente));
+        (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEquivalentTo(new[] { _cliente }, "el circuito ya tenía memoizada la cartera");
+        var guardadosAntes = _unidad.Guardados;
+        var serieAntes = credencial?.Serie;
+        _contratos.EntreIntentos = cerrarCarteraEntreIntentos ? alcance.Revocar : (Action)(() => { });
+        var instantaneasAntes = _contratos.InstantaneasAbiertas;
+
+        Result resultado = accion switch
+        {
+            "emitir" => await Emitir(alcance).Handle(ComandoEmitir(), CancellationToken.None),
+            "regenerar" => await Regenerar(alcance).Handle(new RegenerarCredencialCommand(credencial!.Id, VersionDe(credencial.Id)), CancellationToken.None),
+            _ => await Revocar(alcance).Handle(
+                new RevocarCredencialCommand(credencial!.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None),
+        };
+
+        _contratos.EntreIntentos.Should().BeNull("el doble simuló el reintento");
+        _contratos.InstantaneasAbiertas.Should().BeGreaterThan(instantaneasAntes);
+        if (cerrarCarteraEntreIntentos)
+        {
+            resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "en el segundo intento la Asignación de Cartera ya está cerrada");
+            _unidad.Guardados.Should().Be(guardadosAntes, "no se guarda nada");
+            if (credencial is null)
+                _repositorio.Credenciales.Should().BeEmpty();
+            else
+                (credencial.Estado, credencial.Serie).Should().Be((EstadoCredencialAcceso.Emitida, serieAntes!.Value));
+        }
+        else
+        {
+            resultado.EsExitoso.Should().BeTrue("control: con la cartera intacta, el reintento escribe");
+        }
     }
 
     [Fact]
@@ -370,12 +687,141 @@ public class CredencialesAccesoTests
         var credencial = await EmitidaAsync();
         _unidad.ExcepcionAlGuardar = new DbUpdateConcurrencyException("versión");
 
-        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id), CancellationToken.None);
-        var revocar = await Revocar().Handle(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro), CancellationToken.None);
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
+        var revocar = await Revocar().Handle(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None);
 
         regenerar.Error.Should().Be(CredencialAccesoErrores.Conflicto);
         revocar.Error.Should().Be(CredencialAccesoErrores.Conflicto);
         _descarte.Descartes.Should().Be(2);
+    }
+
+    /// <summary>
+    /// El diálogo vio la serie 1 y, antes de confirmar, otra persona la regeneró (la versión cambió): la confirmación no actúa
+    /// sobre una serie que el actor no vio. La versión obsoleta es la anterior real de la misma credencial, la que se vio antes
+    /// de la regeneración. Responde Conflicto sin escribir nada: ni la entidad cambia ni se guarda ni se descarta.
+    /// </summary>
+    [Fact]
+    public async Task Regenerar_o_revocar_con_la_version_de_una_lectura_anterior_responde_Conflicto_sin_escribir()
+    {
+        var (credencial, obsoleta) = await RegeneradaPorOtraPersonaAsync();
+        var antes = Instantanea(credencial);
+        var guardadosAntes = _unidad.Guardados;
+
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, obsoleta), CancellationToken.None);
+        var revocar = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, obsoleta), CancellationToken.None);
+
+        regenerar.Error.Should().Be(CredencialAccesoErrores.Conflicto);
+        revocar.Error.Should().Be(CredencialAccesoErrores.Conflicto);
+        Instantanea(credencial).Should().Be(antes, "un conflicto no toca la credencial");
+        (credencial.Serie, credencial.Estado, credencial.MotivoRevocacion).Should().Be((2, EstadoCredencialAcceso.Emitida, (MotivoRevocacionCredencial?)null));
+        _unidad.Guardados.Should().Be(guardadosAntes, "un conflicto no llega a guardar");
+        _descarte.Descartes.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Revisión Codex de la PR #436, ronda 2: la visibilidad va antes que la versión. Una credencial fuera de la Asignación de
+    /// Cartera del actor, confirmada con una versión obsoleta (la anterior real de esa credencial), responde NoEncontrada y no
+    /// Conflicto: «Conflicto» revelaría que existe. El control (la misma versión dentro de la cartera responde Conflicto) hace que
+    /// el test falle si la comprobación de versión se adelantara a la de visibilidad.
+    /// </summary>
+    [Fact]
+    public async Task Regenerar_fuera_de_la_cartera_con_una_version_obsoleta_responde_no_encontrada_sin_escribir()
+    {
+        var (credencial, obsoleta) = await RegeneradaPorOtraPersonaAsync();
+        var antes = Instantanea(credencial);
+        var guardadosAntes = _unidad.Guardados;
+
+        var ajena = await Regenerar(Alcance(Guid.NewGuid())).Handle(new RegenerarCredencialCommand(credencial.Id, obsoleta), CancellationToken.None);
+        var control = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, obsoleta), CancellationToken.None);
+
+        ajena.Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "fuera de la cartera no se distingue de «no existe»");
+        control.Error.Should().Be(CredencialAccesoErrores.Conflicto, "control: dentro de la cartera esa versión es conflicto");
+        Instantanea(credencial).Should().Be(antes);
+        _unidad.Guardados.Should().Be(guardadosAntes);
+        _descarte.Descartes.Should().Be(0);
+    }
+
+    /// <inheritdoc cref="Regenerar_fuera_de_la_cartera_con_una_version_obsoleta_responde_no_encontrada_sin_escribir"/>
+    [Fact]
+    public async Task Revocar_fuera_de_la_cartera_con_una_version_obsoleta_responde_no_encontrada_sin_escribir()
+    {
+        var (credencial, obsoleta) = await RegeneradaPorOtraPersonaAsync();
+        var antes = Instantanea(credencial);
+        var guardadosAntes = _unidad.Guardados;
+
+        var ajena = await Revocar(Alcance(Guid.NewGuid())).Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.UsoIndebido, obsoleta), CancellationToken.None);
+        var control = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.UsoIndebido, obsoleta), CancellationToken.None);
+
+        ajena.Error.Should().Be(CredencialAccesoErrores.NoEncontrada, "fuera de la cartera no se distingue de «no existe»");
+        control.Error.Should().Be(CredencialAccesoErrores.Conflicto, "control: dentro de la cartera esa versión es conflicto");
+        Instantanea(credencial).Should().Be(antes);
+        (credencial.Estado, credencial.MotivoRevocacion).Should().Be((EstadoCredencialAcceso.Emitida, (MotivoRevocacionCredencial?)null));
+        _unidad.Guardados.Should().Be(guardadosAntes);
+        _descarte.Descartes.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Emite la credencial (serie 1), guarda la versión que habría visto un diálogo y la regenera «otra persona» por el Command:
+    /// la unidad de trabajo falsa renueva la versión al guardar. Devuelve la credencial (serie 2) y esa versión anterior real.
+    /// </summary>
+    private async Task<(CredencialAcceso Credencial, Guid VersionAnterior)> RegeneradaPorOtraPersonaAsync()
+    {
+        var credencial = await EmitidaAsync();
+        var vista = credencial.Version;
+        (await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, vista), CancellationToken.None)).Valor.Should().Be(2);
+        credencial.Version.Should().NotBe(vista, "el guardado renovó la versión, como el interceptor");
+        return (credencial, vista);
+    }
+
+    private static object Instantanea(CredencialAcceso c) =>
+        (c.Version, c.Serie, c.Estado, c.SujetoNombre, c.SujetoDocumentoIdentidad, c.RegeneradaEnUtc, c.RegeneradaPorUsuarioId,
+            c.MotivoRevocacion, c.RevocadaEnUtc, c.RevocadaPorUsuarioId);
+
+    /// <summary>
+    /// <see cref="ConcurrenciaOptimista.Verificar"/> trata <see cref="Guid.Empty"/> como «sin comprobación»: aquí no. El validador
+    /// lo frena y, si un llamador lo saltara, el handler también responde Conflicto sin escribir.
+    /// </summary>
+    [Fact]
+    public async Task Una_version_vacia_no_pasa_la_validacion_ni_el_handler()
+    {
+        var credencial = await EmitidaAsync();
+        var guardadosAntes = _unidad.Guardados;
+
+        new RegenerarCredencialCommandValidator().Validate(new RegenerarCredencialCommand(credencial.Id, Guid.Empty))
+            .IsValid.Should().BeFalse();
+        new RevocarCredencialCommandValidator()
+            .Validate(new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, Guid.Empty))
+            .IsValid.Should().BeFalse();
+
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, Guid.Empty), CancellationToken.None);
+        var revocar = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, Guid.Empty), CancellationToken.None);
+
+        regenerar.Error.Should().Be(CredencialAccesoErrores.Conflicto);
+        revocar.Error.Should().Be(CredencialAccesoErrores.Conflicto);
+        (credencial.Serie, credencial.Estado).Should().Be((1, EstadoCredencialAcceso.Emitida));
+        _unidad.Guardados.Should().Be(guardadosAntes);
+    }
+
+    [Fact]
+    public async Task Con_la_version_vigente_regenerar_y_luego_revocar_escriben()
+    {
+        var credencial = await EmitidaAsync();
+        var guardadosAntes = _unidad.Guardados;
+
+        new RegenerarCredencialCommandValidator().Validate(new RegenerarCredencialCommand(credencial.Id, credencial.Version))
+            .IsValid.Should().BeTrue();
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, credencial.Version), CancellationToken.None);
+        var revocar = await Revocar().Handle(
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.UsoIndebido, credencial.Version), CancellationToken.None);
+
+        regenerar.Valor.Should().Be(2);
+        revocar.EsExitoso.Should().BeTrue();
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
+        _unidad.Guardados.Should().Be(guardadosAntes + 2);
     }
 
     [Fact]
@@ -383,8 +829,8 @@ public class CredencialesAccesoTests
     {
         var validador = new RevocarCredencialCommandValidator();
 
-        validador.Validate(new RevocarCredencialCommand(Guid.NewGuid(), (MotivoRevocacionCredencial)99)).IsValid.Should().BeFalse();
-        validador.Validate(new RevocarCredencialCommand(Guid.NewGuid(), MotivoRevocacionCredencial.Otro)).IsValid.Should().BeTrue();
+        validador.Validate(new RevocarCredencialCommand(Guid.NewGuid(), (MotivoRevocacionCredencial)99, Guid.NewGuid())).IsValid.Should().BeFalse();
+        validador.Validate(new RevocarCredencialCommand(Guid.NewGuid(), MotivoRevocacionCredencial.Otro, Guid.NewGuid())).IsValid.Should().BeTrue();
         new EmitirCredencialCommandValidator().Validate(new EmitirCredencialCommand(Guid.Empty, Guid.NewGuid())).IsValid.Should().BeFalse();
         await Task.CompletedTask;
     }
@@ -394,8 +840,14 @@ public class CredencialesAccesoTests
         public override string? SqlState { get; } = sqlState;
     }
 
-    private sealed class UnidadDeTrabajoFalsa : IUnitOfWork
+    /// <summary>
+    /// Como <c>ConcurrenciaOptimistaInterceptor</c>: al guardar, la credencial que cambió desde el guardado anterior (serie, estado
+    /// o trazas de regenerar y revocar) recibe una versión nueva; la recién emitida conserva la del constructor.
+    /// </summary>
+    private sealed class UnidadDeTrabajoFalsa(RepositorioFalso repositorio) : IUnitOfWork
     {
+        private readonly Dictionary<Guid, object> _guardadas = [];
+
         public Exception? ExcepcionAlGuardar { get; set; }
         public int Guardados { get; set; }
 
@@ -403,6 +855,14 @@ public class CredencialesAccesoTests
         {
             if (ExcepcionAlGuardar is { } excepcion)
                 throw excepcion;
+            foreach (var credencial in repositorio.Credenciales)
+            {
+                var estado = (credencial.Serie, credencial.Estado, credencial.RegeneradaEnUtc, credencial.RevocadaEnUtc);
+                if (_guardadas.TryGetValue(credencial.Id, out var anterior) && !anterior.Equals(estado))
+                    typeof(EntidadBase).GetProperty(nameof(EntidadBase.Version))!.SetValue(credencial, Guid.NewGuid());
+                _guardadas[credencial.Id] = estado;
+            }
+
             Guardados++;
             return Task.FromResult(1);
         }
@@ -417,6 +877,13 @@ public class CredencialesAccesoTests
 
     private sealed class RepositorioFalso : ICredencialAccesoRepository
     {
+        public Func<Guid, Guid, Guid, Guid?> ClienteEmpresarialVigente { get; set; } = (_, _, _) => null;
+
+        public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
+            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+            Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
+            operacion(ClienteEmpresarialVigente(contratoId, tenantOrigenId, trabajadorId), cancellationToken);
+
         public List<CredencialAcceso> Credenciales { get; } = [];
 
         public Task<CredencialAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -444,9 +911,20 @@ public class CredencialesAccesoTests
         public void Agregar(CredencialAcceso credencial) => Credenciales.Add(credencial);
     }
 
-    private sealed class EvidenciasFalsas(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
+    /// <summary>
+    /// Comparte el <c>DbContext</c> con el de contratos, como en producción: cada lectura de evidencias se anota en
+    /// <see cref="ContratosAccesoQueryContextFalso.AnotarLectura"/> para que cuente si queda fuera de la instantánea.
+    /// </summary>
+    private sealed class EvidenciasFalsas(List<EvidenciaInbound> evidencias, ContratosAccesoQueryContextFalso contratos) : IEvidenciasInboundQueryContext
     {
-        public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+        public IQueryable<EvidenciaInbound> EvidenciasInbound
+        {
+            get
+            {
+                contratos.AnotarLectura();
+                return new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());
+            }
+        }
     }
 
     private sealed class RelojFijo(DateTimeOffset ahora) : TimeProvider

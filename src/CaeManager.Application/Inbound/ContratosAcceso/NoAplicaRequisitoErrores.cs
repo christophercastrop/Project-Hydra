@@ -26,6 +26,9 @@ public static class NoAplicaRequisitoErrores
     public static Error SinUsuario =>
         Error.Crear("NoAplicaRequisito.SinUsuario", "No se puede identificar al usuario que marca el «No aplica».");
 
+    /// <summary>El código de <see cref="NoPermitido"/>, que lleva el mensaje de la regla: la pantalla traduce por código, no por mensaje.</summary>
+    public const string CodigoNoPermitido = "NoAplicaRequisito.NoPermitido";
+
     /// <summary>La regla de dominio lo rechaza (N1, requisito retirado, sujeto en un requisito de Empresa, vencido, vigencia).</summary>
-    public static Error NoPermitido(string mensaje) => Error.Crear("NoAplicaRequisito.NoPermitido", mensaje);
+    public static Error NoPermitido(string mensaje) => Error.Crear(CodigoNoPermitido, mensaje);
 }

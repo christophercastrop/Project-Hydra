@@ -1,9 +1,9 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
-using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -21,9 +21,9 @@ public enum EstadoConfirmacionPar
 /// <summary>
 /// Si un Tenant TCE lee hoy los Documentos del Tenant TEC y, si no, el primer motivo, en este orden de precedencia: primero
 /// las decisiones del Tenant TEC sobre ese par (revocación y confirmación), que puede cambiar desde la pantalla; después
-/// el contrato; y al final el consentimiento único, que es el mismo para todos y la pantalla ya enseña en su cabecera.
-/// Replica en C# la regla de <c>app_inbound_lectura_del_contrato</c> (C1 a C3 y contrato en vigor), con la diferencia
-/// declarada en <see cref="ObtenerQuienLeeQueryHandler.EstaEnVigor"/>.
+/// el contrato con Participación vigente; y al final el consentimiento único, que es el mismo para todos y la pantalla ya
+/// enseña en su cabecera. La base evalúa la vigencia del contrato y de la Participación
+/// (<see cref="ILectorContratosVinculadosTec.ContratosConParticipacionVigenteAsync"/>).
 /// </summary>
 public enum EstadoLecturaTenantTce
 {
@@ -39,20 +39,26 @@ public enum EstadoLecturaTenantTce
     /// <summary>El Tenant TEC rechazó el par (confirmación vigente en estado Rechazado).</summary>
     Rechazado,
 
-    /// <summary>Ningún contrato vinculado está en vigor hoy.</summary>
+    /// <summary>Ningún contrato vinculado está en vigor hoy con una Participación vigente vinculada al Tenant TEC.</summary>
     SinContratoEnVigor,
 
     /// <summary>Todo lo del par se cumple, pero el Tenant TEC no tiene un consentimiento único sin revocar.</summary>
     SinConsentimiento,
 }
 
-/// <summary>El consentimiento único vigente, sin su id: el id nunca sale del Tenant TEC, y aquí no hace falta.</summary>
+/// <summary>
+/// El consentimiento único vigente. Este panorama solo lo lee el propio Tenant TEC, así que su id no sale de él.
+/// </summary>
+/// <param name="ConsentimientoId">El que se muestra: revocarlo (<c>RevocarConsentimientoLecturaCommand</c>) exige este id
+/// y no «el vigente», para que una petición hecha sobre C1 no revoque un C2 concedido después (E13).</param>
 /// <param name="OtorgadoPor">Nombre visible de quien lo dio, si es alcanzable desde el Tenant activo; null si no.</param>
-public sealed record ConsentimientoVigenteDto(DateTime OtorgadoEnUtc, string VersionTexto, string? OtorgadoPor);
+public sealed record ConsentimientoVigenteDto(Guid ConsentimientoId, DateTime OtorgadoEnUtc, string VersionTexto, string? OtorgadoPor);
 
 /// <param name="Estado">El estado del contrato tal y como lo guarda la base, salvo que un Activo o un Suspendido con cierre
 /// real llega como «Finalizado» (<see cref="ObtenerQuienLeeQueryHandler.EstadoMostrado"/>); la pantalla no lo muestra en crudo.</param>
-/// <param name="EnVigor">Si el contrato cuenta hoy para la lectura (<see cref="ObtenerQuienLeeQueryHandler.EstaEnVigor"/>).</param>
+/// <param name="EnVigor">Si el contrato en vigor cuenta hoy para la lectura por una Participación vigente vinculada al Tenant TEC
+/// (<see cref="ILectorContratosVinculadosTec.ContratosConParticipacionVigenteAsync"/>).
+/// Un contrato vinculado que ya no da lectura sigue en la lista, con false.</param>
 public sealed record ContratoQuienLeeDto(
     Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, string Estado, DateOnly FechaInicio, DateOnly? FechaFin, bool EnVigor);
 
@@ -61,9 +67,11 @@ public sealed record ContratoQuienLeeDto(
 /// <param name="RevocadaEnUtc">Desde cuándo tiene la lectura revocada; null si no tiene una revocación vigente. Se conserva
 /// aparte de <paramref name="Estado"/> para poder restablecerla.</param>
 /// <param name="TrabajadoresAsignados">Trabajadores distintos, ni eliminados ni anonimizados, con una asignación vigente y Confirmada a un
-/// contrato vinculado en vigor y a su mismo Centro (C4): los únicos cuyos Documentos lee o leería.</param>
+/// contrato vinculado que cuenta hoy para la lectura (<see cref="ContratoQuienLeeDto.EnVigor"/>) y a su mismo Centro (C4): los únicos
+/// cuyos Documentos lee o leería.</param>
 /// <param name="UltimaLecturaUtc">La lectura más reciente que dejó traza en el Tenant TEC; null si no hay ninguna.</param>
 /// <param name="Estado">Si lee hoy y, si no, el primer motivo.</param>
+/// <param name="RevocacionId">Identifica la revocación vista para restablecer solo esa fila.</param>
 public sealed record TenantTceQuienLeeDto(
     Guid TenantTceId,
     string? Nombre,
@@ -72,18 +80,21 @@ public sealed record TenantTceQuienLeeDto(
     int TrabajadoresAsignados,
     DateTime? UltimaLecturaUtc,
     IReadOnlyList<ContratoQuienLeeDto> Contratos,
-    EstadoLecturaTenantTce Estado);
+    EstadoLecturaTenantTce Estado,
+    Guid? RevocacionId = null);
 
 /// <param name="Consentimiento">El consentimiento sin revocar; null si no hay ninguno.</param>
-public sealed record QuienLeeDto(ConsentimientoVigenteDto? Consentimiento, IReadOnlyList<TenantTceQuienLeeDto> TenantsTce);
+/// <param name="TieneCuentaPropiaAdministradora">Cuenta activa con rol Administrador del propio Tenant TEC (B9-2).</param>
+public sealed record QuienLeeDto(
+    ConsentimientoVigenteDto? Consentimiento, IReadOnlyList<TenantTceQuienLeeDto> TenantsTce, bool TieneCuentaPropiaAdministradora);
 
 /// <summary>
 /// Panorama de «Quién lee mis documentos» del Tenant TEC (B-09b): su consentimiento único y, por cada Tenant TCE con un
 /// contrato de acceso vinculado (o con una revocación vigente, para poder restablecerla aunque ya no tenga contratos),
 /// su nombre, su estado de lectura efectivo, su revocación, la confirmación del par, sus contratos, sus Trabajadores
 /// asignados y su última lectura. Solo filas del Tenant activo (filtro de Tenant y RLS) más lo que da
-/// <see cref="ILectorContratosVinculadosTec"/>. Solo el Administrador del Tenant TEC, el mismo criterio que escribirlo
-/// (<see cref="AutorizacionLecturaAutoridad"/>); para el resto, null, sin leer nada.
+/// <see cref="ILectorContratosVinculadosTec"/>. Con ParticipanteTec y rol efectivo Administrador se puede leer el
+/// panorama. La cuenta propia solo condiciona las acciones que se ofrecen. Los comandos comprueban su propia autoridad.
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
 public record ObtenerQuienLeeQuery : IRequest<QuienLeeDto?>;
@@ -94,7 +105,9 @@ public class ObtenerQuienLeeQueryHandler(
     ITrabajadoresQueryContext trabajadores,
     IDirectorioUsuariosService directorioUsuarios,
     ICurrentUserService currentUserService,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenantActual,
+    IAdministradorDelTenantPropietario administradorDelTenant)
     : IRequestHandler<ObtenerQuienLeeQuery, QuienLeeDto?>
 {
     private const string EstadoActivo = "Activo";
@@ -109,22 +122,24 @@ public class ObtenerQuienLeeQueryHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
             return null;
 
-        var hoy = DiaDeNegocio.Hoy();
-
         var consentimiento = await contexto.ConsentimientosLecturaDocumental
             .Where(c => c.RevocadoEnUtc == null)
-            .Select(c => new { c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
+            .Select(c => new { c.Id, c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
             .FirstOrDefaultAsync(cancellationToken);
 
+        // El vínculo histórico y la vigencia para la lectura se consultan por separado. La base aplica el mismo
+        // criterio de contrato y Participación que en la lectura efectiva del Tenant TCE.
         var contratos = await contratosVinculados.ContratosVinculadosAsync(cancellationToken);
+        var conParticipacionVigente = await contratosVinculados.ContratosConParticipacionVigenteAsync(cancellationToken);
+        bool CuentaHoy(ContratoVinculadoTecDto c) => conParticipacionVigente.Contains(c.ContratoAccesoId);
         var contratosEnVigor = contratos
-            .Where(c => EstaEnVigor(c, hoy))
+            .Where(CuentaHoy)
             .Select(c => (c.TenantTceId, c.ContratoAccesoId, c.CentroId))
             .ToHashSet();
 
         var revocaciones = await contexto.RevocacionesLecturaTenantTce
             .Where(r => r.RestablecidaEnUtc == null)
-            .Select(r => new { r.TenantTceId, r.RevocadaEnUtc })
+            .Select(r => new { r.Id, r.TenantTceId, r.RevocadaEnUtc })
             .ToListAsync(cancellationToken);
 
         var confirmaciones = await contexto.ConfirmacionesTenantTce
@@ -164,7 +179,7 @@ public class ObtenerQuienLeeQueryHandler(
             .Select(tenantTceId =>
             {
                 var suyos = contratos.Where(c => c.TenantTceId == tenantTceId).ToList();
-                var revocadaEnUtc = revocaciones.FirstOrDefault(r => r.TenantTceId == tenantTceId)?.RevocadaEnUtc;
+                var revocacion = revocaciones.FirstOrDefault(r => r.TenantTceId == tenantTceId);
                 var confirmacion = confirmaciones.FirstOrDefault(c => c.TenantTceId == tenantTceId) switch
                 {
                     null => EstadoConfirmacionPar.SinDecidir,
@@ -181,24 +196,29 @@ public class ObtenerQuienLeeQueryHandler(
                 return new TenantTceQuienLeeDto(
                     tenantTceId,
                     suyos.Select(c => c.NombreTce).FirstOrDefault(n => n is not null),
-                    revocadaEnUtc,
+                    revocacion?.RevocadaEnUtc,
                     confirmacion,
                     trabajadoresAsignados,
                     ultimas.FirstOrDefault(u => u.TenantTceId == tenantTceId)?.Ultima,
                     suyos
                         .OrderBy(c => c.FechaInicio).ThenBy(c => c.ContratoAccesoId)
                         .Select(c => new ContratoQuienLeeDto(
-                            c.ContratoAccesoId, c.CentroId, c.CentroNombre, EstadoMostrado(c), c.FechaInicio, c.FechaFin, EstaEnVigor(c, hoy)))
+                            c.ContratoAccesoId, c.CentroId, c.CentroNombre, EstadoMostrado(c), c.FechaInicio, c.FechaFin, CuentaHoy(c)))
                         .ToList(),
                     EstadoDeLectura(
-                        revocadaEnUtc is not null, confirmacion, suyos.Any(c => EstaEnVigor(c, hoy)), consentimiento is not null));
+                        revocacion is not null, confirmacion, suyos.Any(CuentaHoy), consentimiento is not null),
+                    revocacion?.Id);
             })
             .OrderBy(t => t.Nombre is null).ThenBy(t => t.Nombre, StringComparer.CurrentCulture).ThenBy(t => t.TenantTceId)
             .ToList();
 
+        // Proyección de B9-2 para las dos pantallas. El rol efectivo también puede venir de un Operador CAE externo.
+        var tieneCuentaPropiaAdministradora = await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+            currentUserService, tenantActual, administradorDelTenant, cancellationToken);
+
         return new QuienLeeDto(
-            consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
-            tenantsTce);
+            consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.Id, consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
+            tenantsTce, tieneCuentaPropiaAdministradora);
     }
 
     /// <summary>
@@ -220,17 +240,4 @@ public class ObtenerQuienLeeQueryHandler(
         : !algunContratoEnVigor ? EstadoLecturaTenantTce.SinContratoEnVigor
         : !hayConsentimiento ? EstadoLecturaTenantTce.SinConsentimiento
         : EstadoLecturaTenantTce.Lee;
-
-    /// <summary>
-    /// Un contrato vinculado cuenta hoy para la lectura si está Activo o Finalizado, ya ha empezado y hoy no pasa de su fin
-    /// ni de su cierre real (el día de fin y el de cierre cuentan): el mismo criterio que el gate D10 de la base
-    /// (<c>app_inbound_tenant_contratista_del_contrato</c>) y que <c>ContratoAcceso.VigenteEn</c>. Cerrar un contrato lo
-    /// deja Finalizado con cierre real, así que sin esa fecha un contrato cerrado saldría «en vigor» mientras la base ya
-    /// no deja leer por él.
-    /// </summary>
-    internal static bool EstaEnVigor(ContratoVinculadoTecDto contrato, DateOnly hoy) =>
-        contrato.Estado is EstadoActivo or EstadoFinalizado
-        && contrato.FechaInicio <= hoy
-        && (contrato.FechaFin is null || hoy <= contrato.FechaFin)
-        && (contrato.FechaCierreReal is null || hoy <= contrato.FechaCierreReal);
 }

@@ -120,11 +120,20 @@ public class PlantillaCredencialTests
     [InlineData("Casco\0")]
     [InlineData("Primera línea\nSegunda")]
     [InlineData("Con\ttabulador")]
-    public void El_texto_libre_no_admite_caracteres_de_control(string texto)
+    [InlineData("Casco\u2028obligatorio")]
+    [InlineData("Casco\u2029obligatorio")]
+    public void El_texto_libre_no_admite_controles_ni_separadores_de_linea_o_parrafo(string texto)
     {
-        var accion = () => PlantillaCredencial.Crear([CampoOpcionalCredencial.TextoLibre], texto, Usuario, Ahora);
+        var plantilla = PlantillaCredencial.Crear(
+            [CampoOpcionalCredencial.Foto, CampoOpcionalCredencial.TextoLibre], "Casco", Usuario, Ahora);
+        var accion = () => plantilla.Configurar(
+            [CampoOpcionalCredencial.TextoLibre], texto, Guid.NewGuid(), Ahora.AddHours(1));
 
         accion.Should().Throw<InvalidOperationException>().WithMessage("*sin caracteres de control*");
+        plantilla.CamposOpcionales.Should().Equal(CampoOpcionalCredencial.Foto, CampoOpcionalCredencial.TextoLibre);
+        plantilla.TextoLibre.Should().Be("Casco");
+        plantilla.ActualizadaPorUsuarioId.Should().Be(Usuario);
+        plantilla.ActualizadaEnUtc.Should().Be(Ahora);
     }
 
     [Fact]

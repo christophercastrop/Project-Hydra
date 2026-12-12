@@ -1,14 +1,24 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 using CaeManager.Domain.Centros;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.IntegrationTests.Operaciones;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
@@ -165,6 +175,56 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Dos_altas_disjuntas_para_la_misma_cuenta_se_serializan_y_la_segunda_devuelve_conflicto()
+    {
+        await SembrarCuentaDeControlDeAccesoAsync();
+        var tenantActual = new TenantActualAmbiental { TenantId = _x.Id };
+        var primerActor = new CurrentUserServiceFalso(_usuarioX, Roles.Administrador, _x.Id, papel: PapelActivo.TenantDeOrigen);
+        var segundoActor = new CurrentUserServiceFalso(Guid.NewGuid(), Roles.Administrador, _x.Id, papel: PapelActivo.TenantDeOrigen);
+        await using var primero = Contexto(tenantActual, primerActor);
+        await using var segundo = Contexto(tenantActual, segundoActor);
+
+        // Las dos selecciones parten de vacío; las altas disjuntas no chocan con el índice único.
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var pausa = new GuardadoAntesDeConfirmar(primero);
+        var guardados = new List<Task<Result>>
+        {
+            EjecutarGuardadoAsync(primero, primerActor, _centroX1, pausa),
+        };
+        Result[] resultados;
+        try
+        {
+            var pid = await pausa.PidDelGuardado.Task.WaitAsync(TimeSpan.FromSeconds(20), plazo.Token);
+            var segundoGuardado = EjecutarGuardadoAsync(segundo, segundoActor, _centroX2, segundo);
+            guardados.Add(segundoGuardado);
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(_cadena, pid, segundoGuardado,
+                "el segundo guardado espera al candado de la misma cuenta en el Tenant propietario");
+        }
+        finally
+        {
+            pausa.Reanudar.TrySetResult();
+            resultados = await Task.WhenAll(guardados);
+        }
+
+        resultados[0].EsExitoso.Should().BeTrue();
+        resultados[1].Error.Should().Be(ControlAccesoErrores.CambioConcurrente);
+        (await CentrosDeAsync(_x.Id, _usuarioX, _portero)).Should().Equal(_centroX1);
+
+        async Task<Result> EjecutarGuardadoAsync(CaeManagerDbContext contexto, ICurrentUserService actor, Guid centroId, IUnitOfWork guardado)
+        {
+            using var usuarios = new UserManager<ApplicationUser>(new AlmacenUsuarios(contexto, tenantActual),
+                Options.Create(new IdentityOptions()), new PasswordHasher<ApplicationUser>(), [], [],
+                new UpperInvariantLookupNormalizer(), new IdentityErrorDescriber(), null!, NullLogger<UserManager<ApplicationUser>>.Instance);
+            var directorio = new DirectorioUsuariosTenant(usuarios, contexto, tenantActual, new PuertaAccesoDatos(), contexto, actor);
+            var handler = new AsignarCentrosControlAccesoCommandHandler(
+                new UsuarioControlAccesoCentroRepository(contexto), directorio, contexto, new AlcanceDatosServiceFalso(),
+                tenantActual, guardado, new AutorizacionInbound(actor), new TransaccionDeComando(contexto));
+
+            return await handler.Handle(new AsignarCentrosControlAccesoCommand(_portero, [centroId], []), plazo.Token);
+        }
+    }
+
+    [Fact]
     public async Task En_otro_Centro_del_mismo_Tenant_la_persona_no_tiene_asignacion()
     {
         await AsignarAsync(_x.Id, _usuarioX, _portero, _centroX1);
@@ -193,6 +253,22 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
         await contexto.SaveChangesAsync();
     }
 
+    private async Task SembrarCuentaDeControlDeAccesoAsync()
+    {
+        await using var contexto = Contexto(_x.Id);
+        var rolId = await contexto.Roles.Where(r => r.Name == Roles.ControlAcceso).Select(r => r.Id).SingleAsync();
+        contexto.Users.Add(new ApplicationUser
+        {
+            Id = _portero,
+            TenantId = _x.Id,
+            UserName = "porteria@caemanager.local",
+            NormalizedUserName = "PORTERIA@CAEMANAGER.LOCAL",
+            NombreCompleto = "Cuenta de portería",
+        });
+        contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _portero, RoleId = rolId });
+        await contexto.SaveChangesAsync();
+    }
+
     private async Task<IReadOnlyList<Guid>> CentrosDeAsync(Guid tenantId, Guid actor, Guid portero)
     {
         await using var contexto = ContextoRuntime(tenantId, actor);
@@ -201,10 +277,12 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
 
     private CaeManagerDbContext ContextoRuntime(Guid tenantId, Guid usuario) => Contexto(tenantId, usuario);
 
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null) =>
+        Contexto(new TenantActualAmbiental { TenantId = tenantId },
+            usuario is { } id ? new CurrentUserServiceFalso(id, Roles.GestorCae, tenantOrigenId: tenantId) : null);
+
+    private CaeManagerDbContext Contexto(ITenantActual tenant, ICurrentUserService? actual)
     {
-        var actual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.GestorCae, tenantOrigenId: tenantId) : null;
-        var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             actual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
@@ -214,6 +292,20 @@ public class UsuariosControlAccesoCentroBajoRuntimeTests : IAsyncLifetime
                 new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(), actual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
                 new ConcurrenciaOptimistaInterceptor());
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class GuardadoAntesDeConfirmar(CaeManagerDbContext contexto) : IUnitOfWork
+    {
+        public TaskCompletionSource<int> PidDelGuardado { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Reanudar { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            var guardadas = await contexto.SaveChangesAsync(cancellationToken);
+            PidDelGuardado.TrySetResult(((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID);
+            await Reanudar.Task.WaitAsync(cancellationToken);
+            return guardadas;
+        }
     }
 
     private sealed class SinTenantSeleccionado : CaeManager.Application.Common.IClienteActivoSeleccionado

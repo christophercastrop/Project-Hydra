@@ -44,12 +44,14 @@ public record CrearDocumentoCommand(
     : ICommand<Guid>
 {
     /// <summary>
-    /// El Id con el que nace el Documento, para quien deja pendiente en el contexto un cambio que apunta a él y debe
-    /// confirmarse en este guardado (el reparto de adjuntos, ver <c>ActualizarDocumentoDesdeAdjuntoCommand</c>). No es
-    /// contrato: solo se fija dentro de esta capa y ninguna serialización lo lee ni lo escribe.
+    /// El Id con el que nace el Documento, para el reparto de adjuntos y para reconocer una subida ya confirmada
+    /// cuando se pierde la respuesta del COMMIT. Solo se fija dentro de esta capa y ninguna serialización lo lee ni lo escribe.
     /// </summary>
     [JsonIgnore]
     public Guid? DocumentoIdReservado { get; internal init; }
+
+    /// <summary>Quien abre la transacción publica el cambio de documentación después de su COMMIT.</summary>
+    internal bool DifierePublicacion { get; init; }
 }
 
 public class CrearDocumentoCommandValidator : AbstractValidator<CrearDocumentoCommand>
@@ -177,8 +179,10 @@ public class CrearDocumentoCommandHandler(
         // OWASP ASVS 4.0.3 V12.1/V12.2: la clave de archivo ya está almacenada, pero quien la manda al comando puede no
         // haber validado su contenido (el formulario web lo hace en el cliente, otros llamadores no). Se comprueba aquí
         // la firma del contenido real, tras el alcance para no leer archivos a quien ni ve al propietario.
-        if (!string.IsNullOrWhiteSpace(request.ArchivoUrl)
-            && !await verificadorArchivo.EsDocumentoValidoAsync(request.ArchivoUrl, cancellationToken))
+        // «Seguir sin archivo» admite null y la cadena vacía. Una clave de solo espacios o U+FEFF es inválida.
+        if (!string.IsNullOrEmpty(request.ArchivoUrl)
+            && (request.ArchivoUrl.All(c => char.IsWhiteSpace(c) || c == '\uFEFF')
+                || !await verificadorArchivo.EsDocumentoValidoAsync(request.ArchivoUrl, cancellationToken)))
             return Result.Fallo<Guid>(Error.Crear("Documento.ArchivoNoValido", ValidadorFirmaArchivo.MensajeDocumentoNoValido));
 
         // Un Documento de Empresa se acredita en los accesos de plataforma de los Centros de su Empresa (regla A-1):
@@ -199,9 +203,10 @@ public class CrearDocumentoCommandHandler(
         if (guardado.EsFallido)
             return Result.Fallo<Guid>(guardado.Error);
 
-        // Después del commit: este documento puede ser el último que le faltaba al
+        // Después del guardado: este documento puede ser el último que le faltaba al
         // expediente de una visita pendiente (Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 6.5).
-        await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);
+        if (!request.DifierePublicacion)
+            await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);
 
         return Result.Exito(documento.Id);
     }

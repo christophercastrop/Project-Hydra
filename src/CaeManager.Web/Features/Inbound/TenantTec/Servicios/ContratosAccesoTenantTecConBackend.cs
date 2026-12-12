@@ -27,6 +27,9 @@ public sealed class ContratosAccesoTenantTecConBackend(IMediator mediator, IStri
         [DecisionesTenantTecErrores.ContratoNoPendiente.Codigo] = "McErrorNoPendiente",
         [DecisionesTenantTecErrores.YaDecidido.Codigo] = "McErrorYaConfirmado",
         [DecisionesTenantTecErrores.DecididoALaVez.Codigo] = "McErrorALaVez",
+        // Regla n.º 2 (R1-05): el par Tenant TEC–Tenant TCE se rechazó con la vista abierta. El mismo texto que la fila con el
+        // par rechazado («Cliente declinado», etiqueta heredada de la pantalla).
+        [DecisionesTenantTecErrores.ConfirmaAntesAlCliente.Codigo] = "McConfirmaAntes",
         // Solo lo devuelve confirmar al Cliente: habla del Cliente, no de un contrato.
         [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "McErrorClienteSinContrato",
         // Sesión Privilegiada o impersonación: no se decide en nombre de otro. No es «otra organización» ni deja la lista en
@@ -44,10 +47,13 @@ public sealed class ContratosAccesoTenantTecConBackend(IMediator mediator, IStri
         DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
     ];
 
-    public async Task<IReadOnlyList<ClienteContratosTec>?> ObtenerAsync(CancellationToken ct = default)
+    public async Task<PanoramaContratosTec?> ObtenerAsync(CancellationToken ct = default)
     {
         var panorama = await mediator.Send(new ObtenerQuienLeeQuery(), ct);
-        return panorama?.TenantsTce
+        if (panorama is null)
+            return null;
+
+        var clientes = panorama.TenantsTce
             .Where(t => t.Contratos.Count > 0)
             .Select(t => new ClienteContratosTec(
                 t.TenantTceId,
@@ -63,6 +69,7 @@ public sealed class ContratosAccesoTenantTecConBackend(IMediator mediator, IStri
                         c.ContratoAccesoId, c.CentroNombre ?? textos["McCentroSinNombre"].Value, Traducir(c.Estado), c.FechaInicio, c.FechaFin))
                     .ToList()))
             .ToList();
+        return new PanoramaContratosTec(clientes, panorama.TieneCuentaPropiaAdministradora);
     }
 
     public async Task<RespuestaDecisionTec> ConfirmarClienteAsync(Guid tenantTceId, CancellationToken ct = default)

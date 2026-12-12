@@ -39,6 +39,40 @@ public class ContratoAccesoTests
         return datos;
     }
 
+    /// <summary>Decisión del 2026-12-08: el primer día que se elige para un ajuste no es anterior al inicio del contrato.</summary>
+    [Fact]
+    public void ExigirAjustableDesde_acepta_el_inicio_del_contrato_y_rechaza_el_dia_anterior()
+    {
+        var contrato = Contrato(Fin);
+
+        FluentActions.Invoking(() => contrato.ExigirAjustableDesde(Inicio, null)).Should().NotThrow();
+        FluentActions.Invoking(() => contrato.ExigirAjustableDesde(Inicio.AddDays(10), Fin)).Should().NotThrow();
+        FluentActions.Invoking(() => contrato.ExigirAjustableDesde(Inicio.AddDays(-1), null))
+            .Should().Throw<ArgumentException>().Which.Message.Should().StartWith("Un ajuste no empieza antes que su contrato de acceso.");
+    }
+
+    /// <summary>
+    /// <see cref="ContratoAcceso.ExigirAjustable"/> no mira el inicio: la usan el sustituto desde mañana de un ajuste en vigor,
+    /// alargar su fin y la Actividad, que no eligen un primer día de ajuste.
+    /// </summary>
+    [Fact]
+    public void ExigirAjustable_no_mira_el_inicio_del_contrato()
+    {
+        var contrato = Contrato(Fin);
+
+        FluentActions.Invoking(() => contrato.ExigirAjustable(Inicio.AddDays(-1), null)).Should().NotThrow();
+    }
+
+    /// <summary>ExigirAjustableDesde conserva la guarda del estado y la del fin contratado.</summary>
+    [Fact]
+    public void ExigirAjustableDesde_conserva_las_guardas_del_estado_y_del_fin()
+    {
+        FluentActions.Invoking(() => Contrato(Fin).ExigirAjustableDesde(Inicio, Fin.AddDays(1)))
+            .Should().Throw<ArgumentException>().Which.Message.Should().StartWith("Las fechas no pasan del fin del contrato de acceso.");
+        FluentActions.Invoking(() => EnEstado(EstadoContratoAcceso.Finalizado).ExigirAjustableDesde(Inicio, null))
+            .Should().Throw<InvalidOperationException>();
+    }
+
     [Fact]
     public void Crear_conserva_las_coordenadas_y_nace_abierto_y_activo()
     {
@@ -931,6 +965,104 @@ public class ContratoAccesoTests
         FluentActions.Invoking(() => contrato.VincularTenantContratista(propio))
             .Should().Throw<ArgumentException>().WithParameterName("tenantContratistaId");
         contrato.TenantContratistaId.Should().BeNull("un vínculo rechazado no toca el contrato");
+    }
+
+    // ── Contacto de la Empresa contratista (B-06) ────────────────────────────────────
+
+    [Fact]
+    public void Un_contrato_nace_sin_contacto_y_EstablecerContacto_lo_guarda_recortado()
+    {
+        var contrato = Contrato();
+        contrato.ContactoNombre.Should().BeNull("los contratos anteriores a B-06 no tienen contacto");
+        contrato.ContactoCorreo.Should().BeNull();
+
+        contrato.EstablecerContacto("  Javier Lacasa Pérez ", " administracion@contratista.example ");
+
+        contrato.ContactoNombre.Should().Be("Javier Lacasa Pérez");
+        contrato.ContactoCorreo.Should().Be("administracion@contratista.example");
+    }
+
+    [Theory]
+    [InlineData("", "a@b.example")]
+    [InlineData("   ", "a@b.example")]
+    [InlineData("Javier", "")]
+    [InlineData("Javier", "  ")]
+    public void EstablecerContacto_exige_nombre_y_correo(string nombre, string correo)
+    {
+        var contrato = Contrato();
+
+        FluentActions.Invoking(() => contrato.EstablecerContacto(nombre, correo)).Should().Throw<ArgumentException>();
+        contrato.ContactoNombre.Should().BeNull("un contacto incompleto no deja nada a medias");
+        contrato.ContactoCorreo.Should().BeNull();
+    }
+
+    [Fact]
+    public void EstablecerContacto_rechaza_lo_que_no_cabe_en_la_columna()
+    {
+        var contrato = Contrato();
+
+        FluentActions.Invoking(() => contrato.EstablecerContacto(new string('a', ContratoAcceso.LongitudMaximaContactoNombre + 1), "a@b.example"))
+            .Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => contrato.EstablecerContacto("Javier", new string('a', ContratoAcceso.LongitudMaximaContactoCorreo + 1)))
+            .Should().Throw<ArgumentException>();
+        contrato.EstablecerContacto(new string('a', ContratoAcceso.LongitudMaximaContactoNombre), "a@b.example");
+        contrato.ContactoNombre.Should().HaveLength(ContratoAcceso.LongitudMaximaContactoNombre);
+    }
+
+    // Revisión Codex 6.3, ronda 1: la misma regla de correo (CorreoDeContacto) que el validador y el handler del alta, con las
+    // mismas entradas que ContratoAccesoAutorizacionTests.CorreosNoValidos.
+    [Theory]
+    [InlineData("ana maria@empresa.example")]
+    [InlineData("ana@empresa .example")]
+    [InlineData("ana\tmaria@empresa.example")]
+    [InlineData("sin-arroba")]
+    [InlineData("@empresa.example")]
+    [InlineData("ana@")]
+    [InlineData("ana@@empresa.example")]
+    [InlineData("ana@empresa@example")]
+    public void EstablecerContacto_rechaza_un_correo_no_valido_sin_dejar_nada_a_medias(string correo)
+    {
+        var contrato = Contrato();
+
+        FluentActions.Invoking(() => contrato.EstablecerContacto("Javier", correo))
+            .Should().Throw<ArgumentException>().Which.ParamName.Should().Be("correo");
+        contrato.ContactoNombre.Should().BeNull("un correo no válido no deja el nombre escrito");
+        contrato.ContactoCorreo.Should().BeNull();
+    }
+
+    [Fact]
+    public void EstablecerContacto_mide_la_longitud_despues_de_recortar()
+    {
+        const string dominio = "@contratista.example";
+        var correoMaximo = new string('a', ContratoAcceso.LongitudMaximaContactoCorreo - dominio.Length) + dominio;
+        var contrato = Contrato();
+
+        contrato.EstablecerContacto("  " + new string('a', ContratoAcceso.LongitudMaximaContactoNombre) + " ", " " + correoMaximo + "  ");
+
+        contrato.ContactoNombre.Should().HaveLength(ContratoAcceso.LongitudMaximaContactoNombre);
+        contrato.ContactoCorreo.Should().Be(correoMaximo);
+        FluentActions.Invoking(() => Contrato().EstablecerContacto("Javier", " a" + correoMaximo + " "))
+            .Should().Throw<ArgumentException>("recortado, el correo no cabe en la columna");
+    }
+
+    [Theory]
+    [InlineData(EstadoContratoAcceso.Finalizado)]
+    [InlineData(EstadoContratoAcceso.Cancelado)]
+    [InlineData(EstadoContratoAcceso.Rechazado)]
+    public void EstablecerContacto_solo_en_un_contrato_abierto(EstadoContratoAcceso estado)
+    {
+        var contrato = EnEstado(estado);
+
+        FluentActions.Invoking(() => contrato.EstablecerContacto("Javier", "a@b.example")).Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void El_contacto_no_llega_en_claro_al_historial_de_auditoria()
+    {
+        IPropiedadesSensiblesAuditoria contrato = Contrato();
+
+        contrato.PropiedadesSensiblesAuditoria.Should().BeEquivalentTo(
+            nameof(ContratoAcceso.ContactoNombre), nameof(ContratoAcceso.ContactoCorreo));
     }
 
     /// <summary>La expresión que traducen las consultas y el método en memoria son el mismo criterio.</summary>

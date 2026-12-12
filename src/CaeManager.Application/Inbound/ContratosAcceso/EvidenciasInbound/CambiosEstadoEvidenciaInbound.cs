@@ -14,16 +14,18 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 // rechazar con causa tipificada y motivo literal, y volver a validar. La autoridad es la de la lectura
 // (LecturaInboundAutoridad sobre el contrato de la evidencia): quien no puede validar ese contrato tampoco cambia sus
 // evidencias, y lo que no ve responde «no encontrado». Rechazar no lee el otro Tenant: la evidencia ya es del Tenant del
-// Cliente empresarial, y revocar la autorización no la toca. Volver a validar sí lo lee, solo para aplicar D-12 (ver
-// ValidarEvidenciaInboundCommandHandler).
+// Cliente empresarial, y revocar la autorización no la toca. Volver a validar sí lo lee para aplicar D-12 y comprobar las fechas (ver
+// ValidarEvidenciaInboundCommandHandler). Tras dos cambios pueden repetirse el estado y las fechas. Ambos comandos
+// exigen la versión vista y la revalidación vuelve a comprobarla al salir de la espera por el Documento original.
 
 [AreaDelEncargo("ContratosAcceso")]
-public record RechazarEvidenciaInboundCommand(Guid EvidenciaId, CausaRechazoAcreditacion Causa, string Motivo) : ICommand, IComandoInbound;
+public record RechazarEvidenciaInboundCommand(Guid EvidenciaId, CausaRechazoAcreditacion Causa, string Motivo, Guid VersionVista) : ICommand, IComandoInbound;
 
 public class RechazarEvidenciaInboundCommandValidator : AbstractValidator<RechazarEvidenciaInboundCommand>
 {
     public RechazarEvidenciaInboundCommandValidator()
     {
+        RuleFor(c => c.VersionVista).NotEmpty();
         RuleFor(c => c.Causa).IsInEnum();
         RuleFor(c => c.Motivo).NotEmpty().WithMessage("Indica el motivo del rechazo.")
             .MaximumLength(EvidenciaInbound.LongitudMaximaMotivoRechazo);
@@ -31,7 +33,16 @@ public class RechazarEvidenciaInboundCommandValidator : AbstractValidator<Rechaz
 }
 
 [AreaDelEncargo("ContratosAcceso")]
-public record ValidarEvidenciaInboundCommand(Guid EvidenciaId) : ICommand, IComandoInbound;
+public record ValidarEvidenciaInboundCommand(Guid EvidenciaId, FechasDocumentoVistas FechasVistas, Guid VersionVista) : ICommand, IComandoInbound;
+
+public class ValidarEvidenciaInboundCommandValidator : AbstractValidator<ValidarEvidenciaInboundCommand>
+{
+    public ValidarEvidenciaInboundCommandValidator()
+    {
+        RuleFor(c => c.VersionVista).NotEmpty();
+        RuleFor(c => c.FechasVistas).NotNull();
+    }
+}
 
 public class RechazarEvidenciaInboundCommandHandler(
     IEvidenciaInboundRepository repositorio, IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
@@ -49,6 +60,8 @@ public class RechazarEvidenciaInboundCommandHandler(
             return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
         if (evidencia.Estado != EstadoAcreditacion.Aceptada)
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
+        if (!EvidenciaVisible.CoincideVersion(evidencia, request.VersionVista))
+            return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));
 
         evidencia.Rechazar(request.Causa, request.Motivo, usuarioId, reloj.GetUtcNow().UtcDateTime);
         await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, cancellationToken);
@@ -62,13 +75,13 @@ public class RechazarEvidenciaInboundCommandHandler(
 /// (decisión del módulo Inbound, 2026-11-18, opción a): la marca de quién subió la versión se lee del Tenant de la Empresa
 /// contratista por <see cref="ILectorDocumentosInbound"/>, con el <c>DocumentoOrigenId</c> de la evidencia. Si el original
 /// ya no es visible (sustituido, revocado, fuera de la autorización), no se puede comprobar quién lo subió y se falla
-/// cerrado con <see cref="EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar"/>. Es el único cambio de estado que lee el
-/// otro Tenant, y lo hace fuera de transacción, antes del único guardado, como exige el lector.
+/// cerrado con <see cref="EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar"/>. Las fechas vistas deben coincidir con
+/// las del original y con las de la evidencia. La lectura deja su traza fuera de la transacción que guarda el veredicto.
 /// </summary>
 public class ValidarEvidenciaInboundCommandHandler(
     IEvidenciaInboundRepository repositorio, IContratosAccesoQueryContext contratosContext, IAlcanceDatosService alcanceDatos,
     ICurrentUserService currentUser, IUnitOfWork unitOfWork, TimeProvider reloj, IAutorizacionInbound autorizacionInbound,
-    ILectorDocumentosInbound lector, IActorAuditoria actorAuditoria)
+    ISerializacionFechasDocumentoOriginal serializacionFechas, IActorAuditoria actorAuditoria)
     : IRequestHandler<ValidarEvidenciaInboundCommand, Result>
 {
     public async Task<Result> Handle(ValidarEvidenciaInboundCommand request, CancellationToken cancellationToken)
@@ -76,38 +89,65 @@ public class ValidarEvidenciaInboundCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var evidencia = await EvidenciaVisible.ObtenerAsync(
-            request.EvidenciaId, repositorio, contratosContext, alcanceDatos, currentUser, cancellationToken);
-        if (evidencia is null || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
+        var evidencia = await repositorio.ObtenerVigentePorIdAsync(request.EvidenciaId, cancellationToken);
+        if (evidencia is null || !await LecturaInboundAutoridad.PuedeLeerAsync(
+                evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
+            || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
         if (evidencia.Estado != EstadoAcreditacion.Rechazada)
             return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
+        if (!EvidenciaVisible.CoincideVersion(evidencia, request.VersionVista))
+            return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));
 
         // D-12.2: bajo impersonación no se valida (provisional, ver GuardaD12), antes de leer el otro Tenant.
         if (await GuardaD12.HayImpersonacionAsync(actorAuditoria))
             return Result.Fallo(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
 
-        var original = (await lector.DocumentosAutorizadosAsync(evidencia.ContratoAccesoId, cancellationToken))
-            .FirstOrDefault(d => d.DocumentoId == evidencia.DocumentoOrigenId);
-        if (original is null)
-            return Result.Fallo(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar);
-        if (original.SubidoPorQuienLee)
-            return Result.Fallo(EvidenciaInboundErrores.ValidaLoQueSubio);
+        if (request.FechasVistas is null)
+            new ValidarEvidenciaInboundCommandValidator().ValidateAndThrow(request);
 
-        evidencia.Validar(usuarioId, reloj.GetUtcNow().UtcDateTime);
-        await repositorio.RegistrarCambioDeVeredictoAsync(evidencia, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        return Result.Exito();
+        return await serializacionFechas.EjecutarAsync<Result>(evidencia.ContratoAccesoId, evidencia.DocumentoOrigenId,
+            referenciaArchivoAutorizado: null,
+            async ct => await LecturaInboundAutoridad.PuedeLeerAsync(evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct)
+                ? null : Result.Fallo(EvidenciaInboundErrores.NoEncontrada),
+            async (original, bloqueado, ct) =>
+            {
+                var vigente = await repositorio.ObtenerVigentePorIdAsync(request.EvidenciaId, ct);
+                if (vigente is null || !await LecturaInboundAutoridad.PuedeLeerAsync(
+                        vigente.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, ct))
+                    return Result.Fallo(EvidenciaInboundErrores.NoEncontrada);
+                if (vigente.Estado != EstadoAcreditacion.Rechazada)
+                    return Result.Fallo(EvidenciaInboundErrores.EstadoNoAdmite);
+                if (!EvidenciaVisible.CoincideVersion(vigente, request.VersionVista))
+                    return Result.Fallo(ConcurrenciaOptimista.Conflicto("el veredicto"));
+                if (original is null || bloqueado is null)
+                    return Result.Fallo(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar);
+                if (original.SubidoPorQuienLee)
+                    return Result.Fallo(EvidenciaInboundErrores.ValidaLoQueSubio);
+                if (!bloqueado.CoincidenCon(original)
+                    || !request.FechasVistas!.CoincidenCon(bloqueado.FechaEmision, bloqueado.FechaVencimiento)
+                    || !request.FechasVistas.CoincidenCon(vigente.FechaEmision, vigente.FechaVencimiento))
+                    return Result.Fallo(ConcurrenciaOptimista.Conflicto("el Documento original"));
+
+                vigente.Validar(usuarioId, reloj.GetUtcNow().UtcDateTime);
+                await repositorio.RegistrarCambioDeVeredictoAsync(vigente, ct);
+                await unitOfWork.SaveChangesAsync(ct);
+                return Result.Exito();
+            }, cancellationToken);
     }
 }
 
 internal static class EvidenciaVisible
 {
+    // ConcurrenciaOptimista.Verificar admite Guid.Empty como omisión. Aquí la versión es obligatoria.
+    public static bool CoincideVersion(EvidenciaInbound evidencia, Guid versionVista) =>
+        versionVista != Guid.Empty && evidencia.Version == versionVista;
+
     public static async Task<EvidenciaInbound?> ObtenerAsync(
         Guid evidenciaId, IEvidenciaInboundRepository repositorio, IContratosAccesoQueryContext contratosContext,
         IAlcanceDatosService alcanceDatos, ICurrentUserService currentUser, CancellationToken cancellationToken)
     {
-        var evidencia = await repositorio.ObtenerPorIdAsync(evidenciaId, cancellationToken);
+        var evidencia = await repositorio.ObtenerVigentePorIdAsync(evidenciaId, cancellationToken);
         return evidencia is not null
                && await LecturaInboundAutoridad.PuedeLeerAsync(evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken)
             ? evidencia

@@ -54,9 +54,10 @@ public sealed record ConfiguracionInboundDto(
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerConfiguracionInboundQuery : IRequest<ConfiguracionInboundDto?>
 {
-    // shortcut: el historial se corta en los 100 cambios más recientes sin paginar (once ajustes, cambios raros);
-    // paginarlo cuando la pantalla de IN-40c enseñe el historial completo.
     public const int MaximoCambiosHistorial = 100;
+
+    /// <summary>Para continuar el historial, la VersionNueva del último cambio leído (excluida). Nulo pide los más recientes.</summary>
+    public int? AntesDeVersion { get; init; }
 }
 
 public class ObtenerConfiguracionInboundQueryHandler(
@@ -80,6 +81,7 @@ public class ObtenerConfiguracionInboundQueryHandler(
             ? []
             : await contexto.CambiosConfiguracionInbound
                 .Where(c => c.ConfiguracionInboundTenantId == guardada.Id)
+                .Where(c => request.AntesDeVersion == null || c.VersionNueva < request.AntesDeVersion)
                 .OrderByDescending(c => c.VersionNueva)
                 .Take(ObtenerConfiguracionInboundQuery.MaximoCambiosHistorial)
                 .Select(c => new CambioConfiguracionInboundDto(

@@ -76,6 +76,8 @@ public class ReferenciasACentroInventariadasTests
         "RegistroAcceso",
         // B-14: la plantilla de requisitos de un Centro, con FK compuesta (TenantId, CentroId) en RESTRICT.
         "PlantillaRequisitos",
+        // B-29: la Información del Centro del Tenant TCE, con FK compuesta (TenantId, CentroId) en RESTRICT.
+        "DocumentoInformacionCentro",
         "TipoDocumentoCentro",
         "Gestion",
         "Incidencia",

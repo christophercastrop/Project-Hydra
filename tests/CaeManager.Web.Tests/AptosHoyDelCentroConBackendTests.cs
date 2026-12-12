@@ -1,8 +1,7 @@
-﻿using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
-using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
-using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+﻿using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Features.Inbound.CentroInbound;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
@@ -42,9 +41,10 @@ public class AptosHoyDelCentroConBackendTests
             {
                 ObtenerAptosHoyDelCentroQuery => Fallo is null ? (object)Filas : throw Fallo,
                 ObtenerContratosAccesoQuery => (object)Contratos,
-                ObtenerCentrosParaSelectorQuery => (object)new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
-                ObtenerEmpresaPorIdQuery q => !EmpresasConocidas ? null! : (object)new EmpresaDetalleDto(
-                    q.Id, q.Id == EmpresaId ? "Montajes Moncayo S.L." : "Instalaciones Cinca S.L.", "B12345674", DateTime.UtcNow, [], Guid.NewGuid()),
+                ObtenerDatosDeFilasContratoAccesoQuery q => Contratos.Where(c => q.ContratoIds.Contains(c.Id))
+                    .Select(c => new DatosFilaContratoAccesoDto(c.Id,
+                        !EmpresasConocidas ? null : c.EmpresaContratistaId == EmpresaId ? "Montajes Moncayo S.L." : "Instalaciones Cinca S.L.",
+                        EmpresasConocidas ? "B12345674" : null, "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             });
         }
@@ -243,7 +243,8 @@ public class AptosHoyDelCentroConBackendTests
 
         await Adaptador(mediador).ObtenerAsync(CentroId);
 
-        mediador.Peticiones.OfType<ObtenerEmpresaPorIdQuery>().Select(q => q.Id).Should().Equal(EmpresaId);
+        mediador.Peticiones.OfType<ObtenerDatosDeFilasContratoAccesoQuery>().Should()
+            .ContainSingle().Which.ContratoIds.Should().Equal(mediador.Contratos.First().Id);
     }
 
     [Fact]

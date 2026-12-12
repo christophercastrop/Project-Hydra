@@ -136,7 +136,11 @@ public class Documento : EntidadBase
         ProyectoId = proyectoId;
         TipoDocumentoId = tipoDocumentoId;
         CorregirVigencia(fechaEmision, vigencia);
-        ArchivoUrl = archivoUrl;
+        // Una referencia hecha solo de espacios (de cualquier categoría Unicode: U+00A0, U+2007, U+202F, U+3000...)
+        // es «sin archivo», no un archivo. Sin esto, Documento nacía «con archivo» pese a no tener ninguno: los
+        // llamadores que deciden con string.IsNullOrWhiteSpace de .NET se saltaban la verificación del contenido, y
+        // las consultas EF, que Npgsql traduce a btrim (solo recorta espacios ASCII), lo contaban como archivo.
+        ArchivoUrl = string.IsNullOrWhiteSpace(archivoUrl) ? null : archivoUrl;
         Comentarios = comentarios;
         SubidoPorUsuarioId = autor.UsuarioId;
         SubidoPorActorRealUsuarioId = autor.ActorRealUsuarioId;

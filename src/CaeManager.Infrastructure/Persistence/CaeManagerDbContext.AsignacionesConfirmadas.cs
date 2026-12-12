@@ -1,0 +1,35 @@
+using CaeManager.Application.Inbound.ContratosAcceso;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using NpgsqlTypes;
+
+namespace CaeManager.Infrastructure.Persistence;
+
+public partial class CaeManagerDbContext
+{
+    /// <summary>
+    /// Cerrojo de asesoramiento de transacción de la pareja contrato y Trabajador: exclusivo al asignar o retirar
+    /// y compartido en la subida documental del Tenant TEC y en la emisión y la regeneración
+    /// de la credencial de acceso (<c>CredencialAccesoRepository.ConVigenciaBloqueadaAsync</c>). La RLS oculta al Tenant TCE
+    /// la fila que retira el Tenant TEC, así que no puede bloquearla con FOR SHARE; los dos conocen la pareja sin leer datos
+    /// del otro Tenant. Espacio de clave propio (<c>inbound.vigencia_asignacion:</c>), que no comparte con ningún otro
+    /// cerrojo de asesoramiento del repositorio.
+    /// </summary>
+    internal Task BloquearAsignacionAsync(Guid contratoId, Guid trabajadorId, bool compartido, CancellationToken cancellationToken)
+    {
+        var clave = $"inbound.vigencia_asignacion:{contratoId}:{trabajadorId}";
+        return compartido
+            ? Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({clave}, 0))", cancellationToken)
+            : Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
+    }
+
+    async Task<IReadOnlyList<AsignacionIndividualConfirmada>> IContratosAccesoQueryContext.ListarAsignacionesConfirmadasAsync(
+        Guid tenantTecId, Guid? centroId, Guid? trabajadorId, CancellationToken cancellationToken)
+    {
+        var centro = new NpgsqlParameter("centro", NpgsqlDbType.Uuid) { Value = (object?)centroId ?? DBNull.Value };
+        var trabajador = new NpgsqlParameter("trabajador", NpgsqlDbType.Uuid) { Value = (object?)trabajadorId ?? DBNull.Value };
+        return await Database.SqlQuery<AsignacionIndividualConfirmada>(
+            $"SELECT * FROM public.app_inbound_tce_asignaciones_confirmadas({tenantTecId}, {centro}, {trabajador})")
+            .ToListAsync(cancellationToken);
+    }
+}

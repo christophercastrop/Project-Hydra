@@ -9,6 +9,12 @@ public interface IEvidenciasInboundQueryContext
     IQueryable<EvidenciaInbound> EvidenciasInbound { get; }
 }
 
+/// <summary>Lectura sin seguimiento de los veredictos previos (B-22) del Tenant del contexto; la RLS repite el filtro.</summary>
+public interface IVeredictosInboundQueryContext
+{
+    IQueryable<VeredictoInbound> VeredictosInbound { get; }
+}
+
 /// <summary>
 /// Lectura del binario de un Documento original del Tenant de la Empresa contratista desde la petición del Tenant del
 /// Cliente empresarial (Inbound M1, PR 4). El almacenamiento está particionado y cifrado por Tenant, así que el Tenant
@@ -70,7 +76,11 @@ public static class OriginalesInbound
     }
 }
 
-/// <summary>Una evidencia Inbound, sin la referencia de su archivo: el binario se sirve aparte.</summary>
+/// <summary>
+/// Una evidencia Inbound, sin la referencia de su archivo: el binario se sirve aparte. <see cref="SujetoNombre"/> y
+/// <see cref="SujetoDocumentoIdentidad"/> van a null en una evidencia de Empresa cuya Empresa contratista queda fuera del
+/// ámbito de lectura de Empresas de quien lee (A-2).
+/// </summary>
 public record EvidenciaInboundDto(
     Guid Id,
     Guid ContratoAccesoId,
@@ -80,7 +90,7 @@ public record EvidenciaInboundDto(
     Guid TipoDocumentoId,
     string TipoDocumentoNombre,
     Guid? TrabajadorOrigenId,
-    string SujetoNombre,
+    string? SujetoNombre,
     string? SujetoDocumentoIdentidad,
     DateOnly FechaEmision,
     DateOnly? FechaVencimiento,
@@ -92,4 +102,5 @@ public record EvidenciaInboundDto(
     Domain.Documentos.CausaRechazoAcreditacion? CausaRechazo,
     string? MotivoRechazo,
     Guid ValidadaPorUsuarioId,
-    DateTime ValidadaEnUtc);
+    DateTime ValidadaEnUtc,
+    Guid Version);

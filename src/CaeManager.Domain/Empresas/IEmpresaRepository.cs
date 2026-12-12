@@ -24,6 +24,14 @@ public interface IEmpresaRepository
     Task<Empresa?> ObtenerDuplicadaPorRazonSocialAsync(string razonSocial, Guid? excluirId = null, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Las Empresas del Tenant propietario actual, activas y dadas de baja, con la misma razón social recortada sin distinguir
+    /// mayúsculas: la regla de <see cref="ExisteConRazonSocialAsync"/> aplicada también a las bajas. Para quien no puede decir
+    /// si la coincidencia está activa o de baja (alta mínima de Empresa contratista de Inbound, R2-01): con un solo criterio, una
+    /// variante de grafía no distingue una Empresa activa de una dada de baja.
+    /// </summary>
+    Task<IReadOnlyList<Empresa>> ListarPorRazonSocialIncluyendoBajasAsync(string razonSocial, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// En una sola lectura, lo que miran <see cref="ObtenerDuplicadaPorCifAsync"/> y
     /// <see cref="ObtenerDuplicadaPorRazonSocialAsync"/>: todas las Empresas del Tenant propietario actual, bajas
     /// incluidas, con el CIF y la razón social tal como están guardados. Para una carga masiva que comprobaría fila a

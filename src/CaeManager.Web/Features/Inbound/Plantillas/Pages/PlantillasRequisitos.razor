@@ -19,7 +19,10 @@
 <div class="contenedor-pagina lista-design">
     <CabeceraListado Titulo="@Textos["TituloPagina"]" Contador="@(_cargando || _errorCarga ? null : _todas.Count)">
         <Primaria>
-            <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaVisible = true">@Textos["BotonAnadir"]</Boton></SoloConEscritura>
+            @if (PuedeCrear)
+            {
+                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="() => _altaVisible = true">@Textos["BotonAnadir"]</Boton></SoloConEscritura>
+            }
         </Primaria>
     </CabeceraListado>
     <p class="inbound-secundario" data-pieza="subtitulo-plantillas">@Textos["Subtitulo"]</p>
@@ -53,7 +56,10 @@
     {
         <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["VacioTitulo"]" Descripcion="@Textos["VacioDescripcion"]">
             <Accion>
-                <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="() => _altaVisible = true">@Textos["BotonAnadir"]</Boton></SoloConEscritura>
+                @if (PuedeCrear)
+                {
+                    <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="() => _altaVisible = true">@Textos["BotonAnadir"]</Boton></SoloConEscritura>
+                }
             </Accion>
         </EstadoVacio>
     }
@@ -90,7 +96,6 @@
                                             }
                                             else
                                             {
-                                                @* shortcut: sin backend, cablear cuando entre B-15 (contratos de acceso que usan cada plantilla). *@
                                                 <span title="@Textos["SinDatoTitulo"]">@Textos["SinDato"]</span>
                                             }
                                         </td>
@@ -126,7 +131,7 @@
                             </div>
                         </div>
                         <div class="pl-cab-acciones">
-                            @if (_detalle is { Activa: true })
+                            @if (_detalle is { Activa: true, PuedeEditar: true })
                             {
                             <SoloConEscritura>
                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Href="@($"/inbound/plantillas/{elegida.Plantilla.Id}/requisitos?anadir=true")">@Textos["BotonAnadir"]</Boton>
@@ -180,7 +185,7 @@
                                                 <Badge Tono="PlantillaRequisitosUi.TonoOrigen(r.Origen)" Tamano="TamanoBadge.Pequeno">@Textos[PlantillaRequisitosUi.ClaveOrigen(r.Origen)]</Badge>
                                                 @if (legal)
                                                 {
-                                                    @* shortcut: sin backend, cablear cuando entre B-16 («No aplica» con respaldo y vencimiento; nunca sobre un requisito legal N1). *@
+                                                    @* shortcut: esta pantalla no marca «No aplica», solo avisa de que un requisito legal N1 no lo admite. El «No aplica» con respaldo y vencimiento (B-16, ya en main) se marca por contrato de acceso, en PanelRequerimientosContrato. *@
                                                     <span class="pl-cand">@Textos["LegalNoAdmiteNoAplica"]</span>
                                                 }
                                             </td>
@@ -193,7 +198,7 @@
                                                 else
                                                 {
                                                     <SoloConEscritura>
-                                                        @if (_detalle is { Activa: true })
+                                                        @if (_detalle is { Activa: true, PuedeEditar: true })
                                                         {
                                                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno"
                                                                Href="@($"/inbound/plantillas/{elegida.Plantilla.Id}/requisitos?editar={r.Id}")"
@@ -215,8 +220,11 @@
     }
 </div>
 
-<AnadirPlantillaDrawer Visible="_altaVisible" VisibleChanged="CerrarAlta" Referencias="_refs" Existentes="_todas.Select(f => f.Plantilla).ToList()"
-                       OnCreada="AltaCreadaAsync" />
+@if (PuedeCrear)
+{
+    <AnadirPlantillaDrawer Visible="_altaVisible" VisibleChanged="CerrarAlta" Referencias="_opcionesAlta"
+                           Existentes="_todas.Select(f => f.Plantilla).ToList()" OnCreada="AltaCreadaAsync" />
+}
 
 <DialogoConfirmacion Visible="_retirando" VisibleChanged="CerrarRetirar" Titulo="@Textos["RetirarTitulo"]" Mensaje="@Textos["RetirarMensaje"]"
                      TextoBotonConfirmar="@Textos["BotonRetirar"]" TextoBotonDescartar="@Textos["BotonCancelar"]"

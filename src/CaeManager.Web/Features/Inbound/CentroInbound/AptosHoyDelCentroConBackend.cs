@@ -26,7 +26,7 @@ public sealed class AptosHoyDelCentroConBackend(
             if (filas.Count == 0)
                 return [];
 
-            // Solo se le pone nombre a las Empresas contratistas que salen en alguna fila: el resolutor las pide una a una.
+            // Solo se piden datos de los contratos de las Empresas contratistas que salen en alguna fila.
             var necesarias = filas.SelectMany(f => TodasLasEmpresas(f)).ToHashSet();
             var contratos = (await mediator.Send(new ObtenerContratosAccesoQuery(centroId), cancellationToken))
                 .Where(c => necesarias.Contains(c.EmpresaContratistaId))

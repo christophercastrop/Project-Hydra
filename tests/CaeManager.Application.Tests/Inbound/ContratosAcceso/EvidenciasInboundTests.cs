@@ -10,11 +10,13 @@ using CaeManager.Domain.Centros;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Application.Tests.TiposDocumento;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
+using FluentValidation;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Xunit;
@@ -29,7 +31,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// evidencia de «solo conclusión de aptitud» nunca abre ni copia el binario. Lo que la base garantiza (RLS, CHECK,
 /// privilegios, excepción de salud) lo prueba EvidenciasInboundBajoRuntimeTests.
 /// </summary>
-public class EvidenciasInboundTests
+public partial class EvidenciasInboundTests
 {
     private static readonly byte[] Contenido = [0x25, 0x50, 0x44, 0x46, 1, 2, 3];
 
@@ -40,6 +42,7 @@ public class EvidenciasInboundTests
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly LectorFalso _lector;
+    private readonly SerializacionFechasFalsa _serializacionFechas;
     private readonly AlmacenOriginalesInboundFalso _originales;
     private readonly AlmacenDelTenantFalso _almacen;
     private readonly RepositorioFalso _repositorio = new();
@@ -50,12 +53,14 @@ public class EvidenciasInboundTests
     private readonly Centro _centro;
     private readonly TipoDocumento _tipoFormacion;
     private readonly TipoDocumento _tipoAptitud;
+    private readonly TipoDocumento _tipoEmpresa;
     private readonly Guid _documento = Guid.NewGuid();
     private readonly string _referenciaOriginal;
 
     public EvidenciasInboundTests()
     {
         _lector = new LectorFalso(_orden);
+        _serializacionFechas = new SerializacionFechasFalsa(_lector);
         _originales = new AlmacenOriginalesInboundFalso(_orden);
         _almacen = new AlmacenDelTenantFalso(_orden);
         _unidad = new UnidadDeTrabajoFalsa(_orden);
@@ -74,7 +79,9 @@ public class EvidenciasInboundTests
         _tipoAptitud = new TipoDocumento("Certificado de aptitud", 12, aplicaVencimientoAutomatico: true, orden: 2,
             AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.CategoriaEspecialSalud);
         _tipoAptitud.EstablecerSoloConclusionAptitud(true);
-        _tipos.ListaTiposDocumento.AddRange([_tipoFormacion, _tipoAptitud]);
+        _tipoEmpresa = new TipoDocumento("Seguro de responsabilidad civil", 12, aplicaVencimientoAutomatico: true, orden: 3,
+            AmbitoAplicacion.Empresa, sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        _tipos.ListaTiposDocumento.AddRange([_tipoFormacion, _tipoAptitud, _tipoEmpresa]);
 
         _referenciaOriginal = $"{_tenantContratista:N}/original.pdf";
         _originales.Archivos[(_tenantContratista, _referenciaOriginal)] = Contenido;
@@ -83,21 +90,23 @@ public class EvidenciasInboundTests
         _lector.Documentos.Add(Documento(_documento, soloConclusion: false));
     }
 
+    private static readonly FechasDocumentoVistas FechasDelOriginal = new(new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1));
+
     private static DocumentoInboundDto Documento(Guid id, bool soloConclusion, string? dni = "12345678Z", bool deTrabajador = true) =>
         new(id, deTrabajador ? Guid.NewGuid() : null, deTrabajador ? "Ana" : null, deTrabajador ? "Pérez" : null,
-            deTrabajador ? dni : null, "Tipo del original", new DateOnly(2026, 3, 1), new DateOnly(2027, 3, 1),
+            deTrabajador ? dni : null, "Tipo del original", FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento,
             EstadoVigenciaDocumento.VenceEnFecha, soloConclusion, SubidoPorQuienLee: false);
 
-    private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null) =>
-        new(_contratos, _tipos, _empresas, Alcance(clienteVisible ?? _cliente), new UsuarioConRol(rol), _lector, _originales,
-            _almacen, _repositorio, _unidad, new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
+    private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null, ICurrentUserService? usuario = null, TimeProvider? reloj = null) =>
+        new(_contratos, _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
+            _almacen, _repositorio, _unidad, reloj ?? new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro, new AutorizacionInboundQuePermite(),
-            new ActorFijo(actor ?? SinImpersonacion));
+            new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas, new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos);
 
     private ValidarEvidenciaInboundCommandHandler Revalidar(ActorAuditoria? actor = null) =>
         new(_repositorio, _contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _unidad,
             new RelojFijo(new DateTimeOffset(2026, 10, 24, 9, 0, 0, TimeSpan.Zero)), new AutorizacionInboundQuePermite(),
-            _lector, new ActorFijo(actor ?? SinImpersonacion));
+            _serializacionFechas, new ActorFijo(actor ?? SinImpersonacion));
 
     private static readonly ActorAuditoria SinImpersonacion = ActorAuditoria.Normal(Guid.NewGuid());
 
@@ -112,7 +121,7 @@ public class EvidenciasInboundTests
         new(tieneAccesoTotal: false, clienteIdsVisibles: [clienteVisible]);
 
     private RegistrarEvidenciaInboundCommand Comando(TipoDocumento? tipo = null, ConclusionAptitud? conclusion = null, Guid? documento = null) =>
-        new(_contrato.Id, documento ?? _documento, (tipo ?? _tipoFormacion).Id, conclusion);
+        new(_contrato.Id, documento ?? _documento, (tipo ?? _tipoFormacion).Id, conclusion, FechasDelOriginal);
 
     [Fact]
     public async Task Una_evidencia_no_medica_copia_el_original_al_almacenamiento_del_Tenant_del_Cliente_empresarial_con_su_huella()
@@ -140,7 +149,7 @@ public class EvidenciasInboundTests
     {
         await Registrar().Handle(Comando(), CancellationToken.None);
 
-        _orden.Should().Equal("Autorizacion", "Documentos", "Archivo", "AbrirOriginal", "GuardarCopia", "SaveChanges");
+        _orden.Should().Equal("Autorizacion", "Documentos", "Archivo", "AbrirOriginal", "GuardarCopia", "Documentos", "SaveChanges");
         _lector.HabiaTransaccionAmbiental.Should().BeFalse(
             "cada lectura deja su traza en el Tenant propietario; dentro de una transacción un rollback la borraría");
     }
@@ -210,11 +219,56 @@ public class EvidenciasInboundTests
         var documento = Guid.NewGuid();
         _lector.Documentos.Add(Documento(documento, soloConclusion: false, deTrabajador: false));
 
-        (await Registrar().Handle(Comando(documento: documento), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Registrar().Handle(Comando(_tipoEmpresa, documento: documento), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         var evidencia = _repositorio.Agregadas.Should().ContainSingle().Subject;
         (evidencia.TrabajadorOrigenId, evidencia.SujetoNombre, evidencia.SujetoDocumentoIdentidad)
             .Should().Be(((Guid?)null, "Contratista de prueba", "B12345674"));
+    }
+
+    [Fact]
+    public async Task Un_tipo_de_otro_ambito_que_el_sujeto_del_original_no_se_admite_y_no_copia_nada()
+    {
+        var deEmpresa = Guid.NewGuid();
+        _lector.Documentos.Add(Documento(deEmpresa, soloConclusion: false, deTrabajador: false));
+
+        var trabajadorConTipoDeEmpresa = await Registrar().Handle(Comando(_tipoEmpresa), CancellationToken.None);
+        var empresaConTipoDeTrabajador = await Registrar().Handle(Comando(_tipoFormacion, documento: deEmpresa), CancellationToken.None);
+        var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee.");
+        var rechazoConTipoDeEmpresa = await Registrar().Handle(Comando(_tipoEmpresa) with { Rechazo = rechazo }, CancellationToken.None);
+
+        trabajadorConTipoDeEmpresa.Error.Should().Be(EvidenciaInboundErrores.TipoNoEncontrado);
+        empresaConTipoDeTrabajador.Error.Should().Be(EvidenciaInboundErrores.TipoNoEncontrado);
+        rechazoConTipoDeEmpresa.Error.Should().Be(EvidenciaInboundErrores.TipoNoEncontrado,
+            "un rechazo también deja evidencia bajo su tipo");
+        _repositorio.Agregadas.Should().BeEmpty();
+        _lector.Llamadas.Should().NotContain("Archivo");
+        _almacen.Guardados.Should().BeEmpty();
+    }
+
+    public static TheoryData<DateOnly, DateOnly?> FechasDistintasDelOriginal() => new()
+    {
+        { new DateOnly(2026, 3, 2), new DateOnly(2027, 3, 1) },
+        { new DateOnly(2026, 3, 1), new DateOnly(2027, 6, 1) },
+        { new DateOnly(2026, 3, 1), null },
+    };
+
+    [Theory]
+    [MemberData(nameof(FechasDistintasDelOriginal))]
+    public async Task Si_las_fechas_del_original_no_son_las_vistas_el_veredicto_es_un_conflicto_sin_copiar_nada(
+        DateOnly emisionVista, DateOnly? vencimientoVisto)
+    {
+        var vistas = new FechasDocumentoVistas(emisionVista, vencimientoVisto);
+
+        var validar = await Registrar().Handle(Comando() with { FechasVistas = vistas }, CancellationToken.None);
+        var rechazar = await Registrar().Handle(ComandoRechazo() with { FechasVistas = vistas }, CancellationToken.None);
+
+        validar.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        rechazar.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto,
+            "el rechazo también guarda las fechas del original en su evidencia");
+        _repositorio.Agregadas.Should().BeEmpty();
+        _lector.Llamadas.Should().NotContain("Archivo");
+        _almacen.Guardados.Should().BeEmpty();
     }
 
     [Theory]
@@ -274,6 +328,36 @@ public class EvidenciasInboundTests
         await registrar.Should().ThrowAsync<InvalidOperationException>().WithMessage("fallo de guardado");
         _almacen.Guardados.Should().ContainSingle();
         _almacen.Eliminados.Should().Equal(_almacen.Guardados[0].Referencia);
+    }
+
+    [Fact]
+    public async Task Un_rollback_despues_del_guardado_elimina_la_copia()
+    {
+        var fallo = new InvalidOperationException("fallo antes de confirmar");
+        _serializacionFechas.FalloAntesDeConfirmar = fallo;
+
+        var registrar = () => Registrar().Handle(Comando(), CancellationToken.None);
+
+        (await registrar.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(fallo);
+        _orden.Last().Should().Be("SaveChanges");
+        _almacen.Guardados.Should().ContainSingle();
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados[0].Referencia);
+    }
+
+    [Fact]
+    public async Task Una_confirmacion_indeterminada_conserva_la_copia_y_propaga_el_fallo()
+    {
+        var fallo = new InvalidOperationException("fallo durante la confirmación");
+        _serializacionFechas.FalloConConfirmacionPosible = fallo;
+
+        var registrar = () => Registrar().Handle(Comando(), CancellationToken.None);
+
+        (await registrar.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(fallo);
+        _orden.Last().Should().Be("SaveChanges");
+        _almacen.Guardados.Should().ContainSingle();
+        _almacen.Eliminados.Should().BeEmpty();
+        _registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning)
+            .Which.Excepcion.Should().BeSameAs(fallo);
     }
 
     [Fact]
@@ -384,12 +468,12 @@ public class EvidenciasInboundTests
             new(_repositorio, _contratos, Alcance(cliente), new UsuarioConRol(rol), _unidad, reloj, new AutorizacionInboundQuePermite());
         ValidarEvidenciaInboundCommandHandler Validar(string rol, Guid cliente) =>
             new(_repositorio, _contratos, Alcance(cliente), new UsuarioConRol(rol), _unidad, reloj, new AutorizacionInboundQuePermite(),
-                _lector, new ActorFijo(SinImpersonacion));
-        var rechazo = new RechazarEvidenciaInboundCommand(evidencia.Id, CausaRechazoAcreditacion.DatosErroneos, "El NIE no coincide");
+                _serializacionFechas, new ActorFijo(SinImpersonacion));
+        var rechazo = new RechazarEvidenciaInboundCommand(evidencia.Id, CausaRechazoAcreditacion.DatosErroneos, "El NIE no coincide", evidencia.Version);
 
         (await Rechazar("Consulta", _cliente).Handle(rechazo, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
         (await Rechazar("GestorCae", Guid.NewGuid()).Handle(rechazo, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
-        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
+        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
         _repositorio.EventosDeVeredicto.Should().BeEmpty();
 
@@ -397,13 +481,13 @@ public class EvidenciasInboundTests
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
         (await Rechazar("GestorCae", _cliente).Handle(rechazo, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
 
-        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
         _repositorio.EventosDeVeredicto.Should().Equal(
             (evidencia.ContratoAccesoId, evidencia.Id, EstadoAcreditacion.Rechazada),
             (evidencia.ContratoAccesoId, evidencia.Id, EstadoAcreditacion.Aceptada));
-        _lector.Llamadas.Should().Equal(["Autorizacion", "Documentos", "Archivo", "Documentos"],
-            "Rechazar no lee el otro Tenant; volver a validar solo lista sus Documentos, para D-12, y no abre ningún archivo");
+        _lector.Llamadas.Should().Equal(["Autorizacion", "Documentos", "Archivo", "Documentos", "Documentos"],
+            "el rechazo de una evidencia existente no lee el otro Tenant, y volver a validar lista sus Documentos sin abrir el archivo");
     }
 
     // --- D-12: nadie valida lo que subió ---
@@ -487,7 +571,7 @@ public class EvidenciasInboundTests
         var evidencia = await RechazadaAsync();
         MarcarSubidoPorQuienLee();
 
-        var resultado = await Revalidar().Handle(new(evidencia.Id), CancellationToken.None);
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.ValidaLoQueSubio);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
@@ -500,7 +584,7 @@ public class EvidenciasInboundTests
         var evidencia = await RechazadaAsync();
         _lector.Documentos.Clear();
 
-        var resultado = await Revalidar().Handle(new(evidencia.Id), CancellationToken.None);
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar,
             "sin el original (sustituido, revocado o fuera de la autorización) no se sabe quién lo subió");
@@ -513,7 +597,7 @@ public class EvidenciasInboundTests
     {
         var evidencia = await RechazadaAsync();
 
-        var resultado = await Revalidar(ConImpersonacion).Handle(new(evidencia.Id), CancellationToken.None);
+        var resultado = await Revalidar(ConImpersonacion).Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
@@ -525,10 +609,207 @@ public class EvidenciasInboundTests
     {
         var evidencia = await RechazadaAsync();
 
-        (await Revalidar().Handle(new(evidencia.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
         _orden.Should().Equal(["Documentos", "SaveChanges"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Revalidar_exige_las_fechas_tanto_del_original_como_de_la_evidencia(bool seVieronLasDelOriginalActual)
+    {
+        var evidencia = await RechazadaAsync();
+        var corregidas = FechasDelOriginal with { Vencimiento = null };
+        _lector.Documentos[0] = _lector.Documentos[0] with { FechaVencimiento = corregidas.Vencimiento };
+        var vistas = seVieronLasDelOriginalActual ? corregidas : FechasDelOriginal;
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, vistas, evidencia.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().Equal("Documentos");
+    }
+
+    [Fact]
+    public async Task Registrar_sin_fechas_vistas_da_el_error_de_validacion_sin_leer_el_original()
+    {
+        var comando = Comando() with { FechasVistas = null! };
+        var validacion = new RegistrarEvidenciaInboundCommandValidator().Validate(comando);
+        validacion.Errors.Should().ContainSingle().Which.PropertyName.Should().Be(nameof(comando.FechasVistas));
+
+        Func<Task> ejecutar = () => Registrar().Handle(comando, CancellationToken.None);
+        var fallo = await ejecutar.Should().ThrowAsync<ValidationException>();
+        fallo.Which.Errors.Should().BeEquivalentTo(validacion.Errors);
+        _orden.Should().BeEmpty();
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    // La transacción de comando vacía el seguimiento si reintenta: la evidencia que se valida se relee dentro de la
+    // serialización y se vuelve a comprobar, no se usa la leída antes de entrar.
+    [Fact]
+    public async Task Revalidar_relee_la_evidencia_bajo_el_cerrojo_y_no_valida_la_que_ya_no_se_ve()
+    {
+        var evidencia = await RechazadaAsync();
+        _serializacionFechas.AntesDeBloquear = () => _repositorio.Agregadas.Clear();
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Fact]
+    public async Task Revalidar_relee_la_evidencia_bajo_el_cerrojo_y_no_valida_la_que_ya_no_esta_rechazada()
+    {
+        var evidencia = await RechazadaAsync();
+        _serializacionFechas.AntesDeBloquear = () => evidencia.Validar(Guid.NewGuid(), new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc));
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    // E07: dos cambios mientras se espera el cerrojo (validar y volver a rechazar) dejan el mismo estado y las mismas
+    // fechas; solo la versión distingue la evidencia que se vio de la que hay ahora.
+    [Fact]
+    public async Task Revalidar_relee_la_evidencia_bajo_el_cerrojo_y_no_valida_si_cambio_la_version_aunque_vuelva_a_estar_rechazada()
+    {
+        var evidencia = await RechazadaAsync();
+        var comando = new ValidarEvidenciaInboundCommand(evidencia.Id, FechasDelOriginal, evidencia.Version);
+        _serializacionFechas.AntesDeBloquear = () =>
+        {
+            evidencia.Validar(Guid.NewGuid(), new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc));
+            evidencia.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Otra vez", Guid.NewGuid(), new DateTime(2026, 10, 24, 8, 30, 0, DateTimeKind.Utc));
+            // El interceptor de concurrencia renueva la versión en cada guardado; el repositorio falso no guarda.
+            typeof(EntidadBase).GetProperty(nameof(EntidadBase.Version))!.SetValue(evidencia, Guid.NewGuid());
+        };
+
+        var resultado = await Revalidar().Handle(comando, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Fact]
+    public async Task Revalidar_con_una_version_que_no_es_la_actual_da_conflicto_sin_leer_el_otro_Tenant()
+    {
+        var evidencia = await RechazadaAsync();
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, Guid.NewGuid()), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        _lector.Llamadas.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rechazar_exige_la_version_vista(bool versionVacia)
+    {
+        await Registrar().Handle(Comando(), CancellationToken.None);
+        var evidencia = _repositorio.Agregadas.Single();
+        _orden.Clear();
+        var rechazar = new RechazarEvidenciaInboundCommandHandler(_repositorio, _contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"),
+            _unidad, new RelojFijo(new DateTimeOffset(2026, 10, 24, 9, 0, 0, TimeSpan.Zero)), new AutorizacionInboundQuePermite());
+        var versionVista = versionVacia ? Guid.Empty : Guid.NewGuid();
+
+        var resultado = await rechazar.Handle(
+            new(evidencia.Id, CausaRechazoAcreditacion.DatosErroneos, "El NIE no coincide", versionVista), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Fact]
+    public async Task Revalidar_sin_fechas_vistas_da_el_error_de_validacion_sin_leer_el_original()
+    {
+        var evidencia = await RechazadaAsync();
+        var comando = new ValidarEvidenciaInboundCommand(evidencia.Id, null!, evidencia.Version);
+        var validacion = new ValidarEvidenciaInboundCommandValidator().Validate(comando);
+        validacion.Errors.Should().ContainSingle().Which.PropertyName.Should().Be(nameof(comando.FechasVistas));
+
+        Func<Task> ejecutar = () => Revalidar().Handle(comando, CancellationToken.None);
+        var fallo = await ejecutar.Should().ThrowAsync<ValidationException>();
+        fallo.Which.Errors.Should().BeEquivalentTo(validacion.Errors);
+        _orden.Should().BeEmpty();
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Si_el_original_cambia_entre_el_listado_y_el_bloqueo_no_se_guarda_el_veredicto(
+        bool soloConclusion, bool rechazoInicial)
+    {
+        _serializacionFechas.AntesDeBloquear = () =>
+            _lector.Documentos[0] = _lector.Documentos[0] with { FechaVencimiento = null };
+        var comando = soloConclusion ? Comando(_tipoAptitud, ConclusionAptitud.Apto)
+            : rechazoInicial ? ComandoRechazo() : Comando();
+
+        var resultado = await Registrar().Handle(comando, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _orden.Should().NotContain("SaveChanges");
+        _repositorio.Agregadas.Should().BeEmpty();
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados.Select(g => g.Referencia));
+        _almacen.Guardados.Should().HaveCount(soloConclusion ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task Si_las_fechas_cambian_durante_la_copia_el_veredicto_no_usa_las_nuevas()
+    {
+        var corregido = _lector.Documentos[0] with { FechaVencimiento = FechasDelOriginal.Vencimiento!.Value.AddDays(1) };
+        _almacen.DespuesDeCopiar = () => _lector.Documentos[0] = corregido;
+
+        var resultado = await Registrar().Handle(Comando(), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados.Should().ContainSingle().Which.Referencia);
+    }
+
+    [Fact]
+    public async Task Si_el_binario_cambia_durante_la_copia_el_veredicto_descarta_la_copia_anterior()
+    {
+        _almacen.DespuesDeCopiar = () => _lector.Referencia = $"{_tenantContratista:N}/firmado.pdf";
+
+        var resultado = await Registrar().Handle(Comando(), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _originales.Aperturas.Should().Equal([(_tenantContratista, _referenciaOriginal)]);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+        _almacen.Eliminados.Should().Equal(_almacen.Guardados.Should().ContainSingle().Which.Referencia);
+    }
+
+    [Fact]
+    public async Task Revalidar_aborta_si_cambia_la_emision_del_original_aunque_la_evidencia_conserve_las_fechas_vistas()
+    {
+        var evidencia = await RechazadaAsync();
+        _serializacionFechas.AntesDeBloquear = () =>
+            _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = FechasDelOriginal.Emision.AddDays(1) };
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
     }
 
     [Fact]
@@ -551,10 +832,47 @@ public class EvidenciasInboundTests
         var lista = await Lista("GestorCae", _cliente).Handle(new(_contrato.Id), CancellationToken.None);
         var dto = lista.Should().ContainSingle().Subject;
         dto.Id.Should().Be(evidencia.Id);
+        dto.Version.Should().Be(evidencia.Version);
         dto.TieneArchivo.Should().BeTrue();
         dto.TipoDocumentoNombre.Should().Be("Formación PRL");
         typeof(EvidenciaInboundDto).GetProperties().Select(p => p.Name).Should().NotContain("ArchivoUrl");
-        (await PorId("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None))!.Id.Should().Be(evidencia.Id);
+        var detalle = await PorId("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None);
+        detalle!.Id.Should().Be(evidencia.Id);
+        detalle.Version.Should().Be(evidencia.Version);
+    }
+
+    // A-2: la copia de una evidencia de Empresa lleva la razón social y el CIF de la Empresa contratista. Fuera del ámbito de
+    // lectura de Empresas salen a null por contrato y por identificador; la fila y la evidencia del Trabajador no cambian.
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, false, false)]
+    [InlineData(PapelActivo.TenantDeOrigen, true, true)]
+    [InlineData(PapelActivo.Inbound, false, true)]
+    public async Task Las_consultas_de_evidencias_solo_nombran_a_la_Empresa_contratista_dentro_del_ambito_de_Empresas(
+        PapelActivo papel, bool empresaEnCartera, bool presentable)
+    {
+        var documentoEmpresa = Guid.NewGuid();
+        _lector.Documentos.Add(Documento(documentoEmpresa, soloConclusion: false, deTrabajador: false));
+        (await Registrar().Handle(Comando(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Registrar().Handle(Comando(_tipoEmpresa, documento: documentoEmpresa), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var deEmpresa = _repositorio.Agregadas.Single(e => e.TrabajadorOrigenId is null);
+        var contexto = new EvidenciasQueryContextFalso(_repositorio.Agregadas);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente],
+            empresaIdsVisibles: empresaEnCartera ? _empresas.ListaEmpresas.Select(e => e.Id).ToList() : []);
+        var usuario = new UsuarioLecturaInboundFalso(papel);
+
+        var lista = await new ObtenerEvidenciasInboundQueryHandler(contexto, _tipos, _contratos, alcance, usuario, new AutorizacionInboundQuePermite())
+            .Handle(new(_contrato.Id), CancellationToken.None);
+        var detalle = await new ObtenerEvidenciaInboundPorIdQueryHandler(contexto, _tipos, _contratos, alcance, usuario, new AutorizacionInboundQuePermite())
+            .Handle(new(deEmpresa.Id), CancellationToken.None);
+
+        var nombre = presentable ? "Contratista de prueba" : null;
+        var cif = presentable ? "B12345674" : null;
+        lista.Should().HaveCount(2);
+        lista!.Single(d => d.Id == deEmpresa.Id).Should().Match<EvidenciaInboundDto>(d => d.SujetoNombre == nombre && d.SujetoDocumentoIdentidad == cif);
+        lista!.Single(d => d.TrabajadorOrigenId != null).Should().Match<EvidenciaInboundDto>(
+            d => d.SujetoNombre == "Ana Pérez" && d.SujetoDocumentoIdentidad == "12345678Z");
+        detalle.Should().NotBeNull();
+        (detalle!.SujetoNombre, detalle.SujetoDocumentoIdentidad).Should().Be((nombre, cif));
     }
 
     // --- Demo mínima (DECISION_LOG 2026-11-17, opción b): Rechazar con rechazo inicial y la cola de validación ---
@@ -642,8 +960,31 @@ public class EvidenciasInboundTests
     }
 
     private ObtenerColaValidacionInboundQueryHandler Cola(string? rol = "GestorCae", Guid? clienteVisible = null) =>
-        new(_contratos, Alcance(clienteVisible ?? _cliente), new UsuarioConRol(rol), _lector,
-            new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite());
+        ColaCon(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [clienteVisible ?? _cliente],
+            empresaIdsVisibles: _empresas.ListaEmpresas.Select(e => e.Id).ToList()), rol);
+
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, false)]
+    [InlineData(PapelActivo.Inbound, true)]
+    public async Task La_cola_conserva_los_documentos_y_solo_nombra_a_la_Empresa_si_el_papel_lo_permite(
+        PapelActivo papel, bool presentable)
+    {
+        var deEmpresa = Documento(Guid.NewGuid(), soloConclusion: false, deTrabajador: false);
+        _lector.Documentos.Add(deEmpresa);
+        var sinEmpresa = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], empresaIdsVisibles: []);
+
+        var cola = await ColaCon(sinEmpresa, papel: papel).Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        var nombre = presentable ? "Contratista de prueba" : null;
+        var cif = presentable ? "B12345674" : null;
+        cola.Should().HaveCount(2).And.OnlyContain(d => d.EmpresaContratista == nombre && d.CifEmpresaContratista == cif);
+        var empresa = cola.Single(d => d.DocumentoOrigenId == deEmpresa.DocumentoId);
+        empresa.Titular.Should().Be(nombre);
+        empresa.Identificador.Should().Be(cif);
+        var trabajador = cola.Single(d => d.DocumentoOrigenId == _documento);
+        trabajador.Titular.Should().Be("Ana Pérez");
+        trabajador.Identificador.Should().Be("12345678Z");
+    }
 
     [Fact]
     public async Task La_cola_lista_los_Documentos_autorizados_sin_evidencia_y_el_tipo_del_catalogo_propio_por_su_nombre()
@@ -668,7 +1009,9 @@ public class EvidenciasInboundTests
             c => c.TipoDocumentoId == _tipoFormacion.Id && c.Titular == "Ana Pérez" && c.Identificador == "12345678Z");
         cola.Single(c => c.DocumentoOrigenId == sinTipo.DocumentoId).TipoDocumentoId.Should().BeNull();
         cola.Single(c => c.DocumentoOrigenId == deEmpresa.DocumentoId).Should().Match<DocumentoPendienteInboundDto>(
-            c => c.TrabajadorId == null && c.Titular == "Contratista de prueba" && c.Identificador == "B12345674");
+            c => c.TrabajadorId == null && c.Titular == "Contratista de prueba" && c.Identificador == "B12345674"
+                 && c.TipoDocumentoId == null,
+            "«Formación PRL» es un tipo de Trabajador en el Tenant TCE: no lleva un Documento de Empresa");
     }
 
     [Fact]
@@ -687,25 +1030,39 @@ public class EvidenciasInboundTests
     }
 
     [Fact]
-    public async Task La_cola_empareja_con_el_tipo_no_archivado_de_Id_menor_entre_los_del_mismo_nombre()
+    public async Task La_cola_empareja_por_nombre_y_ambito_e_ignora_los_tipos_archivados()
     {
-        static TipoDocumento Formacion() => new("Formación PRL", 12, aplicaVencimientoAutomatico: true, orden: 1,
+        // Un tipo de Empresa y uno archivado con el mismo nombre: ninguno de los dos es candidato para un Documento de
+        // Trabajador, así que la coincidencia sigue siendo única.
+        var deEmpresa = new TipoDocumento("Formación PRL", 12, aplicaVencimientoAutomatico: true, orden: 4,
+            AmbitoAplicacion.Empresa, sensibilidad: SensibilidadDocumental.SinDatosPersonales);
+        var archivado = new TipoDocumento("Formación PRL", 12, aplicaVencimientoAutomatico: true, orden: 5,
             AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales);
-        var otroActivo = Formacion();
-        var activos = new[] { _tipoFormacion, otroActivo };
-        // El archivado tiene el Id menor de los tres: si el filtro de archivados faltara, ganaría él.
-        var archivado = Formacion();
-        typeof(CaeManager.Domain.Common.Entity).GetProperty(nameof(archivado.Id))!.SetValue(archivado, Guid.Empty);
         archivado.Archivar(sustituto: null);
-        _tipos.ListaTiposDocumento.AddRange([otroActivo, archivado]);
+        _tipos.ListaTiposDocumento.AddRange([deEmpresa, archivado]);
         _lector.Documentos.Clear();
-        var documento = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Formación PRL" };
-        _lector.Documentos.Add(documento);
+        var deTrabajador = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Formación PRL" };
+        var deLaEmpresa = Documento(Guid.NewGuid(), soloConclusion: false, deTrabajador: false) with { TipoDocumentoNombre = "Formación PRL" };
+        _lector.Documentos.AddRange([deTrabajador, deLaEmpresa]);
 
         var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
 
-        cola.Single().TipoDocumentoId.Should().Be(activos.Min(t => t.Id),
-            "el archivado no lleva evidencias, y entre dos activos con el mismo nombre la elección es estable");
+        cola.Single(c => c.DocumentoOrigenId == deTrabajador.DocumentoId).TipoDocumentoId.Should().Be(_tipoFormacion.Id);
+        cola.Single(c => c.DocumentoOrigenId == deLaEmpresa.DocumentoId).TipoDocumentoId.Should().Be(deEmpresa.Id);
+    }
+
+    [Fact]
+    public async Task Con_dos_tipos_activos_del_mismo_nombre_y_ambito_la_fila_va_sin_tipo()
+    {
+        _tipos.ListaTiposDocumento.Add(new TipoDocumento(" formación prl", 12, aplicaVencimientoAutomatico: true, orden: 4,
+            AmbitoAplicacion.Trabajador, sensibilidad: SensibilidadDocumental.DatosPersonales));
+        _lector.Documentos.Clear();
+        _lector.Documentos.Add(Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Formación PRL" });
+
+        var cola = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        cola.Single().TipoDocumentoId.Should().BeNull(
+            "sin coincidencia única no se elige un tipo por su Id: el veredicto espera a que el catálogo lo resuelva");
     }
 
     [Fact]
@@ -759,9 +1116,36 @@ public class EvidenciasInboundTests
             .And.Contain(_contrato.Id, "el de la cartera sí, esté antes o después");
     }
 
-    private ObtenerColaValidacionInboundQueryHandler ColaCon(AlcanceDatosServiceFalso alcance, string? rol = "GestorCae") =>
-        new(_contratos, alcance, new UsuarioConRol(rol), _lector,
-            new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite());
+    [Fact]
+    public async Task La_cola_distingue_la_s_larga_al_agrupar_y_buscar_dentro_del_mismo_ambito_documental()
+    {
+        var tipo = new TipoDocumento("Certificado sanitario", 12, true, 6, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Add(tipo);
+        var conSLarga = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = "Certificado ſanitario" };
+        var conS = Documento(Guid.NewGuid(), soloConclusion: false) with { TipoDocumentoNombre = " certificado sanitario " };
+        _lector.Documentos.AddRange([conSLarga, conS]);
+
+        var sinTipoConSLarga = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        sinTipoConSLarga.Single(d => d.DocumentoOrigenId == conSLarga.DocumentoId).TipoDocumentoId.Should().BeNull();
+        sinTipoConSLarga.Single(d => d.DocumentoOrigenId == conS.DocumentoId).TipoDocumentoId.Should().Be(tipo.Id);
+
+        var tipoConSLarga = new TipoDocumento("Certificado ſanitario", 12, true, 7, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        _tipos.ListaTiposDocumento.Add(tipoConSLarga);
+
+        var conAmbos = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        conAmbos.Single(d => d.DocumentoOrigenId == conSLarga.DocumentoId).TipoDocumentoId.Should().Be(tipoConSLarga.Id);
+        conAmbos.Single(d => d.DocumentoOrigenId == conS.DocumentoId).TipoDocumentoId.Should().Be(tipo.Id);
+    }
+
+    private ObtenerColaValidacionInboundQueryHandler ColaCon(
+        AlcanceDatosServiceFalso alcance, string? rol = "GestorCae", PapelActivo papel = PapelActivo.TenantDeOrigen) =>
+        new(_contratos, alcance, new UsuarioLecturaInboundFalso(papel, rol), _lector,
+            new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite(),
+            new VeredictosQueryContextFalso(_veredictos.Lista));
 
     private ContratoAcceso ContratoDeOtroClienteEmpresarial()
     {
@@ -873,6 +1257,40 @@ public class EvidenciasInboundTests
         _lector.Llamadas.Should().Equal("Autorizacion");
     }
 
+    private sealed class SerializacionFechasFalsa(LectorFalso lector) : ISerializacionFechasDocumentoOriginal
+    {
+        public Action? AntesDeBloquear { get; set; }
+        public Exception? FalloAntesDeConfirmar { get; set; }
+        public Exception? FalloConConfirmacionPosible { get; set; }
+
+        public async Task<TResult> EjecutarAsync<TResult>(
+            Guid contratoAccesoId, Guid documentoId, string? referenciaArchivoAutorizado,
+            Func<CancellationToken, Task<TResult?>> comprobarCartera,
+            Func<DocumentoInboundDto?, FechasDocumentoOriginalBloqueado?, CancellationToken, Task<TResult>> operacion,
+            CancellationToken cancellationToken, Action? confirmarOConservarEfectos = null) where TResult : Result
+        {
+            if (await comprobarCartera(cancellationToken) is { } negativa)
+                return negativa;
+            var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
+            var listado = documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
+            AntesDeBloquear?.Invoke();
+            var fila = listado is null ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
+            var coincideArchivo = referenciaArchivoAutorizado is not null && referenciaArchivoAutorizado == lector.Referencia
+                && fila is { SoloConclusionAptitud: false };
+            var bloqueado = fila is null ? null : new FechasDocumentoOriginalBloqueado(fila.FechaEmision, fila.FechaVencimiento, coincideArchivo);
+            if (await comprobarCartera(cancellationToken) is { } revocada)
+                return revocada;
+            var resultado = await operacion(listado, bloqueado, cancellationToken);
+            if (FalloAntesDeConfirmar is { } antesDeConfirmar)
+                throw antesDeConfirmar;
+            if (resultado.EsExitoso)
+                confirmarOConservarEfectos?.Invoke();
+            if (FalloConConfirmacionPosible is { } confirmacionPosible)
+                throw confirmacionPosible;
+            return resultado;
+        }
+    }
+
     private sealed class LectorFalso(List<string> orden) : ILectorDocumentosInbound
     {
         public List<string> Llamadas { get; } = [];
@@ -907,10 +1325,15 @@ public class EvidenciasInboundTests
             return Task.FromResult<IReadOnlyList<DocumentoInboundDto>>(Documentos.ToList());
         }
 
+        /// <summary>La apertura ya no está autorizada (sin fila): la autorización o la cartera cambiaron tras el listado.</summary>
+        public bool AperturaSinAutorizacion { get; set; }
+
         public Task<ArchivoInboundDto?> ArchivoAutorizadoAsync(Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default)
         {
             Apuntar("Archivo");
-            return Task.FromResult<ArchivoInboundDto?>(new(documentoId, TenantPropietario, Referencia, SoloConclusionEnLaApertura));
+            return Task.FromResult<ArchivoInboundDto?>(AperturaSinAutorizacion
+                ? null
+                : new(documentoId, TenantPropietario, Referencia, SoloConclusionEnLaApertura));
         }
     }
 
@@ -918,6 +1341,7 @@ public class EvidenciasInboundTests
     {
         public List<(string Referencia, byte[] Contenido)> Guardados { get; } = [];
         public List<string> Eliminados { get; } = [];
+        public Action? DespuesDeCopiar { get; set; }
 
         public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default)
         {
@@ -926,6 +1350,7 @@ public class EvidenciasInboundTests
             var referencia = $"tenant-del-cliente-empresarial/{Guid.NewGuid():N}{Path.GetExtension(nombreArchivoOriginal)}";
             Guardados.Add((referencia, memoria.ToArray()));
             orden.Add("GuardarCopia");
+            DespuesDeCopiar?.Invoke();
             return Task.FromResult(referencia);
         }
 
@@ -983,6 +1408,9 @@ public class EvidenciasInboundTests
 
         public Task<EvidenciaInbound?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Agregadas.FirstOrDefault(e => e.Id == id));
+
+        public Task<EvidenciaInbound?> ObtenerVigentePorIdAsync(Guid id, CancellationToken cancellationToken) =>
+            ObtenerPorIdAsync(id, cancellationToken);
 
         public Task AgregarAsync(EvidenciaInbound evidencia, CancellationToken cancellationToken)
         {

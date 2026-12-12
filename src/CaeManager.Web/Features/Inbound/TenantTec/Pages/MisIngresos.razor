@@ -150,7 +150,11 @@
         {
             _ingresos = await Ingresos.ListarAsync(_desde!.Value, _hasta!.Value, _ciclo.Token);
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (OperationCanceledException) when (_ciclo.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception excepcion)
         {
             Registro.LogError(excepcion, "No se han podido cargar los ingresos de los Trabajadores del Tenant TEC.");
             _ingresos = null;

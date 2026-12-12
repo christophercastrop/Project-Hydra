@@ -15,10 +15,15 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoA
 /// <param name="EmpresaContratistaId">La Empresa contraparte local que representa a la Empresa contratista en este Tenant.</param>
 /// <param name="FechaFin">Fin contratado; null = indefinido.</param>
 /// <param name="Condiciones">Tipo, propia actividad, nivel máximo de subcontrata y cupos (B-05); null = sin fijar.</param>
+/// <param name="ContactoNombre">
+/// Nombre de la persona de contacto de la Empresa contratista. Obligatorio (DECISION_LOG 2026-11-13): sin él el alta falla.
+/// Es opcional en la firma solo para no romper a los llamadores que construyen el comando por posición.
+/// </param>
+/// <param name="ContactoCorreo">Correo de esa persona, obligatorio como el nombre.</param>
 [AreaDelEncargo("ContratosAcceso")]
 public record CrearContratoAccesoCommand(
     Guid ClienteEmpresarialId, Guid CentroId, Guid EmpresaContratistaId, DateOnly FechaInicio, DateOnly? FechaFin, string? Notas,
-    CondicionesContratoAccesoDatos? Condiciones = null)
+    CondicionesContratoAccesoDatos? Condiciones = null, string? ContactoNombre = null, string? ContactoCorreo = null)
     : ICommand<Guid>, IComandoInbound;
 
 public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContratoAccesoCommand>
@@ -34,6 +39,22 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
             .WithMessage("La fecha de fin no puede ser anterior a la de inicio.");
         RuleFor(c => c.Notas).MaximumLength(ContratoAcceso.LongitudMaximaNotas);
         RuleFor(c => c.Condiciones!).SetValidator(new CondicionesContratoAccesoDatosValidator()).When(c => c.Condiciones is not null);
+
+        // B-06: el contacto de la Empresa contratista es obligatorio siempre en el alta (DECISION_LOG 2026-11-13). Las
+        // longitudes se miden sobre el valor recortado, que es lo que guarda el dominio, y el formato del correo es la regla
+        // común de CorreoDeContacto, la misma que aplican el handler y ContratoAcceso.EstablecerContacto.
+        RuleFor(c => c.ContactoNombre)
+            .Must(n => !string.IsNullOrWhiteSpace(n)).WithMessage(ContratoAccesoErrores.ContactoNombreObligatorio.Mensaje)
+            .Must(n => n is null || n.Trim().Length <= ContratoAcceso.LongitudMaximaContactoNombre)
+            .WithMessage(ContratoAccesoErrores.ContactoNombreDemasiadoLargo.Mensaje);
+        RuleFor(c => c.ContactoCorreo)
+            .Must(n => !string.IsNullOrWhiteSpace(n)).WithMessage(ContratoAccesoErrores.ContactoCorreoObligatorio.Mensaje)
+            .Must(n => n is null || n.Trim().Length <= ContratoAcceso.LongitudMaximaContactoCorreo)
+            .WithMessage(ContratoAccesoErrores.ContactoCorreoDemasiadoLargo.Mensaje);
+        RuleFor(c => c.ContactoCorreo!).Cascade(CascadeMode.Stop)
+            .EmailAddress().WithMessage(ContratoAccesoErrores.ContactoCorreoNoValido.Mensaje)
+            .Must(c => CorreoDeContacto.TieneFormatoValido(c.Trim())).WithMessage(ContratoAccesoErrores.ContactoCorreoNoValido.Mensaje)
+            .When(c => !string.IsNullOrWhiteSpace(c.ContactoCorreo));
     }
 }
 
@@ -42,13 +63,20 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
 /// pueden coexistir (D-20, ver <see cref="ContratoAcceso"/>). Nace Activo hasta que la confirmación por Tenant TCE (B-09)
 /// diga cuándo nace Pendiente de confirmar.
 /// <para>
-/// La Empresa contratista tiene que estar entre las que ofrece el selector del alta
+/// La Empresa contratista tiene que cumplir las condiciones de escritura del alta
 /// (<see cref="AlcanceEmpresasContratistas.Elegibles"/>, B-06): una Empresa contraparte sin baja, no la Empresa propia, y dentro
-/// del alcance de quien da el alta (con Asignación de Cartera, su cartera más las contraparte sin Relación Empresarial; con papel
-/// Inbound, las contraparte sin rol y las Empresas contratistas de sus contratos de acceso; nunca un Cliente empresarial ni una
-/// Subcontrata de Outbound fuera de eso). Una Empresa fuera de ese universo, de otro Tenant o inexistente responde el mismo
-/// «no encontrado» que un Centro inexistente, sin su Id ni su razón social. El Tenant se comprueba aquí también contra
+/// del alcance de quien da el alta (con Asignación de Cartera, su cartera más las contraparte libres, sin rol de Outbound ni
+/// Relación Empresarial; con papel Inbound, las contraparte libres y las Empresas contratistas de sus contratos de acceso; nunca
+/// un Cliente empresarial ni una Subcontrata de Outbound fuera de eso, aunque no tengan ninguna Relación Empresarial). Una
+/// Empresa fuera de ese universo, de otro Tenant o inexistente responde el mismo «no encontrado» que un Centro inexistente, sin
+/// su Id ni su razón social. El Tenant se comprueba aquí también contra
 /// <see cref="ITenantActual"/>, además del filtro global de EF y la RLS de <c>Empresas</c>.
+/// </para>
+/// <para>
+/// El contacto de la Empresa contratista (nombre y correo) es obligatorio en toda alta (B-06; DECISION_LOG 2026-11-13) y se
+/// guarda en el contrato (<see cref="ContratoAcceso.EstablecerContacto"/>). Lo comprueban con la misma regla el validador, el
+/// handler, después de la autoridad, para no depender del pipeline, y el dominio: longitudes sobre el valor recortado y formato
+/// del correo según <see cref="CorreoDeContacto"/>.
 /// </para>
 /// </summary>
 public class CrearContratoAccesoCommandHandler(
@@ -87,10 +115,10 @@ public class CrearContratoAccesoCommandHandler(
                 "ContratoAcceso.CentroNoPerteneceACliente", "Este Centro de trabajo no pertenece al Cliente seleccionado."));
         }
 
-        // La Empresa contratista, en el mismo universo que el selector del alta (B-06) y del Tenant actual, comprobado aquí y
-        // no solo por el filtro global y la RLS debajo; sin Tenant resuelto, falla cerrado. La autoridad sobre el contrato sigue
-        // siendo la del Cliente empresarial (ver ContratoAccesoAutorizacion). La contratista igual al Cliente empresarial la
-        // rechaza antes el validador con su mensaje de campo; aquí cae en el mismo error genérico.
+        // La Empresa contratista debe cumplir B-06 aunque figure en el selector por A-2 (DECISION_LOG, 2026-12-12).
+        // Además del filtro global y la RLS, se comprueba el Tenant propietario. Sin él se deniega el alta.
+        // La autoridad sobre el contrato sigue siendo la del Cliente empresarial (ver ContratoAccesoAutorizacion).
+        // Si ambas Empresas coinciden, el validador lo indica en el campo y aquí se devuelve el error genérico.
         if (tenantActual.TenantId is not { } tenantId || request.EmpresaContratistaId == request.ClienteEmpresarialId)
             return Result.Fallo<Guid>(noEncontrado);
 
@@ -106,9 +134,25 @@ public class CrearContratoAccesoCommandHandler(
         if (!condiciones.EsExitoso)
             return Result.Fallo<Guid>(condiciones.Error);
 
+        // El contacto se repite aquí, después de la autoridad: el handler no depende de que el pipeline haya ejecutado el
+        // validador, y el dominio lanza en vez de devolver un fallo. Misma regla que el validador: longitudes sobre el valor
+        // recortado y formato del correo según CorreoDeContacto.
+        if (string.IsNullOrWhiteSpace(request.ContactoNombre))
+            return Result.Fallo<Guid>(ContratoAccesoErrores.ContactoNombreObligatorio);
+        if (request.ContactoNombre.Trim().Length > ContratoAcceso.LongitudMaximaContactoNombre)
+            return Result.Fallo<Guid>(ContratoAccesoErrores.ContactoNombreDemasiadoLargo);
+        if (string.IsNullOrWhiteSpace(request.ContactoCorreo))
+            return Result.Fallo<Guid>(ContratoAccesoErrores.ContactoCorreoObligatorio);
+        var correo = request.ContactoCorreo.Trim();
+        if (correo.Length > ContratoAcceso.LongitudMaximaContactoCorreo)
+            return Result.Fallo<Guid>(ContratoAccesoErrores.ContactoCorreoDemasiadoLargo);
+        if (!CorreoDeContacto.TieneFormatoValido(correo))
+            return Result.Fallo<Guid>(ContratoAccesoErrores.ContactoCorreoNoValido);
+
         var contrato = ContratoAcceso.Crear(
             request.ClienteEmpresarialId, request.CentroId, request.EmpresaContratistaId, request.FechaInicio, request.FechaFin, request.Notas,
             condiciones.Valor);
+        contrato.EstablecerContacto(request.ContactoNombre, request.ContactoCorreo);
         repositorio.Agregar(contrato);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

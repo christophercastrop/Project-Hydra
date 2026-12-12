@@ -113,7 +113,6 @@ public partial class ContratoAccesoDetalle
     {
         PestanaTrabajadores => Textos["VacioTrabajadoresTitulo"],
         PestanaEmpresas => Textos["VacioEmpresasTitulo"],
-        PestanaRequerimientos => Textos["VacioRequerimientosTitulo"],
         _ => Textos["VacioSolicitudesTitulo"],
     };
 
@@ -121,9 +120,11 @@ public partial class ContratoAccesoDetalle
     {
         PestanaTrabajadores => Textos["VacioTrabajadoresDescripcion"],
         PestanaEmpresas => Textos["VacioEmpresasDescripcion"],
-        PestanaRequerimientos => Textos["VacioRequerimientosDescripcion"],
         _ => Textos["VacioSolicitudesDescripcion"],
     };
+
+    /// <summary>La Empresa contratista del contrato, para el pie de «No aplica» en la pestaña «Requerimientos».</summary>
+    private string EmpresaDelContrato => _fila?.EmpresaNombre ?? Textos["EmpresaNoDisponible"].Value;
 
     private string TituloAccion => _accion switch
     {
@@ -159,9 +160,10 @@ public partial class ContratoAccesoDetalle
             _pestanas =
             [
                 new PestanaDefinicion(PestanaSolicitudes, Textos["PestanaSolicitudes"]) { Proximamente = true },
-                new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]) { Proximamente = true },
+                // Trabajadores con su credencial (tablero 3.1): lee ObtenerCredencialesContratoAccesoQuery.
+                new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]),
                 new PestanaDefinicion(PestanaEmpresas, Textos["PestanaEmpresas"]) { Proximamente = true },
-                new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]) { Proximamente = true },
+                new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]),
             ];
         }
 
@@ -222,8 +224,8 @@ public partial class ContratoAccesoDetalle
     private Task<bool> PuedeEscribirAsync() => SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion);
 
     /// <summary>
-    /// Tras un error del Command (típicamente un conflicto de versión) se vuelve a leer el contrato sin tocar el esqueleto: el
-    /// siguiente intento parte de la <c>Version</c> vigente y no del valor caducado que provocó el rechazo.
+    /// Vuelve a leer el contrato sin remontar la ficha ni sus formularios. El cajón de condiciones necesita recibir esa lectura
+    /// para actualizar los campos y su versión juntos antes de habilitar otro guardado tras un conflicto.
     /// </summary>
     private async Task RefrescarTrasFalloAsync()
     {
@@ -235,7 +237,7 @@ public partial class ContratoAccesoDetalle
         }
         catch (Exception)
         {
-            // Se conserva la lectura anterior: el mensaje del error ya está en pantalla.
+            // Se conserva la lectura anterior. Si hubo un conflicto, el cajón mantiene el guardado bloqueado.
         }
     }
 
