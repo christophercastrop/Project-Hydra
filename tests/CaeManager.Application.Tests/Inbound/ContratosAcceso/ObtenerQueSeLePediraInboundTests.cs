@@ -261,6 +261,10 @@ public class ObtenerQueSeLePediraInboundTests
         sinNada.Trabajadores.Single().Niveles.Should().ContainSingle().Which.Capa.Should().Be(TipoPlantillaRequisitos.DeCentro);
         sinNada.EmpresaContratista.Select(r => r.Nombre).Should().BeEquivalentTo(
             "Seguro de responsabilidad civil", "Certificado de estar al corriente con la Seguridad Social");
+        var seguro = sinNada.EmpresaContratista.Single(r => r.TipoDocumentoId == _seguro.Id);
+        seguro.Niveles.Select(n => n.Capa).Should().BeEquivalentTo(
+            new TipoPlantillaRequisitos?[] { TipoPlantillaRequisitos.DeCentro, TipoPlantillaRequisitos.ExigenciasClienteEmpresarial });
+        seguro.Efecto.Should().Be(EfectoRequisito.BloqueaAcceso | EfectoRequisito.BloqueaPago);
     }
 
     [Fact]

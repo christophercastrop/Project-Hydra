@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
 using CaeManager.Application.Plataforma;
@@ -86,6 +87,28 @@ public class PlantillasRequisitosBajoRuntimeTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task La_ficha_resuelve_la_plantilla_del_Centro_y_no_distingue_un_Centro_ajeno_de_uno_inexistente()
+    {
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        await using var ajeno = Contexto(_ajeno.Id, _administradorAjeno);
+        static ObtenerQueSeLePediraInboundQueryHandler Consulta(CaeManagerDbContext db) =>
+            new(db, db, db, db, db, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+
+        var peticion = ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(_centro);
+        var propio = await Consulta(contexto).Handle(peticion, default);
+        propio.EsExitoso.Should().BeTrue();
+        propio.Valor.EmpresaContratista.Should().BeEmpty();
+        propio.Valor.Trabajadores.Should().ContainSingle().Which.Nombre.Should().Be("Formación del puesto");
+
+        var consultaAjena = Consulta(ajeno);
+        var invisible = await consultaAjena.Handle(peticion, default);
+        var inexistente = await consultaAjena.Handle(ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(Guid.NewGuid()), default);
+        invisible.EsExitoso.Should().BeFalse();
+        inexistente.EsExitoso.Should().BeFalse();
+        invisible.Error.Should().Be(inexistente.Error);
+    }
 
     [Fact]
     public async Task Las_plantillas_y_los_requisitos_de_otro_Tenant_son_invisibles_aunque_se_quite_el_filtro_de_EF()
