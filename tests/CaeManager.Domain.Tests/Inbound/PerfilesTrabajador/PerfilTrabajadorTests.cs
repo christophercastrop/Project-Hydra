@@ -34,6 +34,14 @@ public class PerfilTrabajadorTests
     private static readonly DateOnly Hoy = new(2026, 12, 8);
 
     [Fact]
+    public void La_declaracion_exige_el_identificador_del_trabajador()
+    {
+        var declarar = () => PerfilTrabajador.Declarar(Guid.Empty, "montador", [], [], "01234567890123", Hoy);
+
+        declarar.Should().Throw<ArgumentException>().WithParameterName("trabajadorId");
+    }
+
+    [Fact]
     public void La_primera_declaracion_vale_desde_hoy()
     {
         // Mata: dar a la primera declaración el inicio de mañana (el Trabajador quedaría un día sin perfil) o uno ya vivido.
@@ -102,6 +110,7 @@ public class PerfilTrabajadorTests
         perfil.CodigoConvenio.Should().Be("01234567890123");
         perfil.CodigosActividades[0] = "otra-actividad";
         perfil.CodigosActividades.Should().Equal("montaje", "soldadura");
+        perfil.CodigosRiesgos[0] = "ruido";
         perfil.CodigosRiesgos.Should().Equal("polvo");
         typeof(PerfilTrabajador).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
             ["Id", "TenantId", "TrabajadorId", "CodigoPuesto", "CodigosActividades", "CodigosRiesgos", "CodigoConvenio", "Version", "VigenteDesde"]);

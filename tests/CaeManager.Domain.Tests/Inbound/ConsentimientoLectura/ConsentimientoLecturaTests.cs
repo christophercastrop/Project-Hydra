@@ -34,6 +34,89 @@ public class ConsentimientoLecturaTests
     }
 
     [Fact]
+    public void La_version_del_texto_admite_exactamente_32_caracteres()
+    {
+        var version = new string('a', 32);
+
+        ConsentimientoLecturaDocumental.Otorgar(Guid.NewGuid(), version, Ahora).VersionTexto.Should().Be(version);
+    }
+
+    [Fact]
+    public void Se_puede_cerrar_cada_decision_en_el_mismo_instante_en_que_se_tomo()
+    {
+        var usuario = Guid.NewGuid();
+        var tce = Guid.NewGuid();
+        var consentimiento = ConsentimientoLecturaDocumental.Otorgar(usuario, "v1", Ahora);
+        var revocacion = RevocacionLecturaTenantTce.Revocar(tce, usuario, Ahora);
+        var decision = ConfirmacionTenantTce.Confirmar(tce, usuario, Ahora);
+
+        consentimiento.Revocar(usuario, Ahora);
+        revocacion.Restablecer(usuario, Ahora);
+        var nueva = decision.CambiarDecision(usuario, Ahora);
+
+        consentimiento.RevocadoEnUtc.Should().Be(Ahora);
+        revocacion.RestablecidaEnUtc.Should().Be(Ahora);
+        decision.SustituidaEnUtc.Should().Be(Ahora);
+        nueva.DecididaEnUtc.Should().Be(Ahora);
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Local)]
+    [InlineData(DateTimeKind.Unspecified)]
+    public void Otorgar_y_revocar_exigen_UTC_sin_dejar_una_revocacion_parcial(DateTimeKind tipo)
+    {
+        var usuario = Guid.NewGuid();
+        var instante = DateTime.SpecifyKind(Ahora.AddHours(1), tipo);
+        var otorgar = () => ConsentimientoLecturaDocumental.Otorgar(usuario, "v1", instante);
+        otorgar.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+
+        var consentimiento = ConsentimientoLecturaDocumental.Otorgar(usuario, "v1", Ahora);
+        var revocar = () => consentimiento.Revocar(usuario, instante);
+        revocar.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+        consentimiento.RevocadoEnUtc.Should().BeNull();
+        consentimiento.RevocadoPorUsuarioId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Local)]
+    [InlineData(DateTimeKind.Unspecified)]
+    public void Revocar_y_restablecer_por_Tenant_TCE_exigen_UTC_sin_dejar_un_restablecimiento_parcial(DateTimeKind tipo)
+    {
+        var usuario = Guid.NewGuid();
+        var tce = Guid.NewGuid();
+        var instante = DateTime.SpecifyKind(Ahora.AddHours(1), tipo);
+        var revocar = () => RevocacionLecturaTenantTce.Revocar(tce, usuario, instante);
+        revocar.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+
+        var revocacion = RevocacionLecturaTenantTce.Revocar(tce, usuario, Ahora);
+        var restablecer = () => revocacion.Restablecer(usuario, instante);
+        restablecer.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+        revocacion.RestablecidaEnUtc.Should().BeNull();
+        revocacion.RestablecidaPorUsuarioId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Local)]
+    [InlineData(DateTimeKind.Unspecified)]
+    public void Decidir_y_cambiar_de_decision_exigen_UTC_sin_cerrar_la_decision_vigente(DateTimeKind tipo)
+    {
+        var usuario = Guid.NewGuid();
+        var tce = Guid.NewGuid();
+        var instante = DateTime.SpecifyKind(Ahora.AddHours(1), tipo);
+        var confirmar = () => ConfirmacionTenantTce.Confirmar(tce, usuario, instante);
+        var rechazar = () => ConfirmacionTenantTce.Rechazar(tce, usuario, instante);
+        confirmar.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+        rechazar.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+
+        var decision = ConfirmacionTenantTce.Confirmar(tce, usuario, Ahora);
+        var cambiar = () => decision.CambiarDecision(usuario, instante);
+        cambiar.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+        decision.SustituidaEnUtc.Should().BeNull();
+        decision.SustituidaPorUsuarioId.Should().BeNull();
+        decision.DaLectura.Should().BeTrue();
+    }
+
+    [Fact]
     public void Otorgar_exige_quien_lo_da()
     {
         FluentActions.Invoking(() => ConsentimientoLecturaDocumental.Otorgar(Guid.Empty, "v1", Ahora))

@@ -166,6 +166,22 @@ public class PlantillaRequisitosTests
             .VigenciaMeses.Should().Be(12);
     }
 
+    [Fact]
+    public void R6_no_permite_retirar_los_seguros_del_conjunto_de_grupos_sin_tolerancia()
+    {
+        var grupos = ReglaToleranciaRequisito.GruposSinTolerancia;
+        if (grupos is ICollection<GrupoTipoDocumento> coleccion)
+            coleccion.IsReadOnly.Should().BeTrue();
+
+        grupos.Should().Contain(GrupoTipoDocumento.SegurosYMutua);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(99)]
+    public void R6_un_grupo_desconocido_no_admite_tolerancia(int grupo) =>
+        ReglaToleranciaRequisito.AdmiteTolerancia((GrupoTipoDocumento)grupo, revelaSalud: false).Should().BeFalse();
+
     [Theory]
     [InlineData(GrupoTipoDocumento.VigilanciaDeLaSalud)]
     [InlineData(GrupoTipoDocumento.FormacionPrl)]

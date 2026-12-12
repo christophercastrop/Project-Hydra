@@ -105,7 +105,7 @@ public sealed class RiesgoContrato : EntidadBase
     /// </summary>
     public bool Validar(Guid usuarioId, DateTime ahoraUtc)
     {
-        ExigirUsuario(usuarioId);
+        ExigirDecisionValida(usuarioId, ahoraUtc);
         if (Validado)
             return false;
         if (Descartado)
@@ -123,7 +123,7 @@ public sealed class RiesgoContrato : EntidadBase
     /// </summary>
     public bool Descartar(Guid usuarioId, DateTime ahoraUtc)
     {
-        ExigirUsuario(usuarioId);
+        ExigirDecisionValida(usuarioId, ahoraUtc);
         if (Descartado)
             return false;
         if (Validado)
@@ -135,9 +135,11 @@ public sealed class RiesgoContrato : EntidadBase
         return true;
     }
 
-    private static void ExigirUsuario(Guid usuarioId)
+    private static void ExigirDecisionValida(Guid usuarioId, DateTime ahoraUtc)
     {
         if (usuarioId == Guid.Empty)
             throw new ArgumentException("Falta quién decide sobre el riesgo.", nameof(usuarioId));
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
     }
 }

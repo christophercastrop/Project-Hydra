@@ -52,6 +52,24 @@ public class AsignacionTrabajadorContratoAccesoTests
             .Should().Throw<ArgumentException>().WithParameterName(vacio);
     }
 
+    [Theory]
+    [InlineData(DateTimeKind.Local)]
+    [InlineData(DateTimeKind.Unspecified)]
+    public void Asignar_y_retirar_exigen_UTC_sin_dejar_una_retirada_parcial(DateTimeKind tipo)
+    {
+        var usuario = Guid.NewGuid();
+        var instante = DateTime.SpecifyKind(Ahora.AddHours(1), tipo);
+        var asignar = () => AsignacionTrabajadorContratoAcceso.Asignar(
+            TenantTce, Contrato, Centro, Trabajador, usuario, instante);
+        asignar.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+
+        var asignacion = Nueva();
+        var retirar = () => asignacion.Retirar(usuario, instante);
+        retirar.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+        asignacion.RetiradaEnUtc.Should().BeNull();
+        asignacion.RetiradaPorUsuarioId.Should().BeNull();
+    }
+
     [Fact]
     public void Retirar_es_una_sola_vez_con_autor_y_no_antes_de_la_asignacion()
     {
