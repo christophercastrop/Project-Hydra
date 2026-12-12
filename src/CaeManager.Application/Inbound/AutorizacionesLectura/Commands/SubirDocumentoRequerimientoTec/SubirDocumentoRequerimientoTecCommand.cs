@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
@@ -185,26 +186,45 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
     /// <summary>
     /// B-12: con el Documento ya creado o renovado, avisa a los Tenants TCE que lo leen por X-1 (la función decide cuáles). La
-    /// señal es un aviso idempotente y no el dato, así que un fallo no deshace la subida: se registra con el id del Documento,
-    /// que no es un dato personal, y nada más. Va sin el token de la petición: la subida ya está confirmada y, si el usuario cierra
-    /// la pestaña, cancelarlo perdería la señal de un Documento que ya existe (mismo criterio que el trabajo posterior de
-    /// <c>DescartarHuerfanoAsync</c>).
+    /// señal pendiente es idempotente (el mismo id de Documento no deja otra señal mientras la anterior siga sin procesar).
+    /// Ante un fallo transitorio (<see cref="EsTransitorio"/>) se reintenta una sola vez, de inmediato y solo el aviso, sin
+    /// repetir la subida; cualquier otro fallo no se reintenta. Si falla definitivamente, se registra el diagnóstico sin datos
+    /// personales junto al id del Documento. Ambos intentos prescinden del token de la petición porque la subida ya está
+    /// confirmada aunque el usuario cierre la pestaña (mismo criterio que <c>DescartarHuerfanoAsync</c>). El tope son dos
+    /// intentos sin espera entre ellos; cada uno tiene el <c>CommandTimeout</c> de 30 s y, si la estrategia de reintentos de EF
+    /// actúa por debajo, sus propios reintentos, así que el peor caso para el usuario es el doble de lo que tarda un intento.
     /// </summary>
     private async Task SenalarAsync(Guid documentoId)
     {
-        try
+        const int maximoIntentos = 2;
+        for (var intento = 1; intento <= maximoIntentos; intento++)
         {
-            await senalizador.SenalarDocumentoSubidoAsync(documentoId, CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            // shortcut: una señal fallida se pierde y el Tenant TCE no se entera hasta la siguiente subida de ese Documento;
-            // mejorarlo con el barrido de reconciliación de señales (B-12b) que reemita las que falten.
-            logger.LogWarning(
-                "No se pudo emitir la señal Inbound del Documento {DocumentoId}; la subida queda hecha. {Diagnostico}",
-                documentoId, DiagnosticoExcepcion.Describir(ex));
+            try
+            {
+                await senalizador.SenalarDocumentoSubidoAsync(documentoId, CancellationToken.None);
+                return;
+            }
+            catch (Exception ex)
+            {
+                if (intento < maximoIntentos && EsTransitorio(ex))
+                    continue;
+
+                // shortcut: una señal que no se pudo emitir se pierde, reemitir las que falten con la reconciliación B-12b.
+                logger.LogWarning(
+                    "No se pudo emitir la señal Inbound del Documento {DocumentoId}; la subida queda hecha. {Diagnostico}",
+                    documentoId, DiagnosticoExcepcion.Describir(ex));
+                return;
+            }
         }
     }
+
+    /// <summary>
+    /// Transitorio es que alguna causa de la cadena sea <see cref="TimeoutException"/> o <see cref="DbException.IsTransient"/>.
+    /// Se miran las causas y no solo la excepción: la estrategia de reintentos de EF, al agotarse, envuelve el fallo en una
+    /// <see cref="InvalidOperationException"/> (RetryLimitExceededException) con el fallo real como causa.
+    /// </summary>
+    private static bool EsTransitorio(Exception ex) =>
+        DiagnosticoExcepcion.EnumerarCausas(ex).Any(causa => causa is TimeoutException or DbException { IsTransient: true });
 
     /// <summary>
     /// El documento efectivo vigente hoy propio del tipo para el sujeto, con el mismo criterio que la Query
