@@ -192,6 +192,9 @@
     /// <summary>La página se descartó o empezó otra carga desde que se capturó <paramref name="generacion"/>.</summary>
     private bool Obsoleta(int generacion) => _descartada || generacion != _generacion;
 
+    private static LogLevel NivelDeRegistro(Exception excepcion) =>
+        excepcion is OperationCanceledException ? LogLevel.Information : LogLevel.Error;
+
     private string TituloPagina => _detalle?.Centro ?? Textos["McTitulo"];
 
     private IReadOnlyList<BreadcrumbElemento> Migas =>
@@ -225,7 +228,7 @@
                 return;
             }
 
-            var (puedeRetirar, noComprobada) = await ComprobarAutoridadParaRetirarAsync(detalle);
+            var (puedeRetirar, noComprobada) = await ComprobarAutoridadParaRetirarAsync(detalle, generacion);
             if (Obsoleta(generacion))
             {
                 return;
@@ -243,7 +246,7 @@
                 return;
             }
 
-            Registro.LogError(excepcion, "No se ha podido cargar el contrato de acceso del Tenant TEC.");
+            Registro.Log(NivelDeRegistro(excepcion), excepcion, "No se ha podido cargar el contrato de acceso del Tenant TEC.");
             _errorCarga = true;
         }
         finally
@@ -260,7 +263,7 @@
     /// viene comprobada y no se consulta nada más. Si hay que consultarla y falla, el detalle ya leído se conserva: retirar queda
     /// deshabilitado y la pantalla lo explica, en vez de tirar la ficha entera por un dato auxiliar.
     /// </summary>
-    private async Task<(bool Puede, bool NoComprobada)> ComprobarAutoridadParaRetirarAsync(DetalleContratoTec? detalle)
+    private async Task<(bool Puede, bool NoComprobada)> ComprobarAutoridadParaRetirarAsync(DetalleContratoTec? detalle, int generacion)
     {
         if (detalle is null)
         {
@@ -278,7 +281,11 @@
         }
         catch (Exception excepcion)
         {
-            Registro.LogError(excepcion, "No se ha podido comprobar si se puede retirar una asignación del contrato de acceso del Tenant TEC.");
+            if (!Obsoleta(generacion))
+            {
+                Registro.Log(NivelDeRegistro(excepcion), excepcion, "No se ha podido comprobar si se puede retirar una asignación del contrato de acceso del Tenant TEC.");
+            }
+
             return (false, true);
         }
     }
@@ -356,7 +363,7 @@
                     return;
                 }
 
-                Registro.LogError(excepcion, "No se ha podido comprobar el estado actual de la asignación antes de retirarla.");
+                Registro.Log(NivelDeRegistro(excepcion), excepcion, "No se ha podido comprobar el estado actual de la asignación antes de retirarla.");
                 _versionDialogo++;
                 Toasts.Mostrar($"{Textos["RaNoComprobadaTitulo"]} {Textos["RaNoComprobadaTexto"]}", TonoToast.Error);
                 return;
@@ -408,12 +415,7 @@
             }
             catch (Exception excepcion)
             {
-                if (_descartada && excepcion is OperationCanceledException)
-                {
-                    return;
-                }
-
-                Registro.LogError(excepcion, "No se ha podido confirmar la retirada de una asignación del contrato de acceso del Tenant TEC.");
+                Registro.Log(NivelDeRegistro(excepcion), excepcion, "No se ha podido confirmar la retirada de una asignación del contrato de acceso del Tenant TEC.");
             }
 
             Anunciar(respuesta, actualFila, actual, Obsoleta(generacion));
@@ -426,7 +428,10 @@
         }
         finally
         {
-            _retiradasEnCurso.Remove(detalle.ContratoAccesoId);
+            if (!_descartada)
+            {
+                _retiradasEnCurso.Remove(detalle.ContratoAccesoId);
+            }
         }
     }
 

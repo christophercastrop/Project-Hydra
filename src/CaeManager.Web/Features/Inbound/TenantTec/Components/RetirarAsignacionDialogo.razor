@@ -2,6 +2,7 @@
 @using CaeManager.Web.Features.Inbound.TenantTec.Servicios
 @using Microsoft.Extensions.Localization
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IJSRuntime JS
 
 @* Maqueta «Asignaciones de Trabajadores · retirar» (tablero 4): un diálogo para la asignación Confirmada y otro para la Pendiente
    de confirmar, y el estado «Retirando…» que bloquea el cierre y el segundo envío. Pide solo la asignación: ni motivo ni fecha.
@@ -17,7 +18,7 @@
             }
             else
             {
-                <div class="ra-cuerpo">
+                <div class="ra-cuerpo" id="ra-cuerpo-@Version">
                     @if (!string.IsNullOrEmpty(Aviso))
                     {
                         @* La asignación cambió mientras el diálogo estaba abierto: no se ha enviado nada y hace falta confirmar otra vez. *@
@@ -79,4 +80,27 @@
     private string Sobretitulo => Asignacion?.Confirmada == true ? Textos["RaSobretituloConfirmada"] : Textos["AcPendienteConfirmar"];
 
     private string Titulo => Textos["RaTitulo", Asignacion?.Trabajador ?? string.Empty];
+
+    private bool _estabaEnProgreso;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var abierto = Visible && Asignacion is not null;
+        var devolverFoco = abierto && _estabaEnProgreso && !EnProgreso;
+        _estabaEnProgreso = abierto && EnProgreso;
+        if (!devolverFoco) return;
+
+        // El Modal sigue abierto, pero el botón que tenía el foco se deshabilitó y cambió de versión.
+        var selector = $"[role=dialog]:has(#ra-cuerpo-{Version})";
+        try
+        {
+            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialogo-foco.js");
+            if (modulo is not null)
+                await modulo.InvokeVoidAsync("enfocarSelector", selector);
+        }
+        catch (Exception)
+        {
+            // Como en Modal, se puede seguir usando el diálogo aunque falle la gestión del foco.
+        }
+    }
 }

@@ -1105,7 +1105,7 @@
     <value>Será una asignación nueva y {0} tendrá que confirmarla otra vez.</value>
   </data>
   <data name="RaAvisoPendiente" xml:space="preserve">
-    <value>{0} dejará de ver esta asignación entre las que tiene por decidir.</value>
+    <value>Si {0} tenía esta asignación por decidir, dejará de verla.</value>
   </data>
   <data name="RaReasignacion" xml:space="preserve">
     <value>Solo podrás volver a asignar a esta persona mientras el contrato admita asignaciones.</value>
