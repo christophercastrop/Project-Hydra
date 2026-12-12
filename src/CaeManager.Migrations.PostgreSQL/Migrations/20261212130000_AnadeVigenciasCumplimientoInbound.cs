@@ -9,9 +9,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     {
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            // Una sola frontera entre la foto inicial y las escrituras que ya publican aviso. Va antes de cualquier otro
-            // bloqueo de la migración: una escritura en curso toma estas tablas antes que CambiosCumplimientoInbound.
+            // Una sola frontera entre la foto inicial y las escrituras que ya publican aviso, antes de cualquier otro bloqueo.
+            // CambiosCumplimientoInbound va primero porque el recálculo de un estado existente la escribe antes que
+            // EstadosCumplimientoInbound. Con un estado nuevo el orden es el contrario y ningún orden fijo cubre los dos:
+            // si coinciden, PostgreSQL anula una de las dos transacciones entera (40P01) y se repite el aviso o la migración.
             migrationBuilder.Sql("""
+                LOCK TABLE public."CambiosCumplimientoInbound" IN ACCESS EXCLUSIVE MODE;
                 LOCK TABLE public."ContratosAcceso", public."ParticipacionesContratoAcceso",
                     public."EstadosCumplimientoInbound" IN SHARE ROW EXCLUSIVE MODE;
                 """);
