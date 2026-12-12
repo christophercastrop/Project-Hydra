@@ -53,6 +53,47 @@ public class ParticipacionContratoAccesoTests
         contrato.EmpresaContratistaId.Should().Be(primera, "la columna de compatibilidad sigue siendo la del alta");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Acortar_el_fin_respeta_el_alta_de_cada_participacion_activa(bool sinFin)
+    {
+        var contrato = ContratoAcceso.Crear(Cliente, Guid.NewGuid(), Guid.NewGuid(), Inicio, sinFin ? null : Fin, "Original");
+        var alta = Inicio.AddDays(19);
+        var posterior = contrato.AnadirParticipacion(Guid.NewGuid(), alta);
+        var version = contrato.Version;
+        var finAnterior = contrato.FechaFin;
+
+        var acortar = () => contrato.Actualizar(Inicio.AddDays(9), "Cambio", Usuario, Ahora.AddDays(15));
+
+        acortar.Should().Throw<ArgumentException>().WithMessage($"*anula o retira*{posterior.Id}*");
+        contrato.FechaFin.Should().Be(finAnterior);
+        contrato.Notas.Should().Be("Original");
+        contrato.HistorialVigencia.Should().BeEmpty();
+        contrato.Version.Should().Be(version);
+
+        contrato.Actualizar(alta, "Cambio", Usuario, Ahora.AddDays(15));
+        contrato.FechaFin.Should().Be(alta);
+        contrato.HistorialVigencia.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Una_participacion_anulada_o_retirada_no_impide_acortar_el_fin(bool anular)
+    {
+        var contrato = Contrato(Guid.NewGuid());
+        var posterior = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(19));
+        if (anular)
+            contrato.AnularParticipacionPorId(posterior.Id, Usuario, Ahora);
+        else
+            contrato.RetirarParticipacionPorId(posterior.Id, Inicio.AddDays(21), Usuario, Ahora.AddDays(15));
+
+        contrato.Actualizar(Inicio.AddDays(9), null, Usuario, Ahora.AddDays(15));
+
+        contrato.FechaFin.Should().Be(Inicio.AddDays(9));
+    }
+
     // ---------------------------------------------------------------- IN-44, parte 2c1: vigencia (D3) y Tenant TEC
 
     [Fact]

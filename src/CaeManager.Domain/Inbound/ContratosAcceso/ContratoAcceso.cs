@@ -328,6 +328,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// contratado solo lo cambia la edición de un contrato Activo: el de un Suspendido se amplía con <see cref="Renovar"/>,
     /// y el de un Pendiente de confirmar no se toca mientras el Tenant TEC no confirme las fechas que se le pidieron. Si
     /// cambia el fin, queda en <see cref="HistorialVigencia"/> como <see cref="OrigenCambioVigencia.Edicion"/>.
+    /// Para acortarlo hay que cargar las Participaciones. Ninguna activa puede empezar después del nuevo fin.
     /// </summary>
     public void Actualizar(DateOnly? fechaFin, string? notas, Guid usuarioId, DateTime ahoraUtc)
     {
@@ -336,6 +337,11 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         if (cambiaFin)
             ExigirEstado("cambiar de fecha de fin al editarlo", EstadoContratoAcceso.Activo);
         ExigirFinNoAnteriorAlInicio(FechaInicio, fechaFin);
+        if (fechaFin is { } fin && (FechaFin is null || fin < FechaFin)
+            && _participaciones.FirstOrDefault(p => p.EstaActiva && p.FechaAlta > fin) is { } posterior)
+            throw new ArgumentException(
+                $"Antes de acortar el contrato de acceso, anula o retira la Participación {posterior.Id} con alta el {posterior.FechaAlta:dd/MM/yyyy}.",
+                nameof(fechaFin));
         if (notas?.Length > LongitudMaximaNotas)
             throw new ArgumentException($"Las notas no pueden superar {LongitudMaximaNotas} caracteres.", nameof(notas));
 

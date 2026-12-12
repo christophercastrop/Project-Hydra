@@ -569,9 +569,8 @@ public class CaducidadesInboundTests
         filaVigente.Revision.Should().Be(revisionVigente);
         contexto.Historial.Should().ContainSingle(c => c.EstadoCumplimientoId == filaVigente.Id);
         filaRetirada.Estado.Should().BeNull();
-        var baja = contexto.Historial.Where(c => c.Estado == null).Should().ContainSingle().Which;
-        baja.EstadoCumplimientoId.Should().Be(filaRetirada.Id);
-        baja.FechaEfecto.Should().Be(Hoy);
+        contexto.Historial.Should().ContainSingle(c => c.EstadoCumplimientoId == filaRetirada.Id)
+            .Which.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
     }
 
     private SuscriptorCumplimientoInbound CrearSuscriptor(CumplimientoFalso contexto) =>

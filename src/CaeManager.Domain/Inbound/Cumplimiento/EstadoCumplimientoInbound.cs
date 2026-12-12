@@ -31,9 +31,17 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
         TipoDocumentoId = tipoDocumentoId;
     }
 
+    /// <summary>La retirada deja la proyección sin estado y actualiza su revisión sin escribir historial.</summary>
     public CambioCumplimientoInbound? Aplicar(
         string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha, bool revelaSalud = false)
     {
+        if (ContratoAccesoId == Guid.Empty || ParticipacionId == Guid.Empty
+            || EmpresaContratistaId == Guid.Empty || TipoDocumentoId == Guid.Empty)
+            throw new InvalidOperationException(
+                "El cumplimiento requiere identificar el contrato de acceso, la Participación, la Empresa contratista y el tipo de documento.");
+        if (estado is null && (causa is not null || vencimiento is not null))
+            throw new ArgumentException("La retirada de un requisito no admite causa ni vencimiento.");
+
         var soloEstadoActual = SoloEstadoActual || revelaSalud;
         if (soloEstadoActual)
         {
@@ -49,7 +57,7 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
         Vencimiento = vencimiento;
         SoloEstadoActual = soloEstadoActual;
         Revision++;
-        return SoloEstadoActual ? null : new CambioCumplimientoInbound(this, fecha);
+        return estado is null || SoloEstadoActual ? null : new CambioCumplimientoInbound(this, fecha);
     }
 }
 

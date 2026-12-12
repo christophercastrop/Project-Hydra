@@ -41,10 +41,16 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
         contratos = await ContratoAccesoAutorizacion.VisiblesAsync(contratos, alcanceDatos, cancellationToken);
 
         var trabajador = request.TrabajadorOrigenId ?? Guid.Empty;
+        // La retirada no genera una transición. Hoy manda la proyección y para días anteriores se respetan
+        // el último día del contrato y el primer día sin Participación.
         var estados = from contrato in contratos
                       join estado in contexto.EstadosCumplimientoInbound on contrato.Id equals estado.ContratoAccesoId
                       where estado.ParticipacionId == request.ParticipacionId && estado.TrabajadorOrigenId == trabajador
                           && estado.TipoDocumentoId == request.TipoDocumentoId
+                          && (estado.Estado != null || (request.Fecha < hoy
+                              && (contrato.FechaFin == null || request.Fecha <= contrato.FechaFin)
+                              && (contrato.FechaCierreReal == null || request.Fecha <= contrato.FechaCierreReal)
+                              && !contrato.Participaciones.Any(p => p.Id == estado.ParticipacionId && p.FechaRetirada <= request.Fecha)))
                       select estado;
         var historial = from estado in estados
                         join cambio in contexto.CambiosCumplimientoInbound on estado.Id equals cambio.EstadoCumplimientoId

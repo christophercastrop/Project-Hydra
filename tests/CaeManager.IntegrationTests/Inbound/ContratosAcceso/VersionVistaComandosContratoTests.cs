@@ -29,6 +29,28 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 
 public partial class ContratosAccesoBajoRuntimeTests
 {
+    [Fact]
+    public async Task Editar_el_fin_carga_las_participaciones_e_identifica_la_que_impide_acortarlo()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        Guid participacionId;
+        Guid version;
+        await using (var alta = Contexto(_propietario.Id, _administrador))
+        {
+            var contrato = await alta.ContratosAcceso.Include(c => c.Participaciones).SingleAsync(c => c.Id == _contratoVigente);
+            participacionId = contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(3)).Id;
+            await alta.SaveChangesAsync();
+            version = contrato.Version;
+        }
+
+        await using var edicion = Contexto(_propietario.Id, _administrador);
+        var resultado = await CambiarFinAsync(edicion, false, hoy, version);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.FechaFinInvalida");
+        resultado.Error.Mensaje.Should().Contain(participacionId.ToString());
+        edicion.ChangeTracker.HasChanges().Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

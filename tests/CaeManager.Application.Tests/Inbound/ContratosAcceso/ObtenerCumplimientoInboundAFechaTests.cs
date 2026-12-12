@@ -48,6 +48,31 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         resultado.Should().Be(devuelveEstado ? new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy) : null);
     }
 
+    [Fact]
+    public async Task La_retirada_sin_transicion_conserva_el_estado_anterior_solo_hasta_la_vispera_de_la_retirada_de_la_participacion()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var ayer = hoy.AddDays(-1);
+        var inicio = ayer.AddDays(-1);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
+        var participacion = contrato.AnadirParticipacion(Guid.NewGuid(), inicio);
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, Guid.NewGuid());
+        var cambio = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, inicio)!;
+        contrato.RetirarParticipacionPorId(participacion.Id, ayer, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(hoy));
+        estado.Aplicar(null, null, null, ayer).Should().BeNull();
+        var contratos = new ContratosAccesoQueryContextFalso();
+        contratos.ListaContratos.Add(contrato);
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(new Historial(estado, cambio), contratos,
+            new AlcancePorAsignacionDeCartera(true, true, contrato.ClienteEmpresarialId, contrato.CentroId),
+            new Autorizacion(CapacidadInbound.ValidarInbound), new RelojFijo(hoy));
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, inicio);
+
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, null));
+        (await handler.Handle(consulta with { Fecha = ayer }, CancellationToken.None)).Should().BeNull();
+        (await handler.Handle(consulta with { Fecha = hoy }, CancellationToken.None)).Should().BeNull();
+    }
+
     private sealed class AlcancePorAsignacionDeCartera(bool tenantEntero, bool ladoGestion, Guid clienteEmpresarialId, Guid centroId)
         : AlcanceDatosServiceFalso(tieneAccesoTotal: false, ladoDeGestion: ladoGestion,
             clienteIdsVisibles: [clienteEmpresarialId], centroIdsVisibles: [centroId]), IAlcanceDatosService
