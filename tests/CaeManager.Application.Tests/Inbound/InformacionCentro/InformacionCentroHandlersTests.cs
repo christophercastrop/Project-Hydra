@@ -221,6 +221,27 @@ public class InformacionCentroHandlersTests : IDisposable
     }
 
     /// <summary>
+    /// La perdedora de dos publicaciones simultáneas de una versión: el contexto traduce su rechazo a
+    /// <see cref="DbUpdateConcurrencyException"/> (también el del disparador de sustitución irreversible). Con el pipeline,
+    /// el Tenant TCE recibe el conflicto de concurrencia, no un 500, y el PDF que no llegó a publicarse se borra.
+    /// </summary>
+    [Fact]
+    public async Task La_publicacion_perdedora_de_una_version_es_un_conflicto_y_su_PDF_se_borra()
+    {
+        var documento = DocumentoPublicado();
+        _unidad.ExcepcionAlGuardar = new DbUpdateConcurrencyException("otra publicación ya sustituyó la versión vigente");
+        var comando = new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva);
+        var handler = PublicarVersion();
+
+        var resultado = await new ConcurrenciaBehavior<PublicarVersionInformacionCentroCommand, Result<Guid>>()
+            .Handle(comando, ct => handler.Handle(comando, ct), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _almacen.ArchivosGuardados.Should().Be(0, "el PDF de la publicación que perdió no se queda en el almacén");
+    }
+
+    /// <summary>
     /// Revisión de la #435 (MEDIA): una excepción que no es de EF puede llegar con el alta ya confirmada (al restaurar el
     /// contexto RLS después del COMMIT, un corte durante el COMMIT o una cancelación). El PDF no se borra: un huérfano es
     /// inocuo y una versión publicada sin archivo no se puede descargar.

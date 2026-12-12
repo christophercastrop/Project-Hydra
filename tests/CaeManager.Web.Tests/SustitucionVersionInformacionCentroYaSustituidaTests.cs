@@ -10,8 +10,8 @@ namespace CaeManager.Web.Tests;
 /// Qué rechazo de la base traduce <c>CaeManagerDbContext.SaveChangesAsync</c> al conflicto de concurrencia de la publicación
 /// de una versión de la Información del Centro: solo el 23514 del disparador de sustitución irreversible, con su nombre como
 /// restricción y su función en el contexto de PL/pgSQL. Cualquier otro 23514, el de otro disparador o cualquier otro código
-/// sigue siendo un error. La carrera con la base real la prueba <c>PublicacionCentroTceBajoRuntimeTests</c> en la suite de
-/// integración.
+/// sigue siendo un error. Con la base real, <c>InformacionCentroBajoRuntimeTests</c> (suite de integración) comprueba que el
+/// rechazo cumple el predicado y que una publicación con el token ya obsoleto sale como conflicto de concurrencia.
 /// </summary>
 public class SustitucionVersionInformacionCentroYaSustituidaTests
 {
@@ -50,6 +50,9 @@ public class SustitucionVersionInformacionCentroYaSustituidaTests
     // El contexto del disparador sin su nombre como restricción.
     [InlineData(PostgresErrorCodes.CheckViolation, DelDisparador, null)]
     [InlineData(PostgresErrorCodes.CheckViolation, DelDisparador, "CK_VersionesInformacionCentro_Estado")]
+    // Otra restricción que empieza igual, o el nombre con otra caja: la comparación es exacta.
+    [InlineData(PostgresErrorCodes.CheckViolation, DelDisparador, "TR_VersionesInformacionCentro_SustitucionIrreversible_Otra")]
+    [InlineData(PostgresErrorCodes.CheckViolation, DelDisparador, "tr_versionesinformacioncentro_sustitucionirreversible")]
     // El nombre del disparador sin el contexto de su función.
     [InlineData(PostgresErrorCodes.CheckViolation, null, Disparador)]
     // Otra función con el mismo prefijo.

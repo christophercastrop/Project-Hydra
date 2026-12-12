@@ -644,6 +644,43 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
             .Should().BeTrue(error.Where);
     }
 
+    /// <summary>
+    /// La perdedora de dos publicaciones que leyeron el mismo token, sin barrera: en su lote, el UPDATE del documento con el
+    /// token viejo no afecta a ninguna fila y el disparador rechaza el UPDATE de la versión ya sustituida antes de que EF lo
+    /// compruebe. El contexto lo traduce al conflicto de concurrencia (no al nativo del token, que nunca llega a salir) y
+    /// descarta el lote fallido; la ganadora queda como única versión nueva.
+    /// </summary>
+    [Fact]
+    public async Task Publicar_una_version_sobre_otra_ya_publicada_con_el_mismo_token_es_un_conflicto_de_concurrencia()
+    {
+        await using var perdedora = Contexto(_tce.Id);
+        var leido = await perdedora.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+
+        Guid ganadora;
+        await using (var otra = Contexto(_tce.Id))
+        {
+            var documento = await otra.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            ganadora = documento.PublicarVersion(Archivo('a'), "Gana", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+            await otra.SaveChangesAsync();
+        }
+
+        leido.PublicarVersion(Archivo('b'), "Pierde", _usuarioTce, DateTime.UtcNow, _hoy);
+        var error = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => perdedora.SaveChangesAsync());
+
+        error.InnerException.Should().BeOfType<DbUpdateException>()
+            .Which.InnerException.Should().BeOfType<PostgresException>()
+            .Which.ConstraintName.Should().Be(CaeManagerDbContext.DisparadorSustitucionIrreversibleInformacionCentro);
+        perdedora.ChangeTracker.Entries()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Should().BeEmpty("el lote rechazado no se reintenta en un guardado posterior del mismo contexto");
+
+        await using var comprobacion = Contexto(_tce.Id);
+        var guardado = await comprobacion.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+        guardado.Versiones.Should().HaveCount(2);
+        guardado.VersionVigente.Id.Should().Be(ganadora);
+        guardado.VersionVigente.Cambio.Should().Be("Gana");
+    }
+
     [Fact]
     public async Task Con_EXECUTE_y_sin_contexto_firmado_fallan_cerradas()
     {

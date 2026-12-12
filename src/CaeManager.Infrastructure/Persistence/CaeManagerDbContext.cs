@@ -828,6 +828,8 @@ public partial class CaeManagerDbContext(
             // del documento, solo que la base lo detecta antes. En el lote, el UPDATE del documento con el token viejo afecta
             // a cero filas sin error y el servidor sigue con el UPDATE de la versión, cuyo disparador aborta el lote antes de
             // que EF compruebe las filas del primero: sin esta traducción, el perdedor de la carrera recibía un 500.
+            // Queda en el log: si se repite sin publicaciones simultáneas, la causa es otra escritura que el dominio no hace hoy.
+            AvisarVersionYaSustituida((Npgsql.PostgresException)ex.InnerException!);
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw new DbUpdateConcurrencyException(
                 "La versión vigente de la Información del Centro ya la sustituyó otra publicación.", ex);
@@ -842,6 +844,17 @@ public partial class CaeManagerDbContext(
         Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(
             Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<CaeManagerDbContext>(fabrica),
             "La base rechazó un ajuste de requisito con su día de negocio ({Mensaje}; {Contexto}); se responde DiaCambiado.",
+            rechazo.MessageText, rechazo.Where);
+    }
+
+    private void AvisarVersionYaSustituida(Npgsql.PostgresException rechazo)
+    {
+        var servicios = ((Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<IServiceProvider>)this).Instance;
+        if (servicios.GetService(typeof(Microsoft.Extensions.Logging.ILoggerFactory)) is not Microsoft.Extensions.Logging.ILoggerFactory fabrica)
+            return;
+        Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(
+            Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<CaeManagerDbContext>(fabrica),
+            "La base rechazó sustituir una versión de la Información del Centro ya sustituida ({Mensaje}; {Contexto}); se responde Concurrencia.Conflicto.",
             rechazo.MessageText, rechazo.Where);
     }
 
