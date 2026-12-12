@@ -192,8 +192,17 @@
     /// <summary>La página se descartó o empezó otra carga desde que se capturó <paramref name="generacion"/>.</summary>
     private bool Obsoleta(int generacion) => _descartada || generacion != _generacion;
 
-    private static LogLevel NivelDeRegistro(Exception excepcion) =>
-        excepcion is OperationCanceledException ? LogLevel.Information : LogLevel.Error;
+    /// <summary>Una cancelación no es un fallo: se anota por debajo de error. Devuelve si la excepción lo era.</summary>
+    private bool EsCancelacionRegistrada(Exception excepcion)
+    {
+        if (excepcion is not OperationCanceledException)
+        {
+            return false;
+        }
+
+        Registro.LogInformation(excepcion, "Operación cancelada en el contrato de acceso del Tenant TEC.");
+        return true;
+    }
 
     private string TituloPagina => _detalle?.Centro ?? Textos["McTitulo"];
 
@@ -246,7 +255,10 @@
                 return;
             }
 
-            Registro.Log(NivelDeRegistro(excepcion), excepcion, "No se ha podido cargar el contrato de acceso del Tenant TEC.");
+            if (!EsCancelacionRegistrada(excepcion))
+            {
+                Registro.LogError(excepcion, "No se ha podido cargar el contrato de acceso del Tenant TEC.");
+            }
             _errorCarga = true;
         }
         finally
@@ -283,7 +295,10 @@
         {
             if (!Obsoleta(generacion))
             {
-                Registro.Log(NivelDeRegistro(excepcion), excepcion, "No se ha podido comprobar si se puede retirar una asignación del contrato de acceso del Tenant TEC.");
+                if (!EsCancelacionRegistrada(excepcion))
+                {
+                    Registro.LogError(excepcion, "No se ha podido comprobar si se puede retirar una asignación del contrato de acceso del Tenant TEC.");
+                }
             }
 
             return (false, true);
@@ -363,7 +378,10 @@
                     return;
                 }
 
-                Registro.Log(NivelDeRegistro(excepcion), excepcion, "No se ha podido comprobar el estado actual de la asignación antes de retirarla.");
+                if (!EsCancelacionRegistrada(excepcion))
+                {
+                    Registro.LogError(excepcion, "No se ha podido comprobar el estado actual de la asignación antes de retirarla.");
+                }
                 _versionDialogo++;
                 Toasts.Mostrar($"{Textos["RaNoComprobadaTitulo"]} {Textos["RaNoComprobadaTexto"]}", TonoToast.Error);
                 return;
@@ -415,7 +433,10 @@
             }
             catch (Exception excepcion)
             {
-                Registro.Log(NivelDeRegistro(excepcion), excepcion, "No se ha podido confirmar la retirada de una asignación del contrato de acceso del Tenant TEC.");
+                if (!EsCancelacionRegistrada(excepcion))
+                {
+                    Registro.LogError(excepcion, "No se ha podido confirmar la retirada de una asignación del contrato de acceso del Tenant TEC.");
+                }
             }
 
             Anunciar(respuesta, actualFila, actual, Obsoleta(generacion));
