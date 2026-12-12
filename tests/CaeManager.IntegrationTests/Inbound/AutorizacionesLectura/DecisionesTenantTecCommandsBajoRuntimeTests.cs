@@ -774,6 +774,9 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             real.ObtenerAsignacionPorIdAsync(asignacionId, cancellationToken);
 
         public void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion) => real.AgregarAsignacion(asignacion);
+
+        public Task BloquearAsignacionParaRetirarAsync(Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default) =>
+            real.BloquearAsignacionParaRetirarAsync(contratoAccesoId, trabajadorId, cancellationToken);
     }
 
     /// <summary>El lector real, que se detiene en <paramref name="trasBloquear"/> después de comprobar si el contrato admite asignaciones.</summary>
