@@ -76,6 +76,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Xunit;
 
@@ -100,6 +101,14 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     private ExcepcionRequisito _excepcion = null!;
     private ActividadContrato _actividad = null!;
     private AjusteRequisitoContrato _ajuste = null!;
+    private RevocacionLecturaTenantTce _revocacionAjena = null!;
+    private static readonly byte[] Pdf = "%PDF-1.4"u8.ToArray();
+
+    // Quien envía la publicación retiene el PDF con su propia reserva del presupuesto de memoria. Los casos se rechazan antes
+    // de que el handler la amplíe; se desecha al terminar.
+    private readonly PresupuestoMemoriaDocumentos _presupuesto =
+        new(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+    private ReservaMemoriaDocumentos _reservaGuardado = null!;
 
     private static readonly AtributosRequisito Atributos = new(
         OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null,
@@ -172,9 +181,24 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             new(_credencial.Id, _asignacion.TenantId, _asignacion.TrabajadorId, "Ana Pérez"),
             VeredictoRegistroAcceso.Autorizado, ahora, ahora, autor, null, Guid.NewGuid()));
         await db.SaveChangesAsync();
+
+        // Una revocación vigente de otro Tenant TEC (Ribera) para el mismo Tenant TCE: el identificador ajeno de
+        // RestablecerLecturaTenantTce. No toca el gate de lectura de Moncayo, que solo mira las revocaciones de Moncayo.
+        await using var ribera = _escenario.Propietario(_otroTenant);
+        var usuarioRibera = await ribera.Users.IgnoreQueryFilters().Where(u => u.Email == InboundDemoSeeder.EmailUsuarioRibera)
+            .Select(u => u.Id).SingleAsync();
+        _revocacionAjena = RevocacionLecturaTenantTce.Revocar(_contrato.TenantId, usuarioRibera, ahora);
+        ribera.RevocacionesLecturaTenantTce.Add(_revocacionAjena);
+        await ribera.SaveChangesAsync();
+
+        _presupuesto.TryReservar(Pdf.Length, out _reservaGuardado).Should().BeTrue();
     }
 
-    public Task DisposeAsync() => _datos.DisposeAsync();
+    public Task DisposeAsync()
+    {
+        _reservaGuardado.Dispose();
+        return _datos.DisposeAsync();
+    }
 
     private CurrentUserServiceFalso Administrador() => new(_usuario, Roles.Administrador, _activo, papel: PapelActivo.TenantDeOrigen);
 
@@ -359,14 +383,15 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(_asignacion.Id, id => new RetirarTrabajadorContratoAccesoCommand(id));
         yield return new(c.Id, id => new DecidirContratoAccesoTecCommand(id, DecisionContratoTec.Aceptar));
         yield return new(_otroTenant, id => new DecidirTenantTceCommand(id, true));
-        yield return new(_otroTenant, id => new RestablecerLecturaTenantTceCommand(id));
+        yield return new(_revocacionAjena.Id, id => new RestablecerLecturaTenantTceCommand(c.TenantId, id));
         yield return new(_otroTenant, id => new RevocarLecturaTenantTceCommand(id));
         yield return new(trabajador, id => new DeclararPerfilTrabajadorCommand(id, "montador", [], [], "metal"));
 
         yield return new(_informacion.VersionVigente.Id, id => new AcusarInformacionCentroCommand(id, null, null));
         yield return new(c.CentroId, id => new PublicarInformacionCentroCommand(id, "Normas", TipoInformacionCentro.InformacionRiesgos,
-            ModalidadAcuseInformacion.Leido, "%PDF-1.4"u8.ToArray(), "normas.pdf"));
-        yield return new(_informacion.Id, id => new PublicarVersionInformacionCentroCommand(id, "%PDF-1.4"u8.ToArray(), "normas.pdf", "Revisión", _informacion.Version));
+            ModalidadAcuseInformacion.Leido, Pdf, "normas.pdf", _reservaGuardado));
+        yield return new(_informacion.Id, id => new PublicarVersionInformacionCentroCommand(id, Pdf, "normas.pdf", "Revisión",
+            _informacion.Version, _reservaGuardado));
         yield return new(_asignacion.AsignadaPorUsuarioId, id => new AsignarCentrosControlAccesoCommand(id, [c.CentroId]));
         yield return new(trabajador, id => new EmitirCredencialCommand(_asignacion.TenantId, id));
         yield return new(_credencial.Id, id => new RegenerarCredencialCommand(id, _credencial.Version));
