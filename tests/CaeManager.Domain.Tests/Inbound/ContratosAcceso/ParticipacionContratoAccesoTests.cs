@@ -97,15 +97,77 @@ public class ParticipacionContratoAccesoTests
     }
 
     [Fact]
-    public void Una_participacion_eliminada_no_esta_vigente_ningun_dia()
+    public void La_baja_desde_EntidadBase_no_puede_sustituir_la_retirada_ni_borrar_su_historial()
     {
-        var participacion = Contrato(Guid.NewGuid()).Participaciones.Single();
-        participacion.VigenteEn(Inicio.AddDays(1)).Should().BeTrue("control");
+        var contrato = Contrato(Guid.NewGuid());
+        var primera = contrato.Participaciones.Single();
+        var segunda = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+        var version = contrato.Version;
+        var dia = Inicio.AddDays(1);
 
-        participacion.MarcarComoEliminado(Usuario);
+        static void DarDeBaja(EntidadBase entidad) => entidad.MarcarComoEliminado(Usuario);
 
-        participacion.VigenteEn(Inicio.AddDays(1)).Should().BeFalse();
+        FluentActions.Invoking(() => DarDeBaja(segunda))
+            .Should().Throw<InvalidOperationException>();
+        contrato.Version.Should().Be(version);
+        segunda.EstaEliminado.Should().BeFalse();
+        segunda.EliminadoEnUtc.Should().BeNull();
+        segunda.EliminadoPorUsuarioId.Should().BeNull();
+        segunda.VigenteEn(dia).Should().BeTrue();
+
+        contrato.RetirarParticipacionPorId(segunda.Id, dia, Usuario, Ahora);
+        contrato.Version.Should().NotBe(version);
+        version = contrato.Version;
+        FluentActions.Invoking(() => DarDeBaja(primera))
+            .Should().Throw<InvalidOperationException>("la baja heredada está prohibida para toda participación, también la última activa");
+        FluentActions.Invoking(() => DarDeBaja(segunda))
+            .Should().Throw<InvalidOperationException>();
+        contrato.Version.Should().Be(version);
+        primera.EstaEliminado.Should().BeFalse();
+        segunda.VigenteEn(Inicio).Should().BeTrue();
+        segunda.VigenteEn(dia).Should().BeFalse();
+        segunda.RetiradaPorUsuarioId.Should().Be(Usuario);
     }
+
+    [Fact]
+    public void Una_participacion_ya_eliminada_no_cuenta_para_retirar_la_ultima_activa()
+    {
+        var contrato = Contrato(Guid.NewGuid());
+        var primera = contrato.Participaciones.Single();
+        var segunda = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+        var version = contrato.Version;
+        var dia = Inicio.AddDays(1);
+        segunda.VigenteEn(dia).Should().BeTrue("control");
+
+        // Simula una fila eliminada por SQL con el rol propietario: la aplicación no puede producirla.
+        MarcarEliminadaEnBase(segunda);
+
+        FluentActions.Invoking(() => contrato.RetirarParticipacionPorId(primera.Id, dia, Usuario, Ahora))
+            .Should().Throw<InvalidOperationException>().WithMessage("*al menos una Empresa contratista*");
+        contrato.Version.Should().Be(version);
+        segunda.VigenteEn(dia).Should().BeFalse();
+        contrato.Participaciones.Where(p => p.VigenteEn(dia)).Should().Equal(primera);
+    }
+
+    [Fact]
+    public void Una_participacion_activa_ya_eliminada_no_impide_un_alta_nueva_de_la_misma_Empresa()
+    {
+        var contrato = Contrato(Guid.NewGuid());
+        var otra = Guid.NewGuid();
+        var eliminada = contrato.AnadirParticipacion(otra, Inicio);
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(otra, Inicio))
+            .Should().Throw<InvalidOperationException>("control: la activa no eliminada sí lo impide");
+
+        // Simula una fila eliminada por SQL con el rol propietario, como admite el índice único de la base.
+        MarcarEliminadaEnBase(eliminada);
+
+        var nueva = contrato.AnadirParticipacion(otra, Inicio);
+        nueva.Should().NotBeSameAs(eliminada);
+        contrato.Participaciones.Count(p => p.EmpresaContratistaId == otra && p.EstaActiva).Should().Be(1);
+    }
+
+    private static void MarcarEliminadaEnBase(ParticipacionContratoAcceso participacion) =>
+        typeof(EntidadBase).GetProperty(nameof(EntidadBase.EstaEliminado))!.SetValue(participacion, true);
 
     [Fact]
     public void Vincular_el_contrato_refleja_el_Tenant_TEC_solo_en_las_participaciones_de_su_Empresa_contratista()

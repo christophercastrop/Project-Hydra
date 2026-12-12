@@ -18,12 +18,64 @@ using CaeManager.Infrastructure.Persistence.Interceptors;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 
 public partial class ContratosAccesoBajoRuntimeTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_la_participacion_ya_empezo_segun_la_base_anular_o_retirar_antes_del_alta_devuelve_transicion_no_permitida(bool anular)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
+        await using var db = ContextoAuditado(tenant, usuario, _administrador);
+        (await db.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+        var hoy = await db.Database.SqlQueryRaw<DateOnly>("SELECT (now() AT TIME ZONE 'Europe/Madrid')::date AS \"Value\"").SingleAsync();
+        var repositorio = new ContratoAccesoRepository(db);
+        var contrato = (await repositorio.ObtenerConParticipacionesPorIdAsync(_contratoVigente))!;
+        var id = contrato.AnadirParticipacion(_segundaContratista, hoy).Id;
+        await db.SaveChangesAsync();
+        var version = contrato.Version;
+        var trazas = await db.RegistrosAuditoria.CountAsync();
+        db.ChangeTracker.Clear();
+
+        // Ayer al mediodía el dominio acepta las dos vías de anulación. Solo la base ve el alta ya iniciada.
+        var ayer = hoy.AddDays(-1);
+        var reloj = new RelojParticipaciones(new DateTimeOffset(ayer.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero));
+        var ambito = new AlcanceDatosService(db, usuario, tenant, new SesionPrivilegiadaAusente());
+        var permiso = new AutorizacionInbound(usuario);
+        PostgresException? rechazo = null;
+        db.SaveChangesFailed += (_, fallo) => rechazo = fallo.Exception.InnerException as PostgresException;
+        var resultado = anular
+            ? await EscrituraConFechaContrato.EjecutarAsync(db,
+                new AnularParticipacionContratoAccesoCommand(_contratoVigente, id, version),
+                new AnularParticipacionContratoAccesoCommandHandler(repositorio, ambito, db, usuario, tenant, reloj, permiso))
+            : await EscrituraConFechaContrato.EjecutarAsync(db,
+                new RetirarParticipacionContratoAccesoCommand(_contratoVigente, id, ayer, version),
+                new RetirarParticipacionContratoAccesoCommandHandler(repositorio, ambito, db, usuario, tenant, reloj, permiso));
+
+        rechazo.Should().Match<PostgresException>(e => e.SqlState == PostgresErrorCodes.CheckViolation
+            && e.ConstraintName == "TR_ParticipacionesContratoAcceso_SalidaIrreversible");
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida");
+        resultado.Error.Mensaje.Should().Be("La Empresa contratista ya ha empezado en el contrato de acceso: su participación se retira, no se anula.");
+        db.ChangeTracker.HasChanges().Should().BeFalse();
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        var fila = await lectura.ParticipacionesContratoAcceso.SingleAsync(p => p.Id == id);
+        fila.Estado.Should().Be(EstadoParticipacionContrato.Activa);
+        fila.FechaRetirada.Should().BeNull();
+        (await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente)).Version.Should().Be(version);
+        (await lectura.RegistrosAuditoria.CountAsync()).Should().Be(trazas);
+    }
+
+    private sealed class RelojParticipaciones(DateTimeOffset ahora) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => ahora;
+    }
+
     [Fact]
     public async Task Anadir_retirar_y_anular_respetan_el_Tenant_propietario()
     {
