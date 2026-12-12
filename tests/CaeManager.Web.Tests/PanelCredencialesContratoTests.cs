@@ -648,8 +648,9 @@ public class PanelCredencialesContratoTests : BunitContext
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
-            await Task.Yield();
+            // Se anota antes de ceder: así un test puede comprobar justo después de un Render que una petición no salió.
             Enviadas.Add(request);
+            await Task.Yield();
             if (request is EmitirCredencialCommand && PuertaEmitir is { } puerta)
                 await puerta.Task;
             object respuesta = request switch

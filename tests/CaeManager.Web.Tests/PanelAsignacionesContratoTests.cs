@@ -368,6 +368,92 @@ public class PanelAsignacionesContratoTests : BunitContext
         Toasts.Should().BeEmpty();
     }
 
+    /// <summary>
+    /// La lista decía que cabían todas, pero la función responde que la segunda ya no cabe: queda pendiente, el bloque no la
+    /// reenvía con SuperarCupo ni abre el diálogo de superar el máximo, y el aviso lo dice.
+    /// </summary>
+    [Fact]
+    public async Task En_bloque_si_la_funcion_dice_que_una_no_cabe_queda_pendiente_sin_superar_el_maximo()
+    {
+        _mediador.Lectura = Lista();
+        _mediador.Respuesta = d => d.AsignacionId == Daniel
+            ? Result.Fallo<ResultadoDecisionAsignacionTrabajador>(DecisionAsignacionTrabajadorErrores.SuperaCupo)
+            : Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada);
+        var cut = Panel();
+        Marcar(cut, Marina);
+        Marcar(cut, Daniel);
+
+        await PulsarAsync(cut, "Confirmar 2 asignaciones");
+
+        Decisiones.Should().HaveCount(2).And.OnlyContain(d => !d.SuperarCupo);
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        Toasts.Should().Contain("Has confirmado 1 de 2 asignaciones.").And.Contain("La de Daniel Ortín Sanz queda pendiente: no cabe en el máximo del contrato.");
+    }
+
+    [Fact]
+    public async Task En_bloque_con_el_maximo_lleno_no_cabe_ninguna_y_solo_se_puede_cancelar()
+    {
+        _mediador.Lectura = Lista();
+        var cut = Panel(cupo: 1);
+        Marcar(cut, Marina);
+        Marcar(cut, Daniel);
+
+        await PulsarAsync(cut, "Confirmar 2 asignaciones");
+
+        var dialogo = cut.Find("[role=dialog]");
+        dialogo.TextContent.Should().Contain("No cabe ninguna de las 2 asignaciones seleccionadas").And.NotContain("caben 0");
+        dialogo.QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().NotContain(t => t.StartsWith("Confirmar", StringComparison.Ordinal));
+        Decisiones.Should().BeEmpty();
+    }
+
+    /// <summary>Una excepción a mitad de bloque no oculta lo ya confirmado: se sigue, se relee y el aviso dice qué cambió.</summary>
+    [Fact]
+    public async Task En_bloque_una_excepcion_en_una_no_dice_que_no_cambio_nada()
+    {
+        _mediador.Lectura = Lista();
+        _mediador.Respuesta = d => d.AsignacionId == Daniel
+            ? throw new InvalidOperationException("se cortó la conexión")
+            : Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada);
+        var cut = Panel();
+        Marcar(cut, Marina);
+        Marcar(cut, Daniel);
+
+        await PulsarAsync(cut, "Confirmar 2 asignaciones");
+
+        Toasts.Should().Contain("Has confirmado 1 de 2 asignaciones.").And.Contain("La de Daniel Ortín Sanz no se ha podido confirmar.");
+        cut.Markup.Should().NotContain("No se ha cambiado nada.");
+        _decididas.Should().Be(1);
+        _mediador.Enviadas.OfType<ObtenerAsignacionesContratoAccesoQuery>().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Con_una_decision_en_vuelo_un_segundo_clic_no_envia_otra()
+    {
+        _mediador.Lectura = Lista();
+        _mediador.Puerta = new TaskCompletionSource();
+        var cut = Panel();
+
+        var primero = PulsarEnFilaAsync(FilaDe(cut, Raul), "Confirmar asignación");
+        cut.WaitForAssertion(() => Decisiones.Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        await PulsarEnFilaAsync(FilaDe(cut, Marina), "Confirmar asignación");
+        _mediador.Puerta.SetResult();
+        await primero;
+
+        Decisiones.Should().ContainSingle().Which.AsignacionId.Should().Be(Raul);
+    }
+
+    [Fact]
+    public async Task Al_filtrar_la_seleccion_se_queda_con_lo_que_se_ve()
+    {
+        _mediador.Lectura = Lista();
+        var cut = Panel();
+        Marcar(cut, Marina);
+
+        await cut.Find("button[data-estado=Confirmada]").ClickAsync(new MouseEventArgs());
+
+        cut.FindAll("[data-pieza=asignaciones-lote]").Should().BeEmpty("la barra no confirma filas que no se ven");
+    }
+
     // ------------------------------------------------------------ La ficha del contrato
 
     /// <summary>
@@ -405,12 +491,17 @@ public class PanelAsignacionesContratoTests : BunitContext
         /// <summary>Tras una decisión con éxito: la lectura que verá la relectura siguiente.</summary>
         public Action<DecidirAsignacionTrabajadorCommand>? TrasDecidir { get; set; }
 
+        /// <summary>Retiene cada decisión hasta que el test la suelta: deja una operación en vuelo.</summary>
+        public TaskCompletionSource? Puerta { get; set; }
+
         public ListaSegura<object> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
-            await Task.Yield();
             Enviadas.Add(request);
+            await Task.Yield();
+            if (request is DecidirAsignacionTrabajadorCommand && Puerta is { } puerta)
+                await puerta.Task;
             object? respuesta = request switch
             {
                 ObtenerAsignacionesContratoAccesoQuery => Lectura,

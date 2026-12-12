@@ -210,10 +210,18 @@ else
 @if (_bloque.Count > 0)
 {
     var caben = CabenDe(_bloque.Count);
+    @* Con el máximo ya lleno no cabe ninguna: no se dice «solo caben 0», se dice que no cabe ninguna y solo se puede cancelar. *@
+    var tituloBloque = caben == 0
+        ? Textos["AsigBloqueNingunaTitulo", _bloque.Count].Value
+        : Singular(caben, Textos["AsigBloqueTituloUna"], Textos["AsigBloqueTitulo", caben]);
+    var avisoBloque = caben == 0
+        ? Textos["AsigBloqueNingunaAviso"].Value
+        : Singular(caben, Textos["AsigBloqueAvisoUna", _bloque.Count], Textos["AsigBloqueAviso", caben, _bloque.Count]);
+    var ayudaBloque = caben == 0 ? Textos["AsigBloqueNingunaAyuda"].Value : Textos["AsigBloqueAyuda", _bloque.Count - caben].Value;
     <Modal Visible="_dialogo == Dialogo.Bloque" VisibleChanged="CerrarDialogo" Sobretitulo="@Textos["AsigMaxSobretitulo"]"
-           Titulo="@Singular(caben, Textos["AsigBloqueTituloUna"], Textos["AsigBloqueTitulo", caben])" Bloqueante="_enProgreso">
+           Titulo="@tituloBloque" Bloqueante="_enProgreso">
         <ChildContent>
-            <p class="inbound-aviso" role="alert" data-pieza="aviso-bloque"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@Singular(caben, Textos["AsigBloqueAvisoUna", _bloque.Count], Textos["AsigBloqueAviso", caben, _bloque.Count])</strong> @Textos["AsigBloqueAvisoTexto", Confirmadas, Cupo ?? 0]</span></p>
+            <p class="inbound-aviso" role="alert" data-pieza="aviso-bloque"><Icono Nombre="advertencia" Tamano="TamanoIcono.Pequeno" /><span><strong>@avisoBloque</strong> @Textos["AsigBloqueAvisoTexto", Confirmadas, Cupo ?? 0]</span></p>
             <ul class="asignaciones-bloque" data-pieza="bloque-asignaciones">
                 @foreach (var (entrada, posicion) in _bloque.Select((b, p) => (b, p)))
                 {
@@ -221,7 +229,7 @@ else
                     <li data-entra="@(entra ? "si" : "no")"><strong>@NombreDe(entrada)</strong> <span class="inbound-secundario">@(entra ? Textos["AsigBloqueSeConfirma"] : Textos["AsigBloqueQuedaPendiente"])</span></li>
                 }
             </ul>
-            <p class="inbound-secundario">@Textos["AsigBloqueAyuda", _bloque.Count - caben]</p>
+            <p class="inbound-secundario">@ayudaBloque</p>
             <AvisoFormulario Mensaje="@_error" />
         </ChildContent>
         <Pie>

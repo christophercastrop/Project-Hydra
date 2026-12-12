@@ -931,22 +931,22 @@
     <value>No hemos podido cargar las asignaciones</value>
   </data>
   <data name="AsigVacioTitulo" xml:space="preserve">
-    <value>{0} aÃºn no ha asignado Trabajadores</value>
+    <value>{0} aún no ha asignado Trabajadores</value>
   </data>
   <data name="AsigVacioTexto" xml:space="preserve">
-    <value>Cuando lo haga, aparecerÃ¡n aquÃ­ para que las confirmes o las rechaces. Hasta entonces no ves ningÃºn Trabajador de este contrato.</value>
+    <value>Cuando lo haga, aparecerán aquí para que las confirmes o las rechaces. Hasta entonces no ves ningún Trabajador de este contrato.</value>
   </data>
   <data name="AsigSoloLectura" xml:space="preserve">
-    <value>Esta decisiÃ³n solo la puede tomar una persona con su propia cuenta y permiso de gestiÃ³n, no en nombre de otra ni desde un acceso de soporte. Puedes ver las asignaciones, pero no decidirlas.</value>
+    <value>Esta decisión solo la puede tomar una persona con su propia cuenta y permiso de gestión, no en nombre de otra ni desde un acceso de soporte. Puedes ver las asignaciones, pero no decidirlas.</value>
   </data>
   <data name="AsigAvisoPorDecidirUna" xml:space="preserve">
-    <value>Tienes 1 asignaciÃ³n por decidir.</value>
+    <value>Tienes 1 asignación por decidir.</value>
   </data>
   <data name="AsigAvisoPorDecidir" xml:space="preserve">
     <value>Tienes {0} asignaciones por decidir.</value>
   </data>
   <data name="AsigAvisoPorDecidirTexto" xml:space="preserve">
-    <value>Hasta que las confirmes solo ves el nombre de esos Trabajadores, no su DNI ni sus documentos. Una asignaciÃ³n pendiente no ocupa el mÃ¡ximo del contrato.</value>
+    <value>Hasta que las confirmes solo ves el nombre de esos Trabajadores, no su DNI ni sus documentos. Una asignación pendiente no ocupa el máximo del contrato.</value>
   </data>
   <data name="AsigTodasDecididas" xml:space="preserve">
     <value>No tienes asignaciones por decidir en este contrato.</value>
@@ -958,7 +958,7 @@
     <value>{0} de {1}</value>
   </data>
   <data name="AsigMetricaMaximo" xml:space="preserve">
-    <value>MÃ¡ximo del contrato</value>
+    <value>Máximo del contrato</value>
   </data>
   <data name="AsigMetricaPorDecidir" xml:space="preserve">
     <value>Por decidir</value>
@@ -976,7 +976,7 @@
     <value>Asignaciones de Trabajadores al contrato</value>
   </data>
   <data name="AsigFiltroEtiqueta" xml:space="preserve">
-    <value>Estado de la asignaciÃ³n</value>
+    <value>Estado de la asignación</value>
   </data>
   <data name="AsigFiltroTodas" xml:space="preserve">
     <value>Todas</value>
@@ -991,34 +991,34 @@
     <value>Rechazadas</value>
   </data>
   <data name="AsigLoteSeleccionadaUna" xml:space="preserve">
-    <value>1 asignaciÃ³n seleccionada</value>
+    <value>1 asignación seleccionada</value>
   </data>
   <data name="AsigLoteSeleccionadas" xml:space="preserve">
     <value>{0} asignaciones seleccionadas</value>
   </data>
   <data name="AsigLoteAyuda" xml:space="preserve">
-    <value>Solo se pueden seleccionar las que estÃ¡n por decidir.</value>
+    <value>Solo se pueden seleccionar las que están por decidir.</value>
   </data>
   <data name="AsigLoteConfirmarUna" xml:space="preserve">
-    <value>Confirmar 1 asignaciÃ³n</value>
+    <value>Confirmar 1 asignación</value>
   </data>
   <data name="AsigLoteConfirmar" xml:space="preserve">
     <value>Confirmar {0} asignaciones</value>
   </data>
   <data name="AsigLoteQuitar" xml:space="preserve">
-    <value>Quitar selecciÃ³n</value>
+    <value>Quitar selección</value>
   </data>
   <data name="AsigSeleccionarTodas" xml:space="preserve">
     <value>Seleccionar todas las asignaciones por decidir</value>
   </data>
   <data name="AsigSeleccionarFila" xml:space="preserve">
-    <value>Seleccionar la asignaciÃ³n de {0}</value>
+    <value>Seleccionar la asignación de {0}</value>
   </data>
   <data name="AsigColDocumento" xml:space="preserve">
     <value>Documento</value>
   </data>
   <data name="AsigColAsignacion" xml:space="preserve">
-    <value>AsignaciÃ³n</value>
+    <value>Asignación</value>
   </data>
   <data name="AsigColFechas" xml:space="preserve">
     <value>Fechas</value>
@@ -1051,16 +1051,16 @@
     <value>Rechazada el {0}</value>
   </data>
   <data name="AsigConfirmar" xml:space="preserve">
-    <value>Confirmar asignaciÃ³n</value>
+    <value>Confirmar asignación</value>
   </data>
   <data name="AsigRechazar" xml:space="preserve">
-    <value>Rechazar asignaciÃ³n</value>
+    <value>Rechazar asignación</value>
   </data>
   <data name="AsigMasAcciones" xml:space="preserve">
-    <value>MÃ¡s acciones de la asignaciÃ³n de {0}</value>
+    <value>Más acciones de la asignación de {0}</value>
   </data>
   <data name="AsigMenuTitulo" xml:space="preserve">
-    <value>AsignaciÃ³n confirmada</value>
+    <value>Asignación confirmada</value>
   </data>
   <data name="AsigRechazadaReasignar" xml:space="preserve">
     <value>{0} tiene que volver a asignarla</value>
@@ -1069,16 +1069,16 @@
     <value>{0} de {1} Trabajadores</value>
   </data>
   <data name="AsigMaxSobretitulo" xml:space="preserve">
-    <value>Supera el mÃ¡ximo del contrato</value>
+    <value>Supera el máximo del contrato</value>
   </data>
   <data name="AsigMaxTitulo" xml:space="preserve">
-    <value>Â¿Confirmar la asignaciÃ³n de {0}?</value>
+    <value>¿Confirmar la asignación de {0}?</value>
   </data>
   <data name="AsigMaxAvisoTitulo" xml:space="preserve">
-    <value>Confirmarla supera el mÃ¡ximo de Trabajadores del contrato.</value>
+    <value>Confirmarla supera el máximo de Trabajadores del contrato.</value>
   </data>
   <data name="AsigMaxAvisoTexto" xml:space="preserve">
-    <value>Hoy hay {0} de {1} asignaciones confirmadas; con esta serÃ­an {2} de {1}.</value>
+    <value>Hoy hay {0} de {1} asignaciones confirmadas; con esta serían {2} de {1}.</value>
   </data>
   <data name="AsigDatoContrato" xml:space="preserve">
     <value>Contrato</value>
@@ -1090,55 +1090,55 @@
     <value>Confirmadas</value>
   </data>
   <data name="AsigMaxPasaria" xml:space="preserve">
-    <value>PasarÃ­a de {0} de {1} a {2} de {1}</value>
+    <value>Pasaría de {0} de {1} a {2} de {1}</value>
   </data>
   <data name="AsigMaxAyuda" xml:space="preserve">
-    <value>Puedes confirmarla igualmente. Si no, dÃ©jala pendiente y amplÃ­a antes el mÃ¡ximo del contrato.</value>
+    <value>Puedes confirmarla igualmente. Si no, déjala pendiente y amplía antes el máximo del contrato.</value>
   </data>
   <data name="AsigMaxBoton" xml:space="preserve">
-    <value>Confirmar y superar el mÃ¡ximo</value>
+    <value>Confirmar y superar el máximo</value>
   </data>
   <data name="AsigRechSobretitulo" xml:space="preserve">
-    <value>No se puede confirmar despuÃ©s</value>
+    <value>No se puede confirmar después</value>
   </data>
   <data name="AsigRechTitulo" xml:space="preserve">
-    <value>Â¿Rechazar la asignaciÃ³n de {0}?</value>
+    <value>¿Rechazar la asignación de {0}?</value>
   </data>
   <data name="AsigRechAvisoTitulo" xml:space="preserve">
-    <value>La asignaciÃ³n no se podrÃ¡ confirmar otra vez.</value>
+    <value>La asignación no se podrá confirmar otra vez.</value>
   </data>
   <data name="AsigRechAvisoTexto" xml:space="preserve">
-    <value>Si cambias de opiniÃ³n, {0} tendrÃ¡ que asignar de nuevo al Trabajador.</value>
+    <value>Si cambias de opinión, {0} tendrá que asignar de nuevo al Trabajador.</value>
   </data>
   <data name="AsigRechNotaFecha" xml:space="preserve">
-    <value>{0} verÃ¡ la asignaciÃ³n como rechazada y la fecha.</value>
+    <value>{0} verá la asignación como rechazada y la fecha.</value>
   </data>
   <data name="AsigRechNotaMotivo" xml:space="preserve">
-    <value>No se le indica ningÃºn motivo.</value>
+    <value>No se le indica ningún motivo.</value>
   </data>
   <data name="AsigRechNotaDemas" xml:space="preserve">
-    <value>No cambian las demÃ¡s asignaciones del contrato.</value>
+    <value>No cambian las demás asignaciones del contrato.</value>
   </data>
   <data name="AsigRechConfAvisoTitulo" xml:space="preserve">
-    <value>DejarÃ¡s de ver sus documentos por este contrato.</value>
+    <value>Dejarás de ver sus documentos por este contrato.</value>
   </data>
   <data name="AsigRechConfAvisoTexto" xml:space="preserve">
-    <value>Y no se podrÃ¡ confirmar otra vez: {0} tendrÃ¡ que asignarla de nuevo.</value>
+    <value>Y no se podrá confirmar otra vez: {0} tendrá que asignarla de nuevo.</value>
   </data>
   <data name="AsigDatoConfirmadaEl" xml:space="preserve">
     <value>Confirmada el</value>
   </data>
   <data name="AsigRechConfPasarian" xml:space="preserve">
-    <value>PasarÃ­an de {0} de {1} a {2} de {1}</value>
+    <value>Pasarían de {0} de {1} a {2} de {1}</value>
   </data>
   <data name="AsigRechConfNota" xml:space="preserve">
-    <value>{0} verÃ¡ la asignaciÃ³n como rechazada y la fecha, sin motivo.</value>
+    <value>{0} verá la asignación como rechazada y la fecha, sin motivo.</value>
   </data>
   <data name="AsigBloqueTituloUna" xml:space="preserve">
-    <value>Â¿Confirmar solo la asignaciÃ³n que cabe?</value>
+    <value>¿Confirmar solo la asignación que cabe?</value>
   </data>
   <data name="AsigBloqueTitulo" xml:space="preserve">
-    <value>Â¿Confirmar solo las {0} asignaciones que caben?</value>
+    <value>¿Confirmar solo las {0} asignaciones que caben?</value>
   </data>
   <data name="AsigBloqueAvisoUna" xml:space="preserve">
     <value>Solo cabe 1 de las {0} seleccionadas.</value>
@@ -1156,43 +1156,43 @@
     <value>Queda pendiente</value>
   </data>
   <data name="AsigBloqueAyuda" xml:space="preserve">
-    <value>Para confirmar las otras {0} superando el mÃ¡ximo, hazlo una a una desde la lista, con confirmaciÃ³n expresa.</value>
+    <value>Para confirmar las otras {0} superando el máximo, hazlo una a una desde la lista, con confirmación expresa.</value>
   </data>
   <data name="AsigErrRetiradaTitulo" xml:space="preserve">
-    <value>La Empresa contratista ya retirÃ³ esta asignaciÃ³n.</value>
+    <value>La Empresa contratista ya retiró esta asignación.</value>
   </data>
   <data name="AsigErrRetiradaTexto" xml:space="preserve">
     <value>Ya no aparece en la lista: no hace falta decidir nada.</value>
   </data>
   <data name="AsigErrYaRechazadaTitulo" xml:space="preserve">
-    <value>Esta asignaciÃ³n ya estÃ¡ rechazada y no se puede confirmar.</value>
+    <value>Esta asignación ya está rechazada y no se puede confirmar.</value>
   </data>
   <data name="AsigErrYaRechazadaTexto" xml:space="preserve">
     <value>La Empresa contratista tiene que volver a asignar al Trabajador.</value>
   </data>
   <data name="AsigErrNoEncontradaTitulo" xml:space="preserve">
-    <value>No encontramos esta asignaciÃ³n entre las de tus contratos de acceso.</value>
+    <value>No encontramos esta asignación entre las de tus contratos de acceso.</value>
   </data>
   <data name="AsigErrNoEncontradaTexto" xml:space="preserve">
     <value>Actualiza la lista.</value>
   </data>
   <data name="AsigErrGenericoTitulo" xml:space="preserve">
-    <value>No hemos podido guardar la decisiÃ³n.</value>
+    <value>No hemos podido guardar la decisión.</value>
   </data>
   <data name="AsigErrGenericoTexto" xml:space="preserve">
-    <value>No se ha cambiado nada. IntÃ©ntalo de nuevo.</value>
+    <value>No se ha cambiado nada. Inténtalo de nuevo.</value>
   </data>
   <data name="AsigToastConfirmada" xml:space="preserve">
-    <value>Has confirmado la asignaciÃ³n de {0}. Ya ves su DNI y sus documentos.</value>
+    <value>Has confirmado la asignación de {0}. Ya ves su DNI y sus documentos.</value>
   </data>
   <data name="AsigToastRechazada" xml:space="preserve">
-    <value>Has rechazado la asignaciÃ³n de {0}.</value>
+    <value>Has rechazado la asignación de {0}.</value>
   </data>
   <data name="AsigToastSinCambiosConfirmada" xml:space="preserve">
-    <value>La asignaciÃ³n de {0} ya estaba confirmada. No se ha cambiado nada.</value>
+    <value>La asignación de {0} ya estaba confirmada. No se ha cambiado nada.</value>
   </data>
   <data name="AsigToastSinCambiosRechazada" xml:space="preserve">
-    <value>La asignaciÃ³n de {0} ya estaba rechazada. No se ha cambiado nada.</value>
+    <value>La asignación de {0} ya estaba rechazada. No se ha cambiado nada.</value>
   </data>
   <data name="AsigToastLote" xml:space="preserve">
     <value>Has confirmado {0} asignaciones. Quedan {1} de {2} confirmadas.</value>
@@ -1204,12 +1204,21 @@
     <value>Has confirmado {0} de {1} asignaciones.</value>
   </data>
   <data name="AsigToastLoteRetirada" xml:space="preserve">
-    <value>La de {0} ya la habÃ­a retirado la Empresa contratista.</value>
+    <value>La de {0} ya la había retirado la Empresa contratista.</value>
   </data>
   <data name="AsigToastLotePendiente" xml:space="preserve">
-    <value>La de {0} queda pendiente: no cabe en el mÃ¡ximo del contrato.</value>
+    <value>La de {0} queda pendiente: no cabe en el máximo del contrato.</value>
   </data>
   <data name="AsigToastLoteNoConfirmada" xml:space="preserve">
     <value>La de {0} no se ha podido confirmar.</value>
+  </data>
+  <data name="AsigBloqueNingunaTitulo" xml:space="preserve">
+    <value>No cabe ninguna de las {0} asignaciones seleccionadas</value>
+  </data>
+  <data name="AsigBloqueNingunaAviso" xml:space="preserve">
+    <value>Confirmarlas supera el máximo de Trabajadores del contrato.</value>
+  </data>
+  <data name="AsigBloqueNingunaAyuda" xml:space="preserve">
+    <value>Para confirmarlas superando el máximo, hazlo una a una desde la lista, con confirmación expresa.</value>
   </data>
 </root>

@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
@@ -36,7 +37,10 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 ///
 /// <para>
 /// <b>Huecos declarados.</b> Sin la lectura (quien no tiene el permiso de gestión, o una lectura que no ve el contrato) el panel
-/// no se pinta: la Query responde <c>null</c> sin decir el motivo.
+/// no se pinta: la Query responde <c>null</c> sin decir el motivo. La Query da una lista vacía, sin decir por qué, cuando el
+/// contrato no pasa su comprobación previa (C1 a C3; por ejemplo, antes de su <c>FechaInicio</c>): el panel enseña entonces el
+/// estado vacío de la maqueta («aún no ha asignado Trabajadores») aunque haya asignaciones por decidir, que no se pueden decidir
+/// desde aquí hasta que el contrato empiece.
 /// </para>
 ///
 /// <para>
@@ -224,15 +228,30 @@ public partial class PanelAsignacionesContrato
         var c when c == DecisionAsignacionTrabajadorErrores.Retirada.Codigo => $"{Textos["AsigErrRetiradaTitulo"]} {Textos["AsigErrRetiradaTexto"]}",
         var c when c == DecisionAsignacionTrabajadorErrores.YaRechazada.Codigo => $"{Textos["AsigErrYaRechazadaTitulo"]} {Textos["AsigErrYaRechazadaTexto"]}",
         var c when c == DecisionAsignacionTrabajadorErrores.NoEncontrada.Codigo => $"{Textos["AsigErrNoEncontradaTitulo"]} {Textos["AsigErrNoEncontradaTexto"]}",
+        // La puerta de línea Inbound del pipeline: su propio mensaje, como hace la ficha con los Commands del contrato, y no
+        // un «inténtalo de nuevo» que invita a reintentar sin fin.
+        var c when c == ErroresPuertaLineaInbound.SinLineaInbound.Codigo => error.Mensaje,
         _ => $"{Textos["AsigErrGenericoTitulo"]} {Textos["AsigErrGenericoTexto"]}",
     };
 
-    /// <summary>La negativa de autoridad: sin capacidad (o lado de gestión) y en nombre de otro o con Sesión Privilegiada (D3).</summary>
+    /// <summary>
+    /// La negativa de autoridad: sin capacidad (o lado de gestión, o la negativa de la base, que el handler responde igual) y en
+    /// nombre de otro o con Sesión Privilegiada (D3).
+    /// </summary>
     private static bool EsNegativaDeAutoridad(Error error) =>
         error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo
         || error.Codigo == DecisionAsignacionTrabajadorErrores.SinActuarEnNombreDeOtro.Codigo;
 
-    private void CambiarFiltro(string? valor) => _filtro = string.IsNullOrEmpty(valor) ? null : valor;
+    /// <summary>Lo que corta un bloque: las siguientes asignaciones tendrían la misma respuesta.</summary>
+    private static bool CortaElBloque(Error error) =>
+        EsNegativaDeAutoridad(error) || error.Codigo == ErroresPuertaLineaInbound.SinLineaInbound.Codigo;
+
+    /// <summary>Al filtrar, la selección se queda solo con lo que se ve: la barra nunca confirma filas ocultas.</summary>
+    private void CambiarFiltro(string? valor)
+    {
+        _filtro = string.IsNullOrEmpty(valor) ? null : valor;
+        _seleccion.IntersectWith(PendientesVisibles.Select(a => a.AsignacionId));
+    }
 
     private void AlternarSeleccion(Guid id, bool marcada)
     {
@@ -299,8 +318,16 @@ public partial class PanelAsignacionesContrato
         {
             if (resultado.Error.Codigo == DecisionAsignacionTrabajadorErrores.SuperaCupo.Codigo && !superarCupo)
             {
-                // La lista decía que cabía; quien cuenta es la función. Se relee para que el diálogo enseñe las cifras de ahora.
+                // La lista decía que cabía; quien cuenta es la función. Se relee para que el diálogo enseñe las cifras de ahora; sin
+                // una lectura buena el diálogo diría cifras que no son («0 de 20»), así que no se abre y se pide reintentar.
                 await LeerAsync();
+                if (_asignaciones is null)
+                {
+                    _dialogo = Dialogo.Ninguno;
+                    _error = $"{Textos["AsigErrGenericoTitulo"]} {Textos["AsigErrGenericoTexto"]}";
+                    return;
+                }
+
                 _dialogo = Dialogo.SuperarMaximo;
                 return;
             }
@@ -368,31 +395,47 @@ public partial class PanelAsignacionesContrato
 
     /// <summary>
     /// Una decisión por asignación, en el orden de la lista y sin superar nunca el máximo: la función rechaza la que ya no cabe
-    /// y esa queda pendiente. Una negativa de autoridad corta el bloque, porque las siguientes tendrían la misma respuesta.
+    /// y esa queda pendiente. Una negativa de autoridad o de línea corta el bloque, porque las siguientes tendrían la misma
+    /// respuesta. Un fallo inesperado en una asignación no oculta las ya confirmadas: se anota y se sigue, y al final siempre se
+    /// relee y se avisa de lo que de verdad cambió.
     /// </summary>
     private async Task ConfirmarBloqueAsync()
     {
         var bloque = _bloque;
         var confirmadas = 0;
         var notas = new List<string>();
-        var negado = false;
+        Error? corte = null;
         foreach (var a in bloque)
         {
-            var resultado = await Mediator.Send(
-                new DecidirAsignacionTrabajadorCommand(ContratoId, a.AsignacionId, DecisionAsignacionTrabajador.Confirmar, SuperarCupo: false));
-            if (resultado.EsExitoso)
+            var nombre = NombreDe(a);
+            Result<ResultadoDecisionAsignacionTrabajador> resultado;
+            try
             {
-                confirmadas++;
+                resultado = await Mediator.Send(
+                    new DecidirAsignacionTrabajadorCommand(ContratoId, a.AsignacionId, DecisionAsignacionTrabajador.Confirmar, SuperarCupo: false));
+            }
+            catch (Exception)
+            {
+                notas.Add(Textos["AsigToastLoteNoConfirmada", nombre].Value);
                 continue;
             }
 
-            if (EsNegativaDeAutoridad(resultado.Error))
+            if (resultado.EsExitoso)
             {
-                negado = true;
+                // Ya Confirmada por otra persona: no se cuenta como confirmada ahora.
+                if (resultado.Valor == ResultadoDecisionAsignacionTrabajador.SinCambios)
+                    notas.Add(Textos["AsigToastSinCambiosConfirmada", nombre].Value);
+                else
+                    confirmadas++;
+                continue;
+            }
+
+            if (CortaElBloque(resultado.Error))
+            {
+                corte = resultado.Error;
                 break;
             }
 
-            var nombre = NombreDe(a);
             notas.Add(resultado.Error.Codigo switch
             {
                 var c when c == DecisionAsignacionTrabajadorErrores.Retirada.Codigo => Textos["AsigToastLoteRetirada", nombre].Value,
@@ -403,14 +446,19 @@ public partial class PanelAsignacionesContrato
 
         _dialogo = Dialogo.Ninguno;
         _seleccion.Clear();
-        if (negado)
-            _soloLectura = true;
+        if (corte is { } negativa)
+        {
+            if (EsNegativaDeAutoridad(negativa))
+                _soloLectura = true;
+            else
+                _error = TextoError(negativa);
+        }
 
         await LeerAsync();
         if (confirmadas > 0)
             await OnDecidido.InvokeAsync();
 
-        if (negado && confirmadas == 0)
+        if (corte is not null && confirmadas == 0)
             return;
 
         if (confirmadas == bloque.Count && bloque.Count == 1)
