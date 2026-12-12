@@ -587,7 +587,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         var migracion = new AlineaCierreRealLecturasInboundConAptitud();
         await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await runtime.OpenAsync();
-        await using var lectura = await runtime.BeginTransactionAsync();
+        var lectura = await runtime.BeginTransactionAsync();
         var hoy = await DiaDeLecturaAsync(lectura);
         await using (var tce = Contexto(_tce.Id))
         {
@@ -611,12 +611,23 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             }
         }
 
+        // Una transaccion de lectura que ya ejecuto una funcion PL/pgSQL conserva su version en cache aunque otra conexion
+        // la reemplace y confirme: no vuelve a procesar invalidaciones mientras mantenga sus bloqueos. Tras cada CREATE OR
+        // REPLACE la lectura se abre de nuevo, en el mismo dia de negocio que fijo `hoy`.
+        async Task ReabrirLecturaTrasReemplazarFuncionesAsync()
+        {
+            await lectura.DisposeAsync();
+            lectura = await runtime.BeginTransactionAsync();
+            (await DiaDeLecturaAsync(lectura)).Should().Be(hoy, "la lectura reabierta sigue en el mismo dia de negocio");
+        }
+
         var qrAlineado = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
         var tceAlineada = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
         (await LeerAsignaciones(lectura, _tce.Id)).Should().Equal([asignacionSinFin], "Up: el Finalizado no cuenta el día de su cierre");
         (await CentrosDelCarneAsync(lectura)).Should().Equal([_centroSinFin], "Up: el Activo con cierre real de hoy sale en el carné");
 
         await EjecutarAsync(migracion.DownOperations.OfType<SqlOperation>());
+        await ReabrirLecturaTrasReemplazarFuncionesAsync();
         var qrAnterior = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
         var tceAnterior = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
         qrAnterior.Definicion.Should().NotBe(qrAlineado.Definicion);
@@ -628,6 +639,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         (await CentrosDelCarneAsync(lectura)).Should().BeEmpty("Down: el carné vuelve a excluir el Activo con cierre real");
 
         await EjecutarAsync(migracion.UpOperations.OfType<SqlOperation>());
+        await ReabrirLecturaTrasReemplazarFuncionesAsync();
         (await FuncionEnCatalogoAsync(conexion, null, Funcion)).Should().Be(qrAlineado);
         (await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce)).Should().Be(tceAlineada);
         foreach (var definicion in new[] { qrAlineado.Definicion, tceAlineada.Definicion })
