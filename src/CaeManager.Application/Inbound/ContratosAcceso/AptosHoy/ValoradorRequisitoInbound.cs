@@ -378,7 +378,7 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     public static List<RequisitoValorado> Evaluar(
         IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
-        IReadOnlySet<Guid>? ajenas = null) =>
+        IReadOnlySet<Guid>? ajenas = null, Func<EvidenciaInbound, bool>? estaAceptada = null) =>
         exigidos
             .Select(efectivo =>
             {
@@ -403,7 +403,8 @@ internal static class ValoradorRequisitoInbound
                         // no el tipo del Tenant TCE.
                         var exigido = revelaSalud ? x with { ToleranciaDias = 0 } : x;
                         var resultado = MejorDe(
-                            exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(), ajenas ?? new HashSet<Guid>(), hoy);
+                            exigido, delTipo.Where(estaAceptada ?? EvidenciasInboundProyeccion.EstaAceptada).ToList(),
+                            ajenas ?? new HashSet<Guid>(), hoy);
                         return (Resultado: resultado, HayRechazada: delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada));
                     })
                     .ToList();

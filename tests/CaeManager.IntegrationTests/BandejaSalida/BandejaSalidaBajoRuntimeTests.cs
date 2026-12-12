@@ -129,7 +129,7 @@ public class BandejaSalidaBajoRuntimeTests : IAsyncLifetime
 
         await using (var contexto = Contexto(_tenantX.Id, _usuarioX))
         {
-            (await contexto.EventosBandejaSalida.IgnoreQueryFilters().Select(e => e.Id).ToListAsync())
+            (await contexto.EventosIntegracion.IgnoreQueryFilters().Select(e => e.Id).ToListAsync())
                 .Should().Equal([deX], "RLS, sin el filtro de EF: solo los propios");
             (await contexto.Database.ExecuteSqlRawAsync(
                     $"UPDATE \"{Eventos}\" SET \"Estado\" = 1, \"DespachadoEnUtc\" = now() WHERE \"Id\" = {{0}}", deY))
@@ -141,7 +141,7 @@ public class BandejaSalidaBajoRuntimeTests : IAsyncLifetime
 
         await using (var contexto = Contexto(_tenantY.Id, _usuarioY))
         {
-            (await contexto.EventosBandejaSalida.IgnoreQueryFilters().Select(e => e.Id).ToListAsync()).Should().Equal([deY]);
+            (await contexto.EventosIntegracion.IgnoreQueryFilters().Select(e => e.Id).ToListAsync()).Should().Equal([deY]);
 
             // Con el TenantId del otro: lo para el WITH CHECK de la política.
             var conTenantAjeno = () => MarcarProcesadoAsync(contexto, deX, _tenantX.Id, "suscriptor");

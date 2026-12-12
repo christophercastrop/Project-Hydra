@@ -20,7 +20,7 @@ public sealed class ClavesDeBandejaSalida(CaeManagerDbContext dbContext) : IClav
         var existentes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var lote in claves.Chunk(ClavesPorConsulta))
         {
-            var encontradas = await dbContext.EventosBandejaSalida.AsNoTracking()
+            var encontradas = await dbContext.EventosIntegracion.AsNoTracking()
                 .Where(e => e.Tipo == tipo && lote.Contains(e.ClaveIdempotencia))
                 .Select(e => e.ClaveIdempotencia)
                 .ToListAsync(cancellationToken);

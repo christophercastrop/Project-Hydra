@@ -27,7 +27,8 @@ public interface ISuscriptorEventoBandejaSalida
     /// <summary>Si atiende los eventos de este <paramref name="tipo"/>.</summary>
     bool Atiende(string tipo);
 
-    Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken);
+    /// <summary>Devuelve el instante UTC usado para el efecto. El despachador lo guarda como marca del mismo intento.</summary>
+    Task<DateTime> ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken);
 }
 
 /// <summary>

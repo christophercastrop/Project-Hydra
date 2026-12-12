@@ -10,7 +10,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 
 public sealed record CumplimientoInboundAFechaDto(EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento);
 
-/// <summary>Último estado observado en el día de negocio pedido, en un contrato visible para quien alcanza el Tenant TCE entero.</summary>
+/// <summary>Estado documental efectivo al cierre del día de negocio pedido, en un contrato visible para quien alcanza el Tenant TCE entero.</summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerCumplimientoInboundAFechaQuery(Guid ContratoAccesoId, Guid ParticipacionId,
     Guid? TrabajadorOrigenId, Guid TipoDocumentoId, DateOnly Fecha) : IRequest<CumplimientoInboundAFechaDto?>;
@@ -39,6 +39,13 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
         if (centros is not null)
             contratos = contratos.Where(c => centros.Contains(c.CentroId));
         contratos = await ContratoAccesoAutorizacion.VisiblesAsync(contratos, alcanceDatos, cancellationToken);
+
+        var contratoVisible = await contratos.AsNoTracking().Include(c => c.Participaciones).Include(c => c.HistorialVigencia)
+            .SingleOrDefaultAsync(cancellationToken);
+        // Como se conocía ese día (A1, #393): una retirada o un cierre real registrados después no ocultan lo grabado antes.
+        if (contratoVisible is null || !contratoVisible.Participaciones.Any(p => p.Id == request.ParticipacionId
+                && VigenciaCumplimientoInbound.ContabaSegunSeConocia(contratoVisible, p, request.Fecha)))
+            return null;
 
         var trabajador = request.TrabajadorOrigenId ?? Guid.Empty;
         var estados = from contrato in contratos

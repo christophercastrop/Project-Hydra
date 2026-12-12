@@ -122,7 +122,7 @@ public sealed class DespachadorBandejaSalida(
 
             // "Estado" = 0 es Pendiente (valores congelados de EstadoEventoBandejaSalida). Un reclamo vencido vuelve a ser
             // reclamable. Sin orden garantizado entre eventos: ver el comentario de la clase.
-            var eventos = await dbContext.EventosBandejaSalida
+            var eventos = await dbContext.EventosIntegracion
                 .FromSqlInterpolated($"""
                     SELECT * FROM "EventosBandejaSalida"
                     WHERE "TenantId" = {tenantId}
@@ -158,7 +158,7 @@ public sealed class DespachadorBandejaSalida(
         using (AmbitoTenantExplicito.Establecer(tenantId))
         using (var ambito = ambitoFactory.CreateScope())
         {
-            var evento = await ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().EventosBandejaSalida
+            var evento = await ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().EventosIntegracion
                 .AsNoTracking()
                 .SingleOrDefaultAsync(e => e.Id == eventoId && e.TenantId == tenantId, cancellationToken);
             if (evento is null || evento.Estado != EstadoEventoBandejaSalida.Pendiente)
@@ -199,7 +199,7 @@ public sealed class DespachadorBandejaSalida(
         using (var ambito = ambitoFactory.CreateScope())
         {
             var dbContext = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-            var evento = await dbContext.EventosBandejaSalida
+            var evento = await dbContext.EventosIntegracion
                 .SingleOrDefaultAsync(e => e.Id == eventoId && e.TenantId == tenantId, cancellationToken);
             if (evento is null || evento.Estado != EstadoEventoBandejaSalida.Pendiente)
                 return;
@@ -230,7 +230,7 @@ public sealed class DespachadorBandejaSalida(
             using var _ = AmbitoTenantExplicito.Establecer(tenantId);
             using var ambito = ambitoFactory.CreateScope();
             var dbContext = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
-            var evento = await dbContext.EventosBandejaSalida
+            var evento = await dbContext.EventosIntegracion
                 .SingleOrDefaultAsync(e => e.Id == eventoId && e.TenantId == tenantId, cancellationToken);
             if (evento is null || evento.Estado != EstadoEventoBandejaSalida.Pendiente)
                 return;
@@ -274,9 +274,9 @@ public sealed class DespachadorBandejaSalida(
                         .AnyAsync(p => p.EventoId == evento.Id && p.Suscriptor == nombreSuscriptor, ct))
                     return Result.Exito();
 
-                await suscriptor.ProcesarAsync(evento, ct);
+                var procesadoEnUtc = await suscriptor.ProcesarAsync(evento, ct);
                 dbContext.ProcesamientosEventoBandejaSalida.Add(
-                    ProcesamientoEventoBandejaSalida.Registrar(evento.Id, nombreSuscriptor, Ahora()));
+                    ProcesamientoEventoBandejaSalida.Registrar(evento.Id, nombreSuscriptor, procesadoEnUtc == default ? procesadoEnUtc : Ahora()));
                 await dbContext.SaveChangesAsync(ct);
                 return Result.Exito();
             }, cancellationToken);
