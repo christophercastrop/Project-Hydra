@@ -67,19 +67,20 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         public int VecesConfirmado { get; private set; }
 
         /// <summary>Si se da, la carga no termina hasta que se complete: deja la página en el estado de carga.</summary>
-        public Task<IReadOnlyList<ClienteContratosTec>?>? CargaRetenida { get; set; }
+        public Task<PanoramaContratosTec?>? CargaRetenida { get; set; }
 
         /// <summary>Si se da, confirmar no responde hasta que se complete: la decisión queda en vuelo.</summary>
         public Task<RespuestaDecisionTec>? ConfirmacionRetenida { get; set; }
 
         public bool FallaAlConfirmar { get; set; }
 
-        public Task<IReadOnlyList<ClienteContratosTec>?> ObtenerAsync(CancellationToken ct = default)
+        public Task<PanoramaContratosTec?> ObtenerAsync(CancellationToken ct = default)
         {
             VecesObtenido++;
             if (CargaRetenida is { } retenida)
                 return retenida;
-            return FallaAlCargar ? throw new InvalidOperationException("caída") : Task.FromResult(datos);
+            return FallaAlCargar ? throw new InvalidOperationException("caída")
+                : Task.FromResult<PanoramaContratosTec?>(datos is null ? null : new PanoramaContratosTec(datos, TieneCuentaPropiaAdministradora: true));
         }
 
         public Task<RespuestaDecisionTec> ConfirmarClienteAsync(Guid tenantTceId, CancellationToken ct = default)
@@ -292,13 +293,13 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     [Fact]
     public void Mientras_carga_enseña_el_esqueleto_y_ninguna_lista()
     {
-        var carga = new TaskCompletionSource<IReadOnlyList<ClienteContratosTec>?>();
+        var carga = new TaskCompletionSource<PanoramaContratosTec?>();
         var cut = Pintar(new ContratosDoble(Datos()) { CargaRetenida = carga.Task });
 
         cut.Find("[aria-busy=true]").Should().NotBeNull();
         cut.FindAll("table").Should().BeEmpty();
 
-        carga.SetResult(Datos());
+        carga.SetResult(new PanoramaContratosTec(Datos(), TieneCuentaPropiaAdministradora: true));
         cut.WaitForAssertion(() => cut.FindAll("tbody tr[data-contrato]").Should().HaveCount(7));
     }
 
@@ -471,17 +472,48 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         Par(Guid.NewGuid(), "Sin contratos S.L.", EstadoConfirmacionPar.Confirmado),
         Par(DeltaId, "Logística Delta Sur S.A.", EstadoConfirmacionPar.Confirmado,
             ContratoLeido(AlcalaId, "Centro Logístico Alcalá", nameof(EstadoContratoAcceso.Activo))),
-    ]);
+    ], TieneCuentaPropiaAdministradora: true);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Confirmar_y_aceptar_dependen_de_la_cuenta_propia_desde_la_primera_consulta(bool cuentaPropia)
+    {
+        var panorama = new QuienLeeDto(null,
+            [Par(ConservasId, "Conservas Rías Altas S.A.", EstadoConfirmacionPar.SinDecidir,
+                ContratoLeido(VigoId, "Fábrica Vigo Bouzas", nameof(EstadoContratoAcceso.PendienteDeConfirmar)))], cuentaPropia);
+        var mediador = new MediadorFijo(panorama: panorama);
+        Services.AddScoped<IMediator>(_ => mediador);
+        Services.AddScoped<IContratosAccesoTenantTec, ContratosAccesoTenantTecConBackend>();
+
+        var cut = Render<MisContratosAcceso>();
+
+        var grupo = Grupo(cut, ConservasId);
+        var fila = Fila(cut, "Fábrica Vigo Bouzas");
+        if (cuentaPropia)
+        {
+            Botones(grupo).Should().Equal("Confirmar Cliente");
+            Botones(fila).Should().Equal("Aceptar contrato");
+            cut.FindAll("tbody button[disabled]").Should().BeEmpty();
+        }
+        else
+        {
+            cut.FindAll("[data-sin-permiso]").Should().ContainSingle();
+            Botones(grupo).Should().BeEmpty();
+            Botones(fila).Should().BeEmpty();
+        }
+        mediador.Recibidos.Should().ContainSingle().Which.Should().BeOfType<ObtenerQuienLeeQuery>();
+    }
 
     [Fact]
     public async Task El_adaptador_lee_los_Clientes_con_contratos_traduce_el_rechazo_del_par_a_Declinado_y_pone_textos_de_respaldo()
     {
         var adaptador = Adaptador(new MediadorFijo(panorama: Panorama()));
 
-        var clientes = await adaptador.ObtenerAsync();
+        var clientes = (await adaptador.ObtenerAsync())!.Clientes;
 
         clientes.Should().HaveCount(2, "un Cliente sin contratos (solo con una revocación) no sale en la lista");
-        var declinado = clientes!.Single(c => c.TenantTceId == QuimicaId);
+        var declinado = clientes.Single(c => c.TenantTceId == QuimicaId);
         declinado.Confirmacion.Should().Be(ConfirmacionClienteTec.Declinado);
         declinado.Cliente.Should().Be("Cliente sin nombre disponible");
         declinado.Contratos.Should().ContainSingle().Which.Should().Be(new ContratoAccesoTec(
@@ -564,7 +596,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         public Task<PanoramaLecturaTec?> ObtenerAsync(CancellationToken ct = default) =>
             Task.FromResult<PanoramaLecturaTec?>(new PanoramaLecturaTec(
                 new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), null),
-                [new LecturaClienteTec(ConservasId, "Conservas Rías Altas S.A.", 1, ["Fábrica Vigo Bouzas"], 0, 0, null, null, EstadoLecturaClienteTec.SinConfirmar)]));
+                [new LecturaClienteTec(ConservasId, "Conservas Rías Altas S.A.", 1, ["Fábrica Vigo Bouzas"], 0, 0, null, null, EstadoLecturaClienteTec.SinConfirmar)],
+                TieneCuentaPropiaAdministradora: true));
 
         public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
             throw new NotSupportedException();

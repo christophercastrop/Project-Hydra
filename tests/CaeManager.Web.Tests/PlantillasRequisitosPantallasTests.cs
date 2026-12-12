@@ -67,6 +67,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         public PlantillaRequisitosDto? Detalle { get; set; }
 
         public bool FallaLaLista { get; init; }
+        public TaskCompletionSource? CargaDetalle { get; set; }
 
         /// <summary>Lo que devuelve cualquier Command de escritura (por defecto, éxito).</summary>
         public Result Escritura { get; set; } = Result.Exito();
@@ -97,6 +98,8 @@ public class PlantillasRequisitosPantallasTests : BunitContext
             Enviadas.Add(request);
             if (request is ObtenerPlantillaRequisitosPorIdQuery porId && LecturaDetalle is { } lectura)
                 return (TResponse)(object?)(await lectura(porId))!;
+            if (request is ObtenerPlantillaRequisitosPorIdQuery && CargaDetalle is { } carga)
+                await carga.Task;
             return (TResponse)(request switch
             {
                 ObtenerPlantillasRequisitosQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
@@ -986,6 +989,38 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     // ------------------------------------------------------------ Campos del formulario
+
+    [Fact]
+    public void Si_falla_el_contexto_del_formulario_se_anuncia_la_indisponibilidad_y_se_puede_volver_a_la_plantilla()
+    {
+        var mediador = Preparar();
+        var carga = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mediador.CargaDetalle = carga;
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            var cut = Render<FormularioCamposRequisito>(p => p
+                .Add(c => c.Id, PlantillaId)
+                .Add(c => c.RequisitoId, ReqPropioId));
+
+            cut.Find(".esqueleto-lista[aria-busy=true]");
+            cut.FindAll("[data-pieza=insignia-proximamente]").Should().BeEmpty();
+            carga.SetException(new InvalidOperationException("Fallo de lectura"));
+
+            Cargada(cut);
+            mediador.Enviadas.OfType<ObtenerPlantillaRequisitosPorIdQuery>().Should().ContainSingle();
+            cut.FindAll("[data-pieza=contexto-formulario]").Should().BeEmpty();
+            cut.Markup.Should().Contain("El formulari del Centre encara no està disponible");
+            cut.Find("[data-pieza=insignia-proximamente]");
+            cut.Find($".estado-vacio-accion a[href='/inbound/plantillas/{PlantillaId}/requisitos']")
+                .TextContent.Should().Contain("Torna als requisits de la plantilla");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
 
     [Fact]
     public void Campos_del_formulario_dice_que_el_formulario_del_Centro_no_esta_disponible()

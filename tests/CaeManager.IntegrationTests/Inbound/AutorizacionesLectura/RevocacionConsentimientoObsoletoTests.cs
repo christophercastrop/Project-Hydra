@@ -165,7 +165,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
     private async Task<RestablecerLecturaTenantTceCommand> RestablecimientoVistoAsync(Guid usuario)
     {
         await using var contexto = Contexto(_tec.Id, usuario);
-        var panorama = await Quien(contexto, Usuario(_tec.Id, usuario)).Handle(new ObtenerQuienLeeQuery(), default);
+        var panorama = await Quien(contexto, Usuario(_tec.Id, usuario), _tec.Id).Handle(new ObtenerQuienLeeQuery(), default);
         var fila = panorama!.TenantsTce.Single(t => t.TenantTceId == _tce.Id);
         fila.RevocacionId.Should().NotBeNull();
         return new(fila.TenantTceId, fila.RevocacionId!.Value);

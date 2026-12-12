@@ -47,6 +47,7 @@ public class CentroInboundPantallasTests : BunitContext
         /// decide cuándo llega el render de FichaNoEncontrada que pasa de «volviendo» a «vacio».
         /// </summary>
         public TaskCompletionSource? PuertaAutorizados { get; set; }
+        public TaskCompletionSource? PrimeraCargaContratos { get; set; }
 
         private IReadOnlyList<ContratoAccesoDto> Registrar(ObtenerContratosAccesoQuery q)
         {
@@ -59,6 +60,11 @@ public class CentroInboundPantallasTests : BunitContext
             await Task.Yield();
             if (request is ObtenerClientesAutorizadosQuery && PuertaAutorizados is { } puerta)
                 await puerta.Task;
+            if (request is ObtenerContratosAccesoQuery && PrimeraCargaContratos is { } carga)
+            {
+                PrimeraCargaContratos = null;
+                await carga.Task;
+            }
             return (TResponse)(request switch
             {
                 // Solo el Centro de prueba es visible: cualquier otro Id (p. ej. Guid.Empty) devuelve null, como la Query real.
@@ -606,6 +612,28 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     // ---------------------------------------------------------------- Centros (entrada de menú)
+
+    [Fact]
+    public async Task El_listado_de_Centros_no_anuncia_un_vacio_durante_la_carga_ni_tras_un_fallo_y_permite_reintentar()
+    {
+        Preparar(contratos: Contrato());
+        var carga = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.PrimeraCargaContratos = carga;
+        var cut = Render<CentrosInbound>();
+
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+        cut.Markup.Should().NotContain("Todavía no hay Centros con contratos de acceso");
+        carga.SetException(new InvalidOperationException("Fallo de lectura"));
+
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("No se pudieron cargar los Centros"), Plazo);
+        cut.Markup.Should().NotContain("Todavía no hay Centros con contratos de acceso");
+        cut.FindAll(".esqueleto-lista, table").Should().BeEmpty();
+        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").ClickAsync(new MouseEventArgs());
+
+        await CargadaAsync(cut);
+        cut.Find($"a[href='/inbound/centros/{CentroId}']").TextContent.Should().Contain("Planta Zaragoza Norte");
+        cut.Markup.Should().NotContain("No se pudieron cargar los Centros");
+    }
 
     [Fact]
     public async Task El_listado_de_Centros_agrupa_los_contratos_y_abre_la_ficha()
