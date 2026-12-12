@@ -200,9 +200,18 @@ public class CredencialAccesoTests
 
     private static object Instantanea(CredencialAcceso credencial) => new
     {
-        credencial.Estado, credencial.Serie, credencial.SujetoNombre, credencial.SujetoDocumentoIdentidad,
-        credencial.EmitidaEnUtc, credencial.EmitidaPorUsuarioId, credencial.RegeneradaEnUtc, credencial.RegeneradaPorUsuarioId,
-        credencial.MotivoRevocacion, credencial.RevocadaEnUtc, credencial.RevocadaPorUsuarioId, credencial.CaducadaEnUtc,
+        credencial.Estado,
+        credencial.Serie,
+        credencial.SujetoNombre,
+        credencial.SujetoDocumentoIdentidad,
+        credencial.EmitidaEnUtc,
+        credencial.EmitidaPorUsuarioId,
+        credencial.RegeneradaEnUtc,
+        credencial.RegeneradaPorUsuarioId,
+        credencial.MotivoRevocacion,
+        credencial.RevocadaEnUtc,
+        credencial.RevocadaPorUsuarioId,
+        credencial.CaducadaEnUtc,
     };
 
     [Fact]
