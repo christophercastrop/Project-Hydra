@@ -22,7 +22,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// llega con su primer consumidor, en la PR de Application. El alcance es el de la lectura efectiva: un documento de un Centro
     /// no dado de baja con un contrato de acceso del Tenant TCE cuya auxiliar <c>app_inbound_tenant_contratista_del_contrato</c>
     /// devuelve hoy el Tenant TEC del contexto (Participación vigente vinculada a un único Tenant TEC, contrato en vigor y línea
-    /// Inbound del Tenant TCE). La auxiliar se llama y no se copia.
+    /// Inbound del Tenant TCE). La auxiliar se llama y no se copia. «Contrato en vigor» incluye el <c>Finalizado</c> hasta su
+    /// cierre real, inclusive: esos días dan lectura documental, también de la Información del Centro y de su acuse
+    /// (decisión de Chris del 2026-12-10, R1-01), aunque ya no cuenten para la aptitud, la portería ni las credenciales.
     /// <list type="bullet">
     /// <item><c>app_inbound_tec_informacion_centro()</c>: la versión publicada de cada documento a su alcance y su propio acuse,
     /// sin la referencia del archivo.</item>

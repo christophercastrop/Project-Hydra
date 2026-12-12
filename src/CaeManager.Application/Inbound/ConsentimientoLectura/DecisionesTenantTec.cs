@@ -20,7 +20,8 @@ public enum ResultadoDecisionContratoTec
 
     /// <summary>
     /// La función devolvió NULL: el contrato no existe, no está vinculado con el Tenant TEC del contexto, ya no está
-    /// Pendiente de confirmar o el Tenant TCE no tiene la línea Inbound vigente (DN-7). No cambió nada.
+    /// Pendiente de confirmar, el Tenant TCE no tiene la línea Inbound vigente (DN-7) o, al aceptar, el par Tenant TEC–Tenant
+    /// TCE está rechazado (regla n.º 2, R1-05). No cambió nada.
     /// </summary>
     NadaQueDecidir,
 
@@ -82,6 +83,14 @@ public static class DecisionesTenantTecErrores
     public static readonly Error ContratoNoPendiente = Error.Crear(
         "DecisionesTenantTec.ContratoNoPendiente",
         "Este contrato de acceso ya no espera tu respuesta: ya se aceptó, se rechazó (un rechazo no se puede deshacer) o se dio de baja.");
+
+    /// <summary>
+    /// Regla n.º 2 (R1-05): con el par Tenant TEC–Tenant TCE rechazado no se acepta un contrato suelto; antes se confirma el
+    /// par. El texto es el de la pantalla («McConfirmaAntes»), que es la que lo muestra; «Cliente» es su etiqueta heredada para
+    /// el Tenant TCE (deuda terminológica, como el resto de esta clase).
+    /// </summary>
+    public static readonly Error ConfirmaAntesAlCliente = Error.Crear(
+        "DecisionesTenantTec.ConfirmaAntesAlCliente", "Confirma antes al Cliente.");
 
     public static readonly Error YaDecidido = Error.Crear(
         "DecisionesTenantTec.YaDecidido", "Ya tomaste esta misma decisión sobre este cliente.");
