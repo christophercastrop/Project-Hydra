@@ -1099,13 +1099,16 @@
     <value>¿Retirar a {0} de este contrato?</value>
   </data>
   <data name="RaAvisoConfirmadaDestacado" xml:space="preserve">
-    <value>{0} dejará de leer sus documentos por este contrato.</value>
+    <value>Si {0} podía leer sus documentos por este contrato, dejará de hacerlo.</value>
   </data>
   <data name="RaAvisoConfirmadaResto" xml:space="preserve">
-    <value>Si la vuelves a asignar, será una asignación nueva y tendrá que confirmarla otra vez.</value>
+    <value>Será una asignación nueva y {0} tendrá que confirmarla otra vez.</value>
   </data>
   <data name="RaAvisoPendiente" xml:space="preserve">
-    <value>{0} dejará de ver esta asignación entre las que tiene por decidir. Puedes asignarlo otra vez cuando quieras.</value>
+    <value>{0} dejará de ver esta asignación entre las que tiene por decidir.</value>
+  </data>
+  <data name="RaReasignacion" xml:space="preserve">
+    <value>Solo podrás volver a asignar a esta persona mientras el contrato admita asignaciones.</value>
   </data>
   <data name="RaDatoContrato" xml:space="preserve">
     <value>Contrato</value>
@@ -1176,14 +1179,8 @@
   <data name="RaAutoridadNoComprobada" xml:space="preserve">
     <value>No hemos podido comprobar si puedes retirar asignaciones. Recarga la página para volver a intentarlo.</value>
   </data>
-  <data name="RaAvisoConfirmadaDestacadoNoVigente" xml:space="preserve">
-    <value>Se retirará esta asignación confirmada.</value>
-  </data>
-  <data name="RaAvisoPendienteNoVigente" xml:space="preserve">
-    <value>Se retirará esta asignación pendiente de confirmar.</value>
-  </data>
-  <data name="RaAvisoNoVigenteResto" xml:space="preserve">
-    <value>El contrato no admite asignaciones nuevas ahora mismo, así que desde aquí no se podrá volver a asignar a este Trabajador.</value>
+  <data name="RaContratoNoConsultable" xml:space="preserve">
+    <value>Ya no puedes consultar este contrato. No se ha enviado la retirada y no se ha cambiado nada.</value>
   </data>
   <data name="RaMotivoSoloConsulta" xml:space="preserve">
     <value>Tu rol solo permite consultar datos.</value>
@@ -1195,6 +1192,15 @@
     <value>No tienes permiso para retirar asignaciones en esta organización.</value>
   </data>
   <data name="RaMotivoSeleccionObsoleta" xml:space="preserve">
-    <value>La organización con la que trabajas ha cambiado en otra pestaña. Actualiza la página e inténtalo de nuevo.</value>
+    <value>La selección de organización ya no está vigente. Actualiza la página e inténtalo de nuevo.</value>
+  </data>
+  <data name="RaMotivoOrganizacionSuspendida" xml:space="preserve">
+    <value>Esta organización está suspendida. Contacta con nosotros.</value>
+  </data>
+  <data name="RaMotivoCuentaSuspendida" xml:space="preserve">
+    <value>Esta cuenta está suspendida por impago. Contacta con nosotros para reactivarla.</value>
+  </data>
+  <data name="RaMotivoImpagoSoloLectura" xml:space="preserve">
+    <value>Esta cuenta está en modo de solo lectura por un impago pendiente. Contacta con nosotros para regularizarlo.</value>
   </data>
 </root>

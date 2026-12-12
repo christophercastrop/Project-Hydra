@@ -44,6 +44,7 @@
     else
     {
         var d = _detalle;
+        var version = _versionDialogo;
         <CabeceraPagina Titulo="@d.Centro">
             <Descripcion>
                 <span>@d.Cliente · <span class="ct-cifras">@Vigencia(d)</span></span>
@@ -129,7 +130,7 @@
                                 else
                                 {
                                     <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="ct-retirar"
-                                           Deshabilitado="@(!_puedeRetirar || _retirando)" aria-label="@Textos["RaRetirarA", a.Trabajador].Value"
+                                           Deshabilitado="@(!_puedeRetirar || Retirando)" aria-label="@Textos["RaRetirarA", a.Trabajador].Value"
                                            aria-describedby="@(_puedeRetirar ? null : IdMotivoRetirar)"
                                            OnClick="() => AbrirRetirar(a)">@Textos["RaRetirarAsignacion"]</Boton>
                                 }
@@ -150,7 +151,7 @@
         }
 
         <RetirarAsignacionDialogo Visible="@(_aRetirar is not null)" VisibleChanged="CerrarRetirar" Asignacion="_aRetirar" Detalle="d"
-                                  Aviso="_avisoCambio" EnProgreso="_retirando" OnConfirmar="RetirarAsync" />
+                                  Aviso="_avisoCambio" EnProgreso="Retirando" Version="version" OnConfirmar="() => RetirarAsync(version)" />
     }
 </div>
 </LimiteDeErrores>
@@ -169,7 +170,9 @@
 
     /// <summary>La consulta auxiliar de autoridad falló: el detalle se conserva y retirar queda deshabilitado con su explicación.</summary>
     private bool _autoridadNoComprobada;
-    private bool _retirando;
+    private readonly HashSet<Guid> _retiradasEnCurso = [];
+    private bool Retirando => _retiradasEnCurso.Contains(ContratoAccesoId);
+    private int _versionDialogo;
     private AsignacionTec? _aRetirar;
 
     /// <summary>Aviso dentro del diálogo: la asignación cambió mientras estaba abierto y hay que confirmar otra vez.</summary>
@@ -233,7 +236,7 @@
             _autoridadNoComprobada = noComprobada;
             MarcarHoraDeLosDatos();
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (Exception excepcion)
         {
             if (Obsoleta(generacion))
             {
@@ -273,7 +276,7 @@
         {
             return (await Asignaciones.PuedeRetirarAsync(), false);
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (Exception excepcion)
         {
             Registro.LogError(excepcion, "No se ha podido comprobar si se puede retirar una asignación del contrato de acceso del Tenant TEC.");
             return (false, true);
@@ -289,12 +292,13 @@
     private void AbrirRetirar(AsignacionTec asignacion)
     {
         // Solo una fila del contrato que se está mostrando, y la de ese detalle (no la que capturó un pintado anterior).
-        if (_retirando || _detalle is not { } detalle
+        if (Retirando || _detalle is not { } detalle
             || detalle.Asignaciones.FirstOrDefault(a => a.AsignacionId == asignacion.AsignacionId) is not { } fila)
         {
             return;
         }
 
+        _versionDialogo++;
         _avisoCambio = null;
         _aRetirar = fila;
     }
@@ -302,7 +306,7 @@
     /// <summary>Cancelar, la X, Escape o el fondo cierran el diálogo; con la retirada en curso no se cierra nada.</summary>
     private void CerrarRetirar(bool visible)
     {
-        if (!visible && !_retirando)
+        if (!visible && !Retirando)
         {
             _aRetirar = null;
             _avisoCambio = null;
@@ -316,14 +320,13 @@
     /// ventana entre esa relectura y el Command no se cierra aquí (no es atómica; hueco declarado: el Command admite retirar la
     /// asignación con el estado que tenga en ese instante). Un resultado fallido del Command es definitivo (no se ha cambiado nada);
     /// una excepción, incluida una cancelación, es un desenlace incierto y no afirma ni éxito ni fracaso. El resultado se avisa
-    /// (ToastService, el canal del resultado de una acción, que no autodescarta los errores) antes de la relectura posterior, que va
-    /// siempre: el aviso no depende de que acierte. La autoridad es la del Command: la pantalla solo traduce su respuesta. Con la
-    /// página descartada no se escribe nada en ella.
+    /// antes de la relectura posterior. Si la página cambió o se descartó, se conserva el resultado con su contexto de origen
+    /// y se omite la relectura. La autoridad es la del Command: la pantalla solo traduce su respuesta.
     /// </summary>
-    private async Task RetirarAsync()
+    private async Task RetirarAsync(int version)
     {
         // Guarda de reentrada: el segundo clic llega antes de que el primero repinte el botón deshabilitado.
-        if (_retirando || _aRetirar is not { } fila || _detalle is not { } detalle)
+        if (_descartada || version != _versionDialogo || Retirando || _aRetirar is not { } fila || _detalle is not { } detalle)
         {
             return;
         }
@@ -336,7 +339,7 @@
         }
 
         var generacion = _generacion;
-        _retirando = true;
+        _retiradasEnCurso.Add(detalle.ContratoAccesoId);
         _avisoCambio = null;
         try
         {
@@ -354,6 +357,7 @@
                 }
 
                 Registro.LogError(excepcion, "No se ha podido comprobar el estado actual de la asignación antes de retirarla.");
+                _versionDialogo++;
                 Toasts.Mostrar($"{Textos["RaNoComprobadaTitulo"]} {Textos["RaNoComprobadaTexto"]}", TonoToast.Error);
                 return;
             }
@@ -364,8 +368,15 @@
                 return;
             }
 
-            var actualFila = actual?.Asignaciones.FirstOrDefault(a => a.AsignacionId == fila.AsignacionId);
-            if (actual is null || actualFila is null)
+            if (actual is null || actual.ContratoAccesoId != detalle.ContratoAccesoId)
+            {
+                Toasts.Mostrar(Textos["RaContratoNoConsultable"], TonoToast.Info);
+                await CargarAsync();
+                return;
+            }
+
+            var actualFila = actual.Asignaciones.FirstOrDefault(a => a.AsignacionId == fila.AsignacionId);
+            if (actualFila is null)
             {
                 Toasts.Mostrar(Textos["RaYaNoEsta"], TonoToast.Info);
                 await CargarAsync();
@@ -383,6 +394,7 @@
             if (actualFila.Confirmada != fila.Confirmada)
             {
                 _detalle = actual;
+                _versionDialogo++;
                 _aRetirar = actualFila;
                 _avisoCambio = Textos["RaCambioEstado"];
                 MarcarHoraDeLosDatos();
@@ -402,15 +414,10 @@
                 }
 
                 Registro.LogError(excepcion, "No se ha podido confirmar la retirada de una asignación del contrato de acceso del Tenant TEC.");
-                Toasts.Mostrar($"{Textos["RaInciertoTitulo"]} {Textos["RaInciertoTexto"]}", TonoToast.Error);
             }
 
-            if (respuesta is not null)
-            {
-                Anunciar(respuesta, actualFila, actual);
-            }
-
-            if (_descartada)
+            Anunciar(respuesta, actualFila, actual, Obsoleta(generacion));
+            if (Obsoleta(generacion))
             {
                 return;
             }
@@ -419,33 +426,48 @@
         }
         finally
         {
-            _retirando = false;
+            _retiradasEnCurso.Remove(detalle.ContratoAccesoId);
         }
     }
-    private void Anunciar(RespuestaRetiradaTec respuesta, AsignacionTec fila, DetalleContratoTec detalle)
+
+    private void Anunciar(RespuestaRetiradaTec? respuesta, AsignacionTec fila, DetalleContratoTec detalle, bool fueraDePagina)
     {
-        switch (respuesta.Resultado)
+        void Mostrar(string mensaje, TonoToast tono)
         {
+            if (fueraDePagina)
+            {
+                // El texto de éxito ya nombra al Trabajador.
+                var origen = tono == TonoToast.Exito ? detalle.Centro : $"{fila.Trabajador} · {detalle.Centro}";
+                mensaje = $"{origen} — {mensaje}";
+            }
+
+            Toasts.Mostrar(mensaje, tono);
+        }
+
+        switch (respuesta?.Resultado)
+        {
+            case null:
+                Mostrar($"{Textos["RaInciertoTitulo"]} {Textos["RaInciertoTexto"]}", TonoToast.Error);
+                break;
             case ResultadoRetiradaTec.Hecho:
-                // «Ya no lee sus documentos por él» solo con el contrato vigente; si no, el aviso neutro de la Pendiente.
-                Toasts.Mostrar(
-                    fila.Confirmada && detalle.AdmiteVolverAAsignar
+                Mostrar(
+                    fila.Confirmada
                         ? Textos["RaExitoConfirmada", fila.Trabajador, detalle.Cliente]
                         : Textos["RaExitoPendiente", fila.Trabajador],
                     TonoToast.Exito);
                 break;
             case ResultadoRetiradaTec.YaRetirada:
-                Toasts.Mostrar(Textos["RaYaRetirada"], TonoToast.Info);
+                Mostrar(Textos["RaYaRetirada"], TonoToast.Info);
                 break;
             case ResultadoRetiradaTec.NoEncontrada:
-                Toasts.Mostrar(Textos["RaErrNoEncontrada"], TonoToast.Error);
+                Mostrar(Textos["RaErrNoEncontrada"], TonoToast.Error);
                 break;
             case ResultadoRetiradaTec.SinAutoridad:
-                Toasts.Mostrar($"{SoloAdministrador(detalle)} {Textos["RaNadaCambiado"]} {PideseloAlAdministrador(detalle)}", TonoToast.Error);
+                Mostrar($"{SoloAdministrador(detalle)} {Textos["RaNadaCambiado"]} {PideseloAlAdministrador(detalle)}", TonoToast.Error);
                 break;
             default:
-                Toasts.Mostrar(
-                    respuesta.Motivo is { Length: > 0 } motivo ? Textos["RaErrFalloMotivo", motivo] : Textos["RaErrFallo"], TonoToast.Error);
+                Mostrar(
+                    respuesta?.Motivo is { Length: > 0 } motivo ? Textos["RaErrFalloMotivo", motivo] : Textos["RaErrFallo"], TonoToast.Error);
                 break;
         }
     }

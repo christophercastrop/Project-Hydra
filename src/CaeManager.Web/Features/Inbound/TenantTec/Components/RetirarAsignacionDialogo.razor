@@ -25,33 +25,17 @@
                             <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" /><span>@Aviso</span>
                         </div>
                     }
-                    @* Con el contrato vigente, los textos literales de la maqueta. Con el contrato terminado, suspendido o sin admitir
-                       asignaciones no se promete lo que ya no es cierto: ni que el Cliente empresarial deja de leer por él, ni que el
-                       Trabajador se puede volver a asignar. *@
-                    @if (asignacion.Confirmada && Detalle.AdmiteVolverAAsignar)
+                    @if (asignacion.Confirmada)
                     {
                         <div class="ra-aviso ra-aviso-advertencia" role="alert" data-retirar-confirmada>
                             <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" />
-                            <span><strong>@Textos["RaAvisoConfirmadaDestacado", Detalle.Cliente]</strong> @Textos["RaAvisoConfirmadaResto"]</span>
-                        </div>
-                    }
-                    else if (asignacion.Confirmada)
-                    {
-                        <div class="ra-aviso ra-aviso-advertencia" role="alert" data-retirar-confirmada data-retirar-sin-promesa>
-                            <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" />
-                            <span><strong>@Textos["RaAvisoConfirmadaDestacadoNoVigente"]</strong> @Textos["RaAvisoNoVigenteResto"]</span>
-                        </div>
-                    }
-                    else if (Detalle.AdmiteVolverAAsignar)
-                    {
-                        <div class="ra-aviso ra-aviso-info" role="note" data-retirar-pendiente>
-                            <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["RaAvisoPendiente", Detalle.Cliente]</span>
+                            <span><strong>@Textos["RaAvisoConfirmadaDestacado", Detalle.Cliente]</strong> @Textos["RaReasignacion"] @Textos["RaAvisoConfirmadaResto", Detalle.Cliente]</span>
                         </div>
                     }
                     else
                     {
-                        <div class="ra-aviso ra-aviso-info" role="note" data-retirar-pendiente data-retirar-sin-promesa>
-                            <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["RaAvisoPendienteNoVigente"] @Textos["RaAvisoNoVigenteResto"]</span>
+                        <div class="ra-aviso ra-aviso-info" role="note" data-retirar-pendiente>
+                            <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["RaAvisoPendiente", Detalle.Cliente] @Textos["RaReasignacion"]</span>
                         </div>
                     }
                     <dl class="ra-datos">
@@ -67,7 +51,8 @@
     </ChildContent>
     <Pie>
         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="EnProgreso" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["Cancelar"]</Boton>
-        <Boton Variante="VarianteBoton.Destructivo" Deshabilitado="EnProgreso" OnClick="OnConfirmar">
+        @* Boton consulta su OnClick al procesar el clic. Una versión nueva necesita su propia instancia. *@
+        <Boton @key="Version" Variante="VarianteBoton.Destructivo" Deshabilitado="EnProgreso" OnClick="OnConfirmar">
             @(EnProgreso ? Textos["RaRetirando"] : Textos["RaRetirarAsignacion"])
         </Boton>
     </Pie>
@@ -88,6 +73,7 @@
     /// <summary>Si la asignación cambió mientras el diálogo estaba abierto: lo dice y la retirada exige confirmar otra vez.</summary>
     [Parameter] public string? Aviso { get; set; }
 
+    [Parameter, EditorRequired] public int Version { get; set; }
     [Parameter] public EventCallback OnConfirmar { get; set; }
 
     private string Sobretitulo => Asignacion?.Confirmada == true ? Textos["RaSobretituloConfirmada"] : Textos["AcPendienteConfirmar"];

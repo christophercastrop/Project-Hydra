@@ -48,13 +48,6 @@ public sealed record DetalleContratoTec(
     bool PuedeAsignar = false)
 {
     public int Pendientes => Asignaciones.Count(a => !a.Confirmada && !a.Rechazada);
-
-    /// <summary>
-    /// El contrato está activo y admite asignaciones nuevas (y quien mira puede hacerlas): solo entonces los textos de retirar
-    /// pueden decir que el Cliente empresarial deja de leer por el contrato y que el Trabajador se puede volver a asignar. Con el
-    /// contrato terminado, suspendido o sin admitir asignaciones, la pantalla describe la retirada sin prometer ninguna de las dos.
-    /// </summary>
-    public bool AdmiteVolverAAsignar => Estado == EstadoContratoTec.Activo && PuedeAsignar;
 }
 
 /// <summary>Cómo acabó «Asignar Trabajadores»: todo o nada (tablero 2.4), o sin permiso para asignar.</summary>
@@ -222,6 +215,9 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
         [AutorizacionInboundErrores.SinCapacidad.Codigo] = "RaMotivoSinPermiso",
         // Es el valor de GuardaPestanaObsoletaBehavior<,>.CodigoError (genérica: no se puede citar la constante sin tipos).
         ["Contexto.SeleccionObsoleta"] = "RaMotivoSeleccionObsoleta",
+        ["Tenant.Suspendido"] = "RaMotivoOrganizacionSuspendida",
+        ["Comercial.Suspendido"] = "RaMotivoCuentaSuspendida",
+        ["Comercial.SoloLectura"] = "RaMotivoImpagoSoloLectura",
     };
 
     private string? MotivoQueSeEnsena(Error error) =>

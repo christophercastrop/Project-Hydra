@@ -1099,13 +1099,16 @@
     <value>Vols retirar {0} d&apos;aquest contracte?</value>
   </data>
   <data name="RaAvisoConfirmadaDestacado" xml:space="preserve">
-    <value>{0} deixarà de llegir els seus documents per aquest contracte.</value>
+    <value>Si {0} podia llegir els seus documents per aquest contracte, deixarà de fer-ho.</value>
   </data>
   <data name="RaAvisoConfirmadaResto" xml:space="preserve">
-    <value>Si la tornes a assignar, serà una assignació nova i haurà de confirmar-la una altra vegada.</value>
+    <value>Serà una assignació nova i {0} haurà de tornar a confirmar-la.</value>
   </data>
   <data name="RaAvisoPendiente" xml:space="preserve">
-    <value>{0} deixarà de veure aquesta assignació entre les que té per decidir. Pots assignar-lo una altra vegada quan vulguis.</value>
+    <value>{0} deixarà de veure aquesta assignació entre les que té per decidir.</value>
+  </data>
+  <data name="RaReasignacion" xml:space="preserve">
+    <value>Només podràs tornar a assignar aquesta persona mentre el contracte admeti assignacions.</value>
   </data>
   <data name="RaDatoContrato" xml:space="preserve">
     <value>Contracte</value>
@@ -1176,14 +1179,8 @@
   <data name="RaAutoridadNoComprobada" xml:space="preserve">
     <value>No hem pogut comprovar si pots retirar assignacions. Recarrega la pàgina per tornar-ho a provar.</value>
   </data>
-  <data name="RaAvisoConfirmadaDestacadoNoVigente" xml:space="preserve">
-    <value>Es retirarà aquesta assignació confirmada.</value>
-  </data>
-  <data name="RaAvisoPendienteNoVigente" xml:space="preserve">
-    <value>Es retirarà aquesta assignació pendent de confirmar.</value>
-  </data>
-  <data name="RaAvisoNoVigenteResto" xml:space="preserve">
-    <value>El contracte no admet assignacions noves ara mateix, així que des d&apos;aquí no es podrà tornar a assignar aquest Treballador.</value>
+  <data name="RaContratoNoConsultable" xml:space="preserve">
+    <value>Ja no pots consultar aquest contracte. No s'ha enviat la retirada ni s'ha canviat res.</value>
   </data>
   <data name="RaMotivoSoloConsulta" xml:space="preserve">
     <value>El teu rol només permet consultar dades.</value>
@@ -1195,6 +1192,15 @@
     <value>No tens permís per retirar assignacions en aquesta organització.</value>
   </data>
   <data name="RaMotivoSeleccionObsoleta" xml:space="preserve">
-    <value>L&apos;organització amb què treballes ha canviat en una altra pestanya. Actualitza la pàgina i torna-ho a provar.</value>
+    <value>La selecció d'organització ja no és vigent. Actualitza la pàgina i torna-ho a provar.</value>
+  </data>
+  <data name="RaMotivoOrganizacionSuspendida" xml:space="preserve">
+    <value>Aquesta organització està suspesa. Contacta amb nosaltres.</value>
+  </data>
+  <data name="RaMotivoCuentaSuspendida" xml:space="preserve">
+    <value>Aquest compte està suspès per impagament. Contacta amb nosaltres per reactivar-lo.</value>
+  </data>
+  <data name="RaMotivoImpagoSoloLectura" xml:space="preserve">
+    <value>Aquest compte està en mode de només lectura per un impagament pendent. Contacta amb nosaltres per regularitzar-lo.</value>
   </data>
 </root>
