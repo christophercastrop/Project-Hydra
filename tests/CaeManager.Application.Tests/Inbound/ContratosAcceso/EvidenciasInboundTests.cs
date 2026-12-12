@@ -31,7 +31,7 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// evidencia de «solo conclusión de aptitud» nunca abre ni copia el binario. Lo que la base garantiza (RLS, CHECK,
 /// privilegios, excepción de salud) lo prueba EvidenciasInboundBajoRuntimeTests.
 /// </summary>
-public class EvidenciasInboundTests
+public partial class EvidenciasInboundTests
 {
     private static readonly byte[] Contenido = [0x25, 0x50, 0x44, 0x46, 1, 2, 3];
 
@@ -97,11 +97,11 @@ public class EvidenciasInboundTests
             deTrabajador ? dni : null, "Tipo del original", FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento,
             EstadoVigenciaDocumento.VenceEnFecha, soloConclusion, SubidoPorQuienLee: false);
 
-    private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null) =>
-        new(_contratos, _tipos, _empresas, Alcance(clienteVisible ?? _cliente), new UsuarioConRol(rol), _lector, _originales,
-            _almacen, _repositorio, _unidad, new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
+    private RegistrarEvidenciaInboundCommandHandler Registrar(string? rol = "GestorCae", Guid? clienteVisible = null, ActorAuditoria? actor = null, ICurrentUserService? usuario = null, TimeProvider? reloj = null) =>
+        new(_contratos, _tipos, _empresas, Alcance(clienteVisible ?? _cliente), usuario ?? new UsuarioConRol(rol), _lector, _originales,
+            _almacen, _repositorio, _unidad, reloj ?? new RelojFijo(new DateTimeOffset(2026, 10, 23, 9, 0, 0, TimeSpan.Zero)),
             new EvidenciasQueryContextFalso(_repositorio.Agregadas), _registro, new AutorizacionInboundQuePermite(),
-            new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas);
+            new ActorFijo(actor ?? SinImpersonacion), _serializacionFechas, new VeredictosQueryContextFalso(_veredictos.Lista), _veredictos);
 
     private ValidarEvidenciaInboundCommandHandler Revalidar(ActorAuditoria? actor = null) =>
         new(_repositorio, _contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _unidad,
@@ -867,7 +867,8 @@ public class EvidenciasInboundTests
 
     private ObtenerColaValidacionInboundQueryHandler Cola(string? rol = "GestorCae", Guid? clienteVisible = null) =>
         new(_contratos, Alcance(clienteVisible ?? _cliente), new UsuarioConRol(rol), _lector,
-            new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite());
+            new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite(),
+            new VeredictosQueryContextFalso(_veredictos.Lista));
 
     [Fact]
     public async Task La_cola_lista_los_Documentos_autorizados_sin_evidencia_y_el_tipo_del_catalogo_propio_por_su_nombre()
@@ -1026,7 +1027,8 @@ public class EvidenciasInboundTests
 
     private ObtenerColaValidacionInboundQueryHandler ColaCon(AlcanceDatosServiceFalso alcance, string? rol = "GestorCae") =>
         new(_contratos, alcance, new UsuarioConRol(rol), _lector,
-            new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite());
+            new EvidenciasQueryContextFalso(_repositorio.Agregadas), _tipos, _empresas, _centros, new AutorizacionInboundQuePermite(),
+            new VeredictosQueryContextFalso(_veredictos.Lista));
 
     private ContratoAcceso ContratoDeOtroClienteEmpresarial()
     {
@@ -1206,10 +1208,15 @@ public class EvidenciasInboundTests
             return Task.FromResult<IReadOnlyList<DocumentoInboundDto>>(Documentos.ToList());
         }
 
+        /// <summary>La apertura ya no está autorizada (sin fila): la autorización o la cartera cambiaron tras el listado.</summary>
+        public bool AperturaSinAutorizacion { get; set; }
+
         public Task<ArchivoInboundDto?> ArchivoAutorizadoAsync(Guid contratoAccesoId, Guid documentoId, CancellationToken cancellationToken = default)
         {
             Apuntar("Archivo");
-            return Task.FromResult<ArchivoInboundDto?>(new(documentoId, TenantPropietario, Referencia, SoloConclusionEnLaApertura));
+            return Task.FromResult<ArchivoInboundDto?>(AperturaSinAutorizacion
+                ? null
+                : new(documentoId, TenantPropietario, Referencia, SoloConclusionEnLaApertura));
         }
     }
 
