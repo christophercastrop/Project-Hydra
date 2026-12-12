@@ -103,7 +103,22 @@ public class ParticipacionContratoAcceso : EntidadBase
     /// </summary>
     public Guid? TenantContratistaId { get; private set; }
 
-    public bool EstaActiva => Estado == EstadoParticipacionContrato.Activa;
+    /// <summary>
+    /// Activa y no eliminada: el mismo criterio que el índice único <c>UX_ParticipacionesContratoAcceso_ContratistaActiva</c>.
+    /// Una fila eliminada antes de que el dominio impidiera la baja directa no cuenta como otra activa para la guarda de la
+    /// última participación activa (<see cref="ContratoAcceso.RetirarParticipacion"/>).
+    /// </summary>
+    public bool EstaActiva => !EstaEliminado && Estado == EstadoParticipacionContrato.Activa;
+
+    /// <summary>
+    /// Una participación no se da de baja con la baja lógica heredada de <see cref="EntidadBase"/>: saltaría la guarda de
+    /// que el contrato conserva al menos una participación activa (DECISION_LOG 2026-11-25, «Se mantiene la guarda de que
+    /// no se retira la última participación activa») y borraría su historial. Sale del contrato solo por
+    /// <see cref="ContratoAcceso.RetirarParticipacion"/> o <see cref="ContratoAcceso.AnularParticipacion"/>. Sellado para
+    /// que ninguna subclase reabra la vía.
+    /// </summary>
+    public sealed override void MarcarComoEliminado(Guid usuarioId) =>
+        throw new InvalidOperationException("La participación se retira o se anula desde el contrato de acceso.");
 
     /// <summary>
     /// ¿Cuenta esta participación en <paramref name="dia"/>? (IN-44, DECISION_LOG 2026-12-02, D3). No eliminada, ya
