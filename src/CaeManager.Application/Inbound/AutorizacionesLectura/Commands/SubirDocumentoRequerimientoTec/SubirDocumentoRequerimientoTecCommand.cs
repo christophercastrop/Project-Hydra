@@ -60,8 +60,9 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 ///
 /// <para>
 /// <b>Confirmación.</b> El alta y la renovación reservan un solo Id por subida. Si se perdió la respuesta del COMMIT,
-/// se reconoce ese Documento antes de repetir la escritura o de permitir borrar el PDF. La evaluación del expediente de
-/// Visita se publica después del COMMIT para que la última subida en confirmar vea también las anteriores.
+/// se busca ese Documento antes de repetir la escritura. Su ausencia no descarta un COMMIT en curso: si algún intento
+/// llegó a escribir, se conserva el PDF. La evaluación del expediente de Visita se publica después del COMMIT para que
+/// la última subida en confirmar vea también las anteriores.
 /// </para>
 ///
 /// <para>
@@ -139,6 +140,13 @@ public static class SubirDocumentoRequerimientoTecErrores
         });
 }
 
+/// <summary>El PDF puede pertenecer a un Documento incluso si el reintento ha fallado. Nunca se debe borrar.</summary>
+public sealed class ConfirmacionSubidaTecInciertaException(Exception? causa = null) : InvalidOperationException(MensajeUsuario, causa)
+{
+    public const string MensajeUsuario =
+        "No se ha podido confirmar si el documento se ha guardado. Vuelve a cargar la lista y compruébalo antes de repetir la subida.";
+}
+
 public class SubirDocumentoRequerimientoTecCommandHandler(
     IAutorizacionInbound autorizacionInbound,
     ICurrentUserService currentUserService,
@@ -161,17 +169,31 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         var reservado = IdentificadorEntidad.Nuevo();
         Result<Guid>? escrito = null;
-        var intentoAnterior = false;
         Task<bool> ConfirmadoAsync() => documentosContext.ExisteDocumentoReservadoAsync(reservado, CancellationToken.None);
 
         async Task<Result> ComprobarYEscribirAsync(CancellationToken ct)
         {
             // Una retirada entre intentos no deshace un COMMIT anterior. Solo se revalida si hace falta escribir.
-            if (intentoAnterior && await ConfirmadoAsync())
-                return escrito = Result.Exito(reservado);
-            intentoAnterior = true;
-            escrito = await ComprobarYEscribirSinBloqueoAsync(request, reservado, ct);
-            return escrito;
+            if (escrito is not null && await ConfirmadoAsync())
+                return escrito;
+
+            var intento = await ComprobarYEscribirSinBloqueoAsync(request, reservado, ct);
+            // Una revalidación fallida nunca descarta que un intento anterior haya llegado al COMMIT.
+            if (intento.EsExitoso)
+                escrito = intento;
+            return intento;
+        }
+
+        async Task<bool> ConfirmadoAlTerminarAsync()
+        {
+            try
+            {
+                return await ConfirmadoAsync();
+            }
+            catch (Exception ex)
+            {
+                throw new ConfirmacionSubidaTecInciertaException(ex);
+            }
         }
 
         Result resultado;
@@ -182,18 +204,25 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
                     request.ContratoAccesoId, request.SujetoId, ComprobarYEscribirAsync, cancellationToken)
                 : await ComprobarYEscribirAsync(cancellationToken);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // También se puede perder la respuesta sin otro intento. Si la comprobación falla, el adaptador conserva el PDF.
-            if (!await ConfirmadoAsync())
-                throw;
+            // Una validación del reintento tampoco prueba que el primer intento se deshiciera.
+            if (!await ConfirmadoAlTerminarAsync())
+            {
+                if (escrito is null && ex is ValidationException)
+                    throw;
+                throw new ConfirmacionSubidaTecInciertaException(ex);
+            }
             resultado = escrito = Result.Exito(reservado);
         }
         if (resultado.EsFallido)
         {
-            // Un fallo permite al adaptador borrar el archivo. Comprobar la base, incluso si el reintento no llegó a escribir.
-            if (!await ConfirmadoAsync())
+            if (!await ConfirmadoAlTerminarAsync())
+            {
+                if (escrito is not null)
+                    throw new ConfirmacionSubidaTecInciertaException();
                 return Result.Fallo<Guid>(resultado.Error);
+            }
             escrito = Result.Exito(reservado);
         }
         var subido = escrito ?? throw new InvalidOperationException("El bloqueo de la asignación confirmó sin ejecutar la subida.");
@@ -201,6 +230,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         // Ambas notificaciones corresponden al Documento confirmado, aunque ya se haya cancelado la petición.
         try
         {
+            // shortcut: una caída tras el COMMIT puede perder el evento, usar una bandeja transaccional si se exige entrega duradera.
             await mediator.Publish(new DocumentacionCambiadaEvent(subido.Valor), CancellationToken.None);
         }
         catch (Exception ex)
@@ -254,10 +284,10 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         var vigente = await DocumentoVigenteAsync(tipo.Valor, request, cancellationToken);
         return vigente is { } anterior
-            ? await mediator.Send(Renovacion(anterior.Id, anterior.Version, request) with
-                { DocumentoIdReservado = reservado, DifierePublicacion = true }, cancellationToken)
-            : await mediator.Send(Alta(tipo.Valor, request) with
-                { DocumentoIdReservado = reservado, DifierePublicacion = true }, cancellationToken);
+            ? await mediator.Send(
+                Renovacion(anterior.Id, anterior.Version, request) with { DocumentoIdReservado = reservado, DifierePublicacion = true }, cancellationToken)
+            : await mediator.Send(
+                Alta(tipo.Valor, request) with { DocumentoIdReservado = reservado, DifierePublicacion = true }, cancellationToken);
     }
 
     /// <summary>
@@ -330,9 +360,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     // D-12: el autor de la versión no se pasa aquí. Lo resuelven CrearDocumentoCommandHandler y
     // RenovarDocumentoCommandHandler con AutorDeLaSubida desde la identidad de auditoría; un parámetro de autor en estos
     // comandos duplicaría esa regla única y dejaría que quien los envía eligiera el autor.
+    // Posicional a propósito: el Cliente empresarial, el vehículo y el proyecto van vacíos, y nombrar el argumento del
+    // Cliente empresarial sumaría una ubicación al trinquete de ClienteIdNoSeExtiendeTests.
     private static CrearDocumentoCommand Alta(Guid tipoId, SubirDocumentoRequerimientoTecCommand request) =>
-        // Posicional a propósito: el Cliente empresarial, el vehículo y el proyecto van vacíos, y nombrar el argumento del
-        // Cliente empresarial sumaría una ubicación al trinquete de ClienteIdNoSeExtiendeTests.
         new(
             request.Sujeto == SujetoRequerimientoTec.Trabajador ? request.SujetoId : null,
             null,

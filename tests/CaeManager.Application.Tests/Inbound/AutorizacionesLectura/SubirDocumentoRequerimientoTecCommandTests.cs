@@ -742,6 +742,23 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
+    public async Task Una_validacion_del_reintento_no_autoriza_borrar_el_PDF_del_primer_intento()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        var rechazo = new FluentValidation.ValidationException("La fecha de emisión no puede ser futura.");
+        _bloqueo.EntreIntentos = () => mediador.AlEnviarComando = () => throw rechazo;
+
+        var subir = () => handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        (await subir.Should().ThrowAsync<ConfirmacionSubidaTecInciertaException>()).Which.InnerException.Should().BeSameAs(rechazo);
+        mediador.Enviados.Should().HaveCount(2);
+        mediador.Publicados.Should().BeEmpty();
+        _senalizador.Senaladas.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Si_el_COMMIT_falla_tras_escribir_la_subida_falla_y_no_emite_la_senal()
     {
         var requisito = Requisito("Formación en altura");

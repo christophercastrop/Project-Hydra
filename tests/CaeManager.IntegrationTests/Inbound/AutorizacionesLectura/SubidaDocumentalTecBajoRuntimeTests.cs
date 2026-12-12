@@ -1,6 +1,7 @@
 using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
@@ -228,6 +229,9 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         }
 
         await using var ambito = proveedor.CreateAsyncScope();
+        var claveAnterior = _almacen.Archivos.Keys.SingleOrDefault();
+        string? claveNueva = null;
+        _almacen.AlGuardar = () => claveNueva = _almacen.Archivos.Keys.Single(k => k != claveAnterior);
         var subida = SubirAsync(ambito.ServiceProvider, fila.Id);
         await EsperarUnaSesionBloqueadaAsync("la subida espera al COMMIT de quien cambió la asignación");
         subida.IsCompleted.Should().BeFalse();
@@ -236,6 +240,8 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         var respuesta = await subida.WaitAsync(TimeSpan.FromSeconds(60));
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
         respuesta.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Mensaje);
+        claveNueva.Should().NotBeNull();
+        _almacen.Archivos.Should().NotContainKey(claveNueva!);
         _almacen.Archivos.Should().HaveCount(conDocumento ? 1 : 0, "solo se borra el PDF sin Documento");
         (await tec.Documentos.AsNoTracking().Select(d => new { d.Id, d.Version }).ToListAsync()).Should().BeEquivalentTo(antes);
         (await SenalesAsync()).Should().Be(senalesAntes);
@@ -438,6 +444,71 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         _almacen.Archivos.Should().ContainKey(vigente.ArchivoUrl!);
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido, respuesta.Mensaje);
         observador.Publicaciones.Should().Equal([(vigente.Id, true)]);
+    }
+
+    [Fact]
+    public async Task Si_el_reintento_falla_con_el_primer_COMMIT_pendiente_el_PDF_sobrevive_hasta_que_se_confirma()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var lectura = Runtime(Tec);
+        var observador = new ObservadorDePublicacion(() => Runtime(Tec));
+        var reintento = new ReintentoConCommitPendiente();
+        await using var proveedor = Aplicacion(Tec, servicios =>
+        {
+            servicios.AddSingleton<INotificationHandler<DocumentacionCambiadaEvent>>(observador);
+            servicios.AddSingleton<IDocumentosQueryContext>(lectura);
+            servicios.AddSingleton<IBloqueoAsignacionTrabajadorContrato>(reintento);
+            servicios.AddScoped<ILectorRequerimientosTec>(sp => new RequisitoQueCaduca(
+                new LectorRequerimientosTecEnBase(sp.GetRequiredService<CaeManagerDbContext>()), reintento));
+        });
+        await using var ambito = proveedor.CreateAsyncScope();
+        var escritura = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var senalesAntes = await SenalesAsync();
+
+        // La primera escritura queda abierta hasta que el adaptador ha decidido sobre el PDF. Otra conexión
+        // comprueba el Id reservado tanto al reintentar como al devolver el fallo, sin ver la fila pendiente.
+        await ambito.ServiceProvider.GetRequiredService<ITransaccionDeComando>().EjecutarAsync(async ct =>
+        {
+            var respuesta = await SubirAsync(ambito.ServiceProvider, fila.Id);
+            reintento.Rechazo.Should().Be(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado);
+            var pendiente = await escritura.Documentos.AsNoTracking().SingleAsync(ct);
+            (await lectura.Documentos.AnyAsync(ct)).Should().BeFalse();
+            _almacen.Archivos.Should().ContainKey(pendiente.ArchivoUrl!);
+            respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+            respuesta.Mensaje.Should().Be(
+                "No se ha podido confirmar si el documento se ha guardado. Vuelve a cargar la lista y compruébalo antes de repetir la subida.");
+            return Result.Exito();
+        });
+
+        var confirmado = await lectura.Documentos.SingleAsync();
+        _almacen.Archivos.Should().ContainKey(confirmado.ArchivoUrl!);
+        observador.Publicaciones.Should().BeEmpty();
+        (await SenalesAsync()).Should().Be(senalesAntes);
+    }
+
+    private sealed class ReintentoConCommitPendiente : IBloqueoAsignacionTrabajadorContrato
+    {
+        public bool Reintentando { get; private set; }
+        public Error? Rechazo { get; private set; }
+
+        public async Task<Result> EjecutarConAsignacionBloqueadaAsync(
+            Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion,
+            CancellationToken cancellationToken = default)
+        {
+            (await operacion(cancellationToken)).EsExitoso.Should().BeTrue();
+            Reintentando = true;
+            var rechazo = await operacion(cancellationToken);
+            Rechazo = rechazo.Error;
+            return rechazo;
+        }
+    }
+
+    private sealed class RequisitoQueCaduca(ILectorRequerimientosTec real, ReintentoConCommitPendiente intento)
+        : ILectorRequerimientosTec
+    {
+        public Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default) =>
+            intento.Reintentando ? Task.FromResult<IReadOnlyList<RequisitoTecDto>>([]) : real.RequisitosAsync(cancellationToken);
     }
 
     // EF reintenta después de un COMMIT real cuya respuesta no llega. La retirada ya es visible en el segundo intento.

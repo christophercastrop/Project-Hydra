@@ -18,10 +18,9 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <para>
 /// El archivo sigue el camino del alta individual (<c>DrawerGestionDocumento</c>): lectura con reserva del presupuesto de
 /// memoria, firma del contenido real, conversión a un único PDF y guardado cifrado. Si el comando responde con un fallo o
-/// la validación lo rechaza, se borra la clave de mejor esfuerzo. El comando comprueba el Id reservado antes de devolver
-/// un fallo tras intentar escribir. Ante una confirmación incierta que no pueda comprobar, lanza una excepción y se
-/// conserva el PDF. El motivo claro llega a la pantalla. Sin emisión se toma hoy, como el alta individual. Todavía no hay
-/// filtro de contenido de datos de salud (B-20): nunca responde <see cref="ResultadoSubidaTec.NoAceptadoPorDatosDeSalud"/>.
+/// la validación lo rechaza, se borra la clave de mejor esfuerzo. Si algún intento pudo confirmar y el comando no puede
+/// comprobarlo, se conserva el PDF y se avisa a la persona que lo subió. Sin emisión se toma hoy, como el alta individual.
+/// Todavía no hay filtro de contenido de datos de salud (B-20): nunca responde <see cref="ResultadoSubidaTec.NoAceptadoPorDatosDeSalud"/>.
 /// </para>
 /// </summary>
 public sealed class SubidaDocumentoTenantTecConBackend(
@@ -55,9 +54,16 @@ public sealed class SubidaDocumentoTenantTecConBackend(
                 requerimiento.ContratoAccesoId, requerimiento.TipoDocumentoId, requerimiento.Sujeto, requerimiento.SujetoId,
                 solicitud.Emision ?? DiaDeNegocio.Hoy(), solicitud.Vencimiento, archivoUrl, solicitud.Comentarios), ct);
         }
+        catch (ConfirmacionSubidaTecInciertaException excepcion)
+        {
+            registro.LogWarning(
+                "No se ha podido confirmar la subida al requerimiento {RequerimientoId}. Se conserva el PDF. {Diagnostico}",
+                solicitud.RequerimientoId, DiagnosticoExcepcion.Describir(excepcion));
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: ConfirmacionSubidaTecInciertaException.MensajeUsuario);
+        }
         catch (ValidationException validacion)
         {
-            // La validación corre antes de cualquier handler: ningún Documento ha adoptado la clave y el motivo se puede decir.
+            // El comando solo deja salir la validación si ningún intento anterior pudo confirmar.
             await DescartarHuerfanoAsync(archivoUrl, solicitud.RequerimientoId);
             return new RespuestaSubidaTec(ResultadoSubidaTec.Error,
                 Mensaje: string.Join(" ", validacion.Errors.Select(e => e.ErrorMessage).Distinct()));
