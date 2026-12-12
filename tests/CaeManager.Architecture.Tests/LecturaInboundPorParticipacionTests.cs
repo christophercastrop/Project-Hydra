@@ -187,7 +187,41 @@ public class LecturaInboundPorParticipacionTests
             nameof(AlineaCierreRealLecturasInboundConAptitud),
             // Posterior: vuelve a crear los veredictos con el filtro por participación (ParticipacionVigenteDelTenantTec) y
             // la asignación Confirmada; lo fija LecturaVeredictosTecPorAsignacionTests.
-            nameof(LecturaVeredictosTecPorAsignacion));
+            nameof(LecturaVeredictosTecPorAsignacion),
+            // Posterior (SQL08): parte de EndureceFuncionesDefinerInbound.IngresosEndurecida (por participación) y solo añade
+            // el tope de 92 días inclusivos y el descarte de fechas infinitas; lo fija la prueba de abajo.
+            nameof(AcotaLecturasYReferenciaInbound));
+    }
+
+    [Fact]
+    public void El_tope_de_92_dias_de_los_ingresos_parte_del_texto_por_participacion_y_su_Down_vuelve_al_endurecido()
+    {
+        var migracion = new AcotaLecturasYReferenciaInbound();
+        migracion.UpOperations.Should().AllBeOfType<SqlOperation>("solo SQL: ni columnas, ni índices, ni políticas");
+        migracion.DownOperations.Should().AllBeOfType<SqlOperation>();
+
+        static string DeLosIngresos(IEnumerable<MigrationOperation> operaciones) =>
+            operaciones.OfType<SqlOperation>().Select(o => o.Sql)
+                .Where(s => s.Contains("app_inbound_tec_ingresos", StringComparison.Ordinal)).Should().ContainSingle().Subject;
+        var up = DeLosIngresos(migracion.UpOperations);
+        var down = DeLosIngresos(migracion.DownOperations);
+
+        foreach (var sql in new[] { up, down })
+        {
+            sql.Should().StartWith("CREATE OR REPLACE FUNCTION public.app_inbound_tec_ingresos(",
+                "CREATE OR REPLACE conserva propietario y privilegios; un DROP los borraría");
+            // IngresosEndurecida normaliza los saltos de línea a LF; las constantes de origen siguen los del checkout.
+            Plano(sql).Should().NotContain(Plano(LecturaInboundPorParticipacion.FiltroPorContrato));
+            Regex.Matches(Plano(sql), Regex.Escape(Plano(LecturaInboundPorParticipacion.ParticipacionVigenteDelTenantTec)))
+                .Should().ContainSingle();
+        }
+
+        down.Should().Be(EndureceFuncionesDefinerInbound.IngresosEndurecida, "la última definición anterior de los ingresos");
+        const string tope = "OR p_hasta < p_desde OR NOT pg_catalog.isfinite(p_desde) OR NOT pg_catalog.isfinite(p_hasta) THEN"
+            + " RETURN; END IF; IF p_hasta - p_desde >= 92 THEN";
+        Regex.Matches(Plano(up), Regex.Escape(tope)).Should().ContainSingle("92 días contando ambos extremos, como ObtenerIngresosTecQuery");
+        Plano(up).Replace(tope, "OR p_hasta < p_desde THEN", StringComparison.Ordinal)
+            .Should().Be(Plano(down), "fuera del tope, el cuerpo es el mismo");
     }
 
     [Fact]

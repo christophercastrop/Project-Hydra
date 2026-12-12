@@ -629,9 +629,6 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Tenant TEC. El Tenant sale del contexto firmado; el contrato y la asignación no lo eligen.
             ["app_inbound_tce_decidir_asignacion"] = "p_contrato uuid, p_asignacion uuid, p_confirmar boolean, p_superar_cupo boolean",
             ["app_inbound_tce_asignaciones_confirmadas"] = "p_tec uuid, p_centro uuid, p_trabajador uuid",
-            // Asignaciones confirmables (D2 y D7): las asignaciones de un contrato del Tenant TCE en los tres estados, con el gate
-            // C1 a C3 y traza Asignaciones (DN-c); el Tenant TCE sale del contexto firmado y el contrato no lo elige.
-            ["app_inbound_tce_asignaciones_del_contrato"] = "p_contrato uuid",
             // Traza confirmada antes de entregar datos, PR 2 (AnadeLecturaAsignacionesConTestigo): la reserva del testigo y la
             // lectura de asignaciones que solo entrega filas contra una reserva confirmada del mismo actor y contrato. Su
             // consumidor es LectorAsignacionesContratoTceEnBase; el Tenant lector, el usuario y el Tenant de origen salen del
@@ -649,6 +646,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // autoridad que les falta (participación vigente, consentimiento o la regla de visibilidad del cupo).
         var sinConsumidor = new Dictionary<string, string>
         {
+            // AcotaLecturasYReferenciaInbound: solo la v2 exige una reserva confirmada antes de entregar las asignaciones.
+            ["app_inbound_tce_asignaciones_del_contrato"] = "p_contrato uuid",
             // Consentimiento único (B-09a): qué Tenants TEC dejan leer al Tenant TCE; no exige participación vigente.
             ["app_inbound_tce_tenants_tec_con_lectura"] = "",
             // Asignaciones confirmables, PR 2: el cupo que leería el Tenant TEC; sin regla de visibilidad fijada.
@@ -1797,8 +1796,10 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         // retorno: se parte de lo que deja esta migración, que es lo que restaura el Down de B-15b (borra la función, sea cual sea
         // la definición vigente, y la vuelve a crear). Antes, EndureceFuncionesDefinerInbound, más reciente todavía, vuelve a
         // dejar las credenciales y los ingresos con el texto de esta migración (sin el filtro del Trabajador vivo) y devuelve
-        // EXECUTE a los veredictos: se compara con lo que deja esta migración, no con lo que dejan las posteriores. La más
-        // reciente, LecturaVeredictosTecPorAsignacion, cambia el tipo de retorno de los veredictos: su Down va primero.
+        // EXECUTE a los veredictos: se compara con lo que deja esta migración, no con lo que dejan las posteriores.
+        // LecturaVeredictosTecPorAsignacion cambia el tipo de retorno de los veredictos: su Down va primero.
+        // AcotaLecturasYReferenciaInbound, posterior, solo añade el tope de 92 días a los ingresos con CREATE OR REPLACE; el
+        // Down de EndureceFuncionesDefinerInbound sobrescribe el cuerpo entero, así que no hace falta deshacerla antes.
         foreach (var operacion in new LecturaVeredictosTecPorAsignacion().DownOperations.OfType<SqlOperation>())
             await EjecutarAsync(conexion, transaccion, operacion.Sql);
         foreach (var operacion in new AnadeAsignacionConfirmadaParaTce().DownOperations.OfType<SqlOperation>())

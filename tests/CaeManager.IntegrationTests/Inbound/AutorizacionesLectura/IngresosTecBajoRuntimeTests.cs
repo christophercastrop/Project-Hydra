@@ -248,6 +248,19 @@ public class IngresosTecBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task La_funcion_admite_92_dias_inclusivos_y_no_devuelve_filas_con_93()
+    {
+        var fin92 = Desde.AddDays(91);
+        var fin93 = Desde.AddDays(92);
+        ObtenerIngresosTecQuery.DiasDelRango(Desde, fin92).Should().Be(ObtenerIngresosTecQuery.DiasMaximos);
+
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, Desde, fin92))
+            .Should().Contain(f => f.EntradaUtc == _primerInstanteDelRango, "entra la medianoche peninsular del primer día");
+        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, Desde, fin93)).Should().BeEmpty(
+            "el mismo ingreso queda dentro de las fechas, pero el rango supera los 92 días de la consulta");
+    }
+
+    [Fact]
     public async Task Ni_el_contrato_que_no_pasa_el_gate_D10_ni_los_Trabajadores_de_una_subcontrata_salen()
     {
         var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec, Desde, Hasta);

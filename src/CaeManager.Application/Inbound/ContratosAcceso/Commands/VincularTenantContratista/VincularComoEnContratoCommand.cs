@@ -65,7 +65,10 @@ public static class ReferenciaVinculo
 /// <see cref="ContratoAcceso.Crear"/>). Se exige la versión vista antes de bloquear la Empresa. Bajo el bloqueo (<see cref="IBloqueoEmpresaContratistaDelAtajo"/>),
 /// se invalida el alcance memoizado y se vuelve a leer todo lo que decide: el contrato, su cartera, «ya vinculado», la
 /// Version, que el contrato siga abierto (<see cref="ContratoAcceso.EstaAbierto"/>, R3-02) y la referencia vigente. Si la referencia dejó de estar vigente mientras se esperaba el bloqueo, la respuesta es
-/// <see cref="SinReferencia"/>, la misma que sin referencia: la pantalla la lleva a la búsqueda por CIF.
+/// <see cref="SinReferencia"/>, la misma que sin referencia: la pantalla la lleva a la búsqueda por CIF. Finalizar la
+/// referencia no toma ese bloqueo: si se confirma entre esa lectura y la comprobación de elegibilidad, la función de la
+/// base (que desde <c>AcotaLecturasYReferenciaInbound</c> rechaza la referencia en estado final) responde que no, y la
+/// respuesta es la de un Tenant TEC no elegible. Falla cerrada: no se vincula.
 /// </para>
 /// </summary>
 public class VincularComoEnContratoCommandHandler(
