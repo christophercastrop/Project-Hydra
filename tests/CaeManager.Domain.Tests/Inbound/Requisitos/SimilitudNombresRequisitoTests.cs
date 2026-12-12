@@ -19,11 +19,28 @@ public class SimilitudNombresRequisitoTests
         SimilitudNombresRequisito.Puntuar(texto, candidato).Should().Be(1);
     }
 
-    [Fact]
-    public void Contener_al_otro_nombre_casi_es_lo_mismo()
+    [Theory]
+    [InlineData("Seguro de responsabilidad civil", "Responsabilidad civil")]
+    [InlineData("Responsabilidad civil", "Seguro de responsabilidad civil")]
+    public void Contener_al_otro_nombre_puntua_nueve_decimas(string texto, string candidato)
     {
-        SimilitudNombresRequisito.Puntuar("Seguro de responsabilidad civil", "Responsabilidad civil")
-            .Should().BeGreaterThanOrEqualTo(SimilitudNombresRequisito.UmbralSugerencia);
+        var puntuacion = SimilitudNombresRequisito.Puntuar(texto, candidato);
+        puntuacion.Should().Be(0.9);
+        puntuacion.Should().BeGreaterThanOrEqualTo(SimilitudNombresRequisito.UmbralSugerencia);
+    }
+
+    [Theory]
+    [InlineData("Reconocimento", "Reconocimiento")]
+    [InlineData("Formación", "Formasión")]
+    public void Una_errata_en_la_unica_palabra_cuenta_como_coincidencia(string texto, string candidato)
+    {
+        SimilitudNombresRequisito.Puntuar(texto, candidato).Should().Be(1);
+    }
+
+    [Fact]
+    public void Si_solo_coincide_una_de_dos_palabras_la_puntuacion_es_la_mitad()
+    {
+        SimilitudNombresRequisito.Puntuar("Formación básica", "Formación avanzada").Should().Be(0.5);
     }
 
     [Theory]

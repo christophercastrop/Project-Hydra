@@ -42,11 +42,15 @@ public class ExcluyeDosNoAplicaVigentesTests : IAsyncLifetime
     {
         await using var contexto = Contexto();
         var migrador = contexto.GetService<IMigrator>();
+
+        // La siembra usa el modelo actual de EF, así que va con el esquema completo y antes de deshacer hasta la migración
+        // anterior: las filas se conservan y las columnas que añadan migraciones posteriores (p. ej. el contacto de
+        // ContratosAcceso) desaparecen con su Down, en vez de romper un INSERT contra un esquema que aún no las tiene.
+        var (contrato, requisito, respaldo) = await SembrarAsync(contexto);
         await migrador.MigrateAsync(Anterior);
         (await RestriccionAsync(contexto)).Should().Be(0, "el Down retira la restricción");
 
         // Sin la restricción, el esquema anterior admite dos «No aplica» del mismo requisito y sujeto que se solapan.
-        var (contrato, requisito, respaldo) = await SembrarAsync(contexto);
         var trabajador = Guid.NewGuid();
         await InsertarAsync(contexto, contrato, requisito, respaldo, trabajador, Hoy.AddDays(-3));
         await InsertarAsync(contexto, contrato, requisito, respaldo, trabajador, Hoy);

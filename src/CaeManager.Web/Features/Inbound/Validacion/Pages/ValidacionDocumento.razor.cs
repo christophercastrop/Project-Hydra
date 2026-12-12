@@ -83,7 +83,7 @@ public partial class ValidacionDocumento
     private bool PuedeActuar => _doc is not null && !_resuelto && !_cargando && !_terminado && !_error && !_enviando;
 
     // D-12: quien subió la versión no la valida, pero sí puede rechazarla. El servidor lo vuelve a decidir
-    // (RegistrarEvidenciaInboundCommand); esta guarda solo evita ofrecer lo que rechazaría.
+    // (RegistrarVeredictoInboundCommand, y otra vez al materializarse); esta guarda solo evita ofrecer lo que rechazaría.
     private bool PuedeValidar => PuedeActuar && _doc is { Propio: false };
 
     private IReadOnlyList<PaginaDocumento> PaginasVisibles => _anterior?.Paginas ?? _doc?.Paginas ?? [];

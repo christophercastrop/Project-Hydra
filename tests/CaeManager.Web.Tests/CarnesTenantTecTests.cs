@@ -1,3 +1,5 @@
+using CaeManager.Web.Tests.Email;
+using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec;
 using CaeManager.Web.Features.Inbound.TenantTec;
@@ -41,7 +43,14 @@ public sealed class CarnesTenantTecTests : BunitContext
     {
         public IReadOnlyList<CarneTecDto> Filas { get; set; } = carnes;
 
-        public Task<IReadOnlyList<CarneTecDto>> ListarAsync(CancellationToken ct = default) => Task.FromResult(Filas);
+        public Task<IReadOnlyList<CarneTecDto>>? ProximaLectura { get; set; }
+
+        public Task<IReadOnlyList<CarneTecDto>> ListarAsync(CancellationToken ct = default)
+        {
+            var lectura = ProximaLectura;
+            ProximaLectura = null;
+            return lectura ?? Task.FromResult(Filas);
+        }
     }
 
     private static CarneTecDto Carne(string trabajador, string cliente, bool disponible, params string[] tokens) =>
@@ -95,6 +104,51 @@ public sealed class CarnesTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_se_agota_el_tiempo_de_consulta_avisa_sin_simular_que_no_hay_carnes_y_al_volver_carga_las_filas()
+    {
+        var lectura = new TaskCompletionSource<IReadOnlyList<CarneTecDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registro = new RegistroQueCapturaTodo<Credenciales>();
+        Services.AddSingleton<ILogger<Credenciales>>(registro);
+        var doble = new CarnesDoble([Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto)])
+        {
+            ProximaLectura = lectura.Task,
+        };
+        Services.AddScoped<ICarnesTenantTec>(_ => doble);
+        var cut = Render<Credenciales>();
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+
+        lectura.SetException(new TaskCanceledException("Tiempo agotado", new TimeoutException()));
+
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("No se han podido cargar los datos"), TimeSpan.FromSeconds(5));
+        cut.Markup.Should().NotContain("Todavía no hay carnés");
+        cut.FindAll(".esqueleto-lista, table").Should().BeEmpty();
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error, "el aviso sale de la propia página y no del límite de errores").Which.Excepcion.Should().BeOfType<TaskCanceledException>();
+
+        await DisposeComponentsAsync();
+        var vuelta = Render<Credenciales>();
+        vuelta.Find("tbody tr").TextContent.Should().Contain("Luis Gómez Ara");
+        vuelta.Markup.Should().NotContain("No se han podido cargar los datos");
+    }
+
+    [Fact]
+    public async Task Si_se_cierra_la_pagina_con_la_lectura_en_vuelo_no_registra_error_ni_avisa()
+    {
+        var registro = new RegistroQueCapturaTodo<Credenciales>();
+        Services.AddSingleton<ILogger<Credenciales>>(registro);
+        var lectura = new TaskCompletionSource<IReadOnlyList<CarneTecDto>>();
+        var doble = new CarnesDoble([]) { ProximaLectura = lectura.Task };
+        Services.AddScoped<ICarnesTenantTec>(_ => doble);
+        var cut = Render<Credenciales>();
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+
+        await DisposeComponentsAsync();
+        lectura.SetCanceled();
+        await Task.Delay(300);
+
+        registro.Entradas.Should().BeEmpty("cerrar la página cancela la lectura y eso no es un fallo");
+    }
+
+    [Fact]
     public void Si_la_carga_falla_lo_dice_sin_tabla_ni_detalle_del_error()
     {
         Services.AddScoped<ICarnesTenantTec>(_ => new CarnesQueFalla());
@@ -139,6 +193,23 @@ public sealed class CarnesTenantTecTests : BunitContext
 
         cut.WaitForAssertion(() => cut.FindAll("tbody tr button").Should().BeEmpty());
         modulo.Invocations["descargarPdf"].Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Si_se_agota_el_tiempo_al_revalidar_el_carne_avisa_y_permite_volver_a_descargar()
+    {
+        var doble = new CarnesDoble([Carne("Luis Gómez Ara", "Logística Delta Sur", true, TokenSecreto)]);
+        Services.AddScoped<ICarnesTenantTec>(_ => doble);
+        var cut = Render<Credenciales>();
+        doble.ProximaLectura = Task.FromException<IReadOnlyList<CarneTecDto>>(
+            new TaskCanceledException("Tiempo agotado", new TimeoutException()));
+
+        cut.Find("tbody tr button").Click();
+
+        cut.Find("[role=alert]").TextContent.Should().Contain("No se ha podido descargar el carné");
+        cut.Find("tbody tr button").HasAttribute("disabled").Should().BeFalse();
+        cut.Markup.Should().NotContain(TokenSecreto);
+        cut.Find("tbody tr").TextContent.Should().Contain("Luis Gómez Ara");
     }
 
     [Fact]

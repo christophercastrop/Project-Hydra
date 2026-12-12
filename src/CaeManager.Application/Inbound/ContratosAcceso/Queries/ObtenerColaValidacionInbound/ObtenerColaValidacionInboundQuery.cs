@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,7 +18,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 /// hasta que B-21 traiga el índice de pendientes y la cola paginada. El universo es el mismo que ya define la lectura Inbound,
 /// sin un segundo criterio: por cada contrato de acceso que el usuario puede validar (<see cref="LecturaInboundAutoridad"/>)
 /// y con autorización vigente hoy, los Documentos autorizados (<see cref="ILectorDocumentosInbound.DocumentosAutorizadosAsync"/>)
-/// que todavía no tienen evidencia en ese contrato, en ningún estado. Cada listado deja su traza en el Tenant de la Empresa
+/// que todavía no tienen evidencia en ese contrato, en ningún estado, ni un veredicto previo en su ventana de Deshacer
+/// (B-22). Cada listado deja su traza en el Tenant de la Empresa
 /// contratista, como cualquier lectura Inbound.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -61,7 +63,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
     ITiposDocumentoQueryContext tiposContext,
     IEmpresasQueryContext empresasContext,
     ICentrosQueryContext centrosContext,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    IVeredictosInboundQueryContext veredictosContext)
     : IRequestHandler<ObtenerColaValidacionInboundQuery, IReadOnlyList<DocumentoPendienteInboundDto>>
 {
     public async Task<IReadOnlyList<DocumentoPendienteInboundDto>> Handle(
@@ -99,9 +102,17 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // Empresas contratistas y los Centros. Solo la lectura del otro Tenant (autorización y Documentos) sigue contrato a
         // contrato, porque cada una deja su traza en el Tenant de la Empresa contratista.
         var contratoIds = contratos.Select(c => c.Id).ToList();
+        // B-22: un par con un veredicto previo en ventana ya está decidido y no admite otro veredicto (EnVentana) hasta que se
+        // deshaga, se materialice o se descarte; no vuelve a la cola mientras tanto. Las evidencias y los veredictos en ventana
+        // se leen en una sola sentencia (UNION ALL), con una sola instantánea: la materialización crea la evidencia y saca el
+        // veredicto de su ventana en la misma transacción, así que la sentencia ve uno de los dos. Con dos lecturas, una
+        // materialización confirmada entre ellas dejaría el par sin ninguno y lo devolvería a la cola.
         var conVeredictoPorContrato = (await evidenciasContext.EvidenciasInbound
                 .Where(e => contratoIds.Contains(e.ContratoAccesoId))
                 .Select(e => new { e.ContratoAccesoId, e.DocumentoOrigenId })
+                .Concat(veredictosContext.VeredictosInbound
+                    .Where(v => contratoIds.Contains(v.ContratoAccesoId) && v.Estado == EstadoVeredictoInbound.EnVentana)
+                    .Select(v => new { v.ContratoAccesoId, v.DocumentoOrigenId }))
                 .ToListAsync(cancellationToken))
             .ToLookup(e => e.ContratoAccesoId, e => e.DocumentoOrigenId);
 

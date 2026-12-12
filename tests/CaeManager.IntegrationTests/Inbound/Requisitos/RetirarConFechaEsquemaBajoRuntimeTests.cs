@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
@@ -343,6 +344,70 @@ public class RetirarConFechaEsquemaBajoRuntimeTests : IAsyncLifetime
             foreach (var privilegio in new[] { "SELECT", "INSERT", "UPDATE" })
                 (await Puede(rol, privilegio)).Should().BeFalse($"{rol}: {privilegio} de {tabla}.{columna}");
     }
+
+    [Fact]
+    public async Task Quitar_una_Actividad_no_traduce_otro_check_de_la_misma_fila_como_desfase()
+    {
+        await using var contexto = Contexto(_usuario);
+        var version = await contexto.ActividadesContrato.Where(a => a.Id == _soldaduraEnContrato).Select(a => a.Version).SingleAsync();
+        // El dominio recibe un motivo válido. Solo al guardar se provoca otro 23514, de la restricción de cierre completo.
+        contexto.SavingChanges += (_, _) =>
+            contexto.ChangeTracker.Entries<ActividadContrato>().Single().Property(a => a.MotivoCierre).CurrentValue = " ";
+        await using var transaccion = await contexto.Database.BeginTransactionAsync();
+        var comando = new QuitarActividadContratoCommand(_soldaduraEnContrato, Hoy.AddDays(2), "Fin de los trabajos", version);
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => EscrituraConFechaContrato.EjecutarAsync(
+            contexto, comando, QuitarActividad(contexto, new RelojDeLaTransaccion(contexto))));
+        error.InnerException.Should().BeOfType<PostgresException>().Which.ConstraintName.Should().Be("CK_ActividadesContrato_CierreCompleto");
+    }
+
+    [Theory]
+    [InlineData(false, -6)]
+    [InlineData(false, 6)]
+    [InlineData(true, -6)]
+    [InlineData(true, 6)]
+    [InlineData(false, -5)]
+    [InlineData(true, 5)]
+    public async Task Al_cerrar_o_anular_una_Actividad_solo_se_rechaza_el_desfase_superior_a_cinco_minutos(bool anular, int minutos)
+    {
+        var id = anular ? await AnadirActividadAsync(_pintura, Hoy.AddDays(3)) : _soldaduraEnContrato;
+        await using var contexto = Contexto(_usuario);
+        (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+        var version = await contexto.ActividadesContrato.Where(a => a.Id == id).Select(a => a.Version).SingleAsync();
+        await using var transaccion = await contexto.Database.BeginTransactionAsync();
+        var ahora = new RelojDeLaTransaccion(contexto).GetUtcNow().AddMinutes(minutos);
+        var comando = new QuitarActividadContratoCommand(id, anular ? null : Hoy.AddDays(2), "Fin de los trabajos", version);
+        PostgresException? rechazo = null;
+        contexto.SaveChangesFailed += (_, fallo) => rechazo = fallo.Exception.InnerException as PostgresException;
+        var resultado = await EscrituraConFechaContrato.EjecutarAsync(contexto, comando, QuitarActividad(contexto, new RelojFijo(ahora)));
+        contexto.ChangeTracker.HasChanges().Should().BeFalse();
+        await transaccion.CommitAsync();
+
+        await using var lectura = Contexto(_usuario);
+        var actividad = await lectura.ActividadesContrato.SingleAsync(a => a.Id == id);
+        if (Math.Abs(minutos) == 5)
+        {
+            resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+            actividad.CerradaEnUtc.Should().Be(ahora.UtcDateTime);
+            actividad.EstaAnulada.Should().Be(anular);
+            actividad.VigenteHasta.Should().Be(comando.UltimoDia);
+            return;
+        }
+
+        rechazo.Should().Match<PostgresException>(e => e.SqlState == PostgresErrorCodes.CheckViolation
+            && e.Where != null && e.Where.Contains("actividad_contrato_cierre_inmutable("));
+        resultado.Error.Codigo.Should().Be("ActividadContrato.Invalida");
+        resultado.Error.Mensaje.Should().Be("No se pudo completar la acción. Inténtalo de nuevo.");
+        actividad.Version.Should().Be(version);
+        actividad.CerradaEnUtc.Should().BeNull();
+        actividad.CerradaPorUsuarioId.Should().BeNull();
+        actividad.MotivoCierre.Should().BeNull();
+        actividad.VigenteHasta.Should().BeNull();
+    }
+
+    private QuitarActividadContratoCommandHandler QuitarActividad(CaeManagerDbContext contexto, TimeProvider reloj) =>
+        new(new ContratoAccesoRepository(contexto), new ActividadContratoRepository(contexto), new AlcanceDatosServiceFalso(),
+            new CurrentUserServiceFalso(_usuario, Roles.GestorCae, tenantOrigenId: _tce.Id), contexto, reloj,
+            new AutorizacionInboundQuePermite());
 
     [Fact]
     public async Task Una_Actividad_se_cierra_una_sola_vez_con_cualquier_fecha_y_cerrada_ya_no_cambia()

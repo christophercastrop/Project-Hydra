@@ -261,7 +261,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         {
             var handler = new ObtenerColaValidacionInboundQueryHandler(
                 db, new AlcanceDatosServiceFalso(), UsuarioGestora(), new LectorDocumentosInboundEnBase(db), db, db, db, db,
-                new AutorizacionInboundQuePermite());
+                new AutorizacionInboundQuePermite(), db);
             return (await handler.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None)).Count;
         });
 
