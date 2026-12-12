@@ -40,6 +40,28 @@ $fallos = 0
 $pruebas = 0
 $utf8 = New-Object Text.UTF8Encoding($false)
 
+# Cargar solo las funciones de preflight.ps1, sin ejecutar su preflight, en un ambito desechable.
+$pruebas++
+$pisadas = @(& {
+    $ruta = Join-Path $PSScriptRoot 'preflight.ps1'
+    $ast = [Management.Automation.Language.Parser]::ParseFile($ruta, [ref]$null, [ref]$null)
+    $antes = @{}
+    foreach ($f in $ast.EndBlock.Statements) {
+        if ($f -is [Management.Automation.Language.FunctionDefinitionAst]) {
+            . ([scriptblock]::Create($f.Extent.Text))
+            $antes[$f.Name] = (Get-Item "Function:$($f.Name)").ScriptBlock
+        }
+    }
+    if (-not $antes.ContainsKey('Add-Omitido')) { throw 'No se cargo Add-Omitido de preflight.ps1' }
+    . (Join-Path $PSScriptRoot 'preflight-pr.ps1')
+    $antes.Keys | Where-Object { (Get-Item "Function:$_").ScriptBlock -ne $antes[$_] }
+})
+if ($pisadas.Count) {
+    Write-Host "FALLO: preflight-pr.ps1 sobrescribe funciones de preflight.ps1: $pisadas" -ForegroundColor Red
+    $fallos++
+}
+else { Write-Host 'OK: cargar preflight-pr.ps1 conserva las funciones de preflight.ps1' }
+
 function Convert-AEtiquetas([string[]]$Lineas) {
     $etiquetas = New-Object System.Collections.Generic.List[string]
     foreach ($l in $Lineas) {
@@ -274,11 +296,18 @@ if (($proyectosEjecutados -join ',') -ne ($esperados -join ',') -or $faltan.Coun
 }
 else { Write-Host 'OK: el script ejecuta exactamente Domain, Application, Architecture y Web, y existen' }
 
-# El paso de tests del script usa de verdad Get-ArgumentosXunitEnPlaza, y los RunSettings van tras -maxcpucount.
+# Verificar los argumentos efectivos de los cuatro proyectos, con y sin plaza.
 $pruebas++
-if ($fuente -notmatch '(?m)^\s*Invoke-Paso \$par\[0\] .*\+ \$mcpu \+ \$argsXunit\) -EsTest\s*$' -or
-    $fuente -notmatch '(?m)^\$argsXunit = Get-ArgumentosXunitEnPlaza \$modoPlaza \(\[Environment\]::ProcessorCount\)\s*$') {
-    Write-Host 'FALLO: el paso de tests no anade $argsXunit (Get-ArgumentosXunitEnPlaza) tras $mcpu' -ForegroundColor Red
+$conPlaza = @(Get-PasosPreflight $true $false | Where-Object EsTest)
+$sinPlaza = @(Get-PasosPreflight $false $false | Where-Object EsTest)
+$sufijo = ' -maxcpucount:4' + (Get-ArgumentosXunitEnPlaza $true ([Environment]::ProcessorCount))
+$correctos = $conPlaza.Count -eq 4 -and $sinPlaza.Count -eq 4
+foreach ($proyecto in $esperados) {
+    $orden = "dotnet test $proyecto --no-restore -nodeReuse:false"
+    $correctos = $correctos -and $sinPlaza.Comando -ccontains $orden -and $conPlaza.Comando -ccontains ($orden + $sufijo)
+}
+if (-not $correctos) {
+    Write-Host 'FALLO: los argumentos de test con y sin plaza no son los previstos' -ForegroundColor Red
     $fallos++
 }
 else { Write-Host 'OK: el paso de tests anade los hilos de xUnit tras -maxcpucount' }
@@ -371,6 +400,283 @@ if ($malos.Count -gt 0) {
     $fallos++
 }
 else { Write-Host 'OK: el salto a la Dell y la validez de su veredicto usan Test-CambiosSeguidos' }
+
+Write-Host '=== Preflight completo en la Dell (sin red ni dotnet) ==='
+$pruebas++
+$plan = @(Get-PasosPreflight $true $false)
+$previos = @(
+    'dotnet restore CaeManager.slnx -maxcpucount:4',
+    'dotnet build CaeManager.slnx --no-restore -warnaserror -nodeReuse:false -maxcpucount:4',
+    'dotnet format CaeManager.slnx --no-restore --verify-no-changes'
+)
+$proyectos = $plan[3..6] | ForEach-Object { $_.Comando.Split(' ')[2].Split('.')[1] }
+if ($plan.Count -ne 7 -or ($plan[0..2].Comando -join '|') -cne ($previos -join '|') -or
+    ($proyectos -join ',') -cne 'Domain,Application,Architecture,Web') {
+    Write-Host 'FALLO: orden o argumentos del preflight con plaza' -ForegroundColor Red
+    $fallos++
+}
+else { Write-Host 'OK: restore, build estricto, verificacion de formato, Domain, Application, Architecture y Web' }
+
+# El hilo del limite no es de fondo: con `exit` el auxiliar seguia vivo hasta agotarlo y el veredicto,
+# ya escrito, se daba por invalido. Se ejecuta el auxiliar real con un bld simulado, en verde y en rojo.
+$bldSimulado = Join-Path $tmp 'bld-auxiliar.ps1'
+[IO.File]::WriteAllText($bldSimulado, @'
+function Invoke-ParallelBuild($Branch, [switch]$SoloDell, $Command, $RepoRoot) {
+    if (-not $SoloDell) { throw 'Falta -SoloDell' }
+    if ($Command -eq 'sinPlazaDell') { throw 'BLD-SIN-PLAZA-DELL' }
+    if ($Command -eq 'rojo') { throw 'bld roto' }
+    [pscustomobject]@{ Output = 'ok'; Dest = 'dell'; Sha = $env:PF_HEAD; ExitCode = 0 }
+}
+'@)
+foreach ($caso in @(@('verde', 0, '(?m)^PF-FIN dell a{40} 0\s*\z'), @('rojo', 1, '^bld roto\z'),
+        @('sinPlazaDell', 1, '^BLD-SIN-PLAZA-DELL'))) {
+    $pruebas++
+    $logAuxiliar = Join-Path $tmp "auxiliar-$($caso[0]).log"
+    $codigoHijo = 'function git { $global:LASTEXITCODE = 0; "$env:PF_HEAD refs" }; & {' + (Get-AuxiliarDell).ToString() + '} -LimiteMs 60000'
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = (Get-Process -Id $PID).Path
+    $psi.Arguments = '-NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($codigoHijo))
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.EnvironmentVariables['PF_HEAD'] = 'a' * 40
+    $psi.EnvironmentVariables['PF_BLD'] = $bldSimulado
+    $psi.EnvironmentVariables['PF_ORDEN'] = $caso[0]
+    $psi.EnvironmentVariables['PF_LOG'] = $logAuxiliar
+    $hijo = [Diagnostics.Process]::Start($psi)
+    try {
+        if ($hijo.WaitForExit(30000) -and $hijo.ExitCode -eq $caso[1] -and [IO.File]::ReadAllText($logAuxiliar) -match $caso[2]) {
+            Write-Host "OK: el auxiliar en $($caso[0]) termina al escribir el resultado, sin agotar su limite"
+        }
+        else {
+            Write-Host "FALLO: el auxiliar en $($caso[0]) no termino a tiempo o no devolvio el codigo $($caso[1]) y el log esperado" -ForegroundColor Red
+            $fallos++
+        }
+    }
+    finally {
+        if (-not $hijo.HasExited) { $hijo.Kill() }
+        $hijo.Dispose()
+    }
+}
+
+# Solo el auxiliar, sin el padre que normalmente lo corta. El git simulado nunca llega a cargar bld.
+$pruebas++
+$codigoHijo = 'function git { [Console]::WriteLine("esperando"); [Threading.Thread]::Sleep(30000); exit 0 }; & {' +
+    (Get-AuxiliarDell).ToString() + '} -LimiteMs 500'
+$psi = New-Object Diagnostics.ProcessStartInfo
+$psi.FileName = (Get-Process -Id $PID).Path
+$psi.Arguments = '-NoProfile -NonInteractive -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($codigoHijo))
+$psi.UseShellExecute = $false
+$psi.CreateNoWindow = $true
+$psi.RedirectStandardOutput = $true
+$psi.EnvironmentVariables['PF_REMOTO'] = $tmp
+$hijo = [Diagnostics.Process]::Start($psi)
+try {
+    if ($hijo.WaitForExit(10000) -and $hijo.ExitCode -ne 0 -and $hijo.StandardOutput.ReadToEnd().Trim() -eq 'esperando') {
+        Write-Host 'OK: el auxiliar bloqueado se termina por su propio limite'
+    }
+    else {
+        Write-Host 'FALLO: el auxiliar bloqueado no se termino por su propio limite' -ForegroundColor Red
+        $fallos++
+    }
+}
+finally {
+    if (-not $hijo.HasExited) { $hijo.Kill() }
+    $hijo.Dispose()
+}
+
+function Test-PreflightDell([string]$Descripcion, [string]$Caso, [string]$Esperado, [string]$Motivo = '', [string]$Diagnostico = '') {
+    $script:pruebas++
+    $sha = 'a' * 40
+    $avisos = New-Object System.Collections.ArrayList
+    $resultados = New-Object System.Collections.ArrayList
+    $locales = New-Object System.Collections.ArrayList
+    $cortes = New-Object System.Collections.ArrayList
+    function Stop-Con([string]$Causa) { [void]$cortes.Add($Causa) }
+    $ordenes = New-Object System.Collections.ArrayList
+    $sondeos = New-Object System.Collections.ArrayList
+    $pasos = @(Get-PasosPreflight ($Caso -ne 'sinModulo') ($Caso -eq 'corregir'))
+    $proc = [pscustomobject]@{ ExitCode = 0; HasExited = $Caso -ne 'tiempo'; Cerrado = $false; Limite = 0 }
+    if ($Caso -eq 'auxiliar') { $proc.ExitCode = 1 }
+    $proc | Add-Member ScriptMethod WaitForExit { param($ms) $this.Limite = $ms; return $this.HasExited }
+    $proc | Add-Member ScriptMethod Dispose { $this.Cerrado = $true }
+    $proc | Add-Member NoteProperty Id 123
+    function taskkill.exe { if ("$args" -eq '/T /F /PID 123') { $proc.HasExited = $true } }
+    function Enter-PlazaCompilacion([switch]$NoEsperar) {
+        [void]$sondeos.Add([bool]$NoEsperar)
+        return 'local'
+    }
+    function git {
+        Set-Variable LASTEXITCODE 0 -Scope 1
+        if ($args[0] -eq 'rev-parse') {
+            if (-not $proc.Cerrado) {
+                if ($Caso -in @('headDell', 'rojoHeadDell')) { return 'b' * 40 }
+                if ($Caso -eq 'rojoRevParseDell') { Set-Variable LASTEXITCODE 1 -Scope 1 }
+            }
+            if ($Caso -eq 'cambio' -and $proc.Cerrado) { return 'b' * 40 }
+            return $sha
+        }
+        if ($args[0] -eq 'status' -and -not $proc.Cerrado) {
+            if ($Caso -in @('sucioDell', 'rojoSucioDell')) { return ' M seguido.txt' }
+            if ($Caso -eq 'rojoStatusDell') { Set-Variable LASTEXITCODE 1 -Scope 1 }
+            if ($Caso -eq 'rojoExcepcionDell') { throw 'git status interrumpido' }
+        }
+        if ($Caso -eq 'sucio' -and $proc.Cerrado) { return ' M seguido.txt' }
+    }
+    function Invoke-ComandoSimulado {
+        $comando = $args[2] -replace ' 2>&1$', ''
+        [void]$ordenes.Add($comando)
+        Set-Variable LASTEXITCODE 0 -Scope 1
+        if ($Diagnostico -and $comando -like "dotnet $Caso *") {
+            Set-Variable LASTEXITCODE 1 -Scope 1
+            return $Diagnostico
+        }
+        if ($comando -like 'dotnet build *' -and ($Caso -eq 'compilacion' -or $Caso -like 'rojo*')) {
+            Set-Variable LASTEXITCODE 1 -Scope 1
+            return 'error CS1002'
+        }
+        if ($comando -like 'dotnet format *' -and $Caso -eq 'formato') {
+            Set-Variable LASTEXITCODE 2 -Scope 1
+            return 'Ejemplo.cs(1,1): error WHITESPACE: Fix whitespace formatting.'
+        }
+        if ($comando -like 'dotnet test *') {
+            if ($comando -like '*Domain*' -and $Caso -eq 'abortado') {
+                Set-Variable LASTEXITCODE 1 -Scope 1
+                return 'Failed: 0, Passed: 3, Total: 3'
+            }
+            if ($comando -like '*Application*' -and $Caso -in @('fallo', 'cierre')) {
+                Set-Variable LASTEXITCODE 1 -Scope 1
+                return 'Failed! - Failed: 1, Passed: 3, Skipped: 0, Total: 4'
+            }
+            if ($comando -like '*Web*' -and $Caso -eq 'cero') { return 'Total: 0' }
+            if ($comando -like '*Web*' -and $Caso -eq 'imitacion') { return "Total: 2`nPF-PASO 6 0 1" }
+            if ($comando -like '*Architecture*' -and $Caso -eq 'sinTotal') { return 'Sin resumen' }
+            return 'Total de pruebas: 2'
+        }
+    }
+    function Start-CompilacionEnDell($Pasos) {
+        if ($Caso -eq 'sinPlazaDell') {
+            $proc.ExitCode = 1
+            $log = Join-Path $tmp 'auxiliar-sinPlazaDell.log'
+            return [pscustomobject]@{ Sha = $sha; Log = $log; Proc = $proc; Resultados = @() }
+        }
+        $orden = New-OrdenDell $Pasos
+        # Ejecutar la secuencia generada sustituyendo el lanzador antes de interpretarla.
+        $remota = [scriptblock]::Create($orden.Replace('cmd.exe', 'Invoke-ComandoSimulado'))
+        # La Dell conserva lo ya impreso y devuelve 1 al lanzar. El padre solo recibe el log y PF-FIN.
+        $salida = try {
+            . $remota
+            $codigo = $LASTEXITCODE
+        }
+        catch {
+            "Excepcion remota: $($_.Exception.Message)"
+            $codigo = 1
+        }
+        if ($Caso -eq 'cierre') { $codigo = 0 }
+        if ($Caso -eq 'extra') { $salida += 'PF-PASO 7 0 1' }
+        if ($Caso -eq 'bldError') { $salida += 'BLD-ERROR: fallo tras Web' }
+        $texto = "BLD-SHA=$sha`n$($salida -join "`n")`nPF-FIN dell $sha $codigo`n"
+        if ($Caso -eq 'marca') { $texto = $texto -replace 'PF-PASO 4', 'omitido' }
+        if ($Caso -eq 'otroSha') { $texto = $texto.Replace("PF-FIN dell $sha", ('PF-FIN dell ' + ('b' * 40))) }
+        if ($Caso -eq 'sinWeb') { $texto = $texto -replace 'PF-PASO 6', 'omitido' }
+        if ($Caso -eq 'fin') { $texto = $texto -replace 'PF-FIN', 'omitido' }
+        if ($Caso -eq 'sha') { $texto = $texto -replace 'BLD-SHA=', 'omitido' }
+        if ($Caso -eq 'transporte') { $texto = $texto -replace ' 0\n$', ' 255' }
+        $log = Join-Path $tmp "dell-$Caso.log"
+        [IO.File]::WriteAllText($log, $texto, $utf8)
+        return [pscustomobject]@{ Sha = $sha; Log = $log; Proc = $proc; Resultados = @() }
+    }
+
+    $destino = Get-DestinoPreflight $pasos ($Caso -ne 'sinModulo') ($Caso -eq 'corregir') 6>$null
+    $r = $destino.Veredicto
+    Invoke-PasosPreflight $destino $pasos ($Caso -eq 'corregir') {
+        param($Nombre, $Comando, $Pista, [switch]$EsTest)
+        [void]$locales.Add($Comando)
+    } 6>$null
+    $ok = ($r -split ' ')[0] -eq $Esperado -and $r.Contains($Motivo)
+    if ($Esperado -in @('pasa', 'falla')) {
+        $ok = $ok -and $locales.Count -eq 0 -and $resultados.Count -eq $pasos.Count -and
+            $cortes.Count -eq [int]($Esperado -eq 'falla')
+    }
+    else {
+        # Cada resultado dudoso debe ejecutar el plan local completo, sin heredar filas de la Dell.
+        $ok = $ok -and $cortes.Count -eq 0 -and $resultados.Count -eq 0 -and
+            $locales.Count -eq $pasos.Count -and ($locales -join '|') -ceq ($pasos.Comando -join '|')
+    }
+    if ($Esperado -eq 'invalido' -or $Caso -eq 'corregir') {
+        $ok = $ok -and $destino.Plaza -eq 'local' -and ($sondeos -join ',') -eq 'False'
+    }
+    if ($Caso -eq 'sinModulo') { $ok = $ok -and $ordenes.Count -eq 0 -and $sondeos.Count -eq 0 }
+    elseif ($Caso -eq 'corregir') { $ok = $ok -and $ordenes.Count -eq 0 -and -not $destino.Remoto }
+    else {
+        $ok = $ok -and $proc.Cerrado -and $proc.HasExited -and $proc.Limite -eq 7200000
+        if ($Caso -eq 'sinPlazaDell') {
+            $ok = $ok -and $proc.ExitCode -eq 1 -and $ordenes.Count -eq 0 -and
+                [IO.File]::ReadAllText($destino.Remoto.Log) -match '^BLD-SIN-PLAZA-DELL'
+        }
+        elseif ($Caso -like '*Dell' -and $destino.Remoto) {
+            $log = [IO.File]::ReadAllText($destino.Remoto.Log)
+            $ok = $ok -and $log -match '(?m)^BLD-ERROR:' -and $log -match "PF-FIN dell $sha 1\s*\z"
+            if ($Caso -like 'rojo*') {
+                $ok = $ok -and $ordenes.Count -eq 2 -and $log -match 'error CS1002' -and $log -match '(?m)^PF-PASO 1 1 '
+            }
+            else { $ok = $ok -and $ordenes.Count -eq $pasos.Count }
+        }
+        if ($Esperado -ne 'invalido') {
+            $filas = $destino.Remoto.Resultados
+            $n = switch ($Caso) { 'fallo' { 5 } 'compilacion' { 2 } 'formato' { 3 } default { 7 } }
+            $ok = $ok -and -not $destino.Plaza -and $sondeos.Count -eq 0 -and $filas.Count -eq $n -and
+                $filas[-1].Estado -eq $Esperado -and ($ordenes -join '|') -ceq ($pasos[0..($n - 1)].Comando -join '|')
+            foreach ($fila in $filas) {
+                $ok = $ok -and $fila.Paso.Contains('[Dell]') -and $null -ne $fila.Segundos
+            }
+        }
+    }
+    if (-not $ok) {
+        Write-Host "FALLO: $Descripcion (resultado '$r', esperado '$Esperado', sondeos '$sondeos', plaza '$($destino.Plaza)', pasos locales $($locales.Count), cortes $($cortes.Count), ordenes '$ordenes')" -ForegroundColor Red
+        $script:fallos++
+    }
+    else { Write-Host "OK: $Descripcion" }
+}
+Test-PreflightDell 'con plaza local libre va a la Dell: siete pasos iguales al plan local y sin pedir plaza local' 'pasa' 'pasa'
+Test-PreflightDell 'una prueba fallida en Application corta antes de Architecture' 'fallo' 'falla'
+Test-PreflightDell 'un error de compilacion de la rama corta antes del formato' 'compilacion' 'falla'
+Test-PreflightDell 'el formato incorrecto corta antes de Domain' 'formato' 'falla'
+foreach ($codigo in 'CS2012', 'CS0041', 'CS1504', 'CS0006', 'CS2001', 'CS8032', 'CS99999') {
+    Test-PreflightDell "$codigo en la Dell obliga a repetir en local" 'build' 'invalido' 'sin error de la rama' "CSC : error $codigo"
+}
+Test-PreflightDell 'un fallo de escritura invalida el paso mixto' 'build' 'invalido' 'sin error de la rama' "error CS1002`nerror CS0016"
+Test-PreflightDell 'un fallo de copia de MSBuild invalida el paso mixto' 'build' 'invalido' 'sin error de la rama' "error MSB3021`nerror CS1002"
+Test-PreflightDell 'un origen de NuGet inaccesible invalida el paso mixto' 'restore' 'invalido' 'sin error de la rama' "error NU1605`nerror NU1301"
+Test-PreflightDell 'un fallo al cargar el proyecto invalida el formato' 'format' 'invalido' 'sin error de la rama' "Ejemplo.cs(1,1): error WHITESPACE: espacio`nerror MSB4236"
+Test-PreflightDell 'una excepcion de E/S invalida el formato' 'format' 'invalido' 'sin error de la rama' "Ejemplo.cs(1,1): error WHITESPACE: espacio`nUnhandled exception: System.IO.IOException"
+Test-PreflightDell 'una mencion de WHITESPACE sin ubicacion no acredita formato' 'format' 'invalido' 'sin error de la rama' 'error WHITESPACE'
+Test-PreflightDell 'un proceso abortado sin pruebas fallidas no condena la rama' 'abortado' 'invalido' 'sin pruebas fallidas'
+Test-PreflightDell 'sin el marcador de Application se repite en local' 'marca' 'invalido' 'falta el paso 4'
+Test-PreflightDell 'un cierre sin el ultimo paso no vale' 'sinWeb' 'invalido' 'falta el paso 6'
+Test-PreflightDell 'sin el cierre del auxiliar se repite en local' 'fin' 'invalido' 'cierre de la Dell'
+Test-PreflightDell 'sin BLD-SHA se repite en local' 'sha' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'BLD-ERROR invalida incluso con SHA y cierre correctos' 'bldError' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'un auxiliar con salida no nula invalida un log verde' 'auxiliar' 'invalido' 'fallo del auxiliar'
+Test-PreflightDell 'un octavo paso invalida el plan' 'extra' 'invalido' 'sobran pasos'
+Test-PreflightDell 'un test de Web imprime un PF-PASO que imita el suyo' 'imitacion' 'invalido' 'sobran pasos'
+Test-PreflightDell 'Application falla pero el cierre indica exito' 'cierre' 'invalido' 'cierre incoherente'
+Test-PreflightDell 'el SHA devuelto debe ser el enviado' 'otroSha' 'invalido' 'destino, SHA'
+Test-PreflightDell 'un error de transporte tras Web invalida los pasos' 'transporte' 'invalido' 'codigo final incoherente'
+Test-PreflightDell 'cero pruebas en Web aunque hayan corrido en los otros tres proyectos' 'cero' 'invalido' 'sin pruebas acreditadas'
+Test-PreflightDell 'sin resumen de Architecture se repite en local' 'sinTotal' 'invalido' 'sin pruebas acreditadas'
+Test-PreflightDell 'HEAD cambio durante la espera' 'cambio' 'invalido' 'HEAD o el arbol'
+Test-PreflightDell 'un fichero seguido cambio durante la espera' 'sucio' 'invalido' 'HEAD o el arbol'
+Test-PreflightDell 'HEAD cambia en la Dell durante la orden' 'headDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'git status detecta un cambio en la Dell durante la orden' 'sucioDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'CS1002 con arbol modificado en la Dell se repite en local' 'rojoSucioDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'CS1002 con otro HEAD en la Dell se repite en local' 'rojoHeadDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'CS1002 con error de rev-parse en la Dell se repite en local' 'rojoRevParseDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'CS1002 con error de status en la Dell se repite en local' 'rojoStatusDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'CS1002 con excepcion de Git en la Dell se repite en local' 'rojoExcepcionDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'el limite total corta el arbol del propietario del mutex y vuelve a local' 'tiempo' 'invalido' 'tiempo agotado'
+Test-PreflightDell 'sin plaza en la Dell se ejecuta en local' 'sinPlazaDell' 'invalido' 'fallo del auxiliar'
+Test-PreflightDell 'sin modulo o en CI no se pide plaza' 'sinModulo' ''
+Test-PreflightDell 'con -Corregir se espera plaza local' 'corregir' ''
 
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
