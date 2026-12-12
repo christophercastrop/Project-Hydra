@@ -46,6 +46,16 @@
     gap: var(--space-2);
 }
 
+/* La insignia del acuse lleva el nombre y el cargo del firmante (hasta 200 caracteres cada uno) y la global impone white-space: nowrap:
+   esta clase, solo aquí, deja que el texto se parta y no desborde el panel. ::deep porque la insignia es el elemento raíz de un componente
+   hijo; con el ancestro .ic-estado la regla (0,3,0) gana a .badge (0,2,0) sin tocar la hoja global. */
+.ic-estado ::deep .ic-acuse-texto {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 .ic-formulario {
     display: flex;
     flex-direction: column;

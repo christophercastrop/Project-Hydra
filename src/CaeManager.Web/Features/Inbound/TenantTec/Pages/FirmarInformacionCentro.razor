@@ -69,7 +69,8 @@
                 @if (fila.AcusadoEnUtc is { } acusado)
                 {
                     @* Las fórmulas literales de la maqueta aprobada: «Firmado dd/mm/aaaa por nombre, cargo» y «Leído dd/mm/aaaa». *@
-                    <Badge Tono="TonoBadge.Exito">@TextoDelAcuse(fila, acusado)</Badge>
+                    @* El nombre y el cargo admiten 200 caracteres cada uno: la insignia global no parte líneas, así que esta lleva su clase local de ajuste. *@
+                    <Badge Tono="TonoBadge.Exito" class="ic-acuse-texto">@TextoDelAcuse(fila, acusado)</Badge>
                 }
                 else
                 {

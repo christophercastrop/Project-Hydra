@@ -157,6 +157,106 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     }
 
     [Fact]
+    public void Con_acuse_firmado_sin_nombre_enseña_solo_la_fecha()
+    {
+        var cut = Mostrar(Fila(acusadoEnUtc: Acusada));
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Trim().Should().Be("Firmado 05/12/2026"));
+    }
+
+    [Fact]
+    public void Con_acuse_firmado_sin_cargo_enseña_el_nombre_sin_coma()
+    {
+        var cut = Mostrar(Fila(acusadoEnUtc: Acusada, firmante: "Javier Lacasa Pérez"));
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Trim().Should().Be("Firmado 05/12/2026 por Javier Lacasa Pérez"));
+    }
+
+    // Las tres fórmulas del acuse, exactas, en catalán (misma forma de fijar la cultura que CarnesTenantTecTests).
+    [Fact]
+    public void En_catalan_el_acuse_firmado_con_nombre_y_cargo_sale_en_catalan()
+    {
+        EnCatalan(() =>
+        {
+            var cut = Mostrar(Fila(acusadoEnUtc: Acusada, firmante: "Javier Lacasa Pérez", cargo: "Administrador"));
+            cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Trim().Should().Be("Signat 05/12/2026 per Javier Lacasa Pérez, Administrador"));
+        });
+    }
+
+    [Fact]
+    public void En_catalan_el_acuse_firmado_sin_firmante_sale_en_catalan()
+    {
+        EnCatalan(() =>
+        {
+            var cut = Mostrar(Fila(acusadoEnUtc: Acusada));
+            cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Trim().Should().Be("Signat 05/12/2026"));
+        });
+    }
+
+    [Fact]
+    public void En_catalan_el_acuse_de_lectura_sale_en_catalan()
+    {
+        EnCatalan(() =>
+        {
+            var cut = Mostrar(Fila(modalidad: ModalidadAcuseInformacion.Leido, acusadoEnUtc: Acusada));
+            cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse]").TextContent.Trim().Should().Be("Llegit 05/12/2026"));
+        });
+    }
+
+    private static void EnCatalan(Action comprobacion)
+    {
+        var anterior = (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture);
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture =
+                System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            comprobacion();
+        }
+        finally
+        {
+            (System.Globalization.CultureInfo.CurrentCulture, System.Globalization.CultureInfo.CurrentUICulture) = anterior;
+        }
+    }
+
+    [Fact]
+    public void La_firma_de_200_mas_200_caracteres_va_en_una_insignia_que_parte_el_texto_en_lugar_de_desbordar()
+    {
+        // Los dos campos admiten AcuseInformacionCentro.LongitudMaximaFirmante (200): una firma válida de ese tamaño no cabe en una línea.
+        var nombre = new string('N', AcuseInformacionCentro.LongitudMaximaFirmante);
+        var cargo = new string('C', AcuseInformacionCentro.LongitudMaximaFirmante);
+        var cut = Mostrar(Fila(acusadoEnUtc: Acusada, firmante: nombre, cargo: cargo));
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=estado-acuse] [data-pieza=pastilla]").TextContent.Trim()
+            .Should().Be($"Firmado 05/12/2026 por {nombre}, {cargo}"));
+        var insignia = cut.Find("[data-pieza=estado-acuse] [data-pieza=pastilla]");
+        insignia.ClassList.Should().Contain("badge", "sigue siendo la insignia del sistema de diseño")
+            .And.Contain("ic-acuse-texto", "la clase local que permite el ajuste de línea");
+
+        // La clase no vale sin su regla: el CSS aislado de la página debe quitarle el white-space: nowrap de la insignia global y
+        // dejar partir el texto sin huecos. (Se lee la hoja de la página: bUnit no aplica CSS.)
+        var regla = ReglaCss(".ic-estado ::deep .ic-acuse-texto");
+        regla.Should().MatchRegex(@"(^|;|\s)white-space\s*:\s*normal\s*;");
+        regla.Should().MatchRegex(@"(^|;|\s)overflow-wrap\s*:\s*anywhere\s*;");
+    }
+
+    private static string ReglaCss(string selector)
+    {
+        var dir = AppContext.BaseDirectory;
+        while (dir is not null && !File.Exists(Path.Combine(dir, "CaeManager.slnx")))
+            dir = Path.GetDirectoryName(dir);
+        dir.Should().NotBeNull("se necesita la raíz del repositorio");
+        var css = File.ReadAllText(Path.Combine(dir!, "src", "CaeManager.Web", "Features", "Inbound", "TenantTec", "Pages", "FirmarInformacionCentro.razor.css"));
+        css = System.Text.RegularExpressions.Regex.Replace(css, @"/\*.*?\*/", string.Empty, System.Text.RegularExpressions.RegexOptions.Singleline);
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(css, @"(?<sel>[^{}]+)\{(?<c>[^{}]*)\}"))
+        {
+            if (System.Text.RegularExpressions.Regex.Replace(m.Groups["sel"].Value, @"\s+", " ").Trim() == selector)
+                return m.Groups["c"].Value;
+        }
+
+        throw new Xunit.Sdk.XunitException($"No hay una regla con el selector «{selector}» en FirmarInformacionCentro.razor.css.");
+    }
+
+    [Fact]
     public async Task Una_version_nueva_tras_el_acuse_vuelve_a_pedir_la_firma()
     {
         // La v1 estaba acusada; la versión vigente es ya la v2 y, al ser otra versión, llega sin acuse.
@@ -359,7 +459,7 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         pestanas.Select(p => p.TextContent.Trim()).Should().BeEquivalentTo(
             "Información de riesgos · versión 1 · publicada el 03/12/2026",
             "Medidas de emergencia · versión 1 · publicada el 03/12/2026");
-        cut.Find("[data-pieza=estado-acuse]").TextContent.Should().Contain("Firmado 05/12/2026");
+        cut.Find("[data-pieza=estado-acuse]").TextContent.Trim().Should().Be("Firmado 05/12/2026 por Javier Lacasa Pérez, Administrador");
 
         pestanas.Single(p => p.TextContent.Contains("Medidas de emergencia")).Click();
 
