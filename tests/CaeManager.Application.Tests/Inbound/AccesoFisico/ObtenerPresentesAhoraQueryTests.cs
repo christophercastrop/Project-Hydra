@@ -112,6 +112,17 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     [Fact]
+    public async Task Una_salida_corregida_cierra_la_entrada_aunque_tambien_retroceda_el_reloj_de_registro()
+    {
+        var entrada = Entrada(_contratoA, _ana, A(10));
+        Salida(entrada, A(9));
+
+        var resultado = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
+
+        resultado.Presentes.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Con_la_misma_hora_de_evento_manda_la_hora_de_registro_y_una_salida_registrada_despues_cierra_la_entrada()
     {
         var entrada = Entrada(_contratoA, _ana, A(9), registradoEnUtc: A(9).AddMinutes(1));

@@ -170,22 +170,20 @@ public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
         else
             ingresos.Should().BeEmpty();
 
-        // Mutación: llevar el límite inclusivo de 92 días de MediatR a SQL o aceptar 93 en el validador.
+        // El límite inclusivo de 92 días está en el validador y en la función SQL. Mutación: quitarlo de cualquiera de los dos.
         var consultar93 = () => mediador.Send(new ObtenerIngresosTecQuery(desde.AddDays(-1), Hoy));
         (await consultar93.Should().ThrowAsync<ValidationException>()).Which.Errors
             .Should().ContainSingle().Which.ErrorMessage.Should().Contain("92");
         var lector = new LectorIngresosTecEnBase(db);
-        foreach (var inicio in new[] { desde, desde.AddDays(-1) })
+        var filas = await lector.IngresosAsync(desde, Hoy);
+        if (porSql)
         {
-            var filas = await lector.IngresosAsync(inicio, Hoy);
-            if (porSql)
-            {
-                var fila = filas.Should().ContainSingle().Which;
-                (fila.TenantTceId, fila.CentroId, fila.TrabajadorOrigenId).Should().Be((Tce.Id, acceso.Contrato.CentroId, acceso.Trabajador));
-            }
-            else
-                filas.Should().BeEmpty();
+            var fila = filas.Should().ContainSingle().Which;
+            (fila.TenantTceId, fila.CentroId, fila.TrabajadorOrigenId).Should().Be((Tce.Id, acceso.Contrato.CentroId, acceso.Trabajador));
         }
+        else
+            filas.Should().BeEmpty();
+        (await lector.IngresosAsync(desde.AddDays(-1), Hoy)).Should().BeEmpty("la función no devuelve filas con 93 días");
     }
 
     private async Task<(Guid Documento, Guid Version, ArchivoInformacionCentroDto Archivo)> PrepararLecturasAsync(Acceso acceso)

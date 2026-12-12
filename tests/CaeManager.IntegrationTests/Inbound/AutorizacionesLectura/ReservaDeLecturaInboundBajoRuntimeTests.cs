@@ -342,11 +342,9 @@ public class ReservaDeLecturaInboundBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task El_Down_sin_reservas_pasa_y_con_una_reserva_falla_sin_dejar_nada_a_medias()
     {
-        // Una lectura v1 (la de la ranura anterior) deja su traza con las columnas nuevas a NULL: no cuenta como reserva.
-        await using (var contexto = Contexto(_tce.Id, _gestorTce))
-            (await contexto.Database.SqlQueryRaw<Guid>(
-                "SELECT \"AsignacionId\" AS \"Value\" FROM public.app_inbound_tce_asignaciones_del_contrato({0})", _contrato).ToListAsync())
-                .Should().ContainSingle();
+        // La traza histórica de la v1 tiene las columnas nuevas a NULL y no cuenta como reserva.
+        (await FuncionesInboundSinConsumidorDePrueba.LeerAsignacionesV1ComoPropietarioAsync(
+            _cadena, _tce.Id, _gestorTce, _contrato)).Should().Be(1);
         (await TrazasAsync()).Should().ContainSingle("control: la lectura v1 dejó su traza");
 
         (await EjecutarDownAsync()).Should().BeNull("sin reservas el Down pasa (y se deshace con su transacción)");

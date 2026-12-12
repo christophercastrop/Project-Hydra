@@ -69,6 +69,27 @@ public class RegistroAccesoTests
         RegistroAcceso.RegistrarSalida(ultimo, MedioRegistroAcceso.PorteriaWeb, sujeto, veredicto,
             Ocurrido.AddHours(8), Registrado.AddHours(8), Usuario, null, clave ?? Guid.NewGuid());
 
+    [Theory]
+    [InlineData(-1, 0, true)]
+    [InlineData(0, 0, false)]
+    [InlineData(1, 1, false)]
+    public void Solo_se_corrige_la_salida_anterior_a_la_entrada(int horasRecibidas, int horasEfectivas, bool corregida)
+    {
+        var sujeto = Sujeto();
+        var entrada = Registrar(sujeto: sujeto);
+        var registro = Registrado.AddHours(2);
+
+        var salida = RegistroAcceso.RegistrarSalida(entrada, MedioRegistroAcceso.SinConexion, sujeto,
+            VeredictoRegistroAcceso.NoAutorizado, Ocurrido.AddHours(horasRecibidas), registro, Usuario, null,
+            Guid.NewGuid(), Ocurrido.AddDays(-1));
+
+        entrada.HoraCorregida.Should().BeFalse();
+        salida.OcurridoEnUtc.Should().Be(Ocurrido.AddHours(horasEfectivas));
+        salida.HoraCorregida.Should().Be(corregida);
+        salida.RegistradoEnUtc.Should().Be(registro);
+        RegistroAcceso.EsEntradaAbierta(salida).Should().BeFalse();
+    }
+
     [Fact]
     public void La_entrada_y_la_salida_llevan_su_accion_de_alta_en_la_auditoria_O0_1()
     {
