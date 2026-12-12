@@ -71,7 +71,7 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
                 t.RevocacionId))
             .ToList();
 
-        return new PanoramaLecturaTec(autorizacion, clientes);
+        return new PanoramaLecturaTec(autorizacion, clientes, panorama.TieneCuentaPropiaAdministradora);
     }
 
     /// <summary>No se llama mientras <see cref="RegistroDisponible"/> sea false: una lista vacía afirmaría que nadie leyó nada.</summary>

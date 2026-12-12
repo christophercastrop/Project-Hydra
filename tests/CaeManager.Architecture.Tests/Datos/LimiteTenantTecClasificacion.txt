@@ -164,6 +164,7 @@ DesconectarBuzonCommand	no-aplica
 DeshacerCambioEstadoAcreditacionCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 DeshacerDerivacionAlertaCriticaCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 DeshacerSubidaDesdeExtensionCommand	cerrado-behavior	acreditación desde la extensión del navegador (lista explícita de RegistroLimiteTenantTec.CerradasSinLinea)
+DeshacerVeredictoInboundCommand	no-aplica
 DesignarGestorCaePrincipalCommand	cerrado-handler	sin principal actual, designar es asumir la operación sin una baja previa y se deniega con el Tenant beneficiario, el Tenant de origen del Operador CAE externo o los dos cerrados (R1, DECISION_LOG 2026-11-20 punto 5); con principal actual sustituye, tiene el trato del relevo (DN-7) y sigue permitido (DECISION_LOG 2026-11-19 punto 2 y 2026-11-20 punto 6)
 DiagnosticarDatosPurgablesCommand	no-aplica
 DividirAdjuntoPdfCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
@@ -288,6 +289,7 @@ MarcarNotificadoClienteCommand	cerrado-behavior	DN-4 (a): todo Outbound (Registr
 MarcarResueltaIncidenciaCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 MarcarTenantAvisadoCommand	no-aplica
 MarcarTenantComoParticipanteTecCommand	no-aplica	único escritor de producción del marcador, servicio de plataforma (en la demostración, ParticipanteTecDemoSeeder)
+MaterializarVeredictosInboundCommand	no-aplica
 MigrarConversacionACorreoCommand	pendiente	DN-5 (Comunicaciones del Tenant TEC sin línea Outbound)
 ObjetarSubencargadoCommand	no-aplica
 OlvidarVistaRecordadaCommand	no-aplica
@@ -335,6 +337,7 @@ RegistrarSolicitudDerechoInteresadoCommand	no-aplica
 RegistrarSuscripcionTenantCommand	no-aplica
 RegistrarTramoGestionCommand	no-aplica
 RegistrarUsoRecienteCommand	no-aplica
+RegistrarVeredictoInboundCommand	no-aplica
 RegistrarVerificacionExternaSubcontrataCommand	abierto	D5: Subcontratas abiertas al Tenant TEC (DECISION_LOG 2026-11-19, «Pantallas de Inbound y Outbound», D5; RegistroLimiteTenantTec.AbiertasAlTenantTec)
 RenovarContratoAccesoCommand	no-aplica
 RenovarDocumentoCommand	no-aplica

@@ -330,7 +330,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                     new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
                     new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto,
                     NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
-                    new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto))
+                    new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto), contexto, new VeredictoInboundRepository(contexto))
                 .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
             otra.Error.Should().Be(EvidenciaInboundErrores.YaRegistrada);
         }
@@ -1076,7 +1076,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                     contexto, contexto, contexto, Alcance(), Usuario(), new LectorDocumentosInboundEnBase(contexto),
                     new CaeManager.Infrastructure.Inbound.FileStorage.AdaptadorAlmacenOriginalesInbound(new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(Almacen(_lector.Id))),
                     Almacen(_lector.Id), new EvidenciaInboundRepository(contexto), contexto, TimeProvider.System, contexto, NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance,
-                    new AutorizacionInboundQuePermite(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto))
+                    new AutorizacionInboundQuePermite(), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto), contexto, new VeredictoInboundRepository(contexto))
                 .Handle(new(_contrato.Id, _aptitudMarcada, _tipoAptitudX, ConclusionAptitud.Apto, Vistas(_aptitudMarcada)), CancellationToken.None);
             otra.Error.Should().Be(EvidenciaInboundErrores.NoEncontrada, "revocada, ya no se registra ninguna evidencia nueva");
         }
@@ -1248,7 +1248,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
                 new CaeManager.Infrastructure.FileStorage.LecturaDeDiscoDelTenantPropietario(almacen)), almacen,
             new EvidenciaInboundRepository(contexto), unidad, TimeProvider.System, contexto,
             NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
-            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto, invalidador));
+            new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto, invalidador), contexto, new VeredictoInboundRepository(contexto));
     }
 
     private ValidarEvidenciaInboundCommandHandler CrearRevalidacion(CaeManagerDbContext contexto, IUnitOfWork unidad,

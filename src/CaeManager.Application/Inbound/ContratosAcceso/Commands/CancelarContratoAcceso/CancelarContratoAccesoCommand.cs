@@ -17,7 +17,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.CancelarContra
 /// asignaciones se sumarán cuando existan (B-17). El contrato no se borra: queda Cancelado y no da acceso nunca.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record CancelarContratoAccesoCommand(Guid Id, Guid Version = default) : ICommand, IComandoInbound;
+public record CancelarContratoAccesoCommand(Guid Id, Guid Version) : ICommand, IComandoInbound;
 
 public class CancelarContratoAccesoCommandValidator : AbstractValidator<CancelarContratoAccesoCommand>
 {
@@ -40,6 +40,9 @@ public class CancelarContratoAccesoCommandHandler(
         var contrato = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);

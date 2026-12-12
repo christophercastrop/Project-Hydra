@@ -197,7 +197,7 @@ public class InformacionCentroHandlersTests : IDisposable
     }
 
     /// <summary>
-    /// Solo una <see cref="DbUpdateException"/> garantiza que el alta no se confirmó: entonces se borra el PDF recién guardado,
+    /// Una <see cref="DbUpdateException"/> y la base confirma que la versión no está guardada: entonces se borra el PDF recién guardado,
     /// también al publicar una versión, y si el borrado falla se relanza la del alta, no la del borrado.
     /// </summary>
     [Theory]
@@ -218,6 +218,119 @@ public class InformacionCentroHandlersTests : IDisposable
 
         await accion.Should().ThrowExactlyAsync<DbUpdateException>("se relanza la excepción del alta");
         _almacen.ArchivosGuardados.Should().Be(fallaElBorrado ? 1 : 0);
+    }
+
+    /// <summary>
+    /// La perdedora de dos publicaciones simultáneas de una versión: el contexto traduce su rechazo a
+    /// <see cref="DbUpdateConcurrencyException"/> (también el del disparador de sustitución irreversible). Con el pipeline,
+    /// el Tenant TCE recibe el conflicto de concurrencia, no un 500, y el PDF que no llegó a publicarse se borra.
+    /// <para>
+    /// Aquí la excepción llega ya traducida porque este proyecto solo referencia Application y Domain: la traducción real del
+    /// rechazo del disparador por <c>CaeManagerDbContext</c>, encadenada con la compensación y <c>ConcurrenciaBehavior</c>, la
+    /// prueba <c>SustitucionVersionInformacionCentroYaSustituidaTests</c> (Web.Tests), y con la base real
+    /// <c>InformacionCentroBajoRuntimeTests</c> en CI.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public async Task La_publicacion_perdedora_de_una_version_es_un_conflicto_y_su_PDF_se_borra()
+    {
+        var documento = DocumentoPublicado();
+        _unidad.ExcepcionAlGuardar = new DbUpdateConcurrencyException("otra publicación ya sustituyó la versión vigente");
+        var comando = new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva);
+        var handler = PublicarVersion();
+
+        var resultado = await new ConcurrenciaBehavior<PublicarVersionInformacionCentroCommand, Result<Guid>>()
+            .Handle(comando, ct => handler.Handle(comando, ct), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _almacen.ArchivosGuardados.Should().Be(0, "el PDF de la publicación que perdió no se queda en el almacén");
+        _repositorio.Comprobadas.Should().Equal([documento.Versiones[^1].Id], "antes de borrar se comprueba la versión nueva");
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #543 (P1): con <c>EnableRetryOnFailure</c>, un COMMIT confirmado cuya respuesta se perdió se
+    /// reintenta y el reintento falla con una <see cref="DbUpdateException"/> (la clave o el token ya escritos). La versión está
+    /// guardada y referencia el PDF: no se borra. Si no se puede comprobar (la conexión no ve el Centro, o la consulta falla),
+    /// tampoco: un huérfano es inocuo.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "guardada")]
+    [InlineData(true, "guardada")]
+    [InlineData(false, "no se ve")]
+    [InlineData(true, "no se ve")]
+    [InlineData(false, "falla")]
+    [InlineData(true, "falla")]
+    public async Task Si_el_alta_falla_pero_la_version_esta_guardada_o_no_se_sabe_el_PDF_se_conserva(bool version, string comprobacion)
+    {
+        var documento = version ? DocumentoPublicado() : null;
+        _unidad.ExcepcionAlGuardar = new DbUpdateException("el reintento choca con la versión que el COMMIT perdido ya guardó");
+        if (comprobacion == "falla")
+            _repositorio.ExcepcionAlComprobar = new TimeoutException("la base sigue sin responder");
+        else
+            _repositorio.VersionGuardada = comprobacion == "guardada" ? true : null;
+
+        var accion = version
+            ? FluentActions.Awaiting(() => PublicarVersion().Handle(
+                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva), CancellationToken.None))
+            : FluentActions.Awaiting(() => Publicar().Handle(Comando(), CancellationToken.None));
+
+        await accion.Should().ThrowExactlyAsync<DbUpdateException>("se relanza la excepción del alta");
+        _almacen.ArchivosGuardados.Should().Be(1, "el PDF de una versión que puede estar publicada no se borra");
+        var comprobada = version ? documento!.Versiones[^1] : _repositorio.Documentos.Single().VersionVigente;
+        _repositorio.Comprobadas.Should().Equal([comprobada.Id]);
+        _repositorio.CentrosComprobados.Should().Equal([_centro.Id], "la conexión tiene que ver el Centro de la publicación");
+        comprobada.ArchivoUrl.Should().NotBe($"{_tce:N}/v1.pdf", "se comprueba la versión del PDF recién guardado");
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #543 (P1, E10 de la auditoría de escritores): si el agregado leído no tiene una sola versión
+    /// publicada (otra publicación lo cambió entre lecturas del mismo circuito), es el conflicto de concurrencia y se responde
+    /// antes de guardar el PDF, sin excepción del dominio ni huérfano.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task Un_documento_sin_una_sola_version_publicada_es_un_conflicto_sin_PDF_guardado(int publicadas)
+    {
+        var documento = DocumentoPublicado();
+        var versiones = (List<VersionInformacionCentro>)typeof(DocumentoInformacionCentro)
+            .GetField("_versiones", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(documento)!;
+        if (publicadas == 0)
+            versiones.Clear();
+        else
+            versiones.Add(DocumentoInformacionCentro.Publicar(_centro.Id, "Otra lectura", TipoInformacionCentro.InformacionRiesgos,
+                ModalidadAcuseInformacion.Leido, new VersionInformacionCentro.ArchivoPublicado($"{_tce:N}/v2.pdf", "v2.pdf", new string('b', 64)),
+                _usuario, DateTime.UtcNow, DiaDeNegocio.Hoy()).VersionVigente);
+        var comando = new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v3.pdf", "Cambio", documento.Version, _reserva);
+        var handler = PublicarVersion();
+
+        var resultado = await new ConcurrenciaBehavior<PublicarVersionInformacionCentroCommand, Result<Guid>>()
+            .Handle(comando, ct => handler.Handle(comando, ct), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        _almacen.ArchivosGuardados.Should().Be(0);
+        _unidad.TokensDeGuardado.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Si el dominio rechaza la versión después de guardar el PDF, no hubo escritura en la base: el PDF se borra y se relanza
+    /// el rechazo, sin intentar el alta.
+    /// </summary>
+    [Fact]
+    public async Task Si_el_dominio_rechaza_la_version_despues_de_guardar_el_PDF_se_borra()
+    {
+        var documento = DocumentoPublicado();
+
+        await FluentActions.Awaiting(() => PublicarVersion().Handle(
+                new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "   ", documento.Version, _reserva), CancellationToken.None))
+            .Should().ThrowExactlyAsync<ArgumentException>();
+
+        _almacen.ArchivosGuardados.Should().Be(0);
+        _unidad.TokensDeGuardado.Should().BeEmpty();
+        documento.Versiones.Should().ContainSingle();
     }
 
     /// <summary>
@@ -258,7 +371,7 @@ public class InformacionCentroHandlersTests : IDisposable
         using var cancelada = new CancellationTokenSource();
         await cancelada.CancelAsync();
         await FluentActions.Awaiting(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
-                _unidad, _almacen, archivo!, NullLogger.Instance, cancelada.Token))
+                _unidad, _repositorio, Guid.NewGuid(), _centro.Id, _almacen, archivo!, NullLogger.Instance, cancelada.Token))
             .Should().ThrowAsync<OperationCanceledException>();
 
         _unidad.TokensDeGuardado.Should().HaveCount(1, "cancelada, no se intenta el alta");
@@ -805,8 +918,21 @@ public class InformacionCentroHandlersTests : IDisposable
     {
         public List<DocumentoInformacionCentro> Documentos { get; } = [];
 
+        /// <summary>Lo que responde la base a la compensación; por defecto, que no (el alta falló entera).</summary>
+        public bool? VersionGuardada { get; set; } = false;
+        public Exception? ExcepcionAlComprobar { get; set; }
+        public List<Guid> Comprobadas { get; } = [];
+        public List<Guid> CentrosComprobados { get; } = [];
+
         public Task<DocumentoInformacionCentro?> ObtenerConVersionesAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Documentos.FirstOrDefault(d => d.Id == id));
+
+        public Task<bool?> VersionGuardadaAsync(Guid versionId, Guid centroId, CancellationToken cancellationToken = default)
+        {
+            Comprobadas.Add(versionId);
+            CentrosComprobados.Add(centroId);
+            return ExcepcionAlComprobar is { } fallo ? Task.FromException<bool?>(fallo) : Task.FromResult(VersionGuardada);
+        }
 
         public void Agregar(DocumentoInformacionCentro documento) => Documentos.Add(documento);
     }

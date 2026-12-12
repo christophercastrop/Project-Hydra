@@ -12,7 +12,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticip
 
 [AreaDelEncargo("ContratosAcceso")]
 public record AnadirParticipacionContratoAccesoCommand(
-    Guid ContratoAccesoId, Guid EmpresaContratistaId, DateOnly FechaAlta, Guid Version = default)
+    Guid ContratoAccesoId, Guid EmpresaContratistaId, DateOnly FechaAlta, Guid Version)
     : ICommand<Guid>, IComandoInbound;
 
 public class AnadirParticipacionContratoAccesoCommandValidator : AbstractValidator<AnadirParticipacionContratoAccesoCommand>
@@ -40,6 +40,9 @@ public class AnadirParticipacionContratoAccesoCommandHandler(
         if (contrato is null || tenantActual.TenantId is not { } tenantId || contrato.TenantId != tenantId
             || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(ContratoAccesoErrores.NoEncontrado);
+
+        if (request.Version == Guid.Empty)
+            return Result.Fallo<Guid>(ContratoAccesoErrores.VersionRequerida);
 
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo<Guid>(conflicto);

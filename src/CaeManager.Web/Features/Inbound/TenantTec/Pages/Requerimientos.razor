@@ -3,6 +3,7 @@
 @* Sin prerender, como el resto de listados: la página carga en el ciclo de vida y no persiste su estado. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
+@implements IDisposable
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @using CaeManager.Web.Features.Inbound.TenantTec.Components
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
@@ -173,6 +174,7 @@
     private IReadOnlyList<OpcionEstado> _opcionesCentro = [];
     private IReadOnlyList<OpcionEstado> _opcionesVigencia = [];
     private bool _cargando = true;
+    private bool _desechado;
     private bool _error;
     private bool _disponible;
     private string _cliente = string.Empty;
@@ -249,7 +251,11 @@
                 _cliente = RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty;
             }
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (OperationCanceledException) when (_desechado)
+        {
+            return;
+        }
+        catch (Exception excepcion)
         {
             // El detalle va al log; el aviso de la pantalla nunca enseña el mensaje de la excepción.
             Registro.LogError(excepcion, "No se han podido cargar los requerimientos del Tenant TEC.");
@@ -339,7 +345,10 @@
     private async Task ContinuarSubidaAsync(Guid id)
     {
         await CargarAsync();
-        IrASubir(id);
+        if (!_desechado)
+        {
+            IrASubir(id);
+        }
     }
 
     private async Task CerrarSubirAsync(bool seHaSubido)
@@ -350,4 +359,6 @@
             await CargarAsync();
         }
     }
+
+    public void Dispose() => _desechado = true;
 }

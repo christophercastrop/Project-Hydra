@@ -162,9 +162,9 @@ public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacio
 public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion);
 
 /// <summary>
-/// Un veredicto registrado; el aviso a la Empresa contratista sale al terminar el plazo de Deshacer (B-22). Sin
-/// <paramref name="Deshacible"/> (la demo mínima, antes de B-22) el veredicto ya es firme: la pantalla no ofrece Deshacer
-/// ni promete un aviso diferido.
+/// Un veredicto registrado, que se aplica al terminar el plazo de Deshacer (B-22); el aviso a la Empresa contratista es de
+/// B-31. Sin <paramref name="Deshacible"/> (la demo mínima, antes de B-22) el veredicto ya es firme: la pantalla no ofrece
+/// Deshacer.
 /// </summary>
 public sealed record VeredictoRegistrado(Guid VeredictoId, VeredictoValidacion Veredicto, bool Deshacible = true);
 

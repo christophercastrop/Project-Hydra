@@ -14,7 +14,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContra
 /// cambió desde entonces (p. ej. alguien lo canceló o lo finalizó), responde el conflicto de concurrencia.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record EliminarContratoAccesoCommand(Guid Id, Guid Version = default) : ICommand, IComandoInbound;
+public record EliminarContratoAccesoCommand(Guid Id, Guid Version) : ICommand, IComandoInbound;
 
 public class EliminarContratoAccesoCommandHandler(
     IContratoAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IUnitOfWork unitOfWork,
@@ -29,6 +29,9 @@ public class EliminarContratoAccesoCommandHandler(
         var contrato = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);

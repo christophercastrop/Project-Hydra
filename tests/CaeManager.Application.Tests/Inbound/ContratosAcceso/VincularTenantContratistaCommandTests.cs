@@ -86,8 +86,8 @@ public class VincularTenantContratistaCommandTests
         var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
 
         var sinCapacidad = await PorCif(vinculo, autorizacion: new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound))
-            .Handle(new VincularTenantContratistaCommand(_contrato.Id), CancellationToken.None);
-        var portal = await PorCif(vinculo, Portal()).Handle(new VincularTenantContratistaCommand(_contrato.Id), CancellationToken.None);
+            .Handle(new VincularTenantContratistaCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+        var portal = await PorCif(vinculo, Portal()).Handle(new VincularTenantContratistaCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
 
         sinCapacidad.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         portal.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
@@ -99,8 +99,8 @@ public class VincularTenantContratistaCommandTests
     {
         var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
 
-        var fueraDeCartera = await PorCif(vinculo, FueraDeCartera()).Handle(new VincularTenantContratistaCommand(_contrato.Id), CancellationToken.None);
-        var inexistente = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(Guid.NewGuid()), CancellationToken.None);
+        var fueraDeCartera = await PorCif(vinculo, FueraDeCartera()).Handle(new VincularTenantContratistaCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+        var inexistente = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(Guid.NewGuid(), Guid.Empty), CancellationToken.None);
 
         fueraDeCartera.Error.Codigo.Should().Be("ContratoAcceso.NoEncontrado");
         fueraDeCartera.Error.Should().Be(inexistente.Error);
@@ -113,7 +113,7 @@ public class VincularTenantContratistaCommandTests
         var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
         var vinculado = Contrato(_empresaContratista, Guid.NewGuid());
 
-        var yaVinculado = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(vinculado.Id), CancellationToken.None);
+        var yaVinculado = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(vinculado.Id, vinculado.Version), CancellationToken.None);
         var otraVersion = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(_contrato.Id, Guid.NewGuid()), CancellationToken.None);
 
         yaVinculado.Error.Codigo.Should().Be("ContratoAcceso.TenantContratistaYaVinculado");
@@ -122,15 +122,19 @@ public class VincularTenantContratistaCommandTests
     }
 
     [Fact]
-    public async Task Sin_Version_en_la_peticion_pasa_a_la_funcion_la_Version_leida()
+    public async Task Sin_version_vista_se_comprueba_la_cartera_y_no_se_coteja_ni_se_bloquea_la_empresa()
     {
         var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
+        var porCif = new VincularTenantContratistaCommand(_contrato.Id, Guid.Empty);
+        var atajo = new VincularComoEnContratoCommand(_contrato.Id, Guid.Empty);
 
-        var resultado = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(_contrato.Id, Guid.Empty), CancellationToken.None);
-
-        resultado.EsExitoso.Should().BeTrue();
-        _contrato.Version.Should().NotBe(Guid.Empty, "si la Version leída fuera vacía, el test no distinguiría las dos");
-        vinculo.Llamadas.Should().Equal((_contrato.Id, _contrato.Version));
+        (await PorCif(vinculo, FueraDeCartera()).Handle(porCif, CancellationToken.None)).Error.Should().Be(VinculoTenantContratistaErrores.NoEncontrado);
+        (await Atajo(FueraDeCartera()).Handle(atajo, CancellationToken.None)).Error.Should().Be(VinculoTenantContratistaErrores.NoEncontrado);
+        (await PorCif(vinculo).Handle(porCif, CancellationToken.None)).Error.Codigo.Should().Be("ContratoAcceso.VersionRequerida");
+        (await Atajo().Handle(atajo, CancellationToken.None)).Error.Codigo.Should().Be("ContratoAcceso.VersionRequerida");
+        vinculo.Llamadas.Should().BeEmpty();
+        _bloqueo.Empresas.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     /// <summary>
@@ -299,8 +303,8 @@ public class VincularTenantContratistaCommandTests
         _contexto.ListaContratos.Add(otroCliente);
         var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial]);
 
-        var resultado = await Atajo(cartera).Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
-        var contratoFuera = await Atajo(FueraDeCartera()).Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
+        var resultado = await Atajo(cartera).Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+        var contratoFuera = await Atajo(FueraDeCartera()).Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia);
         contratoFuera.Error.Should().Be(VinculoTenantContratistaErrores.NoEncontrado);
@@ -315,10 +319,10 @@ public class VincularTenantContratistaCommandTests
         var vinculado = Contrato(_empresaContratista, Guid.NewGuid());
 
         var sinCapacidad = await Atajo(autorizacion: new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound))
-            .Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
-        var portal = await Atajo(Portal()).Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
+            .Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+        var portal = await Atajo(Portal()).Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
         var otraVersion = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, Guid.NewGuid()), CancellationToken.None);
-        var yaVinculado = await Atajo().Handle(new VincularComoEnContratoCommand(vinculado.Id), CancellationToken.None);
+        var yaVinculado = await Atajo().Handle(new VincularComoEnContratoCommand(vinculado.Id, vinculado.Version), CancellationToken.None);
 
         sinCapacidad.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         portal.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
@@ -447,10 +451,10 @@ public class VincularTenantContratistaCommandTests
         Contrato(_empresaContratista, Guid.NewGuid(), new DateOnly(2026, 1, 1));
 
         var sinCapacidad = await Atajo(autorizacion: new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound))
-            .Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
-        var portal = await Atajo(Portal()).Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
-        var fueraDeCartera = await Atajo(FueraDeCartera()).Handle(new VincularComoEnContratoCommand(_contrato.Id), CancellationToken.None);
-        var inexistente = await Atajo().Handle(new VincularComoEnContratoCommand(Guid.NewGuid()), CancellationToken.None);
+            .Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+        var portal = await Atajo(Portal()).Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+        var fueraDeCartera = await Atajo(FueraDeCartera()).Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+        var inexistente = await Atajo().Handle(new VincularComoEnContratoCommand(Guid.NewGuid(), Guid.Empty), CancellationToken.None);
 
         sinCapacidad.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         portal.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
@@ -540,7 +544,7 @@ public class VincularTenantContratistaCommandTests
         typeof(ContratoAcceso).GetProperty(nameof(ContratoAcceso.FechaCierreReal))!.SetValue(contrato, cierre);
 
     /// <summary>Ejecuta la operación en el acto; <see cref="AlTomarElBloqueo"/> simula lo que confirmó otra transacción mientras se esperaba.</summary>
-    private sealed class BloqueoEmpresaFalso : IBloqueoEmpresaContratistaDelAtajo
+    internal sealed class BloqueoEmpresaFalso : IBloqueoEmpresaContratistaDelAtajo
     {
         public List<Guid> Empresas { get; } = [];
 
@@ -554,7 +558,7 @@ public class VincularTenantContratistaCommandTests
             return operacion(cancellationToken);
         }
     }
-    private sealed class VinculoFalso(ResultadoVinculoPorCif respuesta) : IVinculoContratoPorCif
+    internal sealed class VinculoFalso(ResultadoVinculoPorCif respuesta) : IVinculoContratoPorCif
     {
         public List<(Guid, Guid)> Llamadas { get; } = [];
 
@@ -565,7 +569,7 @@ public class VincularTenantContratistaCommandTests
         }
     }
 
-    private sealed class ElegibilidadFalsa(bool elegible) : ITenantTecDeReferenciaElegible
+    internal sealed class ElegibilidadFalsa(bool elegible) : ITenantTecDeReferenciaElegible
     {
         public List<Guid> Consultas { get; } = [];
 

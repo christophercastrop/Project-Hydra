@@ -293,6 +293,51 @@ public class BitacoraIngresosPantallaTests : BunitContext
         Pastilla(cut, "Empresa contratista").Instance.Opciones.Should().NotBeEmpty("al volver a cargar, también vuelven los filtros");
     }
 
+    private MediadorDePrueba PrepararConFalloDeOpciones(IngresoBitacoraDto ingreso)
+    {
+        var mediador = Preparar([ingreso]);
+        mediador.Compuerta = q => q.SoloOpciones
+            ? Task.FromException(new InvalidOperationException("sin opciones"))
+            : Task.CompletedTask;
+        return mediador;
+    }
+
+    [Fact]
+    public void Si_solo_fallan_las_opciones_conserva_los_ingresos_y_ofrece_reintentar()
+    {
+        var ingreso = Ingreso("Ana Pérez", new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc), null);
+        PrepararConFalloDeOpciones(ingreso);
+
+        var cut = Cargada();
+
+        cut.Find($"tr[data-ingreso='{ingreso.EntradaId}']").TextContent.Should().Contain("Ana Pérez");
+        cut.Markup.Should().NotContain("La bitácora no está disponible");
+        Pastilla(cut, "Centro").Instance.Opciones.Should().BeEmpty();
+        Pastilla(cut, "Empresa contratista").Instance.Opciones.Should().BeEmpty();
+        cut.FindAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Volver a cargar",
+            "el fallo de las opciones se puede reintentar aunque la tabla haya cargado");
+    }
+
+    [Fact]
+    public void Reintentar_las_opciones_recupera_ambos_selectores_sin_volver_a_pedir_los_ingresos()
+    {
+        var ingreso = Ingreso("Ana Pérez", new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc), null);
+        var mediador = PrepararConFalloDeOpciones(ingreso);
+        var cut = Cargada();
+
+        mediador.Compuerta = null;
+        cut.FindAll("button").Should().ContainSingle(b => b.TextContent.Trim() == "Volver a cargar").Which.Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Texto).Should().Equal("Nave sur", "Planta Zaragoza Norte");
+            Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Equal("Instalaciones del Sur", "Montajes Moncayo S.L.");
+            cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Volver a cargar");
+        }, TimeSpan.FromSeconds(5));
+        cut.Find($"tr[data-ingreso='{ingreso.EntradaId}']").TextContent.Should().Contain("Ana Pérez");
+        mediador.Enviadas.OfType<ObtenerBitacoraIngresosQuery>().Select(q => q.SoloOpciones).Should().Equal(true, false, true);
+    }
+
     // ------------------------------------------------------------ Filtros
 
     [Fact]

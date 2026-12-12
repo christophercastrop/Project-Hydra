@@ -1110,6 +1110,38 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Fact]
+    public void Mis_Centros_distingue_la_carga_y_el_error_del_vacio_y_reintenta_la_consulta()
+    {
+        var retenida = Retencion();
+        _mediador.RetenerPrimeraCarga = retenida;
+        var cut = Render<CaeManager.Web.Features.Inbound.ControlAcceso.Pages.MisCentrosControlAcceso>();
+
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+        cut.Markup.Should().NotContain("Todavía no tienes ningún Centro asignado");
+        Soltar(retenida, conExcepcion: true);
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("No se pudieron cargar tus Centros"), Plazo);
+        cut.FindAll(".esqueleto-lista, [data-pieza=mis-centros]").Should().BeEmpty();
+        cut.Markup.Should().NotContain("Todavía no tienes ningún Centro asignado");
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Reintentar").Click();
+
+        cut.WaitForAssertion(() => cut.Find($"[data-centro='{CentroId}'] a").TextContent.Should().Be("Planta Zaragoza Norte"), Plazo);
+        Enviadas<ObtenerMisCentrosDeControlAccesoQuery>().Should().HaveCount(2);
+        cut.Markup.Should().NotContain("No se pudieron cargar tus Centros");
+    }
+
+    [Fact]
+    public void Mis_Centros_sin_asignaciones_muestra_el_vacio_sin_ofrecer_reintento()
+    {
+        _mediador.MisCentros = [];
+        var cut = Render<CaeManager.Web.Features.Inbound.ControlAcceso.Pages.MisCentrosControlAcceso>();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Todavía no tienes ningún Centro asignado"), Plazo);
+        cut.FindAll(".esqueleto-lista, [data-pieza=mis-centros]").Should().BeEmpty();
+        cut.Markup.Should().NotContain("Reintentar").And.NotContain("No se pudieron cargar tus Centros");
+    }
+
+    [Fact]
     public void Mis_Centros_enlaza_cada_Centro_con_su_porteria()
     {
         var cut = Render<CaeManager.Web.Features.Inbound.ControlAcceso.Pages.MisCentrosControlAcceso>();

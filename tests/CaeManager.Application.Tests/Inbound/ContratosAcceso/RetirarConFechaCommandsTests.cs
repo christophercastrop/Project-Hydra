@@ -1236,6 +1236,31 @@ public class RetirarConFechaCommandsTests
     }
 
     [Fact]
+    public void Quitar_deja_la_version_vacia_al_manejador_y_sigue_exigiendo_la_actividad_y_el_motivo()
+    {
+        var validador = new QuitarActividadContratoCommandValidator();
+        var comando = new QuitarActividadContratoCommand(Guid.NewGuid(), Hoy, "Ya no se hace", Guid.Empty);
+
+        validador.Validate(comando).IsValid.Should().BeTrue();
+        validador.Validate(comando with { ActividadContratoId = Guid.Empty }).IsValid.Should().BeFalse();
+        validador.Validate(comando with { Motivo = "" }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Quitar_sin_version_vista_comprueba_la_cartera_y_no_cierra_la_actividad()
+    {
+        var actividad = EnContrato(Empezado());
+        var comando = new QuitarActividadContratoCommand(actividad.Id, Hoy, "Ya no se hace", Guid.Empty);
+        var fuera = await Quitar(new AlcanceDatosServiceFalso(tieneAccesoTotal: false)).Handle(comando, CancellationToken.None);
+        var visible = await Quitar(Acotado()).Handle(comando, CancellationToken.None);
+
+        fuera.Error.Codigo.Should().Be("ActividadContrato.NoEncontrada");
+        visible.Error.Codigo.Should().Be("ContratoAcceso.VersionRequerida");
+        actividad.CerradaEnUtc.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Quitar_una_empezada_la_cierra_con_ultimo_dia_de_hoy_o_futuro_y_nunca_pasado()
     {
         var contrato = Empezado();
@@ -1433,7 +1458,7 @@ public class RetirarConFechaCommandsTests
         public void Agregar(AjusteRequisitoContrato ajuste) => Lista.Add(ajuste);
     }
 
-    private sealed class ActividadesFalsas : IActividadContratoRepository
+    internal sealed class ActividadesFalsas : IActividadContratoRepository
     {
         public List<ActividadContrato> Lista { get; } = [];
         public Task<ActividadContrato?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>

@@ -31,7 +31,9 @@
 
     @if (_veredicto is { } veredicto)
     {
-        <AvisoDeshacer @key="veredicto.VeredictoId" Mensaje="@_textoVeredicto" Detalle="El aviso a la Empresa contratista sale al terminar el plazo."
+        @* Sin el detalle del aviso a la Empresa contratista: ese aviso es de B-31 y hasta entonces no sale (DECISION_LOG
+           2026-12-12). B-31 lo vuelve a poner. *@
+        <AvisoDeshacer @key="veredicto.VeredictoId" Mensaje="@_textoVeredicto"
                        OnDeshacer="DeshacerAsync" OnVencido="CerrarAviso" />
     }
 

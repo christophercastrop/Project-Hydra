@@ -41,7 +41,11 @@ public abstract class EntidadBase : EntidadConTenant, IVersionable
     public DateTime? EliminadoEnUtc { get; private set; }
     public Guid? EliminadoPorUsuarioId { get; private set; }
 
-    public void MarcarComoEliminado(Guid usuarioId)
+    /// <summary>
+    /// Baja lógica genérica. Es virtual solo para que una entidad cuyo ciclo de vida gobierna su agregado pueda prohibirla
+    /// (<c>ParticipacionContratoAcceso</c>, que sale del contrato por retirada o anulación); ninguna otra la sobrescribe.
+    /// </summary>
+    public virtual void MarcarComoEliminado(Guid usuarioId)
     {
         if (EstaEliminado) return;
         EstaEliminado = true;

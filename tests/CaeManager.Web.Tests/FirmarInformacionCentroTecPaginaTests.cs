@@ -1,3 +1,5 @@
+using CaeManager.Web.Tests.Email;
+using Microsoft.Extensions.Logging;
 using Bunit;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Domain.Inbound.InformacionCentro;
@@ -41,6 +43,8 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         public IReadOnlyList<InformacionCentroTecFilaDto> Filas { get; set; } = [];
         public List<(Guid Version, string? Nombre, string? Cargo)> Acuses { get; } = [];
         public string? ErrorAlAcusar { get; set; }
+        public bool AgotarTiempoAcuse { get; set; }
+        public bool AgotarTiempoDescarga { get; set; }
         public bool FallaLaLectura { get; set; }
         public PdfInformacionCentro? Descarga { get; set; } = new(Pdf, "normas.pdf");
 
@@ -61,6 +65,8 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         public Task<ResultadoAcuseInformacion> AcusarAsync(Guid versionId, string? firmanteNombre, string? firmanteCargo, CancellationToken ct = default)
         {
             Acuses.Add((versionId, firmanteNombre, firmanteCargo));
+            if (AgotarTiempoAcuse)
+                throw new TaskCanceledException("Tiempo agotado", new TimeoutException());
             if (ErrorAlAcusar is not null)
                 return Task.FromResult(new ResultadoAcuseInformacion(ErrorAlAcusar));
 
@@ -76,6 +82,8 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
         public Task<PdfInformacionCentro?> DescargarAsync(Guid versionId, CancellationToken ct = default)
         {
             Descargas.Add(versionId);
+            if (AgotarTiempoDescarga)
+                throw new TaskCanceledException("Tiempo agotado", new TimeoutException());
             return Task.FromResult(Descarga);
         }
     }
@@ -431,6 +439,23 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
     }
 
     [Fact]
+    public async Task Si_se_agota_el_tiempo_de_recarga_tras_registrar_el_acuse_no_avisa_de_un_fallo_al_guardar()
+    {
+        var cut = Mostrar(Fila(modalidad: ModalidadAcuseInformacion.Leido));
+        cut.Find("input[data-campo=leido]").Change(true);
+        var recarga = new TaskCompletionSource<IReadOnlyList<InformacionCentroTecFilaDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _servicio.Puerta = recarga;
+        recarga.SetException(new TaskCanceledException("Tiempo agotado", new TimeoutException()));
+
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+
+        _servicio.Filas.Single().AcusadoEnUtc.Should().Be(Acusada);
+        (_servicio.Puerta is null).Should().BeTrue("la recarga con fallo se ha consumido");
+        cut.FindAll("[data-pieza=error-acuse]").Should().BeEmpty();
+        cut.Find("[data-accion=descargar-documento]").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Si_el_acuse_falla_y_la_recarga_tambien_la_pantalla_conserva_lo_que_enseñaba()
     {
         var cut = Mostrar(Fila());
@@ -559,6 +584,77 @@ public sealed class FirmarInformacionCentroTecPaginaTests : BunitContext
 
         await EscribirAsync(cut, "input[data-campo=cargo]", " " + new string('c', 200) + " ");
         cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeFalse("el Command mide el texto recortado");
+    }
+
+    [Fact]
+    public async Task Si_se_agota_el_tiempo_del_acuse_conserva_el_formulario_y_avisa_del_fallo()
+    {
+        var cut = Mostrar(Fila());
+        await EscribirAsync(cut, "input[data-campo=nombre]", "Javier Lacasa Pérez");
+        await EscribirAsync(cut, "input[data-campo=cargo]", "Administrador");
+        cut.Find("input[data-campo=leido]").Change(true);
+        _servicio.AgotarTiempoAcuse = true;
+
+        await cut.Find("[data-accion=acusar]").ClickAsync(new MouseEventArgs());
+
+        _servicio.Acuses.Should().ContainSingle();
+        cut.Find("[data-pieza=error-acuse]").TextContent.Should().Contain("No pudimos guardar los cambios");
+        // El atributo value del campo no refleja lo tecleado (CampoTexto no lo reescribe al teclear): que el botón siga habilitado prueba que nombre, cargo y casilla se conservan.
+        cut.Find("[data-accion=acusar]").HasAttribute("disabled").Should().BeFalse("nombre, cargo y casilla se conservan para reintentar");
+    }
+
+    [Fact]
+    public async Task Si_se_agota_el_tiempo_de_descarga_avisa_y_conserva_el_documento()
+    {
+        var cut = Mostrar(Fila());
+        _servicio.AgotarTiempoDescarga = true;
+
+        await cut.Find("[data-accion=descargar-documento]").ClickAsync(new MouseEventArgs());
+
+        _servicio.Descargas.Should().ContainSingle();
+        cut.Find("[data-pieza=error-descarga]").TextContent.Should().Contain("No se han podido cargar los datos");
+        cut.Find("[data-accion=descargar-documento]").HasAttribute("disabled").Should().BeFalse();
+        cut.Find("[data-pieza=formulario-acuse]");
+    }
+
+    [Fact]
+    public async Task Si_se_cierra_la_pagina_con_la_lectura_en_vuelo_no_registra_error_ni_avisa()
+    {
+        var registro = new RegistroQueCapturaTodo<FirmarInformacionCentro>();
+        Services.AddSingleton<ILogger<FirmarInformacionCentro>>(registro);
+        var lectura = new TaskCompletionSource<IReadOnlyList<InformacionCentroTecFilaDto>>();
+        _servicio.Puerta = lectura;
+        var cut = Render<FirmarInformacionCentro>();
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+
+        await DisposeComponentsAsync();
+        lectura.SetCanceled();
+        await Task.Delay(300);
+
+        registro.Entradas.Should().BeEmpty("cerrar la página cancela la lectura y eso no es un fallo");
+    }
+
+    [Fact]
+    public async Task Si_se_agota_el_tiempo_de_lectura_avisa_sin_negar_la_publicacion_y_al_volver_permite_el_acuse()
+    {
+        var lectura = new TaskCompletionSource<IReadOnlyList<InformacionCentroTecFilaDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registro = new RegistroQueCapturaTodo<FirmarInformacionCentro>();
+        Services.AddSingleton<ILogger<FirmarInformacionCentro>>(registro);
+        _servicio.Puerta = lectura;
+        var cut = Render<FirmarInformacionCentro>();
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+
+        lectura.SetException(new TaskCanceledException("Tiempo agotado", new TimeoutException()));
+
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("No se han podido cargar los datos"), Plazo);
+        cut.Markup.Should().NotContain("Ningún Centro ha publicado información");
+        cut.FindAll(".esqueleto-lista, [data-pieza=formulario-acuse], [data-accion=descargar-documento]").Should().BeEmpty();
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error, "el aviso sale de la propia página y no del límite de errores").Which.Excepcion.Should().BeOfType<TaskCanceledException>();
+
+        await DisposeComponentsAsync();
+        var vuelta = Mostrar(Fila());
+        vuelta.Find("[data-pieza=formulario-acuse]");
+        vuelta.Markup.Should().NotContain("No se han podido cargar los datos");
     }
 
     [Fact]

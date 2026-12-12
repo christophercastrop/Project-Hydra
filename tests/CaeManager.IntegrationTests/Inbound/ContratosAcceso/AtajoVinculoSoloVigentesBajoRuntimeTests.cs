@@ -43,6 +43,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
     private Guid _empresaContratista;
     private Guid _referencia;
     private Guid _contrato;
+    private Guid _versionContrato;
 
     public async Task InitializeAsync()
     {
@@ -80,6 +81,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         _empresaContratista = contratista.Id;
         _referencia = referencia.Id;
         _contrato = contrato.Id;
+        _versionContrato = contrato.Version;
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
@@ -90,7 +92,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_propietario.Id, _administrador);
         (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
 
-        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         (await TenantTecDelContratoAsync()).Should().Be(_tenantTecDeLaReferencia);
@@ -113,7 +115,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         }
 
         await using var contexto = Contexto(_propietario.Id, _administrador);
-        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato), CancellationToken.None);
 
         resultado.Error.Should().Be(VinculoTenantContratistaErrores.ContratoCerrado);
         (await TenantTecDelContratoAsync()).Should().BeNull();
@@ -213,7 +215,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_propietario.Id, _administrador);
         var enPantalla = await new ObtenerContratosReferenciaVinculoQueryHandler(contexto, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerContratosReferenciaVinculoQuery(_contrato), CancellationToken.None);
-        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato), CancellationToken.None);
 
         enPantalla.Should().BeNull("sin referencia vigente la pantalla no ofrece el atajo");
         resultado.Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia);
@@ -246,7 +248,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_propietario.Id, _administrador);
         await contexto.Database.OpenConnectionAsync();
         var pid = ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
-        var atajo = Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        var atajo = Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato), CancellationToken.None);
         await using (var observadora = new NpgsqlConnection(_cadena))
         {
             await observadora.OpenAsync();
@@ -286,7 +288,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         cifOriginal.Should().NotBeNullOrEmpty();
         var elegibilidad = new ElegibilidadQueSeDetiene();
         await using var contexto = Contexto(_propietario.Id, _administrador);
-        var atajo = Atajo(contexto, elegibilidad).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        var atajo = Atajo(contexto, elegibilidad).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato), CancellationToken.None);
         await using var edicion = Contexto(_propietario.Id, _administrador);
         bool? bloqueadoRecibido = null;
         Task<Result> cambio;

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using CaeManager.Domain.Documentos;
 
 namespace CaeManager.Domain.Inbound.Requisitos;
@@ -9,7 +10,7 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// <para>
 /// Se decide por el <see cref="TipoDocumento.Grupo"/> del tipo que acredita el requisito: Vigilancia de la salud, Formación
 /// PRL y Seguros y mutua no la admiten, y tampoco un tipo de categoría especial de salud aunque esté en otro grupo. Un tipo
-/// <b>sin grupo</b> tampoco la admite: no se sabe si es uno de los tres, y equivocarse hacia «sin tolerancia» solo obliga a
+/// <b>sin grupo conocido</b> tampoco la admite: no se sabe si es uno de los tres, y equivocarse hacia «sin tolerancia» solo obliga a
 /// renovar a tiempo, mientras que equivocarse hacia «con tolerancia» deja entrar con un seguro o una aptitud vencidos.
 /// </para>
 ///
@@ -22,12 +23,12 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 public static class ReglaToleranciaRequisito
 {
     /// <summary>Grupos de tipo de documento que nunca admiten tolerancia (R-6).</summary>
-    public static readonly IReadOnlySet<GrupoTipoDocumento> GruposSinTolerancia = new HashSet<GrupoTipoDocumento>
+    public static readonly IReadOnlySet<GrupoTipoDocumento> GruposSinTolerancia = new[]
     {
         GrupoTipoDocumento.VigilanciaDeLaSalud,
         GrupoTipoDocumento.FormacionPrl,
         GrupoTipoDocumento.SegurosYMutua,
-    };
+    }.ToFrozenSet();
 
     public static bool AdmiteTolerancia(TipoDocumento tipo)
     {
@@ -36,5 +37,5 @@ public static class ReglaToleranciaRequisito
     }
 
     public static bool AdmiteTolerancia(GrupoTipoDocumento? grupo, bool revelaSalud) =>
-        grupo is { } conocido && !GruposSinTolerancia.Contains(conocido) && !revelaSalud;
+        grupo is { } conocido && Enum.IsDefined(conocido) && !GruposSinTolerancia.Contains(conocido) && !revelaSalud;
 }

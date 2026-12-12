@@ -304,7 +304,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 
     /// <summary>
     /// Las guardas comunes de la salida de una Empresa contratista. El contrato conserva siempre al menos una participación
-    /// activa, igual que hoy no existe un contrato sin Empresa contratista; una Anulada o una Retirada no cuentan. Para
+    /// activa, igual que hoy no existe un contrato sin Empresa contratista; una Anulada, una Retirada o una eliminada no
+    /// cuentan (<see cref="ParticipacionContratoAcceso.EstaActiva"/>). Para
     /// quedarse sin ninguna, el contrato se finaliza o se cancela. La retirada añade su condición de continuidad
     /// (<see cref="RetirarParticipacion"/>).
     /// </summary>

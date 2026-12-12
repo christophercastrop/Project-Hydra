@@ -55,7 +55,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
             tec.Documentos.Add(documento);
             documentoId = documento.Id;
             tec.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(trabajadorId, "operario-mantenimiento",
-                ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234"));
+                ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234", _hoy));
             await tec.SaveChangesAsync();
         }
 

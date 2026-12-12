@@ -9,6 +9,12 @@ public interface IEvidenciasInboundQueryContext
     IQueryable<EvidenciaInbound> EvidenciasInbound { get; }
 }
 
+/// <summary>Lectura sin seguimiento de los veredictos previos (B-22) del Tenant del contexto; la RLS repite el filtro.</summary>
+public interface IVeredictosInboundQueryContext
+{
+    IQueryable<VeredictoInbound> VeredictosInbound { get; }
+}
+
 /// <summary>
 /// Lectura del binario de un Documento original del Tenant de la Empresa contratista desde la petición del Tenant del
 /// Cliente empresarial (Inbound M1, PR 4). El almacenamiento está particionado y cifrado por Tenant, así que el Tenant
