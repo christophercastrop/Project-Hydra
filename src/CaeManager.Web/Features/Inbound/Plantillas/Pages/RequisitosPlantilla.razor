@@ -17,12 +17,9 @@
 <div class="contenedor-pagina lista-design">
     <CabeceraListado Titulo="@Textos["RequisitosTitulo"]" Contador="@(_cargando || _plantilla is null ? null : Activos.Count)">
         <Primaria>
-            @if (_plantilla is not null)
+            @if (PuedeEditar)
             {
-                @if (_plantilla.Activa)
-                {
-                    <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirAlta">@Textos["BotonAnadir"]</Boton></SoloConEscritura>
-                }
+                <SoloConEscritura><Boton Variante="VarianteBoton.Primario" OnClick="AbrirAlta">@Textos["BotonAnadir"]</Boton></SoloConEscritura>
             }
         </Primaria>
     </CabeceraListado>
@@ -56,7 +53,7 @@
     else if (Activos.Count == 0)
     {
         <EstadoVacio NombreIcono="proyectos" Titulo="@Textos["PlantillaSinRequisitos"]" Descripcion="@Textos["RequisitosVacioDescripcion"]">
-            <Accion>@if (_plantilla?.Activa == true) { <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="AbrirAlta">@Textos["BotonAnadir"]</Boton></SoloConEscritura> }</Accion>
+            <Accion>@if (PuedeEditar) { <SoloConEscritura><Boton Variante="VarianteBoton.Secundario" OnClick="AbrirAlta">@Textos["BotonAnadir"]</Boton></SoloConEscritura> }</Accion>
         </EstadoVacio>
     }
     else
@@ -112,7 +109,7 @@
                                 else
                                 {
                                     <SoloConEscritura>
-                                        @if (_plantilla.Activa)
+                                        @if (PuedeEditar)
                                         {
                                         <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AbrirEditar(r)"
                                                aria-label="@Textos["AccionEditarAria", NombreRequisito(r)]">@Textos["BotonEditar"]</Boton>
@@ -131,13 +128,13 @@
     }
 </div>
 
-@if (_plantilla is not null)
+@if (PuedeEditar && _plantilla is not null)
 {
     <EditarRequisitoDrawer Visible="_drawerVisible" VisibleChanged="CerrarDrawer" Plantilla="_plantilla" NombrePlantilla="@NombrePlantilla"
                            Referencias="_refs" Requisito="_editando" OnGuardado="GuardadoAsync" OnFallo="RefrescarTrasFalloAsync" Serie="_serie" />
 }
 
-<DialogoConfirmacion Visible="_retirando is not null" VisibleChanged="CerrarRetirar" Titulo="@Textos["RetirarRequisitoTitulo"]"
+<DialogoConfirmacion Visible="@(PuedeEditar && _retirando is not null)" VisibleChanged="CerrarRetirar" Titulo="@Textos["RetirarRequisitoTitulo"]"
                      Mensaje="@Textos["RetirarRequisitoMensaje", _retirando is null ? string.Empty : NombreRequisito(_retirando)]"
                      TextoBotonConfirmar="@Textos["BotonRetirar"]" TextoBotonDescartar="@Textos["BotonCancelar"]"
                      VarianteConfirmar="VarianteBoton.Destructivo" EnProgreso="_enProgreso" OnConfirmar="RetirarAsync">
