@@ -14,6 +14,20 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// </remarks>
 public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILectorRequerimientosTec
 {
+    public Task<T> ConRequisitosEnInstantaneaAsync<T>(
+        Func<IReadOnlyList<RequisitoTecDto>, IReadOnlyDictionary<Guid, Guid>, CancellationToken, Task<T>> lectura,
+        CancellationToken cancellationToken = default) =>
+        InstantaneaDeLectura.EjecutarEstrictaAsync(dbContext, async ct =>
+        {
+            var requisitos = await RequisitosAsync(ct);
+            // X-2 devuelve el nombre del Tenant TCE. Su id procede del contrato vinculado, nunca de la asignación.
+            var tenantTcePorContrato = requisitos.Count == 0
+                ? new Dictionary<Guid, Guid>()
+                : (await new LectorContratosVinculadosTecEnBase(dbContext).ContratosVinculadosAsync(ct))
+                    .ToDictionary(c => c.ContratoAccesoId, c => c.TenantTceId);
+            return await lectura(requisitos, tenantTcePorContrato, ct);
+        }, cancellationToken);
+
     public async Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default)
     {
         var filas = await dbContext.Database

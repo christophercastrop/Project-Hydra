@@ -40,6 +40,14 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRe
 public interface ILectorRequerimientosTec
 {
     Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lee X-2, el Tenant TCE de cada contrato vinculado y las asignaciones del Tenant TEC en una sola
+    /// instantánea REPEATABLE READ o superior. La consulta debe materializar las asignaciones antes de volver.
+    /// </summary>
+    Task<T> ConRequisitosEnInstantaneaAsync<T>(
+        Func<IReadOnlyList<RequisitoTecDto>, IReadOnlyDictionary<Guid, Guid>, CancellationToken, Task<T>> lectura,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -72,8 +80,8 @@ public interface ILectorRequerimientosTec
 /// <paramref name="ModoVigencia"/> (la del requisito); cada evidencia se valora con la que peor la deja. Nulo en los demás.
 /// </param>
 /// <param name="NoAplicaSujetoIds">
-/// Trabajadores vivos del Tenant TEC con una asignación sin retirar, Pendiente de confirmar o Confirmada, al contrato
-/// y a su Centro, a los que un «No aplica» vigente quita este nivel. Vacío
+/// Trabajadores no eliminados ni anonimizados del Tenant TEC a los que un «No aplica» vigente quita este nivel
+/// en el contrato, con independencia de su asignación. Vacío
 /// en los requisitos que no son de Trabajador, en los N1 y en los niveles incluidos. Nunca trae el motivo ni quién lo autorizó.
 /// </param>
 /// <param name="TiposEquivalentesNombres">

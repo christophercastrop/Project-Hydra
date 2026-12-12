@@ -4,7 +4,6 @@ using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
-using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
@@ -278,8 +277,6 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
             contexto.Trabajadores.Add(pilar);
-            contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
-                _tce.Id, _activo, _centro, pilar.Id, _usuarioTec, DateTime.UtcNow));
             await contexto.SaveChangesAsync();
             trabajador = pilar.Id;
         }
@@ -350,8 +347,6 @@ public class RequerimientosTecBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             var pilar = Trabajador.DeEmpresa(propia.Id, "Pilar", "Sanz Gil", "11111111H");
             contexto.Trabajadores.Add(pilar);
-            contexto.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
-                _tce.Id, _activo, _centro, pilar.Id, _usuarioTec, DateTime.UtcNow));
             await contexto.SaveChangesAsync();
             trabajador = pilar.Id;
         }

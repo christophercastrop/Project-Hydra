@@ -6,13 +6,12 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     /// <summary>
-    /// A-6 y C-1 (2026-12-12). Solo cambia la confirmación nueva y la lista de sujetos del «No aplica».
-    /// CREATE OR REPLACE conserva las firmas, el propietario y los privilegios de ambas funciones.
+    /// A-6 (2026-12-12). Solo cambia la confirmación nueva. CREATE OR REPLACE conserva la firma,
+    /// el propietario y los privilegios. La ranura anterior necesita el «No aplica» incluso en asignaciones rechazadas.
     /// </summary>
     public partial class AcotaDecisionesYRequerimientosInbound : Migration
     {
         private const string AntesDelCupo = "IF p_confirmar AND v_cupo IS NOT NULL THEN";
-        private const string ExcepcionDelContrato = "AND e.\"RequisitoId\" = r.\"Id\" AND NOT e.\"EstaEliminado\"";
 
         // El contrato y la asignación ya están bloqueados. La Participación Activa queda protegida frente
         // a una retirada hasta el COMMIT. Rechazar y repetir una decisión no pasan por esta comprobación.
@@ -41,33 +40,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END IF;
             """;
 
-        private const string AsignacionDelSujeto =
-            """
-            AND EXISTS (SELECT 1 FROM public."AsignacionesTrabajadorContratoAcceso" a
-                                               WHERE a."TenantId" = v_tec AND a."TenantTceId" = c."TenantId"
-                                                 AND a."ContratoAccesoId" = c."Id" AND a."CentroId" = c."CentroId"
-                                                 AND a."TrabajadorId" = e."SujetoId" AND a."RetiradaEnUtc" IS NULL
-                                                 AND a."Estado" IN ('PendienteDeConfirmar', 'Confirmada'))
-            """;
-
-        // La migración original recreaba la función. Solo se reutiliza el cuerpo vigente, sin DROP ni privilegios.
-        private static string RequerimientosAnteriores => LecturaInboundPorParticipacion.PorContrato(
-            UnaSolaVez(AnadeLecturaPerfilesDelContratoInbound.RequerimientosTecSinTrabajadoresRetirados,
-                "DROP FUNCTION public.app_inbound_tec_requerimientos();", "").TrimStart());
-
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(UnaSolaVez(EndureceFuncionesDefinerInbound.DecisionEndurecida, AntesDelCupo,
                 Confirmacion.ReplaceLineEndings("\n") + "\n    " + AntesDelCupo));
-            migrationBuilder.Sql(UnaSolaVez(RequerimientosAnteriores, ExcepcionDelContrato,
-                ExcepcionDelContrato + "\n                                " + AsignacionDelSujeto.ReplaceLineEndings("\n")));
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.Sql(RequerimientosAnteriores);
             migrationBuilder.Sql(EndureceFuncionesDefinerInbound.DecisionEndurecida);
         }
 

@@ -187,11 +187,7 @@ public class LecturaInboundPorParticipacionTests
             nameof(AlineaCierreRealLecturasInboundConAptitud),
             // Posterior: vuelve a crear los veredictos con el filtro por participación (ParticipacionVigenteDelTenantTec) y
             // la asignación Confirmada; lo fija LecturaVeredictosTecPorAsignacionTests.
-            nameof(LecturaVeredictosTecPorAsignacion),
-            // C-1 (2026-12-12): parte de AnadeLecturaPerfilesDelContratoInbound.RequerimientosTecSinTrabajadoresRetirados y
-            // solo exige en el «No aplica» una asignación sin retirar, por confirmar o Confirmada, al contrato y su Centro; lo
-            // fija AcotaDecisionesYRequerimientosInboundTests.
-            nameof(AcotaDecisionesYRequerimientosInbound));
+            nameof(LecturaVeredictosTecPorAsignacion));
     }
 
     [Fact]

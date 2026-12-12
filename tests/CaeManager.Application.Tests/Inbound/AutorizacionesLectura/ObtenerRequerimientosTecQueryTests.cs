@@ -58,17 +58,6 @@ public class ObtenerRequerimientosTecQueryTests
         _configuracion.ListaParametrosSistema.Add(new ParametroSistema(30, 7));
     }
 
-    private sealed class LectorFalso(IReadOnlyList<RequisitoTecDto> filas) : ILectorRequerimientosTec
-    {
-        public int Llamadas { get; private set; }
-
-        public Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default)
-        {
-            Llamadas++;
-            return Task.FromResult(filas);
-        }
-    }
-
     private sealed class PuertaQueNiega : IAutorizacionInbound
     {
         public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) => Task.FromResult(false);
@@ -102,8 +91,8 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     private ObtenerRequerimientosTecQueryHandler Handler(
-        LectorFalso? lector = null, string? rol = Administrador, IAutorizacionInbound? puerta = null) =>
-        new(lector ?? new LectorFalso(_requisitos), _asignaciones, _trabajadores, _empresas,
+        LectorRequerimientosTecFalso? lector = null, string? rol = Administrador, IAutorizacionInbound? puerta = null) =>
+        new(lector ?? new LectorRequerimientosTecFalso(_requisitos, _tenantTce), _asignaciones, _trabajadores, _empresas,
             _tipos, _documentos, _configuracion, new CurrentUserServiceFalso(Guid.NewGuid(), rol),
             puerta ?? new AutorizacionInboundQuePermite(), _veredictos);
 
@@ -942,6 +931,17 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
+    public async Task El_mismo_contrato_y_Centro_no_bastan_si_el_Tenant_TCE_de_la_asignacion_no_coincide()
+    {
+        _requisitos.Add(Requisito("Formación en altura"));
+        Asignar(trabajadores: [_asignado]);
+        _asignaciones.Asignaciones.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+            Guid.NewGuid(), _contrato, _centro, _noAsignado.Id, Guid.NewGuid(), DateTime.UtcNow));
+
+        (await Leer()).Should().ContainSingle().Which.SujetoId.Should().Be(_asignado.Id);
+    }
+
+    [Fact]
     public async Task Una_asignacion_retirada_no_asigna_a_nadie()
     {
         _requisitos.Add(Requisito("Formación en altura"));
@@ -955,7 +955,7 @@ public class ObtenerRequerimientosTecQueryTests
     {
         _requisitos.Add(Requisito("Formación en altura"));
         Asignar(trabajadores: [_asignado]);
-        var lector = new LectorFalso(_requisitos);
+        var lector = new LectorRequerimientosTecFalso(_requisitos, _tenantTce);
 
         (await Leer(Handler(lector, puerta: new PuertaQueNiega()))).Should().BeEmpty();
         lector.Llamadas.Should().Be(0);
@@ -969,7 +969,7 @@ public class ObtenerRequerimientosTecQueryTests
     {
         _requisitos.Add(Requisito("Formación en altura"));
         Asignar(trabajadores: [_asignado]);
-        var lector = new LectorFalso(_requisitos);
+        var lector = new LectorRequerimientosTecFalso(_requisitos, _tenantTce);
 
         (await Leer(Handler(lector, rol: rol))).Should().BeEmpty();
         lector.Llamadas.Should().Be(0);

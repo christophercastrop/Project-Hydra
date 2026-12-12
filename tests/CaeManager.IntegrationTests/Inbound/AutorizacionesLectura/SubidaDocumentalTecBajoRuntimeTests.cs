@@ -1,3 +1,5 @@
+using System.Data;
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
@@ -19,6 +21,8 @@ using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -30,6 +34,46 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
 {
     private readonly AlmacenDeSiembraInboundEnMemoria _almacen = new();
+
+    [Fact]
+    public async Task X2_el_Tenant_TCE_del_contrato_y_las_asignaciones_comparten_una_instantanea()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        var observador = new ObservadorDeInstantanea();
+        await using var proveedor = Aplicacion(Tec, observador);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var ambito = proveedor.CreateAsyncScope();
+        var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
+
+        var filas = await emisor.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false));
+
+        filas.Should().ContainSingle().Which.SujetoId.Should().Be(fila.SujetoId);
+        observador.Lecturas.Select(l => l.Origen).Should().BeEquivalentTo(
+            ["app_inbound_tec_requerimientos", "app_inbound_tec_contratos_vinculados", "AsignacionesTrabajadorContratoAcceso"]);
+        observador.Lecturas.Select(l => l.Transaccion).Distinct().Should().ContainSingle();
+        observador.Lecturas.Should().OnlyContain(l => l.Aislamiento == IsolationLevel.RepeatableRead);
+    }
+
+    private sealed class ObservadorDeInstantanea : DbCommandInterceptor
+    {
+        public List<(string Origen, Guid Transaccion, IsolationLevel Aislamiento)> Lecturas { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            foreach (var origen in new[] { "app_inbound_tec_requerimientos", "app_inbound_tec_contratos_vinculados", "AsignacionesTrabajadorContratoAcceso" })
+            {
+                if (!command.CommandText.Contains(origen, StringComparison.Ordinal))
+                    continue;
+
+                var transaccion = eventData.Context?.Database.CurrentTransaction
+                    ?? throw new InvalidOperationException($"Lectura de {origen} fuera de la instantánea.");
+                Lecturas.Add((origen, transaccion.TransactionId, transaccion.GetDbTransaction().IsolationLevel));
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
 
     [Theory]
     [InlineData(false)]
@@ -191,7 +235,7 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
             contenido, Hoy, Hoy.AddYears(1), null));
     }
 
-    private ServiceProvider Aplicacion(Sesion sesion)
+    private ServiceProvider Aplicacion(Sesion sesion, DbCommandInterceptor? observador = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -204,6 +248,8 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         });
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+        if (observador is not null)
+            builder.Services.ConfigureDbContext<CaeManagerDbContext>(opciones => opciones.AddInterceptors(observador));
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddScoped<IClienteActivoSeleccionado, SinTenantSeleccionado>();

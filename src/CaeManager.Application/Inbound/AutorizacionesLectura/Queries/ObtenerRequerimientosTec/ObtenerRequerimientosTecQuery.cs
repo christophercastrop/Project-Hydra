@@ -130,7 +130,7 @@ public sealed record VeredictoRequerimientoTecDto(
 /// pide un documento específico, un documento general no cubre el requerimiento; y solo «también vale» el tipo equivalente
 /// en todos los niveles. La vigencia de cada nivel se aplica al documento con veredicto Aceptado.
 /// <b>A quién.</b> Solo a sujetos asignados (D8): los Trabajadores con una asignación sin retirar
-/// (<see cref="AsignacionTrabajadorContratoAcceso"/>) a ese contrato de acceso y al Centro que el contrato tiene hoy,
+/// (<see cref="AsignacionTrabajadorContratoAcceso"/>) al mismo Tenant TCE, contrato de acceso y Centro actual,
 /// Pendiente de confirmar o Confirmada (C-1). Mientras está pendiente, el Tenant TEC ya ve los requerimientos y sube
 /// documentos (D5), aunque el Tenant TCE no los lea hasta confirmar (C4). El
 /// Centro es el que devuelve X-2, y los Trabajadores, no eliminados ni anonimizados; y la Empresa propia en cada contrato que devuelve X-2, si el Tenant TEC tiene
@@ -200,24 +200,27 @@ public class ObtenerRequerimientosTecQueryHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
             return [];
 
-        var requisitos = await lector.RequisitosAsync(cancellationToken);
+        // C-1: una reasignación entre X-2 y EF no puede separar el «No aplica» de la asignación que se evalúa.
+        var (requisitos, asignados) = await lector.ConRequisitosEnInstantaneaAsync(async (filas, tenantTcePorContrato, ct) =>
+        {
+            var contratoYCentro = filas.Select(r => (r.ContratoAccesoId, r.CentroId)).ToHashSet();
+            var contratos = contratoYCentro.Select(c => c.ContratoAccesoId).Distinct().ToList();
+            var asignaciones = contratos.Count == 0 ? [] : await consentimientoContext.AsignacionesTrabajadorContratoAcceso
+                .Where(a => contratos.Contains(a.ContratoAccesoId) && a.RetiradaEnUtc == null
+                    && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
+                        || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
+                .Select(a => new { a.TenantTceId, a.ContratoAccesoId, a.CentroId, a.TrabajadorId })
+                .ToListAsync(ct);
+            return (filas, asignaciones
+                .Where(a => contratoYCentro.Contains((a.ContratoAccesoId, a.CentroId))
+                    && tenantTcePorContrato.TryGetValue(a.ContratoAccesoId, out var tenantTceId)
+                    && a.TenantTceId == tenantTceId)
+                .ToList());
+        }, cancellationToken);
         if (requisitos.Count == 0)
             return [];
 
         var hoy = DiaDeNegocio.Hoy();
-        // C4: la asignación vale para el contrato y el Centro que el contrato tiene hoy, que es el de sus filas de X-2. Una
-        // asignación a un contrato que X-2 no devuelve (sin participación vigente, cerrado o sin la línea Inbound del Tenant
-        // TCE) o a un Centro que ya no es el del contrato no asigna a nadie.
-        var contratoYCentro = requisitos.Select(r => (r.ContratoAccesoId, r.CentroId)).ToHashSet();
-        var contratos = contratoYCentro.Select(c => c.ContratoAccesoId).Distinct().ToList();
-        var asignados = (await consentimientoContext.AsignacionesTrabajadorContratoAcceso
-                .Where(a => contratos.Contains(a.ContratoAccesoId) && a.RetiradaEnUtc == null
-                    && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
-                        || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
-                .Select(a => new { a.ContratoAccesoId, a.CentroId, a.TrabajadorId })
-                .ToListAsync(cancellationToken))
-            .Where(a => contratoYCentro.Contains((a.ContratoAccesoId, a.CentroId)))
-            .ToList();
 
         // Sin recorte por cartera, como el resto de AutorizacionesLectura: solo lee el Administrador del Tenant TEC
         // (AutorizacionLecturaAutoridad), cuyo alcance de datos es el Tenant entero. Si la autoridad se abre a otro rol,

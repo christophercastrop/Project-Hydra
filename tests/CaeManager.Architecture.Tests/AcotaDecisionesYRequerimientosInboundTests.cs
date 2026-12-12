@@ -7,9 +7,8 @@ using Xunit;
 namespace CaeManager.Architecture.Tests;
 
 /// <summary>
-/// El texto de la migración <see cref="AcotaDecisionesYRequerimientosInbound"/> (A-6 y C-1, 2026-12-12) sin base de datos.
-/// Lo que hacen las funciones bajo <c>cae_app_runtime</c> lo miden <c>DecisionAsignacionesTceBajoRuntimeTests</c> y
-/// <c>RequerimientosTecPorCapasBajoRuntimeTests</c>, solo en CI.
+/// El texto de la migración <see cref="AcotaDecisionesYRequerimientosInbound"/> (A-6, 2026-12-12) sin base de datos.
+/// El comportamiento bajo <c>cae_app_runtime</c> lo mide <c>DecisionAsignacionesTceBajoRuntimeTests</c> en CI.
 /// </summary>
 public class AcotaDecisionesYRequerimientosInboundTests
 {
@@ -47,22 +46,17 @@ public class AcotaDecisionesYRequerimientosInboundTests
     }
 
     [Fact]
-    public void El_No_aplica_solo_incluye_al_Trabajador_vivo_asignado_a_ese_contrato_y_Centro()
+    public void Ni_Up_ni_Down_tocan_los_requerimientos_que_consume_la_ranura_anterior()
     {
-        var sql = Funcion("app_inbound_tec_requerimientos");
-        ExigirEnOrden(sql, "array_agg(DISTINCT e.\"SujetoId\"", "NOT t.\"EstaEliminado\" AND t.\"AnonimizadoEnUtc\" IS NULL",
-            "AND EXISTS (SELECT 1 FROM public.\"AsignacionesTrabajadorContratoAcceso\" a",
-            "a.\"TenantId\" = v_tec AND a.\"TenantTceId\" = c.\"TenantId\"",
-            "a.\"ContratoAccesoId\" = c.\"Id\" AND a.\"CentroId\" = c.\"CentroId\"",
-            "a.\"TrabajadorId\" = e.\"SujetoId\" AND a.\"RetiradaEnUtc\" IS NULL",
-            "a.\"Estado\" IN ('PendienteDeConfirmar', 'Confirmada'))", "e.\"VigenteDesde\" <= v_hoy");
+        foreach (var operacion in _migracion.UpOperations.Concat(_migracion.DownOperations).Cast<SqlOperation>())
+            operacion.Sql.Should().NotContain("app_inbound_tec_requerimientos");
     }
 
     [Fact]
-    public void Se_conservan_propietarios_y_privilegios_y_Down_repone_los_dos_cuerpos_exactos()
+    public void Se_conservan_propietario_y_privilegios_y_Down_repone_el_cuerpo_exacto_de_la_decision()
     {
-        _migracion.UpOperations.Should().HaveCount(2);
-        _migracion.DownOperations.Should().HaveCount(2);
+        _migracion.UpOperations.Should().ContainSingle();
+        _migracion.DownOperations.Should().ContainSingle();
         foreach (var operacion in _migracion.UpOperations.Concat(_migracion.DownOperations).Cast<SqlOperation>())
         {
             operacion.Sql.Should().StartWith("CREATE OR REPLACE FUNCTION public.").And.EndWith("$$;")
@@ -70,11 +64,7 @@ public class AcotaDecisionesYRequerimientosInboundTests
                 .And.NotContain("DROP FUNCTION").And.NotContain("ALTER FUNCTION").And.NotContain("GRANT ").And.NotContain("REVOKE ");
         }
 
-        var anterior = AnadeLecturaPerfilesDelContratoInbound.RequerimientosTecSinTrabajadoresRetirados;
-        var inicio = anterior.IndexOf("CREATE FUNCTION public.", StringComparison.Ordinal);
-        var fin = anterior.IndexOf("$$;", inicio, StringComparison.Ordinal) + 3;
         _migracion.DownOperations.Cast<SqlOperation>().Select(o => o.Sql).Should().Equal(
-            "CREATE OR REPLACE " + anterior[(inicio + "CREATE ".Length)..fin],
             EndureceFuncionesDefinerInbound.DecisionEndurecida);
     }
 }

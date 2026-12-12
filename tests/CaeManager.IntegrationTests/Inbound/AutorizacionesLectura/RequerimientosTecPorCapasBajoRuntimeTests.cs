@@ -308,8 +308,11 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         Capas(filas, _espana).Should().Contain(("centro", "DeCentro"), "la capa del Centro sigue contando");
     }
 
-    [Fact]
-    public async Task El_Tenant_TEC_solo_pide_el_permiso_al_Trabajador_con_modalidad_Extranjero()
+    [Theory]
+    [InlineData(System.Data.IsolationLevel.RepeatableRead)]
+    [InlineData(System.Data.IsolationLevel.ReadCommitted)]
+    public async Task El_permiso_del_Trabajador_extranjero_exige_una_instantanea_suficiente_en_la_transaccion_abierta(
+        System.Data.IsolationLevel aislamiento)
     {
         Guid extranjero;
         await using (var tec = Contexto(_tec.Id))
@@ -328,7 +331,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
 
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
-        await using var transaccion = await conexion.BeginTransactionAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync(aislamiento);
         await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tec.Id, tenantOrigenId: _tec.Id, usuarioId: _usuarioTec,
             local: true, transaccion: transaccion);
         var tenant = new TenantActualAmbiental { TenantId = _tec.Id };
@@ -340,7 +343,13 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             new LectorRequerimientosTecEnBase(contexto), contexto, contexto, contexto, contexto, contexto, contexto,
             usuario, new AutorizacionInbound(usuario), new LectorVeredictosTecEnBase(contexto));
 
-        var filas = await consulta.Handle(new ObtenerRequerimientosTecQuery(), CancellationToken.None);
+        var leer = () => consulta.Handle(new ObtenerRequerimientosTecQuery(), CancellationToken.None);
+        if (aislamiento == System.Data.IsolationLevel.ReadCommitted)
+        {
+            await leer.Should().ThrowAsync<InvalidOperationException>().WithMessage("*REPEATABLE READ*");
+            return;
+        }
+        var filas = await leer();
 
         IEnumerable<Guid> Sujetos(string clave) => filas
             .Where(f => f.ContratoAccesoId == _espana && f.Niveles.Any(n => n.RequisitoId == _requisitos[clave]))
@@ -369,35 +378,12 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task El_No_aplica_exige_asignacion_sin_retirar_al_mismo_contrato_y_Centro()
+    public async Task El_No_aplica_se_conserva_sin_asignacion_y_tras_el_rechazo_para_la_ranura_anterior()
     {
         async Task<Guid[]> SujetosAsync() =>
             Fila(await LeerComoRuntimeAsync(_tec.Id, _usuarioTec), _espana, "no aplica sujeto").NoAplicaSujetoIds;
 
-        await using var tec = Contexto(_tec.Id);
-        AsignacionTrabajadorContratoAcceso Asignar(Guid contrato, Guid centro) =>
-            AsignacionTrabajadorContratoAcceso.Asignar(_tce.Id, contrato, centro, _pilar, _usuarioTec, DateTime.UtcNow);
-
-        (await SujetosAsync()).Should().BeEmpty();
-        var anterior = Asignar(_espana, Guid.NewGuid());
-        tec.AsignacionesTrabajadorContratoAcceso.AddRange(Asignar(_francia, _centro), anterior);
-        await tec.SaveChangesAsync();
-        (await SujetosAsync()).Should().BeEmpty("ni el otro contrato ni el Centro anterior bastan");
-
-        anterior.Retirar(_usuarioTec, DateTime.UtcNow);
-        await tec.SaveChangesAsync();
-        var actual = Asignar(_espana, _centro);
-        tec.AsignacionesTrabajadorContratoAcceso.Add(actual);
-        await tec.SaveChangesAsync();
         (await SujetosAsync()).Should().Equal([_pilar]);
-        actual.Retirar(_usuarioTec, DateTime.UtcNow);
-        await tec.SaveChangesAsync();
-        (await SujetosAsync()).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Un_No_aplica_de_un_Trabajador_solo_lista_Trabajadores_del_propio_Tenant_TEC()
-    {
         var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
             _tce.Id, _espana, _centro, _pilar, _usuarioTec, DateTime.UtcNow);
         await using (var tec = Contexto(_tec.Id))
@@ -406,13 +392,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             await tec.SaveChangesAsync();
         }
         (await ConfirmacionAsignacionesDePrueba.ConfirmarPendientesAsync(_cadena, _tec.Id)).Should().Be(1);
-        var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
-
-        var nivel = Fila(filas, _espana, "no aplica sujeto");
-        nivel.NoAplicaSujetoIds.Should().Equal([_pilar],
-            "ni el Trabajador de otro Tenant TEC ni un sujeto desconocido salen de la base");
-        Fila(filas, _francia, "no aplica sujeto").NoAplicaSujetoIds.Should().BeEmpty();
-        filas.Where(f => f.RequisitoId != _requisitos["no aplica sujeto"]).Should().AllSatisfy(f => f.NoAplicaSujetoIds.Should().BeEmpty());
+        (await SujetosAsync()).Should().Equal([_pilar]);
 
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
@@ -426,7 +406,19 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         (await rechazo.ExecuteScalarAsync()).Should().Be("RechazadaTrasConfirmar");
         await transaccion.CommitAsync();
 
-        Fila(await LeerComoRuntimeAsync(_tec.Id, _usuarioTec), _espana, "no aplica sujeto").NoAplicaSujetoIds.Should().BeEmpty();
+        (await SujetosAsync()).Should().Equal([_pilar]);
+    }
+
+    [Fact]
+    public async Task Un_No_aplica_de_un_Trabajador_solo_lista_Trabajadores_del_propio_Tenant_TEC()
+    {
+        var filas = await LeerComoRuntimeAsync(_tec.Id, _usuarioTec);
+
+        var nivel = Fila(filas, _espana, "no aplica sujeto");
+        nivel.NoAplicaSujetoIds.Should().Equal([_pilar],
+            "ni el Trabajador de otro Tenant TEC ni un sujeto desconocido salen de la base");
+        Fila(filas, _francia, "no aplica sujeto").NoAplicaSujetoIds.Should().BeEmpty();
+        filas.Where(f => f.RequisitoId != _requisitos["no aplica sujeto"]).Should().AllSatisfy(f => f.NoAplicaSujetoIds.Should().BeEmpty());
     }
 
     [Fact]

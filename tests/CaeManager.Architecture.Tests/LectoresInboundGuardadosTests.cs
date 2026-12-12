@@ -272,6 +272,21 @@ public class LectoresInboundGuardadosTests
                 StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Control_un_auxiliar_que_solo_recibe_IQueryable_no_puede_devolver_una_consulta_diferida()
+    {
+        const string original = "    private async Task AuditarAsync";
+        const string auxiliar =
+            "    private static Func<Task<string>> Diferir(IQueryable<string> consulta) => () => consulta.SingleAsync();\n\n";
+        var fuente = Fuente(typeof(VinculoContratoPorCifEnBase));
+        fuente.Should().Contain(original);
+
+        var fallos = Analizar(fuente.Replace(original, auxiliar + original, StringComparison.Ordinal),
+            nameof(VinculoContratoPorCifEnBase)).Fallos;
+        fallos.Should().Contain(f => f.EndsWith("VinculoContratoPorCifEnBase.Diferir toca la base dentro de una lambda o una función local",
+            StringComparison.Ordinal)).And.NotContain(f => f.Contains("no compila", StringComparison.Ordinal));
+    }
+
     public static TheoryData<string, string, string> MutacionesDeLaExcepcionDelVinculo() => new()
     {
         {
@@ -680,7 +695,7 @@ public class LectoresInboundGuardadosTests
                 sinResolver = expresion.ToString();
                 return null;
             }
-            toca |= EsDeLaBase(tipo);
+            toca |= EsDeLaBase(tipo) || EsConsulta(tipo);
         }
 
         return toca;

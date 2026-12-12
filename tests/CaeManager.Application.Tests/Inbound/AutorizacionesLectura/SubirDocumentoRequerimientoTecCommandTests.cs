@@ -38,6 +38,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
     private readonly Guid _contrato = Guid.NewGuid();
+    private readonly Guid _tenantTce = Guid.NewGuid();
     private readonly Guid _centro = Guid.NewGuid();
     private readonly AsignacionesContratoQueryContextFalso _asignaciones = new();
     private readonly TrabajadoresQueryContextFalso _trabajadores = new();
@@ -63,17 +64,6 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _trabajadores.ListaTrabajadores.AddRange([_asignado, _noAsignado]);
         _tipos.ListaTiposDocumento.AddRange([_formacion, _seguro]);
         _configuracion.ListaParametrosSistema.Add(new ParametroSistema(30, 7));
-    }
-
-    private sealed class LectorFalso(IReadOnlyList<RequisitoTecDto> filas) : ILectorRequerimientosTec
-    {
-        public int Llamadas { get; private set; }
-
-        public Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default)
-        {
-            Llamadas++;
-            return Task.FromResult(filas);
-        }
     }
 
     private sealed class PuertaQueNiega : IAutorizacionInbound
@@ -137,7 +127,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
     {
         foreach (var t in trabajadores)
             _asignaciones.Asignaciones.Add(AsignacionTrabajadorContratoAcceso.Asignar(
-                Guid.NewGuid(), contrato, _centro, t.Id, Guid.NewGuid(), DateTime.UtcNow));
+                _tenantTce, contrato, _centro, t.Id, Guid.NewGuid(), DateTime.UtcNow));
     }
 
     /// <summary>El Administrador con un papel activo dado (por ejemplo, el del Operador CAE externo que opera en Outbound).</summary>
@@ -153,11 +143,11 @@ public class SubirDocumentoRequerimientoTecCommandTests
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
 
-    private (SubirDocumentoRequerimientoTecCommandHandler Handler, MediadorDePrueba Mediador, LectorFalso Lector) Montar(
+    private (SubirDocumentoRequerimientoTecCommandHandler Handler, MediadorDePrueba Mediador, LectorRequerimientosTecFalso Lector) Montar(
         IAutorizacionInbound? puerta = null, string? rol = Administrador, ICurrentUserService? usuarioActual = null,
         ILogger<SubirDocumentoRequerimientoTecCommandHandler>? registro = null)
     {
-        var lector = new LectorFalso(_requisitos);
+        var lector = new LectorRequerimientosTecFalso(_requisitos, _tenantTce);
         var usuario = usuarioActual ?? new CurrentUserServiceFalso(Guid.NewGuid(), rol);
         var consulta = new ObtenerRequerimientosTecQueryHandler(
             lector, _asignaciones, _trabajadores, _empresas, _tipos, _documentos,
