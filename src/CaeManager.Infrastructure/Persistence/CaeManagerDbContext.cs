@@ -830,6 +830,14 @@ public partial class CaeManagerDbContext(
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw new CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajadorRechazadoPorLaBaseException(motivo, ex);
         }
+        catch (DbUpdateException ex) when (RechazoTemporalDeContrato(ex) is { } temporal)
+        {
+            // SQL02 y SQL07: lo que la base rechazó con su reloj no se reintenta en un guardado posterior del circuito, ni se audita.
+            AvisarRechazoTemporalDeContrato((Npgsql.PostgresException)ex.InnerException!, temporal.Rechazo, temporal.FilaId);
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw new CaeManager.Domain.Inbound.ContratosAcceso.EscrituraRechazadaPorElRelojDeLaBaseException(
+                temporal.Rechazo, temporal.FilaId, ex);
+        }
     }
 
     /// <summary>
