@@ -9252,6 +9252,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("ClienteEmpresarialId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ContactoCorreo")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("ContactoNombre")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9333,6 +9341,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("ContratosAcceso", null, t =>
                         {
                             t.HasCheckConstraint("CK_ContratosAcceso_CierreNoAnteriorAlInicio", "\"FechaCierreReal\" IS NULL OR \"FechaCierreReal\" >= \"FechaInicio\"");
+
+                            t.HasCheckConstraint("CK_ContratosAcceso_ContactoCompleto", "(\"ContactoNombre\" IS NULL) = (\"ContactoCorreo\" IS NULL) AND (\"ContactoNombre\" IS NULL OR \"ContactoNombre\" ~ '[^[:space:]]') AND (\"ContactoCorreo\" IS NULL OR \"ContactoCorreo\" ~ '[^[:space:]]')");
 
                             t.HasCheckConstraint("CK_ContratosAcceso_ContratistaDistintaDelCliente", "\"ClienteEmpresarialId\" <> \"EmpresaContratistaId\"");
 

@@ -475,7 +475,19 @@
     <value>Elige un Centro y la fecha de inicio para continuar.</value>
   </data>
   <data name="AltaMotivoGuardar" xml:space="preserve">
-    <value>Para dar de alta hacen falta una Empresa contratista, un Centro y la fecha de inicio.</value>
+    <value>Para dar de alta hacen falta una Empresa contratista con su contacto, un Centro y la fecha de inicio.</value>
+  </data>
+  <data name="AltaContactoTitulo" xml:space="preserve">
+    <value>Contacto de la Empresa contratista</value>
+  </data>
+  <data name="AltaContactoNombre" xml:space="preserve">
+    <value>Nombre y apellidos</value>
+  </data>
+  <data name="AltaContactoCorreo" xml:space="preserve">
+    <value>Correo</value>
+  </data>
+  <data name="AltaContactoAyuda" xml:space="preserve">
+    <value>Obligatorio siempre.</value>
   </data>
   <data name="AptosSiguienteVencimiento" xml:space="preserve">
     <value>Siguiente vencimiento: {0}</value>

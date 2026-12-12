@@ -36,6 +36,8 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 public class ContratoAccesoAutorizacionTests
 {
     private static readonly DateOnly Inicio = new(2026, 3, 1);
+    private const string ContactoNombre = "Javier Lacasa Pérez";
+    private const string ContactoCorreo = "administracion@contratista.example";
 
     private readonly Empresa _cliente = new("Cliente empresarial titular", "B10380186");
     private readonly Empresa _otroCliente = new("Otro Cliente empresarial", "B10380202");
@@ -109,20 +111,199 @@ public class ContratoAccesoAutorizacionTests
     public async Task Crear_con_el_Cliente_empresarial_visible_guarda_el_contrato()
     {
         var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
-            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null), CancellationToken.None);
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var guardado = _repositorio.Contratos.Should().ContainSingle().Subject;
         guardado.Id.Should().Be(resultado.Valor);
         guardado.EmpresaContratistaId.Should().Be(_contratista.Id);
+        guardado.ContactoNombre.Should().Be(ContactoNombre);
+        guardado.ContactoCorreo.Should().Be(ContactoCorreo);
         _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    // B-06 (DECISION_LOG 2026-11-13): el contacto de la Empresa contratista es obligatorio en el alta, también si el comando
+    // llega al handler sin pasar por el validador del pipeline.
+    [Theory]
+    [InlineData(null, "administracion@contratista.example", "ContratoAcceso.ContactoNombreObligatorio")]
+    [InlineData("   ", "administracion@contratista.example", "ContratoAcceso.ContactoNombreObligatorio")]
+    [InlineData("Javier Lacasa Pérez", null, "ContratoAcceso.ContactoCorreoObligatorio")]
+    [InlineData("Javier Lacasa Pérez", " ", "ContratoAcceso.ContactoCorreoObligatorio")]
+    public async Task Crear_sin_el_contacto_completo_falla_sin_guardar(string? nombre, string? correo, string codigo)
+    {
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: nombre, ContactoCorreo: correo), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(codigo);
+        _repositorio.Contratos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Crear_guarda_el_contacto_recortado()
+    {
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: "  Javier Lacasa Pérez ", ContactoCorreo: " administracion@contratista.example  "), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        var guardado = _repositorio.Contratos.Should().ContainSingle().Subject;
+        guardado.ContactoNombre.Should().Be("Javier Lacasa Pérez");
+        guardado.ContactoCorreo.Should().Be("administracion@contratista.example");
+    }
+
+    [Theory]
+    [InlineData(true, "ContratoAcceso.ContactoNombreDemasiadoLargo")]
+    [InlineData(false, "ContratoAcceso.ContactoCorreoDemasiadoLargo")]
+    public async Task Crear_con_un_contacto_demasiado_largo_falla_sin_guardar(bool nombreLargo, string codigo)
+    {
+        var nombre = nombreLargo ? new string('a', ContratoAcceso.LongitudMaximaContactoNombre + 1) : ContactoNombre;
+        var correo = nombreLargo ? ContactoCorreo : new string('a', ContratoAcceso.LongitudMaximaContactoCorreo + 1);
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: nombre, ContactoCorreo: correo),
+            CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(codigo);
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(null, ContactoCorreo, nameof(CrearContratoAccesoCommand.ContactoNombre))]
+    [InlineData("", ContactoCorreo, nameof(CrearContratoAccesoCommand.ContactoNombre))]
+    [InlineData(ContactoNombre, null, nameof(CrearContratoAccesoCommand.ContactoCorreo))]
+    [InlineData(ContactoNombre, "  ", nameof(CrearContratoAccesoCommand.ContactoCorreo))]
+    [InlineData(ContactoNombre, "no-es-un-correo", nameof(CrearContratoAccesoCommand.ContactoCorreo))]
+    public void El_validador_exige_el_contacto_con_un_correo_valido(string? nombre, string? correo, string campo)
+    {
+        var errores = new CrearContratoAccesoCommandValidator()
+            .Validate(new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: nombre, ContactoCorreo: correo))
+            .Errors;
+
+        errores.Should().ContainSingle().Which.PropertyName.Should().Be(campo);
+    }
+
+    [Fact]
+    public void El_validador_acepta_el_contacto_completo()
+    {
+        new CrearContratoAccesoCommandValidator()
+            .Validate(new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo))
+            .IsValid.Should().BeTrue();
+    }
+
+    // Revisión Codex 6.3, ronda 1: validador, handler y dominio aplican la misma regla de correo (CorreoDeContacto) y miden
+    // las longitudes después de recortar. Cada entrada se prueba en las tres capas (la del dominio, en ContratoAccesoTests).
+    public static TheoryData<string> CorreosNoValidos => new()
+    {
+        "ana maria@empresa.example",
+        "ana@empresa .example",
+        "ana\tmaria@empresa.example",
+        "sin-arroba",
+        "@empresa.example",
+        "ana@",
+        "ana@@empresa.example",
+        "ana@empresa@example",
+    };
+
+    /// <summary>Un correo válido de exactamente <see cref="ContratoAcceso.LongitudMaximaContactoCorreo"/> caracteres.</summary>
+    private static string CorreoDeLongitudMaxima(int extra = 0) =>
+        new string('a', ContratoAcceso.LongitudMaximaContactoCorreo + extra - "@contratista.example".Length) + "@contratista.example";
+
+    [Theory]
+    [MemberData(nameof(CorreosNoValidos))]
+    public async Task Crear_con_un_correo_del_contacto_no_valido_falla_sin_guardar(string correo)
+    {
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: ContactoNombre, ContactoCorreo: correo), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.ContactoCorreoNoValido");
+        _repositorio.Contratos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(CorreosNoValidos))]
+    public void El_validador_rechaza_un_correo_del_contacto_no_valido(string correo)
+    {
+        var errores = new CrearContratoAccesoCommandValidator()
+            .Validate(new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: ContactoNombre, ContactoCorreo: correo))
+            .Errors;
+
+        var error = errores.Should().ContainSingle().Subject;
+        error.PropertyName.Should().Be(nameof(CrearContratoAccesoCommand.ContactoCorreo));
+        error.ErrorMessage.Should().Be(ContratoAccesoErrores.ContactoCorreoNoValido.Mensaje);
+    }
+
+    [Fact]
+    public async Task Crear_mide_la_longitud_del_contacto_despues_de_recortar()
+    {
+        var nombre = "  " + new string('a', ContratoAcceso.LongitudMaximaContactoNombre) + " ";
+        var correo = " " + CorreoDeLongitudMaxima() + "  ";
+
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: nombre, ContactoCorreo: correo), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue("recortados, nombre y correo caben justo en sus columnas");
+        var guardado = _repositorio.Contratos.Should().ContainSingle().Subject;
+        guardado.ContactoNombre.Should().HaveLength(ContratoAcceso.LongitudMaximaContactoNombre);
+        guardado.ContactoCorreo.Should().HaveLength(ContratoAcceso.LongitudMaximaContactoCorreo);
+    }
+
+    [Fact]
+    public async Task Crear_con_un_correo_valido_que_recortado_no_cabe_falla_por_longitud()
+    {
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: ContactoNombre, ContactoCorreo: " " + CorreoDeLongitudMaxima(extra: 1) + " "), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.ContactoCorreoDemasiadoLargo");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public void El_validador_mide_la_longitud_del_contacto_despues_de_recortar()
+    {
+        var nombre = "  " + new string('a', ContratoAcceso.LongitudMaximaContactoNombre) + " ";
+        var correo = " " + CorreoDeLongitudMaxima() + "  ";
+
+        new CrearContratoAccesoCommandValidator()
+            .Validate(new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: nombre, ContactoCorreo: correo))
+            .IsValid.Should().BeTrue("los espacios de los extremos no cuentan: el dominio guarda el valor recortado");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void El_validador_rechaza_un_contacto_que_recortado_no_cabe(bool nombreLargo)
+    {
+        var nombre = nombreLargo ? " " + new string('a', ContratoAcceso.LongitudMaximaContactoNombre + 1) + " " : ContactoNombre;
+        var correo = nombreLargo ? ContactoCorreo : " " + CorreoDeLongitudMaxima(extra: 1) + " ";
+
+        var error = new CrearContratoAccesoCommandValidator()
+            .Validate(new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: nombre, ContactoCorreo: correo))
+            .Errors.Should().ContainSingle().Subject;
+
+        error.PropertyName.Should().Be(nombreLargo
+            ? nameof(CrearContratoAccesoCommand.ContactoNombre) : nameof(CrearContratoAccesoCommand.ContactoCorreo));
+        error.ErrorMessage.Should().Be(nombreLargo
+            ? ContratoAccesoErrores.ContactoNombreDemasiadoLargo.Mensaje : ContratoAccesoErrores.ContactoCorreoDemasiadoLargo.Mensaje);
     }
 
     [Fact]
     public async Task Crear_con_un_Cliente_empresarial_fuera_de_alcance_responde_no_encontrado_sin_guardar()
     {
         var resultado = await Crear(AlcanceSinAcceso(_otroCliente.Id)).Handle(
-            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null), CancellationToken.None);
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("ContratoAcceso.CentroNoEncontrado",
@@ -135,7 +316,7 @@ public class ContratoAccesoAutorizacionTests
     public async Task Crear_con_un_Centro_inexistente_responde_el_mismo_no_encontrado()
     {
         var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
-            new CrearContratoAccesoCommand(_cliente.Id, Guid.NewGuid(), _contratista.Id, Inicio, null, null), CancellationToken.None);
+            new CrearContratoAccesoCommand(_cliente.Id, Guid.NewGuid(), _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.CentroNoEncontrado");
         _unitOfWork.VecesGuardado.Should().Be(0);
@@ -146,7 +327,7 @@ public class ContratoAccesoAutorizacionTests
     {
         // Con acceso total: el rechazo no depende de la cartera sino de que el Centro no es del Cliente empresarial.
         var resultado = await Crear(new AlcanceDatosServiceFalso()).Handle(
-            new CrearContratoAccesoCommand(_cliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, null, null), CancellationToken.None);
+            new CrearContratoAccesoCommand(_cliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be("ContratoAcceso.CentroNoPerteneceACliente");
@@ -160,7 +341,7 @@ public class ContratoAccesoAutorizacionTests
         // El actor ve al Cliente empresarial del comando pero no al titular del Centro: «no pertenece» confirmaría que el
         // Centro existe.
         var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
-            new CrearContratoAccesoCommand(_cliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, null, null), CancellationToken.None);
+            new CrearContratoAccesoCommand(_cliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.CentroNoEncontrado");
         _repositorio.Contratos.Should().BeEmpty();
@@ -173,7 +354,7 @@ public class ContratoAccesoAutorizacionTests
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id, _otroCliente.Id]);
 
         var resultado = await Crear(alcance).Handle(
-            new CrearContratoAccesoCommand(_cliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, null, null), CancellationToken.None);
+            new CrearContratoAccesoCommand(_cliente.Id, _centroDeOtroCliente.Id, _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.CentroNoPerteneceACliente");
         _unitOfWork.VecesGuardado.Should().Be(0);
@@ -196,7 +377,7 @@ public class ContratoAccesoAutorizacionTests
     public async Task Crear_con_una_Empresa_contratista_que_no_existe_en_el_Tenant_responde_el_mismo_no_encontrado()
     {
         var resultado = await Crear(new AlcanceDatosServiceFalso()).Handle(
-            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, Guid.NewGuid(), Inicio, null, null), CancellationToken.None);
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, Guid.NewGuid(), Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.CentroNoEncontrado",
             "el mismo error que un Centro inexistente: no revela qué Empresas hay en el Tenant");
@@ -210,7 +391,7 @@ public class ContratoAccesoAutorizacionTests
         _contratista.MarcarComoEliminado(Guid.NewGuid());
 
         var resultado = await Crear(new AlcanceDatosServiceFalso()).Handle(
-            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null), CancellationToken.None);
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null, ContactoNombre: ContactoNombre, ContactoCorreo: ContactoCorreo), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.CentroNoEncontrado");
         _repositorio.Contratos.Should().BeEmpty();
@@ -828,7 +1009,7 @@ public class ContratoAccesoAutorizacionTests
     public async Task Crear_con_condiciones_las_guarda_y_con_condiciones_invalidas_no_guarda()
     {
         var conCondiciones = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
-            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null, ConCupo), CancellationToken.None);
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null, ConCupo, ContactoNombre, ContactoCorreo), CancellationToken.None);
 
         conCondiciones.EsExitoso.Should().BeTrue();
         _repositorio.Contratos.Should().ContainSingle().Which.CupoTrabajadores.Should().Be(8);

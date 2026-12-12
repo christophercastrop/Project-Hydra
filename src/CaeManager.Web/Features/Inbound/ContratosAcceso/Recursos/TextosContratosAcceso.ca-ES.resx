@@ -475,7 +475,19 @@
     <value>Tria un Centre i la data d&apos;inici per continuar.</value>
   </data>
   <data name="AltaMotivoGuardar" xml:space="preserve">
-    <value>Per donar d&apos;alta calen una Empresa contractista, un Centre i la data d&apos;inici.</value>
+    <value>Per donar d&apos;alta calen una Empresa contractista amb el seu contacte, un Centre i la data d&apos;inici.</value>
+  </data>
+  <data name="AltaContactoTitulo" xml:space="preserve">
+    <value>Contacte de l&apos;Empresa contractista</value>
+  </data>
+  <data name="AltaContactoNombre" xml:space="preserve">
+    <value>Nom i cognoms</value>
+  </data>
+  <data name="AltaContactoCorreo" xml:space="preserve">
+    <value>Correu</value>
+  </data>
+  <data name="AltaContactoAyuda" xml:space="preserve">
+    <value>Obligatori sempre.</value>
   </data>
   <data name="AptosSiguienteVencimiento" xml:space="preserve">
     <value>Següent venciment: {0}</value>
