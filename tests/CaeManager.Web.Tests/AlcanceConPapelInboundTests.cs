@@ -1,4 +1,5 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Plataforma;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -14,8 +15,7 @@ namespace CaeManager.Web.Tests;
 /// El alcance de <see cref="AlcanceDatosService"/> según el papel activo (B-02b y B-03). Con papel Inbound, y solo dentro
 /// de una petición de Inbound (<see cref="AmbitoPeticionInbound"/>), los perfiles de organización del Operador CAE externo alcanzan el Tenant TCE entero, como en Outbound (decisión de Chris del
 /// 2026-11-16): la vía de Operación Inbound solo les da papel con una operación del Tenant entero. Con una operación que
-/// ya no autoriza, ningún perfil tiene acceso total ni cartera, aunque el rol se resolviera un instante antes. La cartera
-/// Inbound del Gestor CAE se prueba bajo PostgreSQL en <c>FuncionAmparoInboundBajoRuntimeTests</c>. Estas pruebas deciden
+/// ya no autoriza, ningún perfil tiene acceso total ni cartera, aunque el rol se resolviera un instante antes. Estas pruebas deciden
 /// antes de leer la base: el contexto apunta a un servidor que no existe, así que una consulta las haría fallar.
 /// </summary>
 public class AlcanceConPapelInboundTests
@@ -156,15 +156,33 @@ public class AlcanceConPapelInboundTests
         await using var contexto = ContextoSinServidor();
         var usuario = new UsuarioInboundRevocable("GestorCae");
         var alcance = Alcance(contexto, usuario);
+        var autorizacion = new AutorizacionInbound(usuario);
 
         using (AmbitoPeticionInbound.Abrir())
         {
+            (await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, default)).Should().BeTrue();
             (await alcance.AlcanzaElTenantEnteroAsync()).Should().BeTrue("control: con la operación Inbound vigente");
             usuario.Papel = PapelActivo.OperacionQueYaNoAutoriza;
             alcance.Invalidar();
+            (await autorizacion.TieneAsync(CapacidadInbound.GestionarInbound, default)).Should().BeFalse();
             (await alcance.AlcanzaElTenantEnteroAsync()).Should().BeFalse();
             (await alcance.ObtenerClienteIdsVisiblesAsync()).Should().BeEmpty();
         }
+    }
+
+    [Fact]
+    public void La_descripcion_de_Q25_distingue_la_cola_por_defecto_del_ambito_efectivo()
+    {
+        // Mutación A12: restaurar el comentario que atribuía a la cartera Inbound el límite del Gestor CAE.
+        var raiz = AppContext.BaseDirectory;
+        while (raiz is not null && !File.Exists(Path.Combine(raiz, "CaeManager.slnx")))
+            raiz = Path.GetDirectoryName(raiz);
+        raiz.Should().NotBeNull();
+        var ruta = Path.Combine(raiz!, "src", "CaeManager.Application", "Inbound", "Autorizacion", "IAutorizacionInbound.cs");
+        var descripcion = string.Join(" ", File.ReadLines(ruta)
+            .Where(linea => linea.StartsWith("/// ", StringComparison.Ordinal)).Select(linea => linea[4..]));
+        descripcion.Should().Contain("Q25").And.Contain("Tenant TCE entero").And.Contain("cola por defecto")
+            .And.NotContain("con su cartera Inbound, que acota");
     }
 
     /// <summary>
