@@ -395,6 +395,38 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
             "maqueta de Vincular, n.º 3: el atajo no busca por CIF ni gasta límite");
     }
 
+    [Theory]
+    [InlineData("Finalizado", true, false)]
+    [InlineData("Cancelado", false, false)]
+    [InlineData("Rechazado", false, false)]
+    [InlineData("Activo", true, false)]
+    [InlineData("Suspendido", true, false)]
+    [InlineData("Suspendido", false, true)]
+    [InlineData("PendienteDeConfirmar", false, true)]
+    [InlineData("PendienteDeConfirmar", true, true)]
+    public async Task El_predicado_del_atajo_exige_una_referencia_sin_estado_final(string estado, bool conCierre, bool elegible)
+    {
+        await VincularComoPropietarioAsync(_contrato);
+        (await ElegibleComoRuntimeAsync(_tce.Id, _contrato)).Valor.Should().Be(true, "control: la referencia activa es elegible");
+
+        // El vínculo precede al cierre. La versión anterior podía escribir el cierre real sin cambiar el estado.
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var cambiar = new NpgsqlCommand(
+            """
+            UPDATE public."ContratosAcceso"
+               SET "Estado" = @estado, "FechaCierreReal" = CASE WHEN @conCierre THEN @hoy END
+             WHERE "Id" = @id
+            """, conexion);
+        cambiar.Parameters.AddWithValue("estado", estado);
+        cambiar.Parameters.AddWithValue("conCierre", conCierre);
+        cambiar.Parameters.AddWithValue("hoy", DiaDeNegocio.Hoy());
+        cambiar.Parameters.AddWithValue("id", _contrato);
+        (await cambiar.ExecuteNonQueryAsync()).Should().Be(1);
+
+        (await ElegibleComoRuntimeAsync(_tce.Id, _contrato)).Valor.Should().Be(elegible);
+    }
+
     [Fact]
     public async Task El_predicado_del_atajo_con_el_Tenant_TEC_de_la_referencia_no_participante_da_false()
     {
