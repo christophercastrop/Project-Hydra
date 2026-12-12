@@ -32,7 +32,9 @@ public class ObtenerEvidenciasInboundQueryHandler(
         if (!await LecturaInboundAutoridad.PuedeLeerAsync(request.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken))
             return null;
 
-        var evidencias = await evidenciasContext.EvidenciasInbound
+        // Sin seguimiento: la Version del DTO es la que comprueba el cambio de veredicto (E07), y una entidad ya
+        // rastreada por un contexto de vida larga la devolvería obsoleta.
+        var evidencias = await evidenciasContext.EvidenciasInbound.AsNoTracking()
             .Where(e => e.ContratoAccesoId == request.ContratoAccesoId)
             .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id)
             .ToListAsync(cancellationToken);
@@ -50,7 +52,7 @@ public class ObtenerEvidenciaInboundPorIdQueryHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
             return null;
 
-        var evidencia = await evidenciasContext.EvidenciasInbound.FirstOrDefaultAsync(e => e.Id == request.EvidenciaId, cancellationToken);
+        var evidencia = await evidenciasContext.EvidenciasInbound.AsNoTracking().FirstOrDefaultAsync(e => e.Id == request.EvidenciaId, cancellationToken);
         if (evidencia is null
             || !await LecturaInboundAutoridad.PuedeLeerAsync(evidencia.ContratoAccesoId, contratosContext, alcanceDatos, currentUser, cancellationToken))
             return null;
