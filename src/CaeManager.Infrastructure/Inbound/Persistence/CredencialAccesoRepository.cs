@@ -16,7 +16,7 @@ public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICreden
 {
     public async Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
         Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
-        Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken)
+        Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken)
     {
         if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException("La emisión de la credencial necesita su propia transacción.");
@@ -41,7 +41,9 @@ public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICreden
                     .Where(c => c.Id == contratoId && c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null)
                     .Select(c => (Guid?)c.ClienteEmpresarialId).SingleOrDefaultAsync(ct)
                 : null;
-            return await operacion(clienteEmpresarialId, ct);
+            var otros = asignaciones.Where(a => a.ContratoAccesoId != contratoId)
+                .Select(a => a.ContratoAccesoId).Distinct().ToArray();
+            return await operacion(clienteEmpresarialId, otros, ct);
         }, cancellationToken);
     }
 

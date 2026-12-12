@@ -33,8 +33,8 @@ public record CredencialResumenDto(
 /// que en la proyección restringida de «Aptos hoy».
 /// </param>
 /// <param name="PuedeRegenerar">
-/// La credencial está Emitida, el actor tiene <see cref="CapacidadInbound.GestionarInbound"/> y el Command pasaría: un contrato
-/// de acceso de su Asignación de Cartera la sostiene (<c>SujetoAcreditable.AccionesAsync</c>, R4-01).
+/// La credencial está Emitida, el actor tiene <see cref="CapacidadInbound.GestionarInbound"/> y todos los contratos
+/// de acceso que la sostienen (al menos uno) están en su Asignación de Cartera.
 /// </param>
 /// <param name="PuedeRevocar">Como <paramref name="PuedeRegenerar"/>, con la regla de revocar de <c>SujetoAcreditable.AccionesAsync</c>.</param>
 public record TrabajadorCredencialDto(
@@ -150,7 +150,7 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
             .EvaluarAsync(contrato.CentroId, null, cancellationToken);
         var aptitud = evaluacion.Trabajadores.ToDictionary(t => t.Dto.TrabajadorId, t => t.Dto.Estado);
 
-        // Emitir y regenerar requieren el mismo respaldo, que puede dar otro contrato de la Asignación de Cartera.
+        // Para emitir basta un contrato visible. Para regenerar deben ser visibles todos los que la sostienen.
         var sujetos = puedeGestionar
             ? evidencias.Select(e => (e.TenantOrigenId, e.TrabajadorOrigenId)).Distinct().ToList()
             : [];
@@ -174,7 +174,7 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
                     : null;
                 return new TrabajadorCredencialDto(
                     g.Key.TenantOrigenId, g.Key.TrabajadorOrigenId, identidad.SujetoNombre, tieneAceptada, accesoHoy,
-                    resumen, PuedeEmitir: !emitida && tieneAceptada && accionesFila.Regenerar,
+                    resumen, PuedeEmitir: !emitida && tieneAceptada && accionesFila.Emitir,
                     PuedeRegenerar: emitida && accionesFila.Regenerar, PuedeRevocar: emitida && accionesFila.Revocar);
             })
             .OrderBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.TrabajadorOrigenId)

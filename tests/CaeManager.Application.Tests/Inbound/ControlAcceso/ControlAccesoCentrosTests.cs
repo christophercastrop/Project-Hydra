@@ -33,6 +33,9 @@ public class ControlAccesoCentrosTests
 
     private sealed class Repositorio : IUsuarioControlAccesoCentroRepository
     {
+        public Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public List<UsuarioControlAccesoCentro> Filas { get; } = [];
 
         public Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>

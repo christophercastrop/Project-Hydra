@@ -3,6 +3,9 @@ namespace CaeManager.Domain.Inbound.ControlAcceso;
 /// <summary>Los Centros de portería de cada usuario con el rol «Control de acceso». Lee y escribe solo en el Tenant activo.</summary>
 public interface IUsuarioControlAccesoCentroRepository
 {
+    /// <summary>Una asignación de portería puede sobrevivir a la baja lógica del Centro.</summary>
+    Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default);
 
     void Agregar(UsuarioControlAccesoCentro asignacion);

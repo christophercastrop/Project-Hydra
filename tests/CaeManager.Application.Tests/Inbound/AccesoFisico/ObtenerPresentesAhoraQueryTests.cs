@@ -273,6 +273,19 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     [Fact]
+    public async Task La_baja_del_Centro_oculta_los_presentes_a_la_porteria_asignada_y_al_Gestor_CAE()
+    {
+        Entrada(_contratoA, _ana, A(8));
+        _centroA.MarcarComoEliminado(_portero);
+
+        var porteria = await Porteria(_portero).Handle(new(_centroA.Id), CancellationToken.None);
+        var gestion = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
+
+        porteria.Should().Be(PresentesAhoraDto.Vacio(_centroA.Id));
+        gestion.Should().Be(PresentesAhoraDto.Vacio(_centroA.Id));
+    }
+
+    [Fact]
     public async Task La_porteria_ve_los_presentes_de_su_Centro_asignado_y_nada_de_otro_Centro_del_Tenant()
     {
         Entrada(_contratoA, _ana, A(8));
@@ -363,6 +376,9 @@ public class ObtenerPresentesAhoraQueryTests
 
     private sealed class AsignacionesFalsas : IUsuarioControlAccesoCentroRepository
     {
+        public Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public List<UsuarioControlAccesoCentro> Filas { get; } = [];
 
         public Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>

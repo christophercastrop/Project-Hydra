@@ -36,20 +36,16 @@ namespace CaeManager.Domain.Inbound.AccesoFisico;
 public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria,
     CaeManager.Domain.Auditoria.IAccionAuditoriaPropia, CaeManager.Domain.Auditoria.IAccionAuditoriaAlta
 {
-    // Solo campo: sin propiedad, EF no lo mapea y nunca llega a la base de datos (patrón de ContratoAcceso). Regenerar y
-    // Revocar dejan su acción de negocio en la fila de auditoría; emitir, la suya en el alta (IAccionAuditoriaAlta).
-    private string? _accionAuditoria;
+    // Campo transitorio, sin mapeo de EF. Un mismo guardado puede incluir la regeneración y la revocación (B-4).
+    // Caducar no deja acción propia: no tiene llamador en producción ni rótulo de auditoría, y su fila sale como «Modificado».
+    private readonly Queue<string> _accionesAuditoria = new();
 
     // Toda alta de una credencial es una emisión: no hay otra fábrica.
     string? CaeManager.Domain.Auditoria.IAccionAuditoriaAlta.AccionAuditoriaAlta =>
         CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialEmitida;
 
-    string? CaeManager.Domain.Auditoria.IAccionAuditoriaPropia.ConsumirAccionAuditoria()
-    {
-        var accion = _accionAuditoria;
-        _accionAuditoria = null;
-        return accion;
-    }
+    string? CaeManager.Domain.Auditoria.IAccionAuditoriaPropia.ConsumirAccionAuditoria() =>
+        _accionesAuditoria.TryDequeue(out var accion) ? accion : null;
 
     // La instantánea del Trabajador (nombre y documento, de otro Tenant) no llega en claro al historial de auditoría:
     // cae_app_soporte lee RegistrosAuditoria aunque no pueda leer esta tabla. La marca es del Núcleo; el interceptor
@@ -139,7 +135,7 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
         SujetoDocumentoIdentidad = LimpiarDocumento(documentoIdentidad);
         RegeneradaEnUtc = momentoUtc;
         RegeneradaPorUsuarioId = usuarioId;
-        _accionAuditoria = CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada;
+        _accionesAuditoria.Enqueue(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada);
     }
 
     public void Revocar(MotivoRevocacionCredencial motivo, Guid usuarioId, DateTime momentoUtc)
@@ -154,7 +150,7 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
         MotivoRevocacion = motivo;
         RevocadaEnUtc = momentoUtc;
         RevocadaPorUsuarioId = usuarioId;
-        _accionAuditoria = CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada;
+        _accionesAuditoria.Enqueue(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada);
     }
 
     /// <summary>Paso por vencimiento, sin usuario: lo da una regla de la plataforma, no una persona.</summary>

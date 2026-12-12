@@ -546,22 +546,56 @@ public class CredencialesAccesoTests
         credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada);
     }
 
-    /// <summary>
-    /// Con dos contratos que sostienen la credencial, uno en cada cartera, basta uno de la propia: es el criterio de la emisión
-    /// (EmitirCredencialCommand emite si alguno de la cartera del actor acredita al Trabajador). Regenerar y revocar escriben.
-    /// </summary>
     [Fact]
-    public async Task Si_un_contrato_de_la_cartera_tambien_la_sostiene_regenerar_y_revocar_escriben_como_al_emitir()
+    public async Task Con_un_solo_contrato_visible_de_dos_se_puede_revocar_con_traza_pero_no_regenerar()
     {
         var (credencial, _) = await EmitidaDesdeOtraCarteraAsync();
+        var version = credencial.Version;
 
-        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
+        var regenerar = await Regenerar().Handle(new RegenerarCredencialCommand(credencial.Id, version), CancellationToken.None);
+        regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _unidad.Guardados.Should().Be(1);
         var revocar = await Revocar().Handle(
-            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, VersionDe(credencial.Id)), CancellationToken.None);
+            new RevocarCredencialCommand(credencial.Id, MotivoRevocacionCredencial.Otro, version), CancellationToken.None);
 
-        regenerar.Valor.Should().Be(2);
         revocar.EsExitoso.Should().BeTrue();
-        (credencial.Serie, credencial.Estado, credencial.RevocadaPorUsuarioId).Should().Be((2, EstadoCredencialAcceso.Revocada, (Guid?)_usuario));
+        (credencial.Serie, credencial.Estado, credencial.RevocadaPorUsuarioId).Should().Be((1, EstadoCredencialAcceso.Revocada, (Guid?)_usuario));
+        ((CaeManager.Domain.Auditoria.IAccionAuditoriaPropia)credencial).ConsumirAccionAuditoria()
+            .Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada);
+    }
+
+    [Fact]
+    public async Task Con_los_dos_contratos_visibles_se_puede_regenerar()
+    {
+        var (credencial, clienteY) = await EmitidaDesdeOtraCarteraAsync();
+        _repositorio.ClienteEmpresarialVigente = (id, _, _) =>
+        {
+            _repositorio.OtrosContratosAsignados = [_contratos.ListaContratos.Single(c => c.Id != id).Id];
+            return _contratos.ListaContratos.Single(c => c.Id == id).ClienteEmpresarialId;
+        };
+
+        var resultado = await Regenerar(Alcance(_cliente, clienteY)).Handle(new(credencial.Id, credencial.Version), CancellationToken.None);
+
+        resultado.Valor.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Si_durante_la_espera_otro_contrato_no_visible_empieza_a_sostener_la_credencial_no_se_regenera()
+    {
+        var credencial = await EmitidaAsync();
+        var otro = ContratoDe(Guid.NewGuid());
+        _evidencias.Add(Evidencia(otro.Id, _trabajador, "Ana Pérez", "12345678Z"));
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) =>
+        {
+            _contratos.SembrarAsignacion(otro, _tenantContratista, _trabajador);
+            _repositorio.OtrosContratosAsignados = [otro.Id];
+            return _cliente;
+        };
+
+        var resultado = await Regenerar().Handle(new(credencial.Id, credencial.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (credencial.Serie, _unidad.Guardados).Should().Be((1, 1));
     }
 
     /// <summary>
@@ -863,8 +897,10 @@ public class CredencialesAccesoTests
 
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
             Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
-            Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
-            operacion(ClienteEmpresarialVigente(contratoId, tenantOrigenId, trabajadorId), cancellationToken);
+            Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
+            operacion(ClienteEmpresarialVigente(contratoId, tenantOrigenId, trabajadorId), OtrosContratosAsignados, cancellationToken);
+
+        public IReadOnlyCollection<Guid> OtrosContratosAsignados { get; set; } = [];
 
         public List<CredencialAcceso> Credenciales { get; } = [];
 

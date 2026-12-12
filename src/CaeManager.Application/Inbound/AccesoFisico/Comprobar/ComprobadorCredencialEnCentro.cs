@@ -39,13 +39,20 @@ internal sealed class ComprobadorCredencialEnCentro(
     /// proyección es la completa (con <see cref="CapacidadInbound.ValidarInbound"/>, el Centro en su alcance de cartera) o la de
     /// portería (el Centro asignado por <see cref="UsuarioControlAccesoCentro"/>).
     /// </summary>
-    internal async Task<bool?> PuedeOperarAsync(Guid centroId, CancellationToken cancellationToken)
+    internal async Task<bool?> PuedeOperarAsync(Guid centroId, CancellationToken cancellationToken, bool registrarSalida = false)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ControlarAcceso, cancellationToken))
             return null;
 
         var completa = await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken);
-        return await PuedeOperarElCentroAsync(centroId, completa, cancellationToken) ? completa : null;
+        if (!await PuedeOperarElCentroAsync(centroId, completa, cancellationToken))
+            return null;
+
+        // Tras la baja del Centro solo se permite cerrar una entrada abierta. RegistrarSalida comprueba esa entrada.
+        if (!registrarSalida && !await centrosAsignados.CentroVigenteAsync(centroId, cancellationToken))
+            return null;
+
+        return completa;
     }
 
     /// <summary>

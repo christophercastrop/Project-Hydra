@@ -118,6 +118,21 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     }
 
     [Fact]
+    public async Task Con_un_contrato_visible_de_dos_el_panel_permite_emitir_y_revocar_pero_no_regenerar()
+    {
+        var otro = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _evidencias.Add(Evidencia(otro.Id, _ana, "Ana Pérez"));
+        (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).PuedeEmitir.Should().BeTrue();
+        Credencial(_ana);
+
+        var fila = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
+
+        (fila.PuedeEmitir, fila.PuedeRegenerar, fila.PuedeRevocar).Should().Be((false, false, true));
+    }
+
+    [Fact]
     public async Task Sin_LeerInbound_responde_null_y_no_pide_otra_capacidad()
     {
         var autorizacion = new AutorizacionSolo(CapacidadInbound.GestionarInbound);
@@ -378,7 +393,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     {
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
             Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
-            Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
+            Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<CredencialAcceso>> ListarDeLosTrabajadoresAsync(

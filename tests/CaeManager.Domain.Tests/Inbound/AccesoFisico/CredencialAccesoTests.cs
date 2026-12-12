@@ -75,6 +75,29 @@ public class CredencialAccesoTests
     }
 
     [Fact]
+    public void Regenerar_y_caducar_antes_de_guardar_no_pierde_la_regeneracion()
+    {
+        var credencial = Emitida();
+        credencial.Regenerar("Ana Pérez", null, Usuario, Ahora.AddHours(1));
+        credencial.Caducar(Ahora.AddDays(1));
+
+        Consumir(credencial).Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada);
+        Consumir(credencial).Should().BeNull("caducar no deja acción propia");
+    }
+
+    [Fact]
+    public void Regenerar_y_revocar_antes_de_guardar_conserva_las_dos_acciones_en_orden_una_sola_vez()
+    {
+        var credencial = Emitida();
+        credencial.Regenerar("Ana Pérez", null, Usuario, Ahora.AddHours(1));
+        credencial.Revocar(MotivoRevocacionCredencial.Otro, Usuario, Ahora.AddHours(2));
+
+        Consumir(credencial).Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada);
+        Consumir(credencial).Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada);
+        Consumir(credencial).Should().BeNull();
+    }
+
+    [Fact]
     public void Las_acciones_de_la_credencial_caben_en_la_columna_de_accion()
     {
         CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada.Length.Should().BeLessThanOrEqualTo(20);

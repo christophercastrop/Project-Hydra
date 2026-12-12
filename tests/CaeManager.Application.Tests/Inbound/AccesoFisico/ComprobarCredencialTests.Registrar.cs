@@ -218,6 +218,21 @@ public partial class ComprobarCredencialTests
     // La salida con el token caducado (DI-4, opción A) está en ComprobarCredencialTests.SalidaTokenCaducado.cs.
 
     [Fact]
+    public async Task Tras_la_baja_del_Centro_solo_se_puede_cerrar_la_entrada_abierta()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        _asignaciones.CentroEliminado = _centro;
+
+        (await Entrar(token)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await Salir(token)).EsExitoso.Should().BeTrue();
+        (await Salir(token)).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
+        _registros.Filas.Select(f => f.Tipo).Should().Equal(TipoRegistroAcceso.Entrada, TipoRegistroAcceso.Salida);
+    }
+
+    [Fact]
     public async Task No_hay_salida_sin_entrada_abierta()
     {
         (await Salir(Token())).Error.Should().Be(RegistroAccesoErrores.SinEntradaAbierta);
