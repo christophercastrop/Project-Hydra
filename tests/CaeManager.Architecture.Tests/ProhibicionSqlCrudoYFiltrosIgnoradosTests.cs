@@ -753,6 +753,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Trabajadores pedidos dentro de la transacción del guardado, frente a su baja o anonimización. Mismas razones:
         // parametrizado (el array de Ids), bajo la RLS de cae_app_runtime y solo sobre filas del Tenant activo.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoTrabajadoresAsignablesEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        // FOR SHARE del contrato de acceso antes de leerlo en los escritores que lo exigen abierto
+        // («No aplica», ajustes de requisito y Actividades), frente al UPDATE del cierre. Mismas
+        // razones: parametrizado, bajo la RLS de cae_app_runtime y solo sobre una fila del Tenant activo.
+        // Devuelve el Id bloqueado para que, sin fila, el repositorio responda «no encontrado» en vez de
+        // devolver un contrato leído sin bloqueo.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/ContratoAccesoRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // Intento sin espera del webhook (pg_try_advisory_xact_lock): devuelve un booleano, sin filas.
         [("src/CaeManager.Infrastructure/Persistence/BloqueoSuscripcionStripe.cs", "return (await dbContext.Database.SqlQuery<bool>(")] = 1,
 
