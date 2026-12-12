@@ -299,6 +299,10 @@ public partial class CaeManagerDbContext(
     public DbSet<Documento> Documentos => Set<Documento>();
     public DbSet<CaeManager.Domain.Archivos.ArchivoPendienteDeReferencia> ArchivosPendientesDeReferencia => Set<CaeManager.Domain.Archivos.ArchivoPendienteDeReferencia>();
     IQueryable<Documento> IDocumentosQueryContext.Documentos => Documentos;
+    Task<bool> IDocumentosQueryContext.ExisteDocumentoReservadoAsync(Guid id, CancellationToken cancellationToken) =>
+        TenantPropietarioId is null
+            ? throw new InvalidOperationException("No se puede comprobar la subida sin el Tenant propietario.")
+            : new Repositories.DocumentoRepository(this).PodriaExistirAsync(id, cancellationToken);
     public DbSet<Asignacion> Asignaciones => Set<Asignacion>();
     IQueryable<Asignacion> IAsignacionesQueryContext.Asignaciones => Asignaciones;
     public DbSet<Visita> Visitas => Set<Visita>();

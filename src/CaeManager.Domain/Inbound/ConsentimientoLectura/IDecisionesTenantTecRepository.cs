@@ -14,7 +14,10 @@ public interface IDecisionesTenantTecRepository
 
     void AgregarConfirmacion(ConfirmacionTenantTce confirmacion);
 
-    /// <summary>La asignación vigente de ese Trabajador a ese contrato de acceso, o null. Hay como mucho una.</summary>
+    /// <summary>
+    /// Antes de asignar, toma el cerrojo exclusivo de la pareja hasta el fin de la transacción y relee la asignación
+    /// vigente, o null. También protege el hueco que dejó una retirada o un rechazo frente a la subida del Tenant TEC.
+    /// </summary>
     Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionVigenteAsync(
         Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default);
 

@@ -54,10 +54,18 @@ internal sealed class AlmacenDeSiembraInboundEnMemoria : IFileStorageService
         return clave;
     }
 
-    public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Corre al empezar a abrir un fichero: un test la usa para detener una subida después de comprobar la asignación y antes
+    /// de guardar (la firma del archivo se verifica dentro del alta).
+    /// </summary>
+    public Func<Task>? AlAbrir { get; set; }
+
+    public async Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default)
     {
         Llamadas++;
-        return Task.FromResult<Stream>(new MemoryStream(_archivos[identificador]));
+        if (AlAbrir is { } alAbrir)
+            await alAbrir();
+        return new MemoryStream(_archivos[identificador]);
     }
 
     public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
