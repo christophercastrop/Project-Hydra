@@ -19,8 +19,8 @@ namespace CaeManager.IntegrationTests.Arranque;
 /// El acotamiento de <see cref="ConfirmacionAsignacionesDemoSeeder"/>, que escribe con la identidad de bootstrap el estado que
 /// solo decide el Tenant TCE. Sobre PostgreSQL real y con el contexto de bootstrap, como en Program.cs. Solo confirma las
 /// asignaciones que llevan la marca de la siembra (vigentes, pendientes y fechadas a la medianoche UTC de un día anterior a
-/// hoy) de un Tenant TEC de la demostración con su marcador, y solo hacia un Tenant TCE de la demostración con su marcador.
-/// Un Tenant que se llame como uno de la demostración y no tenga el marcador hace fallar la siembra sin confirmar nada.
+/// hoy) de un Tenant TEC de un lote activo hacia el Tenant TCE del mismo lote. Si falta el marcador de demo en algún
+/// Tenant de los lotes activos, la siembra falla antes de confirmar nada.
 /// </summary>
 public class ConfirmacionAsignacionesDemoSeederTests : IAsyncLifetime
 {
@@ -82,27 +82,15 @@ public class ConfirmacionAsignacionesDemoSeederTests : IAsyncLifetime
     public async Task Cada_lote_confirma_solo_sus_asignaciones_y_valida_solo_sus_nombres(
         bool demo, bool volumen, bool nombreInactivoOcupado)
     {
-        var ids = await SembrarAsync(riberaSinMarcador: nombreInactivoOcupado && !demo, conVolumen: true);
+        var ids = await SembrarAsync(riberaSinMarcador: nombreInactivoOcupado && !demo, conVolumen: true,
+            volumenSinMarcador: nombreInactivoOcupado && !volumen);
         await using var bootstrap = Bootstrap();
-        if (nombreInactivoOcupado && !volumen)
-        {
-            var ocupado = new Tenant(InboundVolumenSeeder.NombreTenantTec2);
-            using (AmbitoTenantExplicito.Establecer(ocupado.Id))
-            {
-                bootstrap.Tenants.Add(ocupado);
-                await bootstrap.SaveChangesAsync();
-            }
-        }
 
-        var configuracion = new ConfigurationBuilder().AddConfiguration(_configuracion)
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                [InboundDemoSeeder.ClaveConfiguracion] = demo.ToString(),
-                [InboundVolumenSeeder.ClaveConfiguracion] = volumen.ToString(),
-            }).Build();
-        await ConfirmacionAsignacionesDemoSeeder.SeedAsync(bootstrap, configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        await ConfirmacionAsignacionesDemoSeeder.SeedAsync(
+            bootstrap, ConfiguracionDeLotes(demo, volumen), EntornoDePrueba.Desarrollo, NullLogger.Instance);
 
         var estados = await EstadosAsync();
+        estados.Should().HaveCount(6);
         var confirmadas = new List<Guid>();
         if (demo)
             confirmadas.Add(ids.Sembrada);
@@ -110,11 +98,36 @@ public class ConfirmacionAsignacionesDemoSeederTests : IAsyncLifetime
             confirmadas.Add(ids.DeTecAjeno);
         estados.Where(e => e.Value.Estado == EstadoAsignacionTrabajadorContrato.Confirmada)
             .Select(e => e.Key).Should().BeEquivalentTo(confirmadas);
+        foreach (var id in confirmadas)
+            estados[id].DecididaEnUtc.Should().Be(_hoyUtc.AddDays(-10));
         estados[ids.AOtroTce].Estado.Should().Be(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
             "la asignación de Moncayo al Tenant TCE de volumen no pertenece a ninguno de los dos lotes");
         estados.Where(e => !confirmadas.Contains(e.Key)).Select(e => e.Value)
             .Should().OnlyContain(e => e.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar && e.DecididaEnUtc == null);
     }
+
+    // Mutación S03: confirmar la demo antes de validar los nombres del lote de volumen.
+    [Fact]
+    public async Task Con_ambos_lotes_activos_un_nombre_de_volumen_sin_marcador_impide_confirmar_incluso_la_demo()
+    {
+        await SembrarAsync(riberaSinMarcador: false, conVolumen: true, volumenSinMarcador: true);
+        var antes = await EstadosAsync();
+        await using var bootstrap = Bootstrap();
+
+        await FluentActions.Awaiting(() => ConfirmacionAsignacionesDemoSeeder.SeedAsync(
+                bootstrap, ConfiguracionDeLotes(demo: true, volumen: true), EntornoDePrueba.Desarrollo, NullLogger.Instance))
+            .Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*{InboundVolumenSeeder.NombreTenantTec2}*sin el marcador de datos de demo*");
+        (await EstadosAsync()).Should().BeEquivalentTo(antes);
+    }
+
+    private IConfiguration ConfiguracionDeLotes(bool demo, bool volumen) =>
+        new ConfigurationBuilder().AddConfiguration(_configuracion)
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [InboundDemoSeeder.ClaveConfiguracion] = demo.ToString(),
+                [InboundVolumenSeeder.ClaveConfiguracion] = volumen.ToString(),
+            }).Build();
 
     [Fact]
     public async Task Un_Tenant_con_el_nombre_de_la_demo_y_sin_marcador_hace_fallar_la_siembra_sin_confirmar_nada()
@@ -168,7 +181,8 @@ public class ConfirmacionAsignacionesDemoSeederTests : IAsyncLifetime
     /// contrato del Tenant TCE ajeno. Con <c>conVolumen</c>, los dos Tenants ajenos a la demo son los de volumen y
     /// la asignación del Tenant TEC de volumen apunta a su propio Tenant TCE.
     /// </summary>
-    private async Task<Sembradas> SembrarAsync(bool riberaSinMarcador, bool tceSinMarcador = false, bool conVolumen = false)
+    private async Task<Sembradas> SembrarAsync(bool riberaSinMarcador, bool tceSinMarcador = false,
+        bool conVolumen = false, bool volumenSinMarcador = false)
     {
         var tce = tceSinMarcador
             ? new Tenant(InboundDemoSeeder.NombreTenantTce)
@@ -180,9 +194,12 @@ public class ConfirmacionAsignacionesDemoSeederTests : IAsyncLifetime
         await using var bootstrap = Bootstrap();
         // Cada alta de Tenant se guarda en el ámbito de ese Tenant, como en el resto de seeders: el registro de auditoría
         // que genera el alta necesita un Tenant resuelto.
-        foreach (var tenant in riberaSinMarcador
-                     ? new[] { tce, moncayo, tceAjeno, tecAjeno, new Tenant(InboundDemoSeeder.NombreTenantRibera) }
-                     : new[] { tce, moncayo, tceAjeno, tecAjeno })
+        var tenants = new List<Tenant> { tce, moncayo, tceAjeno, tecAjeno };
+        if (riberaSinMarcador)
+            tenants.Add(new Tenant(InboundDemoSeeder.NombreTenantRibera));
+        if (volumenSinMarcador)
+            tenants.Add(new Tenant(InboundVolumenSeeder.NombreTenantTec2));
+        foreach (var tenant in tenants)
         {
             using (AmbitoTenantExplicito.Establecer(tenant.Id))
             {

@@ -45,10 +45,11 @@ public class VersionInformacionCentro : EntidadConTenant
     }
 
     internal static VersionInformacionCentro Crear(
-        Guid documentoId, int numero, ArchivoPublicado archivo, string? cambio, Guid usuarioId, DateTime ahoraUtc,
-        DateOnly plazoAcuseHasta)
+        Guid documentoId, int numero, ArchivoPublicado archivo, string? cambio, Guid usuarioId, DateTime ahoraUtc)
     {
         ArgumentNullException.ThrowIfNull(archivo);
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("La publicación debe estar en UTC.", nameof(ahoraUtc));
         if (string.IsNullOrWhiteSpace(archivo.ArchivoUrl) || archivo.ArchivoUrl.Length > LongitudMaximaArchivoUrl)
             throw new ArgumentException("La referencia del archivo es obligatoria.", nameof(archivo));
         var nombreArchivo = archivo.NombreArchivo?.Trim() ?? string.Empty;
@@ -72,7 +73,7 @@ public class VersionInformacionCentro : EntidadConTenant
             Cambio = cambioLimpio,
             PublicadaPorUsuarioId = usuarioId,
             PublicadaEnUtc = ahoraUtc,
-            PlazoAcuseHasta = plazoAcuseHasta,
+            PlazoAcuseHasta = DiaDeNegocio.De(ahoraUtc).AddDays(DocumentoInformacionCentro.PlazoAcuseDias),
         };
     }
 
@@ -80,6 +81,9 @@ public class VersionInformacionCentro : EntidadConTenant
     {
         if (Estado != EstadoVersionInformacionCentro.Publicada)
             throw new InvalidOperationException("Solo se sustituye la versión publicada.");
+        if (ahoraUtc < PublicadaEnUtc)
+            throw new ArgumentException("La sustitución no puede ser anterior a la publicación.", nameof(ahoraUtc));
+
         Estado = EstadoVersionInformacionCentro.Sustituida;
         SustituidaEnUtc = ahoraUtc;
     }

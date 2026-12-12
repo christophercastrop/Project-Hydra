@@ -103,7 +103,26 @@ public class ParticipacionContratoAcceso : EntidadBase
     /// </summary>
     public Guid? TenantContratistaId { get; private set; }
 
-    public bool EstaActiva => Estado == EstadoParticipacionContrato.Activa;
+    /// <summary>
+    /// Activa y no eliminada: el mismo criterio que el índice único <c>UX_ParticipacionesContratoAcceso_ContratistaActiva</c>
+    /// y que el filtro global de eliminadas, que ya deja fuera esas filas al cargar el contrato. La aplicación no puede
+    /// eliminar una participación (el runtime no tiene UPDATE de <c>EstaEliminado</c>); una fila eliminada solo saldría de
+    /// SQL con el rol propietario, y tampoco cuenta como otra activa para la guarda de la última participación activa ni
+    /// impide un alta nueva de la misma Empresa contratista (<see cref="ContratoAcceso.AnadirParticipacion"/>).
+    /// </summary>
+    public bool EstaActiva => !EstaEliminado && Estado == EstadoParticipacionContrato.Activa;
+
+    /// <summary>
+    /// Una participación no se da de baja con la baja lógica heredada de <see cref="EntidadBase"/>: saltaría la guarda de
+    /// que el contrato conserva al menos una participación activa (DECISION_LOG 2026-11-25, «Se mantiene la guarda de que
+    /// no se retira la última participación activa») y dejaría de contar una participación sin el estado, la fecha ni el
+    /// autor de su salida. La base ya lo impedía al guardar (el runtime no tiene UPDATE de <c>EstaEliminado</c>); aquí se
+    /// cierra también en el agregado en memoria. Sale del contrato solo por
+    /// <see cref="ContratoAcceso.RetirarParticipacion"/> o <see cref="ContratoAcceso.AnularParticipacion"/>. Sellado para
+    /// que ninguna subclase reabra la vía.
+    /// </summary>
+    public sealed override void MarcarComoEliminado(Guid usuarioId) =>
+        throw new InvalidOperationException("La participación se retira o se anula desde el contrato de acceso.");
 
     /// <summary>
     /// ¿Cuenta esta participación en <paramref name="dia"/>? (IN-44, DECISION_LOG 2026-12-02, D3). No eliminada, ya

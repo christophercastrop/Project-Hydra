@@ -220,6 +220,8 @@ public sealed class RequisitoPlantilla : EntidadConTenant
         if (referencia is not null && baseNormativa is null)
             throw new ArgumentException("Una referencia normativa acompaña a una base normativa citada.", nameof(atributos.ReferenciaNormativa));
 
+        var ambito = ReglasCatalogoBase.ValidarEnum(atributos.AmbitoDocumento, nameof(atributos.AmbitoDocumento));
+
         RequisitoBaseId = requisitoBase?.Id;
         Origen = origen;
         NivelOrigen = NivelDe(origen, requisitoBase);
@@ -234,7 +236,7 @@ public sealed class RequisitoPlantilla : EntidadConTenant
         SePideA = sePideA;
         TiposContratacion = contratacion;
         _equivalencias = equivalencias;
-        AmbitoDocumento = ReglasCatalogoBase.ValidarEnum(atributos.AmbitoDocumento, nameof(atributos.AmbitoDocumento));
+        AmbitoDocumento = ambito;
     }
 
     /// <summary>

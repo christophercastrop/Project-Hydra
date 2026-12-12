@@ -101,7 +101,8 @@ public class ObtenerInformePermanenciaQueryHandler(
     ICentrosQueryContext centros,
     IEmpresasQueryContext empresas,
     IAlcanceDatosService alcanceDatos,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ICurrentUserService usuario)
     : IRequestHandler<ObtenerInformePermanenciaQuery, InformePermanenciaDto>
 {
     /// <summary>
@@ -122,8 +123,8 @@ public class ObtenerInformePermanenciaQueryHandler(
 
         var consulta = new ObtenerBitacoraIngresosQuery(
             request.CentroId, request.EmpresaContratistaId, Desde: desde, Hasta: hasta, ConRecuentos: false);
-        var universo = await ObtenerBitacoraIngresosQueryHandler.UniversoVisibleAsync(
-            bitacora, contratos, centros, empresas, alcanceDatos, consulta, cancellationToken);
+        var (universo, _) = await ObtenerBitacoraIngresosQueryHandler.UniversoVisibleAsync(
+            bitacora, contratos, centros, empresas, alcanceDatos, usuario, consulta, cancellationToken);
         var ingresos = await universo.ToListAsync(cancellationToken);
 
         var laborables = DiasLaborables(desde, hasta);

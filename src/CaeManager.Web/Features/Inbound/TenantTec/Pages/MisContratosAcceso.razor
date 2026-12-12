@@ -30,7 +30,7 @@
     else if (_errorCarga)
     {
         <div class="mc-error">
-            <AvisoFormulario EnPanel="true" Mensaje="@($"{Textos["McErrorCargaTitulo"]}. {Textos["McErrorCargaTexto"]}")" />
+            <AvisoFormulario EnPanel="true" Mensaje="@MensajeErrorCarga" />
             <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["McRecargar"]</Boton>
         </div>
     }
@@ -86,7 +86,8 @@
                                             @if (!_soloLectura && cliente.Confirmacion != ConfirmacionClienteTec.Confirmado)
                                             {
                                                 // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
-                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_enviando"
+                                                @* La confirmación conjunta también acepta los pendientes ocultos por los filtros. *@
+                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_enviando || cliente.Contratos.Any(AceptacionIncierta))"
                                                        OnClick="() => ConfirmarClienteAsync(cliente)">@Textos["McConfirmarCliente"]</Boton>
                                             }
                                         </span>
@@ -107,8 +108,13 @@
                                             {
                                                 @* n.º 2: con el Cliente declinado no se acepta un contrato suelto; antes se confirma al Cliente. Es regla de negocio (R1-05, par Tenant TEC–Tenant TCE rechazado): la repiten DecidirContratoAccesoTecCommand y la función de la base; aquí solo se deshabilita el botón. *@
                                                 var declinado = cliente.Confirmacion == ConfirmacionClienteTec.Declinado;
-                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(declinado || _enviando)"
+                                                var incierta = AceptacionIncierta(c);
+                                                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(declinado || _enviando || incierta)"
                                                        OnClick="() => _aAceptar = (cliente, c)">@Textos["McAceptarContrato"]</Boton>
+                                                @if (incierta)
+                                                {
+                                                    <span class="mc-celda-secundaria" role="status">@Textos["AvPendiente"]</span>
+                                                }
                                                 // shortcut: sin Rechazar mientras el rechazo del vínculo TEC-TCE no se pueda deshacer desde la UI (decisión de Chris, 2026-12-05); reponer cuando exista la reversión
                                                 @if (declinado)
                                                 {
@@ -153,6 +159,8 @@
     private IReadOnlyList<ClienteContratosTec>? _clientes;
     private bool _cargando = true;
     private bool _errorCarga;
+    private bool _confirmacionIncierta;
+    private readonly HashSet<Guid> _aceptacionesInciertas = [];
     private bool _enviando;
     private bool _soloLectura;
     private DateTime? _cargadoA;
@@ -160,6 +168,10 @@
     private string? _estado;
     private (ClienteContratosTec Cliente, ContratoAccesoTec Contrato)? _aAceptar;
     private IReadOnlyList<OpcionFranjaEstado> _opciones = [];
+
+    private string MensajeErrorCarga => _confirmacionIncierta
+        ? Textos["McErrorCargaTitulo"].Value
+        : $"{Textos["McErrorCargaTitulo"]}. {Textos["McErrorCargaTexto"]}";
 
     protected override async Task OnInitializedAsync()
     {
@@ -179,7 +191,9 @@
         _errorCarga = false;
         try
         {
-            _clientes = await Contratos.ObtenerAsync();
+            var panorama = await Contratos.ObtenerAsync();
+            _clientes = panorama?.Clientes;
+            _soloLectura |= panorama is not { TieneCuentaPropiaAdministradora: true };
             var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
             _cargadoA = reloj.GetUtcNow().UtcDateTime.EnHoraPeninsular();
         }
@@ -232,7 +246,7 @@
     {
         var n = cliente.Contratos.Count;
         var texto = n == 1 ? Textos["McNumContratos1"].Value : Textos["McNumContratos", n].Value;
-        return cliente.Confirmacion == ConfirmacionClienteTec.Declinado ? $"{texto} · {Textos["McPuedesCambiar"]}" : texto;
+        return !_soloLectura && cliente.Confirmacion == ConfirmacionClienteTec.Declinado ? $"{texto} · {Textos["McPuedesCambiar"]}" : texto;
     }
 
     private string TextoConfirmacion(ConfirmacionClienteTec confirmacion) => confirmacion switch
@@ -256,6 +270,9 @@
         ? Textos["McVigencia", PresentacionTenantTec.Fecha(c.FechaInicio), PresentacionTenantTec.Fecha(fin)]
         : Textos["McVigenciaDesde", PresentacionTenantTec.Fecha(c.FechaInicio)];
 
+    private bool AceptacionIncierta(ContratoAccesoTec contrato) =>
+        contrato.Estado == EstadoContratoTec.PendienteDeAceptar && _aceptacionesInciertas.Contains(contrato.ContratoAccesoId);
+
     private Task ConfirmarClienteAsync(ClienteContratosTec cliente) => DecidirAsync(
         () => Contratos.ConfirmarClienteAsync(cliente.TenantTceId), "McErrorConfirmar",
         r => r.ContratosAceptados switch
@@ -267,18 +284,19 @@
 
     private Task AceptarContratoAsync()
     {
-        if (_aAceptar is not { } a)
+        if (_aAceptar is not { } a || AceptacionIncierta(a.Contrato))
         {
             return Task.CompletedTask;
         }
 
         return DecidirAsync(() => Contratos.AceptarContratoAsync(a.Contrato.ContratoAccesoId), "McErrorAceptar",
-            _ => Textos["McAceptadoToast", a.Contrato.Centro]);
+            _ => Textos["McAceptadoToast", a.Contrato.Centro], a.Contrato.ContratoAccesoId);
     }
 
-    private async Task DecidirAsync(Func<Task<RespuestaDecisionTec>> accion, string claveError, Func<RespuestaDecisionTec, string> textoExito)
+    private async Task DecidirAsync(Func<Task<RespuestaDecisionTec>> accion, string claveError,
+        Func<RespuestaDecisionTec, string> textoExito, Guid? contratoAccesoId = null)
     {
-        if (_enviando)
+        if (_soloLectura || _enviando)
         {
             return;
         }
@@ -300,6 +318,16 @@
                 Toasts.Mostrar(respuesta.Mensaje ?? Textos[claveError], TonoToast.Error);
             }
 
+            await CargarAsync();
+        }
+        catch (ConfirmacionDeComandoInciertaException excepcion)
+        {
+            // La recarga puede adelantarse al COMMIT y ver el contrato pendiente. El bloqueo dura toda la página.
+            Registro.LogWarning(excepcion, "No se conoce el resultado de la decisión sobre un contrato de acceso del Tenant TEC.");
+            _aAceptar = null;
+            _confirmacionIncierta = true;
+            if (contratoAccesoId is { } id)
+                _aceptacionesInciertas.Add(id);
             await CargarAsync();
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)

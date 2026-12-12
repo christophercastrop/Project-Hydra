@@ -54,7 +54,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
             var muestra = new ContratosDeLaMuestra(db, ids.Take(cantidad).ToArray());
             var handler = new ObtenerColaValidacionInboundQueryHandler(
                 muestra, new AlcanceDatosServiceFalso(), usuario, new LectorDocumentosInboundEnBase(db),
-                db, db, db, db, new AutorizacionInboundQuePermite());
+                db, db, db, db, new AutorizacionInboundQuePermite(), db);
             var consulta = new ObtenerColaValidacionInboundQuery();
             await handler.Handle(consulta, CancellationToken.None); // Calentamiento fuera de la medida.
             var tiempos = new double[5];

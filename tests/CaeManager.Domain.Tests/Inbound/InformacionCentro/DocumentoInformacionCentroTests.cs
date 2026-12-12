@@ -35,6 +35,67 @@ public class DocumentoInformacionCentroTests
     }
 
     [Fact]
+    public void La_coleccion_publica_no_permite_vaciar_el_historial_ni_anadir_una_version_ajena()
+    {
+        var documento = Publicar();
+        var primera = documento.VersionVigente;
+        var segunda = documento.PublicarVersion(Archivo('b'), "Cambio", Usuario, Ahora.AddHours(1), Hoy);
+        var version = documento.Version;
+        var versiones = (ICollection<VersionInformacionCentro>)documento.Versiones;
+        var ajena = Publicar().VersionVigente;
+
+        FluentActions.Invoking(() => versiones.Clear()).Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => versiones.Add(ajena)).Should().Throw<NotSupportedException>();
+
+        documento.Versiones.Should().Equal(primera, segunda);
+        documento.VersionVigente.Should().BeSameAs(segunda);
+        documento.Version.Should().Be(version);
+    }
+
+    [Theory]
+    [InlineData(12, 23)]
+    [InlineData(7, 22)]
+    public void Cada_plazo_empieza_el_dia_de_Madrid_aunque_se_pase_el_dia_UTC(int mes, int hora)
+    {
+        var instante = new DateTime(2026, mes, 10, hora, 30, 0, DateTimeKind.Utc);
+        var diaUtc = new DateOnly(2026, mes, 10);
+        var documento = DocumentoInformacionCentro.Publicar(Centro, "Normas", TipoInformacionCentro.InformacionRiesgos,
+            ModalidadAcuseInformacion.Firmado, Archivo(), Usuario, instante, diaUtc);
+        documento.VersionVigente.PlazoAcuseHasta.Should().Be(new DateOnly(2026, mes, 18));
+
+        var nueva = documento.PublicarVersion(Archivo('b'), "Cambio", Usuario, instante.AddDays(1), diaUtc.AddDays(1));
+        nueva.PlazoAcuseHasta.Should().Be(new DateOnly(2026, mes, 19));
+    }
+
+    [Theory]
+    [InlineData(DateTimeKind.Local)]
+    [InlineData(DateTimeKind.Unspecified)]
+    public void La_publicacion_exige_un_instante_UTC(DateTimeKind tipo)
+    {
+        var instante = DateTime.SpecifyKind(Ahora, tipo);
+        var publicar = () => DocumentoInformacionCentro.Publicar(Centro, "Normas", TipoInformacionCentro.InformacionRiesgos,
+            ModalidadAcuseInformacion.Firmado, Archivo(), Usuario, instante, Hoy);
+
+        publicar.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+    }
+
+    [Fact]
+    public void Una_sustitucion_anterior_a_la_publicacion_no_altera_la_version_ni_el_historial()
+    {
+        var documento = Publicar();
+        var primera = documento.VersionVigente;
+        var version = documento.Version;
+
+        var sustituir = () => documento.PublicarVersion(Archivo('b'), "Cambio", Usuario, Ahora.AddTicks(-1), Hoy);
+
+        sustituir.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+        documento.Versiones.Should().ContainSingle();
+        documento.VersionVigente.Should().BeSameAs(primera);
+        primera.SustituidaEnUtc.Should().BeNull();
+        documento.Version.Should().Be(version);
+    }
+
+    [Fact]
     public void Una_version_nueva_sustituye_la_vigente_y_deja_una_sola_publicada()
     {
         var documento = Publicar();
@@ -50,6 +111,24 @@ public class DocumentoInformacionCentroTests
         nueva.PlazoAcuseHasta.Should().Be(Hoy.AddDays(10), "cada versión abre su propio plazo");
         documento.Versiones.Count(v => v.Estado == EstadoVersionInformacionCentro.Publicada).Should().Be(1);
         documento.Version.Should().NotBe(versionAntes, "el cambio vive en otra tabla y debe entrar en la concurrencia del documento");
+    }
+
+    [Fact]
+    public void Una_huella_invalida_al_publicar_otra_version_conserva_la_vigente_y_el_token_de_concurrencia()
+    {
+        var documento = Publicar();
+        var primera = documento.VersionVigente;
+        var versionAntes = documento.Version;
+
+        var publicar = () => documento.PublicarVersion(
+            Archivo('g'), "Nuevo punto de reunión", Usuario, Ahora.AddDays(3), Hoy.AddDays(3));
+
+        publicar.Should().Throw<ArgumentException>().WithParameterName("archivo");
+        documento.Versiones.Should().ContainSingle();
+        primera.Estado.Should().Be(EstadoVersionInformacionCentro.Publicada);
+        primera.SustituidaEnUtc.Should().BeNull();
+        documento.VersionVigente.Should().BeSameAs(primera);
+        documento.Version.Should().Be(versionAntes);
     }
 
     [Fact]

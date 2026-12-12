@@ -34,6 +34,14 @@ public class PerfilTrabajadorTests
     private static readonly DateOnly Hoy = new(2026, 12, 8);
 
     [Fact]
+    public void La_declaracion_exige_el_identificador_del_trabajador()
+    {
+        var declarar = () => PerfilTrabajador.Declarar(Guid.Empty, "montador", [], [], "01234567890123", Hoy);
+
+        declarar.Should().Throw<ArgumentException>().WithParameterName("trabajadorId");
+    }
+
+    [Fact]
     public void La_primera_declaracion_vale_desde_hoy()
     {
         // Mata: dar a la primera declaración el inicio de mañana (el Trabajador quedaría un día sin perfil) o uno ya vivido.
@@ -93,6 +101,16 @@ public class PerfilTrabajadorTests
     }
 
     [Fact]
+    public void La_auditoria_protege_los_cuatro_codigos_del_perfil_del_Trabajador()
+    {
+        var perfil = PerfilTrabajador.Declarar(Guid.NewGuid(), "montador", ["soldadura"], ["polvo"], "01234567890123", Hoy);
+
+        var auditoria = Assert.IsAssignableFrom<CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria>(perfil);
+        auditoria.PropiedadesSensiblesAuditoria
+            .Should().BeEquivalentTo(["CodigoPuesto", "CodigoConvenio", "CodigosActividades", "CodigosRiesgos"]);
+    }
+
+    [Fact]
     public void La_declaracion_conserva_el_cero_inicial_y_solo_expone_campos_del_perfil_laboral()
     {
         var perfil = PerfilTrabajador.Declarar(Guid.NewGuid(), "montador", ["soldadura", "montaje", "montaje"],
@@ -102,6 +120,7 @@ public class PerfilTrabajadorTests
         perfil.CodigoConvenio.Should().Be("01234567890123");
         perfil.CodigosActividades[0] = "otra-actividad";
         perfil.CodigosActividades.Should().Equal("montaje", "soldadura");
+        perfil.CodigosRiesgos[0] = "ruido";
         perfil.CodigosRiesgos.Should().Equal("polvo");
         typeof(PerfilTrabajador).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
             ["Id", "TenantId", "TrabajadorId", "CodigoPuesto", "CodigosActividades", "CodigosRiesgos", "CodigoConvenio", "Version", "VigenteDesde"]);

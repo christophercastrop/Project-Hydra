@@ -95,12 +95,14 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
         error.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Match(mensaje);
     }
 
-    // Mutaciones S01: volver a insertar los cuatro originales, ignorar las rechazadas o corregir siempre el certificado.
+    // Mutaciones S01: reinsertar originales, ignorar rechazos, omitir el contrato o corregir siempre el certificado.
     [Theory]
-    [InlineData(null)]
-    [InlineData(EstadoAcreditacion.Aceptada)]
-    [InlineData(EstadoAcreditacion.Rechazada)]
-    public async Task Completa_solo_las_evidencias_ausentes_y_respeta_la_decision_y_el_original(EstadoAcreditacion? previa)
+    [InlineData(null, false)]
+    [InlineData(EstadoAcreditacion.Aceptada, false)]
+    [InlineData(EstadoAcreditacion.Rechazada, false)]
+    [InlineData(EstadoAcreditacion.Aceptada, true)]
+    public async Task Completa_solo_las_evidencias_ausentes_y_respeta_la_decision_y_el_original(
+        EstadoAcreditacion? previa, bool enOtroContrato)
     {
         const string tipo = "Certificado de estar al corriente con la Seguridad Social";
         using var ambito = _lote.Arnes.Servicios.CreateScope();
@@ -116,7 +118,7 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
         }
 
         Guid contratoId;
-        Guid? evidenciaManualId = null;
+        EvidenciaInbound? manual = null;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
             contratoId = await db.ContratosAcceso.Where(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo)
@@ -125,7 +127,11 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
             {
                 var gestora = await db.Users.Where(u => u.Email == InboundDemoSeeder.EmailGestoraTce).Select(u => u.Id).SingleAsync();
                 var tipoId = await db.TiposDocumento.Where(t => t.Nombre == tipo).Select(t => t.Id).SingleAsync();
-                var manual = EvidenciaInbound.Registrar(new(contratoId, tecId, original.Id, contratoId), tipoId,
+                var contratoManual = enOtroContrato
+                    ? await db.ContratosAcceso.Where(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoFinalizado)
+                        .Select(c => c.Id).SingleAsync()
+                    : contratoId;
+                manual = EvidenciaInbound.Registrar(new(contratoManual, tecId, original.Id, contratoManual), tipoId,
                     new(null, InboundDemoSeeder.Moncayo, InboundDemoSeeder.CifDeTec(0)), original.FechaEmision, original.FechaVencimiento,
                     false, null, new("manual.pdf", new string('b', EvidenciaInbound.LongitudHuellaSha256)), gestora, DateTime.UtcNow);
                 db.EvidenciasInbound.Add(manual);
@@ -135,7 +141,6 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
                     manual.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Copia ilegible", gestora, DateTime.UtcNow);
                     await db.SaveChangesAsync();
                 }
-                evidenciaManualId = manual.Id;
                 db.ChangeTracker.Clear();
             }
         }
@@ -143,16 +148,28 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
         await SembrarAsync(servicios);
         await SembrarAsync(servicios);
 
+        var conservarOriginal = manual != null && !enOtroContrato;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
             var evidencias = await db.EvidenciasInbound.AsNoTracking().Where(e => e.ContratoAccesoId == contratoId).ToListAsync();
             evidencias.Should().HaveCount(4).And.OnlyHaveUniqueItems(e => e.DocumentoOrigenId);
+            evidencias.Should().OnlyContain(e => e.TenantOrigenId == tecId && e.AutorizacionId == contratoId);
+            var aptitud = evidencias.Single(e => e.SoloConclusionAptitud);
+            aptitud.ConclusionAptitud.Should().Be(ConclusionAptitud.Apto);
+            aptitud.ArchivoUrl.Should().BeNull();
             var certificado = evidencias.Single(e => e.DocumentoOrigenId == original.Id);
-            certificado.Estado.Should().Be(previa ?? EstadoAcreditacion.Aceptada);
-            if (previa != null)
+            if (manual != null)
             {
-                certificado.Id.Should().Be(evidenciaManualId!.Value);
-                certificado.ArchivoUrl.Should().Be("manual.pdf");
+                var conservada = await db.EvidenciasInbound.AsNoTracking().SingleAsync(e => e.Id == manual.Id);
+                conservada.Estado.Should().Be(manual.Estado);
+                conservada.ArchivoUrl.Should().Be("manual.pdf");
+                conservada.MotivoRechazo.Should().Be(manual.MotivoRechazo);
+                conservada.ContratoAccesoId.Should().Be(manual.ContratoAccesoId);
+            }
+            if (!conservarOriginal)
+            {
+                certificado.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+                certificado.FechaVencimiento.Should().Be(certificado.FechaEmision.AddMonths(1));
             }
             (await db.CredencialesAcceso.CountAsync(c => c.TenantOrigenId == tecId)).Should().Be(1);
             (await db.UsuariosControlAccesoCentro.CountAsync()).Should().Be(1);
@@ -160,7 +177,7 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
         using (AmbitoTenantExplicito.Establecer(tecId))
         {
             var actual = await db.Documentos.AsNoTracking().SingleAsync(d => d.Id == original.Id);
-            if (previa != null)
+            if (conservarOriginal)
                 (actual.FechaEmision, actual.FechaVencimiento).Should().Be((original.FechaEmision, original.FechaVencimiento));
             else
                 actual.FechaVencimiento.Should().BeAfter(DiaDeNegocio.Hoy());

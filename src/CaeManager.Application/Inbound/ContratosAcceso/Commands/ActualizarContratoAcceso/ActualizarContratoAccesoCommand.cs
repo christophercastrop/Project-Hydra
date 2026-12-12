@@ -35,7 +35,7 @@ public class ActualizarContratoAccesoCommandHandler(
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
             return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-        var contrato = await repositorio.ObtenerPorIdAsync(request.Id, cancellationToken);
+        var contrato = await repositorio.ObtenerConParticipacionesPorIdAsync(request.Id, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(Error.Crear("ContratoAcceso.NoEncontrado", "El contrato de acceso no existe o no tienes acceso."));
 
@@ -59,6 +59,10 @@ public class ActualizarContratoAccesoCommandHandler(
         try
         {
             contrato.Actualizar(request.FechaFin, request.Notas, usuarioId, reloj.GetUtcNow().UtcDateTime);
+        }
+        catch (ParticipacionPosteriorAlNuevoFinException)
+        {
+            return Result.Fallo(ContratoAccesoErrores.FinAnteriorAUnaParticipacion);
         }
         catch (ArgumentException ex)
         {

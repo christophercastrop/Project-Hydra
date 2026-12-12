@@ -194,8 +194,7 @@ public sealed class AjusteRequisitoContrato : EntidadBase
         var ajuste = Nuevo(contratoAccesoId, ClaseAjusteRequisito.Modificar, autorUsuarioId);
         ajuste.RequisitoId = requisito.Id;
         ajuste.NivelOrigenRequisito = requisito.NivelOrigen;
-        ajuste.AplicarModificacion(requisito, tipo, valores);
-        ajuste.AplicarComunes(motivo, vigenteDesde, vigenteHasta, hoy);
+        ajuste.AplicarModificacion(requisito, tipo, valores, motivo, vigenteDesde, vigenteHasta, hoy);
         return ajuste;
     }
 
@@ -208,8 +207,7 @@ public sealed class AjusteRequisitoContrato : EntidadBase
         ajuste.TipoDocumentoId = tipo.Id;
         ajuste.Entidad = RequisitoPlantilla.EntidadDe(tipo);
         ajuste.NivelOrigenRequisito = NivelExigencia.N3;
-        ajuste.AplicarInclusion(tipo, atributos);
-        ajuste.AplicarComunes(motivo, vigenteDesde, vigenteHasta, hoy);
+        ajuste.AplicarInclusion(tipo, atributos, motivo, vigenteDesde, vigenteHasta, hoy);
         return ajuste;
     }
 
@@ -225,8 +223,7 @@ public sealed class AjusteRequisitoContrato : EntidadBase
         ExigirEditableAntesDeEmpezar(ClaseAjusteRequisito.Modificar, vigenteDesde, hoy);
         if (requisito.Id != RequisitoId)
             throw new ArgumentException("El requisito de un ajuste no cambia: se hace otro ajuste.", nameof(requisito));
-        AplicarModificacion(requisito, tipo, valores);
-        AplicarComunes(motivo, vigenteDesde, vigenteHasta, hoy);
+        AplicarModificacion(requisito, tipo, valores, motivo, vigenteDesde, vigenteHasta, hoy);
     }
 
     /// <summary>
@@ -241,8 +238,7 @@ public sealed class AjusteRequisitoContrato : EntidadBase
         ExigirEditableAntesDeEmpezar(ClaseAjusteRequisito.Incluir, vigenteDesde, hoy);
         if (tipo.Id != TipoDocumentoId)
             throw new ArgumentException("El tipo de documento de una inclusión no cambia: se hace otra inclusión.", nameof(tipo));
-        AplicarInclusion(tipo, atributos);
-        AplicarComunes(motivo, vigenteDesde, vigenteHasta, hoy);
+        AplicarInclusion(tipo, atributos, motivo, vigenteDesde, vigenteHasta, hoy);
     }
 
     /// <summary>
@@ -340,7 +336,9 @@ public sealed class AjusteRequisitoContrato : EntidadBase
                 nameof(nuevoInicio));
     }
 
-    private void AplicarModificacion(RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores)
+    private void AplicarModificacion(
+        RequisitoPlantilla requisito, TipoDocumento tipo, ValoresModificadosRequisito valores, string motivo,
+        DateOnly vigenteDesde, DateOnly? vigenteHasta, DateOnly hoy)
     {
         ArgumentNullException.ThrowIfNull(tipo);
         ArgumentNullException.ThrowIfNull(valores);
@@ -374,6 +372,7 @@ public sealed class AjusteRequisitoContrato : EntidadBase
                     "La aptitud médica, la formación obligatoria y los seguros nunca tienen tolerancia (R-6), y un tipo sin grupo tampoco.");
         }
 
+        AplicarComunes(motivo, vigenteDesde, vigenteHasta, hoy);
         ModoVigencia = modo;
         VigenciaMeses = valores.VigenciaMeses;
         ToleranciaDias = valores.ToleranciaDias;
@@ -397,7 +396,9 @@ public sealed class AjusteRequisitoContrato : EntidadBase
             throw new InvalidOperationException("Un requisito N1 que bloquea el acceso no deja de bloquearlo.");
     }
 
-    private void AplicarInclusion(TipoDocumento tipo, AtributosInclusionRequisito atributos)
+    private void AplicarInclusion(
+        TipoDocumento tipo, AtributosInclusionRequisito atributos, string motivo, DateOnly vigenteDesde, DateOnly? vigenteHasta,
+        DateOnly hoy)
     {
         ArgumentNullException.ThrowIfNull(atributos);
         if (tipo.Archivado)
@@ -430,6 +431,7 @@ public sealed class AjusteRequisitoContrato : EntidadBase
             throw new ArgumentException($"El criterio tiene como máximo {AtributosRequisito.LongitudMaximaCriterio} caracteres.", nameof(atributos.Criterio));
         var ambito = ReglasCatalogoBase.ValidarEnum(atributos.AmbitoDocumento, nameof(atributos.AmbitoDocumento));
 
+        AplicarComunes(motivo, vigenteDesde, vigenteHasta, hoy);
         ModoVigencia = modo;
         VigenciaMeses = atributos.VigenciaMeses;
         ToleranciaDias = tolerancia;

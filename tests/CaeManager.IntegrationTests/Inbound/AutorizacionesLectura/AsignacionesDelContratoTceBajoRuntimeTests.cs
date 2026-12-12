@@ -483,6 +483,30 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
         // La v2, con un testigo confirmado de verdad: sin contexto firmado, 42501 por la comprobación del contexto (el runtime
         // sí tiene EXECUTE), y el testigo sigue sin consumir.
         var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        await ComprobarDenegacionPorContextoAsync(conexion, testigo);
+    }
+
+    [Fact]
+    public async Task Con_firma_del_Tenant_TCE_sin_usuario_la_v2_responde_42501_y_conserva_el_testigo()
+    {
+        var testigo = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tce.Id, tenantOrigenId: _tce.Id);
+        await using var control = new NpgsqlCommand("""
+            SELECT public.app_ctx_valido() AND public.app_ctx_tenant_id() = @tce AND public.app_ctx_usuario_id() IS NULL
+            """, conexion);
+        control.Parameters.AddWithValue("tce", _tce.Id);
+        (await control.ExecuteScalarAsync()).Should().Be(true, "la firma y el Tenant TCE son válidos y solo falta el usuario");
+
+        await ComprobarDenegacionPorContextoAsync(conexion, testigo);
+
+        (await LeerConTestigoAsync(_tce.Id, _gestorTce, _contrato, testigo)).Should().HaveCount(3);
+        (await EstadoDeLaReservaAsync(testigo)).Should().Be(("committed", true));
+    }
+
+    private async Task ComprobarDenegacionPorContextoAsync(NpgsqlConnection conexion, Guid testigo)
+    {
         await using var leerV2 = new NpgsqlCommand("SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2(@contrato, @testigo)", conexion);
         leerV2.Parameters.AddWithValue("contrato", _contrato);
         leerV2.Parameters.AddWithValue("testigo", testigo);
@@ -684,21 +708,18 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
             "control: sin el bloqueo, el mismo testigo lee");
     }
 
-    // Revisor-puente sobre a9af3c2ea: la sentencia final puede esperar un bloqueo de tabla después de las guardas, con la
-    // hora de v_ahora ya vieja. Un testigo con 28 s pasa las guardas y llega a esperar a Trabajadores (visto en pg_locks: solo
-    // la sentencia final toca esa tabla, así que las guardas ya lo dieron por vigente); se suelta el bloqueo cuando la traza ya
-    // tiene más de 30 s y, con el reloj propio de la sentencia final, ni se consume ni da filas.
+    // Solo la sentencia final toca Trabajadores. La espera en pg_locks demuestra que pasó las guardas con el testigo
+    // vigente. Debe volver a mirar el reloj al desbloquearse, aunque solo hayan pasado unos milisegundos desde la caducidad.
     [Fact]
     public async Task Un_testigo_que_caduca_mientras_la_sentencia_final_espera_un_bloqueo_no_se_consume()
     {
         var alLimite = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
-        var reciente = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
-        await ComoPropietarioAsync("""UPDATE public."AccesosLecturaInbound" SET "MomentoUtc" = "MomentoUtc" - interval '28 seconds' WHERE "Id" = @id""", alLimite);
 
         (await LeerConTrabajadoresBloqueadosAsync(alLimite, soltarCuandoCaduque: true))
-            .Should().BeEmpty("al llegar la sentencia final el testigo ya tiene más de 30 s");
+            .Should().BeEmpty("al soltar el bloqueo el testigo ya tiene al menos 30 s");
         (await EstadoDeLaReservaAsync(alLimite)).Should().Be(("committed", false));
 
+        var reciente = (await ReservarAsync(_tce.Id, _gestorTce, _contrato))!.Value;
         (await LeerConTrabajadoresBloqueadosAsync(reciente, soltarCuandoCaduque: false))
             .Should().HaveCount(3, "control: con la misma espera en la sentencia final, un testigo vigente lee");
         (await EstadoDeLaReservaAsync(reciente)).Should().Be(("committed", true));
@@ -717,17 +738,43 @@ public class AsignacionesDelContratoTceBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_tce.Id, _gestorTce);
         await contexto.Database.OpenConnectionAsync();
         var pid = (await contexto.Database.SqlQueryRaw<int>("SELECT pg_backend_pid() AS \"Value\"").ToListAsync()).Single();
-        var lectura = LeerConTestigoAsync(contexto, _contrato, testigo);
-
-        await EsperarAsync(observadora, lectura,
-            $"""SELECT count(*) FROM pg_locks WHERE locktype = 'relation' AND relation = 'public."Trabajadores"'::regclass AND NOT granted AND pid = {pid}""",
-            "la lectura no llegó a esperar a Trabajadores en la sentencia final");
         if (soltarCuandoCaduque)
+        {
+            await using var envejecer = new NpgsqlCommand("""
+                UPDATE public."AccesosLecturaInbound" SET "MomentoUtc" = clock_timestamp() - interval '25 seconds' WHERE "Id" = @id
+                """, observadora);
+            envejecer.Parameters.AddWithValue("id", testigo);
+            (await envejecer.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        await using var edad = new NpgsqlCommand("""
+            SELECT clock_timestamp() - "MomentoUtc" FROM public."AccesosLecturaInbound" WHERE "Id" = @id
+            """, observadora);
+        edad.Parameters.AddWithValue("id", testigo);
+        List<Guid> filas;
+        var lectura = LeerConTestigoAsync(contexto, _contrato, testigo);
+        try
+        {
             await EsperarAsync(observadora, lectura,
-                $"""SELECT count(*) FROM public."AccesosLecturaInbound" WHERE "Id" = '{testigo}' AND "MomentoUtc" <= clock_timestamp() - interval '30 seconds'""",
-                "la traza no llegó a caducar");
-        await transaccion.RollbackAsync();
-        return await lectura;
+                $"""SELECT count(*) FROM pg_locks WHERE locktype = 'relation' AND relation = 'public."Trabajadores"'::regclass AND NOT granted AND pid = {pid}""",
+                "la lectura no llegó a esperar a Trabajadores en la sentencia final");
+            ((TimeSpan)(await edad.ExecuteScalarAsync())!).Should().BeLessThan(TimeSpan.FromSeconds(30),
+                "el testigo debe seguir vigente al observar la espera");
+            if (soltarCuandoCaduque)
+                await EsperarAsync(observadora, lectura,
+                    $"""SELECT count(*) FROM public."AccesosLecturaInbound" WHERE "Id" = '{testigo}' AND "MomentoUtc" <= clock_timestamp() - interval '30 seconds'""",
+                    "la traza no llegó a caducar");
+        }
+        finally
+        {
+            await transaccion.RollbackAsync();
+            filas = await lectura;
+        }
+
+        if (soltarCuandoCaduque)
+            ((TimeSpan)(await edad.ExecuteScalarAsync())!).Should().BeLessThan(TimeSpan.FromSeconds(31),
+                "una lectura terminada después de los 31 s no descartaría un segundo extra de vigencia");
+        return filas;
     }
 
     // Sondeo del catálogo o de la traza, no un tiempo fijo, como EsperarAQueEspereElCandadoAsync de LecturaInboundBajoRuntimeTests.

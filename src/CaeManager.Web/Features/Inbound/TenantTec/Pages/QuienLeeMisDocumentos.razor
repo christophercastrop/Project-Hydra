@@ -52,7 +52,7 @@
             </div>
             <p>@Textos["QlCobertura"]</p>
             <p class="det-sub">@Textos["QlAvisoValidar"]</p>
-            @if (!autorizacion.Concedida)
+            @if (_panorama.TieneCuentaPropiaAdministradora && !autorizacion.Concedida)
             {
                 <Boton Variante="VarianteBoton.Primario" OnClick="() => _dialogoAutorizacion = true">@Textos["Autorizar"]</Boton>
             }
@@ -117,11 +117,11 @@
                                 }
                             </td>
                             <td class="req-accion">
-                                @if (revocadoEl is null)
+                                @if (_panorama.TieneCuentaPropiaAdministradora && revocadoEl is null)
                                 {
                                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => _aRevocar = c">@Textos["Revocar"]</Boton>
                                 }
-                                else
+                                else if (_panorama.TieneCuentaPropiaAdministradora)
                                 {
                                     <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="() => AutorizarClienteAsync(c)">@Textos["Autorizar"]</Boton>
                                 }
@@ -257,11 +257,21 @@
         try
         {
             _panorama = QuienLee.Disponible ? await QuienLee.ObtenerAsync() : null;
+            if (_panorama is not { TieneCuentaPropiaAdministradora: true })
+            {
+                _aRevocar = null;
+                _dialogoAutorizacion = false;
+            }
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)
         {
             Registro.LogError(excepcion, "No se ha podido cargar quién lee los documentos del Tenant TEC.");
             _errorCarga = true;
+            // Sin panorama nuevo no se conserva el anterior: tras una acción denegada, la cuenta propia que decía y el
+            // diálogo abierto dejarían reintentar lo que el Command acaba de rechazar.
+            _panorama = null;
+            _aRevocar = null;
+            _dialogoAutorizacion = false;
         }
         finally
         {
@@ -333,7 +343,7 @@
 
     private async Task EjecutarAsync(Func<Task<RespuestaAccionTec>> accion, string claveError, Action? alTerminar)
     {
-        if (_enviando)
+        if (_enviando || _panorama is not { TieneCuentaPropiaAdministradora: true })
         {
             return;
         }

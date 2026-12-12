@@ -75,8 +75,13 @@ public enum EstadoVeredictoInbound
 /// con la misma tolerancia. La evidencia de la materialización es del mismo par (contrato, Documento original).
 /// </para>
 /// </summary>
-public class VeredictoInbound : EntidadConTenant
+public class VeredictoInbound : EntidadConTenant, CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria
 {
+    // El motivo literal de un rechazo puede describir datos de salud (un certificado de aptitud), como el de la evidencia
+    // que materializa: no llega en claro al historial de auditoría.
+    IReadOnlyCollection<string> CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(MotivoRechazo)];
+
     /// <summary>Plazo para deshacer un veredicto (R-2). La base lo repite en <c>CK_VeredictosInbound_Ventana</c>.</summary>
     public static readonly TimeSpan VentanaDeshacer = TimeSpan.FromSeconds(10);
 
@@ -243,7 +248,8 @@ public class VeredictoInbound : EntidadConTenant
     // PostgreSQL guarda microsegundos y Npgsql trunca los ticks sobrantes: un instante a menos de 1 µs del fin de la ventana
     // llega a la base igual que el fin, y el CHECK (estricto) lo rechazaría. Pasada la ventana es, por eso, al menos 1 µs
     // después de su fin, que tras truncar los dos queda siempre estrictamente después.
-    private bool PasadaLaVentana(DateTime ahoraUtc) => ahoraUtc >= EfectivoDesdeUtc.AddMicroseconds(1);
+    /// <summary>¿Ha pasado la ventana de Deshacer en <paramref name="ahoraUtc"/>? Lo que exigen materializar y descartar.</summary>
+    public bool PasadaLaVentana(DateTime ahoraUtc) => ahoraUtc >= EfectivoDesdeUtc.AddMicroseconds(1);
     private static void ExigirUtc(DateTime momento)
     {
         if (momento.Kind != DateTimeKind.Utc)

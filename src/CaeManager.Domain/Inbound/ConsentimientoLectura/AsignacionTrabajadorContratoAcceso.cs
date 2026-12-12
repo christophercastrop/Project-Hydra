@@ -19,8 +19,8 @@ public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmad
 /// y con el contrato aceptado (contrato Activo o Finalizado más la <see cref="ConfirmacionTenantTce"/> vigente en estado
 /// Confirmado), el Tenant TCE lee los Documentos de este Trabajador por ese contrato solo si la asignación está vigente y
 /// <see cref="EstadoAsignacionTrabajadorContrato.Confirmada"/> (C4); pendiente o rechazada, no le da lectura. Sin asignación
-/// Confirmada, solo los de la Empresa propia. Estando pendiente, el Tenant TEC sí ve los requerimientos del contrato y sube
-/// (D5).
+/// Confirmada, solo los de la Empresa propia. Estando pendiente o Confirmada y sin retirar, el Tenant TEC ve los
+/// requerimientos del contrato y sube (D5); rechazada, ya no (C-1, DECISION_LOG 2026-12-12).
 /// <para>
 /// <see cref="TenantTceId"/>, <see cref="ContratoAccesoId"/> y <see cref="CentroId"/> son de otro Tenant: sin FK posible, y la
 /// asignación no comprueba que existan. Una fila inventada nunca da lectura: las funciones de lectura exigen que el contrato
@@ -97,6 +97,9 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
         if (asignadaPorUsuarioId == Guid.Empty)
             throw new ArgumentException("La asignación debe tener un autor.", nameof(asignadaPorUsuarioId));
 
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
+
         return new AsignacionTrabajadorContratoAcceso
         {
             TenantTceId = tenantTceId,
@@ -115,6 +118,8 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
             throw new ArgumentException("La retirada debe tener un autor.", nameof(retiradaPorUsuarioId));
         if (!EstaVigente)
             throw new InvalidOperationException("La asignación ya estaba retirada.");
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
         if (ahoraUtc < AsignadaEnUtc)
             throw new ArgumentException("La retirada no puede ser anterior a la asignación.", nameof(ahoraUtc));
 

@@ -1,4 +1,3 @@
-using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Domain.Common;
@@ -23,7 +22,7 @@ namespace CaeManager.IntegrationTests.Arranque;
 public class ConfirmacionAsignacionesDemoConcurrenteTests
 {
     [Fact]
-    public async Task No_confirma_ni_cuenta_las_asignaciones_retirada_y_rechazada_despues_de_la_seleccion()
+    public async Task La_retirada_y_el_rechazo_despues_de_la_seleccion_dan_conflicto_y_se_conservan()
     {
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
         using var ambito = arnes.Servicios.CreateScope();
@@ -49,8 +48,8 @@ public class ConfirmacionAsignacionesDemoConcurrenteTests
         var retirada = pendientes[0];
         var rechazada = pendientes[1];
 
-        // El UPDATE de bootstrap ya está construido. Las dos escrituras de tráfico se confirman en otras conexiones.
-        var intercalado = new AntesDeConfirmar(async () =>
+        // El lote de bootstrap ya está seleccionado. Las dos escrituras de tráfico se confirman en otras conexiones.
+        var intercalado = new AntesDeConfirmar(tecId, async () =>
         {
             using var otroAmbito = arnes.Servicios.CreateScope();
             var runtime = otroAmbito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
@@ -83,11 +82,12 @@ public class ConfirmacionAsignacionesDemoConcurrenteTests
         opcionesBootstrap.AddInterceptors(intercalado);
         await using var bootstrap = new CaeManagerDbContext(opcionesBootstrap.Options,
             sp.GetRequiredService<IDataProtectionProvider>(), sp.GetRequiredService<ITenantActual>());
-        var confirmadas = await ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(
-            bootstrap, NullLogger.Instance, CancellationToken.None);
+        await FluentActions.Awaiting(() => ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(
+                bootstrap, NullLogger.Instance, CancellationToken.None))
+            .Should().ThrowAsync<DbUpdateConcurrencyException>()
+            .WithMessage($"{ConcurrenciaOptimista.CodigoConflicto}*");
 
         intercalado.Ejecutado.Should().BeTrue("las dos filas llegaron a la actualización administrativa");
-        confirmadas.Should().Be(0);
         using var lectura = AmbitoTenantExplicito.Establecer(tecId);
         var filas = await db.AsignacionesTrabajadorContratoAcceso.AsNoTracking().ToDictionaryAsync(a => a.Id);
         filas[retirada.Id].RetiradaEnUtc.Should().NotBeNull();
@@ -97,14 +97,15 @@ public class ConfirmacionAsignacionesDemoConcurrenteTests
         filas[rechazada.Id].DecididaEnUtc.Should().NotBeNull();
     }
 
-    private sealed class AntesDeConfirmar(Func<Task> intercalar) : DbCommandInterceptor
+    private sealed class AntesDeConfirmar(Guid tecId, Func<Task> intercalar) : SaveChangesInterceptor
     {
         public bool Ejecutado { get; private set; }
 
-        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
-            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
         {
-            if (!Ejecutado && command.CommandText.Contains("UPDATE \"AsignacionesTrabajadorContratoAcceso\"", StringComparison.Ordinal))
+            if (!Ejecutado && eventData.Context!.ChangeTracker.Entries<AsignacionTrabajadorContratoAcceso>()
+                    .Count(e => e.Entity.TenantId == tecId && e.State == EntityState.Modified) == 2)
             {
                 await intercalar();
                 Ejecutado = true;

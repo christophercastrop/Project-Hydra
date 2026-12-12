@@ -84,6 +84,8 @@ public class AlmacenDeDiscoSoloPorSusPuertosTests
         "src/CaeManager.Application/Inbound/ContratosAcceso/EvidenciasInbound/EvidenciasInboundPuertos.cs",
         "src/CaeManager.Application/Inbound/ContratosAcceso/Queries/ObtenerLecturaInbound/ObtenerLecturaInboundQueries.cs",
         "src/CaeManager.Application/Inbound/ContratosAcceso/EvidenciasInbound/RegistrarEvidenciaInboundCommand.cs",
+        // B-22: el veredicto previo lee el original para guardar su huella, tras decidir la autoridad.
+        "src/CaeManager.Application/Inbound/ContratosAcceso/EvidenciasInbound/VeredictosInboundCommands.cs",
         Adaptador,
         Registro,
     ];

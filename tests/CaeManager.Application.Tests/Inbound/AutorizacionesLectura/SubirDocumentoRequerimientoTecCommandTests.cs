@@ -1,10 +1,13 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
+using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.Senales;
 using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Plantillas;
@@ -81,9 +84,21 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     /// <summary>Resuelve la Query con su handler real y anota los comandos de Documentos sin ejecutarlos.</summary>
-    private sealed class MediadorDePrueba(ObtenerRequerimientosTecQueryHandler consulta) : ISender
+    private sealed class MediadorDePrueba(ObtenerRequerimientosTecQueryHandler consulta) : IMediator
     {
-        public Guid IdDevuelto { get; } = Guid.NewGuid();
+        public Guid IdDevuelto { get; private set; }
+        public List<Guid> Publicados { get; } = [];
+        public Action? AlPublicar { get; set; }
+
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : INotification => Publish((object)notification, cancellationToken);
+
+        public Task Publish(object notification, CancellationToken cancellationToken = default)
+        {
+            AlPublicar?.Invoke();
+            Publicados.Add(((DocumentacionCambiadaEvent)notification).DocumentoId);
+            return Task.CompletedTask;
+        }
 
         /// <summary>El comando de Documentos responde un fallo (alcance, firma del archivo, concurrencia…).</summary>
         public bool ComandoFalla { get; set; }
@@ -100,11 +115,15 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
             Enviados.Add(request);
             AlEnviarComando?.Invoke();
-            return request is CrearDocumentoCommand or RenovarDocumentoCommand
-                ? (TResponse)(object)(ComandoFalla
-                    ? Result.Fallo<Guid>(Error.Crear("Documento.ArchivoNoValido", "El archivo no es válido."))
-                    : Result.Exito(IdDevuelto))
-                : throw new NotSupportedException($"Petición no prevista: {request.GetType().Name}.");
+            IdDevuelto = request switch
+            {
+                CrearDocumentoCommand { DocumentoIdReservado: { } id } => id,
+                RenovarDocumentoCommand { DocumentoIdReservado: { } id } => id,
+                _ => throw new NotSupportedException($"Petición sin Id reservado: {request.GetType().Name}.")
+            };
+            return (TResponse)(object)(ComandoFalla
+                ? Result.Fallo<Guid>(Error.Crear("Documento.ArchivoNoValido", "El archivo no es válido."))
+                : Result.Exito(IdDevuelto));
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
@@ -165,29 +184,80 @@ public class SubirDocumentoRequerimientoTecCommandTests
             new LectorVeredictosTecFalso { Prohibido = true });
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
-            puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, mediador, _senalizador,
+            puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, _bloqueo, mediador, _senalizador,
             registro ?? NullLogger<SubirDocumentoRequerimientoTecCommandHandler>.Instance);
         return (handler, mediador, lector);
+    }
+
+    private readonly BloqueoDeAsignacionFalso _bloqueo = new();
+
+    /// <summary>
+    /// Anota qué pareja se bloquea y si la operación está dentro. <see cref="MientrasEspera"/> es lo que otra transacción
+    /// confirma mientras la subida espera el bloqueo (la retirada o el rechazo que llegan antes): con el bloqueo real, la
+    /// operación lo ve porque todas sus lecturas son posteriores a la espera.
+    /// </summary>
+    private sealed class BloqueoDeAsignacionFalso : IBloqueoAsignacionTrabajadorContrato
+    {
+        public List<(Guid Contrato, Guid Trabajador)> Bloqueadas { get; } = [];
+
+        public bool Dentro { get; private set; }
+
+        public Action? MientrasEspera { get; set; }
+        public Action? EntreIntentos { get; set; }
+
+        /// <summary>El COMMIT falla después de que la operación escribiera.</summary>
+        public Exception? FalloAlConfirmar { get; set; }
+
+        public async Task<Result> EjecutarConAsignacionBloqueadaAsync(
+            Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion,
+            CancellationToken cancellationToken = default)
+        {
+            Bloqueadas.Add((contratoAccesoId, trabajadorId));
+            MientrasEspera?.Invoke();
+            Dentro = true;
+            try
+            {
+                var resultado = await operacion(cancellationToken);
+                if (EntreIntentos is { } preparar)
+                {
+                    preparar();
+                    resultado = await operacion(cancellationToken);
+                }
+                return FalloAlConfirmar is { } fallo ? throw fallo : resultado;
+            }
+            finally
+            {
+                Dentro = false;
+            }
+        }
     }
 
     private const string CorreoPersonal = "persona@ejemplo.test";
     private readonly SenalizadorFalso _senalizador = new();
 
-    /// <summary>Anota las señales pedidas; con <see cref="Falla"/>, lanza como lo haría la función sin contexto firmado.</summary>
+    private sealed class FalloTransitorio() : DbException(CorreoPersonal)
+    {
+        public override bool IsTransient => true;
+    }
+
+    /// <summary>Anota cada intento y devuelve los fallos previstos en orden.</summary>
     private sealed class SenalizadorFalso : ISenalizadorInbound
     {
-        public bool Falla { get; set; }
+        public Queue<Exception> Fallos { get; } = new();
 
         public List<Guid> Senaladas { get; } = [];
 
         /// <summary>El token con el que se pidió cada señal, para comprobar que no es el de la petición.</summary>
         public List<CancellationToken> Tokens { get; } = [];
 
+        public Action? AlSenalar { get; set; }
+
         public Task SenalarDocumentoSubidoAsync(Guid documentoId, CancellationToken cancellationToken = default)
         {
+            AlSenalar?.Invoke();
             Senaladas.Add(documentoId);
             Tokens.Add(cancellationToken);
-            return Falla ? throw new InvalidOperationException(CorreoPersonal) : Task.CompletedTask;
+            return Fallos.TryDequeue(out var fallo) ? Task.FromException(fallo) : Task.CompletedTask;
         }
 
         // Anota en vez de lanzar: el handler se traga las excepciones de la señal, así que lanzar no se vería.
@@ -331,11 +401,14 @@ public class SubirDocumentoRequerimientoTecCommandTests
         alta.TipoDocumentoId.Should().Be(_seguro.Id);
     }
 
-    [Fact]
-    public async Task Con_un_documento_vigente_propio_del_tipo_lo_renueva_con_su_version()
+    [Theory]
+    [InlineData(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Confirmada)]
+    public async Task Con_un_documento_vigente_propio_del_tipo_lo_renueva_con_su_version(EstadoAsignacionTrabajadorContrato estado)
     {
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
+        _asignaciones.FijarEstado(_contrato, _asignado.Id, estado);
         var vigente = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)));
         _documentos.ListaDocumentos.Add(vigente);
         var (handler, mediador, _) = Montar();
@@ -437,18 +510,80 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
+    public async Task Un_fallo_transitorio_reintenta_solo_la_senal_del_documento_renovado_aunque_se_cancele_la_peticion()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+            _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1))));
+        var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
+        var (handler, mediador, _) = Montar(registro: registro);
+        using var peticion = new CancellationTokenSource();
+        mediador.AlEnviarComando = peticion.Cancel;
+        _senalizador.Fallos.Enqueue(new FalloTransitorio());
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), peticion.Token);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(mediador.IdDevuelto);
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>();
+        _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto, mediador.IdDevuelto]);
+        _senalizador.Tokens.Should().Equal([CancellationToken.None, CancellationToken.None]);
+        registro.Entradas.Should().NotContain(e => e.Nivel == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Tras_agotar_el_tiempo_de_espera_si_el_reintento_falla_registra_solo_el_ultimo_fallo_sin_repetir_el_alta()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
+        var (handler, mediador, _) = Montar(registro: registro);
+        _senalizador.Fallos.Enqueue(new TimeoutException(CorreoPersonal));
+        _senalizador.Fallos.Enqueue(new FalloTransitorio());
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(mediador.IdDevuelto);
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+        _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto, mediador.IdDevuelto]);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"DocumentoId={resultado.Valor}").And.Contain($"Diagnostico={nameof(FalloTransitorio)}");
+    }
+
+    [Fact]
+    public async Task Un_fallo_transitorio_envuelto_por_la_estrategia_de_reintentos_tambien_se_reintenta()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
+        var (handler, mediador, _) = Montar(registro: registro);
+        // Como llega de EF al agotar su estrategia: InvalidOperationException (RetryLimitExceededException) con el fallo real dentro.
+        _senalizador.Fallos.Enqueue(new InvalidOperationException("reintentos agotados", new FalloTransitorio()));
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+        _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto, mediador.IdDevuelto]);
+        registro.Entradas.Should().NotContain(e => e.Nivel == LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task Si_la_senal_falla_la_subida_sigue_siendo_un_exito_con_el_id_del_documento()
     {
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
         var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
         var (handler, mediador, _) = Montar(registro: registro);
-        _senalizador.Falla = true;
+        _senalizador.Fallos.Enqueue(new InvalidOperationException(CorreoPersonal));
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
         // Mata: dejar que la excepción de la señal salga del handler (la subida guardada parecería fallida y se repetiría).
-        _senalizador.Senaladas.Should().ContainSingle("control: la señal se intentó");
+        _senalizador.Senaladas.Should().ContainSingle("un fallo no transitorio no se reintenta");
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(mediador.IdDevuelto);
         registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
@@ -470,6 +605,173 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+    }
+
+    [Theory]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Rechazada, false, false)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Rechazada, false, true)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, true, false)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, true, true)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Confirmada, true, false)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Confirmada, true, true)]
+    public async Task Una_asignacion_rechazada_o_retirada_impide_el_alta_y_la_renovacion_aunque_haya_otra_en_otro_contrato(
+        EstadoAsignacionTrabajadorContrato estado, bool retirada, bool conDocumento)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        _asignaciones.FijarEstado(_contrato, _asignado.Id, estado);
+        if (retirada)
+            _asignaciones.Asignaciones.Single().Retirar(Guid.NewGuid(), DateTime.UtcNow);
+        var otroContrato = Guid.NewGuid();
+        _requisitos.Add(requisito with { ContratoAccesoId = otroContrato });
+        AsignarA(otroContrato, _asignado);
+        if (conDocumento)
+            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1))));
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Codigo);
+        mediador.Enviados.Should().BeEmpty();
+        _senalizador.Senaladas.Should().BeEmpty();
+    }
+
+    // Revisión Codex de la PR #568, hallazgo 1: una retirada o un rechazo que se confirman mientras la subida espera el bloqueo
+    // de la asignación se ven, porque toda la comprobación va después del bloqueo; validar antes y bloquear solo la escritura
+    // dejaría pasar esta subida.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Una_retirada_o_un_rechazo_confirmados_mientras_la_subida_espera_el_bloqueo_la_rechazan_sin_escribir(
+        bool retirada, bool conDocumento)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        if (conDocumento)
+            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1))));
+        _bloqueo.MientrasEspera = () =>
+        {
+            if (retirada)
+                _asignaciones.Asignaciones.Single().Retirar(Guid.NewGuid(), DateTime.UtcNow);
+            else
+                _asignaciones.FijarEstado(_contrato, _asignado.Id, EstadoAsignacionTrabajadorContrato.Rechazada);
+        };
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Codigo);
+        _bloqueo.Bloqueadas.Should().Equal([(_contrato, _asignado.Id)]);
+        mediador.Enviados.Should().BeEmpty();
+        _senalizador.Senaladas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_subida_de_un_Trabajador_comprueba_y_escribe_con_su_asignacion_bloqueada_y_senala_despues(bool conDocumento)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        if (conDocumento)
+            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1))));
+        var (handler, mediador, lector) = Montar();
+        var lecturasAlBloquear = -1;
+        _bloqueo.MientrasEspera = () => lecturasAlBloquear = lector.Llamadas;
+        var escrituraDentro = new List<bool>();
+        mediador.AlEnviarComando = () => escrituraDentro.Add(_bloqueo.Dentro);
+        var publicacionDentro = new List<bool>();
+        mediador.AlPublicar = () => publicacionDentro.Add(_bloqueo.Dentro);
+        var senalDentro = new List<bool>();
+        _senalizador.AlSenalar = () => senalDentro.Add(_bloqueo.Dentro);
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _bloqueo.Bloqueadas.Should().Equal([(_contrato, _asignado.Id)]);
+        lecturasAlBloquear.Should().Be(0, "nada se lee antes de tomar el bloqueo");
+        escrituraDentro.Should().Equal([true]);
+        mediador.Enviados.Single().Should().BeOfType(conDocumento ? typeof(RenovarDocumentoCommand) : typeof(CrearDocumentoCommand));
+        publicacionDentro.Should().Equal([false], "la evaluación de Visitas va después del COMMIT");
+        mediador.Publicados.Should().Equal([resultado.Valor]);
+        senalDentro.Should().Equal([false], "la señal va después del COMMIT");
+    }
+
+    [Fact]
+    public async Task La_Empresa_propia_no_bloquea_ninguna_asignacion()
+    {
+        var requisito = Requisito("Seguro de responsabilidad civil", entidad: "Empresa");
+        var (handler, _, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _propia.Id, SujetoRequerimientoTec.Empresa), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _bloqueo.Bloqueadas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_reintento_solo_repite_la_escritura_si_no_consta_el_Id_reservado(bool confirmado)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        Guid reservado = default;
+        _bloqueo.EntreIntentos = () =>
+        {
+            reservado = mediador.IdDevuelto;
+            if (confirmado)
+                _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+                    _asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.VenceEl(_hoy.AddMonths(1)),
+                    "clave-del-pdf", idReservado: reservado));
+        };
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        reservado.Should().NotBeEmpty();
+        resultado.Valor.Should().Be(reservado);
+        mediador.Enviados.Should().HaveCount(confirmado ? 1 : 2);
+        mediador.Publicados.Should().Equal([reservado]);
+        _senalizador.Senaladas.Should().Equal([reservado]);
+    }
+
+    [Fact]
+    public async Task Una_validacion_del_reintento_no_autoriza_borrar_el_PDF_del_primer_intento()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        var rechazo = new FluentValidation.ValidationException("La fecha de emisión no puede ser futura.");
+        _bloqueo.EntreIntentos = () => mediador.AlEnviarComando = () => throw rechazo;
+
+        var subir = () => handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        (await subir.Should().ThrowAsync<ConfirmacionSubidaTecInciertaException>()).Which.InnerException.Should().BeSameAs(rechazo);
+        mediador.Enviados.Should().HaveCount(2);
+        mediador.Publicados.Should().BeEmpty();
+        _senalizador.Senaladas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_el_COMMIT_falla_tras_escribir_la_subida_falla_y_no_emite_la_senal()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        _bloqueo.FalloAlConfirmar = new InvalidOperationException("COMMIT fallido");
+        var (handler, mediador, _) = Montar();
+
+        var subir = () => handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        await subir.Should().ThrowAsync<InvalidOperationException>();
+        mediador.Enviados.Should().ContainSingle();
+        mediador.Publicados.Should().BeEmpty();
+        _senalizador.Senaladas.Should().BeEmpty();
     }
 
     [Fact]

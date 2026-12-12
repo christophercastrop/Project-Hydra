@@ -1,4 +1,7 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Trabajadores;
 
 namespace CaeManager.Domain.Inbound.Requisitos;
@@ -11,8 +14,24 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 public sealed record RequisitoEnCapa(RequisitoPlantilla Requisito, TipoPlantillaRequisitos Capa);
 
 /// <summary>Cómo vence un nivel: el modo y, con vigencia fija, los meses.</summary>
-public sealed record VigenciaNivel(ModoVigenciaRequisito Modo, int? Meses)
+public sealed record VigenciaNivel
 {
+    public ModoVigenciaRequisito Modo { get; }
+    public int? Meses { get; }
+
+    public VigenciaNivel(ModoVigenciaRequisito modo, int? meses)
+    {
+        ReglasCatalogoBase.ValidarEnum(modo, nameof(modo));
+        if ((modo == ModoVigenciaRequisito.Fija) != meses.HasValue)
+            throw new ArgumentException("La vigencia en meses se indica si y solo si la vigencia es fija.", nameof(meses));
+        if (meses is < 1 or > AtributosRequisito.VigenciaMaximaMeses)
+            throw new ArgumentOutOfRangeException(nameof(meses), meses,
+                $"La vigencia va de 1 a {AtributosRequisito.VigenciaMaximaMeses} meses.");
+
+        Modo = modo;
+        Meses = meses;
+    }
+
     /// <summary>
     /// Si pasar de <paramref name="anterior"/> a esta vigencia es al menos igual de exigente con cualquier evidencia que lleve
     /// fecha de emisión o de documento (opción A del 2026-12-03 para un N1): desde «Sin vencimiento», cualquier modo; con el
@@ -26,7 +45,7 @@ public sealed record VigenciaNivel(ModoVigenciaRequisito Modo, int? Meses)
             return true;
         if (Modo != anterior.Modo)
             return false;
-        return Modo != ModoVigenciaRequisito.Fija || (Meses ?? int.MaxValue) <= (anterior.Meses ?? int.MaxValue);
+        return Modo != ModoVigenciaRequisito.Fija || Meses <= anterior.Meses;
     }
 }
 
@@ -50,7 +69,11 @@ public sealed record NivelExigido(
     int ToleranciaDias,
     bool BloqueaAcceso,
     bool BloqueaPago,
-    IReadOnlySet<Guid> TiposQueLoCubren);
+    IReadOnlySet<Guid> TiposQueLoCubren)
+{
+    public IReadOnlyList<VigenciaNivel> Vigencias { get; } = Vigencias.ToImmutableArray();
+    public IReadOnlySet<Guid> TiposQueLoCubren { get; } = TiposQueLoCubren.ToFrozenSet();
+}
 
 /// <summary>
 /// Lo que se pide a un sujeto por un tipo de documento, una sola vez aunque lo pidan varias capas («Cubre N niveles»,
@@ -62,6 +85,9 @@ public sealed record NivelExigido(
 public sealed record RequisitoEfectivo(
     EntidadRequisito Entidad, Guid TipoDocumentoId, IReadOnlyList<NivelExigido> Niveles, IReadOnlyList<RequisitoEnCapa> NivelesNoAplica)
 {
+    public IReadOnlyList<NivelExigido> Niveles { get; } = Niveles.ToImmutableArray();
+    public IReadOnlyList<RequisitoEnCapa> NivelesNoAplica { get; } = NivelesNoAplica.ToImmutableArray();
+
     public int CubreNiveles => Niveles.Count;
 
     /// <summary>Bloquea el acceso si lo pide así cualquiera de sus niveles: manda el más exigente (Q13, 2026-11-25).</summary>
@@ -96,7 +122,7 @@ public sealed record RequisitoEfectivo(
 /// <item>Trabajador: el modelo de contratación es el único criterio (#2338, decisión del 2026-11-17); <c>SePideA</c> no se lee.
 /// Si no se conoce el modelo, se pide todo (falla cerrado).</item>
 /// <item>Empresa contratista: <c>SePideA</c> se lee con el país del contrato (decisión del 2026-11-14): España
-/// (<see cref="PaisNacional"/>) es nacional y cualquier otro, extranjero. Sin país se pide todo (decisión 3 del 2026-12-03).</item>
+/// (<see cref="PaisNacional"/>) es nacional y cualquier otro código, extranjero. Sin un código válido se pide todo (decisión 3 del 2026-12-03).</item>
 /// <item>«No aplica» (<see cref="ExcepcionRequisito"/>): quita el nivel al que apunta si es del contrato, está vigente ese día y es
 /// para todos los sujetos o para ese. Nunca quita un N1 (Q-9), aunque la fila exista. Quita el nivel aunque tenga un ajuste
 /// «Modificar», y nunca quita un nivel incluido, que no es de plantilla.</item>
@@ -140,7 +166,7 @@ public static class ResolucionRequisitosPorCapas
                 capas, contratoAccesoId, paisEmpresaContratista, excepciones, equivalencias, ajustes, entidad, sujetoId,
                 tipoContratacion, dia)
             .Where(r => r.Niveles.Count > 0)
-            .ToList();
+            .ToImmutableArray();
 
     /// <summary>
     /// Como <see cref="Resolver"/>, pero devuelve también los requisitos que un «No aplica» vigente deja sin ningún nivel (con
@@ -165,11 +191,15 @@ public static class ResolucionRequisitosPorCapas
         ArgumentNullException.ThrowIfNull(equivalencias);
         ArgumentNullException.ThrowIfNull(ajustes);
 
+        var pais = paisEmpresaContratista?.Trim().ToUpperInvariant();
+        if (pais is not { Length: ContratoAcceso.LongitudPais } || !pais.All(c => c is >= 'A' and <= 'Z'))
+            pais = null;
+
         var ajustesVigentes = ajustes.Where(a => a.ContratoAccesoId == contratoAccesoId && a.EstaVigente(dia)).ToList();
         var candidatos = capas
             .Where(c => c.Requisito.Activo && c.Requisito.Entidad == entidad)
             .Where(c => SeLePide(entidad, c.Requisito.TiposContratacion, tipoContratacion))
-            .Where(c => entidad != EntidadRequisito.Empresa || SePideALaEmpresa(c.Requisito.SePideA, paisEmpresaContratista))
+            .Where(c => entidad != EntidadRequisito.Empresa || SePideALaEmpresa(c.Requisito.SePideA, pais))
             .ToList();
         var inclusiones = ajustesVigentes
             .Where(a => a.Clase == ClaseAjusteRequisito.Incluir && a.Entidad == entidad && a.TipoDocumentoId is not null)
@@ -193,7 +223,7 @@ public static class ResolucionRequisitosPorCapas
 
         var ordenados = candidatos.OrderBy(c => c.Capa).ThenBy(c => c.Requisito.Id).ToList();
         var quitados = ordenados
-            .Where(c => c.Requisito.NivelOrigen != NivelExigencia.N1 && noAplican.Contains(c.Requisito.Id))
+            .Where(c => ReglaNoAplicaRequisito.AdmiteNoAplica(c.Requisito) && noAplican.Contains(c.Requisito.Id))
             .ToList();
         var niveles = ordenados
             .Except(quitados)
@@ -217,11 +247,11 @@ public static class ResolucionRequisitosPorCapas
                 };
             })
             .OrderBy(r => r.TipoDocumentoId)
-            .ToList();
+            .ToImmutableArray();
     }
 
     private static bool SeLePide(EntidadRequisito entidad, TiposContratacion mascara, TipoContratacion? tipoContratacion) =>
-        entidad != EntidadRequisito.Trabajador || tipoContratacion is not { } tipo || mascara.Incluye(tipo);
+        entidad != EntidadRequisito.Trabajador || tipoContratacion is not { } tipo || !Enum.IsDefined(tipo) || mascara.Incluye(tipo);
 
     /// <summary>
     /// <c>SePideA</c> en la Empresa contratista. Sin país se pide todo (falla cerrado); un valor que no se conoce, también.

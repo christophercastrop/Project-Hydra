@@ -222,9 +222,14 @@ public class ObtenerInformeCumplimientoInboundTests
         Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
 
         var informe = await Consultar(alcance: new AlcanceDatosServiceFalso(
-            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id]));
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: []));
 
-        informe.Centros.Should().ContainSingle().Which.Centro.Should().Be("Planta Delta Norte", "el otro Centro no sale ni por nombre");
+        var centro = informe.Centros.Should().ContainSingle().Which;
+        centro.Centro.Should().Be("Planta Delta Norte", "el otro Centro no sale ni por nombre");
+        var fila = centro.EmpresasContratistas.Should().ContainSingle().Which;
+        fila.EmpresaContratistaId.Should().Be(_montajes.Id);
+        fila.EmpresaContratista.Should().BeNull();
+        fila.Recuento.Should().Be(new RecuentoCumplimientoInbound(0, 1, 1, 0));
     }
 
     [Fact]
@@ -349,7 +354,7 @@ public class ObtenerInformeCumplimientoInboundTests
         Dar(t, "Pilar Sanjuán Aznar", aptitud, new DateOnly(2026, 9, 1), contrato: noVisible, conclusion: ConclusionAptitud.NoApto);
 
         var informe = await Consultar(alcance: new AlcanceDatosServiceFalso(
-            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id]));
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [_montajes.Id]));
 
         var fila = informe.Centros.Single().EmpresasContratistas.Should().ContainSingle("la Empresa del contrato no visible no sale").Subject;
         fila.EmpresaContratista.Should().Be("Montajes Moncayo S.L.");
@@ -419,7 +424,8 @@ public class ObtenerInformeCumplimientoInboundTests
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ObtenerInformeCumplimientoInboundQueryHandler(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos,
-            _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite());
+            _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(),
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso());
         return await handler.Handle(new ObtenerInformeCumplimientoInboundQuery(), CancellationToken.None);
     }
 

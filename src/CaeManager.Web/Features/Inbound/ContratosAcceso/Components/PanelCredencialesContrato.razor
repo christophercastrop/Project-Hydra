@@ -2,7 +2,7 @@
    confirmar, asignar y emitir», tableros 3.1, 3.3, 3.4 y 3.5, aprobada el 2026-12-05). Lee ObtenerCredencialesContratoAccesoQuery
    y escribe con EmitirCredencialCommand, RegenerarCredencialCommand y RevocarCredencialCommand: la autoridad (GestionarInbound
    y la Asignación de Cartera) es la de cada Command; la pantalla solo esconde lo que el actor no puede hacer (PuedeGestionar y,
-   por fila, PuedeRegenerar y PuedeRevocar, que la lectura calcula con la regla de los Commands, R4-01). *@
+   por fila, PuedeEmitir, PuedeRegenerar y PuedeRevocar, que la lectura calcula con la regla de los Commands, R4-01). *@
 @using CaeManager.Application.Inbound.AccesoFisico.Credenciales
 @using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy
 @using CaeManager.Domain.Inbound.AccesoFisico
@@ -120,7 +120,7 @@ else
                                     }
                                     else
                                     {
-                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(!fila.TieneDocumentoValidado)"
+                                        <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(!PuedeEmitir(fila))"
                                                OnClick="() => AbrirEmitir(fila)"><Icono Nombre="seguridad" Tamano="TamanoIcono.Pequeno" />@Textos["CredEmitir"]</Boton>
                                     }
                                 </td>
