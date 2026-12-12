@@ -197,7 +197,7 @@ public class InformacionCentroHandlersTests : IDisposable
     }
 
     /// <summary>
-    /// Solo una <see cref="DbUpdateException"/> garantiza que el alta no se confirmó: entonces se borra el PDF recién guardado,
+    /// Una <see cref="DbUpdateException"/> y la base confirma que la versión no está guardada: entonces se borra el PDF recién guardado,
     /// también al publicar una versión, y si el borrado falla se relanza la del alta, no la del borrado.
     /// </summary>
     [Theory]
@@ -251,21 +251,24 @@ public class InformacionCentroHandlersTests : IDisposable
     /// <summary>
     /// Revisión Codex de la #543 (P1): con <c>EnableRetryOnFailure</c>, un COMMIT confirmado cuya respuesta se perdió se
     /// reintenta y el reintento falla con una <see cref="DbUpdateException"/> (la clave o el token ya escritos). La versión está
-    /// guardada y referencia el PDF: no se borra. Si la comprobación misma falla, tampoco: un huérfano es inocuo.
+    /// guardada y referencia el PDF: no se borra. Si no se puede comprobar (la conexión no ve el Centro, o la consulta falla),
+    /// tampoco: un huérfano es inocuo.
     /// </summary>
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public async Task Si_el_alta_falla_pero_la_version_esta_guardada_o_no_se_sabe_el_PDF_se_conserva(bool version, bool falloAlComprobar)
+    [InlineData(false, "guardada")]
+    [InlineData(true, "guardada")]
+    [InlineData(false, "no se ve")]
+    [InlineData(true, "no se ve")]
+    [InlineData(false, "falla")]
+    [InlineData(true, "falla")]
+    public async Task Si_el_alta_falla_pero_la_version_esta_guardada_o_no_se_sabe_el_PDF_se_conserva(bool version, string comprobacion)
     {
         var documento = version ? DocumentoPublicado() : null;
         _unidad.ExcepcionAlGuardar = new DbUpdateException("el reintento choca con la versión que el COMMIT perdido ya guardó");
-        if (falloAlComprobar)
+        if (comprobacion == "falla")
             _repositorio.ExcepcionAlComprobar = new TimeoutException("la base sigue sin responder");
         else
-            _repositorio.VersionGuardada = true;
+            _repositorio.VersionGuardada = comprobacion == "guardada" ? true : null;
 
         var accion = version
             ? FluentActions.Awaiting(() => PublicarVersion().Handle(
@@ -276,6 +279,7 @@ public class InformacionCentroHandlersTests : IDisposable
         _almacen.ArchivosGuardados.Should().Be(1, "el PDF de una versión que puede estar publicada no se borra");
         var comprobada = version ? documento!.Versiones[^1] : _repositorio.Documentos.Single().VersionVigente;
         _repositorio.Comprobadas.Should().Equal([comprobada.Id]);
+        _repositorio.CentrosComprobados.Should().Equal([_centro.Id], "la conexión tiene que ver el Centro de la publicación");
         comprobada.ArchivoUrl.Should().NotBe($"{_tce:N}/v1.pdf", "se comprueba la versión del PDF recién guardado");
     }
 
@@ -367,7 +371,7 @@ public class InformacionCentroHandlersTests : IDisposable
         using var cancelada = new CancellationTokenSource();
         await cancelada.CancelAsync();
         await FluentActions.Awaiting(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
-                _unidad, _repositorio, Guid.NewGuid(), _almacen, archivo!, NullLogger.Instance, cancelada.Token))
+                _unidad, _repositorio, Guid.NewGuid(), _centro.Id, _almacen, archivo!, NullLogger.Instance, cancelada.Token))
             .Should().ThrowAsync<OperationCanceledException>();
 
         _unidad.TokensDeGuardado.Should().HaveCount(1, "cancelada, no se intenta el alta");
@@ -915,17 +919,19 @@ public class InformacionCentroHandlersTests : IDisposable
         public List<DocumentoInformacionCentro> Documentos { get; } = [];
 
         /// <summary>Lo que responde la base a la compensación; por defecto, que no (el alta falló entera).</summary>
-        public bool VersionGuardada { get; set; }
+        public bool? VersionGuardada { get; set; } = false;
         public Exception? ExcepcionAlComprobar { get; set; }
         public List<Guid> Comprobadas { get; } = [];
+        public List<Guid> CentrosComprobados { get; } = [];
 
         public Task<DocumentoInformacionCentro?> ObtenerConVersionesAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Documentos.FirstOrDefault(d => d.Id == id));
 
-        public Task<bool> VersionGuardadaAsync(Guid versionId, CancellationToken cancellationToken = default)
+        public Task<bool?> VersionGuardadaAsync(Guid versionId, Guid centroId, CancellationToken cancellationToken = default)
         {
             Comprobadas.Add(versionId);
-            return ExcepcionAlComprobar is { } fallo ? Task.FromException<bool>(fallo) : Task.FromResult(VersionGuardada);
+            CentrosComprobados.Add(centroId);
+            return ExcepcionAlComprobar is { } fallo ? Task.FromException<bool?>(fallo) : Task.FromResult(VersionGuardada);
         }
 
         public void Agregar(DocumentoInformacionCentro documento) => Documentos.Add(documento);

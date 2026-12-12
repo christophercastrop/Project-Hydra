@@ -22,8 +22,16 @@ public class DocumentoInformacionCentroRepository(CaeManagerDbContext dbContext)
         return documento;
     }
 
-    public Task<bool> VersionGuardadaAsync(Guid versionId, CancellationToken cancellationToken = default) =>
-        dbContext.VersionesInformacionCentro.AsNoTracking().AnyAsync(v => v.Id == versionId, cancellationToken);
+    public async Task<bool?> VersionGuardadaAsync(Guid versionId, Guid centroId, CancellationToken cancellationToken = default)
+    {
+        // Una sola consulta: la fila del Centro, que existe, prueba que la conexión ve los datos del Tenant propietario; si
+        // no sale (sin contexto firmado, o el Centro dado de baja entre tanto), no se puede decir que la versión no esté.
+        var fila = await dbContext.Centros.AsNoTracking()
+            .Where(c => c.Id == centroId)
+            .Select(c => new { Guardada = dbContext.VersionesInformacionCentro.Any(v => v.Id == versionId) })
+            .FirstOrDefaultAsync(cancellationToken);
+        return fila?.Guardada;
+    }
 
     public void Agregar(DocumentoInformacionCentro documento) => dbContext.DocumentosInformacionCentro.Add(documento);
 }

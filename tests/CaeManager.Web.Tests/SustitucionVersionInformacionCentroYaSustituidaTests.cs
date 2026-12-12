@@ -190,7 +190,7 @@ public class SustitucionVersionInformacionCentroYaSustituidaTests
         var resultado = await new ConcurrenciaBehavior<string, Result<Guid>>().Handle("publicar", async ct =>
         {
             await ArchivosInformacionCentro.GuardarOBorrarAsync(
-                contexto, repositorio, nueva.Id, almacen, archivo, NullLogger.Instance, ct);
+                contexto, repositorio, nueva.Id, documento.CentroId, almacen, archivo, NullLogger.Instance, ct);
             return Result.Exito(nueva.Id);
         }, CancellationToken.None);
 
@@ -260,10 +260,10 @@ public class SustitucionVersionInformacionCentroYaSustituidaTests
         public Task<DocumentoInformacionCentro?> ObtenerConVersionesAsync(Guid id, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public Task<bool> VersionGuardadaAsync(Guid versionId, CancellationToken cancellationToken = default)
+        public Task<bool?> VersionGuardadaAsync(Guid versionId, Guid centroId, CancellationToken cancellationToken = default)
         {
             Comprobadas.Add(versionId);
-            return Task.FromResult(false);
+            return Task.FromResult<bool?>(false);
         }
 
         public void Agregar(DocumentoInformacionCentro documento) => throw new NotSupportedException();

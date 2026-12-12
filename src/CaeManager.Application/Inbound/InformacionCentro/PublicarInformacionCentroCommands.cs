@@ -115,7 +115,7 @@ public class PublicarInformacionCentroCommandHandler(
             usuarioId, reloj.GetUtcNow().UtcDateTime, DiaDeNegocio.Hoy());
         repositorio.Agregar(documento);
         await ArchivosInformacionCentro.GuardarOBorrarAsync(
-            unitOfWork, repositorio, documento.VersionVigente.Id, almacen, archivo, logger, cancellationToken);
+            unitOfWork, repositorio, documento.VersionVigente.Id, request.CentroId, almacen, archivo, logger, cancellationToken);
         return Result.Exito(documento.Id);
     }
 }
@@ -187,7 +187,7 @@ public class PublicarVersionInformacionCentroCommandHandler(
         }
 
         await ArchivosInformacionCentro.GuardarOBorrarAsync(
-            unitOfWork, repositorio, nueva.Id, almacen, archivo, logger, cancellationToken);
+            unitOfWork, repositorio, nueva.Id, documento.CentroId, almacen, archivo, logger, cancellationToken);
         return Result.Exito(nueva.Id);
     }
 }

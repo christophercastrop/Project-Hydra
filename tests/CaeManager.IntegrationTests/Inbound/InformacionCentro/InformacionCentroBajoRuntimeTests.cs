@@ -714,7 +714,8 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     /// <summary>
     /// Revisión Codex de la #543 (P1): con <c>EnableRetryOnFailure</c>, un COMMIT confirmado cuya respuesta se perdió se
     /// reintenta y el reintento falla. Sin la estrategia de reintentos, se simula con un alta ya confirmada y un fallo del
-    /// guardado: la compensación pregunta a la base, la versión está guardada y su PDF se conserva.
+    /// guardado: la compensación pregunta a la base, como el runtime con contexto firmado, y la versión guardada conserva su
+    /// PDF; la que la base no tiene, no.
     /// </summary>
     [Fact]
     public async Task La_compensacion_no_borra_el_PDF_de_una_version_que_la_base_ya_tiene()
@@ -728,17 +729,89 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
         }
 
-        await using var reintento = Contexto(_tce.Id);
+        await using var reintento = ContextoComoRuntime(_tce.Id, firmado: true);
         var repositorio = new DocumentoInformacionCentroRepository(reintento);
         var almacen = new AlmacenQueAnotaBorrados();
 
         await Assert.ThrowsAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
-            new GuardadoQueFalla(), repositorio, guardada, almacen, archivo, NullLogger.Instance, CancellationToken.None));
+            new GuardadoQueFalla(), repositorio, guardada, _centroNorte, almacen, archivo, NullLogger.Instance, CancellationToken.None));
         almacen.Borrados.Should().BeEmpty("la versión guardada referencia el PDF");
 
         await Assert.ThrowsAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
-            new GuardadoQueFalla(), repositorio, Guid.NewGuid(), almacen, archivo, NullLogger.Instance, CancellationToken.None));
+            new GuardadoQueFalla(), repositorio, Guid.NewGuid(), _centroNorte, almacen, archivo, NullLogger.Instance, CancellationToken.None));
         almacen.Borrados.Should().Equal([archivo.ArchivoUrl], "una versión que la base no tiene no referencia nada");
+    }
+
+    /// <summary>
+    /// Revisión puente de la ronda 1 (MEDIA): bajo RLS, una conexión sin contexto firmado no ve ninguna fila. La comprobación
+    /// no confunde «no la veo» con «no está»: sin ver el Centro responde null y la compensación conserva el PDF.
+    /// </summary>
+    [Fact]
+    public async Task Sin_contexto_firmado_la_comprobacion_no_sabe_y_el_PDF_se_conserva()
+    {
+        await using var sinFirma = ContextoComoRuntime(_tce.Id, firmado: false);
+        var repositorio = new DocumentoInformacionCentroRepository(sinFirma);
+        var almacen = new AlmacenQueAnotaBorrados();
+
+        (await repositorio.VersionGuardadaAsync(_versionNorte, _centroNorte)).Should().BeNull();
+        (await repositorio.VersionGuardadaAsync(Guid.NewGuid(), _centroNorte)).Should().BeNull();
+        await Assert.ThrowsAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
+            new GuardadoQueFalla(), repositorio, Guid.NewGuid(), _centroNorte, almacen, Archivo('e'), NullLogger.Instance, CancellationToken.None));
+        almacen.Borrados.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// La carrera de punta a punta en el runtime con contexto firmado: el circuito lee el documento, otra publicación gana, y
+    /// el guardado real de la perdedora sale del contexto como conflicto de concurrencia. La compensación pregunta en ese
+    /// mismo contexto, después del guardado fallido: su versión no está y su PDF se borra; la de la ganadora sí se ve.
+    /// </summary>
+    [Fact]
+    public async Task Tras_el_guardado_fallido_real_la_compensacion_pregunta_en_el_mismo_contexto_del_runtime()
+    {
+        await using var circuito = ContextoComoRuntime(_tce.Id, firmado: true);
+        var repositorio = new DocumentoInformacionCentroRepository(circuito);
+        var leido = await repositorio.ObtenerConVersionesAsync(_documentoNorte);
+
+        Guid ganadora;
+        await using (var otra = Contexto(_tce.Id))
+        {
+            var documento = await otra.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            ganadora = documento.PublicarVersion(Archivo('a'), "Gana", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+            await otra.SaveChangesAsync();
+        }
+
+        var archivo = Archivo('b');
+        var perdedora = leido!.PublicarVersion(archivo, "Pierde", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+        var almacen = new AlmacenQueAnotaBorrados();
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
+            circuito, repositorio, perdedora, _centroNorte, almacen, archivo, NullLogger.Instance, CancellationToken.None));
+
+        almacen.Borrados.Should().Equal([archivo.ArchivoUrl]);
+        (await repositorio.VersionGuardadaAsync(ganadora, _centroNorte)).Should().BeTrue();
+        (await repositorio.VersionGuardadaAsync(perdedora, _centroNorte)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Como el runtime de la aplicación: <c>cae_app_runtime</c>, con el contexto firmado del Tenant fijado en cada apertura de
+    /// conexión, o sin él.
+    /// </summary>
+    private CaeManagerDbContext ContextoComoRuntime(Guid tenantId, bool firmado)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena), n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new TenantSelladoInterceptor(tenant));
+        if (firmado)
+            opciones.AddInterceptors(new ContextoFirmadoEnLaSesion(tenantId, _usuarioTce));
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class ContextoFirmadoEnLaSesion(Guid tenant, Guid usuario) : Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
+    {
+        public override async Task ConnectionOpenedAsync(System.Data.Common.DbConnection connection,
+            Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData eventData, CancellationToken cancellationToken = default) =>
+            await ContextoRlsDePruebas.FijarAsync((NpgsqlConnection)connection, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario);
     }
 
     private sealed class GuardadoQueFalla : IUnitOfWork
