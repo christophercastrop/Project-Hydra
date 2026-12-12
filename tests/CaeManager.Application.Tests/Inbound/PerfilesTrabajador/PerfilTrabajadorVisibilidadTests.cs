@@ -3,6 +3,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Application.Inbound.Senales;
 using CaeManager.Application.Tests.Clientes;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -24,7 +25,7 @@ public class PerfilTrabajadorVisibilidadTests
         DeclararPerfilTrabajadorCommandHandler Handler(params Guid[] visibles) =>
             new(new AutorizacionInbound(usuario), usuario,
                 new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: visibles),
-                repositorio, guardado, senales, NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
+                repositorio, guardado, new TransaccionDeComandoFalsa(), senales, NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
 
         var ausente = Guid.NewGuid();
         var inexistente = await Handler(ausente).Handle(solicitud with { TrabajadorId = ausente }, CancellationToken.None);
@@ -61,7 +62,13 @@ public class PerfilTrabajadorVisibilidadTests
         public Task<bool> RiesgosActivosAsync(IReadOnlyList<string> codigosRiesgos, CancellationToken cancellationToken) =>
             Task.FromResult(true);
 
-        public Task<PerfilTrabajador?> ObtenerAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
+        public Task<DateOnly?> BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
+            Task.FromResult<DateOnly?>(trabajadorId == trabajador ? DiaDeNegocio.Hoy(TimeProvider.System) : null);
+
+        public Task<bool> CoincideVersionGuardadaAsync(PerfilTrabajador esperada, CancellationToken cancellationToken) =>
+            Task.FromResult(ReferenceEquals(Perfil, esperada));
+
+        public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
             Task.FromResult(Perfil);
 
         public void Agregar(PerfilTrabajador perfil) => Perfil = perfil;

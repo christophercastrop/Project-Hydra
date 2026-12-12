@@ -31,10 +31,17 @@ public class PublicacionCentroTceBajoRuntimeTests(DosTenantsTceFixture datos) : 
         var usuario = datos.Administrador(datos.X);
         var autorizacion = new AutorizacionInbound(usuario);
         var cartera = new AlcanceDatosServiceFalso();
+        var presupuesto = new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
         var almacen = new DiskFileStorageService(Options.Create(new DiskFileStorageServiceOptions { Ruta = _ruta }), null!,
             new TenantActualAmbiental { TenantId = datos.X.Id }, new EphemeralDataProtectionProvider(),
-            new AlertaOperativaInerte(), NullLogger<DiskFileStorageService>.Instance,
-            new PresupuestoMemoriaDocumentos(Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System));
+            new AlertaOperativaInerte(), NullLogger<DiskFileStorageService>.Instance, presupuesto);
+
+        // Quien envia el Command retiene el PDF con su propia reserva del presupuesto, como la capa de entrada.
+        ReservaMemoriaDocumentos Reservar(byte[] contenido)
+        {
+            presupuesto.TryReservar(contenido.Length, out var reserva).Should().BeTrue();
+            return reserva;
+        }
 
         Guid documentoId;
         await using (var contexto = datos.Runtime(datos.X))
@@ -42,8 +49,9 @@ public class PublicacionCentroTceBajoRuntimeTests(DosTenantsTceFixture datos) : 
             var alta = new PublicarInformacionCentroCommandHandler(autorizacion, usuario, contexto, cartera, almacen,
                 new DocumentoInformacionCentroRepository(contexto), contexto, TimeProvider.System,
                 NullLogger<PublicarInformacionCentroCommandHandler>.Instance);
+            using var reservaAlta = Reservar(Pdf("Inicial"));
             var resultado = await alta.Handle(new(centro, "Normas", TipoInformacionCentro.InformacionRiesgos,
-                ModalidadAcuseInformacion.Leido, Pdf("Inicial"), "inicial.pdf"), default);
+                ModalidadAcuseInformacion.Leido, Pdf("Inicial"), "inicial.pdf", reservaAlta), default);
             resultado.EsExitoso.Should().BeTrue();
             documentoId = resultado.Valor;
         }
@@ -55,8 +63,9 @@ public class PublicacionCentroTceBajoRuntimeTests(DosTenantsTceFixture datos) : 
         async Task<Result<Guid>> PublicarAsync(string cambio, BarreraDeGuardado? espera)
         {
             await using var contexto = datos.Runtime(datos.X);
+            using var reserva = Reservar(Pdf(cambio));
             var comando = new PublicarVersionInformacionCentroCommand(documentoId, Pdf(cambio), $"{cambio}.pdf",
-                cambio, original.Version);
+                cambio, original.Version, reserva);
             IUnitOfWork guardado = espera is null ? contexto : new Guardado(contexto, espera);
             var handler = new PublicarVersionInformacionCentroCommandHandler(autorizacion, usuario, contexto, cartera,
                 almacen, new DocumentoInformacionCentroRepository(contexto), guardado,
