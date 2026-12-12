@@ -201,8 +201,11 @@ public class CrearDocumentoCommandHandler(
         if (guardado.EsFallido)
             return Result.Fallo<Guid>(guardado.Error);
 
-        // Después del commit: este documento puede ser el último que le faltaba al
+        // Después del guardado: este documento puede ser el último que le faltaba al
         // expediente de una visita pendiente (Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 6.5).
+        // Es después del COMMIT salvo cuando quien envía el comando ya abrió una transacción
+        // (SubirDocumentoRequerimientoTecCommand, con la asignación bloqueada): entonces corre antes de
+        // su COMMIT y un fallo de base de la evaluación deshace también el alta.
         await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);
 
         return Result.Exito(documento.Id);

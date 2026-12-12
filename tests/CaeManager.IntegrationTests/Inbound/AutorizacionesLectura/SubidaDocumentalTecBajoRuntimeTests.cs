@@ -3,6 +3,7 @@ using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -10,6 +11,7 @@ using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.IntegrationTests.Arranque;
@@ -22,6 +24,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using PdfSharp.Pdf;
 using Xunit;
 
@@ -222,8 +225,8 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
 
         await using var ambito = proveedor.CreateAsyncScope();
         var subida = SubirAsync(ambito.ServiceProvider, fila.Id);
-        (await Task.WhenAny(subida, Task.Delay(TimeSpan.FromSeconds(3)))).Should().NotBeSameAs(subida,
-            "la subida espera al COMMIT de quien cambió la asignación");
+        await EsperarUnaSesionBloqueadaAsync("la subida espera al COMMIT de quien cambió la asignación");
+        subida.IsCompleted.Should().BeFalse();
         await transaccion.CommitAsync();
 
         var respuesta = await subida.WaitAsync(TimeSpan.FromSeconds(60));
@@ -259,8 +262,8 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         var asignacion = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync();
         asignacion.Retirar(Tec.Usuario, DateTime.UtcNow);
         var guardadoRetirada = tec.SaveChangesAsync();
-        (await Task.WhenAny(guardadoRetirada, Task.Delay(TimeSpan.FromSeconds(3)))).Should().NotBeSameAs(guardadoRetirada,
-            "la retirada espera a que la subida se confirme");
+        await EsperarUnaSesionBloqueadaAsync("la retirada espera a que la subida se confirme");
+        guardadoRetirada.IsCompleted.Should().BeFalse();
         seguir.SetResult();
 
         var respuesta = await subida.WaitAsync(TimeSpan.FromSeconds(60));
@@ -269,6 +272,55 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         await using var lectura = Runtime(Tec);
         (await lectura.Documentos.AsNoTracking().SingleAsync()).TrabajadorId.Should().Be(fila.SujetoId);
         (await lectura.AsignacionesTrabajadorContratoAcceso.AsNoTracking().SingleAsync()).RetiradaEnUtc.Should().NotBeNull();
+    }
+
+    // Revisión del delta: la espera se comprueba en la base y no con un temporizador. Sin el bloqueo, ninguna sesión de
+    // cae_app_runtime llega a esperar y esto falla al agotar el plazo, por lenta que sea la máquina.
+    private async Task EsperarUnaSesionBloqueadaAsync(string motivo)
+    {
+        await using var observador = new NpgsqlConnection(Cadena);
+        await observador.OpenAsync();
+        await using var esperando = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = 'cae_app_runtime' AND wait_event_type = 'Lock'",
+            observador);
+        var limite = DateTime.UtcNow.AddSeconds(30);
+        while ((long)(await esperando.ExecuteScalarAsync())! < 1)
+        {
+            DateTime.UtcNow.Should().BeBefore(limite, motivo);
+            await Task.Delay(25);
+        }
+    }
+
+    // El SELECT 1 de BloqueoAsignacionTrabajadorContratoEnBase: una sentencia que falla dentro de la operación y cuyo error se
+    // traga (como el handler de DocumentacionCambiadaEvent) deja la transacción abortada. La operación devuelve éxito, pero la
+    // subida no puede darse por hecha: tiene que fallar y no dejar nada escrito.
+    [Fact]
+    public async Task Una_transaccion_abortada_por_un_error_tragado_hace_fallar_la_operacion_bloqueada_sin_escribir()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        await using var contexto = Runtime(Tec);
+        var bloqueo = new BloqueoAsignacionTrabajadorContratoEnBase(contexto);
+        const string nombre = "Tipo escrito antes del error tragado";
+
+        var operar = () => bloqueo.EjecutarConAsignacionBloqueadaAsync(fila.ContratoAccesoId, fila.SujetoId, async ct =>
+        {
+            contexto.TiposDocumento.Add(new TipoDocumento(nombre, null, false, 9, AmbitoAplicacion.Trabajador,
+                sensibilidad: SensibilidadDocumental.SinDatosPersonales));
+            await contexto.SaveChangesAsync(ct);
+            try
+            {
+                await contexto.Database.ExecuteSqlRawAsync("SELECT 1 / 0", ct);
+            }
+            catch (PostgresException)
+            {
+            }
+
+            return Result.Exito();
+        });
+
+        (await operar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InFailedSqlTransaction);
+        await using var lectura = Runtime(Tec);
+        (await lectura.TiposDocumento.AnyAsync(t => t.Nombre == nombre)).Should().BeFalse();
     }
 
     private async Task<int> SenalesAsync()
