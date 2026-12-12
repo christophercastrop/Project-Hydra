@@ -23,7 +23,7 @@ namespace CaeManager.IntegrationTests.Arranque;
 public class ConfirmacionAsignacionesDemoConcurrenteTests
 {
     [Fact]
-    public async Task La_retirada_y_el_rechazo_despues_de_la_seleccion_dan_conflicto_y_se_conservan()
+    public async Task No_confirma_ni_cuenta_las_asignaciones_retirada_y_rechazada_despues_de_la_seleccion()
     {
         await using var arnes = await ArnesDeArranqueRuntime.CrearAsync(datosDePruebaActivos: true);
         using var ambito = arnes.Servicios.CreateScope();
@@ -83,12 +83,11 @@ public class ConfirmacionAsignacionesDemoConcurrenteTests
         opcionesBootstrap.AddInterceptors(intercalado);
         await using var bootstrap = new CaeManagerDbContext(opcionesBootstrap.Options,
             sp.GetRequiredService<IDataProtectionProvider>(), sp.GetRequiredService<ITenantActual>());
-        await FluentActions.Awaiting(() => ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(
-                bootstrap, NullLogger.Instance, CancellationToken.None))
-            .Should().ThrowAsync<DbUpdateConcurrencyException>()
-            .WithMessage($"{ConcurrenciaOptimista.CodigoConflicto}*");
+        var confirmadas = await ConfirmacionAsignacionesDemoSeeder.ConfirmarAsignacionesSembradasAsync(
+            bootstrap, NullLogger.Instance, CancellationToken.None);
 
         intercalado.Ejecutado.Should().BeTrue("las dos filas llegaron a la actualización administrativa");
+        confirmadas.Should().Be(0);
         using var lectura = AmbitoTenantExplicito.Establecer(tecId);
         var filas = await db.AsignacionesTrabajadorContratoAcceso.AsNoTracking().ToDictionaryAsync(a => a.Id);
         filas[retirada.Id].RetiradaEnUtc.Should().NotBeNull();
