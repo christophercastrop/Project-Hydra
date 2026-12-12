@@ -14,23 +14,25 @@ namespace CaeManager.Web.Tests;
 public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
 {
     [Fact]
-    public void Autorizar_envia_solo_el_Tenant_TCE_elegido_y_relee_tras_denegacion()
+    public void Autorizar_envia_el_Tenant_TCE_elegido_con_la_revocacion_que_se_ve_y_relee_tras_denegacion()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddLogging();
         var otro = Guid.NewGuid();
         var elegido = Guid.NewGuid();
+        var revocacionOtro = Guid.NewGuid();
+        var revocacionElegido = Guid.NewGuid();
         var revocadaEl = new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc);
         var denegada = false;
 
         QuienLeeDto Panorama() => new(
-            new ConsentimientoVigenteDto(revocadaEl.AddDays(-1), "v1", "Javier Lacasa"),
+            new ConsentimientoVigenteDto(Guid.NewGuid(), revocadaEl.AddDays(-1), "v1", "Javier Lacasa"),
             [
                 new TenantTceQuienLeeDto(otro, "Planta Norte", revocadaEl, EstadoConfirmacionPar.Confirmado,
-                    0, null, [], EstadoLecturaTenantTce.RevocadaPorTi),
+                    0, null, [], EstadoLecturaTenantTce.RevocadaPorTi, revocacionOtro),
                 new TenantTceQuienLeeDto(elegido, denegada ? "Almacenes Sur S.A." : "Almacenes Sur", revocadaEl,
-                    EstadoConfirmacionPar.Confirmado, 0, null, [], EstadoLecturaTenantTce.RevocadaPorTi),
+                    EstadoConfirmacionPar.Confirmado, 0, null, [], EstadoLecturaTenantTce.RevocadaPorTi, revocacionElegido),
             ]);
 
         var mediador = new MediadorPorFuncion(peticion =>
@@ -51,7 +53,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
 
         mediador.Enviadas.Should().SatisfyRespectively(
             p => p.Should().BeOfType<ObtenerQuienLeeQuery>(),
-            p => p.Should().Be(new RestablecerLecturaTenantTceCommand(elegido)),
+            p => p.Should().Be(new RestablecerLecturaTenantTceCommand(elegido, revocacionElegido)),
             p => p.Should().BeOfType<ObtenerQuienLeeQuery>());
         cut.FindAll("[role=alert]").Should().Contain(a => a.TextContent.Contains("Solo el Administrador de tu organización"));
         var fila = cut.Find($"tr[data-cliente='{elegido}']");
