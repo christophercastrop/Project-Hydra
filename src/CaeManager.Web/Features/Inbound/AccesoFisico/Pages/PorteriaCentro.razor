@@ -357,13 +357,22 @@
                 Olvidar();
                 if (resultado.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo)
                 {
-                    _noAsignado = true;
+                    await RevisarCentroAsync("ErrorCredencialNoValida");
                 }
                 else
                 {
                     _error = Textos["ErrorGenerico"].Value;
                     DevolverAlCampo(token);
                 }
+                return;
+            }
+
+            // Una portería abierta solo para salidas nunca ofrece una entrada con una respuesta discordante.
+            if (_centro is { SoloSalida: true } && resultado.Valor is not
+                { SoloSalida: true, Resultado: ResultadoComprobacionCredencial.CredencialNoValida })
+            {
+                Olvidar();
+                _error = Textos["ErrorEntradaNoAutorizada"].Value;
                 return;
             }
 
@@ -402,8 +411,23 @@
         }
     }
 
-    // La guarda también aquí, no solo en el marcado: un clic que llega cuando lo comprobado ya es otro (o rojo) no envía la entrada.
-    private Task RegistrarEntradaAsync() => _comprobacion is { } comprobada && PuedeEntrar(comprobada.Resultado)
+    // Tras la baja, una credencial sin entrada abierta recibe la misma denegación que un Centro no asignado.
+    // Si aún quedan salidas pendientes, la portería debe poder leer la siguiente credencial.
+    private async Task RevisarCentroAsync(string claveError)
+    {
+        var generacion = _generacion;
+        _noAsignado = true;
+        await CargarAsync();
+        if (generacion != _generacion || _errorCarga)
+            return;
+
+        _noAsignado = _centro is not { SoloSalida: true };
+        if (!_noAsignado)
+            _error = Textos[claveError].Value;
+    }
+
+    // Un clic tardío tampoco puede enviar una entrada cuando la comprobación o el Centro ya no la permiten.
+    private Task RegistrarEntradaAsync() => _centro is { SoloSalida: false } && _comprobacion is { } comprobada && PuedeEntrar(comprobada.Resultado)
         ? RegistrarAsync(token => new RegistrarEntradaCommand(token, CentroId, _claveEntrada), "EntradaRegistrada")
         : Task.CompletedTask;
 
@@ -445,7 +469,8 @@
         var generacion = _generacion;
         try
         {
-            var resultado = await Mediator.Send(comando(token), _ciclo.Token);
+            var solicitud = comando(token);
+            var resultado = await Mediator.Send(solicitud, _ciclo.Token);
             if (generacion != _generacion)
                 return true;
             if (resultado.EsFallido)
@@ -454,7 +479,7 @@
                 if (codigo == AutorizacionInboundErrores.SinCapacidad.Codigo)
                 {
                     Olvidar();
-                    _noAsignado = true;
+                    await RevisarCentroAsync(solicitud is RegistrarEntradaCommand ? "ErrorEntradaNoAutorizada" : "ErrorCredencialNoValida");
                 }
                 else
                 {

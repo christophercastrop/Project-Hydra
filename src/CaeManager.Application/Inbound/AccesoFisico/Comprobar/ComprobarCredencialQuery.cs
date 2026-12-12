@@ -72,9 +72,9 @@ public record RequisitoPendienteDto(
 /// <param name="FechaMaxima">La fecha máxima que el token firmado da a este Centro.</param>
 /// <param name="TrabajadorId">Solo en la proyección completa.</param>
 /// <param name="ContratoAccesoId">Solo en la proyección completa: el contrato de donde sale el estado.</param>
-/// <param name="SoloSalida">La credencial no vale para entrar (revocada, en estado Caducada, serie antigua o token caducado),
+/// <param name="SoloSalida">La credencial no vale para entrar (Centro de baja, revocada, en estado Caducada, serie antigua o token caducado),
 /// pero el Trabajador tiene abierta en este Centro una entrada registrada con ella: solo se puede registrar su salida, que
-/// quedará No autorizado (decisión del 2026-11-25). Va con <see cref="ResultadoComprobacionCredencial.CredencialNoValida"/> y
+/// con el veredicto que calcule el comando. Va con <see cref="ResultadoComprobacionCredencial.CredencialNoValida"/> y
 /// solo con el nombre y el DNI parcial de la credencial (el mismo de la proyección de portería, también para el Gestor CAE),
 /// para que la portería compruebe que quien sale es el titular de la entrada que se va a cerrar (decisión del 2026-12-05);
 /// ningún otro dato.</param>
@@ -119,10 +119,11 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// <b>Autorización.</b> Primero <see cref="CapacidadInbound.ControlarAcceso"/>. Con <see cref="CapacidadInbound.ValidarInbound"/> (el
 /// Gestor CAE) la proyección completa, si el Centro está en su alcance; sin ella (el rol «Control de acceso»), la proyección de
 /// portería y solo en un Centro que el Gestor CAE le asignó (<see cref="UsuarioControlAccesoCentro"/>). Sin capacidad, con un Centro
-/// fuera de alcance o no asignado, la misma denegación, antes de mirar el token: la respuesta no dice nada de la credencial.
+/// fuera de alcance o no asignado, la misma denegación, antes de mirar el token. Tras la baja del Centro solo se admite
+/// la comprobación que ofrece cerrar una entrada abierta de esa misma credencial. Las demás se deniegan sin traza.
 /// </para>
 /// <para>
-/// <b>Credencial.</b> La firma la verifica <see cref="IFirmanteCredencialAcceso"/>; después se lee la credencial por su id en el
+/// <b>Credencial en un Centro vigente.</b> La firma la verifica <see cref="IFirmanteCredencialAcceso"/>; después se lee la credencial por su id en el
 /// Tenant TCE activo, de la base y sin seguimiento (RLS y filtro de Tenant: la de otro Tenant TCE no se encuentra; una revocada
 /// desde otra sesión se ve revocada aunque el contexto del circuito ya la tuviera) y vale solo Emitida, con la serie vigente y
 /// con este Centro en el token y su fecha máxima sin vencer (<see cref="CredencialVerificada.Admite"/>). Si no,
@@ -223,21 +224,30 @@ public class ComprobarCredencialQueryHandler(
         var comprobador = new ComprobadorCredencialEnCentro(
             firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext, plantillasContext, tiposContext,
             alcanceDatos, currentUser, autorizacionInbound);
-        if (await comprobador.PuedeOperarAsync(request.CentroId, cancellationToken) is not { } completa)
+        if (await comprobador.ProyeccionAutorizadaAsync(request.CentroId, cancellationToken) is not { } completa)
             return Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
 
-        if (await comprobador.ComprobarParaSalidaAsync(request.Token, request.CentroId, completa, cancellationToken) is not { } comprobada)
-            return Result.Exito(ComprobacionCredencialDto.NoValida);
+        var deBaja = !await centrosAsignados.CentroVigenteAsync(request.CentroId, cancellationToken);
+        if (deBaja && !(await centrosAsignados.CentrosDeBajaConEntradasAbiertasAsync([request.CentroId], cancellationToken))
+                .ContainsKey(request.CentroId))
+            return Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
+
+        if (await comprobador.ComprobarParaSalidaAsync(request.Token, request.CentroId, completa, cancellationToken, deBaja) is not { } comprobada)
+            return Denegar();
 
         if (comprobada.SoloSalida)
         {
             var c = comprobada.Credencial;
             var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
                 request.CentroId, c.TenantOrigenId, c.TrabajadorOrigenId, cancellationToken);
-            return Result.Exito(RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, c.Id)
-                ? ComprobacionCredencialDto.SoloSalidaDe(c.SujetoNombre, c.SujetoDocumentoIdentidad)
-                : ComprobacionCredencialDto.NoValida);
+            return RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, c.Id)
+                ? Result.Exito(ComprobacionCredencialDto.SoloSalidaDe(c.SujetoNombre, c.SujetoDocumentoIdentidad))
+                : Denegar();
         }
+
+        Result<ComprobacionCredencialDto> Denegar() => deBaja
+            ? Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad)
+            : Result.Exito(ComprobacionCredencialDto.NoValida);
 
         var (credencial, fechaMaxima, aptitud) = (comprobada.Credencial, comprobada.FechaMaxima, comprobada.Aptitud);
         var documento = completa ? credencial.SujetoDocumentoIdentidad : DniParcialAptosHoy.Enmascarar(credencial.SujetoDocumentoIdentidad);

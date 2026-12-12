@@ -218,6 +218,16 @@ public partial class ComprobarCredencialTests
     // La salida con el token caducado (DI-4, opción A) está en ComprobarCredencialTests.SalidaTokenCaducado.cs.
 
     [Fact]
+    public async Task Si_la_baja_se_confirma_antes_del_guardado_se_deniega_la_entrada_sin_fila()
+    {
+        EnRegla();
+        _registros.CentroDeBajaAlGuardar = true;
+
+        (await Entrar(Token())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _registros.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Tras_la_baja_del_Centro_solo_se_puede_cerrar_la_entrada_abierta()
     {
         Dar(_formacion, new DateOnly(2026, 6, 1));
@@ -514,6 +524,7 @@ public partial class ComprobarCredencialTests
         public bool GanaOtraLlamada { get; set; }
         public Guid? CredencialGanadora { get; set; }
         public bool LaBaseRechazaLaParticipacion { get; set; }
+        public bool CentroDeBajaAlGuardar { get; set; }
 
         public Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default) =>
             Task.FromResult(Filas.SingleOrDefault(f => f.ClaveIdempotencia == claveIdempotencia));
@@ -530,6 +541,8 @@ public partial class ComprobarCredencialTests
         {
             var pendiente = _pendiente ?? throw new InvalidOperationException("Nada que guardar.");
             _pendiente = null;
+            if (CentroDeBajaAlGuardar)
+                throw new EntradaEnCentroDeBajaException();
             if (LaBaseRechazaLaParticipacion)
                 throw new RegistroSinParticipacionException(new InvalidOperationException("23503"));
             if (GanaOtraLlamada)

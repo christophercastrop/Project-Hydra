@@ -376,6 +376,10 @@ public class ObtenerPresentesAhoraQueryTests
 
     private sealed class AsignacionesFalsas : IUsuarioControlAccesoCentroRepository
     {
+        public Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaConEntradasAbiertasAsync(
+            IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 

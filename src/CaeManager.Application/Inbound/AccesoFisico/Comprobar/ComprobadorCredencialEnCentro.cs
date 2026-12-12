@@ -39,7 +39,7 @@ internal sealed class ComprobadorCredencialEnCentro(
     /// proyección es la completa (con <see cref="CapacidadInbound.ValidarInbound"/>, el Centro en su alcance de cartera) o la de
     /// portería (el Centro asignado por <see cref="UsuarioControlAccesoCentro"/>).
     /// </summary>
-    internal async Task<bool?> PuedeOperarAsync(Guid centroId, CancellationToken cancellationToken, bool registrarSalida = false)
+    internal async Task<bool?> ProyeccionAutorizadaAsync(Guid centroId, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ControlarAcceso, cancellationToken))
             return null;
@@ -48,9 +48,16 @@ internal sealed class ComprobadorCredencialEnCentro(
         if (!await PuedeOperarElCentroAsync(centroId, completa, cancellationToken))
             return null;
 
+        return completa;
+    }
+
+    internal async Task<bool?> PuedeOperarAsync(Guid centroId, CancellationToken cancellationToken, bool registrarSalida = false)
+    {
+        if (await ProyeccionAutorizadaAsync(centroId, cancellationToken) is not { } completa)
+            return null;
+
         // A-4. Tras la baja del Centro solo se permite cerrar una entrada abierta. RegistrarSalida comprueba esa entrada.
-        // Residuo: la vigencia se lee sin cerrojo del Centro, así que una baja confirmada entre esta lectura y el guardado
-        // de la entrada no la impide.
+        // Al guardar la entrada se vuelve a exigir la vigencia bajo el cerrojo que comparte con la baja.
         if (!registrarSalida && !await centrosAsignados.CentroVigenteAsync(centroId, cancellationToken))
             return null;
 
@@ -78,14 +85,14 @@ internal sealed class ComprobadorCredencialEnCentro(
     /// en estado Caducada, el token sea de una serie antigua o su fecha máxima haya vencido. Entonces devuelve la credencial con
     /// <see cref="CredencialComprobada.SoloSalida"/> y sin aptitud, y quien llama tiene que exigir la entrada abierta de esa
     /// misma credencial en el Centro. Nunca admite una firma alterada, un <c>kid</c> desconocido, otro Tenant TCE ni un Centro
-    /// que el token no cubre. Solo la salida y la comprobación que ofrece la salida la usan; la entrada sigue con la otra.
+    /// que el token no cubre. Con el Centro de baja la comprobación solo usa esta vía, aunque la credencial esté vigente.
     /// </summary>
     internal Task<CredencialComprobada?> ComprobarParaSalidaAsync(
-        string? token, Guid centroId, bool completa, CancellationToken cancellationToken) =>
-        ComprobarAsync(token, centroId, completa, paraSalida: true, cancellationToken);
+        string? token, Guid centroId, bool completa, CancellationToken cancellationToken, bool centroDeBaja = false) =>
+        ComprobarAsync(token, centroId, completa, paraSalida: true, cancellationToken, centroDeBaja);
 
     private async Task<CredencialComprobada?> ComprobarAsync(
-        string? token, Guid centroId, bool completa, bool paraSalida, CancellationToken cancellationToken)
+        string? token, Guid centroId, bool completa, bool paraSalida, CancellationToken cancellationToken, bool centroDeBaja = false)
     {
         var verificada = Verificar(token);
         if (verificada is null)
@@ -97,7 +104,7 @@ internal sealed class ComprobadorCredencialEnCentro(
         if (credencial is null)
             return null;
 
-        if (credencial.Estado != EstadoCredencialAcceso.Emitida || !verificada.Admite(centroId, hoy, credencial.Serie))
+        if (centroDeBaja || credencial.Estado != EstadoCredencialAcceso.Emitida || !verificada.Admite(centroId, hoy, credencial.Serie))
         {
             // Sin evaluar la aptitud: la credencial no vale para entrar, y la salida queda No autorizado.
             return paraSalida && verificada.Cubre(centroId)

@@ -4,6 +4,9 @@ namespace CaeManager.Application.Tests.Centros;
 
 public class CentroRepositorioFalso : ICentroRepository
 {
+    public Task GuardarBajasAsync(IReadOnlyCollection<Guid> ids, Func<CancellationToken, Task> guardar, CancellationToken cancellationToken) =>
+        guardar(cancellationToken);
+
     public List<Centro> Centros { get; } = [];
 
     public Task<Centro?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>

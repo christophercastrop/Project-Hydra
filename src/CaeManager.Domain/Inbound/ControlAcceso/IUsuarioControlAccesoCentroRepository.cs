@@ -6,6 +6,10 @@ public interface IUsuarioControlAccesoCentroRepository
     /// <summary>Una asignación de portería puede sobrevivir a la baja lógica del Centro.</summary>
     Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default);
 
+    /// <summary>Solo los Centros asignados que están de baja y aún tienen alguna entrada abierta. Devuelve su nombre por Id.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaConEntradasAbiertasAsync(
+        IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default);
 
     void Agregar(UsuarioControlAccesoCentro asignacion);

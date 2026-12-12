@@ -500,7 +500,7 @@ public partial class ComprobarCredencialTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Tras_la_baja_del_Centro_no_se_comprueba_la_credencial_aunque_siga_asignado(bool conCartera)
+    public async Task Tras_la_baja_del_Centro_sin_entradas_abiertas_no_se_comprueba_la_credencial(bool conCartera)
     {
         _asignaciones.CentroEliminado = _centro;
         var puerta = conCartera
@@ -509,6 +509,50 @@ public partial class ComprobarCredencialTests
 
         (await Comprobar(Token(), puerta)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         _firmante.Verificaciones.Should().Be(0);
+        _trazas.Filas.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tras_la_baja_del_Centro_incluso_una_credencial_apta_solo_permite_cerrar_su_entrada(bool conCartera)
+    {
+        EnRegla();
+        var token = Token();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        _asignaciones.CentroEliminado = _centro;
+        _asignaciones.ConEntradasAbiertas = true;
+        var puerta = conCartera ? ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound) : null;
+
+        var dto = await ComprobarOk(token, puerta);
+
+        dto.Should().BeEquivalentTo(ComprobacionCredencialDto.SoloSalidaDe(_credencial.SujetoNombre, "12345678Z"));
+        var traza = _trazas.Filas.Should().ContainSingle().Which;
+        traza.DatosDespues.Should().Be("{\"Resultado\":\"CredencialNoValida\",\"SoloSalida\":true}");
+        SinDatosDelTrabajador(traza, token);
+        (await Entrar(token)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await Salir(token)).EsExitoso.Should().BeTrue();
+        // Queda otra persona dentro, pero la última fila de este Trabajador ya es una salida.
+        (await Comprobar(token, puerta)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _trazas.Filas.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Tras_la_baja_otra_credencial_otro_Centro_o_una_firma_invalida_no_dan_salida_ni_traza()
+    {
+        _asignaciones.CentroEliminado = _centro;
+        _asignaciones.ConEntradasAbiertas = true;
+        _registros.Filas.Add(EntradaYaRegistrada(_centro, Guid.NewGuid()));
+        _registros.Filas.Add(EntradaYaRegistrada(Guid.NewGuid(), _credencial.Id));
+        (await Comprobar(Token())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+
+        _registros.Filas.Clear();
+        _registros.Filas.Add(EntradaYaRegistrada(_centro, _credencial.Id));
+        (await Comprobar(Token(Guid.NewGuid()))).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await Comprobar(Token() + "alterado")).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await Comprobar(Token(), ConPuerta())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _asignaciones.Filas.Clear();
+        (await Comprobar(Token())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         _trazas.Filas.Should().BeEmpty();
     }
 
@@ -713,6 +757,13 @@ public partial class ComprobarCredencialTests
     private sealed class AsignacionesFalsas : IUsuarioControlAccesoCentroRepository
     {
         public Guid? CentroEliminado { get; set; }
+        public bool ConEntradasAbiertas { get; set; }
+
+        public Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaConEntradasAbiertasAsync(
+            IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(ConEntradasAbiertas && CentroEliminado is { } id && centrosAsignados.Contains(id)
+                ? new Dictionary<Guid, string> { [id] = "Planta Norte" }
+                : new Dictionary<Guid, string>());
 
         public Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default) =>
             Task.FromResult(centroId != CentroEliminado);
