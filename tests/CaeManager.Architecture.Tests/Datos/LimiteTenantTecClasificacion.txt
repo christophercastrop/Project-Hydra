@@ -62,6 +62,7 @@ AsignarRolACuentaCommand	abierto	cambio de rol, no un alta de Outbound; su asign
 AsignarTecnicoProyectoCommand	cerrado-behavior	DN-4 (a): todo Outbound (RegistroLimiteTenantTec.CierraPorAreaDeOutbound)
 AsignarTrabajadorContratoAccesoCommand	no-aplica
 AsignarTrabajadoresAutorizacionCommand	no-aplica
+AsignarTrabajadoresContratoAccesoCommand	no-aplica
 AsumirPrincipalDeOperacionCommand	cerrado-handler	asumir sin baja previa (una operación que nunca tuvo principal, o con la cartera del principal Expirada sin relevo), por el Tenant beneficiario y por el Tenant de origen del Operador CAE externo (R1, DECISION_LOG 2026-11-20 punto 5), con la misma regla con que ObtenerOperacionesSinPrincipalQuery ofrece «Asumir»; el relevo como consecuencia de una baja no pasa por aquí y sigue permitido (DECISION_LOG 2026-11-19 punto 2 y 2026-11-20 punto 6)
 AutoConcederPrivilegioCommand	no-aplica
 AvisarCambioSubencargadoCommand	no-aplica

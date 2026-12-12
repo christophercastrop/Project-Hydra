@@ -45,9 +45,13 @@ public enum EstadoLecturaTenantTce
     SinConsentimiento,
 }
 
-/// <summary>El consentimiento único vigente, sin su id: el id nunca sale del Tenant TEC, y aquí no hace falta.</summary>
+/// <summary>
+/// El consentimiento único vigente. Este panorama solo lo lee el propio Tenant TEC, así que su id no sale de él.
+/// </summary>
+/// <param name="ConsentimientoId">El que se muestra: revocarlo (<c>RevocarConsentimientoLecturaCommand</c>) exige este id
+/// y no «el vigente», para que una petición hecha sobre C1 no revoque un C2 concedido después (E13).</param>
 /// <param name="OtorgadoPor">Nombre visible de quien lo dio, si es alcanzable desde el Tenant activo; null si no.</param>
-public sealed record ConsentimientoVigenteDto(DateTime OtorgadoEnUtc, string VersionTexto, string? OtorgadoPor);
+public sealed record ConsentimientoVigenteDto(Guid ConsentimientoId, DateTime OtorgadoEnUtc, string VersionTexto, string? OtorgadoPor);
 
 /// <param name="Estado">El estado del contrato tal y como lo guarda la base, salvo que un Activo o un Suspendido con cierre
 /// real llega como «Finalizado» (<see cref="ObtenerQuienLeeQueryHandler.EstadoMostrado"/>); la pantalla no lo muestra en crudo.</param>
@@ -66,6 +70,7 @@ public sealed record ContratoQuienLeeDto(
 /// cuyos Documentos lee o leería.</param>
 /// <param name="UltimaLecturaUtc">La lectura más reciente que dejó traza en el Tenant TEC; null si no hay ninguna.</param>
 /// <param name="Estado">Si lee hoy y, si no, el primer motivo.</param>
+/// <param name="RevocacionId">Identifica la revocación vista para restablecer solo esa fila.</param>
 public sealed record TenantTceQuienLeeDto(
     Guid TenantTceId,
     string? Nombre,
@@ -74,7 +79,8 @@ public sealed record TenantTceQuienLeeDto(
     int TrabajadoresAsignados,
     DateTime? UltimaLecturaUtc,
     IReadOnlyList<ContratoQuienLeeDto> Contratos,
-    EstadoLecturaTenantTce Estado);
+    EstadoLecturaTenantTce Estado,
+    Guid? RevocacionId = null);
 
 /// <param name="Consentimiento">El consentimiento sin revocar; null si no hay ninguno.</param>
 public sealed record QuienLeeDto(ConsentimientoVigenteDto? Consentimiento, IReadOnlyList<TenantTceQuienLeeDto> TenantsTce);
@@ -113,7 +119,7 @@ public class ObtenerQuienLeeQueryHandler(
 
         var consentimiento = await contexto.ConsentimientosLecturaDocumental
             .Where(c => c.RevocadoEnUtc == null)
-            .Select(c => new { c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
+            .Select(c => new { c.Id, c.OtorgadoEnUtc, c.VersionTexto, c.OtorgadoPorUsuarioId })
             .FirstOrDefaultAsync(cancellationToken);
 
         // El vínculo histórico y la vigencia para la lectura se consultan por separado. La base aplica el mismo
@@ -128,7 +134,7 @@ public class ObtenerQuienLeeQueryHandler(
 
         var revocaciones = await contexto.RevocacionesLecturaTenantTce
             .Where(r => r.RestablecidaEnUtc == null)
-            .Select(r => new { r.TenantTceId, r.RevocadaEnUtc })
+            .Select(r => new { r.Id, r.TenantTceId, r.RevocadaEnUtc })
             .ToListAsync(cancellationToken);
 
         var confirmaciones = await contexto.ConfirmacionesTenantTce
@@ -168,7 +174,7 @@ public class ObtenerQuienLeeQueryHandler(
             .Select(tenantTceId =>
             {
                 var suyos = contratos.Where(c => c.TenantTceId == tenantTceId).ToList();
-                var revocadaEnUtc = revocaciones.FirstOrDefault(r => r.TenantTceId == tenantTceId)?.RevocadaEnUtc;
+                var revocacion = revocaciones.FirstOrDefault(r => r.TenantTceId == tenantTceId);
                 var confirmacion = confirmaciones.FirstOrDefault(c => c.TenantTceId == tenantTceId) switch
                 {
                     null => EstadoConfirmacionPar.SinDecidir,
@@ -185,7 +191,7 @@ public class ObtenerQuienLeeQueryHandler(
                 return new TenantTceQuienLeeDto(
                     tenantTceId,
                     suyos.Select(c => c.NombreTce).FirstOrDefault(n => n is not null),
-                    revocadaEnUtc,
+                    revocacion?.RevocadaEnUtc,
                     confirmacion,
                     trabajadoresAsignados,
                     ultimas.FirstOrDefault(u => u.TenantTceId == tenantTceId)?.Ultima,
@@ -195,13 +201,14 @@ public class ObtenerQuienLeeQueryHandler(
                             c.ContratoAccesoId, c.CentroId, c.CentroNombre, EstadoMostrado(c), c.FechaInicio, c.FechaFin, CuentaHoy(c)))
                         .ToList(),
                     EstadoDeLectura(
-                        revocadaEnUtc is not null, confirmacion, suyos.Any(CuentaHoy), consentimiento is not null));
+                        revocacion is not null, confirmacion, suyos.Any(CuentaHoy), consentimiento is not null),
+                    revocacion?.Id);
             })
             .OrderBy(t => t.Nombre is null).ThenBy(t => t.Nombre, StringComparer.CurrentCulture).ThenBy(t => t.TenantTceId)
             .ToList();
 
         return new QuienLeeDto(
-            consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
+            consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.Id, consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
             tenantsTce);
     }
 

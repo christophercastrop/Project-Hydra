@@ -32,14 +32,18 @@ namespace CaeManager.Application.Tests.Inbound.InformacionCentro;
 /// descarga solo sirve el contenido cuya huella es la publicada). El alcance entre Tenants de las funciones definer y el
 /// almacén real los prueba <c>InformacionCentroBajoRuntimeTests</c> en CI.
 /// </summary>
-public class InformacionCentroHandlersTests
+public class InformacionCentroHandlersTests : IDisposable
 {
     private const string Administrador = "Administrador";
 
     private readonly Guid _tce = Guid.NewGuid();
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly CentrosQueryContextFalso _centros = new();
-    private readonly FileStorageServiceFalso _almacen = new();
+    private readonly AlmacenQueAnotaLaVia _almacen = new();
+    // Lo que retiene el formulario: una reserva real del PDF, que el handler hace crecer al guardar y reduce al terminar.
+    private readonly PresupuestoMemoriaDocumentos _presupuesto = new(
+        Microsoft.Extensions.Options.Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+    private readonly ReservaMemoriaDocumentos _reserva;
     private readonly RepositorioFalso _repositorio = new();
     private readonly UnitOfWorkFalso _unidad = new();
     private readonly Centro _centro;
@@ -47,10 +51,14 @@ public class InformacionCentroHandlersTests
     public InformacionCentroHandlersTests()
     {
         _almacen.TenantId = _tce;
+        _presupuesto.TryReservar(Pdf.Length, out _reserva).Should().BeTrue();
+        _almacen.Reservado = () => _presupuesto.Reservado;
         var cliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
         _centro = TenantDeEntidad.Fijar(new Centro(cliente.Id, cliente.Id, "Nave norte"), _tce);
         _centros.ListaCentros.Add(_centro);
     }
+
+    public void Dispose() => _reserva.Dispose();
 
     private static byte[] Pdf => "%PDF-1.4 contenido"u8.ToArray();
 
@@ -74,7 +82,7 @@ public class InformacionCentroHandlersTests
 
     private PublicarInformacionCentroCommand Comando(byte[]? contenido = null, string nombreArchivo = "Normas de seguridad.pdf") =>
         new(_centro.Id, "Normas de seguridad", TipoInformacionCentro.InformacionRiesgos, ModalidadAcuseInformacion.Firmado,
-            contenido ?? Pdf, nombreArchivo);
+            contenido ?? Pdf, nombreArchivo, _reserva);
 
     private DocumentoInformacionCentro DocumentoPublicado()
     {
@@ -133,7 +141,7 @@ public class InformacionCentroHandlersTests
         documento.VersionVigente.ArchivoUrl.Should().NotBe(deOtroCentro);
 
         (await PublicarVersion().Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva),
             CancellationToken.None)).EsExitoso.Should().BeTrue();
         documento.Versiones.Select(v => v.ArchivoUrl).Should().OnlyHaveUniqueItems().And.NotContain(deOtroCentro);
         _almacen.ArchivosGuardados.Should().Be(3, "el PDF de otro Centro y uno nuevo por cada publicación");
@@ -205,7 +213,7 @@ public class InformacionCentroHandlersTests
 
         var accion = version
             ? FluentActions.Awaiting(() => PublicarVersion().Handle(
-                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version), CancellationToken.None))
+                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva), CancellationToken.None))
             : FluentActions.Awaiting(() => Publicar().Handle(Comando(), CancellationToken.None));
 
         await accion.Should().ThrowExactlyAsync<DbUpdateException>("se relanza la excepción del alta");
@@ -227,7 +235,7 @@ public class InformacionCentroHandlersTests
 
         var accion = version
             ? FluentActions.Awaiting(() => PublicarVersion().Handle(
-                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version), CancellationToken.None))
+                new PublicarVersionInformacionCentroCommand(documento!.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva), CancellationToken.None))
             : FluentActions.Awaiting(() => Publicar().Handle(Comando(), CancellationToken.None));
 
         await accion.Should().ThrowExactlyAsync<InvalidOperationException>();
@@ -246,7 +254,7 @@ public class InformacionCentroHandlersTests
         (await Publicar().Handle(Comando(), vigente.Token)).EsExitoso.Should().BeTrue();
         _unidad.TokensDeGuardado.Should().Equal([CancellationToken.None], "el alta, una vez empezada, no se cancela");
 
-        var archivo = await ArchivosInformacionCentro.GuardarSiEsValidoAsync(Pdf, "v2.pdf", _tce, _almacen, CancellationToken.None);
+        var archivo = await ArchivosInformacionCentro.GuardarSiEsValidoAsync(Pdf, "v2.pdf", _tce, _almacen, _reserva, CancellationToken.None);
         using var cancelada = new CancellationTokenSource();
         await cancelada.CancelAsync();
         await FluentActions.Awaiting(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
@@ -257,42 +265,45 @@ public class InformacionCentroHandlersTests
         _almacen.ArchivosGuardados.Should().Be(1, "el PDF de la publicación cancelada se borra; queda solo el publicado");
     }
 
-    /// <summary>
-    /// Quien publica retiene el PDF con su reserva durante el Command: el guardado va por la vía que no lo copia ni espera
-    /// con esa reserva retenida (<see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>), con el mismo array, sin
-    /// tocarlo.
-    /// </summary>
-    [Fact]
-    public async Task El_pdf_publicado_se_guarda_por_la_via_del_contenido_reservado_sin_copiarlo_ni_tocarlo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_alta_y_la_version_prestan_al_almacen_el_mismo_PDF_con_su_reserva(bool version)
     {
-        var almacen = new AlmacenQueAnotaLaVia { TenantId = _tce };
         var pdf = Pdf;
         var original = pdf.ToArray();
+        if (version)
+        {
+            var documento = DocumentoPublicado();
+            var comando = new PublicarVersionInformacionCentroCommand(documento.Id, pdf, "v2.pdf", "Cambio", documento.Version, _reserva);
+            (await PublicarVersion().Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        }
+        else
+            (await Publicar().Handle(Comando(pdf), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
-        var archivo = await ArchivosInformacionCentro.GuardarSiEsValidoAsync(pdf, "v2.pdf", _tce, almacen, CancellationToken.None);
-
-        archivo.Should().NotBeNull();
-        almacen.ContenidosReservados.Should().ContainSingle().Which.Should().BeSameAs(pdf);
-        almacen.GuardadosPorFlujo.Should().Be(0, "el flujo obligaría al almacén real a copiar el PDF y a esperar hueco");
+        _almacen.ContenidosReservados.Should().ContainSingle().Which.Should().BeSameAs(pdf);
+        _almacen.ReservadoAlGuardar.Should().Equal([FlujoConReservaDeGuardado.Pico(pdf.Length)],
+            "durante la escritura, la misma reserva cubre el cifrado; no hay otra");
+        _reserva.Bytes.Should().Be(pdf.Length, "terminada la escritura, el suplemento del cifrado se devuelve (Codex, #534)");
+        _presupuesto.Reservado.Should().Be(pdf.Length, "el formulario conserva la reserva del PDF");
         pdf.Should().Equal(original, "el PDF sigue siendo de quien publica, que lo recupera si la publicación se rechaza");
     }
 
     private sealed class AlmacenQueAnotaLaVia : FileStorageServiceFalso, IFileStorageService
     {
         public List<byte[]> ContenidosReservados { get; } = [];
-        public int GuardadosPorFlujo { get; private set; }
+        public List<long> ReservadoAlGuardar { get; } = [];
+        public Func<long>? Reservado { get; set; }
 
         Task<string> IFileStorageService.GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken)
         {
-            GuardadosPorFlujo++;
+            if (contenido is FlujoConReservaDeGuardado reservado)
+            {
+                ReservadoAlGuardar.Add(Reservado?.Invoke() ?? -1);
+                ContenidosReservados.Add(reservado.TomarContenido());
+                reservado.Position = 0;
+            }
             return GuardarAsync(contenido, nombreArchivoOriginal, cancellationToken);
-        }
-
-        Task<string> IFileStorageService.GuardarContenidoReservadoAsync(
-            byte[] contenido, string nombreArchivoOriginal, CancellationToken cancellationToken)
-        {
-            ContenidosReservados.Add(contenido);
-            return GuardarAsync(new MemoryStream(contenido, writable: false), nombreArchivoOriginal, cancellationToken);
         }
     }
 
@@ -302,13 +313,13 @@ public class InformacionCentroHandlersTests
         var documento = DocumentoPublicado();
 
         var conflicto = await PublicarVersion().Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambia el punto de reunión", Guid.NewGuid()),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambia el punto de reunión", Guid.NewGuid(), _reserva),
             CancellationToken.None);
         conflicto.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         _almacen.ArchivosGuardados.Should().Be(0, "el conflicto se detecta antes de guardar el PDF");
 
         var resultado = await PublicarVersion().Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambia el punto de reunión", documento.Version),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambia el punto de reunión", documento.Version, _reserva),
             CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
@@ -328,9 +339,9 @@ public class InformacionCentroHandlersTests
     {
         var validador = new PublicarVersionInformacionCentroCommandValidator();
 
-        validador.Validate(new PublicarVersionInformacionCentroCommand(Guid.NewGuid(), Pdf, "v2.pdf", "Cambio", Guid.Empty))
+        validador.Validate(new PublicarVersionInformacionCentroCommand(Guid.NewGuid(), Pdf, "v2.pdf", "Cambio", Guid.Empty, _reserva))
             .Errors.Should().Contain(e => e.PropertyName == nameof(PublicarVersionInformacionCentroCommand.Version));
-        validador.Validate(new PublicarVersionInformacionCentroCommand(Guid.NewGuid(), Pdf, "v2.pdf", "Cambio", Guid.NewGuid()))
+        validador.Validate(new PublicarVersionInformacionCentroCommand(Guid.NewGuid(), Pdf, "v2.pdf", "Cambio", Guid.NewGuid(), _reserva))
             .IsValid.Should().BeTrue();
     }
 
@@ -341,7 +352,7 @@ public class InformacionCentroHandlersTests
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [], centroIdsParaGestion: []);
 
         var resultado = await PublicarVersion(alcance).Handle(
-            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version),
+            new PublicarVersionInformacionCentroCommand(documento.Id, Pdf, "v2.pdf", "Cambio", documento.Version, _reserva),
             CancellationToken.None);
 
         resultado.Error.Should().Be(InformacionCentroErrores.DocumentoNoEncontrado);
@@ -372,7 +383,8 @@ public class InformacionCentroHandlersTests
 
         Task<IReadOnlyList<InformacionCentroDto>> ListarAsync() =>
             new ObtenerInformacionCentroQueryHandler(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound),
-                    new AlcanceDatosServiceFalso(), informacion, _centros, contratos, empresas, new LineasFalsas(lineas), TimeProvider.System)
+                    new AlcanceDatosServiceFalso(), informacion, _centros, contratos, empresas, new LineasFalsas(lineas),
+                    new CurrentUserServiceFalso(), TimeProvider.System)
                 .Handle(new ObtenerInformacionCentroQuery(_centro.Id), CancellationToken.None);
 
         var resultado = await ListarAsync();
@@ -420,7 +432,7 @@ public class InformacionCentroHandlersTests
 
         ObtenerInformacionCentroQueryHandler Handler(IAutorizacionInbound puerta, IAlcanceDatosService alcance) =>
             new(puerta, alcance, informacion, _centros, new ContratosAccesoQueryContextFalso(), new EmpresasQueryContextFalso(),
-                new LineasFalsas([]), TimeProvider.System);
+                new LineasFalsas([]), new CurrentUserServiceFalso(), TimeProvider.System);
 
         (await Handler(new AutorizacionInboundSoloCon(CapacidadInbound.ParticipanteTec), new AlcanceDatosServiceFalso())
             .Handle(new ObtenerInformacionCentroQuery(), CancellationToken.None)).Should().BeEmpty();
@@ -431,6 +443,226 @@ public class InformacionCentroHandlersTests
             .Should().BeEmpty();
         (await Handler(new AutorizacionInboundQuePermite(), new AlcanceDatosServiceFalso())
             .Handle(new ObtenerInformacionCentroQuery(), CancellationToken.None)).Should().ContainSingle("el control");
+    }
+
+    // R1-06 (DECISION_LOG, 2026-12-10, punto 4): la regla de presentación de ObtenerDatosDeFilasContratoAccesoQuery. Con un papel
+    // distinto de Inbound rige el ámbito de lectura de Empresas; con papel Inbound basta el contrato visible. La fila se conserva.
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, false, false)]
+    [InlineData(PapelActivo.SinPapel, false, false)]
+    [InlineData(PapelActivo.TenantDeOrigen, true, true)]
+    [InlineData(PapelActivo.Inbound, false, true)]
+    public async Task Fuera_del_ambito_de_Empresas_con_un_papel_distinto_de_Inbound_la_fila_se_conserva_sin_razon_social_ni_firmante(
+        PapelActivo papel, bool empresaEnElAmbito, bool seNombra)
+    {
+        var escenario = EscenarioListadoTce();
+        var cliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var contratista = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        var tec = ContratoConTenantTec(escenario, cliente.Id, contratista);
+        var acusadoEn = DateTime.UtcNow.AddHours(-2);
+        escenario.Informacion.Acuses.Add(Acuse(escenario.VersionId, tec, acusadoEn, tenantOrigenId: Guid.NewGuid()));
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [cliente.Id],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: empresaEnElAmbito ? [contratista.Id] : [Guid.NewGuid()]);
+
+        var fila = (await ListarTceAsync(escenario, cartera, papel)).Should().ContainSingle()
+            .Which.Empresas.Should().ContainSingle().Subject;
+
+        fila.Should().Be(seNombra
+            ? new AcuseEmpresaContratistaDto(tec, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", true)
+            : new AcuseEmpresaContratistaDto(tec, null, true, acusadoEn, null, null, true));
+    }
+
+    [Fact]
+    public async Task La_Empresa_contratista_de_un_contrato_de_otro_Cliente_empresarial_conserva_la_fila_sin_razon_social_ni_firmante()
+    {
+        var escenario = EscenarioListadoTce();
+        var visible = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
+        var tecVisible = ContratoConTenantTec(escenario, visible.Id, new Empresa("Montajes Moncayo S.L.", "B10380194"));
+        var tecDeOtroCliente = ContratoConTenantTec(escenario, otroCliente.Id, new Empresa("Instalaciones Ebro S.L.", "B10380202"));
+        // Un acuse sin ninguna Participación legible en el Centro (p. ej., su contrato se canceló y se dio de baja): no hay contrato
+        // visible que justifique al firmante, tampoco con acceso total.
+        var tecSinParticipacion = Guid.NewGuid();
+        var acusadoEn = DateTime.UtcNow.AddHours(-2);
+        foreach (var tec in new[] { tecVisible, tecDeOtroCliente, tecSinParticipacion })
+            escenario.Informacion.Acuses.Add(Acuse(escenario.VersionId, tec, acusadoEn));
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible.Id], centroIdsVisibles: [_centro.Id]);
+
+        // Con papel Inbound (basta el contrato visible) y con el de origen y las dos Empresas en el ámbito de lectura.
+        foreach (var (papel, alcance) in new[]
+        {
+            (PapelActivo.Inbound, cartera),
+            (PapelActivo.TenantDeOrigen, new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible.Id],
+                centroIdsVisibles: [_centro.Id], empresaIdsVisibles: escenario.Empresas.ListaEmpresas.Select(e => e.Id).ToList())),
+        })
+        {
+            (await ListarTceAsync(escenario, alcance, papel)).Should().ContainSingle().Which.Empresas.Should().BeEquivalentTo(new[]
+            {
+                new AcuseEmpresaContratistaDto(tecVisible, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
+                new AcuseEmpresaContratistaDto(tecDeOtroCliente, null, true, acusadoEn, null, null, false),
+                new AcuseEmpresaContratistaDto(tecSinParticipacion, null, false, acusadoEn, null, null, false),
+            }, $"con el papel {papel}");
+        }
+
+        // Con acceso total se nombran las dos Empresas contratistas, pero el acuse sin Participación legible conserva la fila sin
+        // firmante: una sola regla, sin excepción para el acceso total (revisión Codex de la #520, ronda 1, MEDIA 1).
+        foreach (var papel in new[] { PapelActivo.TenantDeOrigen, PapelActivo.Inbound })
+        {
+            (await ListarTceAsync(escenario, new AlcanceDatosServiceFalso(), papel)).Should().ContainSingle()
+                .Which.Empresas.Should().BeEquivalentTo(new[]
+                {
+                    new AcuseEmpresaContratistaDto(tecVisible, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
+                    new AcuseEmpresaContratistaDto(tecDeOtroCliente, "Instalaciones Ebro S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false),
+                    new AcuseEmpresaContratistaDto(tecSinParticipacion, null, false, acusadoEn, null, null, false),
+                }, $"con acceso total y el papel {papel}");
+        }
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #520, ronda 1 (BAJA): un mismo Tenant TEC con una Participación en un contrato visible y otra en uno
+    /// oculto. La razón social y el firmante salen de la visible aunque no esté vigente; si se espera su acuse lo decide la
+    /// vigente, aunque esté en el contrato oculto. Sin la visible, la fila se conserva sin nombre ni firmante.
+    /// </summary>
+    [Theory]
+    [InlineData(PapelActivo.Inbound)]
+    [InlineData(PapelActivo.TenantDeOrigen)]
+    public async Task Con_Participaciones_visibles_y_ocultas_del_mismo_Tenant_TEC_el_nombre_sale_de_la_visible_y_la_expectativa_de_todas(
+        PapelActivo papel)
+    {
+        var escenario = EscenarioListadoTce();
+        var visible = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
+        var moncayo = new Empresa("Montajes Moncayo S.L.", "B10380194");
+        var ebro = new Empresa("Instalaciones Ebro S.L.", "B10380202");
+        // La visible empieza dentro de cinco días (presentable, no vigente); la oculta es la vigente que hace esperar el acuse.
+        var tec = ContratoConTenantTec(escenario, visible.Id, moncayo, desdeDias: 5);
+        ContratoConTenantTec(escenario, otroCliente.Id, ebro, tec: tec);
+        var acusadoEn = DateTime.UtcNow.AddHours(-2);
+        escenario.Informacion.Acuses.Add(Acuse(escenario.VersionId, tec, acusadoEn));
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible.Id],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [moncayo.Id, ebro.Id]);
+
+        (await ListarTceAsync(escenario, cartera, papel)).Should().ContainSingle().Which.Empresas.Should().Equal(
+            new AcuseEmpresaContratistaDto(tec, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", false));
+
+        // Sin la Participación visible (ahora el contrato de Moncayo es de otro Cliente empresarial), nada la nombra.
+        var soloOtro = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [moncayo.Id, ebro.Id]);
+        (await ListarTceAsync(escenario, soloOtro, papel)).Should().ContainSingle().Which.Empresas.Should().Equal(
+            new AcuseEmpresaContratistaDto(tec, null, true, acusadoEn, null, null, false));
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #520, ronda 1 (BAJA): una fila oculta que todavía no ha acusado se conserva como esperada, sin
+    /// razón social y sin firmante ni fecha de acuse.
+    /// </summary>
+    [Theory]
+    [InlineData(PapelActivo.Inbound)]
+    [InlineData(PapelActivo.TenantDeOrigen)]
+    public async Task Una_fila_oculta_sin_acuse_se_conserva_como_esperada_sin_nombre(PapelActivo papel)
+    {
+        var escenario = EscenarioListadoTce();
+        var visible = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
+        var tecVisible = ContratoConTenantTec(escenario, visible.Id, new Empresa("Montajes Moncayo S.L.", "B10380194"));
+        var tecOculto = ContratoConTenantTec(escenario, otroCliente.Id, new Empresa("Instalaciones Ebro S.L.", "B10380202"));
+        var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [visible.Id],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: escenario.Empresas.ListaEmpresas.Select(e => e.Id).ToList());
+
+        (await ListarTceAsync(escenario, cartera, papel)).Should().ContainSingle().Which.Empresas.Should().BeEquivalentTo(new[]
+        {
+            new AcuseEmpresaContratistaDto(tecVisible, "Montajes Moncayo S.L.", true, null, null, null, false),
+            new AcuseEmpresaContratistaDto(tecOculto, null, true, null, null, null, false),
+        });
+    }
+
+    /// <summary>
+    /// Q25 (DECISION_LOG Q25, opción B) con la forma que le da el alcance: el Gestor CAE con papel Inbound y Asignación de
+    /// Operación sin Asignación de Cartera no tiene acceso total, ve una lista explícita con todos los Clientes empresariales y
+    /// su ámbito de lectura de Empresas (la cartera Outbound) no contiene la Empresa contraparte. Con papel Inbound basta el
+    /// contrato visible: se nombra la Empresa contratista; el acuse sin Participación legible sale sin firmante. La autorización
+    /// real (<c>AlcanceDatosService</c>, en Infrastructure) no está al alcance de este arnés: el Tenant entero de Q25 lo prueba
+    /// <c>AlcanceConPapelInboundTests</c> en Web.Tests y la lista de Clientes empresariales necesita PostgreSQL.
+    /// </summary>
+    [Fact]
+    public async Task Con_la_forma_de_alcance_de_Q25_se_nombra_por_contrato_visible_sin_ambito_de_Empresas()
+    {
+        var escenario = EscenarioListadoTce();
+        var cliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
+        var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380210", false, null, null);
+        var tecMoncayo = ContratoConTenantTec(escenario, cliente.Id, new Empresa("Montajes Moncayo S.L.", "B10380194"));
+        var tecEbro = ContratoConTenantTec(escenario, otroCliente.Id, new Empresa("Instalaciones Ebro S.L.", "B10380202"));
+        var tecSinParticipacion = Guid.NewGuid();
+        var acusadoEn = DateTime.UtcNow.AddHours(-2);
+        foreach (var tec in new[] { tecMoncayo, tecSinParticipacion })
+            escenario.Informacion.Acuses.Add(Acuse(escenario.VersionId, tec, acusadoEn, tenantOrigenId: Guid.NewGuid()));
+        var q25 = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [cliente.Id, otroCliente.Id],
+            centroIdsVisibles: [_centro.Id], empresaIdsVisibles: []);
+
+        (await ListarTceAsync(escenario, q25, PapelActivo.Inbound)).Should().ContainSingle().Which.Empresas.Should().BeEquivalentTo(new[]
+        {
+            new AcuseEmpresaContratistaDto(tecMoncayo, "Montajes Moncayo S.L.", true, acusadoEn, "Ana Pérez", "Gerente", true),
+            new AcuseEmpresaContratistaDto(tecEbro, "Instalaciones Ebro S.L.", true, null, null, null, false),
+            new AcuseEmpresaContratistaDto(tecSinParticipacion, null, false, acusadoEn, null, null, true),
+        });
+    }
+
+    private sealed record EscenarioListado(
+        InformacionCentroQueryContextFalso Informacion, ContratosAccesoQueryContextFalso Contratos, EmpresasQueryContextFalso Empresas,
+        Guid VersionId);
+
+    private EscenarioListado EscenarioListadoTce()
+    {
+        var documento = TenantDeEntidad.Fijar(DocumentoInformacionCentro.Publicar(_centro.Id, "Normas", TipoInformacionCentro.InformacionRiesgos,
+            ModalidadAcuseInformacion.Firmado, new VersionInformacionCentro.ArchivoPublicado($"{_tce:N}/v1.pdf", "v1.pdf", new string('a', 64)),
+            _usuario, DateTime.UtcNow, DiaDeNegocio.Hoy()), _tce);
+        var informacion = new InformacionCentroQueryContextFalso();
+        informacion.Documentos.Add(documento);
+        informacion.Versiones.AddRange(documento.Versiones);
+        return new EscenarioListado(informacion, new ContratosAccesoQueryContextFalso(), new EmpresasQueryContextFalso(),
+            documento.Versiones.Single().Id);
+    }
+
+    /// <summary>
+    /// Un contrato de acceso del Centro, del Cliente empresarial dado, que empieza a los <paramref name="desdeDias"/> días de hoy
+    /// (vigente por defecto), con el Tenant TEC dado o uno nuevo; devuelve ese Tenant.
+    /// </summary>
+    private Guid ContratoConTenantTec(EscenarioListado escenario, Guid clienteEmpresarialId, Empresa contratista, Guid? tec = null,
+        int desdeDias = -10)
+    {
+        var tenant = tec ?? Guid.NewGuid();
+        var contrato = TenantDeEntidad.Fijar(
+            ContratoAcceso.Crear(clienteEmpresarialId, _centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(desdeDias), null, null), _tce);
+        contrato.VincularTenantContratista(tenant);
+        escenario.Contratos.ListaContratos.Add(contrato);
+        escenario.Empresas.ListaEmpresas.Add(contratista);
+        return tenant;
+    }
+
+    // El acuse lo escribe la función definer del Tenant TEC; el dominio no tiene constructor público.
+    private static AcuseInformacionCentro Acuse(Guid versionId, Guid tenantContratistaId, DateTime acusadoEnUtc, Guid? tenantOrigenId = null)
+    {
+        var acuse = (AcuseInformacionCentro)Activator.CreateInstance(typeof(AcuseInformacionCentro), nonPublic: true)!;
+        void Fijar(string propiedad, object? valor) => typeof(AcuseInformacionCentro).GetProperty(propiedad)!.SetValue(acuse, valor);
+        Fijar(nameof(AcuseInformacionCentro.VersionId), versionId);
+        Fijar(nameof(AcuseInformacionCentro.TenantContratistaId), tenantContratistaId);
+        Fijar(nameof(AcuseInformacionCentro.TenantOrigenId), tenantOrigenId);
+        Fijar(nameof(AcuseInformacionCentro.Modalidad), ModalidadAcuseInformacion.Firmado);
+        Fijar(nameof(AcuseInformacionCentro.FirmanteNombre), "Ana Pérez");
+        Fijar(nameof(AcuseInformacionCentro.FirmanteCargo), "Gerente");
+        Fijar(nameof(AcuseInformacionCentro.AcusadoEnUtc), acusadoEnUtc);
+        return acuse;
+    }
+
+    private Task<IReadOnlyList<InformacionCentroDto>> ListarTceAsync(EscenarioListado escenario, IAlcanceDatosService alcance, PapelActivo papel) =>
+        new ObtenerInformacionCentroQueryHandler(new AutorizacionInboundSoloCon(CapacidadInbound.LeerInbound), alcance, escenario.Informacion,
+                _centros, escenario.Contratos, escenario.Empresas, new LineasFalsas([LineaInbound(_tce)]), new UsuarioConPapel(papel),
+                TimeProvider.System)
+            .Handle(new ObtenerInformacionCentroQuery(_centro.Id), CancellationToken.None);
+
+    private sealed class UsuarioConPapel(PapelActivo papel) : CurrentUserServiceFalso(), ICurrentUserService
+    {
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
 
     [Theory]

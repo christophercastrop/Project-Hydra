@@ -14,6 +14,8 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Configuracion.Components;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -63,19 +65,28 @@ public class PanelRequerimientosContratoTests : BunitContext
     private static AngleSharp.Dom.IElement Boton<T>(IRenderedComponent<T> cut, string accion) where T : Microsoft.AspNetCore.Components.IComponent =>
         cut.Find($"[data-accion={accion}]");
 
-    // CampoTexto retrasa ValorChanged mientras se escribe y lo entrega al perder el foco.
-    private static void Escribir(IRenderedComponent<PanelRequerimientosContrato> cut, string placeholder, string texto)
+    /// <summary>
+    /// CampoTexto retrasa ValorChanged 300 ms mientras se escribe y lo entrega al perder el foco. El blur cancela ese
+    /// <c>Task.Delay</c>, y su continuación vuelve al Dispatcher con un salto de hilo real (ver CampoTexto.ManejarBlurAsync):
+    /// mientras no corre, el Dispatcher está ocupado y un <c>Input()</c>, <c>Change()</c> o <c>Click()</c> síncrono de bUnit
+    /// solo encola el evento y vuelve sin procesarlo, así que la aserción siguiente lee el estado de antes. Con el pool cargado
+    /// (CI, preflight) esa ventana se abre de verdad. Por eso aquí se espera a que termine el propio tecleo, cuya tarea acaba
+    /// cuando ha corrido esa continuación: al volver, el Dispatcher queda libre y lo escrito ya está en el formulario.
+    /// </summary>
+    private static async Task EscribirAsync(IRenderedComponent<PanelRequerimientosContrato> cut, string placeholder, string texto)
     {
-        cut.Find($"input[placeholder='{placeholder}']").Input(texto);
-        cut.Find($"input[placeholder='{placeholder}']").Blur();
+        // El tecleo no se espera antes del blur: su tarea solo acaba cuando vence o se cancela el debounce.
+        var tecleo = cut.Find($"input[placeholder='{placeholder}']").InputAsync(new ChangeEventArgs { Value = texto });
+        await cut.Find($"input[placeholder='{placeholder}']").BlurAsync(new FocusEventArgs());
+        await tecleo;
     }
 
-    private static void Rellenar(IRenderedComponent<PanelRequerimientosContrato> cut, Guid respaldo)
+    private static async Task RellenarAsync(IRenderedComponent<PanelRequerimientosContrato> cut, Guid respaldo)
     {
-        cut.Find("textarea").Input("  La póliza del grupo ya cubre este Centro ");
-        Escribir(cut, "Nombre y apellidos", "Ana Ruiz");
-        Escribir(cut, "Cargo de quien autoriza", "Directora de PRL");
-        cut.Find("[data-pieza=respaldo] select").Change(respaldo.ToString());
+        await cut.Find("textarea").InputAsync(new ChangeEventArgs { Value = "  La póliza del grupo ya cubre este Centro " });
+        await EscribirAsync(cut, "Nombre y apellidos", "Ana Ruiz");
+        await EscribirAsync(cut, "Cargo de quien autoriza", "Directora de PRL");
+        await cut.Find("[data-pieza=respaldo] select").ChangeAsync(new ChangeEventArgs { Value = respaldo.ToString() });
     }
 
     // ── Lectura ──────────────────────────────────────────────────────────────────────
@@ -169,14 +180,13 @@ public class PanelRequerimientosContratoTests : BunitContext
         Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta el motivo.");
         cut.Find("textarea").Input("La póliza del grupo ya cubre este Centro");
         Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta quién lo autoriza.");
-        Escribir(cut, "Nombre y apellidos", "Ana Ruiz");
+        await EscribirAsync(cut, "Nombre y apellidos", "Ana Ruiz");
         Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta el cargo de quien autoriza.");
-        Escribir(cut, "Cargo de quien autoriza", "Directora de PRL");
+        await EscribirAsync(cut, "Cargo de quien autoriza", "Directora de PRL");
         Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta el documento de respaldo.");
-        cut.Find("[data-pieza=respaldo] select").Change(_acta.DocumentoId.ToString());
-        // El blur de CampoTexto reencola el debounce cancelado en el Dispatcher con un salto de hilo: el cambio del select
-        // puede procesarse después de que Change() vuelva (ver CampoTexto.ManejarBlurAsync). Se espera, no se asume.
-        await cut.WaitForAssertionAsync(() => Boton(cut, "registrar").HasAttribute("disabled").Should().BeFalse());
+        // EscribirAsync deja el Dispatcher libre: el cambio del select se procesa antes de que ChangeAsync vuelva.
+        await cut.Find("[data-pieza=respaldo] select").ChangeAsync(new ChangeEventArgs { Value = _acta.DocumentoId.ToString() });
+        Boton(cut, "registrar").HasAttribute("disabled").Should().BeFalse();
 
         Boton(cut, "registrar").Click();
 
@@ -193,7 +203,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         Contrato(requisitos: Requisito("Permiso de trabajos en caliente"));
         var cut = Panel();
         Boton(cut, "marcar").Click();
-        Rellenar(cut, _acta.DocumentoId);
+        await RellenarAsync(cut, _acta.DocumentoId);
 
         cut.FindAll("[data-pieza=fila-no-aplica] .na-segmentos button").Single(b => b.TextContent == "Con vigencia").Click();
 
@@ -212,7 +222,7 @@ public class PanelRequerimientosContratoTests : BunitContext
     }
 
     [Fact]
-    public void Sin_ningun_Documento_elegible_lo_dice_y_no_deja_registrar()
+    public async Task Sin_ningun_Documento_elegible_lo_dice_y_no_deja_registrar()
     {
         _mediador.Respaldos = [];
         Contrato(requisitos: Requisito("Permiso de trabajos en caliente"));
@@ -221,8 +231,8 @@ public class PanelRequerimientosContratoTests : BunitContext
 
         cut.Find("[data-pieza=sin-respaldos]").TextContent.Should().Be("No hay ningún documento que pueda servir de respaldo.");
         cut.Find("textarea").Input("Motivo");
-        Escribir(cut, "Nombre y apellidos", "Ana Ruiz");
-        Escribir(cut, "Cargo de quien autoriza", "Directora de PRL");
+        await EscribirAsync(cut, "Nombre y apellidos", "Ana Ruiz");
+        await EscribirAsync(cut, "Cargo de quien autoriza", "Directora de PRL");
         Boton(cut, "registrar").HasAttribute("disabled").Should().BeTrue();
         Boton(cut, "registrar").GetAttribute("title").Should().Be("Falta el documento de respaldo.");
     }
@@ -326,12 +336,12 @@ public class PanelRequerimientosContratoTests : BunitContext
     }
 
     [Fact]
-    public void Un_motivo_mas_largo_de_lo_que_admite_el_servidor_se_dice_antes_de_enviar()
+    public async Task Un_motivo_mas_largo_de_lo_que_admite_el_servidor_se_dice_antes_de_enviar()
     {
         Contrato(requisitos: Requisito("Permiso de trabajos en caliente"));
         var cut = Panel();
         Boton(cut, "marcar").Click();
-        Rellenar(cut, _acta.DocumentoId);
+        await RellenarAsync(cut, _acta.DocumentoId);
 
         cut.Find("textarea").Input(new string('a', ExcepcionRequisito.LongitudMaximaMotivo + 1));
 
@@ -385,7 +395,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.ErrorAlMarcar = new InvalidOperationException("fallo de red");
         var cut = Panel();
         Boton(cut, "marcar").Click();
-        Rellenar(cut, _acta.DocumentoId);
+        await RellenarAsync(cut, _acta.DocumentoId);
 
         Boton(cut, "registrar").Click();
 
@@ -403,7 +413,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.RespuestaMarcar = Result.Fallo<Guid>(NoAplicaRequisitoErrores.Duplicado);
         var cut = Panel();
         Boton(cut, "marcar").Click();
-        Rellenar(cut, _acta.DocumentoId);
+        await RellenarAsync(cut, _acta.DocumentoId);
         // Otra persona registra antes el «No aplica» de todo el contrato: la relectura lo trae.
         var registrado = NoAplica(_acta.DocumentoId);
         _mediador.Lectura = _mediador.Lectura! with { Requisitos = [requisito with { NoAplica = [registrado] }] };
@@ -433,7 +443,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.RespuestaMarcar = Result.Fallo<Guid>(AutorizacionInboundErrores.SinCapacidad);
         var cut = Panel();
         Boton(cut, "marcar").Click();
-        Rellenar(cut, _acta.DocumentoId);
+        await RellenarAsync(cut, _acta.DocumentoId);
         // Mientras tanto, otra persona registró el «No aplica» y a quien marca le retiraron el permiso de gestionar.
         _mediador.Lectura = _mediador.Lectura! with { Requisitos = [requisito with { NoAplica = [NoAplica(_acta.DocumentoId)] }] };
         _mediador.Respaldos = null;
@@ -456,7 +466,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.RespuestaMarcar = Result.Fallo<Guid>(NoAplicaRequisitoErrores.Duplicado);
         var cut = Panel();
         Boton(cut, "marcar").Click();
-        Rellenar(cut, _acta.DocumentoId);
+        await RellenarAsync(cut, _acta.DocumentoId);
         _mediador.Lectura = _mediador.Lectura! with { Requisitos = [requisito with { NoAplica = [NoAplica(_acta.DocumentoId)] }] };
         _mediador.Respaldos = null;
 
@@ -479,7 +489,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.RespuestaMarcar = Result.Fallo<Guid>(NoAplicaRequisitoErrores.RespaldoNoEncontrado);
         var cut = Panel();
         Boton(cut, "marcar").Click();
-        Rellenar(cut, _acta.DocumentoId);
+        await RellenarAsync(cut, _acta.DocumentoId);
         _mediador.Lectura = _mediador.Lectura! with { Requisitos = [requisito with { NoAplica = [NoAplica(_acta.DocumentoId)] }] };
         _mediador.Respaldos.Should().NotBeNull("precondición: la relectura sigue dando permiso de gestión");
 
@@ -519,7 +529,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.RespuestaMarcar = Result.Fallo<Guid>(NoAplicaRequisitoErrores.Duplicado);
         var cut = Panel();
         Boton(cut, "marcar").Click();
-        Rellenar(cut, _acta.DocumentoId);
+        await RellenarAsync(cut, _acta.DocumentoId);
 
         Boton(cut, "registrar").Click();
 
@@ -537,7 +547,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.RespuestaMarcar = Result.Fallo<Guid>(NoAplicaRequisitoErrores.NoPermitido(mensajeDelDominio));
         var cut = Panel();
         Boton(cut, "marcar").Click();
-        Rellenar(cut, _acta.DocumentoId);
+        await RellenarAsync(cut, _acta.DocumentoId);
 
         Boton(cut, "registrar").Click();
 
@@ -554,7 +564,7 @@ public class PanelRequerimientosContratoTests : BunitContext
         _mediador.RespuestaMarcar = Result.Fallo<Guid>(NoAplicaRequisitoErrores.ContratoCerrado);
         var cut = Panel();
         Boton(cut, "marcar").Click();
-        Rellenar(cut, _acta.DocumentoId);
+        await RellenarAsync(cut, _acta.DocumentoId);
 
         Boton(cut, "registrar").Click();
 

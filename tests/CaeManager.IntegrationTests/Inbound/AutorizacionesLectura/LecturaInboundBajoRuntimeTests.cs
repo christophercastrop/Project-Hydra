@@ -612,6 +612,9 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Quién lee mis documentos con el criterio de la lectura efectiva (hallazgo 11): si cada contrato vinculado da
             // lectura hoy por una Participación vigente; sin parámetros, el Tenant TEC sale del contexto firmado.
             ["app_inbound_tec_participacion_vigente"] = "",
+            // Asignar Trabajadores (revisión Codex de la PR #483): si un contrato vinculado admite asignaciones; el id solo
+            // filtra, el Tenant TEC sale del contexto firmado.
+            ["app_inbound_tec_participacion_asignable"] = "p_contrato uuid",
             // Cotejo de CIF del alta de una Empresa contratista (B-07): solo el CIF; el Tenant TCE sale del contexto firmado.
             ["app_inbound_empresa_por_cif"] = "p_cif text",
             // Señal sin datos X-3 (B-21a): el tipo y el id del objeto; el Tenant TEC sale del contexto firmado y los Tenants
@@ -629,6 +632,12 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             // Asignaciones confirmables (D2 y D7): las asignaciones de un contrato del Tenant TCE en los tres estados, con el gate
             // C1 a C3 y traza Asignaciones (DN-c); el Tenant TCE sale del contexto firmado y el contrato no lo elige.
             ["app_inbound_tce_asignaciones_del_contrato"] = "p_contrato uuid",
+            // Traza confirmada antes de entregar datos, PR 2 (AnadeLecturaAsignacionesConTestigo): la reserva del testigo y la
+            // lectura de asignaciones que solo entrega filas contra una reserva confirmada del mismo actor y contrato. Su
+            // consumidor es LectorAsignacionesContratoTceEnBase; el Tenant lector, el usuario y el Tenant de origen salen del
+            // contexto firmado, y ni el tipo, ni el contrato, ni el Documento, ni el testigo los eligen.
+            ["app_inbound_reservar_lectura"] = "p_tipo text, p_contrato uuid, p_documento uuid",
+            ["app_inbound_tce_asignaciones_del_contrato_v2"] = "p_contrato uuid, p_testigo uuid",
             // B-29: la Información del Centro que lee el Tenant TEC, el PDF de una versión y su acuse. El Tenant TEC y el usuario
             // salen del contexto firmado; la versión no los elige. Las consume LectorInformacionCentroTecEnBase (PR 2).
             ["app_inbound_tec_informacion_centro"] = "",
@@ -775,6 +784,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_contratos_vinculados()", "SELECT * FROM public.app_inbound_tec_contratos_vinculados()")]
     [InlineData("app_inbound_tec_decidir_contrato(uuid,boolean)", "SELECT public.app_inbound_tec_decidir_contrato(NULL, true)")]
     [InlineData("app_inbound_tec_participacion_vigente()", "SELECT * FROM public.app_inbound_tec_participacion_vigente()")]
+    [InlineData("app_inbound_tec_participacion_asignable(uuid)", "SELECT * FROM public.app_inbound_tec_participacion_asignable(NULL)")]
     [InlineData("app_inbound_empresa_por_cif(text)", "SELECT * FROM public.app_inbound_empresa_por_cif('B10380194')")]
     [InlineData("app_inbound_senalar(text,uuid)", "SELECT public.app_inbound_senalar('DocumentoSubido', NULL)")]
     [InlineData("app_inbound_vincular_contrato_por_cif(uuid,uuid)", "SELECT public.app_inbound_vincular_contrato_por_cif(NULL, NULL)")]
@@ -785,6 +795,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData("app_inbound_tec_informacion_centro()", "SELECT * FROM public.app_inbound_tec_informacion_centro()")]
     [InlineData("app_inbound_tec_archivo_informacion_centro(uuid)", "SELECT * FROM public.app_inbound_tec_archivo_informacion_centro(NULL)")]
     [InlineData("app_inbound_tec_acusar_informacion_centro(uuid,text,text)", "SELECT public.app_inbound_tec_acusar_informacion_centro(NULL, NULL, NULL)")]
+    [InlineData("app_inbound_reservar_lectura(text,uuid,uuid)", "SELECT public.app_inbound_reservar_lectura('Listado', NULL, NULL)")]
+    [InlineData("app_inbound_tce_asignaciones_del_contrato_v2(uuid,uuid)", "SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2(NULL, NULL)")]
     public async Task Sin_propietario_que_evita_rls_la_lectura_falla_cerrada(string firma, string consulta)
     {
         await using var conexion = new NpgsqlConnection(_cadena);

@@ -1,7 +1,17 @@
+using CaeManager.Domain.Common;
+
 namespace CaeManager.Domain.Inbound.AccesoFisico;
 
 public interface ICredencialAccesoRepository
 {
+    /// <summary>
+    /// Bloquea el contrato y la asignación del Trabajador hasta confirmar la escritura. Comunica a la operación
+    /// el Id del Cliente empresarial si ambos siguen vigentes tras la espera, o null en caso contrario.
+    /// </summary>
+    Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
+        Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+        Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken);
+
     /// <summary>
     /// La credencial con ese id en el Tenant TCE actual, con seguimiento, para modificarla. Si el contexto ya la tenía rastreada
     /// sin cambios, la relee de la base: la versión que compara el comando es la vigente, no la de una lectura anterior del mismo

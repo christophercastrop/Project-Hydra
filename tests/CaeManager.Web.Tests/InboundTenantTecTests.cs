@@ -112,6 +112,50 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task Requerimientos_ofrece_el_enlace_a_firmar_la_informacion_del_Centro_y_lleva_a_su_pantalla()
+    {
+        UsarSinBackend();
+
+        var cut = Render<Requerimientos>();
+        var enlace = cut.Find("[data-accion=firmar-informacion-centro]");
+
+        enlace.TextContent.Trim().Should().Be("Firmar información del Centro");
+        await enlace.ClickAsync(new MouseEventArgs());
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/informacion-centro-tec");
+    }
+
+    [Fact]
+    public void Requerimientos_no_ofrece_la_entrada_a_la_informacion_del_Centro_con_encargo_de_administracion_no_pleno()
+    {
+        UsarSinBackend();
+        var porEncargo = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim(CaeManager.Web.Services.RolEfectivoDelWorkspaceMiddleware.TipoClaimEncargoAdministracion, "1")],
+            "prueba"));
+
+        var cut = Render<Requerimientos>(p => p.AddCascadingValue(
+            Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(porEncargo))));
+
+        cut.FindAll("[data-accion=firmar-informacion-centro]").Should().BeEmpty("el área entera queda fuera del encargo no pleno");
+        cut.Find("h1").TextContent.Should().Contain("Requerimientos");
+    }
+
+    [Fact]
+    public void Requerimientos_ofrece_la_entrada_a_la_informacion_del_Centro_con_encargo_pleno()
+    {
+        UsarSinBackend();
+        var pleno = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [
+                new System.Security.Claims.Claim(CaeManager.Web.Services.RolEfectivoDelWorkspaceMiddleware.TipoClaimEncargoAdministracion, "1"),
+                new System.Security.Claims.Claim(CaeManager.Web.Services.RolEfectivoDelWorkspaceMiddleware.TipoClaimEncargoPleno, "1"),
+            ],
+            "prueba"));
+
+        var cut = Render<Requerimientos>(p => p.AddCascadingValue(
+            Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(pleno))));
+
+        cut.FindAll("[data-accion=firmar-informacion-centro]").Should().ContainSingle();
+    }
+    [Fact]
     public void Requerimientos_pinta_pestañas_por_Cliente_empresarial_franja_de_estados_y_las_acciones_de_cada_fila()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
@@ -427,8 +471,13 @@ public sealed class InboundTenantTecTests : BunitContext
             return Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
         }
 
-        public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-            Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
+        public List<(Guid TenantTce, Guid Revocacion)> Restablecidos { get; } = [];
+
+        public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default)
+        {
+            Restablecidos.Add((clienteEmpresarialId, revocacionId));
+            return Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
+        }
 
         public Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default)
         {
@@ -443,9 +492,12 @@ public sealed class InboundTenantTecTests : BunitContext
             new LecturaClienteTec(OtroClienteEmpresarialId, "Logística Delta Sur S.A.", 2, ["Planta Zaragoza Norte", "Almacén Plaza"], 24, 6,
                 new DateTimeOffset(2026, 11, 12, 9, 30, 0, TimeSpan.Zero), null,
                 concedida ? EstadoLecturaClienteTec.Lee : EstadoLecturaClienteTec.SinAutorizacion),
-            new LecturaClienteTec(Guid.NewGuid(), "Frío Industrial Cierzo S.L.", 1, ["Planta Cierzo"], 3, 1, null, new DateOnly(2026, 10, 1),
-                EstadoLecturaClienteTec.RevocadaPorTi),
+            new LecturaClienteTec(ClienteRevocadoId, "Frío Industrial Cierzo S.L.", 1, ["Planta Cierzo"], 3, 1, null, new DateOnly(2026, 10, 1),
+                EstadoLecturaClienteTec.RevocadaPorTi, RevocacionMostradaId),
         ]);
+
+    private static readonly Guid ClienteRevocadoId = Guid.NewGuid();
+    private static readonly Guid RevocacionMostradaId = Guid.NewGuid();
 
     public static TheoryData<EstadoLecturaClienteTec, string> EstadosQueNoLeen => new()
     {
@@ -632,6 +684,20 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").Click();
 
         doble.Revocados.Should().Equal(OtroClienteEmpresarialId);
+    }
+
+    [Fact]
+    public void QuienLee_autorizar_restablece_exactamente_la_revocacion_que_muestra_la_fila()
+    {
+        // E03: «Autorizar» envía la revocación vista, no «la vigente»; si ya no lo es, el Command no cierra otra posterior.
+        var doble = new QuienLeeDoble(Panorama());
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+
+        cut.FindAll("tbody tr").Single(f => f.TextContent.Contains("Frío Industrial Cierzo S.L.")).QuerySelectorAll("button")
+            .Single(b => b.TextContent.Trim() == "Autorizar").Click();
+
+        doble.Restablecidos.Should().Equal((ClienteRevocadoId, RevocacionMostradaId));
     }
 
     [Fact]

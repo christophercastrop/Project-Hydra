@@ -55,9 +55,14 @@ public class PanelCredencialesContratoTests : BunitContext
         new(Guid.NewGuid(), EstadoCredencialAcceso.Revocada, serie, Leido.AddDays(-30), new DateTime(2026, 11, 28, 9, 0, 0, DateTimeKind.Utc),
             MotivoRevocacionCredencial.PerdidaOExtravio, null, Guid.NewGuid());
 
+    /// <summary>Con una credencial Emitida, la lectura ofrece regenerar y revocar salvo que se diga otra cosa (R4-01).</summary>
     private static TrabajadorCredencialDto Fila(
-        Guid trabajador, string nombre, EstadoAptitudInbound? acceso, CredencialResumenDto? credencial, bool validado = true) =>
-        new(TenantTec, trabajador, nombre, validado, acceso, credencial);
+        Guid trabajador, string nombre, EstadoAptitudInbound? acceso, CredencialResumenDto? credencial, bool validado = true,
+        bool? regenerar = null, bool? revocar = null)
+    {
+        var emitida = credencial is { Estado: EstadoCredencialAcceso.Emitida };
+        return new(TenantTec, trabajador, nombre, validado, acceso, credencial, regenerar ?? emitida, revocar ?? emitida);
+    }
 
     /// <summary>La ficha del tablero 3.1: sin emitir, emitida, revocada, en tolerancia y sin documentos validados.</summary>
     private static CredencialesContratoDto Ficha(bool puedeGestionar = true) => new(puedeGestionar, Leido,
@@ -128,6 +133,28 @@ public class PanelCredencialesContratoTests : BunitContext
         var menu = cut.Find("[role=menu]");
         menu.GetAttribute("aria-label").Should().Be("Credencial · serie 1");
         menu.QuerySelectorAll("[role=menuitem]").Select(i => i.TextContent.Trim()).Should().Equal("Regenerar credencial", "Revocar credencial");
+    }
+
+    /// <summary>
+    /// R4-01: la lectura dice qué acepta el Command. Una credencial Emitida que sostiene otra Asignación de Cartera no ofrece ni
+    /// regenerar ni revocar (sin menú y sin «Emitir credencial»); si solo cabe revocar, el menú solo lleva revocar.
+    /// </summary>
+    [Fact]
+    public async Task El_menu_de_la_fila_solo_ofrece_las_acciones_que_la_lectura_permite()
+    {
+        _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+        [
+            Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Emitida(CredencialSara, 1), regenerar: false, revocar: false),
+            Fila(Elena, "Elena Marco Usón", EstadoAptitudInbound.Apto, Emitida(Guid.NewGuid(), 2), regenerar: false, revocar: true),
+        ]);
+        var cut = Panel();
+
+        var sara = FilaDe(cut, Sara);
+        sara.TextContent.Should().Contain("Emitida · serie 1");
+        sara.QuerySelectorAll("button").Should().BeEmpty("ni menú ni «Emitir credencial»: la credencial está Emitida y no es de su cartera");
+
+        await FilaDe(cut, Elena).QuerySelector("button[aria-haspopup=menu]")!.ClickAsync(new MouseEventArgs());
+        cut.Find("[role=menu]").QuerySelectorAll("[role=menuitem]").Select(i => i.TextContent.Trim()).Should().Equal("Revocar credencial");
     }
 
     // ------------------------------------------------------------ Tablero 3.5: estados

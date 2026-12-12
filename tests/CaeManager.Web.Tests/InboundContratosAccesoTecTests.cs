@@ -446,6 +446,18 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         (await adaptador.ConfirmarClienteAsync(ConservasId)).Mensaje.Should().Be("Ya habías confirmado a este Cliente.");
     }
 
+    /// <summary>Regla n.º 2 (R1-05): el par se rechazó con la vista abierta; el toast dice lo mismo que la fila declinada.</summary>
+    [Fact]
+    public async Task El_adaptador_traduce_el_par_rechazado_al_texto_de_confirmar_antes_al_Cliente()
+    {
+        var adaptador = Adaptador(new MediadorFijo(
+            Result.Fallo<DecisionTenantTceDto>(DecisionesTenantTecErrores.YaDecidido),
+            Result.Fallo<ResultadoDecisionContratoTec>(DecisionesTenantTecErrores.ConfirmaAntesAlCliente)));
+
+        (await adaptador.AceptarContratoAsync(VigoId))
+            .Should().Be(new RespuestaDecisionTec(ResultadoAccionTec.Error, "Confirma antes al Cliente"));
+    }
+
     private static TenantTceQuienLeeDto Par(Guid id, string? nombre, EstadoConfirmacionPar confirmacion, params ContratoQuienLeeDto[] contratos) =>
         new(id, nombre, null, confirmacion, 0, null, contratos, EstadoLecturaTenantTce.SinConfirmar);
 
@@ -559,7 +571,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
 
         public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) => throw new NotSupportedException();
 
-        public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) => throw new NotSupportedException();
     }

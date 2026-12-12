@@ -5,17 +5,13 @@ using CaeManager.Application.Comercial.LineaOutbound;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
-using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
-using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
-using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.AccesoFisico;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Pages;
-using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Services.Autorizacion;
 using FluentAssertions;
 using MediatR;
@@ -37,7 +33,6 @@ public class BitacoraIngresosPantallaTests : BunitContext
 {
     private static readonly Guid CentroId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001");
     private static readonly Guid EmpresaId = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
-    private static readonly Guid ClienteId = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
 
     public BitacoraIngresosPantallaTests()
     {
@@ -91,13 +86,16 @@ public class BitacoraIngresosPantallaTests : BunitContext
             return (TResponse)(request switch
             {
                 ObtenerBitacoraIngresosQuery when FallaLaBitacora => throw new InvalidOperationException("sin bitácora"),
+                ObtenerBitacoraIngresosQuery { SoloOpciones: true } => new BitacoraIngresosDto(
+                    new ResultadoPaginado<IngresoBitacoraDto>([], 0, 1, 25), 0)
+                {
+                    Centros = [new(CentroId, "Planta Zaragoza Norte"), new(Guid.NewGuid(), "Nave sur")],
+                    EmpresasContratistas = [new(EmpresaId, "Montajes Moncayo S.L."), new(Guid.NewGuid(), "Instalaciones del Sur")],
+                },
                 ObtenerBitacoraIngresosQuery q => new BitacoraIngresosDto(
                     new ResultadoPaginado<IngresoBitacoraDto>(Selector?.Invoke(q) ?? Ingresos, Total, q.Pagina, q.TamanoPagina), SinSalida),
                 ObtenerInformePermanenciaQuery => Informe,
-                ObtenerContratosAccesoQuery => (object)(IReadOnlyList<ContratoAccesoDto>)[Contrato()],
-                ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
-                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
-                ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
+                ObtenerPerfilVocabularioActualQuery => (object)PerfilVocabularioTenant.Consultora,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             });
         }
@@ -118,10 +116,6 @@ public class BitacoraIngresosPantallaTests : BunitContext
         public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
             where TNotification : INotification => Task.CompletedTask;
     }
-
-    private static ContratoAccesoDto Contrato() =>
-        new(Guid.NewGuid(), ClienteId, CentroId, EmpresaId, new DateOnly(2020, 1, 1), null, null, true, true, null,
-            Guid.NewGuid(), EstadoContratoAcceso.Activo, TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, 10, null, "Cupo acordado", []);
 
     private sealed class AntiforgeryFalso : AntiforgeryStateProvider
     {
@@ -145,7 +139,6 @@ public class BitacoraIngresosPantallaTests : BunitContext
         Services.AddScoped<ToastService>();
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
         Services.AddScoped<ICurrentUserService, UsuarioActualFalso>();
-        Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddSingleton<AntiforgeryStateProvider>(new AntiforgeryFalso());
         return mediador;
     }
@@ -297,6 +290,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cut.WaitForAssertion(() => cut.Find("a[download]").GetAttribute("href").Should().Be(BitacoraIngresosEndpoints.RutaExcel),
             TimeSpan.FromSeconds(5));
         cut.FindComponent<CabeceraListado>().Instance.Menu.Should().NotBeNull("al volver a cargar, la exportación vuelve");
+        Pastilla(cut, "Empresa contratista").Instance.Opciones.Should().NotBeEmpty("al volver a cargar, también vuelven los filtros");
     }
 
     // ------------------------------------------------------------ Filtros
@@ -321,13 +315,14 @@ public class BitacoraIngresosPantallaTests : BunitContext
     }
 
     [Fact]
-    public void Las_opciones_de_Centro_y_Empresa_salen_de_los_contratos_de_acceso_visibles()
+    public void Las_opciones_de_Centro_y_Empresa_incluyen_ingresos_que_no_estan_en_la_pagina()
     {
-        Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)]);
+        var mediador = Preparar([Ingreso("Ana Pérez", DateTime.UtcNow, null)], total: 25);
         var cut = Cargada();
 
-        Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Texto).Should().Equal("Planta Zaragoza Norte");
-        Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Equal("Montajes Moncayo S.L.");
+        Pastilla(cut, "Centro").Instance.Opciones.Select(o => o.Texto).Should().Equal("Nave sur", "Planta Zaragoza Norte");
+        Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Equal("Instalaciones del Sur", "Montajes Moncayo S.L.");
+        mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Should().BeEmpty();
     }
 
     [Fact]

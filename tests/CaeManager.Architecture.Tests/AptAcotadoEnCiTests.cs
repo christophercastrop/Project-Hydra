@@ -251,6 +251,81 @@ public class AptAcotadoEnCiTests
     }
 
     /// <summary>
+    /// actions/runner-images#15501 (2026-12-10): la imagen ubuntu26/20261207.23 arranca
+    /// en algunos runners con <c>ubuntu.sources</c> vacío, y apt solo veía
+    /// packages.microsoft.com. Antes de la sonda de Azure y de cualquier camino que
+    /// ejecute apt, la acción llama a <c>fuentes-ubuntu.sh</c>, que pregunta a apt qué
+    /// fuentes activas de origen Ubuntu ve y, si no ve ninguna, rehace las dos estrofas
+    /// con el Signed-By del llavero de Ubuntu; falla cerrada si apt sigue sin ver el
+    /// codename y su <c>-security</c>.
+    ///
+    /// <para>
+    /// Este test lee el texto; el comportamiento (vacío, <c>Enabled: no</c>, terceros,
+    /// duplicados y las mutaciones de <c>-security</c> y de origen) lo prueba
+    /// <c>fuentes-ubuntu.tests.sh</c> con apt de verdad en el job de guiones del CI, y
+    /// este test exige que ese job lo ejecute.
+    /// </para>
+    /// </summary>
+    [Fact]
+    public void Unas_fuentes_de_Ubuntu_vacias_se_rehacen_firmadas_antes_de_ejecutar_apt()
+    {
+        var raiz = RaizDelRepositorio();
+        var carpeta = Path.Combine(raiz, ".github", "actions", "apt-acotado");
+        var accion = LineasSinComentario(Path.Combine(carpeta, "action.yml"));
+        var guion = LineasSinComentario(Path.Combine(carpeta, "fuentes-ubuntu.sh"));
+        var pruebas = File.ReadAllText(Path.Combine(carpeta, "fuentes-ubuntu.tests.sh"));
+        var ci = File.ReadAllLines(Path.Combine(raiz, ".github", "workflows", "ci.yml"));
+
+        var indiceConfiguracion = accion.FindIndex(l => l.StartsWith("escribir_conf_apt || {", StringComparison.Ordinal));
+        var indiceFuentes = accion.FindIndex(l => l == "bash \"$GITHUB_ACTION_PATH/fuentes-ubuntu.sh\" \"$VERSION_CODENAME\" \\");
+        var indiceSondaAzure = accion.FindIndex(l => l.StartsWith("if ! responde_200 \"$sonda\"", StringComparison.Ordinal));
+
+        indiceFuentes.Should().BeGreaterThan(indiceConfiguracion,
+            "las fuentes se rehacen ya con la configuración acotada escrita");
+        indiceFuentes.Should().BeLessThan(indiceSondaAzure,
+            "las fuentes se rehacen antes de cualquier camino que llegue a ejecutar apt");
+        accion[indiceFuentes + 1].Should().StartWith("|| {").And.Contain("exit 1", "sin fuentes de Ubuntu no se ejecuta apt");
+
+        // Codex r1 y r2 (#449): «hay Ubuntu» lo decide apt (fuentes activas de cualquier
+        // fichero), solo con origen Ubuntu (incluidos los espejos de reserva de la propia
+        // acción) y con las dos suites; no cualquier línea deb ni cualquier URIs:.
+        guion.Should().Contain("--format '$(TARGET_OF) $(IDENTIFIER) $(RELEASE) $(SITE)'",
+            "la detección pregunta a apt qué índices descargaría, no lee un solo fichero");
+        guion.Should().Contain("[[ \"$1\" =~ ^https?://(([a-z0-9-]+\\.)*archive|security)\\.ubuntu\\.com/ubuntu/?$ ]] && return 0",
+            "solo un origen de archive o security.ubuntu.com cuenta como Ubuntu");
+        guion.Should().Contain("[ \"$1\" = \"mirror+file:${espejos}\" ] && return 0",
+            "el mirror+file de la imagen cuenta como Ubuntu");
+        guion.Should().Contain(l => l.Contains("\"$dir/elegir-espejo.sh\"", StringComparison.Ordinal),
+            "los espejos de reserva que pone la propia acción cuentan como Ubuntu");
+        guion.Should().Contain("sirve \"$todos\" \"$codename\" && sirve \"$todos\" \"${codename}-security\" && exit 0",
+            "solo si apt ya ve las dos suites desde Ubuntu no se escribe nada");
+        guion.Should().Contain("otros=\"$(indices -o \"Dir::Etc::sourceparts=${aparte}/\")\" || fallar \"apt-get indextargets no pudo leer las demás fuentes.\"",
+            "lo que ya sirven otros ficheros no se vuelve a escribir");
+
+        guion.Should().Contain("llavero=\"${LLAVERO_UBUNTU:-/usr/share/keyrings/ubuntu-archive-keyring.gpg}\"",
+            "las fuentes rehechas usan el llavero de Ubuntu de la imagen");
+        guion.Count(l => l.Contains("\"Signed-By: ${llavero}\"", StringComparison.Ordinal)).Should().Be(2,
+            "cada una de las dos estrofas, la principal y la de security, lleva su firma");
+        guion.Should().Contain(l => l.Contains("\"Suites: ${codename}-security\"", StringComparison.Ordinal),
+            "la estrofa de security sirve el pocket de security");
+        guion.Should().Contain(l => l.StartsWith("[ -s \"$llavero\" ] || fallar", StringComparison.Ordinal),
+            "sin el llavero no se escriben unas fuentes que apt no podría verificar");
+        guion.Should().Contain("sirve \"$todos\" \"$codename\" && sirve \"$todos\" \"${codename}-security\" \\",
+            "tras rehacerlas, apt tiene que ver el codename y su security desde un origen Ubuntu");
+
+        // Con Ubuntu entero en otro fichero no hay nada que reescribir en ubuntu.sources:
+        // la acción sigue con esas fuentes en vez de abortar (Codex r2).
+        accion.Should().Contain("if ! grep -q '^URIs:' \"$fuentes\" 2>/dev/null; then",
+            "apuntar_fuentes_a no aborta cuando Ubuntu se sirve desde otro fichero");
+
+        pruebas.Should().Contain("mutación -security→-updates", "el test de comportamiento cubre el cambio de pocket");
+        pruebas.Should().Contain("mutación terceros-como-Ubuntu", "el test de comportamiento cubre la confusión de origen");
+        pruebas.Should().Contain("apuntar_fuentes_a", "el test de comportamiento ejecuta también la reescritura de la acción");
+        ci.Should().Contain(l => l.Trim() == "run: bash .github/actions/apt-acotado/fuentes-ubuntu.tests.sh",
+            "el CI ejecuta el test de comportamiento con apt de verdad");
+    }
+
+    /// <summary>
     /// Codex r2 (#2168): <c>curl -f</c> sin <c>-L</c> da por buena una respuesta 3xx, así
     /// que se podía elegir un espejo cuyos InRelease no se habían alcanzado. Cada sonda
     /// (la de Azure en la acción, la lista de espejos y la del job de imagen) exige un

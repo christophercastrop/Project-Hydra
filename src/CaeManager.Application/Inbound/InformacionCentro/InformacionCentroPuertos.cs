@@ -135,12 +135,14 @@ public static class ArchivosInformacionCentro
     /// Guarda el PDF en una clave nueva y devuelve lo que se publica; null, sin guardar nada, si no es un PDF válido. Si la
     /// clave que devuelve el almacén no fuera de la carpeta del Tenant propietario del Centro (el Tenant activo no es el del
     /// Centro), la borra y devuelve null. Quien llama retiene <paramref name="contenido"/> con su propia reserva del presupuesto
-    /// de memoria mientras dura la llamada: se guarda con <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>, sin
-    /// copiarlo y sin esperar hueco (<see cref="PresupuestoMemoriaAgotadoException"/> en el acto si no cabe el cifrado).
+    /// de memoria; aquí esa misma reserva crece hasta cubrir el cifrado (<see cref="FlujoConReservaDeGuardado.Prestar"/>) y se
+    /// presta al almacén hasta terminar la escritura; con éxito o sin él, vuelve a cubrir solo el PDF antes de salir de aquí.
+    /// Quien llama la sigue reteniendo y la devuelve él.
     /// </summary>
+    /// <exception cref="PresupuestoMemoriaAgotadoException">Sin hueco ahora para el cifrado: no se guarda nada.</exception>
     public static async Task<VersionInformacionCentro.ArchivoPublicado?> GuardarSiEsValidoAsync(
         byte[] contenido, string nombreArchivo, Guid tenantPropietarioId, IFileStorageService almacen,
-        CancellationToken cancellationToken)
+        ReservaMemoriaDocumentos reservaGuardado, CancellationToken cancellationToken)
     {
         if (contenido is null || contenido.Length == 0 || contenido.Length > LimitesArchivoSubido.TamanoMaximoBytes
             || string.IsNullOrWhiteSpace(nombreArchivo) || !EsPdf(nombreArchivo)
@@ -148,9 +150,20 @@ public static class ArchivosInformacionCentro
             return null;
 
         var nombre = nombreArchivo.Trim();
-        // Quien publica retiene el PDF con su reserva del presupuesto durante el Command, para recuperarlo si se rechaza: el
-        // almacén lo cifra sin copiarlo y, sin hueco para el cifrado, falla en el acto en vez de esperar con ella retenida.
-        var clave = await almacen.GuardarContenidoReservadoAsync(contenido, nombre, cancellationToken);
+        string clave;
+        using (var flujo = FlujoConReservaDeGuardado.Prestar(contenido, reservaGuardado))
+        {
+            try
+            {
+                clave = await almacen.GuardarAsync(flujo, nombre, cancellationToken);
+            }
+            finally
+            {
+                // El suplemento del cifrado se devuelve al terminar la escritura, no al terminar el Command (Codex, #534
+                // ronda 1): mientras se confirma en base de datos solo se retiene el PDF, que sigue siendo de quien llama.
+                reservaGuardado.ReducirA(contenido.LongLength);
+            }
+        }
 
         if (!EsPdf(clave) || !ClavesDeAlmacen.EsDeLaCarpetaDelTenant(clave, tenantPropietarioId))
         {

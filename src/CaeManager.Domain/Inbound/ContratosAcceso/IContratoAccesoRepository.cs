@@ -4,6 +4,16 @@ public interface IContratoAccesoRepository
 {
     Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// El contrato, leído después de bloquear su fila con FOR SHARE dentro de la transacción del Command. Es para los
+    /// escritores que exigen el contrato abierto y escriben en otra entidad («No aplica», ajustes de requisito y
+    /// Actividades): cualquier UPDATE de la fila del contrato (finalizar, cancelar, eliminar, rechazar o cambiar su fin)
+    /// espera a que el escritor confirme, y un cierre en curso hace esperar al escritor, que después lee el contrato ya
+    /// cerrado y lo rechaza. No cambia la Version del contrato. Sin una transacción abierta lanza, porque el bloqueo se
+    /// soltaría al terminar la orden.
+    /// </summary>
+    Task<ContratoAcceso?> ObtenerBloqueandoCierreAsync(Guid id, CancellationToken cancellationToken = default);
+
     Task<ContratoAcceso?> ObtenerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     void Agregar(ContratoAcceso contrato);

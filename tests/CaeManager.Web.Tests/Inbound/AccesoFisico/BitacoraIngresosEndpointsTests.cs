@@ -4,9 +4,11 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Web.Exportacion;
 using CaeManager.Web.Features.Inbound.AccesoFisico;
 using CaeManager.Web.Features.Inbound.AccesoFisico.Recursos;
 using CaeManager.Web.Reportes;
+using PdfSharp.Drawing;
 using PdfSharp.Fonts;
 using ClosedXML.Excel;
 using FluentAssertions;
@@ -351,14 +353,67 @@ public class BitacoraIngresosEndpointsTests
     }
 
     [Fact]
-    public void Un_nombre_largo_se_recorta_sin_partir_un_par_sustituto()
+    public void El_PDF_ajusta_el_nombre_por_anchura_sin_partir_un_par_sustituto_ni_recortar_letras_estrechas()
     {
-        var nombre = new string('a', 20) + "\U0001F600" + "bbbb";
-        var grupo = new ResumenPermanenciaDto(null, nombre, 1, 0.1m, TimeSpan.FromHours(1), 1, 0);
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        using var documento = new PdfSharp.Pdf.PdfDocument();
+        using var graficos = XGraphics.FromPdfPage(documento.AddPage());
+        var fuente = new XFont(EmbeddedFontResolver.NombreFuente, 9, XFontStyleEx.Regular);
+        var prefijo = new string('W', 12);
+        var estrecho = new string('i', 40);
+        var nombres = new[] { new string('W', 22), prefijo + "\U0001F600" + "bbbb", estrecho };
+        var filas = nombres.Select(nombre => BitacoraIngresosEndpoints.FilaResumen(
+            new ResumenPermanenciaDto(null, nombre, 1, 0.1m, TimeSpan.FromHours(1), 1, 0),
+            BitacoraIngresosUi.Agrupacion.Trabajador, new TextosQueDevuelvenLaClave())).ToList();
+        filas.Select(f => f[0]).Should().Equal(nombres, "el generador necesita los nombres completos para medirlos");
 
-        BitacoraIngresosEndpoints.FilaResumen(grupo, BitacoraIngresosUi.Agrupacion.Trabajador, new TextosQueDevuelvenLaClave())[0]
-            .Should().Be(new string('a', 20) + "…");
+        const double disponible = 125 - 4;
+        graficos.MeasureString(prefijo + "…", fuente).Width.Should().BeLessThanOrEqualTo(disponible);
+        graficos.MeasureString(prefijo + "W…", fuente).Width.Should().BeGreaterThan(disponible);
+        graficos.MeasureString(prefijo + "\U0001F600…", fuente).Width.Should().BeGreaterThan(disponible);
+        graficos.MeasureString(estrecho, fuente).Width.Should().BeLessThanOrEqualTo(disponible);
+
+        string[] cabeceras = ["A", "B", "C", "D", "E", "F"];
+        double[] anchos = [125, 100, 65, 70, 75, 80];
+        var real = GeneradorPdfResumenPermanencia.Generar("T", "S", cabeceras, anchos, filas);
+        filas[0][0] = filas[1][0] = prefijo + "…";
+        var referencia = PdfDeListado.Generar("T", "S", cabeceras, anchos, filas);
+        Dibujo(real).Should().Equal(Dibujo(referencia));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void El_PDF_parte_las_notas_por_el_ancho_entre_margenes_sin_perder_texto(bool conEspacios)
+    {
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+        using var documento = new PdfSharp.Pdf.PdfDocument();
+        var pagina = documento.AddPage();
+        using var graficos = XGraphics.FromPdfPage(pagina);
+        var fuente = new XFont(EmbeddedFontResolver.NombreFuente, 9, XFontStyleEx.Regular);
+        var disponible = pagina.Width.Point - 2 * 40;
+        var capacidad = (int)(disponible / graficos.MeasureString("W", fuente).Width);
+        var linea = new string('W', conEspacios ? capacidad * 2 / 3 : capacidad);
+        var separador = conEspacios ? " " : "";
+        var nota = linea + separador + linea + separador + linea;
+        graficos.MeasureString(linea, fuente).Width.Should().BeLessThanOrEqualTo(disponible);
+        graficos.MeasureString(linea + separador + (conEspacios ? linea : "W"), fuente).Width.Should().BeGreaterThan(disponible);
+
+        var real = GeneradorPdfResumenPermanencia.Generar("T", "S", ["A"], [125], [], [nota]);
+        var referencia = PdfDeListado.Generar("T", "S", ["A"], [125], [], [linea, linea, linea]);
+        Dibujo(real).Should().Equal(Dibujo(referencia));
+    }
+
+    // Compara las instrucciones de dibujo con las de una tabla sin ajuste y con los cortes ya hechos.
+    // Los metadatos del documento (identificador y fecha de creación) no forman parte de la comparación.
+    private static byte[] Dibujo(byte[] pdf)
+    {
+        using var flujo = new MemoryStream(pdf);
+        using var documento = PdfSharp.Pdf.IO.PdfReader.Open(flujo, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
+        documento.PageCount.Should().Be(1);
+        return documento.Pages[0].Contents.CreateSingleContent().Stream!.Value;
+    }
+
     [Fact]
     public void El_generador_del_PDF_dibuja_las_notas_bajo_la_tabla_y_las_pasa_a_otra_pagina_si_no_caben()
     {
