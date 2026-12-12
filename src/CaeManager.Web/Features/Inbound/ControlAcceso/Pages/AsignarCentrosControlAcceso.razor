@@ -15,12 +15,13 @@
 @using MediatR
 @implements IDisposable
 @inject Microsoft.Extensions.Localization.IStringLocalizer<TextosControlAcceso> Textos
+@inject Microsoft.Extensions.Localization.IStringLocalizer<CaeManager.Web.Recursos.TextosComunes> Comunes
 
 <LimiteDeErrores Pagina="this">
 <PageTitle>@Textos["AsignarTitulo", _nombre] — @Marca.Nombre</PageTitle>
 <TituloDePaginaSinPrerender Titulo="@($"{Textos["AsignarTitulo", _nombre].Value} — {Marca.Nombre}")" />
 
-<ModalFormulario Visible="_visible" VisibleChanged="@(v => { if (!v) Cerrar(); })"
+<ModalFormulario @key="UsuarioId" Visible="_visible" VisibleChanged="@(v => { if (!v) Cerrar(); })"
                  Titulo="@Textos["AsignarTitulo", _nombre]"
                  HayCambios="() => HayCambios" Guardando="_guardando" MensajeError="@_error"
                  Cargando="_cargando" MotivoCargando="@Textos["AsignarCargando"].Value"
@@ -56,9 +57,10 @@
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
     [Inject] private ToastService Toasts { get; set; } = default!;
 
-    private readonly CancellationTokenSource _ciclo = new();
+    private CancellationTokenSource? _ciclo;
+    private Guid? _cuenta;
     private IReadOnlyList<CentroSelectorDto> _asignables = [];
-    private readonly HashSet<Guid> _guardados = [];
+    private readonly HashSet<Guid> _seleccionDePartida = [];
     private readonly HashSet<Guid> _marcados = [];
     private string _nombre = string.Empty;
     private bool _visible = true;
@@ -68,8 +70,8 @@
 
     // Con la pantalla ya cerrada (_visible a falso) no queda nada que perder: Cerrar() navega justo después de cerrarla, y el aviso de
     // cambios sin guardar del kit consulta esta función en ese momento, cuando su propio Visible aún no se ha repintado. Sin esto,
-    // tras guardar (_guardados no se actualiza) o tras descartar (_marcados conserva lo marcado) el aviso detenía la navegación a /usuarios.
-    private bool HayCambios => _visible && !_guardados.SetEquals(_marcados);
+    // tras guardar o descartar, la diferencia con la selección de partida detenía la navegación a /usuarios.
+    private bool HayCambios => _visible && !_seleccionDePartida.SetEquals(_marcados);
 
     private RenderFragment SinAsignables => builder =>
     {
@@ -86,11 +88,31 @@
         : !HayCambios ? Textos["AsignarSinCambios"].Value
         : null;
 
-    protected override async Task OnInitializedAsync()
+    private void LimpiarSeleccion()
     {
+        _asignables = [];
+        _seleccionDePartida.Clear();
+        _marcados.Clear();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_cuenta == UsuarioId) return;
+        CancelarCiclo();
+        _ciclo = new();
+        var token = _ciclo.Token;
+        var usuarioId = UsuarioId;
+        _cuenta = usuarioId;
+        LimpiarSeleccion();
+        _nombre = string.Empty;
+        _error = null;
+        _visible = true;
+        _guardando = false;
+        _cargando = true;
         try
         {
-            var cuenta = await Mediator.Send(new ObtenerCuentaUsuarioQuery(UsuarioId), _ciclo.Token);
+            var cuenta = await Mediator.Send(new ObtenerCuentaUsuarioQuery(usuarioId), token);
+            if (token.IsCancellationRequested) return;
             if (cuenta.EsFallido || !cuenta.Valor.Roles.Contains(AutoridadSobreCuentas.RolControlAcceso))
             {
                 _error = Textos["AsignarCuentaNoValida"].Value;
@@ -98,12 +120,20 @@
             }
 
             _nombre = cuenta.Valor.NombreCompleto;
-            var centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery(), _ciclo.Token);
-            var asignados = await Mediator.Send(new ObtenerCentrosDeControlAccesoDeUsuarioQuery(UsuarioId), _ciclo.Token);
+            if (!cuenta.Valor.Activa)
+            {
+                _error = Comunes["LimiteErroresCompacto"].Value;
+                return;
+            }
+
+            var centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery(), token);
+            if (token.IsCancellationRequested) return;
+            var asignados = await Mediator.Send(new ObtenerCentrosDeControlAccesoDeUsuarioQuery(usuarioId), token);
+            if (token.IsCancellationRequested) return;
             _asignables = centros;
             foreach (var a in asignados)
             {
-                _guardados.Add(a.CentroId);
+                _seleccionDePartida.Add(a.CentroId);
                 _marcados.Add(a.CentroId);
             }
         }
@@ -113,16 +143,17 @@
         }
         catch (Exception)
         {
-            _error = Textos["AsignarErrorCarga"].Value;
+            if (!token.IsCancellationRequested) _error = Textos["AsignarErrorCarga"].Value;
         }
         finally
         {
-            _cargando = false;
+            if (!token.IsCancellationRequested) _cargando = false;
         }
     }
 
     private void Alternar(Guid centroId, bool marcado)
     {
+        if (_cargando || _guardando || _asignables.Count == 0) return;
         _error = null;
         if (marcado)
             _marcados.Add(centroId);
@@ -143,21 +174,25 @@
 
     private async Task GuardarAsync()
     {
-        if (_guardando) return;
+        if (_guardando || _cargando || _asignables.Count == 0 || _ciclo is null) return;
         if (!HayCambios)
         {
             Cerrar();
             return;
         }
 
+        var token = _ciclo.Token;
         _guardando = true;
         _error = null;
         try
         {
             var resultado = await Mediator.Send(
-                new AsignarCentrosControlAccesoCommand(UsuarioId, _marcados.ToList()), _ciclo.Token);
+                new AsignarCentrosControlAccesoCommand(UsuarioId, _marcados.ToList(), _seleccionDePartida.ToList()), token);
+            if (token.IsCancellationRequested) return;
             if (resultado.EsFallido)
             {
+                if (resultado.Error.Equals(ControlAccesoErrores.CambioConcurrente))
+                    LimpiarSeleccion();
                 _error = resultado.Error.Mensaje;
                 return;
             }
@@ -172,13 +207,15 @@
         }
         finally
         {
-            _guardando = false;
+            if (!token.IsCancellationRequested) _guardando = false;
         }
     }
 
-    public void Dispose()
+    private void CancelarCiclo()
     {
-        _ciclo.Cancel();
-        _ciclo.Dispose();
+        _ciclo?.Cancel();
+        _ciclo?.Dispose();
     }
+
+    public void Dispose() => CancelarCiclo();
 }

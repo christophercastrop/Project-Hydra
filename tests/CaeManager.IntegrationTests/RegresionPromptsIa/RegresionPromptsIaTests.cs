@@ -1,6 +1,8 @@
+using System.Globalization;
 using CaeManager.Application.DocumentosIa.Common;
 using CaeManager.Infrastructure.AsistenteIa;
 using FluentAssertions;
+using FluentAssertions.Execution;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -67,6 +69,14 @@ public class RegresionPromptsIaTests
                 : string.Empty);
 
         var extraido = resultado.Valor;
+
+        // Todas las comprobaciones en un ámbito y con lo que dijo el modelo: cada
+        // ejecución gasta saldo y no se puede repetir igual, así que un fallo tiene
+        // que contar de una vez si cayó solo la confianza o también los campos, y por qué.
+        using var ambito = new AssertionScope();
+        ambito.AddReportable("modelo", extraido.ModeloExacto ?? "(sin informar)");
+        ambito.AddReportable("confianza", extraido.ConfianzaGeneral.ToString(CultureInfo.InvariantCulture));
+        ambito.AddReportable("notas del modelo", extraido.NotasValidacion ?? "(sin notas)");
 
         // Umbral deliberadamente bajo (ver DocumentoCorpusIa.ConfianzaMinimaEsperada):
         // el objetivo no es afinar el modelo, es detectar una caída brusca de

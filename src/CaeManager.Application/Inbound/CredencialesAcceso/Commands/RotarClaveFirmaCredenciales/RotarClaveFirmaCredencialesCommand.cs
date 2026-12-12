@@ -35,14 +35,12 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveF
 /// </para>
 ///
 /// <para>
-/// <b>Límites aceptados del reintento.</b> (1) Una rotación ordinaria borra del fichero la clave retirada que nunca firmó, y
+/// Si se pierde la respuesta del COMMIT, se recupera el éxito de la transacción confirmada sin repetir la auditoría.
+/// <b>Límite tras una reversión.</b> Una rotación ordinaria borra del fichero la clave retirada que nunca firmó, y
 /// una de emergencia las borra todas: si el <c>kid</c> del reintento ya se borró, el llavero no lo reconoce como relevado y
 /// vuelve a rotar. Una emergencia repetida puede, por tanto, vaciar de nuevo el llavero, y la fila de auditoría lleva el
 /// detalle calculado antes del primer intento. Solo se cierra con un almacén transaccional del llavero, que es un incremento
-/// propio. (2) Si el COMMIT llega a la base y la conexión cae antes de la respuesta, la estrategia de reintentos vuelve a
-/// ejecutar el cuerpo; como el <c>kid</c> ya es el activo, ese reintento cuenta como éxito idempotente y guarda una segunda
-/// fila idéntica en <c>RegistrosAuditoriaPlataforma</c> (mismo Actor, <c>kid</c> y motivo), que no se puede borrar. Se acepta,
-/// igual que en <c>CotejoCifInboundEnBase</c> (líneas 22-24), porque solo sobra una fila y no falta ninguna.
+/// propio.
 /// </para>
 ///
 /// <para>
@@ -112,6 +110,14 @@ public class RotarClaveFirmaCredencialesCommandHandler(
         "La clave de firma de credenciales se rotó (actor {ActorId}, acción {Accion}, kid {Kid}) y la transacción no " +
         "guardó su fila de auditoría de plataforma. Registra la rotación a mano en la auditoría. ";
 
+    // Con una excepción no se sabe si el COMMIT llegó a confirmarse: la recuperación de la transacción puede agotar los
+    // reintentos con la confirmación aún en curso, o no poder determinar su estado. Registrarla a mano sin mirar antes
+    // podría duplicar la fila que la transacción sí guardó.
+    private const string TextoRotacionConAuditoriaIncierta =
+        "La clave de firma de credenciales se rotó (actor {ActorId}, acción {Accion}, kid {Kid}) y la transacción terminó " +
+        "con una excepción, así que no se sabe si guardó su fila de auditoría de plataforma. Comprueba en " +
+        "RegistrosAuditoriaPlataforma si existe la fila de ese kid antes de registrar la rotación a mano. ";
+
     public async Task<Result> Handle(RotarClaveFirmaCredencialesCommand request, CancellationToken cancellationToken)
     {
         // El validador ya lo exige en el pipeline; se repite porque el handler no debe depender de él para no rotar.
@@ -142,7 +148,7 @@ public class RotarClaveFirmaCredencialesCommandHandler(
         Result resultado;
         try
         {
-            resultado = await transaccion.EjecutarAsync(async ct =>
+            resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
             {
                 writer.AnadirRegistroAuditoria(RegistroAuditoriaPlataforma.Registrar(
                     actorId, accion, request.Motivo, segundoFactorVerificado: true, reloj.GetUtcNow().UtcDateTime,
@@ -179,7 +185,7 @@ public class RotarClaveFirmaCredencialesCommandHandler(
         }
         catch (Exception ex) when (rotado)
         {
-            logger.LogCritical(TextoRotacionSinAuditoria + "{Diagnostico}",
+            logger.LogCritical(TextoRotacionConAuditoriaIncierta + "{Diagnostico}",
                 actorId, accion, kidNuevo, DiagnosticoExcepcion.Describir(ex));
             throw;
         }

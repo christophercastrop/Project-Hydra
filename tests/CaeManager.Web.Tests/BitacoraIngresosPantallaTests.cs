@@ -64,6 +64,8 @@ public class BitacoraIngresosPantallaTests : BunitContext
 
         public bool FallaLaBitacora { get; set; }
 
+        public string? NombreEmpresa { get; set; } = "Montajes Moncayo S.L.";
+
         public InformePermanenciaDto Informe { get; set; } = InformePermanenciaDto.Vacio(new DateOnly(2026, 11, 2), new DateOnly(2026, 11, 13));
 
         /// <summary>Retiene la respuesta de una consulta hasta que el test la suelta.</summary>
@@ -90,7 +92,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
                     new ResultadoPaginado<IngresoBitacoraDto>([], 0, 1, 25), 0)
                 {
                     Centros = [new(CentroId, "Planta Zaragoza Norte"), new(Guid.NewGuid(), "Nave sur")],
-                    EmpresasContratistas = [new(EmpresaId, "Montajes Moncayo S.L."), new(Guid.NewGuid(), "Instalaciones del Sur")],
+                    EmpresasContratistas = [new(EmpresaId, NombreEmpresa), new(Guid.NewGuid(), "Instalaciones del Sur")],
                 },
                 ObtenerBitacoraIngresosQuery q => new BitacoraIngresosDto(
                     new ResultadoPaginado<IngresoBitacoraDto>(Selector?.Invoke(q) ?? Ingresos, Total, q.Pagina, q.TamanoPagina), SinSalida),
@@ -174,7 +176,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         // Invierno: la hora peninsular es UTC+1.
         var cerrada = Ingreso("Ana Pérez", new DateTime(2026, 11, 20, 7, 0, 0, DateTimeKind.Utc), new DateTime(2026, 11, 20, 15, 5, 0, DateTimeKind.Utc));
         var abierta = Ingreso("Luis Gil", new DateTime(2026, 11, 20, 9, 30, 0, DateTimeKind.Utc), null, empresa: null);
-        Preparar([abierta, cerrada], total: 2, sinSalida: 1);
+        Preparar([abierta, cerrada], total: 2, sinSalida: 1).NombreEmpresa = null;
 
         var cut = Cargada();
 
@@ -185,6 +187,7 @@ public class BitacoraIngresosPantallaTests : BunitContext
         cerradaTexto.Should().NotContain("Sin salida");
         var abiertaTexto = filas.Single(f => f.GetAttribute("data-ingreso") == abierta.EntradaId.ToString()).TextContent;
         abiertaTexto.Should().Contain("Sin salida").And.Contain("Luis Gil").And.Contain("Empresa no disponible");
+        Pastilla(cut, "Empresa contratista").Instance.Opciones.Select(o => o.Texto).Should().Contain("Empresa no disponible");
         cut.Find("[data-pieza=resumen-bitacora]").TextContent.Should().Contain("Registros: 2").And.Contain("Entradas sin salida: 1");
     }
 

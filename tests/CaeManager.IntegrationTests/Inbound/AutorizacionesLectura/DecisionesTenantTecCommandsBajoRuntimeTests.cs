@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
@@ -34,6 +35,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -397,6 +399,122 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
             new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo, "la nueva, pendiente, sí ocupa el hueco");
+    }
+
+    // Mutación I05: volver a decidir tras el COMMIT y devolver ContratoNoPendiente.
+    [Theory]
+    [InlineData(DecisionContratoTec.Aceptar, ResultadoDecisionContratoTec.Aceptado, "Activo", RegistroAuditoria.AccionContratoAceptado)]
+    [InlineData(DecisionContratoTec.Rechazar, ResultadoDecisionContratoTec.Rechazado, "Rechazado", RegistroAuditoria.AccionContratoRechazado)]
+    public async Task La_decision_confirmada_recupera_su_resultado_si_se_pierde_la_respuesta(
+        DecisionContratoTec decision, ResultadoDecisionContratoTec esperado, string estado, string accion)
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
+            new DecidirContratoAccesoTecCommand(_pendiente, decision), default), interceptor: perdida);
+
+        perdida.Provocada.Should().BeTrue();
+        resultado.Valor.Should().Be(esperado);
+        (await EstadoAsync(_pendiente)).Should().Be(estado);
+        (await AuditoriasAsync(_pendiente, accion)).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_aceptacion_confirmada_en_el_ultimo_intento_recupera_el_exito(bool romperConexion)
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit(fallarPrimerIntento: true, romperConexion: romperConexion);
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
+            new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default), interceptor: perdida);
+
+        perdida.IntentosDeConfirmacion.Should().Be(2, "solo se concedió un reintento");
+        perdida.Provocada.Should().BeTrue();
+        perdida.ConexionRota.Should().Be(romperConexion);
+        resultado.Valor.Should().Be(ResultadoDecisionContratoTec.Aceptado);
+        (await EstadoAsync(_pendiente)).Should().Be("Activo");
+        (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_Npgsql_no_recibe_la_respuesta_del_COMMIT_EF_recupera_la_aceptacion_sin_repetirla()
+    {
+        await using var corte = new CorteDeRespuestaDelCommit(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, p =>
+        {
+            p.C.Database.SetConnectionString(corte.Cadena);
+            return p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default);
+        }, interceptor: corte);
+
+        corte.RespuestaDescartada.Should().BeTrue();
+        corte.FalloDeTransporte.Should().BeTrue();
+        corte.CommitObservado.Should().BeFalse();
+        corte.IntentosDeConfirmacion.Should().Be(1);
+        resultado.EsExitoso.Should().BeTrue("la aceptación ya quedó confirmada en PostgreSQL");
+        resultado.Valor.Should().Be(ResultadoDecisionContratoTec.Aceptado);
+        (await EstadoAsync(_pendiente)).Should().Be("Activo");
+        (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_se_agota_el_reintento_consultando_el_XID_solo_se_repite_la_lectura()
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        var consulta = new ConsultaDelXid();
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
+            new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default),
+            interceptor: perdida, consulta: consulta);
+
+        consulta.Lecturas.Should().Be(2);
+        perdida.IntentosDeConfirmacion.Should().Be(1);
+        resultado.Valor.Should().Be(ResultadoDecisionContratoTec.Aceptado);
+        (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Un_XID_reutilizado_y_confirmado_sin_la_auditoria_propia_no_acredita_la_aceptacion()
+    {
+        // Simula lo observable tras perder el WAL de asignación. La consulta ve el xid8 de otra
+        // aceptación idéntica confirmada. Solo cambia el Id de la auditoría, sin reiniciar PostgreSQL.
+        var comando = new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar);
+        var consulta = new ConsultaDelXid();
+        var fallo = new AbortarAntesDeConfirmar(async () =>
+        {
+            consulta.XidAjeno = await EjecutarAsync(_tec.Id, _usuarioTec, async p =>
+            {
+                await using var otra = await p.C.Database.BeginTransactionAsync();
+                var xid = await p.C.Database.SqlQuery<string>($"SELECT pg_catalog.pg_current_xact_id()::text AS \"Value\"").SingleAsync();
+                (await p.Decidir().Handle(comando, default)).Valor.Should().Be(ResultadoDecisionContratoTec.Aceptado);
+                await otra.CommitAsync();
+                return xid;
+            });
+        });
+        await FluentActions.Awaiting(() => EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
+            comando, default),
+            interceptor: fallo, consulta: consulta)).Should().ThrowAsync<ConfirmacionDeComandoInciertaException>();
+
+        fallo.Provocado.Should().BeTrue();
+        consulta.XidAjeno.Should().NotBeNullOrEmpty();
+        consulta.Lecturas.Should().BePositive();
+        (await EstadoAsync(_pendiente)).Should().Be("Activo");
+        (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(1);
+    }
+
+    // Mutación I05: dar por confirmado el resultado en memoria aunque la transacción se haya deshecho.
+    [Fact]
+    public async Task Una_aceptacion_abortada_no_se_atribuye_la_misma_decision_de_otra_llamada()
+    {
+        var comando = new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar);
+        var fallo = new AbortarAntesDeConfirmar(async () =>
+        {
+            var otra = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(comando, default));
+            otra.Valor.Should().Be(ResultadoDecisionContratoTec.Aceptado);
+        });
+
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(comando, default), interceptor: fallo);
+
+        fallo.Provocado.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoPendiente.Codigo);
+        (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(1);
     }
 
     [Fact]
@@ -856,11 +974,49 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             Task.FromResult(true);
     }
 
+    private sealed class ConsultaDelXid : DbCommandInterceptor
+    {
+        public int Lecturas { get; private set; }
+        public string? XidAjeno { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("pg_catalog.pg_xact_status", StringComparison.Ordinal))
+            {
+                Lecturas++;
+                if (XidAjeno is not null)
+                    command.Parameters[0].Value = XidAjeno;
+                else if (Lecturas == 1)
+                    throw new TimeoutException("Se perdió la primera consulta del estado.");
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed class AbortarAntesDeConfirmar(Func<Task> despuesDeAbortar) : DbTransactionInterceptor
+    {
+        public bool Provocado { get; private set; }
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Provocado) return result;
+            Provocado = true;
+            await transaction.RollbackAsync(cancellationToken);
+            await despuesDeAbortar();
+            throw new TimeoutException("Se perdió la conexión antes de confirmar.");
+        }
+    }
+
     /// <param name="tenantDeLaSesion">El Tenant de origen que declara la sesión; por defecto, el Tenant activo.</param>
     private async Task<TResultado> EjecutarAsync<TResultado>(
-        Guid tenant, Guid usuario, Func<Piezas, Task<TResultado>> accion, string rol = Roles.Administrador, Guid? tenantDeLaSesion = null)
+        Guid tenant, Guid usuario, Func<Piezas, Task<TResultado>> accion, string rol = Roles.Administrador,
+        Guid? tenantDeLaSesion = null, DbTransactionInterceptor? interceptor = null, ConsultaDelXid? consulta = null)
     {
-        await using var contexto = Contexto(tenant, usuario, rol, tenantDeLaSesion);
+        await using var contexto = Contexto(tenant, usuario, rol, tenantDeLaSesion, interceptor, consulta);
         return await accion(new Piezas(
             contexto, Usuario(tenantDeLaSesion ?? tenant, usuario, rol), new ActorFijo(ActorAuditoria.Normal(usuario)), tenant));
     }
@@ -952,13 +1108,20 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra y comprobaciones). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.Administrador, Guid? tenantDeLaSesion = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.Administrador,
+        Guid? tenantDeLaSesion = null, DbTransactionInterceptor? interceptor = null, ConsultaDelXid? consulta = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? Usuario(tenantDeLaSesion ?? tenantId, id, rol) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
-            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+            n =>
+            {
+                n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (interceptor is not null) n.EnableRetryOnFailure(1);
+            });
+        if (interceptor is not null) opciones.AddInterceptors(interceptor);
+        if (consulta is not null) opciones.AddInterceptors(consulta);
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
