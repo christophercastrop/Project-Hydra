@@ -118,6 +118,12 @@ public class PaginasClasificadasParaElEncargoTests
             + "por ObtenerQuienLeeQuery y decide por DecidirTenantTceCommand y DecidirContratoAccesoTecCommand, con ParticipanteTec, área "
             + "AutorizacionesLectura excluida del encargo no pleno y, para decidir, cuenta Administrador del propio Tenant TEC, que niega "
             + "también el encargo pleno (B9-2): falla cerrado en la petición. Excluir también la página queda pendiente con la de Requerimientos",
+        ["src/CaeManager.Web/Features/Inbound/TenantTec/Pages/DetalleContratoAccesoTec.razor"] =
+            "detalle de un contrato de acceso del Tenant TEC y asignación de Trabajadores (partida 1 de Inbound): no puede ir en "
+            + "PaginasExcluidasDelEncargo porque el Núcleo no conoce a Inbound (ADR-013 § 4.1, regla 3); como MisContratosAcceso, lee "
+            + "por ObtenerAsignacionesContratoTecQuery y asigna por AsignarTrabajadoresContratoAccesoCommand, con ParticipanteTec, área "
+            + "AutorizacionesLectura excluida del encargo no pleno y, para asignar, cuenta Administrador del propio Tenant TEC (B9-2): "
+            + "falla cerrado en la petición. Excluir también la página queda pendiente con la de Requerimientos",
     };
 
 
