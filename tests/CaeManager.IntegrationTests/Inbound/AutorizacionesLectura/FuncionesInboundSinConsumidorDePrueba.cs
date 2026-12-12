@@ -17,6 +17,25 @@ internal static class FuncionesInboundSinConsumidorDePrueba
     public const string TenantsTecConLectura = "public.app_inbound_tce_tenants_tec_con_lectura()";
     public const string CupoContrato = "public.app_inbound_tec_cupo_contrato(uuid)";
 
+    // Solo para reproducir trazas históricas y probar el cuerpo de la v1. La identidad propietaria ya tiene
+    // EXECUTE y firma el contexto de la lectura sin devolverle el permiso a cae_app_runtime.
+    public static async Task<int> LeerAsignacionesV1ComoPropietarioAsync(
+        string cadena, Guid tenant, Guid usuario, Guid contrato,
+        System.Data.IsolationLevel aislamiento = System.Data.IsolationLevel.ReadCommitted)
+    {
+        await using var conexion = new NpgsqlConnection(cadena);
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync(aislamiento);
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario,
+            local: true, transaccion: transaccion);
+        await using var comando = new NpgsqlCommand(
+            "SELECT count(*)::int FROM public.app_inbound_tce_asignaciones_del_contrato(@contrato)", conexion, transaccion);
+        comando.Parameters.AddWithValue("contrato", contrato);
+        var filas = (int)(await comando.ExecuteScalarAsync())!;
+        await transaccion.CommitAsync();
+        return filas;
+    }
+
     public static async Task ConcederAlRuntimeAsync(string cadena, string firma)
     {
         await using var conexion = new NpgsqlConnection(cadena);
