@@ -1,6 +1,5 @@
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Common;
-using CaeManager.Application.Empresas;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Inbound.Requisitos;
 using MediatR;
@@ -17,8 +16,7 @@ public record ObtenerPlantillasRequisitosQuery(
     TipoPlantillaRequisitos? Tipo = null, bool IncluirRetiradas = false, int Pagina = 1, int TamanoPagina = 25)
     : IRequest<PaginaPlantillasRequisitos>;
 
-public class ObtenerPlantillasRequisitosQueryHandler(
-    IPlantillasRequisitosQueryContext contexto, IEmpresasQueryContext empresas, IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound)
+public class ObtenerPlantillasRequisitosQueryHandler(IPlantillasRequisitosQueryContext contexto, IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<ObtenerPlantillasRequisitosQuery, PaginaPlantillasRequisitos>
 {
     public const int TamanoPaginaMaximo = 100;
@@ -66,21 +64,9 @@ public class ObtenerPlantillasRequisitosQueryHandler(
                 gestionables?.IntersectWith(visibles);
             altas = new AltasPlantillasRequisitos(
                 await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken),
-                gestionables, await ClientesEmpresarialesParaAltaAsync(filtro, cancellationToken));
+                gestionables, filtro.ClienteEmpresarialIds?.ToHashSet());
         }
 
         return new PaginaPlantillasRequisitos(elementos, total, pagina, tamano, altas);
-    }
-
-    // El mismo predicado que CrearPlantillaRequisitosCommand para las exigencias: Empresa con EsCritico != null (no una
-    // Empresa contratista) dentro de los Clientes empresariales visibles. No pasa por los Centros: un Cliente empresarial
-    // de la cartera sin Centros visibles también admite el alta.
-    private async Task<IReadOnlyDictionary<Guid, string>> ClientesEmpresarialesParaAltaAsync(
-        PlantillaRequisitosAutorizacion.FiltroVisibilidad filtro, CancellationToken cancellationToken)
-    {
-        var clientes = empresas.Empresas.Where(e => e.EsCritico != null);
-        if (filtro.ClienteEmpresarialIds is { } visibles)
-            clientes = clientes.Where(e => visibles.Contains(e.Id));
-        return await clientes.ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);
     }
 }

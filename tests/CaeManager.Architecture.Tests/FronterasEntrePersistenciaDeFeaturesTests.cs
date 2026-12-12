@@ -1048,8 +1048,6 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ICatalogoBaseQueryContext"),
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "ICentrosQueryContext"),
         ("Requisitos.CrearPlantillaRequisitosCommandHandler", "IEmpresasQueryContext"),
-        // El alta de exigencias ofrece los Clientes empresariales con el mismo predicado (EsCritico != null) que el Command.
-        ("Requisitos.ObtenerPlantillasRequisitosQueryHandler", "IEmpresasQueryContext"),
         ("Requisitos.CrearRequisitoPropioCommandHandler", "ITipoDocumentoRepository"),
         // Equivalencia entre documentos (IN-07): el tipo de documento del catálogo propio que cubre el requisito.
         ("Requisitos.CrearEquivalenciaDocumentalCommandHandler", "ITipoDocumentoRepository"),

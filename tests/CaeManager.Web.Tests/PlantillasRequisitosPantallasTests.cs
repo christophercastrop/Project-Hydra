@@ -61,7 +61,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     private sealed class MediadorDePrueba : IMediator
     {
         public IReadOnlyList<PlantillaRequisitosResumenDto> Plantillas { get; set; } = [];
-        public AltasPlantillasRequisitos? Altas { get; set; } = new(true, null, new Dictionary<Guid, string>());
+        public AltasPlantillasRequisitos? Altas { get; set; } = new(true, null, null);
         public IReadOnlyList<CentroSelectorDto> Centros { get; set; } = [];
 
         public PlantillaRequisitosDto? Detalle { get; set; }
@@ -827,7 +827,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var mediador = Preparar(conDatos: false);
         var centro = Guid.NewGuid();
         mediador.Centros = [new(centro, "Planta Norte", "Delta", "Delta"), new(Guid.NewGuid(), "Almacén Sur", "Delta", "Delta")];
-        mediador.Altas = new(completa, completa ? null : new HashSet<Guid> { centro }, new Dictionary<Guid, string>());
+        mediador.Altas = new(completa, completa ? null : new HashSet<Guid> { centro }, null);
         var cut = Cargada(Render<PlantillasRequisitos>());
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
 
@@ -920,34 +920,35 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.FindAll("a[href*='editar=']").Should().BeEmpty();
     }
 
-    // Mutación: sacar las opciones de Cliente empresarial de los Centros visibles en vez de las de la Query del alta, u
-    // olvidar el nombre de un Cliente empresarial sin Centros visibles.
-    [Fact]
-    public void El_alta_de_exigencias_ofrece_los_Clientes_empresariales_de_la_Query_y_no_los_de_los_Centros()
+    // Mutación: ofrecer en el alta de exigencias todos los Clientes empresariales de los Centros visibles, sin acotarlos a
+    // los que la Query del alta deja escribir, o dejar el nivel con un conjunto vacío.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void El_alta_de_exigencias_solo_ofrece_los_Clientes_empresariales_que_permite_la_Query(bool alguno)
     {
-        var mediador = Preparar();
-        var sinCentros = Guid.NewGuid();
-        var conPlantilla = Guid.NewGuid();
-        var fila = new PlantillaRequisitosResumenDto(Guid.NewGuid(), TipoPlantillaRequisitos.ExigenciasClienteEmpresarial, conPlantilla, true, 0, Guid.NewGuid());
-        mediador.Plantillas = [fila];
-        mediador.Detalle = new(fila.Id, fila.Tipo, conPlantilla, true, fila.Version, [], PuedeEditar: true);
-        // La Empresa cliente de este Centro no es Cliente empresarial: la Query del alta no la devuelve.
-        mediador.Centros = [new(Guid.NewGuid(), "Planta Norte", "Contratista Beta", "Delta", Guid.NewGuid())];
-        mediador.Altas = new(false, new HashSet<Guid>(), new Dictionary<Guid, string>
-        {
-            [sinCentros] = "Cliente Gamma",
-            [conPlantilla] = "Cliente Omega",
-        });
+        var mediador = Preparar(conDatos: false);
+        var permitido = Guid.NewGuid();
+        mediador.Centros =
+        [
+            new(Guid.NewGuid(), "Planta Norte", "Cliente Gamma", "Delta", permitido),
+            new(Guid.NewGuid(), "Almacén Sur", "Cliente Omega", "Delta", Guid.NewGuid()),
+        ];
+        mediador.Altas = new(false, new HashSet<Guid>(), alguno ? new HashSet<Guid> { permitido } : new HashSet<Guid>());
 
         var cut = Cargada(Render<PlantillasRequisitos>());
-        cut.WaitForAssertion(() => cut.Find("tr[data-plantilla]").TextContent.Should().Contain("Cliente Omega"));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+        if (!alguno)
+        {
+            // Sin ninguna referencia que se pueda escribir no hay alta que ofrecer.
+            cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Añadir");
+            return;
+        }
 
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
         cut.FindAll("input[name=alta-nivel]").Select(n => n.ParentElement!.TextContent.Trim()).Should().Equal("Exigencia del Cliente");
         var opciones = cut.Find("[role=dialog] select").TextContent;
         opciones.Should().Contain("Cliente Gamma");
-        opciones.Should().NotContain("Contratista Beta");
-        opciones.Should().NotContain("Cliente Omega", "ya tiene una plantilla activa");
+        opciones.Should().NotContain("Cliente Omega");
     }
 
     // Mutación: mantener la acción de cabecera o de estado vacío sin capacidad de gestión.

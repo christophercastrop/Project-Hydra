@@ -91,10 +91,6 @@ public partial class PlantillasRequisitos
                 }
 
                 _refs = await Resolutor.CargarAsync();
-                // Un Cliente empresarial de la cartera sin Centros visibles también se nombra: lo trae la Query del alta.
-                if (altas is { ClientesEmpresariales.Count: > 0 })
-                    _refs = _refs with { Clientes = altas.ClientesEmpresariales.Concat(_refs.Clientes)
-                        .GroupBy(c => c.Key).ToDictionary(g => g.Key, g => g.First().Value) };
                 PrepararAlta(altas);
                 _todas = resumenes.Select(p => new FilaPlantilla(p, _refs.NombreDe(p.Tipo, p.ReferenciaId)))
                     .OrderBy(f => f.Plantilla.Tipo)
@@ -209,12 +205,15 @@ public partial class PlantillasRequisitos
             _opcionesAlta[TipoPlantillaRequisitos.PorActividad] = _refs.Actividades;
             _opcionesAlta[TipoPlantillaRequisitos.PorRiesgo] = _refs.Riesgos;
         }
-        var centros = _refs.Centros.Where(o => altas.Centros is null || altas.Centros.Contains(o.Key))
-            .ToDictionary(o => o.Key, o => o.Value);
-        if (centros.Count > 0) _opcionesAlta[TipoPlantillaRequisitos.DeCentro] = centros;
-        // Los Clientes empresariales vienen ya resueltos por la Query, con el predicado del Command: no salen de los Centros.
-        if (altas.ClientesEmpresariales.Count > 0)
-            _opcionesAlta[TipoPlantillaRequisitos.ExigenciasClienteEmpresarial] = altas.ClientesEmpresariales;
+        AgregarVisibles(TipoPlantillaRequisitos.DeCentro, altas.Centros);
+        AgregarVisibles(TipoPlantillaRequisitos.ExigenciasClienteEmpresarial, altas.ClientesEmpresariales);
+
+        void AgregarVisibles(TipoPlantillaRequisitos nivel, IReadOnlySet<Guid>? permitidos)
+        {
+            var opciones = _refs.OpcionesDe(nivel).Where(o => permitidos is null || permitidos.Contains(o.Key))
+                .ToDictionary(o => o.Key, o => o.Value);
+            if (opciones.Count > 0) _opcionesAlta[nivel] = opciones;
+        }
     }
 
     private void CerrarAlta(bool visible)

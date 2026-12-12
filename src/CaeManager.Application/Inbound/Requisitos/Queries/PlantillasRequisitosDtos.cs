@@ -13,13 +13,9 @@ public record PaginaPlantillasRequisitos(
     AltasPlantillasRequisitos? Altas = null)
     : ResultadoPaginado<PlantillaRequisitosResumenDto>(Elementos, TotalElementos, Pagina, TamanoPagina);
 
-/// <summary>
-/// Opciones de alta. <paramref name="Centros"/> acota los Centros visibles (nulo no restringe el selector).
-/// <paramref name="ClientesEmpresariales"/> es la lista explícita, con su razón social, de los Clientes empresariales que
-/// <c>CrearPlantillaRequisitosCommand</c> acepta para las exigencias.
-/// </summary>
+/// <summary>Opciones de alta entre las referencias visibles. Un conjunto nulo no restringe el selector.</summary>
 public record AltasPlantillasRequisitos(
-    bool PorActividadORiesgo, IReadOnlySet<Guid>? Centros, IReadOnlyDictionary<Guid, string> ClientesEmpresariales);
+    bool PorActividadORiesgo, IReadOnlySet<Guid>? Centros, IReadOnlySet<Guid>? ClientesEmpresariales);
 
 public record PlantillaRequisitosDto(
     Guid Id, TipoPlantillaRequisitos Tipo, Guid ReferenciaId, bool Activa, Guid Version, IReadOnlyList<RequisitoPlantillaDto> Requisitos,

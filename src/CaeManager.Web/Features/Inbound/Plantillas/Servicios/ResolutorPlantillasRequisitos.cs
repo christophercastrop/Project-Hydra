@@ -41,14 +41,21 @@ public sealed record ReferenciasPlantillas(
         };
         return origen.GetValueOrDefault(referenciaId);
     }
+
+    public IReadOnlyDictionary<Guid, string> OpcionesDe(TipoPlantillaRequisitos tipo) => tipo switch
+    {
+        TipoPlantillaRequisitos.PorActividad => Actividades,
+        TipoPlantillaRequisitos.PorRiesgo => Riesgos,
+        TipoPlantillaRequisitos.DeCentro => Centros,
+        _ => Clientes,
+    };
 }
 
 /// <summary>
 /// Lee las referencias con las Queries que ya existen y con su autorización (<see cref="ObtenerCatalogoBaseQuery"/>,
 /// <see cref="ObtenerCentrosParaSelectorQuery"/> y <see cref="ObtenerTiposDocumentoQuery"/>). No hay una lectura propia de
-/// Clientes empresariales: aquí se sacan de los Centros que el usuario ve, así que un Cliente empresarial sin Centros visibles
-/// no tiene nombre en esta lectura (limitación declarada, no diseño). Los que se ofrecen en el alta de una plantilla no salen
-/// de aquí: los da <see cref="ObtenerPlantillasRequisitosQuery"/> con el predicado de <c>CrearPlantillaRequisitosCommand</c>.
+/// Clientes empresariales: se sacan de los Centros que el usuario ve, así que un Cliente empresarial sin Centros visibles no
+/// tiene nombre (limitación declarada, no diseño).
 /// </summary>
 public sealed class ResolutorPlantillasRequisitos(IMediator mediator)
 {
