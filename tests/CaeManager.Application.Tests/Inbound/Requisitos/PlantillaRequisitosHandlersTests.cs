@@ -483,6 +483,15 @@ public class PlantillaRequisitosHandlersTests
         var lista = await new ObtenerPlantillasRequisitosQueryHandler(contexto, soloVisible, permisos)
             .Handle(new(), CancellationToken.None);
         lista.Altas!.Centros.Should().BeEmpty();
+
+        // Mutación: sustituir «el Tenant entero» por «acceso total» en el alta por Actividad o riesgo.
+        var listaUniversal = await new ObtenerPlantillasRequisitosQueryHandler(contexto, new AlcanceUniversalSinAccesoTotal(), permisos)
+            .Handle(new(), CancellationToken.None);
+        listaUniversal.Altas!.PorActividadORiesgo.Should().BeTrue();
+
+        // Mutación: no exigir que la plantilla esté activa para proyectar la capacidad de editar.
+        actividad.Retirar();
+        (await universal.Handle(new(actividad.Id), CancellationToken.None))!.PuedeEditar.Should().BeFalse();
     }
 
     private sealed class SoloLectura : IAutorizacionInbound
