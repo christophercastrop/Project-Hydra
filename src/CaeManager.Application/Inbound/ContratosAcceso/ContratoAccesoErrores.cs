@@ -12,6 +12,24 @@ public static class ContratoAccesoErrores
     internal static Error CentroNoEncontrado =>
         Error.Crear("ContratoAcceso.CentroNoEncontrado", "No encontramos el Centro de trabajo o la Empresa contratista seleccionados.");
 
+    // B-06: el contacto de la Empresa contratista es obligatorio en el alta (DECISION_LOG 2026-11-13).
+    public static Error ContactoNombreObligatorio =>
+        Error.Crear("ContratoAcceso.ContactoNombreObligatorio", "Indica el nombre y apellidos del contacto de la Empresa contratista.");
+
+    public static Error ContactoCorreoObligatorio =>
+        Error.Crear("ContratoAcceso.ContactoCorreoObligatorio", "Indica el correo del contacto de la Empresa contratista.");
+
+    public static Error ContactoNombreDemasiadoLargo =>
+        Error.Crear("ContratoAcceso.ContactoNombreDemasiadoLargo",
+            "El nombre del contacto de la Empresa contratista admite como mucho 200 caracteres.");
+
+    public static Error ContactoCorreoDemasiadoLargo =>
+        Error.Crear("ContratoAcceso.ContactoCorreoDemasiadoLargo",
+            "El correo del contacto de la Empresa contratista admite como mucho 254 caracteres.");
+
+    public static Error ContactoCorreoNoValido =>
+        Error.Crear("ContratoAcceso.ContactoCorreoNoValido", "Introduce un correo electrónico válido.");
+
     /// <summary>Sin la versión vista no se puede comprobar si el contrato cambió.</summary>
     public static Error VersionRequerida =>
         Error.Crear("ContratoAcceso.VersionRequerida", "No se pudo completar la acción. Inténtalo de nuevo.");

@@ -244,6 +244,14 @@ public class AsignacionYCorteLecturaEsquemaTests
             .And.Contain("c.\"FechaFin\", c.\"FechaCierreReal\"",
                 "el gate D10 corta la lectura en el cierre real: sin él el Tenant TEC vería en vigor un contrato ya cerrado")
             .And.NotContainAny(["\"Trabajadores\"", "\"Documentos\""]);
+        // B-06 (revisión Codex 6.3 de la PR #528): la proyección permitida al Tenant TEC queda fijada; el contacto de la Empresa
+        // contratista del contrato es del Tenant TCE. El catálogo de la base migrada lo comprueba
+        // AsignacionYCorteLecturaInboundBajoRuntimeTests en CI.
+        vinculados.Should().Contain(
+                "RETURNS TABLE(\"ContratoAccesoId\" uuid, \"TenantTceId\" uuid, \"NombreTce\" text, \"CentroId\" uuid, " +
+                "\"CentroNombre\" text, \"Estado\" text, \"FechaInicio\" date, \"FechaFin\" date, \"FechaCierreReal\" date)")
+            .And.NotContainAny(["ContactoNombre", "ContactoCorreo"]);
+        decidir.Should().NotContainAny(["ContactoNombre", "ContactoCorreo"]);
         decidir.Should().Contain("v_tec := public.app_ctx_tenant_id();")
             .And.Contain("IF NOT COALESCE(public.app_es_administrador_del_tenant(public.app_ctx_usuario_id(), v_tec), false) THEN",
                 "la coordenada de Tenant no es autoridad: decide un Administrador del Tenant TEC, también en la base")
