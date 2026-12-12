@@ -55,10 +55,6 @@ public class RolVigenteDePorteriaTests
         public Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UsuarioControlAccesoCentro>>(filas.Where(f => f.UsuarioId == usuarioId).ToList());
 
-        // El bloqueo de escritura de la #388 tampoco corresponde a una consulta.
-        public Task BloquearDeUsuarioAsync(Guid tenantId, Guid usuarioId, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
         public void Agregar(UsuarioControlAccesoCentro asignacion) => throw new NotSupportedException();
         public void Retirar(UsuarioControlAccesoCentro asignacion) => throw new NotSupportedException();
     }

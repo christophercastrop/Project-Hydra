@@ -181,7 +181,8 @@ public class AlcanceConPapelInboundTests
         var ruta = Path.Combine(raiz!, "src", "CaeManager.Application", "Inbound", "Autorizacion", "IAutorizacionInbound.cs");
         var descripcion = string.Join(" ", File.ReadLines(ruta)
             .Where(linea => linea.StartsWith("/// ", StringComparison.Ordinal)).Select(linea => linea[4..]));
-        descripcion.Should().Contain("Q25").And.Contain("Tenant TCE entero").And.Contain("cola por defecto");
+        descripcion.Should().Contain("Q25").And.Contain("Tenant TCE entero").And.Contain("cola por defecto")
+            .And.NotContain("con su cartera Inbound, que acota");
     }
 
     /// <summary>

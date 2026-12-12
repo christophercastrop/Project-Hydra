@@ -29,8 +29,11 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 
 public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
 {
-    // A08a. El rol y el papel se dan ya resueltos. Las funciones de lectura reciben el contexto firmado del mismo actor.
-    // Mutaciones: exigir Administrador en SQL, admitir Consulta en Application o filtrar por el Tenant de origen en SQL.
+    // A08a. Caracterización, no política: el rol y el papel se dan ya resueltos y las funciones de lectura reciben el
+    // contexto firmado del mismo actor. Exigir Administrador en SQL (A08b) cambiaría a propósito la primera fila.
+    // Mutaciones que sí debe detectar: admitir Consulta en Application o filtrar por el Tenant de origen en SQL.
+    // La última fila (OtroTec en su propio Tenant, sin datos sembrados) solo detecta que una función deje de filtrar
+    // por el Tenant activo; no mide autoridad.
     [Fact]
     public async Task Las_funciones_SQL_del_Tenant_TEC_devuelven_filas_a_Consulta_que_MediatR_reserva_al_Administrador_efectivo()
     {
@@ -183,10 +186,16 @@ public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
         var correo = $"{consulta.Usuario:N}@caemanager.local";
         db.Users.Add(new ApplicationUser
         {
-            Id = consulta.Usuario, TenantId = Tec.Id, NombreCompleto = "Consulta de prueba",
-            UserName = correo, NormalizedUserName = correo.ToUpperInvariant(), Email = correo,
-            NormalizedEmail = correo.ToUpperInvariant(), EmailConfirmed = true,
-            SecurityStamp = Guid.NewGuid().ToString(), ConcurrencyStamp = Guid.NewGuid().ToString()
+            Id = consulta.Usuario,
+            TenantId = Tec.Id,
+            NombreCompleto = "Consulta de prueba",
+            UserName = correo,
+            NormalizedUserName = correo.ToUpperInvariant(),
+            Email = correo,
+            NormalizedEmail = correo.ToUpperInvariant(),
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString()
         });
         var rol = await db.Roles.SingleAsync(r => r.Name == Roles.Consulta);
         db.UserRoles.Add(new IdentityUserRole<Guid> { UserId = consulta.Usuario, RoleId = rol.Id });
