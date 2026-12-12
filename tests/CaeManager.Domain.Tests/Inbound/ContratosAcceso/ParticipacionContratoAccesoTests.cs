@@ -119,7 +119,7 @@ public class ParticipacionContratoAccesoTests
         contrato.Version.Should().NotBe(version);
         version = contrato.Version;
         FluentActions.Invoking(() => DarDeBaja(primera))
-            .Should().Throw<InvalidOperationException>("es la última participación activa");
+            .Should().Throw<InvalidOperationException>("la baja heredada está prohibida para toda participación, también la última activa");
         FluentActions.Invoking(() => DarDeBaja(segunda))
             .Should().Throw<InvalidOperationException>();
         contrato.Version.Should().Be(version);
@@ -139,8 +139,8 @@ public class ParticipacionContratoAccesoTests
         var dia = Inicio.AddDays(1);
         segunda.VigenteEn(dia).Should().BeTrue("control");
 
-        // Reproduce una fila que se eliminó antes de impedir la baja directa.
-        typeof(EntidadBase).GetProperty(nameof(EntidadBase.EstaEliminado))!.SetValue(segunda, true);
+        // Simula una fila eliminada por SQL con el rol propietario: la aplicación no puede producirla.
+        MarcarEliminadaEnBase(segunda);
 
         FluentActions.Invoking(() => contrato.RetirarParticipacionPorId(primera.Id, dia, Usuario, Ahora))
             .Should().Throw<InvalidOperationException>().WithMessage("*al menos una Empresa contratista*");
@@ -148,6 +148,26 @@ public class ParticipacionContratoAccesoTests
         segunda.VigenteEn(dia).Should().BeFalse();
         contrato.Participaciones.Where(p => p.VigenteEn(dia)).Should().Equal(primera);
     }
+
+    [Fact]
+    public void Una_participacion_activa_ya_eliminada_no_impide_un_alta_nueva_de_la_misma_Empresa()
+    {
+        var contrato = Contrato(Guid.NewGuid());
+        var otra = Guid.NewGuid();
+        var eliminada = contrato.AnadirParticipacion(otra, Inicio);
+        FluentActions.Invoking(() => contrato.AnadirParticipacion(otra, Inicio))
+            .Should().Throw<InvalidOperationException>("control: la activa no eliminada sí lo impide");
+
+        // Simula una fila eliminada por SQL con el rol propietario, como admite el índice único de la base.
+        MarcarEliminadaEnBase(eliminada);
+
+        var nueva = contrato.AnadirParticipacion(otra, Inicio);
+        nueva.Should().NotBeSameAs(eliminada);
+        contrato.Participaciones.Count(p => p.EmpresaContratistaId == otra && p.EstaActiva).Should().Be(1);
+    }
+
+    private static void MarcarEliminadaEnBase(ParticipacionContratoAcceso participacion) =>
+        typeof(EntidadBase).GetProperty(nameof(EntidadBase.EstaEliminado))!.SetValue(participacion, true);
 
     [Fact]
     public void Vincular_el_contrato_refleja_el_Tenant_TEC_solo_en_las_participaciones_de_su_Empresa_contratista()
