@@ -1,0 +1,82 @@
+using System.Reflection;
+using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
+using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
+using CaeManager.Application.Common;
+using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
+using CaeManager.Application.Tenants.Queries.ObtenerTenantObjetivoSesion;
+using CaeManager.Application.TiposDocumento.Queries.ObtenerTiposDocumento;
+using CaeManager.Application.Usuarios.Queries.ObtenerCuentaUsuario;
+using FluentAssertions;
+using MediatR;
+using Xunit;
+
+namespace CaeManager.Architecture.Tests;
+
+public class PeticionesDePantallasInboundTests
+{
+    private static readonly Dictionary<Type, (string Fichero, string Motivo)> Excepciones = new()
+    {
+        [typeof(ObtenerTiposDocumentoQuery)] = ("Plantillas/Servicios/ResolutorPlantillasRequisitos.cs",
+            "El catálogo y su variante para altas no dependen de la cartera de Centros."),
+        [typeof(ObtenerCuentaUsuarioQuery)] = ("ControlAcceso/Pages/AsignarCentrosControlAcceso.razor",
+            "La consulta comprueba la autoridad sobre la cuenta y su pertenencia al Tenant activo."),
+        [typeof(ObtenerIdentidadPlataformaQuery)] = ("Plataforma/Pages/AltaTenantTce.razor.cs",
+            "La identidad del Actor de Plataforma TALVEG decide si hay Sesión Privilegiada."),
+        [typeof(ObtenerTenantObjetivoSesionQuery)] = ("Plataforma/Pages/AltaTenantTce.razor.cs",
+            "Solo se pide en Aprovisionamiento sin Usuario simulado.")
+    };
+
+    private const string Carpeta = "src/CaeManager.Web/Features/Inbound/";
+
+    private static readonly string[] Ensamblados =
+    [
+        "CaeManager.Application",
+        "CaeManager.Domain",
+        "CaeManager.Infrastructure",
+        "CaeManager.Migrations.PostgreSQL",
+        "CaeManager.Web"
+    ];
+
+    private static readonly ILookup<string, Type> Externas = Ensamblados.SelectMany(n => Assembly.Load(n).GetTypes())
+        .Where(t => !t.IsAbstract && !AmbitoPeticionInbound.EsDeInbound(t))
+        .Where(t => typeof(IBaseRequest).IsAssignableFrom(t)
+            || t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStreamRequest<>)))
+        .ToLookup(t => t.Name.Split('`')[0], StringComparer.Ordinal);
+
+    // Identificadores completos, también fuera de Send (alias, tipos de parámetros y nombres cualificados).
+    private static IEnumerable<Type> Prohibidas(string fichero, AnalisisDeFichero analisis) =>
+        analisis.Palabras.Keys.SelectMany(nombre => Externas[nombre])
+            .Where(tipo => !Excepciones.TryGetValue(tipo, out var permiso) || fichero != Carpeta + permiso.Fichero);
+
+    private static IEnumerable<string> Ficheros() => FuentesDeSrc.Analisis.Keys
+        .Where(f => f.StartsWith(Carpeta, StringComparison.Ordinal) && Path.GetExtension(f) is ".cs" or ".razor");
+
+    [Fact]
+    public void Las_pantallas_Inbound_solo_referencian_peticiones_Inbound_o_excepciones_justificadas()
+    {
+        var ficheros = Ficheros().ToList();
+        ficheros.Should().NotBeEmpty();
+        ficheros.Should().Contain(f => f.EndsWith(".cs", StringComparison.Ordinal));
+        ficheros.Should().Contain(f => f.EndsWith(".razor", StringComparison.Ordinal));
+        Excepciones.Values.Should().OnlyContain(e => !string.IsNullOrWhiteSpace(e.Motivo));
+
+        ficheros.SelectMany(f => Prohibidas(f, FuentesDeSrc.Analisis[f]).Select(t => $"{f} → {t.FullName}"))
+            .Should().BeEmpty("fuera de una petición Inbound el papel Inbound pierde el ámbito de datos");
+    }
+
+    [Theory]
+    [InlineData("AltaContratoAccesoDrawer.razor", typeof(ObtenerCentrosParaSelectorQuery))]
+    [InlineData("FichaCentroInbound.razor.cs", typeof(ObtenerCentroPorIdQuery))]
+    [InlineData("ResolutorPlantillasRequisitos.cs", typeof(ObtenerCentrosParaSelectorQuery))]
+    [InlineData("AsignarCentrosControlAcceso.razor", typeof(ObtenerCentrosParaSelectorQuery))]
+    [InlineData("DialogoVincularContrato.razor", typeof(ObtenerCentrosParaSelectorQuery))]
+    public void Detecta_el_retorno_de_cada_lectura_sin_ambito(string fichero, Type peticion)
+    {
+        var ruta = Ficheros().Single(f => Path.GetFileName(f) == fichero);
+        var codigo = $"await Mediator.Send(new {peticion.FullName}());";
+        var analisis = ruta.EndsWith(".razor", StringComparison.Ordinal)
+            ? FuentesDeSrc.AnalizarRazor(codigo)
+            : FuentesDeSrc.AnalizarCSharp(codigo);
+        Prohibidas(ruta, analisis).Should().Equal([peticion]);
+    }
+}

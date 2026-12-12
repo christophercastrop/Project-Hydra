@@ -3,10 +3,10 @@
    VincularTenantContratistaCommand. Si ya hay otro contrato vinculado y no finalizado con la misma Empresa contratista se ofrece el atajo
    VincularComoEnContratoCommand, que no busca ni gasta límite. La autoridad es la de cada Command: aquí solo se muestra el
    resultado que devuelven. Un solo primario por fase, por eso el botón principal es uno y cambia de rótulo. *@
-@using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso
 @using CaeManager.Domain.Common
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios
@@ -218,8 +218,8 @@
         {
             if (await Mediator.Send(new ObtenerContratosReferenciaVinculoQuery(ContratoId)) is { } referencia)
             {
-                var centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery());
-                _centroReferencia = centros.FirstOrDefault(c => c.Id == referencia.CentroId)?.Nombre;
+                var filas = await Mediator.Send(new ObtenerDatosDeFilasContratoAccesoQuery([referencia.Id]));
+                _centroReferencia = filas.FirstOrDefault(f => f.ContratoAccesoId == referencia.Id)?.CentroNombre;
                 _referencia = referencia;
                 _fase = Fase.Atajo;
             }

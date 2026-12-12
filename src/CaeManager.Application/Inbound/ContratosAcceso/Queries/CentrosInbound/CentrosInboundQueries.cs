@@ -36,7 +36,8 @@ public sealed record ObtenerCentroInboundPorIdQuery(Guid Id) : IRequest<CentroIn
 /// además, a los de un Cliente empresarial de la cartera con la que decide el alta
 /// (<see cref="ContratoAccesoAutorizacion.CarteraDeClientesEmpresarialesAsync"/>): un Centro que el alta rechazaría no se
 /// ofrece. El Tenant lo deciden el filtro global de EF y la RLS, y además se comprueba aquí contra <see cref="ITenantActual"/>
-/// en Centros y en Empresas: sin Tenant resuelto, la lista sale vacía.
+/// en Centros y en Empresas: sin Tenant resuelto, la lista sale vacía. Como el selector del Núcleo, excluye además
+/// el Centro si la Empresa de <c>Centro.EmpresaId</c> está de baja. El comando de alta no comprueba esa Empresa.
 /// </summary>
 public sealed class ObtenerCentrosParaAltaContratoAccesoQueryHandler(
     ICentrosQueryContext centrosContext, IEmpresasQueryContext empresasContext, IAlcanceDatosService alcanceDatos,
@@ -73,8 +74,9 @@ public sealed class ObtenerCentrosParaAltaContratoAccesoQueryHandler(
 
 /// <summary>
 /// Pide <see cref="CapacidadInbound.LeerInbound"/>, como el resto de lecturas de la ficha (contratos de acceso y Aptos hoy).
-/// El Centro y sus dos Empresas deben estar activos en el Tenant propietario. Como en el alta, se comprueba
-/// la visibilidad del Centro y la del Cliente empresarial.
+/// El Centro y sus dos Empresas deben estar activos en el Tenant propietario. Como en el selector, se comprueba
+/// la visibilidad del Centro y la del Cliente empresarial. La baja de la Empresa de <c>Centro.EmpresaId</c>
+/// impide mostrar la ficha, igual que en el selector, aunque el comando de alta no comprueba esa Empresa.
 /// En otro caso devuelve <c>null</c>, sin distinguir «no existe» de «no lo ves».
 /// </summary>
 public sealed class ObtenerCentroInboundPorIdQueryHandler(

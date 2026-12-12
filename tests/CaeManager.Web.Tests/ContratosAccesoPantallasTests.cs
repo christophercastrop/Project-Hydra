@@ -131,7 +131,8 @@ public class ContratosAccesoPantallasTests : BunitContext
                 ObtenerContratoAccesoPorIdQuery q when LeerContratoAsync is { } leer => (await leer(q.Id))!,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
-                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
+                    id, "Montajes Moncayo S.L.", "B12345674", id == Referencia?.Id ? "Nave de referencia" : "Planta Zaragoza Norte",
+                    "Logística Delta Sur S.A.")).ToList(),
                 ObtenerCentrosParaSelectorQuery when NucleoSinAmbitoInbound => Array.Empty<CentroSelectorDto>(),
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
                 ObtenerCentrosParaAltaContratoAccesoQuery => new[] { new CentroParaAltaContratoAccesoDto(CentroId, "Planta Zaragoza Norte", ClienteId, "Logística Delta Sur S.A.") },
@@ -663,18 +664,27 @@ public class ContratosAccesoPantallasTests : BunitContext
         PrincipalDelDialogo(cut).HasAttribute("disabled").Should().BeFalse("el botón principal vuelve a estar activo");
     }
 
-    [Fact]
-    public async Task Con_otro_contrato_vinculado_el_atajo_vincula_sin_buscar_por_CIF()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_otro_contrato_vinculado_el_atajo_vincula_sin_buscar_por_CIF(bool papelInbound)
     {
-        var referencia = new ContratoReferenciaVinculoDto(Guid.NewGuid(), CentroId, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31));
-        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], Referencia = referencia };
+        var referencia = new ContratoReferenciaVinculoDto(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31));
+        var mediador = new MediadorDePrueba
+        {
+            Contratos = [SinVincular()],
+            Referencia = referencia,
+            NucleoSinAmbitoInbound = papelInbound
+        };
         var cut = DetalleSinVincular(mediador);
 
         await AbrirVincularAsync(cut);
 
         cut.WaitForAssertion(() => cut.Find(".modal-contenido h2").TextContent.Should().Be("Montajes Moncayo S.L. ya está vinculada en otro contrato"));
         var dialogo = cut.Find("[data-pieza=dialogo-vincular]").TextContent;
-        dialogo.Should().Contain("sin volver a buscarla por el CIF").And.Contain("Como en").And.Contain("Planta Zaragoza Norte").And.Contain("Solo se vincula una vez");
+        dialogo.Should().Contain("sin volver a buscarla por el CIF").And.Contain("Como en").And.Contain("Nave de referencia").And.Contain("Solo se vincula una vez");
+        mediador.Enviadas.OfType<ObtenerDatosDeFilasContratoAccesoQuery>().Should()
+            .ContainSingle(q => q.ContratoIds.Count == 1 && q.ContratoIds[0] == referencia.Id);
         BotonesDelPie(cut).Should().Equal("Cancelar", "Vincular contrato");
         cut.Find("[data-pieza=dialogo-vincular]").QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Buscar por el CIF");
 

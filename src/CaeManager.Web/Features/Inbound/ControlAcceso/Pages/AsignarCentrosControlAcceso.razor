@@ -9,6 +9,7 @@
 @using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector
 @using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso
 @using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario
+@using CaeManager.Application.Inbound.InformacionCentro
 @using CaeManager.Application.Usuarios
 @using CaeManager.Application.Usuarios.Queries.ObtenerCuentaUsuario
 @using CaeManager.Web.Features.Inbound.ControlAcceso.Recursos
@@ -39,7 +40,10 @@
                            disabled="@_guardando"
                            @onchange="e => Alternar(centro.Id, e.Value is bool marcado && marcado)" />
                     @centro.Nombre
-                    <small class="texto-ayuda-campo"> (@centro.ClienteRazonSocial)</small>
+                    @if (centro.ClienteRazonSocial.Length > 0)
+                    {
+                        <small class="texto-ayuda-campo"> (@centro.ClienteRazonSocial)</small>
+                    }
                 </label>
             }
         </div>
@@ -126,7 +130,7 @@
                 return;
             }
 
-            var centros = await Mediator.Send(new ObtenerCentrosParaSelectorQuery(), token);
+            var centros = await Mediator.Send(new ObtenerCentrosParaGestionInboundQuery(), token);
             if (token.IsCancellationRequested) return;
             var asignados = await Mediator.Send(new ObtenerCentrosDeControlAccesoDeUsuarioQuery(usuarioId), token);
             if (token.IsCancellationRequested) return;

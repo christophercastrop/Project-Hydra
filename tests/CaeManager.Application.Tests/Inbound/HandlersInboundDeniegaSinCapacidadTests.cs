@@ -66,6 +66,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["InformacionCentro.PublicarInformacionCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["InformacionCentro.PublicarVersionInformacionCentroCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["InformacionCentro.ObtenerInformacionCentroQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["InformacionCentro.ObtenerCentrosParaGestionInboundQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["InformacionCentro.ObtenerCentrosParaPublicarInformacionQueryHandler"] = CapacidadInbound.GestionarInbound,
         ["InformacionCentro.ObtenerInformacionCentroTecQueryHandler"] = CapacidadInbound.ParticipanteTec,
         ["InformacionCentro.AcusarInformacionCentroCommandHandler"] = CapacidadInbound.ParticipanteTec,

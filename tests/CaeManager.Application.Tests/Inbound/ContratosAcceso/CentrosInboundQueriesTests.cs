@@ -1,6 +1,10 @@
+using CaeManager.Application.Centros;
+using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Documentos;
@@ -48,11 +52,11 @@ public class CentrosInboundQueriesTests
         // Mismo EmpresaId, distinto Cliente empresarial para la decisión del alta.
         _centroDeOtroCliente = TenantDeEntidad.Fijar(new Centro(_otroCliente.Id, _titular.Id, "Taller Ebro"), _tenantPropietario);
         _centroDeClienteDeBaja = TenantDeEntidad.Fijar(
-            new Centro(clienteDeBaja.Id, clienteDeBaja.Id, "Planta de un Cliente empresarial de baja"), _tenantPropietario);
+            new Centro(clienteDeBaja.Id, _titular.Id, "Planta de un Cliente empresarial de baja"), _tenantPropietario);
         // Centro del Tenant propietario cuyo Cliente empresarial apunta a una Empresa de otro Tenant: el emparejamiento
         // tiene que quedarse en el Tenant propietario también del lado de Empresas.
         _centroConClienteDeOtroTenant = TenantDeEntidad.Fijar(
-            new Centro(otroTitular.Id, otroTitular.Id, "Planta con Empresa ajena"), _tenantPropietario);
+            new Centro(otroTitular.Id, _titular.Id, "Planta con Empresa ajena"), _tenantPropietario);
         _centros.ListaCentros.AddRange([
             _otroCentroDelTenant, _eliminado, _ajeno, _visible, _centroDeOtroCliente, _centroDeClienteDeBaja,
             _centroConClienteDeOtroTenant]);
@@ -73,6 +77,84 @@ public class CentrosInboundQueriesTests
             new CentroInboundDetalleDto(_visible.Id, _visible.Nombre, _visible.Direccion, _titular.RazonSocial));
         (await FichaAsync(_eliminado.Id, alcance)).Should().BeNull();
         (await FichaAsync(_ajeno.Id, alcance)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task En_el_Tenant_de_origen_plantillas_y_porteria_conservan_los_Centros_el_orden_y_los_rotulos_del_Nucleo()
+    {
+        var usuario = new UsuarioInbound("Administrador", _tenantPropietario, PapelActivo.TenantDeOrigen);
+        var almacen = TenantDeEntidad.Fijar(new Centro(_otroCliente.Id, _titular.Id, "Almacén"), _tenantPropietario);
+        _centros.ListaCentros.Add(almacen);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_visible.Id, almacen.Id]);
+        var anteriores = await new ObtenerCentrosParaSelectorQueryHandler(_centros, _empresas, alcance)
+            .Handle(new ObtenerCentrosParaSelectorQuery(), default);
+        anteriores.Select(c => c.Id).Should().Equal([_visible.Id, almacen.Id]);
+        var mediador = new MediatorFalso { Respuesta = anteriores };
+        var handler = new ObtenerCentrosParaGestionInboundQueryHandler(
+            new AutorizacionInbound(usuario), usuario, mediador, new Rotulos(_centros, _empresas), alcance);
+
+        var resultado = await EnviarAsync(new ObtenerCentrosParaGestionInboundQuery(), handler);
+
+        mediador.Enviados.Should().ContainSingle().Which.Should().Be(new ObtenerCentrosParaSelectorQuery());
+        resultado.Should().Equal(anteriores);
+    }
+
+    [Fact]
+    public async Task La_gestion_conserva_el_nombre_del_Centro_aunque_el_alta_de_contratos_no_lo_ofrezca()
+    {
+        var usuario = new UsuarioInbound("GestorCae", _tenantOperador);
+        var alcance = new AlcanceConPapelInbound([_visible.Id, _centroDeOtroCliente.Id], [_titular.Id]);
+        var mediador = new MediatorFalso
+        {
+            Respuesta = new CentroParaPublicarInformacionDto[]
+            {
+                new(_visible.Id, _visible.Nombre),
+                new(_centroDeOtroCliente.Id, _centroDeOtroCliente.Nombre)
+            }
+        };
+        var handler = new ObtenerCentrosParaGestionInboundQueryHandler(
+            new AutorizacionInbound(usuario), usuario, mediador, new Rotulos(_centros, _empresas), alcance);
+
+        (await SelectorAsync(alcance)).Should().ContainSingle().Which.Id.Should().Be(_visible.Id);
+        var resultado = await EnviarAsync(new ObtenerCentrosParaGestionInboundQuery(), handler);
+
+        mediador.Enviados.Should().ContainSingle().Which.Should().Be(new ObtenerCentrosParaPublicarInformacionQuery());
+        resultado.Should().BeEquivalentTo(new[]
+        {
+            new CentroSelectorDto(_visible.Id, _visible.Nombre, _titular.RazonSocial, string.Empty, _titular.Id),
+            new CentroSelectorDto(_centroDeOtroCliente.Id, _centroDeOtroCliente.Nombre, string.Empty, string.Empty)
+        });
+    }
+
+    [Fact]
+    public async Task El_selector_ofrece_lo_que_acepta_el_alta_salvo_la_baja_de_la_Empresa_del_Centro()
+    {
+        var contratista = TenantDeEntidad.Fijar(Empresa.CrearComoContraparte("Montajes Sur", "B10380194"), _tenantPropietario);
+        var empresaDeBaja = TenantDeEntidad.Fijar(new Empresa("Transportes Sur", "B10380251"), _tenantPropietario);
+        empresaDeBaja.MarcarComoEliminado(Guid.NewGuid());
+        _empresas.ListaEmpresas.AddRange([contratista, empresaDeBaja]);
+        var excepcion = TenantDeEntidad.Fijar(new Centro(_titular.Id, empresaDeBaja.Id, "Nave"), _tenantPropietario);
+        _centros.ListaCentros.Add(excepcion);
+
+        // El comando confía en los filtros globales de Centros. El doble del selector, en cambio, conserva todas las filas.
+        var centrosDelComando = new CentrosQueryContextFalso();
+        centrosDelComando.ListaCentros.AddRange(_centros.ListaCentros.Where(c => c.TenantId == _tenantPropietario && !c.EstaEliminado));
+        var alcance = new AlcanceConPapelInbound(idsVisibles: null, clienteIdsVisibles: [_titular.Id, _otroCliente.Id]);
+        var usuario = new UsuarioInbound("GestorCae", _tenantOperador);
+        var alta = new CrearContratoAccesoCommandHandler(
+            new ContratoAccesoRepositorioFalso(), centrosDelComando, _empresas, new ContratosAccesoQueryContextFalso(),
+            alcance, usuario, new TenantActualFijo(_tenantPropietario), new UnitOfWorkFalso(), new AutorizacionInbound(usuario));
+        var ofrecidos = (await SelectorAsync(alcance)).Select(c => c.Id).ToHashSet();
+        ofrecidos.Should().BeEquivalentTo([_visible.Id, _otroCentroDelTenant.Id, _centroDeOtroCliente.Id]);
+
+        foreach (var centro in _centros.ListaCentros)
+        {
+            var resultado = await EnviarAsync(new CrearContratoAccesoCommand(
+                centro.ClienteId, centro.Id, contratista.Id, new DateOnly(2026, 1, 1), null, null,
+                ContactoNombre: "Ana", ContactoCorreo: "ana@example.com"), alta);
+            resultado.EsExitoso.Should().Be(ofrecidos.Contains(centro.Id) || centro.Id == excepcion.Id,
+                "el único Centro admitido que no se ofrece es el de Empresa de baja. Centro probado: {0}", centro.Nombre);
+        }
     }
 
     [Fact]
@@ -163,10 +245,18 @@ public class CentrosInboundQueriesTests
         new AmbitoInboundBehavior<TPeticion, TRespuesta>().Handle(
             peticion, ct => handler.Handle(peticion, ct), CancellationToken.None);
 
-    private sealed class UsuarioInbound(string rol, Guid tenantOrigenId)
+    private sealed class Rotulos(CentrosQueryContextFalso centros, EmpresasQueryContextFalso empresas) : IRotulosCentrosQueryContext
+    {
+        public IQueryable<CentroConClienteEmpresarial> ConClienteEmpresarial(
+            IReadOnlyList<Guid> ids, IReadOnlyList<Guid>? cartera) =>
+            centros.Centros.Where(c => ids.Contains(c.Id)).ConSuClienteEmpresarial(
+                empresas.Empresas.Where(e => cartera == null || cartera.Contains(e.Id)));
+    }
+
+    private sealed class UsuarioInbound(string rol, Guid tenantOrigenId, PapelActivo papel = PapelActivo.Inbound)
         : CurrentUserServiceFalso(Guid.NewGuid(), rol, tenantOrigenId), ICurrentUserService
     {
-        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(PapelActivo.Inbound);
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
 
     private sealed class AlcanceConPapelInbound(IReadOnlyList<Guid>? idsVisibles, IReadOnlyList<Guid>? clienteIdsVisibles = null)

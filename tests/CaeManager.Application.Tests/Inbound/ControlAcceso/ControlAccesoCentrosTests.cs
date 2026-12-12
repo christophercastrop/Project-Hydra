@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerCentrosDeControlAccesoDeUsuario;
 using CaeManager.Application.Inbound.ControlAcceso.Queries.ObtenerMisCentrosDeControlAcceso;
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Application.Tests.Operaciones.IncorporacionCartera;
@@ -139,6 +140,26 @@ public class ControlAccesoCentrosTests
         new(repo, directorio, centros, alcance, new TenantActualFijo(tenant ?? TenantId), guardado,
             new Puerta(gestiona ? new[] { CapacidadInbound.GestionarInbound } : new[] { CapacidadInbound.ControlarAcceso }),
             new TransaccionDeComandoFalsa());
+
+    [Fact]
+    public async Task Los_Centros_publicables_son_exactamente_los_que_admite_la_asignacion_a_porteria()
+    {
+        var (centros, a, b) = DosCentros();
+        var ausente = Guid.NewGuid();
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [a.Id, b.Id],
+            centroIdsParaGestion: [a.Id, ausente]);
+        var consulta = new ObtenerCentrosParaPublicarInformacionQueryHandler(
+            new Puerta(CapacidadInbound.GestionarInbound), alcance, centros);
+        var ofrecidos = await consulta.Handle(new ObtenerCentrosParaPublicarInformacionQuery(), default);
+        ofrecidos!.Select(c => c.Id).Should().Equal([a.Id]);
+
+        foreach (var id in new[] { a.Id, b.Id, ausente })
+        {
+            var comando = Asignador(new Repositorio(), DirectorioConPortero(), centros, alcance, new Guardado());
+            var resultado = await comando.Handle(new AsignarCentrosControlAccesoCommand(Portero, [id], []), default);
+            resultado.EsExitoso.Should().Be(ofrecidos!.Any(c => c.Id == id));
+        }
+    }
 
     [Fact]
     public async Task Quien_tiene_el_rol_solo_ve_los_Centros_que_le_asignaron_y_en_otro_Centro_del_Tenant_recibe_vacio()
