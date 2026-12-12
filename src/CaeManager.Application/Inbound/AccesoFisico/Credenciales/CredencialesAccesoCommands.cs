@@ -429,7 +429,9 @@ internal static class SujetoAcreditable
                 .Where(c => contratoIds.Contains(c.Id))
                 .Select(c => new
                 {
-                    c.Id, c.CentroId, Vivo = c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null,
+                    c.Id,
+                    c.CentroId,
+                    Vivo = c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null,
                     CentroVigente = centrosVigentes.Contains(c.CentroId),
                 })
                 .ToListAsync(cancellationToken))
