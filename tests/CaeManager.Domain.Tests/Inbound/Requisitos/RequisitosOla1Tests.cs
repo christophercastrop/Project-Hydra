@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -76,9 +77,24 @@ public class RequisitosOla1Tests
         requisito.ReferenciaNormativa.Should().Be("BOE-A-2004-1848");
         FluentActions.Invoking(() => plantilla.AnadirRequisito(Tipo(), null, Basicos with { ReferenciaNormativa = "BOE-A-2004-1848" }))
             .Should().Throw<ArgumentException>();
-        FluentActions.Invoking(() => plantilla.AnadirRequisito(Tipo(), null,
-                Basicos with { BaseNormativa = new string('x', AtributosRequisito.LongitudMaximaBaseNormativa + 1) }))
-            .Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void La_base_y_la_referencia_normativas_admiten_sus_maximos_pero_no_un_caracter_mas()
+    {
+        var plantilla = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
+        var cita = new string('b', AtributosRequisito.LongitudMaximaBaseNormativa);
+        var referencia = new string('r', AtributosRequisito.LongitudMaximaReferenciaNormativa);
+        var atributos = Basicos with { BaseNormativa = cita, ReferenciaNormativa = referencia };
+
+        var requisito = plantilla.AnadirRequisito(Tipo(), null, atributos);
+
+        requisito.BaseNormativa.Should().Be(cita);
+        requisito.ReferenciaNormativa.Should().Be(referencia);
+        FluentActions.Invoking(() => plantilla.AnadirRequisito(Tipo(), null, atributos with { BaseNormativa = cita + "x" }))
+            .Should().Throw<ArgumentException>().WithParameterName(nameof(atributos.BaseNormativa));
+        FluentActions.Invoking(() => plantilla.AnadirRequisito(Tipo(), null, atributos with { ReferenciaNormativa = referencia + "x" }))
+            .Should().Throw<ArgumentException>().WithParameterName(nameof(atributos.ReferenciaNormativa));
     }
 
     [Theory]
@@ -145,15 +161,94 @@ public class RequisitosOla1Tests
     }
 
     [Fact]
+    public void No_aplica_rechaza_identificadores_vacios_de_contrato_usuario_y_sujeto()
+    {
+        var requisito = Requisito();
+        ExcepcionRequisito Marcar(Guid contrato, Guid usuario, Guid? sujeto = null) =>
+            ExcepcionRequisito.Marcar(contrato, requisito, sujeto, "Motivo", "Ana Ruiz", "Cargo",
+                Guid.NewGuid(), usuario, Hoy, null, Hoy);
+
+        FluentActions.Invoking(() => Marcar(Guid.Empty, Guid.NewGuid()))
+            .Should().Throw<ArgumentException>().WithParameterName("contratoAccesoId");
+        FluentActions.Invoking(() => Marcar(Guid.NewGuid(), Guid.Empty))
+            .Should().Throw<ArgumentException>().WithParameterName("marcadoPorUsuarioId");
+        FluentActions.Invoking(() => Marcar(Guid.NewGuid(), Guid.NewGuid(), Guid.Empty))
+            .Should().Throw<ArgumentException>().WithParameterName("sujetoId");
+    }
+
+    [Fact]
+    public void No_aplica_admite_el_maximo_de_cada_texto_recortado_y_rechaza_un_caracter_mas()
+    {
+        var requisito = Requisito();
+        var motivo = new string('m', ExcepcionRequisito.LongitudMaximaMotivo);
+        var nombre = new string('n', ExcepcionRequisito.LongitudMaximaAutorizador);
+        var cargo = new string('c', ExcepcionRequisito.LongitudMaximaAutorizador);
+        ExcepcionRequisito Marcar(string razon, string quien, string puesto) =>
+            ExcepcionRequisito.Marcar(Guid.NewGuid(), requisito, null, razon, quien, puesto, Guid.NewGuid(), Guid.NewGuid(), Hoy, null, Hoy);
+
+        var excepcion = Marcar($" {motivo} ", $" {nombre} ", $" {cargo} ");
+
+        excepcion.Motivo.Should().Be(motivo);
+        excepcion.AutorizadoPorNombre.Should().Be(nombre);
+        excepcion.AutorizadoPorCargo.Should().Be(cargo);
+        FluentActions.Invoking(() => Marcar(motivo + "x", nombre, cargo))
+            .Should().Throw<ArgumentException>().WithParameterName("motivo");
+        FluentActions.Invoking(() => Marcar(motivo, nombre + "x", cargo))
+            .Should().Throw<ArgumentException>().WithParameterName("autorizadoPorNombre");
+        FluentActions.Invoking(() => Marcar(motivo, nombre, cargo + "x"))
+            .Should().Throw<ArgumentException>().WithParameterName("autorizadoPorCargo");
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void Q11_no_aplica_solo_se_marca_desde_hoy_aunque_el_fin_sea_compatible(int dias)
+    {
+        FluentActions.Invoking(() => ExcepcionRequisito.Marcar(Guid.NewGuid(), Requisito(), null, "Motivo", "Ana Ruiz", "Cargo",
+                Guid.NewGuid(), Guid.NewGuid(), Hoy.AddDays(dias), Hoy.AddDays(2), Hoy))
+            .Should().Throw<ArgumentException>().WithParameterName("desde");
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(1)]
+    public void Q11_editar_no_permite_desplazar_el_inicio_ni_cambia_los_demas_datos(int dias)
+    {
+        var excepcion = NoAplica(Requisito());
+        var antes = JsonSerializer.Serialize(excepcion);
+
+        FluentActions.Invoking(() => excepcion.Editar("Otro motivo", "Eva Gil", "Otro cargo", Guid.NewGuid(),
+                Hoy.AddDays(dias), Hoy.AddDays(5), Hoy.AddDays(1)))
+            .Should().Throw<ArgumentException>().WithParameterName("vigenteDesde");
+
+        JsonSerializer.Serialize(excepcion).Should().Be(antes);
+    }
+
+    [Fact]
+    public void Q11_editar_al_dia_siguiente_conserva_el_inicio_y_el_ultimo_dia_es_inclusivo()
+    {
+        var excepcion = NoAplica(Requisito());
+        var manana = Hoy.AddDays(1);
+
+        excepcion.Editar("Otro motivo", "Ana Ruiz", "Cargo", Guid.NewGuid(), Hoy, manana, manana);
+
+        excepcion.Motivo.Should().Be("Otro motivo");
+        excepcion.VigenteDesde.Should().Be(Hoy);
+        excepcion.EstaVigente(manana).Should().BeTrue();
+        excepcion.EstaVigente(manana.AddDays(1)).Should().BeFalse();
+    }
+
+    [Fact]
     public void La_vigencia_no_acaba_antes_de_empezar_ni_antes_de_hoy()
     {
         var requisito = Requisito();
 
-        FluentActions.Invoking(() => ExcepcionRequisito.Marcar(Guid.NewGuid(), requisito, null, "Motivo", "Ana Ruiz", "Cargo",
-            Guid.NewGuid(), Guid.NewGuid(), Hoy.AddDays(10), Hoy.AddDays(5), Hoy)).Should().Throw<ArgumentException>();
-        FluentActions.Invoking(() => NoAplica(requisito, hasta: Hoy.AddDays(-1))).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => NoAplica(requisito, hasta: Hoy.AddDays(-1)))
+            .Should().Throw<ArgumentException>().WithParameterName("vigenteHasta");
 
         var temporal = NoAplica(requisito, hasta: Hoy.AddDays(30));
+        FluentActions.Invoking(() => temporal.Editar("Otro motivo", "Ana Ruiz", "Cargo", Guid.NewGuid(), Hoy, Hoy, Hoy.AddDays(1)))
+            .Should().Throw<ArgumentException>().WithParameterName("vigenteHasta");
         temporal.EstaVigente(Hoy.AddDays(30)).Should().BeTrue();
         temporal.EstaVigente(Hoy.AddDays(31)).Should().BeFalse();
         temporal.EstaVigente(Hoy.AddDays(-1)).Should().BeFalse();

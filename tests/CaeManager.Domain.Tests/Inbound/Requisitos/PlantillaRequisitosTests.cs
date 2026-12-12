@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -150,6 +151,54 @@ public class PlantillaRequisitosTests
     }
 
     [Fact]
+    public void Editar_con_ambito_documental_invalido_conserva_el_requisito_y_la_version()
+    {
+        var plantilla = DeCentro();
+        var tipo = Tipo(grupo: GrupoTipoDocumento.RelacionLaboral);
+        var requisito = plantilla.AnadirRequisito(tipo, null, Basicos);
+        var antes = JsonSerializer.Serialize(plantilla);
+        var cambios = Basicos with
+        {
+            BloqueaAcceso = false,
+            BloqueaPago = true,
+            Criterio = "Otro criterio",
+            ModoVigencia = ModoVigenciaRequisito.Fija,
+            VigenciaMeses = 6,
+            ToleranciaDias = 3,
+            TiposContratacion = TiposContratacion.Autonomo,
+            Equivalencias = ["Certificado equivalente"],
+            BaseNormativa = "Norma de prueba",
+            ReferenciaNormativa = "Artículo 2",
+            AmbitoDocumento = (AmbitoDocumentoRequisito)0,
+        };
+
+        FluentActions.Invoking(() => plantilla.EditarRequisito(requisito.Id, tipo, null, cambios))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName(nameof(cambios.AmbitoDocumento));
+
+        JsonSerializer.Serialize(plantilla).Should().Be(antes);
+    }
+
+    [Fact]
+    public void Editar_y_retirar_un_requisito_renuevan_la_version_solo_al_cambiar_la_plantilla()
+    {
+        var plantilla = DeCentro();
+        var tipo = Tipo();
+        var requisito = plantilla.AnadirRequisito(tipo, null, Basicos);
+        var alAnadir = plantilla.Version;
+
+        plantilla.EditarRequisito(requisito.Id, tipo, null, Basicos with { BloqueaAcceso = false });
+        var alEditar = plantilla.Version;
+        alEditar.Should().NotBe(alAnadir);
+
+        plantilla.RetirarRequisito(requisito.Id);
+        var alRetirar = plantilla.Version;
+        alRetirar.Should().NotBe(alEditar);
+
+        plantilla.RetirarRequisito(requisito.Id);
+        plantilla.Version.Should().Be(alRetirar);
+    }
+
+    [Fact]
     public void La_vigencia_en_meses_va_con_la_vigencia_fija_y_solo_con_ella()
     {
         var plantilla = DeCentro();
@@ -162,8 +211,13 @@ public class PlantillaRequisitosTests
                 Basicos with { ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = AtributosRequisito.VigenciaMaximaMeses + 1 }))
             .Should().Throw<ArgumentOutOfRangeException>();
 
-        plantilla.AnadirRequisito(Tipo(), null, Basicos with { ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 12 })
-            .VigenciaMeses.Should().Be(12);
+        FluentActions.Invoking(() => plantilla.AnadirRequisito(Tipo(), null,
+                Basicos with { ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 0 }))
+            .Should().Throw<ArgumentOutOfRangeException>();
+
+        foreach (var meses in new[] { 1, 12, AtributosRequisito.VigenciaMaximaMeses })
+            plantilla.AnadirRequisito(Tipo(), null, Basicos with { ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = meses })
+                .VigenciaMeses.Should().Be(meses);
     }
 
     [Fact]
@@ -213,12 +267,17 @@ public class PlantillaRequisitosTests
         conTolerancia.ToleranciaDias.Should().Be(15);
         conTolerancia.ToleranciaEfectiva(tipo).Should().Be(15);
 
+        plantilla.EditarRequisito(conTolerancia.Id, tipo, null, Basicos with { ToleranciaDias = AtributosRequisito.ToleranciaMaximaDias });
+        conTolerancia.ToleranciaDias.Should().Be(AtributosRequisito.ToleranciaMaximaDias);
+
         plantilla.EditarRequisito(conTolerancia.Id, tipo, null, Basicos with { ToleranciaDias = 0 });
         conTolerancia.ToleranciaDias.Should().BeNull();
 
         FluentActions.Invoking(() => plantilla.EditarRequisito(conTolerancia.Id, tipo, null,
                 Basicos with { ToleranciaDias = 15, ModoVigencia = ModoVigenciaRequisito.SinVencimiento }))
             .Should().Throw<ArgumentException>("lo que no vence no tiene tolerancia");
+        FluentActions.Invoking(() => plantilla.EditarRequisito(conTolerancia.Id, tipo, null, Basicos with { ToleranciaDias = -1 }))
+            .Should().Throw<ArgumentOutOfRangeException>();
         FluentActions.Invoking(() => plantilla.EditarRequisito(conTolerancia.Id, tipo, null,
                 Basicos with { ToleranciaDias = AtributosRequisito.ToleranciaMaximaDias + 1 }))
             .Should().Throw<ArgumentOutOfRangeException>();
@@ -456,6 +515,8 @@ public class PlantillaRequisitosTests
     [Fact]
     public void El_criterio_tiene_un_maximo_y_uno_en_blanco_es_ninguno()
     {
+        var maximo = new string('x', AtributosRequisito.LongitudMaximaCriterio);
+        DeCentro().AnadirRequisito(Tipo(), null, Basicos with { Criterio = maximo }).Criterio.Should().Be(maximo);
         DeCentro().AnadirRequisito(Tipo(), null, Basicos with { Criterio = "   " }).Criterio.Should().BeNull();
         FluentActions.Invoking(() => DeCentro().AnadirRequisito(Tipo(), null,
                 Basicos with { Criterio = new string('x', AtributosRequisito.LongitudMaximaCriterio + 1) }))
@@ -475,8 +536,10 @@ public class PlantillaRequisitosTests
     public void Retirar_es_idempotente_y_solo_renueva_la_version_si_cambia()
     {
         var plantilla = DeCentro();
+        var inicial = plantilla.Version;
         plantilla.Retirar();
         var version = plantilla.Version;
+        version.Should().NotBe(inicial);
 
         plantilla.Retirar();
 
