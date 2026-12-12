@@ -180,6 +180,103 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         (actual.Id, actual.Version).Should().Be((anterior.Id, anterior.Version));
     }
 
+    // Revisión Codex de la PR #568, hallazgo 1. La retirada del Tenant TEC o el rechazo del Tenant TCE ya escribieron la fila
+    // de la asignación y aún no confirman cuando la subida comprueba: sin el bloqueo, la subida leería la asignación confirmada
+    // de antes y guardaría. Con él, la subida espera al COMMIT y lo rechaza.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task Una_retirada_o_un_rechazo_sin_confirmar_cuando_la_subida_comprueba_la_rechazan_al_confirmarse(
+        bool retirada, bool conDocumento)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        await using var proveedor = Aplicacion(Tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        if (conDocumento)
+        {
+            await using var alta = proveedor.CreateAsyncScope();
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        }
+
+        await using var tec = Runtime(Tec);
+        var antes = await tec.Documentos.AsNoTracking().Select(d => new { d.Id, d.Version }).ToListAsync();
+        var senalesAntes = await SenalesAsync();
+        var asignacionId = (await tec.AsignacionesTrabajadorContratoAcceso.AsNoTracking().SingleAsync()).Id;
+
+        await using var otra = Runtime(retirada ? Tec : Tce);
+        await using var transaccion = await otra.Database.BeginTransactionAsync();
+        if (retirada)
+        {
+            var asignacion = await otra.AsignacionesTrabajadorContratoAcceso.SingleAsync();
+            asignacion.Retirar(Tec.Usuario, DateTime.UtcNow);
+            await otra.SaveChangesAsync();
+        }
+        else
+        {
+            (await new DecisorAsignacionTrabajadorTceEnBase(otra)
+                    .DecidirAsync(fila.ContratoAccesoId, asignacionId, confirmar: false, superarCupo: false))
+                .Should().Be(RespuestaDecisionAsignacion.RechazadaTrasConfirmar);
+        }
+
+        await using var ambito = proveedor.CreateAsyncScope();
+        var subida = SubirAsync(ambito.ServiceProvider, fila.Id);
+        (await Task.WhenAny(subida, Task.Delay(TimeSpan.FromSeconds(3)))).Should().NotBeSameAs(subida,
+            "la subida espera al COMMIT de quien cambió la asignación");
+        await transaccion.CommitAsync();
+
+        var respuesta = await subida.WaitAsync(TimeSpan.FromSeconds(60));
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        respuesta.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Mensaje);
+        (await tec.Documentos.AsNoTracking().Select(d => new { d.Id, d.Version }).ToListAsync()).Should().BeEquivalentTo(antes);
+        (await SenalesAsync()).Should().Be(senalesAntes);
+    }
+
+    // El otro orden: la subida ya comprobó la asignación y está guardando cuando llega la retirada. La retirada no puede
+    // confirmarse en medio; espera a que la subida se confirme, y el resultado es el de una subida anterior a la retirada.
+    [Fact]
+    public async Task Una_retirada_que_llega_entre_la_comprobacion_y_el_guardado_espera_a_que_la_subida_se_confirme()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        await using var proveedor = Aplicacion(Tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        var enPausa = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seguir = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _almacen.AlAbrir = async () =>
+        {
+            // Dentro del alta: la asignación ya se comprobó bajo el bloqueo y el Documento aún no se ha guardado.
+            _almacen.AlAbrir = null;
+            enPausa.SetResult();
+            await seguir.Task;
+        };
+
+        await using var ambito = proveedor.CreateAsyncScope();
+        var subida = SubirAsync(ambito.ServiceProvider, fila.Id);
+        await enPausa.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        await using var tec = Runtime(Tec);
+        var asignacion = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync();
+        asignacion.Retirar(Tec.Usuario, DateTime.UtcNow);
+        var guardadoRetirada = tec.SaveChangesAsync();
+        (await Task.WhenAny(guardadoRetirada, Task.Delay(TimeSpan.FromSeconds(3)))).Should().NotBeSameAs(guardadoRetirada,
+            "la retirada espera a que la subida se confirme");
+        seguir.SetResult();
+
+        var respuesta = await subida.WaitAsync(TimeSpan.FromSeconds(60));
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido, respuesta.Mensaje);
+        await guardadoRetirada.WaitAsync(TimeSpan.FromSeconds(60));
+        await using var lectura = Runtime(Tec);
+        (await lectura.Documentos.AsNoTracking().SingleAsync()).TrabajadorId.Should().Be(fila.SujetoId);
+        (await lectura.AsignacionesTrabajadorContratoAcceso.AsNoTracking().SingleAsync()).RetiradaEnUtc.Should().NotBeNull();
+    }
+
+    private async Task<int> SenalesAsync()
+    {
+        await using var tce = Runtime(Tce);
+        return await tce.SenalesInbound.CountAsync();
+    }
+
     private async Task<RequerimientoTecDto> PrepararAsync(Sesion tce, Sesion tec, string zona, string nombre)
     {
         var acceso = await SembrarAccesoAsync(tce, tec, zona, nombre);

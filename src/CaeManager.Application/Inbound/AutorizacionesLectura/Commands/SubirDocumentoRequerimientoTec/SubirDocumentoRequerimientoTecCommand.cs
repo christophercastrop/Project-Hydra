@@ -5,6 +5,7 @@ using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.Senales;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
@@ -50,7 +51,17 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// </para>
 ///
 /// <para>
-/// <b>Señal (B-12).</b> Solo si la creación o la renovación tienen éxito, se emite la señal sin datos
+/// <b>Atómica frente a la retirada y al rechazo</b> (revisión Codex de la PR #568, hallazgo 1). Para un Trabajador, la
+/// comprobación y la escritura van en una sola transacción con su asignación vigente al contrato bloqueada con FOR SHARE
+/// antes de leer nada (<see cref="IBloqueoAsignacionTrabajadorContrato"/>). La retirada del Tenant TEC
+/// (<c>RetirarTrabajadorContratoAccesoCommand</c>) y la decisión del Tenant TCE (<c>app_inbound_tce_decidir_asignacion</c>,
+/// FOR UPDATE) cambian esa fila, así que o esperan al COMMIT de la subida o la subida espera al suyo y, en READ COMMITTED,
+/// sus lecturas ya ven la asignación retirada o rechazada y la rechazan. Sin el bloqueo, la retirada podía confirmarse entre
+/// la comprobación y el guardado. La Empresa propia no depende de ninguna asignación y no bloquea nada.
+/// </para>
+///
+/// <para>
+/// <b>Señal (B-12).</b> Solo si la creación o la renovación tienen éxito, y después del COMMIT, se emite la señal sin datos
 /// <c>DocumentoSubido</c> con el id resultante (<see cref="ISenalizadorInbound"/>): llega a los Tenants TCE que pueden leer
 /// ese Documento por X-1, que calcula la función, y nunca al Tenant TEC. Si la señal falla, la subida no se deshace.
 /// </para>
@@ -130,6 +141,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     ILectorRequerimientosTec lector,
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IDocumentosQueryContext documentosContext,
+    IBloqueoAsignacionTrabajadorContrato bloqueoAsignacion,
     ISender mediator,
     ISenalizadorInbound senalizador,
     ILogger<SubirDocumentoRequerimientoTecCommandHandler> logger)
@@ -143,6 +155,36 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
             return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministrador);
 
+        // Para un Trabajador, comprobar y escribir van en una transacción con su asignación al contrato bloqueada desde antes de
+        // leer nada: una retirada o un rechazo concurrentes no pueden confirmarse entre la comprobación y el guardado.
+        Result<Guid>? escrito = null;
+        async Task<Result> ComprobarYEscribirAsync(CancellationToken ct)
+        {
+            escrito = await ComprobarYEscribirSinBloqueoAsync(request, ct);
+            return escrito;
+        }
+
+        var resultado = request.Sujeto == SujetoRequerimientoTec.Trabajador
+            ? await bloqueoAsignacion.EjecutarConAsignacionBloqueadaAsync(
+                request.ContratoAccesoId, request.SujetoId, ComprobarYEscribirAsync, cancellationToken)
+            : await ComprobarYEscribirAsync(cancellationToken);
+        if (resultado.EsFallido)
+            return Result.Fallo<Guid>(resultado.Error);
+        var subido = escrito ?? throw new InvalidOperationException("El bloqueo de la asignación confirmó sin ejecutar la subida.");
+
+        // Después del COMMIT: la función de la señal calcula los destinatarios sobre el Documento ya confirmado.
+        await SenalarAsync(subido.Valor);
+        return subido;
+    }
+
+    /// <summary>
+    /// Todo lo que decide la subida, y la escritura. Con un Trabajador corre dentro de
+    /// <see cref="IBloqueoAsignacionTrabajadorContrato"/>: cada lectura es posterior a la espera del bloqueo (READ COMMITTED),
+    /// ve la retirada o el rechazo confirmados mientras tanto, y puede repetirse si la estrategia de ejecución reintenta.
+    /// </summary>
+    private async Task<Result<Guid>> ComprobarYEscribirSinBloqueoAsync(
+        SubirDocumentoRequerimientoTecCommand request, CancellationToken cancellationToken)
+    {
         // X-2 (D10): algún nivel de este contrato de acceso pide hoy ese tipo al Tenant TEC del contexto firmado. Un tipo que
         // solo pide otro contrato no sale aquí.
         if (!(await lector.RequisitosAsync(cancellationToken))
@@ -175,13 +217,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return tipo;
 
         var vigente = await DocumentoVigenteAsync(tipo.Valor, request, cancellationToken);
-        var resultado = vigente is { } anterior
+        return vigente is { } anterior
             ? await mediator.Send(Renovacion(anterior.Id, anterior.Version, request), cancellationToken)
             : await mediator.Send(Alta(tipo.Valor, request), cancellationToken);
-
-        if (resultado.EsExitoso)
-            await SenalarAsync(resultado.Valor);
-        return resultado;
     }
 
     /// <summary>
