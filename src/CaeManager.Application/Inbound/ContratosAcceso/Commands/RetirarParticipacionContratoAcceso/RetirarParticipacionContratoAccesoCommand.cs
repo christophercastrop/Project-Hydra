@@ -60,6 +60,8 @@ public class RetirarParticipacionContratoAccesoCommandHandler(
             return Result.Fallo(ContratoAccesoErrores.TransicionNoPermitida(ex.Message));
         }
 
+        // Al guardar FechaRetirada, avisar_retirada_participacion_inbound publica
+        // RecalcularCumplimientoInbound en esta misma transacción, también durante el relevo.
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return Result.Exito();
     }

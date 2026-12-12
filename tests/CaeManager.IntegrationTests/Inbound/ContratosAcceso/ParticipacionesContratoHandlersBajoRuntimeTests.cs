@@ -1,9 +1,11 @@
+using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
@@ -74,6 +76,46 @@ public partial class ContratosAccesoBajoRuntimeTests
     private sealed class RelojParticipaciones(DateTimeOffset ahora) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => ahora;
+    }
+
+    [Fact]
+    public async Task La_retirada_y_el_aviso_de_recalculo_se_confirman_o_revierten_juntos()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var tenant = new TenantActualAmbiental { TenantId = _propietario.Id };
+        var usuario = new CurrentUserServiceFalso(_administrador, Roles.Administrador, _propietario.Id, papel: PapelActivo.TenantDeOrigen);
+        await using var db = ContextoAuditado(tenant, usuario, _administrador);
+        var repositorio = new ContratoAccesoRepository(db);
+        var contrato = (await repositorio.ObtenerConParticipacionesPorIdAsync(_contratoVigente))!;
+        var id = contrato.AnadirParticipacion(_segundaContratista, hoy.AddDays(-1)).Id;
+        await db.SaveChangesAsync();
+        var comando = new RetirarParticipacionContratoAccesoCommand(contrato.Id, id, hoy, contrato.Version);
+        var handler = new RetirarParticipacionContratoAccesoCommandHandler(repositorio,
+            new AlcanceDatosService(db, usuario, tenant, new SesionPrivilegiadaAusente()), db, usuario, tenant,
+            TimeProvider.System, new AutorizacionInbound(usuario));
+        var avisos = db.EventosBandejaSalida.AsNoTracking().Where(e => e.Tipo == RecalcularCumplimientoInbound.TipoEstable);
+        (await avisos.AnyAsync()).Should().BeFalse();
+        db.ChangeTracker.Clear();
+        await using (var transaccion = await db.Database.BeginTransactionAsync())
+        {
+            (await handler.Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+            (await avisos.CountAsync()).Should().Be(1);
+            await transaccion.RollbackAsync();
+        }
+
+        db.ChangeTracker.Clear();
+        (await avisos.AnyAsync()).Should().BeFalse();
+        (await handler.Handle(comando, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        await using var lectura = Contexto(_propietario.Id, _administrador);
+        (await lectura.ParticipacionesContratoAcceso.SingleAsync(p => p.Id == id)).FechaRetirada.Should().Be(hoy);
+        var aviso = await lectura.EventosBandejaSalida.SingleAsync(e => e.Tipo == RecalcularCumplimientoInbound.TipoEstable);
+        aviso.TenantId.Should().Be(_propietario.Id);
+        aviso.AgregadoId.Should().Be(contrato.Id);
+        aviso.ClaveIdempotencia.Should().Be($"retirada:{id:D}");
+        aviso.VersionEsquema.Should().Be(1);
+        using var datos = JsonDocument.Parse(aviso.Payload);
+        datos.RootElement.EnumerateObject().Select(p => p.Name).Should().Equal(nameof(RecalcularCumplimientoInbound.ContratoAccesoId));
+        datos.RootElement.GetProperty(nameof(RecalcularCumplimientoInbound.ContratoAccesoId)).GetGuid().Should().Be(contrato.Id);
     }
 
     [Fact]

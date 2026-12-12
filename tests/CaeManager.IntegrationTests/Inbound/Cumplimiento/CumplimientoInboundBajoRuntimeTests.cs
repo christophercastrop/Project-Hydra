@@ -806,14 +806,20 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var (contrato, tipos) = await SembrarAsync(db, tec.Id, hoy, reloj);
         var aviso = await db.EventosBandejaSalida.AsTracking().SingleAsync(e => e.Tipo == RecalcularCumplimientoInbound.TipoVigencia);
-        aviso.MarcarDespachado(reloj.GetUtcNow().UtcDateTime);
+        var intentoAnterior = reloj.GetUtcNow().UtcDateTime;
+        aviso.MarcarDespachado(intentoAnterior);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         var conservado = await db.EventosBandejaSalida.AsNoTracking().SingleAsync(e => e.Id == aviso.Id);
         conservado.Estado.Should().Be(EstadoEventoBandejaSalida.Pendiente);
         conservado.DespachadoEnUtc.Should().BeNull();
-        reloj.FijarInstante(reloj.GetUtcNow().UtcDateTime.AddMinutes(1));
-        await arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>().DespacharTenantAsync(tce.Id, CancellationToken.None);
+        conservado.SiguienteIntentoEnUtc.Should().Be(intentoAnterior.AddMinutes(2));
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        reloj.FijarInstante(intentoAnterior.AddMinutes(1));
+        await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
+        (await db.ProcesamientosEventoBandejaSalida.AnyAsync(p => p.EventoId == aviso.Id)).Should().BeFalse();
+        reloj.FijarInstante(intentoAnterior.AddMinutes(2));
+        (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
         (await db.EventosBandejaSalida.AsNoTracking().SingleAsync(e => e.Id == aviso.Id)).Estado
             .Should().Be(EstadoEventoBandejaSalida.Despachado);
         (await db.ProcesamientosEventoBandejaSalida.AnyAsync(p => p.EventoId == aviso.Id)).Should().BeTrue();
