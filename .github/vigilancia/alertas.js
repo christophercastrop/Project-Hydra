@@ -217,6 +217,15 @@ function agruparPorImagen(objetivos) {
 
 // Claves ya anunciadas, con `:C` las CRITICAL (para avisar también de una subida a CRITICAL).
 const MARCADOR_CVES = /<!-- vigilancia-cves: ([A-Za-z0-9._,:-]*) -->/;
+const FILAS_TABLA = /^\|.*\|(?:\r?\n|$)/gm;
+const AVISO_RECORTE = /^… y (\d+) CVE más que no caben.*$/m;
+const avisoRecorte = (n) => `… y ${n} CVE más que no caben (la lista completa está en el registro del run).`;
+
+function vaciarHallazgos(cuerpo) {
+  return cuerpo.replace(MARCADOR_CVES, '<!-- vigilancia-cves:  -->')
+    .replace(FILAS_TABLA, '').replace(AVISO_RECORTE, '');
+}
+
 function leerAnunciadas(cuerpo) {
   const entradas = MARCADOR_CVES.exec(cuerpo)?.[1];
   return new Map(entradas ? entradas.split(',').map((s) => [s.replace(/:C$/, ''), s.endsWith(':C')]) : []);
@@ -255,7 +264,7 @@ function alertaDeImagen(grupo, anteriores = new Map(), previa) {
   const criticas = grupo.cves.filter((c) => c.severidad === 'CRITICAL').length;
   const resumen = grupo.completo ? `${grupo.cves.length} CVE (${criticas} CRITICAL)` : 'escaneo incompleto';
   // En un parcial se copia la tabla como bloque, sin deducir de sus filas qué se anunció.
-  const tablaAnterior = !grupo.completo && previa?.body.match(/^\|.*\|$/gm);
+  const tablaAnterior = !grupo.completo && previa?.body.match(FILAS_TABLA);
   const marcas = [marcador(CAPA_IMAGEN, grupo.clave), marca];
   const cabecera = [
     ...marcas,
@@ -279,14 +288,16 @@ function alertaDeImagen(grupo, anteriores = new Map(), previa) {
     'El workflow anuncia en comentarios los CVE nuevos y las subidas a CRITICAL. Solo un escaneo completo de la imagen puede retirar filas o cerrar la issue. Cerrarla a mano no sirve: se reabre en el siguiente escaneo; el riesgo se acepta CVE a CVE en `.trivyignore`.',
   ];
   // El marcador se reserva entero antes de asignar espacio a las filas.
-  const filas = tablaAnterior ? tablaAnterior.map((fila) => sinComandos(fila).replace(/@/g, '&#64;')) : [];
-  if (!tablaAnterior) {
+  const filas = tablaAnterior ? tablaAnterior.map((fila) => sinComandos(fila.trimEnd()).replace(/@/g, '&#64;')) : [];
+  if (tablaAnterior) {
+    const recorte = previa.body.match(AVISO_RECORTE);
+    if (recorte) filas.push('', avisoRecorte(recorte[1]));
+  } else {
     cabecera.push(
       `| CVE | Severidad | Paquete: instalada → corregida |${conEntorno ? ' Dónde |' : ''}`,
       `|---|---|---|${conEntorno ? '---|' : ''}`,
     );
-    const aviso = (n) => `… y ${n} CVE más que no caben (la lista completa está en el registro del run).`;
-    let libre = MAX_CUERPO - [...cabecera, ...pie].join('\n').length - aviso(grupo.cves.length).length - 2;
+    let libre = MAX_CUERPO - [...cabecera, ...pie].join('\n').length - avisoRecorte(grupo.cves.length).length - 2;
     for (const cve of grupo.cves) {
       const fila = filaDeCve(cve, conEntorno);
       if (fila.length + 1 > libre) break;
@@ -294,7 +305,7 @@ function alertaDeImagen(grupo, anteriores = new Map(), previa) {
       filas.push(fila);
     }
     const sobrantes = grupo.cves.length - filas.length;
-    if (sobrantes > 0) filas.push('', aviso(sobrantes));
+    if (sobrantes > 0) filas.push('', avisoRecorte(sobrantes));
   }
   // El margen hasta el límite de GitHub permite ampliar el marcador sin retirar
   // filas en un parcial. Antes de perder datos se prescinde del pie explicativo.
@@ -343,7 +354,7 @@ function planificarImagenes({ existentes, grupos, completo }) {
     porClave.get(clave).push(issue);
   }
 
-  const plan = { crear: [], actualizar: [], reabrir: [], cerrar: [], duplicadas: [], aplazadas: [], conservadas: [], silenciadas: [] };
+  const plan = { crear: [], actualizar: [], reabrir: [], cerrar: [], duplicadas: [], aplazadas: [], conservadas: [], silenciadas: [], errores: [] };
   // También cuando desaparece el último CVE hay que olvidar lo anunciado. Una
   // issue cerrada a mano puede seguir teniendo un marcador de un escaneo anterior.
   function sinHallazgos(issues, clave, escaneoCompleto) {
@@ -352,7 +363,7 @@ function planificarImagenes({ existentes, grupos, completo }) {
         if (issue.state === 'open') plan.conservadas.push({ number: issue.number, clave });
         continue;
       }
-      const cuerpo = issue.body.replace(MARCADOR_CVES, '<!-- vigilancia-cves:  -->');
+      const cuerpo = vaciarHallazgos(issue.body);
       if (issue.state === 'open') plan.cerrar.push({ number: issue.number, clave, cuerpo });
       else if (cuerpo !== issue.body) plan.actualizar.push({ number: issue.number, alerta: { titulo: issue.title, cuerpo } });
     }
@@ -368,14 +379,23 @@ function planificarImagenes({ existentes, grupos, completo }) {
       sinHallazgos(issues, grupo.clave, grupo.completo);
       continue;
     }
-    if (grupo.completo) {
-      for (const d of abiertas.slice(1)) plan.duplicadas.push({ number: d.number, de: principal.number });
-    } else if (abiertas.length && !nuevos.length) {
+    if (!grupo.completo && abiertas.length && !nuevos.length) {
       for (const i of abiertas) plan.conservadas.push({ number: i.number, clave: grupo.clave });
       continue;
     }
-    const alerta = alertaDeImagen(grupo, anteriores, principal);
-    const comentarios = comentariosDeCves(nuevos);
+    let alerta, comentarios;
+    try {
+      alerta = alertaDeImagen(grupo, anteriores, principal);
+      comentarios = comentariosDeCves(nuevos);
+    } catch (e) {
+      plan.errores.push(`planificar ${grupo.clave}: ${textoImagen(e.message, Infinity)}`);
+      continue;
+    }
+    if (grupo.completo) {
+      for (const d of abiertas.slice(1)) {
+        plan.duplicadas.push({ number: d.number, de: principal.number, cuerpo: vaciarHallazgos(d.body) });
+      }
+    }
     if (!principal) plan.crear.push({ alerta, comentarios });
     else if (abiertas.length === 0) plan.reabrir.push({ number: principal.number, alerta, comentarios });
     else if (nuevos.length || principal.title !== alerta.titulo || principal.body !== alerta.cuerpo) {
@@ -468,13 +488,15 @@ async function listarExistentes({ github, owner, repo }) {
 // Aplica el plan. Un fallo en una issue no impide las demás; devuelve la lista de
 // errores para que el workflow falle visible al final.
 async function aplicar({ github, owner, repo, plan, motivoCierre, simular }) {
-  const errores = [];
+  const errores = [...(plan.errores || [])];
   const intentar = async (descripcion, accion) => {
     if (simular) return;
     try {
       await accion();
+      return true;
     } catch (e) {
       errores.push(`${descripcion}: ${e.status || 'sin estado'} ${e.message}`);
+      return false;
     }
   };
   const hayCambios = plan.crear.length + plan.reabrir.length + plan.actualizar.length > 0;
@@ -501,8 +523,10 @@ async function aplicar({ github, owner, repo, plan, motivoCierre, simular }) {
       if (comentarios) await publicar(creada.data.number, alerta, comentarios);
     });
   }
+  const pendientes = new Set();
   for (const { number, alerta, comentarios } of plan.actualizar) {
-    await intentar(`actualizar #${number}`, () => publicar(number, alerta, comentarios));
+    const publicada = await intentar(`actualizar #${number}`, () => publicar(number, alerta, comentarios));
+    if (!publicada) pendientes.add(number);
   }
   for (const { number, alerta, comentarios } of plan.reabrir) {
     await intentar(`reabrir #${number}`, async () => {
@@ -517,12 +541,14 @@ async function aplicar({ github, owner, repo, plan, motivoCierre, simular }) {
       await github.rest.issues.update({ owner, repo, issue_number: number, state: 'closed', state_reason: 'completed', ...(cuerpo ? { body: cuerpo } : {}) });
     });
   }
-  for (const { number, de } of plan.duplicadas) {
+  for (const { number, de, cuerpo } of plan.duplicadas) {
+    // Si falló la principal, se conserva la duplicada hasta el reintento.
+    if (cuerpo && pendientes.has(de)) continue;
     await intentar(`cerrar la duplicada #${number}`, async () => {
       await github.rest.issues.createComment({ owner, repo, issue_number: number, body: `Duplicada de #${de}, que sigue abierta con la misma alerta.` });
       // «completada», no «no planificada»: esta última la reserva planificar() para el riesgo
       // aceptado a mano, que no se reabre.
-      await github.rest.issues.update({ owner, repo, issue_number: number, state: 'closed', state_reason: 'completed' });
+      await github.rest.issues.update({ owner, repo, issue_number: number, state: 'closed', state_reason: 'completed', ...(cuerpo ? { body: cuerpo } : {}) });
     });
   }
   return errores;

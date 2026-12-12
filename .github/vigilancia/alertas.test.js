@@ -209,6 +209,13 @@ test('la issue de una imagen cerrada a mano se reabre aunque sea «no planificad
 // Octokit en memoria: solo persisten las escrituras que han terminado con éxito.
 async function ejecutar(existentes, grupos, fallo = 0) {
   const plan = porImagen(existentes, grupos, grupos.every((g) => g.completo));
+  const { llamadas, errores } = await aplicarPlan(existentes, plan, fallo);
+  if (fallo) assert.match(errores.join(), /fallo en/);
+  else assert.deepEqual(errores, []);
+  return llamadas;
+}
+
+async function aplicarPlan(existentes, plan, fallo = 0) {
   const llamadas = [];
   const registrar = (paso, accion) => async (datos) => {
     llamadas.push({ paso, ...datos });
@@ -228,9 +235,7 @@ async function ejecutar(existentes, grupos, fallo = 0) {
     }),
   };
   const errores = await v.aplicar({ github: { rest: { issues } }, owner: 'o', repo: 'r', plan, motivoCierre: 'sin CVE' });
-  if (fallo) assert.match(errores.join(), /fallo en/);
-  else assert.deepEqual(errores, []);
-  return llamadas;
+  return { llamadas, errores };
 }
 
 const comentarios = (llamadas) => llamadas.filter((l) => l.paso === 'comentar').map((l) => l.body);
@@ -380,10 +385,81 @@ test('al desaparecer el último CVE se vacía el marcador y al volver se anuncia
   assert.match(comentarios(await ejecutar(issues, hoy))[0], /CVE-A/);
 });
 
-test('si ni el marcador completo cabe se falla visiblemente antes de escribir', async () => {
-  const issues = [];
-  await assert.rejects(ejecutar(issues, unaImagen(muchasAltas(5000))), /marcador/i);
-  assert.deepEqual(issues, []);
+test('una imagen que no cabe no silencia a las demás ni oculta los errores de GitHub', async () => {
+  const antes = unaImagen([alta('CVE-A')], 'redis:7')[0];
+  const issues = [abierta(1, antes), abierta(2, antes)];
+  const plan = porImagen(issues, [
+    ...unaImagen(muchasAltas(5000), 'redis:7'),
+    ...unaImagen([alta('X'.repeat(60000))], 'otra:1'),
+    ...unaImagen([alta('CVE-B')]),
+  ]);
+  assert.deepEqual(plan.duplicadas, []);
+  assert.equal(plan.errores.length, 2);
+  assert.match(plan.errores[0], /marcador.*redis/);
+  assert.match(plan.errores[1], /otra.*comentario/);
+  const { llamadas, errores } = await aplicarPlan(issues, plan);
+  assert.deepEqual(pasos(llamadas), ['etiqueta', 'crear', 'comentar', 'editar']);
+  assert.match(comentarios(llamadas)[0], /CVE-B/);
+  assert.deepEqual(marca(issues[2]), ['CVE-B']);
+  assert.deepEqual(errores, plan.errores);
+  const fallo = await aplicarPlan(issues.slice(0, 2), plan, 4);
+  assert.deepEqual(fallo.errores.slice(0, 2), plan.errores);
+  assert.match(fallo.errores[2], /fallo en editar/);
+});
+
+test('la reapertura parcial tras un escaneo limpio no rescata filas corregidas', async () => {
+  const issues = trasCrear(dosVersiones(muchasAltas(800), []));
+  await ejecutar(issues, dosVersiones([], []));
+  await ejecutar(issues, dosVersiones([alta('CVE-B')]));
+  assert.equal(issues[0].state, 'open');
+  assert.doesNotMatch(issues[0].body, /CVE-2026-|CVE más que no caben/);
+  assert.ok(fila(issues[0].body, 'CVE-B'));
+});
+
+test('la duplicada que pasa a principal anuncia el CVE que vuelve', async () => {
+  const ayer = unaImagen([alta('CVE-A')]);
+  const issues = [abierta(1, ayer[0]), abierta(2, ayer[0])];
+  await ejecutar(issues, unaImagen([alta('CVE-B')]));
+  assert.equal(issues[1].state, 'closed');
+  issues[0].state = 'closed';
+  const llamadas = await ejecutar(issues, ayer);
+  assert.equal(issues[1].state, 'open');
+  assert.ok(comentarios(llamadas).some((c) => c.includes('CVE-A')));
+});
+
+test('la duplicada solo se vacía al cerrarse tras publicar la principal', async () => {
+  const [ayer] = unaImagen([alta('CVE-A')]);
+  const hoy = unaImagen([alta('CVE-B')]);
+  for (let fallo = 1; fallo <= 5; fallo++) {
+    const issues = [abierta(1, ayer), abierta(2, ayer)];
+    await ejecutar(issues, hoy, fallo);
+    assert.deepEqual(issues[1], abierta(2, ayer));
+    const avisos = comentarios(await ejecutar(issues, hoy));
+    assert.equal(avisos.some((c) => c.includes('CVE-B')), fallo <= 3);
+    assert.deepEqual(marca(issues[0]), ['CVE-B']);
+    assert.equal(issues[1].state, 'closed');
+    assert.deepEqual(marca(issues[1]), []);
+    assert.ok(!fila(issues[1].body, 'CVE-A'));
+  }
+});
+
+test('los parciales conservan una sola vez el aviso de la tabla recortada', async () => {
+  const issues = trasCrear(dosVersiones(muchasAltas(800), []));
+  const avisos = () => issues[0].body.match(/^… y \d+ CVE más que no caben.*$/gm);
+  const anterior = avisos();
+  assert.equal(anterior.length, 1);
+  for (const id of ['CVE-B', 'CVE-C']) {
+    await ejecutar(issues, dosVersiones([alta(id)]));
+    assert.deepEqual(avisos(), anterior);
+  }
+});
+
+test('el escaneo limpio vacía el marcador de una issue cerrada a mano sin reabrirla', async () => {
+  const issues = [abierta(1, unaImagen([alta('CVE-A')])[0], { state: 'closed', state_reason: 'not_planned' })];
+  assert.deepEqual(pasos(await ejecutar(issues, unaImagen([]))), ['etiqueta', 'editar']);
+  assert.equal(issues[0].state, 'closed');
+  assert.deepEqual(marca(issues[0]), []);
+  assert.deepEqual(await ejecutar(issues, unaImagen([])), []);
 });
 
 test('el marcador completo tiene prioridad y la tabla recortada deja las CRITICAL', () => {
@@ -463,6 +539,17 @@ test('en modo simular no llama a la API', async () => {
   const errores = await v.aplicar({ github, owner: 'o', repo: 'r', plan, motivoCierre: 'm', simular: true });
   assert.deepEqual(errores, []);
   assert.deepEqual(llamadas, []);
+});
+
+test('las demás capas comentan al reabrir', async () => {
+  const existentes = [issue(7, 'closed', 'CVE-A')];
+  const plan = v.planificar({ capa: 'imagenes', existentes, alertas: [alerta('CVE-A')], completo: true, maxNuevas: 5 });
+  const { llamadas, errores } = await aplicarPlan(existentes, plan);
+  assert.deepEqual(errores, []);
+  assert.equal(existentes[0].state, 'open');
+  assert.deepEqual(pasos(llamadas), ['etiqueta', 'editar', 'comentar']);
+  assert.equal(llamadas[2].issue_number, 7);
+  assert.deepEqual(comentarios(llamadas), ['Vuelve a aparecer en el escaneo de hoy: se reabre.']);
 });
 
 test('aplicar cierra con comentario y sigue tras un fallo', async () => {
