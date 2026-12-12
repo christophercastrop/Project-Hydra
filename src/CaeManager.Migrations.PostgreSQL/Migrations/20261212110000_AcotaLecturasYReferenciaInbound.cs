@@ -8,6 +8,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <summary>
     /// La lectura de asignaciones del Tenant TCE exige el testigo de la v2. Mis ingresos admite hasta 92 días
     /// inclusivos y el atajo de vinculación exige una referencia sin estado final.
+    /// <para>
+    /// Compatibilidad con la ranura anterior del relevo azul/verde: la retirada de <c>EXECUTE</c> de la v1 de asignaciones
+    /// adelanta, solo para esa función, el paso 5 del plan de la traza confirmada (que retira las v1 tras desplegar la PR 4).
+    /// Exige que la ranura en producción ya ejecute una build con <c>LectorAsignacionesContratoTceEnBase</c> sobre la
+    /// <c>_v2</c> (traza confirmada, PR 2, #484): una build anterior llamaría a la v1 y recibiría 42501 durante el relevo.
+    /// Los ingresos y la referencia del atajo conservan firma y forma del resultado; solo devuelven menos filas o
+    /// <c>false</c> en casos que la aplicación ya rechaza antes de llamar (validador de 92 días y
+    /// <c>ContratoVinculadoSinFinalizar.ReferenciaDelAtajo</c>).
+    /// </para>
     /// </summary>
     public partial class AcotaLecturasYReferenciaInbound : Migration
     {

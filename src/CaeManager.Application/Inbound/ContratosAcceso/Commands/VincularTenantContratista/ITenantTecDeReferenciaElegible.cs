@@ -4,7 +4,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// Si el Tenant TEC del contrato de referencia del atajo «como en el contrato más reciente» sigue siendo elegible, con la
 /// misma regla que el vínculo por CIF (participante, activo, no suspendido, no de plataforma, distinto del Tenant TCE y con
 /// una sola Empresa propia), por la función <c>app_inbound_tenant_tec_elegible_para_contrato</c> de la migración
-/// <c>AnadeVinculoContratoPorCifInbound</c>. Solo responde sí o no: ni el identificador del Tenant TEC ni el motivo. No busca
+/// <c>AnadeVinculoContratoPorCifInbound</c>, redefinida por <c>AcotaLecturasYReferenciaInbound</c>. Solo responde sí o no: ni el identificador del Tenant TEC ni el motivo. No busca
 /// por CIF ni cuenta para los límites del cotejo (maqueta de Vincular aprobada, n.º 3).
 /// <para>
 /// No comprueba la capacidad ni la cartera del Gestor CAE: eso lo hace el único consumidor,
