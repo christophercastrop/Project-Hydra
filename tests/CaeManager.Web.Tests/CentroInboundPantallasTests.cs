@@ -549,7 +549,7 @@ public class CentroInboundPantallasTests : BunitContext
         // Una Empresa que solo participa en un contrato ajeno no le pone su recuento: el contrato lleva el de su principal.
         var principal = Guid.NewGuid();
         var participante = Guid.NewGuid();
-        var compartido = Con(principal, tambien: participante);
+        var compartido = Con(principal, tambien: [participante]);
         Preparar(aptosDelBackend:
         [
             Fila(vigente),
