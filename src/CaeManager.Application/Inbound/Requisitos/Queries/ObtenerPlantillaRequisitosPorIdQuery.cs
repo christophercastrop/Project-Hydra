@@ -36,8 +36,11 @@ public class ObtenerPlantillaRequisitosPorIdQueryHandler(IPlantillasRequisitosQu
                 r.BloqueaAcceso, r.Criterio, r.SePideA, r.TiposContratacion, r.Equivalencias, r.AmbitoDocumento, r.Activo))
             .ToList();
 
+        var puedeEditar = plantilla.Activa
+            && await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
+            && await PlantillaRequisitosAutorizacion.PuedeEscribirAsync(plantilla, alcanceDatos, cancellationToken);
         return new PlantillaRequisitosDto(
             plantilla.Id, plantilla.Tipo, PlantillaRequisitosAutorizacion.ReferenciaDe(plantilla), plantilla.Activa,
-            plantilla.Version, requisitos);
+            plantilla.Version, requisitos, puedeEditar);
     }
 }

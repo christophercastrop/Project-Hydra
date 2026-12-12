@@ -18,6 +18,7 @@ namespace CaeManager.Web.Features.Inbound.Plantillas.Pages;
 public partial class RequisitosPlantilla
 {
     [Parameter] public Guid Id { get; set; }
+    [CascadingParameter] private Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>? EstadoAutenticacion { get; set; }
 
     /// <summary><c>?anadir=true</c> abre el panel para añadir un requisito (enlace de «Añadir» del listado).</summary>
     [SupplyParameterFromQuery(Name = "anadir")] public bool Anadir { get; set; }
@@ -40,6 +41,7 @@ public partial class RequisitosPlantilla
     private Guid _idConError;
     private bool _drawerVisible;
     private bool _aperturaPorEnlaceHecha;
+    private bool PuedeEditar => _plantilla is { Activa: true, PuedeEditar: true } && _plantilla.Id == Id;
     private RequisitoPlantillaDto? _editando;
     private RequisitoPlantillaDto? _retirando;
     private bool _enProgreso;
@@ -59,38 +61,54 @@ public partial class RequisitosPlantilla
         // Con un error de carga previo, un Id nuevo sí se vuelve a leer; el mismo Id espera al botón «Reintentar».
         if (_plantilla?.Id == Id || (_errorCarga && Id == _idConError))
             return;
+        _plantilla = null;
+        _drawerVisible = false;
+        _retirando = null;
+        _aperturaPorEnlaceHecha = false;
         await CargarAsync();
     }
 
+    // Cada carga lleva su generación: solo la última cuenta. Comparar el Id no basta, porque en A → B → A la primera
+    // lectura de A coincide con el Id vigente y su error o su resultado tardío pisaría el de la última.
+    private int _generacion;
+
     private async Task CargarAsync()
     {
+        var generacion = ++_generacion;
+        var id = Id;
         _cargando = _plantilla is null;
         _errorCarga = false;
         try
         {
             using (await _serie.TomarAsync(CancellationToken.None))
             {
-                _refs = await Resolutor.CargarAsync();
-                _plantilla = await Mediator.Send(new ObtenerPlantillaRequisitosPorIdQuery(Id));
+                var referencias = await Resolutor.CargarAsync();
+                var plantilla = await Mediator.Send(new ObtenerPlantillaRequisitosPorIdQuery(id));
+                if (generacion != _generacion) return;
+                _refs = referencias;
+                _plantilla = plantilla;
             }
 
-            AbrirPorEnlace();
+            if ((Anadir || Editar.HasValue) && await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion)
+                && generacion == _generacion)
+                AbrirPorEnlace();
         }
         catch (Exception)
         {
+            if (generacion != _generacion) return;
             _errorCarga = true;
-            _idConError = Id;
+            _idConError = id;
         }
         finally
         {
-            _cargando = false;
+            if (generacion == _generacion) _cargando = false;
         }
     }
 
     // Los enlaces del listado traen ?anadir o ?editar: se atienden una sola vez, después de la primera carga.
     private void AbrirPorEnlace()
     {
-        if (_aperturaPorEnlaceHecha || _plantilla is not { Activa: true })
+        if (_aperturaPorEnlaceHecha || !PuedeEditar || _plantilla is null)
             return;
         _aperturaPorEnlaceHecha = true;
         if (Editar is { } requisitoId && _plantilla.Requisitos.FirstOrDefault(r => r.Id == requisitoId && r.Activo && r.Origen != OrigenRequisito.LegalN1) is { } r)
@@ -150,7 +168,7 @@ public partial class RequisitosPlantilla
 
     private async Task RetirarAsync()
     {
-        if (_retirando is not { } requisito || _plantilla is null)
+        if (_retirando is not { } requisito || !PuedeEditar || _plantilla is null)
             return;
 
         _enProgreso = true;
