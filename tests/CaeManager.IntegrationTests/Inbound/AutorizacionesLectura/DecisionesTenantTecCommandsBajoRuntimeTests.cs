@@ -451,6 +451,35 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Regla n.º 2 (R1-05, Chris, 2026-12-10) en las dos capas: con el par rechazado, el Command no acepta un contrato suelto
+    /// y, si se salta la aplicación, la función bajo el runtime tampoco (devuelve NULL y no escribe). Rechazar el contrato
+    /// sigue valiendo, y al confirmar el par la misma función acepta el que espera, en la transacción de la confirmación.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_par_rechazado_ni_el_Command_ni_la_funcion_aceptan_un_contrato_suelto()
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, false), default)))
+            .Valor.Should().Be(new DecisionTenantTceDto(EstadoConfirmacionTenantTce.Rechazado, 0));
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
+            new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default)))
+            .Error.Codigo.Should().Be(DecisionesTenantTecErrores.ConfirmaAntesAlCliente.Codigo);
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => new DecisorContratoAccesoTecEnBase(p.C).DecidirAsync(_pendiente, aceptar: true)))
+            .Should().Be(ResultadoDecisionContratoTec.NadaQueDecidir, "la función repite la regla bajo cae_app_runtime");
+        (await EstadoAsync(_pendiente)).Should().Be("PendienteDeConfirmar");
+        (await AuditoriasDeCualquieraAsync(RegistroAuditoria.AccionContratoAceptado)).Should().Be(0);
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
+            new DecidirContratoAccesoTecCommand(_otroPendiente, DecisionContratoTec.Rechazar), default)))
+            .Valor.Should().Be(ResultadoDecisionContratoTec.Rechazado, "la regla solo impide aceptar");
+
+        (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Par().Handle(new DecidirTenantTceCommand(_tce.Id, true), default)))
+            .Valor.Should().Be(new DecisionTenantTceDto(EstadoConfirmacionTenantTce.Confirmado, 1),
+                "confirmado el par, la función ve la confirmación nueva y acepta el que esperaba");
+        (await EstadoAsync(_pendiente)).Should().Be("Activo");
+    }
+
+    /// <summary>
     /// El aviso de contrato nuevo bajo el runtime: cada Tenant TEC ve solo su par sin decidir y sus contratos que esperan;
     /// el Gestor CAE del Tenant TEC y el Administrador de otro Tenant que opera el Tenant TEC (B9-2) no lo reciben, y al
     /// confirmar el par el aviso desaparece sin tocar el de OTRO_TEC.
@@ -668,7 +697,8 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
 
         public DecidirContratoAccesoTecCommandHandler Decidir() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),
-                new LectorContratosVinculadosTecEnBase(C), new DecisorContratoAccesoTecEnBase(C), Auditoria(), new TransaccionDeComando(C));
+                new LectorContratosVinculadosTecEnBase(C), new DecisionesTenantTecRepository(C), new DecisorContratoAccesoTecEnBase(C),
+                Auditoria(), new TransaccionDeComando(C));
 
         public DecidirTenantTceCommandHandler Par() =>
             new(new PuertaQuePermite(), new SinSesionPrivilegiada(), Actor, U, TenantActual(), Cuentas(),

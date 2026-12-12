@@ -31,7 +31,7 @@ public record ObtenerAsignacionesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// Asignación de Cartera (<see cref="ContratoAccesoAutorizacion.VisibleAsync"/>) con su Centro visible, como
 /// <c>ObtenerCredencialesContratoAccesoQuery</c>. Sin la capacidad, fuera del lado de gestión, con un contrato que no existe o
 /// que no se ve: <c>null</c>, la misma respuesta para todo, sin oráculo de qué contratos hay, y sin llamar a la base del
-/// Tenant TEC. Lo único que escribe es la traza de la lectura (DN-c), y la escribe la función, no este handler.
+/// Tenant TEC. Lo único que escribe es la traza de la lectura (DN-c), y la escriben las funciones de la base, no este handler.
 /// <para>
 /// <b>Qué devuelve.</b> Lo que da <see cref="ILectorAsignacionesContratoTce"/>: con el gate C1 a C3 del contrato, las
 /// asignaciones al Centro actual del contrato, de Trabajadores no eliminados ni anonimizados, en los tres estados, con
@@ -47,8 +47,9 @@ public record ObtenerAsignacionesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// </para>
 /// <para>
 /// <b>Traza (DN-c).</b> Cada lectura que el gate da deja una fila <c>Asignaciones</c> en <c>AccesosLecturaInbound</c> del
-/// Tenant TEC, como la lectura de perfiles. Por eso el lector rechaza toda transacción del llamante: este handler no puede
-/// ir dentro de una.
+/// Tenant TEC, como la lectura de perfiles, y desde la traza confirmada (<c>AnadeLecturaAsignacionesConTestigo</c>) esa fila se
+/// confirma, como reserva, antes de que la lectura entregue datos. Las dos llamadas tienen que ir en transacciones distintas:
+/// por eso el lector rechaza toda transacción del llamante y este handler no puede ir dentro de una.
 /// </para>
 /// </summary>
 public class ObtenerAsignacionesContratoAccesoQueryHandler(
@@ -83,7 +84,7 @@ public class ObtenerAsignacionesContratoAccesoQueryHandler(
                              && Enum.IsDefined(leido)
                     ? leido
                     : throw new InvalidOperationException(
-                        $"app_inbound_tce_asignaciones_del_contrato devolvió un estado inesperado: {f.Estado}.");
+                        $"app_inbound_tce_asignaciones_del_contrato_v2 devolvió un estado inesperado: {f.Estado}.");
                 return new AsignacionContratoAccesoDto(
                     f.AsignacionId, f.TrabajadorId, f.Nombre, f.Apellidos,
                     estado == EstadoAsignacionTrabajadorContrato.Confirmada ? f.Dni : null,

@@ -105,7 +105,7 @@
                                         <td class="mc-acciones">
                                             @if (c.Estado == EstadoContratoTec.PendienteDeAceptar)
                                             {
-                                                @* n.º 2: con el Cliente declinado no se acepta un contrato suelto; antes se confirma al Cliente. *@
+                                                @* n.º 2: con el Cliente declinado no se acepta un contrato suelto; antes se confirma al Cliente. Es regla de negocio (R1-05, par Tenant TEC–Tenant TCE rechazado): la repiten DecidirContratoAccesoTecCommand y la función de la base; aquí solo se deshabilita el botón. *@
                                                 var declinado = cliente.Confirmacion == ConfirmacionClienteTec.Declinado;
                                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(declinado || _enviando)"
                                                        OnClick="() => _aAceptar = (cliente, c)">@Textos["McAceptarContrato"]</Boton>

@@ -2,10 +2,11 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignaci
 
 /// <summary>
 /// Las asignaciones de Trabajadores del Tenant TEC a un contrato de acceso del Tenant TCE, por la función
-/// <c>app_inbound_tce_asignaciones_del_contrato</c> de la migración <c>AnadeAsignacionesDelContratoParaTce</c>: son filas del
-/// Tenant TEC y la RLS las oculta a la conexión del Tenant TCE. La función toma el Tenant TCE del contexto firmado, exige el
-/// gate C1 a C3 del contrato (si no, ninguna fila) y solo da el DNI de una asignación Confirmada (D7). Cada lectura que da
-/// deja traza en <c>AccesosLecturaInbound</c> del Tenant TEC (DN-c): la implementación lanza
+/// <c>app_inbound_tce_asignaciones_del_contrato_v2</c> de la migración <c>AnadeLecturaAsignacionesConTestigo</c> (la misma
+/// lectura que la v1 de <c>AnadeAsignacionesDelContratoParaTce</c>): son filas del Tenant TEC y la RLS las oculta a la
+/// conexión del Tenant TCE. La función toma el Tenant TCE del contexto firmado, exige el gate C1 a C3 del contrato (si no,
+/// ninguna fila) y solo da el DNI de una asignación Confirmada (D7). Cada lectura que da tiene antes una traza confirmada en
+/// <c>AccesosLecturaInbound</c> del Tenant TEC (DN-c; traza confirmada antes de entregar datos): la implementación lanza
 /// <see cref="InvalidOperationException"/> si se la llama dentro de una transacción.
 /// <para>
 /// No comprueba la capacidad, el lado de gestión ni la cartera: eso lo hace el único consumidor,

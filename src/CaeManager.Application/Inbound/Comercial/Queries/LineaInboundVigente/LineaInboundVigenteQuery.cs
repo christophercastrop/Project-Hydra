@@ -8,12 +8,15 @@ namespace CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 
 /// <summary>
 /// ¿Tiene el Tenant activo, como Tenant beneficiario, un Producto Contratado de la línea Inbound vigente? Es el plano
-/// comercial y nada más: decide si la interfaz enseña la sección «Inbound» (menú lateral y destinos de la paleta). Nunca
-/// sustituye a la autoridad de una Query o un Command de Inbound, que sigue siendo su capacidad, ni al gate de la lectura
-/// entre Tenants, que lo impone la base (DN-7, <c>app_inbound_tenant_contratista_del_contrato</c>). Los actos de gobierno
-/// de la configuración de Inbound del Tenant TCE (IN-40b, <c>Inbound.ConfiguracionTenant</c>) la exigen además de
-/// <c>GobernarInbound</c>, como condición y no como permiso: el Administrador de un Tenant TEC en su propio Tenant también
-/// tiene esa capacidad, y es la línea vigente la que lo deja fuera. Quitarla de esos handlers abre la configuración a él.
+/// comercial y nada más: decide si la interfaz enseña la sección «Inbound» (menú lateral y destinos de la paleta) y, con
+/// el mismo criterio (<see cref="LineaInboundVigenteQueryHandler.TieneLineaVigenteAsync"/>), si un
+/// <see cref="IComandoInbound"/> pasa la puerta del pipeline (<see cref="PuertaLineaInboundBehavior{TRequest,TResponse}"/>,
+/// ADR-013 N-5). Nunca sustituye a la autoridad de una Query o un Command de Inbound, que sigue siendo su capacidad, ni al
+/// gate de la lectura entre Tenants, que lo impone la base (DN-7, <c>app_inbound_tenant_contratista_del_contrato</c>). Los
+/// actos de gobierno de la configuración de Inbound del Tenant TCE (IN-40b, <c>Inbound.ConfiguracionTenant</c>) la exigen
+/// además de <c>GobernarInbound</c>, como condición y no como permiso: el Administrador de un Tenant TEC en su propio
+/// Tenant también tiene esa capacidad, y es la línea vigente la que lo deja fuera. Quitarla del handler de la Query abre
+/// la configuración a él; en el Command la repite la puerta del pipeline.
 ///
 /// <para>
 /// El criterio es exactamente el de ese gate de la base: línea <see cref="LineaProductoContratado.Inbound"/>, estado
@@ -41,13 +44,20 @@ public class LineaInboundVigenteQueryHandler(ILineaInboundQueryContext contexto,
         if (tenantActual.TenantId is not { } tenantId)
             return false;
 
-        var ahora = reloj.GetUtcNow().UtcDateTime;
-        return await contexto.ProductosContratados.AnyAsync(p =>
+        return await TieneLineaVigenteAsync(contexto, tenantId, reloj.GetUtcNow().UtcDateTime, cancellationToken);
+    }
+
+    /// <summary>
+    /// El criterio de la línea vigente para <paramref name="tenantId"/> en el instante <paramref name="ahoraUtc"/>. Lo comparte
+    /// la puerta del pipeline (<see cref="PuertaLineaInboundBehavior{TRequest,TResponse}"/>, N-5) para no copiarlo.
+    /// </summary>
+    public static Task<bool> TieneLineaVigenteAsync(
+        ILineaInboundQueryContext contexto, Guid tenantId, DateTime ahoraUtc, CancellationToken cancellationToken) =>
+        contexto.ProductosContratados.AnyAsync(p =>
                 p.TenantId == tenantId
                 && p.Linea == LineaProductoContratado.Inbound
                 && p.Estado == EstadoProductoContratado.Vigente
                 && !p.EstaEliminado
-                && p.VigenteDesdeUtc <= ahora,
+                && p.VigenteDesdeUtc <= ahoraUtc,
             cancellationToken);
-    }
 }
