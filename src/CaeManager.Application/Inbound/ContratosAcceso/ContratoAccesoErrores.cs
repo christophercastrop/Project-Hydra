@@ -16,6 +16,14 @@ public static class ContratoAccesoErrores
     public static Error VersionRequerida =>
         Error.Crear("ContratoAcceso.VersionRequerida", "No se pudo completar la acción. Inténtalo de nuevo.");
 
+    /// <summary>
+    /// El nuevo fin deja fuera una Participación activa con alta posterior (B-1). Lleva el código de fecha de fin inválida y
+    /// el mensaje genérico ya existente: el texto específico del rechazo queda a falta del visto bueno de Chris
+    /// (DECISION_LOG, 2026-12-12).
+    /// </summary>
+    public static Error FinAnteriorAUnaParticipacion =>
+        Error.Crear("ContratoAcceso.FechaFinInvalida", "No se pudo completar la acción. Inténtalo de nuevo.");
+
     /// <summary>El historial de vigencia registra quién cambió el fin: sin usuario no se escribe.</summary>
     public static Error SinUsuario =>
         Error.Crear("ContratoAcceso.SinUsuario", "No se puede identificar al usuario que hace el cambio.");

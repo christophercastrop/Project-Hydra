@@ -323,8 +323,6 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             null, tipos[0].Id, ultimoDia);
         var apto = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, ultimoDia);
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(apto);
-        var historialAnterior = await contexto.CambiosCumplimientoInbound.Select(c => c.Id).ToListAsync();
-        historialAnterior.Should().NotBeEmpty();
 
         reloj.FijarDia(diaSiguiente);
         await PublicarPasadaAsync(arnes, despachador, tce.Id, diaSiguiente);
@@ -336,11 +334,17 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(apto);
         (await handler.Handle(consulta with { Fecha = diaSiguiente }, CancellationToken.None)).Should().BeNull();
 
-        // La baja deja cada fila sin estado y conserva el historial sin añadir transiciones.
+        // La baja deja cada fila sin estado y cierra con una fila de historial fechada el día de la pasada, que aquí es el
+        // primer día fuera del contrato.
+        // Las filas de solo estado actual (salud) no llevan historial.
         var retirados = await contexto.EstadosCumplimientoInbound.AsNoTracking().ToListAsync();
         retirados.Select(e => e.Id).Should().BeEquivalentTo(proyectados.Select(e => e.Id));
         retirados.Should().OnlyContain(e => e.Estado == null);
-        (await contexto.CambiosCumplimientoInbound.Select(c => c.Id).ToListAsync()).Should().BeEquivalentTo(historialAnterior);
+        var conHistorial = proyectados.Where(e => !e.SoloEstadoActual).Select(e => e.Id).ToList();
+        conHistorial.Should().NotBeEmpty();
+        var cierres = await contexto.CambiosCumplimientoInbound.AsNoTracking().Where(c => c.Estado == null).ToListAsync();
+        cierres.Select(c => c.EstadoCumplimientoId).Should().BeEquivalentTo(conHistorial);
+        cierres.Should().OnlyContain(c => c.FechaEfecto == diaSiguiente && c.Causa == null && c.Vencimiento == null);
     }
 
     [Fact]

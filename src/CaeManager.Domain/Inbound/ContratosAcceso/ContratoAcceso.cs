@@ -339,9 +339,7 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
         ExigirFinNoAnteriorAlInicio(FechaInicio, fechaFin);
         if (fechaFin is { } fin && (FechaFin is null || fin < FechaFin)
             && _participaciones.FirstOrDefault(p => p.EstaActiva && p.FechaAlta > fin) is { } posterior)
-            throw new ArgumentException(
-                $"Antes de acortar el contrato de acceso, anula o retira la Participación {posterior.Id} con alta el {posterior.FechaAlta:dd/MM/yyyy}.",
-                nameof(fechaFin));
+            throw new ParticipacionPosteriorAlNuevoFinException(posterior.Id, posterior.FechaAlta);
         if (notas?.Length > LongitudMaximaNotas)
             throw new ArgumentException($"Las notas no pueden superar {LongitudMaximaNotas} caracteres.", nameof(notas));
 

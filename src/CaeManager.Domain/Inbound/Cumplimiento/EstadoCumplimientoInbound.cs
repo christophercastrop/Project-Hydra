@@ -31,7 +31,12 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
         TipoDocumentoId = tipoDocumentoId;
     }
 
-    /// <summary>La retirada deja la proyección sin estado y actualiza su revisión sin escribir historial.</summary>
+    /// <summary>
+    /// Devuelve la transición que hay que guardar, o nada si no cambia o el requisito solo conserva el estado actual. La
+    /// retirada (<paramref name="estado"/> nulo, sin causa ni vencimiento) deja la proyección sin estado y también escribe
+    /// su fila de historial, para que la consulta a fecha no devuelva el estado anterior en los días posteriores
+    /// (DECISION_LOG, B-3 corregida el 2026-12-12).
+    /// </summary>
     public CambioCumplimientoInbound? Aplicar(
         string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha, bool revelaSalud = false)
     {
@@ -57,7 +62,7 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
         Vencimiento = vencimiento;
         SoloEstadoActual = soloEstadoActual;
         Revision++;
-        return estado is null || SoloEstadoActual ? null : new CambioCumplimientoInbound(this, fecha);
+        return SoloEstadoActual ? null : new CambioCumplimientoInbound(this, fecha);
     }
 }
 

@@ -60,6 +60,10 @@ public class ActualizarContratoAccesoCommandHandler(
         {
             contrato.Actualizar(request.FechaFin, request.Notas, usuarioId, reloj.GetUtcNow().UtcDateTime);
         }
+        catch (ParticipacionPosteriorAlNuevoFinException)
+        {
+            return Result.Fallo(ContratoAccesoErrores.FinAnteriorAUnaParticipacion);
+        }
         catch (ArgumentException ex)
         {
             return Result.Fallo(Error.Crear("ContratoAcceso.FechaFinInvalida", ex.Message));

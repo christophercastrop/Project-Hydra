@@ -88,7 +88,7 @@ public class EstadoCumplimientoInboundTests
     }
 
     [Fact]
-    public void Retirar_el_requisito_limpia_la_proyeccion_una_sola_vez_sin_escribir_historial()
+    public void Retirar_el_requisito_registra_una_sola_transicion_sin_estado_causa_ni_vencimiento()
     {
         var actual = Nuevo();
         actual.Aplicar("NoApto", "Vencido", Hoy.AddDays(-1), Hoy);
@@ -96,8 +96,12 @@ public class EstadoCumplimientoInboundTests
 
         var retirada = actual.Aplicar(null, null, null, manana);
 
-        retirada.Should().BeNull();
-        actual.Revision.Should().Be(2);
+        retirada.Should().NotBeNull();
+        retirada!.Revision.Should().Be(2);
+        retirada.FechaEfecto.Should().Be(manana);
+        retirada.Estado.Should().BeNull();
+        retirada.Causa.Should().BeNull();
+        retirada.Vencimiento.Should().BeNull();
         actual.Estado.Should().BeNull();
         actual.Causa.Should().BeNull();
         actual.Vencimiento.Should().BeNull();

@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
@@ -30,7 +31,7 @@ namespace CaeManager.IntegrationTests.Inbound.ContratosAcceso;
 public partial class ContratosAccesoBajoRuntimeTests
 {
     [Fact]
-    public async Task Editar_el_fin_carga_las_participaciones_e_identifica_la_que_impide_acortarlo()
+    public async Task Editar_el_fin_carga_las_participaciones_y_rechaza_acortarlo_sin_texto_nuevo()
     {
         var hoy = DiaDeNegocio.Hoy();
         Guid participacionId;
@@ -47,7 +48,8 @@ public partial class ContratosAccesoBajoRuntimeTests
         var resultado = await CambiarFinAsync(edicion, false, hoy, version);
 
         resultado.Error.Codigo.Should().Be("ContratoAcceso.FechaFinInvalida");
-        resultado.Error.Mensaje.Should().Contain(participacionId.ToString());
+        resultado.Error.Should().Be(ContratoAccesoErrores.FinAnteriorAUnaParticipacion);
+        resultado.Error.Mensaje.Should().NotContain(participacionId.ToString());
         edicion.ChangeTracker.HasChanges().Should().BeFalse();
     }
 

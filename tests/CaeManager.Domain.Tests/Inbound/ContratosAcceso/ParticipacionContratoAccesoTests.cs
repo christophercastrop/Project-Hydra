@@ -66,7 +66,10 @@ public class ParticipacionContratoAccesoTests
 
         var acortar = () => contrato.Actualizar(Inicio.AddDays(9), "Cambio", Usuario, Ahora.AddDays(15));
 
-        acortar.Should().Throw<ArgumentException>().WithMessage($"*anula o retira*{posterior.Id}*");
+        var rechazo = acortar.Should().Throw<ParticipacionPosteriorAlNuevoFinException>().Which;
+        rechazo.ParticipacionId.Should().Be(posterior.Id);
+        rechazo.FechaAlta.Should().Be(alta);
+        rechazo.ParamName.Should().Be("fechaFin");
         contrato.FechaFin.Should().Be(finAnterior);
         contrato.Notas.Should().Be("Original");
         contrato.HistorialVigencia.Should().BeEmpty();
