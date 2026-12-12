@@ -16,9 +16,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
         // El contrato y la asignación ya están bloqueados. La Participación Activa queda protegida frente
         // a una retirada hasta el COMMIT. Rechazar y repetir una decisión no pasan por esta comprobación.
-        // FechaCierreReal cubre el Suspendido finalizado, cuya columna sigue en Suspendido. A-6 enumera los casos y no nombra
-        // el contrato Rechazado por el Tenant TEC: aquí se sigue confirmando (sin lectura, que exige Activo o Finalizado). Si
-        // debe bloquear, es una decisión de producto, no de esta migración.
+        // A-6 ampliada (2026-12-12): lista de estados admitidos, la misma que la función de asignar del Tenant TEC
+        // (por confirmar, Activo y Suspendido sin cierre real). Cancelado, Finalizado y Rechazado quedan fuera, y
+        // cualquier estado que se añada después también. FechaCierreReal cubre el Suspendido finalizado, cuya columna
+        // sigue en Suspendido.
         private const string Confirmacion =
             """
             IF p_confirmar THEN
@@ -27,7 +28,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                       JOIN public."ParticipacionesContratoAcceso" pa
                         ON pa."TenantId" = c."TenantId" AND pa."ContratoAccesoId" = c."Id"
                      WHERE c."TenantId" = v_tce AND c."Id" = p_contrato
-                       AND c."Estado" NOT IN ('Cancelado', 'Finalizado') AND c."FechaCierreReal" IS NULL
+                       AND c."Estado" IN ('PendienteDeConfirmar', 'Activo', 'Suspendido') AND c."FechaCierreReal" IS NULL
                        AND pa."TenantContratistaId" = v_tec AND NOT pa."EstaEliminado" AND pa."Estado" = 'Activa'
                        FOR SHARE OF pa;
                     IF NOT FOUND OR EXISTS (

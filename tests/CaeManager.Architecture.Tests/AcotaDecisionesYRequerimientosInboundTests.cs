@@ -40,7 +40,8 @@ public class AcotaDecisionesYRequerimientosInboundTests
             "UPDATE public.\"AsignacionesTrabajadorContratoAcceso\"");
         sql.Should().Contain("pa.\"TenantId\" = c.\"TenantId\" AND pa.\"ContratoAccesoId\" = c.\"Id\"")
             .And.Contain("c.\"TenantId\" = v_tce AND c.\"Id\" = p_contrato")
-            .And.Contain("c.\"Estado\" NOT IN ('Cancelado', 'Finalizado') AND c.\"FechaCierreReal\" IS NULL")
+            .And.Contain("c.\"Estado\" IN ('PendienteDeConfirmar', 'Activo', 'Suspendido') AND c.\"FechaCierreReal\" IS NULL")
+            .And.NotContain("NOT IN ('Cancelado'")
             .And.Contain("pa.\"TenantContratistaId\" = v_tec AND NOT pa.\"EstaEliminado\" AND pa.\"Estado\" = 'Activa'")
             .And.Contain("cf.\"TenantId\" = v_tec AND cf.\"TenantTceId\" = v_tce AND cf.\"Estado\" = 'Rechazado' AND cf.\"SustituidaEnUtc\" IS NULL");
     }

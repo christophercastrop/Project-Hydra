@@ -199,6 +199,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
     [InlineData("Cancelado")]
     [InlineData("Finalizado")]
     [InlineData("Suspendido finalizado")]
+    [InlineData("Rechazado")]
     [InlineData("Participación retirada")]
     [InlineData("Par rechazado")]
     public async Task La_base_y_el_comando_impiden_confirmar_pero_permiten_rechazar(string caso)
@@ -208,6 +209,11 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
             case "Cancelado":
                 await EjecutarComoPropietarioAsync(
                     """UPDATE public."ContratosAcceso" SET "Estado" = 'Cancelado' WHERE "Id" = @id""", _contrato);
+                break;
+            case "Rechazado":
+                // A-6 ampliada (2026-12-12): el contrato Rechazado por el Tenant TEC tampoco admite confirmaciones nuevas.
+                await EjecutarComoPropietarioAsync(
+                    """UPDATE public."ContratosAcceso" SET "Estado" = 'Rechazado' WHERE "Id" = @id""", _contrato);
                 break;
             case "Finalizado":
                 (await DecidirAsync(_tce.Id, _gestorTce, _contrato, _luis, confirmar: true)).Should().Be("Confirmada");
