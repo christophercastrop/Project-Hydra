@@ -151,7 +151,7 @@
         }
 
         <RetirarAsignacionDialogo Visible="@(_aRetirar is not null)" VisibleChanged="CerrarRetirar" Asignacion="_aRetirar" Detalle="d"
-                                  Aviso="_avisoCambio" EnProgreso="Retirando" Version="version" OnConfirmar="() => RetirarAsync(version)" />
+                                  Aviso="@_avisoCambio" EnProgreso="Retirando" Version="version" OnConfirmar="() => RetirarAsync(version)" />
     }
 </div>
 </LimiteDeErrores>
@@ -503,7 +503,7 @@
         : Textos["RaSoloAdministradorSinNombre"];
 
     private string PideseloAlAdministrador(DetalleContratoTec d) => d.EmpresaPropia is { } empresa
-        ? Textos["RaPideselo", empresa]
+        ? Textos["RaPideselo", empresa.TrimEnd('.')] // el texto ya acaba en punto: «S.L.» no lo duplica
         : Textos["RaPideseloSinNombre"];
 
     /// <summary>«DNI ****678Z» o «NIE ****772D». Sin documento, la celda queda vacía.</summary>

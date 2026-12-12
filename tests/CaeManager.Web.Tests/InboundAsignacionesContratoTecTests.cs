@@ -216,7 +216,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         _registro.Entradas.Should().ContainSingle().Which.Nivel.Should().Be(LogLevel.Information);
         cut.FindAll("[aria-busy=true]").Should().BeEmpty();
         cut.Find(".ct-error button").Click();
-        cut.Find("table").Should().NotBeNull();
+        cut.WaitForElement("table").Should().NotBeNull();
         doble.VecesObtenido.Should().Be(2);
     }
 
@@ -1163,7 +1163,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         var aviso = Avisos.Should().ContainSingle().Which;
         aviso.Tono.Should().Be(TonoToast.Error);
         aviso.Mensaje.Should().Be("Lucía Pérez Gil · Fábrica Vigo Bouzas — No hemos podido confirmar si se ha retirado la asignación. Comprueba en la tabla si sigue asignada antes de volver a intentarlo.");
-        cut.Markup.Should().Be(paginaDescartada);
+        cut.MarkupMatches(paginaDescartada); // ignora los identificadores internos de los manejadores de eventos
         doble.VecesObtenido.Should().Be(2, "carga inicial y relectura previa; una página descartada no vuelve a leer");
     }
 
