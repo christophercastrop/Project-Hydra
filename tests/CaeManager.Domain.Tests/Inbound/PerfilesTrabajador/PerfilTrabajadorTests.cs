@@ -101,6 +101,16 @@ public class PerfilTrabajadorTests
     }
 
     [Fact]
+    public void La_auditoria_protege_los_cuatro_codigos_del_perfil_del_Trabajador()
+    {
+        var perfil = PerfilTrabajador.Declarar(Guid.NewGuid(), "montador", ["soldadura"], ["polvo"], "01234567890123", Hoy);
+
+        var auditoria = Assert.IsAssignableFrom<CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria>(perfil);
+        auditoria.PropiedadesSensiblesAuditoria
+            .Should().BeEquivalentTo(["CodigoPuesto", "CodigoConvenio", "CodigosActividades", "CodigosRiesgos"]);
+    }
+
+    [Fact]
     public void La_declaracion_conserva_el_cero_inicial_y_solo_expone_campos_del_perfil_laboral()
     {
         var perfil = PerfilTrabajador.Declarar(Guid.NewGuid(), "montador", ["soldadura", "montaje", "montaje"],
