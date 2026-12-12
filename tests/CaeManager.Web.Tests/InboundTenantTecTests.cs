@@ -1,3 +1,5 @@
+using CaeManager.Web.Tests.Email;
+using Microsoft.Extensions.Logging;
 using AngleSharp.Dom;
 using Bunit;
 using CaeManager.Web.Features.Inbound.TenantTec.Components;
@@ -66,7 +68,10 @@ public sealed class InboundTenantTecTests : BunitContext
 
         public IReadOnlyList<RequerimientoTec> Datos { get; set; } = datos;
 
-        public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default) => Task.FromResult(Datos);
+        public Task<IReadOnlyList<RequerimientoTec>>? Lectura { get; set; }
+
+        public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default) =>
+            Lectura ?? Task.FromResult(Datos);
     }
 
     private sealed class SubidaDoble(bool disponible, RespuestaSubidaTec respuesta) : ISubidaDocumentoTenantTec
@@ -98,6 +103,51 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.Find("[role=dialog]").QuerySelectorAll("button").First(b => b.TextContent.Trim() == texto);
 
     // ---- Tarjeta 7 · Requerimientos ------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Requerimientos_si_se_agota_el_tiempo_de_lectura_avisa_sin_simular_un_vacio_y_al_volver_carga_los_datos()
+    {
+        var lectura = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registro = new RegistroQueCapturaTodo<Requerimientos>();
+        Services.AddSingleton<ILogger<Requerimientos>>(registro);
+        var doble = new RequerimientosDoble(true, Datos()) { Lectura = lectura.Task };
+        Services.AddScoped<IRequerimientosTenantTec>(_ => doble);
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        var cut = Render<Requerimientos>();
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+
+        lectura.SetException(new TaskCanceledException("Tiempo agotado", new TimeoutException()));
+
+        await cut.WaitForStateAsync(() => cut.FindAll(".esqueleto-lista").Count == 0, TimeSpan.FromSeconds(5));
+        cut.Markup.Should().NotContain("No tienes requerimientos").And.Contain("No se han podido cargar los datos");
+        cut.FindAll("table").Should().BeEmpty();
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Error, "el aviso sale de la propia página y no del límite de errores").Which.Excepcion.Should().BeOfType<TaskCanceledException>();
+
+        await DisposeComponentsAsync();
+        doble.Lectura = null;
+        var vuelta = Render<Requerimientos>();
+        vuelta.FindAll("tbody tr").Should().NotBeEmpty();
+        vuelta.Markup.Should().NotContain("No se han podido cargar los datos");
+    }
+
+    [Fact]
+    public async Task Requerimientos_si_se_cierra_la_pagina_con_la_lectura_en_vuelo_no_registra_error_ni_avisa()
+    {
+        var registro = new RegistroQueCapturaTodo<Requerimientos>();
+        Services.AddSingleton<ILogger<Requerimientos>>(registro);
+        var lectura = new TaskCompletionSource<IReadOnlyList<RequerimientoTec>>();
+        var doble = new RequerimientosDoble(true, Datos()) { Lectura = lectura.Task };
+        Services.AddScoped<IRequerimientosTenantTec>(_ => doble);
+        Services.AddScoped<ISubidaDocumentoTenantTec, SubidaDocumentoTenantTecSinBackend>();
+        var cut = Render<Requerimientos>();
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+
+        await DisposeComponentsAsync();
+        lectura.SetCanceled();
+        await Task.Delay(300);
+
+        registro.Entradas.Should().BeEmpty("cerrar la página cancela la lectura y eso no es un fallo");
+    }
 
     [Fact]
     public void Requerimientos_sin_backend_avisa_de_que_todavia_no_esta_disponible_y_no_enseña_ninguna_lista()

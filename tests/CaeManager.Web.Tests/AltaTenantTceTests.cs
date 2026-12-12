@@ -70,6 +70,31 @@ public class AltaTenantTceTests : BunitContext
     private static void DebeEstarLimpio(string texto, string donde) =>
         Jerga.IsMatch(texto).Should().BeFalse($"«{donde}» no puede llevar jerga interna ni valores de enum (D2, 2026-11-19): {texto}");
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Si_falla_la_identidad_o_el_Tenant_objetivo_el_alta_espera_y_revalida_la_sesion_al_reintentar(bool fallaIdentidad)
+    {
+        var consulta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tipo = fallaIdentidad ? typeof(ObtenerIdentidadPlataformaQuery) : typeof(ObtenerTenantObjetivoSesionQuery);
+        _mediator.PrimeraCarga = (tipo, consulta.Task);
+        var cut = RenderConSesion();
+
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+        cut.FindAll("[data-estado], [data-campo=tenant], [role=alert]").Should().BeEmpty();
+        consulta.SetException(new InvalidOperationException("Fallo de lectura"));
+
+        cut.WaitForAssertion(() => cut.Find("[role=alert]").TextContent.Should().Contain("No pudimos comprobar la Sesión Privilegiada"),
+            TimeSpan.FromSeconds(5));
+        cut.FindAll(".esqueleto-lista, [data-estado], [data-campo=tenant]").Should().BeEmpty();
+        Pulsar(cut, "Reintentar");
+
+        cut.WaitForAssertion(() => cut.Find("[data-campo=tenant]").TextContent.Should().Contain("Logística Delta Sur S.A."));
+        cut.FindAll("[role=alert]").Should().BeEmpty();
+        _mediator.Enviados.OfType<ObtenerIdentidadPlataformaQuery>().Should().HaveCount(2);
+        _mediator.Enviados.OfType<ObtenerTenantObjetivoSesionQuery>().Should().HaveCount(fallaIdentidad ? 1 : 2);
+    }
+
     // Botones por lengua: la pantalla se recorre entera, también en catalán.
     [Theory]
     [InlineData("es-ES", "Continuar", "Dar de alta", "Editar", "Organización")]
@@ -731,6 +756,7 @@ public class AltaTenantTceTests : BunitContext
     private sealed class MediatorFalso : IMediator
     {
         public List<object> Enviados { get; } = [];
+        public (Type Consulta, Task Espera)? PrimeraCarga { get; set; }
         public IdentidadPlataformaDto? Identidad { get; set; }
         public ClienteAutorizadoDto? Tenant { get; set; } = new(TenantId, "Logística Delta Sur S.A.", EsOrigen: false, LogoVersion: null);
         public Result<Guid> RespuestaContratar { get; set; } = Result.Exito(Guid.Empty);
@@ -738,9 +764,14 @@ public class AltaTenantTceTests : BunitContext
         public Result<Guid> RespuestaCorregir { get; set; } = Result.Exito(Guid.Empty);
         public Result<Guid> RespuestaBaja { get; set; } = Result.Exito(Guid.Empty);
 
-        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             Enviados.Add(request);
+            if (PrimeraCarga is { } carga && request.GetType() == carga.Consulta)
+            {
+                PrimeraCarga = null;
+                await carga.Espera;
+            }
             object? respuesta = request switch
             {
                 ObtenerIdentidadPlataformaQuery => Identidad,
@@ -752,8 +783,8 @@ public class AltaTenantTceTests : BunitContext
                 _ => throw new InvalidOperationException($"Petición inesperada: {request.GetType().Name}"),
             };
             return respuesta is Task<Result<Guid>> pendiente
-                ? (Task<TResponse>)(object)pendiente
-                : Task.FromResult((TResponse)respuesta!);
+                ? (TResponse)(object)await pendiente
+                : (TResponse)respuesta!;
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest
