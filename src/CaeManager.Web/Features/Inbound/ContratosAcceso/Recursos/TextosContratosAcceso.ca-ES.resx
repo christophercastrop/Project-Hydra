@@ -810,6 +810,24 @@
   <data name="AsigCaben" xml:space="preserve">
     <value>Vols confirmar només les {0} assignacions que hi caben?</value>
   </data>
+  <data name="AsigFueraDeCurso" xml:space="preserve">
+    <value>Les assignacions només es mostren mentre el contracte està en curs.</value>
+  </data>
+  <data name="AsigContextoObsoleto" xml:space="preserve">
+    <value>El context actiu ha canviat. No s’ha desat aquesta decisió. Torna a carregar la pàgina.</value>
+  </data>
+  <data name="AsigNoGuardada" xml:space="preserve">
+    <value>No hem pogut desar la decisió. No s’ha canviat res. {0}</value>
+  </data>
+  <data name="AsigSeleccionarTodas" xml:space="preserve">
+    <value>Selecciona totes les assignacions per decidir ({0} de {1} seleccionades)</value>
+  </data>
+  <data name="AsigBloqueConfirmado" xml:space="preserve">
+    <value>Has confirmat {0} assignacions.</value>
+  </data>
+  <data name="AsigBloqueConTotal" xml:space="preserve">
+    <value>Has confirmat {0} assignacions. En queden {1} de confirmades.</value>
+  </data>
   <data name="AsigCerrado" xml:space="preserve">
     <value>El contracte està tancat. Ja no es poden decidir assignacions.</value>
   </data>

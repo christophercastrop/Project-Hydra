@@ -6,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using MediatR;
@@ -46,6 +47,9 @@ public partial class ContratoAccesoDetalle
     private ActividadDeContrato? _actividad;
     private IReadOnlyList<AsignacionContratoAccesoDto>? _asignaciones;
     private bool _errorAsignaciones;
+    private ResultadoAsignaciones? _resultadoAsignaciones;
+    private bool VacioNoConcluyente => _asignaciones is { Count: 0 }
+        && _fila?.Contrato is not { Estado: EstadoContratoAcceso.Activo, VigenteHoy: true };
     private int _revisionTrabajadores;
     private int Pendientes => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) ?? 0;
     private int Rechazadas => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Rechazada) ?? 0;
@@ -186,13 +190,21 @@ public partial class ContratoAccesoDetalle
         if (_idCargado != Id)
         {
             _idCargado = Id;
+            _resultadoAsignaciones = null;
             await CargarAsync();
         }
     }
 
     private Task CargarAsync() => CargarFichaAsync(Id, mostrarEsqueleto: true);
 
-    // Conserva los paneles y sus avisos al releer tras una decisión.
+    // La ficha conserva el resultado aunque falle la relectura y se desmonte el panel.
+    private Task TrasDecidirAsync(ResultadoAsignaciones resultado)
+    {
+        if (resultado.ContratoId != Id) return Task.CompletedTask;
+        _resultadoAsignaciones = resultado;
+        return ActualizarTrabajadoresAsync(resultado.ContratoId);
+    }
+
     private Task ActualizarTrabajadoresAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: false);
 
     private async Task CargarFichaAsync(Guid contratoId, bool mostrarEsqueleto)
@@ -243,6 +255,14 @@ public partial class ContratoAccesoDetalle
             _actividad = actividades.TryGetValue(contrato.Id, out var actividad) ? actividad : null;
             _puedeEscribir = puedeEscribir;
             _asignaciones = asignaciones;
+            if (_resultadoAsignaciones?.ConfirmadasEnBloque is { } cantidad && asignaciones is not null && !VacioNoConcluyente)
+            {
+                _resultadoAsignaciones = _resultadoAsignaciones with
+                {
+                    Avisos = [Textos["AsigBloqueConTotal", cantidad, TotalConfirmadas]],
+                    ConfirmadasEnBloque = null,
+                };
+            }
             _errorAsignaciones = errorAsignaciones;
             _horaAsignaciones = DiaDeNegocio.AhoraEnHoraPeninsular().ToString("HH:mm");
             _revisionTrabajadores++;

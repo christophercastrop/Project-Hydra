@@ -5,6 +5,13 @@
 .asig-seleccion { padding: var(--space-3); background: var(--color-surface-subtle); border-radius: var(--radius-md); }
 .asig-seleccion div { margin-right: auto; }
 .asig-tabla { overflow-x: auto; }
+.asig-tabla ::deep .boton-fantasma-destructivo { color: var(--color-danger-700); }
+.asig-tabla ::deep .boton-fantasma-destructivo:not(:disabled):hover { background: var(--color-danger-50); }
+/* El disparador de solo icono no recibe la clase de ancla del disparador con texto. */
+.asig-tabla ::deep .menu-acciones-compacto > .menu-acciones-disparador { anchor-name: --menu-acciones; }
+@supports not ((anchor-scope: --menu-acciones) and (position-anchor: --menu-acciones)) {
+    .asig-tabla ::deep .menu-acciones-panel-compacto { position: relative; top: auto; right: auto; }
+}
 .asig-tabla:focus-visible, .asig-tabla input:focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: 2px; }
 .asig-tabla input { accent-color: var(--color-primary-700); margin-right: var(--space-2); }
 .asig-tabla td { white-space: normal; }

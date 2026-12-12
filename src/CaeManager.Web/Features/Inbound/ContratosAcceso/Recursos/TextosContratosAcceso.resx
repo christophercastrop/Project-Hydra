@@ -810,6 +810,24 @@
   <data name="AsigCaben" xml:space="preserve">
     <value>¿Confirmar solo las {0} asignaciones que caben?</value>
   </data>
+  <data name="AsigFueraDeCurso" xml:space="preserve">
+    <value>Las asignaciones solo se muestran mientras el contrato está en curso.</value>
+  </data>
+  <data name="AsigContextoObsoleto" xml:space="preserve">
+    <value>El contexto activo ha cambiado. No se ha guardado esta decisión. Vuelve a cargar la página.</value>
+  </data>
+  <data name="AsigNoGuardada" xml:space="preserve">
+    <value>No hemos podido guardar la decisión. No se ha cambiado nada. {0}</value>
+  </data>
+  <data name="AsigSeleccionarTodas" xml:space="preserve">
+    <value>Seleccionar todas las asignaciones por decidir ({0} de {1} seleccionadas)</value>
+  </data>
+  <data name="AsigBloqueConfirmado" xml:space="preserve">
+    <value>Has confirmado {0} asignaciones.</value>
+  </data>
+  <data name="AsigBloqueConTotal" xml:space="preserve">
+    <value>Has confirmado {0} asignaciones. Quedan {1} confirmadas.</value>
+  </data>
   <data name="AsigCerrado" xml:space="preserve">
     <value>El contrato está cerrado. Ya no se pueden decidir asignaciones.</value>
   </data>

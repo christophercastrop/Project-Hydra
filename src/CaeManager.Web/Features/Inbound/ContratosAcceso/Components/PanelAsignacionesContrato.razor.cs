@@ -10,8 +10,12 @@ using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos;
 using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Localization;
+using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
+
+public sealed record ResultadoAsignaciones(Guid ContratoId, IReadOnlyList<string> Avisos, IReadOnlyList<string> Errores,
+    bool SoloLectura, int? ConfirmadasEnBloque);
 
 public partial class PanelAsignacionesContrato
 {
@@ -22,9 +26,13 @@ public partial class PanelAsignacionesContrato
     [Parameter] public IReadOnlyList<AsignacionContratoAccesoDto>? Filas { get; set; }
     [Parameter] public bool PuedeEscribir { get; set; }
     [Parameter] public bool ErrorCarga { get; set; }
+    [Parameter] public bool VacioNoConcluyente { get; set; }
+    [Parameter] public ResultadoAsignaciones? Resultado { get; set; }
+    [Parameter] public EventCallback<ResultadoAsignaciones> AlDecidir { get; set; }
     [Parameter] public EventCallback<Guid> Actualizar { get; set; }
 
     [Inject] private IMediator Mediator { get; set; } = default!;
+    [Inject] private IJSRuntime JS { get; set; } = default!;
     [Inject] private IStringLocalizer<TextosContratosAcceso> Textos { get; set; } = default!;
 
     private enum Dialogo { Ninguno, Exceso, Rechazo, Bloque }
@@ -39,14 +47,14 @@ public partial class PanelAsignacionesContrato
 
     private EstadoAsignacionTrabajadorContrato? _filtro;
     private readonly HashSet<Guid> _seleccion = [];
-    private readonly List<string> _avisos = [];
+    private ElementReference _cabecera;
+    private bool _indeterminada;
     private Dialogo _dialogo;
     private AsignacionContratoAccesoDto[] _propuesta = [];
     private bool _ocupado;
-    private bool _denegado;
     private int _caben;
 
-    private bool PuedeDecidir => PuedeEscribir && !_denegado && Filas is not null && Contrato.Vinculado && !Cerrado(Contrato);
+    private bool PuedeDecidir => PuedeEscribir && Resultado?.SoloLectura != true && Filas is not null && Contrato.Vinculado && !Cerrado(Contrato);
     private static bool Cerrado(ContratoAccesoDto contrato) =>
         contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado;
 
@@ -83,10 +91,37 @@ public partial class PanelAsignacionesContrato
         else _seleccion.Remove(id);
     }
 
+    private IEnumerable<AsignacionContratoAccesoDto> PendientesVisibles =>
+        Visibles.Where(f => f.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+
+    private int NumeroPendientesVisibles => _filtro is null or EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
+        ? Contar(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) : 0;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var parcial = PuedeDecidir && _seleccion.Count > 0 && _seleccion.Count < NumeroPendientesVisibles;
+        if (parcial == _indeterminada) return;
+        _indeterminada = parcial;
+        if (!PuedeDecidir || NumeroPendientesVisibles == 0) return;
+
+        try
+        {
+            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/seleccion-asignaciones.js");
+            if (modulo is not null) await modulo.InvokeVoidAsync("sincronizarCabecera", _cabecera);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    private void SeleccionarTodas(ChangeEventArgs cambio)
+    {
+        if (_ocupado || !PuedeDecidir) return;
+        _seleccion.Clear();
+        if (cambio.Value is true) _seleccion.UnionWith(PendientesVisibles.Select(f => f.AsignacionId));
+    }
+
     private Task ConfirmarSeleccionAsync()
     {
-        var filas = Visibles.Where(f => f.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
-            && _seleccion.Contains(f.AsignacionId)).ToArray();
+        var filas = PendientesVisibles.Where(f => _seleccion.Contains(f.AsignacionId)).ToArray();
         if (filas.Length == 0) return Task.CompletedTask;
         if (filas.Length == 1) return ConfirmarAsync(filas[0]);
 
@@ -127,7 +162,6 @@ public partial class PanelAsignacionesContrato
     {
         if (_ocupado) return;
         _ocupado = true;
-        _avisos.Clear();
         Filtrar(null);
         try
         {
@@ -155,7 +189,9 @@ public partial class PanelAsignacionesContrato
     {
         if (_ocupado || !PuedeDecidir || filas.Length == 0 || origen != _dialogo) return;
         _ocupado = true;
-        _avisos.Clear();
+        var avisos = new List<string>();
+        var errores = new List<string>();
+        var soloLectura = false;
         var contrato = Contrato;
         var rechazar = origen == Dialogo.Rechazo;
         var decision = rechazar ? DecisionAsignacionTrabajador.Rechazar : DecisionAsignacionTrabajador.Confirmar;
@@ -174,12 +210,12 @@ public partial class PanelAsignacionesContrato
                     var actual = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(contrato.Id));
                     if (actual is null || !actual.Vinculado || Cerrado(actual) || actual.CentroId != contrato.CentroId)
                     {
-                        _avisos.Add(Textos[actual is not null && Cerrado(actual) ? "AsigCerrado" : "AsigNoEncontrada"]);
+                        errores.Add(Textos[actual is not null && Cerrado(actual) ? "AsigCerrado" : "AsigNoEncontrada"]);
                         break;
                     }
                     if (!rechazar && actual.CupoTrabajadores != contrato.CupoTrabajadores)
                     {
-                        _avisos.Add(Textos["AsigCambioMaximo"]);
+                        errores.Add(Textos["AsigCambioMaximo"]);
                         break;
                     }
 
@@ -188,39 +224,49 @@ public partial class PanelAsignacionesContrato
                     if (resultado.EsFallido)
                     {
                         var error = resultado.Error;
-                        _denegado = error.Equals(AutorizacionInboundErrores.SinCapacidad) ||
-                            error.Equals(DecisionAsignacionTrabajadorErrores.SinActuarEnNombreDeOtro);
+                        if (error.Codigo == "Contexto.SeleccionObsoleta")
+                        {
+                            soloLectura = true;
+                            errores.Add(Textos["AsigContextoObsoleto"]);
+                            break;
+                        }
+                        if (error.Codigo.StartsWith("Autorizacion.", StringComparison.Ordinal) ||
+                            error.Equals(AutorizacionInboundErrores.SinCapacidad) ||
+                            error.Equals(DecisionAsignacionTrabajadorErrores.SinActuarEnNombreDeOtro))
+                        {
+                            soloLectura = true;
+                            errores.Add(Textos["AsigSoloLectura"]);
+                            break;
+                        }
                         exceso = error.Equals(DecisionAsignacionTrabajadorErrores.SuperaCupo);
-                        var mensaje = Mensaje(error);
-                        inciertas |= mensaje is null;
-                        if (!_denegado)
-                            _avisos.Add(Textos["AsigIncidencia", Nombre(fila), mensaje ?? Textos["AsigIncierta"].Value]);
-                        if (_denegado || exceso) break;
+                        errores.Add(Textos["AsigIncidencia", Nombre(fila), Mensaje(error)]);
+                        if (exceso) break;
                     }
                     else if (resultado.Valor == ResultadoDecisionAsignacionTrabajador.SinCambios)
                     {
-                        _avisos.Add(Textos[rechazar ? "AsigYaRechazada" : "AsigYaConfirmada", Nombre(fila)]);
+                        avisos.Add(Textos[rechazar ? "AsigYaRechazada" : "AsigYaConfirmada", Nombre(fila)]);
                     }
                     else
                     {
                         exitos++;
                         if (total == 1)
-                            _avisos.Add(Textos[rechazar ? "AsigHechoRechazo" : "AsigHechoConfirmar", Nombre(fila)]);
+                            avisos.Add(Textos[rechazar ? "AsigHechoRechazo" : "AsigHechoConfirmar", Nombre(fila)]);
                     }
                 }
                 catch (Exception)
                 {
                     inciertas = true;
-                    _avisos.Add(Textos["AsigIncidencia", Nombre(fila), Textos["AsigIncierta"].Value]);
+                    errores.Add(Textos["AsigIncidencia", Nombre(fila), Textos["AsigIncierta"].Value]);
                 }
             }
 
+            var completo = total > 1 && exitos == total;
             if (total > 1)
-                _avisos.Insert(0, Textos[inciertas ? "AsigBalanceIncierto" : "AsigBalance", exitos, total]);
+                avisos.Insert(0, Textos[completo ? "AsigBloqueConfirmado" : inciertas ? "AsigBalanceIncierto" : "AsigBalance", exitos, total]);
 
             Cerrar();
             Filtrar(null);
-            await Actualizar.InvokeAsync(contrato.Id);
+            await AlDecidir.InvokeAsync(new ResultadoAsignaciones(contrato.Id, avisos, errores, soloLectura, completo ? exitos : null));
         }
         finally
         {
@@ -233,13 +279,12 @@ public partial class PanelAsignacionesContrato
             Abrir(Dialogo.Exceso, [pendiente]);
     }
 
-    private string? Mensaje(Error error)
+    private string Mensaje(Error error)
     {
         if (error.Equals(DecisionAsignacionTrabajadorErrores.Retirada)) return Textos["AsigRetirada"];
         if (error.Equals(DecisionAsignacionTrabajadorErrores.YaRechazada)) return Textos["AsigRechazoPrevio"];
         if (error.Equals(DecisionAsignacionTrabajadorErrores.NoEncontrada)) return Textos["AsigNoEncontrada"];
         if (error.Equals(DecisionAsignacionTrabajadorErrores.SuperaCupo)) return Textos["AsigExceso"];
-        if (_denegado) return Textos["AsigSoloLectura"];
-        return null;
+        return Textos["AsigNoGuardada", error.Mensaje];
     }
 }
