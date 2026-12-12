@@ -90,6 +90,7 @@ public partial class CaeManagerDbContext(
         CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext,
         CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext,
+        CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext,
         CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion.IPendientesValidacionInboundQueryContext,
         CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext,
@@ -396,6 +397,7 @@ public partial class CaeManagerDbContext(
     IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.EvidenciaInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext.EvidenciasInbound => EvidenciasInbound;
     // B-22: veredicto previo a la copia, con su ventana de Deshacer; la evidencia nace al materializarse.
     public DbSet<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> VeredictosInbound => Set<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound>();
+    IQueryable<CaeManager.Domain.Inbound.EvidenciasInbound.VeredictoInbound> CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext.VeredictosInbound => VeredictosInbound.AsNoTracking();
     // Cotejo de CIF del alta de una Empresa contratista (B-07): traza y contador. Solo la escribe app_inbound_empresa_por_cif.
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound> ConsultasCifInbound => Set<CaeManager.Domain.Inbound.ContratosAcceso.ConsultaCifInbound>();
     // Control de acceso físico (AF-02): credencial de un Trabajador en el Tenant TCE, sin FK hacia el otro Tenant.
@@ -827,6 +829,14 @@ public partial class CaeManagerDbContext(
             // Lo que la base rechazó no se reintenta en un guardado posterior del circuito, ni se audita.
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw new CaeManager.Domain.Inbound.PerfilesTrabajador.PerfilTrabajadorRechazadoPorLaBaseException(motivo, ex);
+        }
+        catch (DbUpdateException ex) when (RechazoTemporalDeContrato(ex) is { } temporal)
+        {
+            // SQL02 y SQL07: lo que la base rechazó con su reloj no se reintenta en un guardado posterior del circuito, ni se audita.
+            AvisarRechazoTemporalDeContrato((Npgsql.PostgresException)ex.InnerException!, temporal.Rechazo, temporal.FilaId);
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw new CaeManager.Domain.Inbound.ContratosAcceso.EscrituraRechazadaPorElRelojDeLaBaseException(
+                temporal.Rechazo, temporal.FilaId, ex);
         }
     }
 

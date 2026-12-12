@@ -243,7 +243,8 @@ public class VeredictoInbound : EntidadConTenant
     // PostgreSQL guarda microsegundos y Npgsql trunca los ticks sobrantes: un instante a menos de 1 µs del fin de la ventana
     // llega a la base igual que el fin, y el CHECK (estricto) lo rechazaría. Pasada la ventana es, por eso, al menos 1 µs
     // después de su fin, que tras truncar los dos queda siempre estrictamente después.
-    private bool PasadaLaVentana(DateTime ahoraUtc) => ahoraUtc >= EfectivoDesdeUtc.AddMicroseconds(1);
+    /// <summary>¿Ha pasado la ventana de Deshacer en <paramref name="ahoraUtc"/>? Lo que exigen materializar y descartar.</summary>
+    public bool PasadaLaVentana(DateTime ahoraUtc) => ahoraUtc >= EfectivoDesdeUtc.AddMicroseconds(1);
     private static void ExigirUtc(DateTime momento)
     {
         if (momento.Kind != DateTimeKind.Utc)

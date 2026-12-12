@@ -172,7 +172,8 @@ public class ValidacionInboundTests : BunitContext
 
         _servicio.Llamadas.Should().ContainSingle(l => l.StartsWith("validar"));
         cut.Markup.Should().Contain("Deshacer (10 s)");
-        cut.Markup.Should().Contain("El aviso a la Empresa contratista sale al terminar el plazo.");
+        cut.Markup.Should().NotContain("aviso a la Empresa contratista",
+            "el aviso diferido es de B-31 y hasta entonces la pantalla no lo promete (DECISION_LOG 2026-12-12)");
     }
 
     [Fact]
