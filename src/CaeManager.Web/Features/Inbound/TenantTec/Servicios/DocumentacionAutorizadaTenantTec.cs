@@ -56,7 +56,8 @@ public sealed record LecturaClienteTec(
     EstadoLecturaClienteTec Estado,
     Guid? RevocacionId = null);
 
-public sealed record PanoramaLecturaTec(AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes);
+public sealed record PanoramaLecturaTec(
+    AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes, bool TieneCuentaPropiaAdministradora);
 
 /// <summary>Una lectura del registro. «Leído por» nombra al Cliente empresarial, nunca a una persona suya.</summary>
 public sealed record RegistroLecturaTec(DateTimeOffset Fecha, string Documento, string DeQuien, string LeidoPor);
