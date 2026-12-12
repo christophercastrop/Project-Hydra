@@ -103,11 +103,19 @@
     private bool _preguntando;
 
     /// <summary>
-    /// La pregunta ya se respondió «Salir y descartar» y la salida aún se está resolviendo (AlDescartar, los avisos adheridos,
-    /// la repetición del recorrido). Sigue contando como pregunta abierta para el navegador (<see cref="DetenerSalidaDelNavegador"/>):
-    /// un «atrás»/«adelante» que llegue en ese hueco ni se atiende ni sustituye al recorrido confirmado.
+    /// Las salidas que ya se respondieron «Salir y descartar» y aún se están resolviendo (AlDescartar, los avisos adheridos, la
+    /// repetición del recorrido), por circuito (la clave es su NavigationManager, como <see cref="Montados"/>). Cuentan como
+    /// pregunta abierta para el navegador (<see cref="DetenerSalidaDelNavegador"/>): un «atrás»/«adelante» que llegue en ese hueco
+    /// ni se atiende ni sustituye al recorrido confirmado. Es del circuito y no de cada aviso porque el AlDescartar de un aviso
+    /// suele cerrar su propio formulario: el aviso se desmonta (sale de <see cref="Montados"/>) con la salida a medias.
     /// </summary>
-    private bool _descartando;
+    private static readonly ConditionalWeakTable<NavigationManager, DescartesEnCurso> Descartando = new();
+
+    private sealed class DescartesEnCurso
+    {
+        public int Cuenta;
+    }
+
     private string? _destinoPendiente;
     private bool _salidaConfirmada;
 
@@ -247,8 +255,11 @@
         lock (montados)
             avisos = [.. montados];
 
-        // Quien está repitiendo el recorrido (quienDescarta) puede abrir la pregunta de otro aviso: él mismo no cuenta.
-        if (avisos.Any(a => !ReferenceEquals(a, quienDescarta) && (a._preguntando || a._descartando)))
+        // Quien está repitiendo el recorrido (quienDescarta) puede abrir la pregunta de otro aviso: él mismo no cuenta, ni como
+        // pregunta abierta ni como una de las salidas que se están resolviendo (la suya es una de ellas).
+        var descartesAjenos = (Descartando.TryGetValue(navegacion, out var enCurso) ? Volatile.Read(ref enCurso.Cuenta) : 0)
+            - (quienDescarta is null ? 0 : 1);
+        if (descartesAjenos > 0 || avisos.Any(a => !ReferenceEquals(a, quienDescarta) && a._preguntando))
             return ResultadoConsultaSalida.YaPreguntaba;
 
         var contexto = new LocationChangingContext
@@ -339,15 +350,17 @@
 
     private async Task SalirDescartandoAsync()
     {
-        // Hasta que termine (también si AlDescartar falla), el navegador ve una pregunta abierta: ver _descartando.
-        _descartando = true;
+        // Hasta que termine (también si AlDescartar falla, y aunque este aviso se desmonte por el camino), el navegador ve una
+        // pregunta abierta: ver Descartando.
+        var enCurso = Descartando.GetOrCreateValue(Navegacion);
+        Interlocked.Increment(ref enCurso.Cuenta);
         try
         {
             await ResolverSalidaDescartandoAsync();
         }
         finally
         {
-            _descartando = false;
+            Interlocked.Decrement(ref enCurso.Cuenta);
         }
     }
 

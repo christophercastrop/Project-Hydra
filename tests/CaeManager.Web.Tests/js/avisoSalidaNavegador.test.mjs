@@ -519,7 +519,8 @@ async function ejecutar(secuencia, hayCambios) {
         if (paso === 'liberar') servidor.liberar();
         else if (paso === 'terminar') servidor.terminarDescarte();
     }
-    await asentar(VUELTAS);    return { nav, servidor };
+    await asentar(VUELTAS);
+    return { nav, servidor };
 }
 
 function contar(lista) {
