@@ -10,7 +10,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 
 public sealed record CumplimientoInboundAFechaDto(EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento);
 
-/// <summary>Estado documental efectivo al cierre del día de negocio pedido, en un contrato visible para quien alcanza el Tenant TCE entero.</summary>
+/// <summary>Último estado documental observado hasta el día pedido, en un contrato visible para quien alcanza el Tenant TCE entero.</summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerCumplimientoInboundAFechaQuery(Guid ContratoAccesoId, Guid ParticipacionId,
     Guid? TrabajadorOrigenId, Guid TipoDocumentoId, DateOnly Fecha) : IRequest<CumplimientoInboundAFechaDto?>;
@@ -42,10 +42,17 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
 
         var contratoVisible = await contratos.AsNoTracking().Include(c => c.Participaciones).Include(c => c.HistorialVigencia)
             .SingleOrDefaultAsync(cancellationToken);
-        // Como se conocía ese día (A1, #393): una retirada o un cierre real registrados después no ocultan lo grabado antes.
+        // Hoy se exige la participación vigente. En días cerrados la baja la determina el historial,
+        // incluso si la retirada se registró después con fecha retroactiva.
         if (contratoVisible is null || !contratoVisible.Participaciones.Any(p => p.Id == request.ParticipacionId
+                && (request.Fecha < hoy || p.VigenteEn(hoy))
                 && VigenciaCumplimientoInbound.ContabaSegunSeConocia(contratoVisible, p, request.Fecha)))
             return null;
+
+        // En una sentencia previa a la lectura (READ COMMITTED). Una vez cerrado el día, basta esperar a
+        // que confirme o revierta el escritor que ya tenía el cerrojo. Los siguientes solo escribirán hoy.
+        if (request.Fecha < hoy)
+            await contexto.EsperarRecalculoAsync(request.ContratoAccesoId);
 
         var trabajador = request.TrabajadorOrigenId ?? Guid.Empty;
         var estados = from contrato in contratos

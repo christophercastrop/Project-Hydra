@@ -31,10 +31,7 @@ internal sealed record RequisitoExigido(string Nombre, Guid TipoDocumentoId, IRe
 
 /// <summary>El mejor resultado de un requisito para un sujeto. <see cref="ContratoAjenoId"/> lo rellena un «No apto» de otro contrato.</summary>
 internal sealed record ResultadoRequisito(
-    EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento, Guid? ContratoAjenoId = null)
-{
-    public DateOnly? FechaEfectoPorTiempo { get; init; }
-}
+    EstadoAptitudInbound Estado, CausaNoAptitudInbound? Causa, DateOnly? Vencimiento, Guid? ContratoAjenoId = null);
 
 /// <summary>
 /// El resultado de evaluar un requisito exigido a un sujeto (la Empresa contratista o un Trabajador). Con <see cref="NoAplica"/>,
@@ -212,10 +209,9 @@ internal static class ValoradorRequisitoInbound
         if (contratos.Count == 0)
             return ExigenciasDelCentro.Ninguna(hoy);
 
-        var capasPorContrato = await CapasPorContratoAsync(
-            contratosContext, plantillasContext, centroId, contratos, hoy, ignorarInicioDelContrato, cancellationToken);
-        return await LeerExigenciasAsync(
-            plantillasContext, tiposContext, capasPorContrato, contratos.Select(c => c.Id).ToList(), hoy, cancellationToken);
+        var exigenciasEn = await PrepararExigenciasAsync(contratosContext, plantillasContext, tiposContext,
+            centroId, contratos, hoy, ignorarInicioDelContrato, cancellationToken);
+        return exigenciasEn(hoy);
     }
 
     /// <summary>
@@ -227,18 +223,21 @@ internal static class ValoradorRequisitoInbound
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext, Guid centroId,
         ContratoParaCapas contrato, DateOnly hoy, CancellationToken cancellationToken)
     {
-        var capasPorContrato = await CapasDeAsync(plantillasContext, centroId, [contrato], cancellationToken);
-        return await LeerExigenciasAsync(plantillasContext, tiposContext, capasPorContrato, [contrato.Id], hoy, cancellationToken);
+        var requisitosDe = await CapasDeAsync(plantillasContext, centroId, [contrato], cancellationToken);
+        var capas = new Dictionary<Guid, IReadOnlyList<RequisitoEnCapa>> { [contrato.Id] = requisitosDe(contrato) };
+        var exigenciasEn = await LeerExigenciasAsync(plantillasContext, tiposContext, capas, [contrato.Id], cancellationToken);
+        return exigenciasEn(hoy);
     }
 
     /// <summary>
     /// Del contrato que se resuelve (guardado o hipotético), el resto de lo que decide qué se exige: los «No aplica», las
     /// equivalencias y los ajustes de esos requisitos, con sus tipos de documento.
     /// </summary>
-    private static async Task<ExigenciasDelCentro> LeerExigenciasAsync(
+    private static async Task<Func<DateOnly, ExigenciasDelCentro>> LeerExigenciasAsync(
         IPlantillasRequisitosQueryContext plantillasContext, ITiposDocumentoQueryContext tiposContext,
-        IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> capasPorContrato, List<Guid> contratoIds, DateOnly hoy,
-        CancellationToken cancellationToken)
+        IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> capasPorContrato, List<Guid> contratoIds,
+        CancellationToken cancellationToken,
+        Func<DateOnly, IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>>? capasEn = null)
     {
         var requisitoIds = capasPorContrato.Values.SelectMany(c => c).Select(c => c.Requisito.Id).Distinct().ToList();
         var excepciones = requisitoIds.Count == 0
@@ -261,7 +260,7 @@ internal static class ValoradorRequisitoInbound
         var tipos = tipoIds.Count == 0
             ? new Dictionary<Guid, TipoDocumento>()
             : await tiposContext.TiposDocumento.AsNoTracking().Where(t => tipoIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, cancellationToken);
-        return new ExigenciasDelCentro(capasPorContrato, excepciones, equivalencias, ajustes, tipos, hoy);
+        return dia => new ExigenciasDelCentro(capasEn?.Invoke(dia) ?? capasPorContrato, excepciones, equivalencias, ajustes, tipos, dia);
     }
 
     /// <summary>
@@ -278,29 +277,38 @@ internal static class ValoradorRequisitoInbound
     /// <paramref name="fecha"/> (<see cref="ActividadCuentaEn"/>, B15b-5): una anulada, una cerrada antes de esa fecha, una que
     /// empieza después no suman requisitos, ni una de un contrato que aún no ha empezado salvo con
     /// <paramref name="ignorarInicioDelContrato"/> (IN-08).
+    /// Si aún no se conoce el día de proceso, se cargan todas las capas candidatas y se aplica la misma
+    /// regla de vigencia en memoria después de leer el reloj, sin volver a consultar la configuración.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>> CapasPorContratoAsync(
-        IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext, Guid centroId,
-        IReadOnlyList<ContratoAcceso> contratos, DateOnly fecha, bool ignorarInicioDelContrato, CancellationToken cancellationToken)
+    internal static async Task<Func<DateOnly, ExigenciasDelCentro>> PrepararExigenciasAsync(
+        IContratosAccesoQueryContext contratosContext, IPlantillasRequisitosQueryContext plantillasContext,
+        ITiposDocumentoQueryContext tiposContext, Guid centroId, IReadOnlyList<ContratoAcceso> contratos,
+        DateOnly? fecha, bool ignorarInicioDelContrato, CancellationToken cancellationToken)
     {
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var contratoPorId = contratos.ToDictionary(c => c.Id);
-        // Se leen enteras y se filtran en memoria con el dominio: la regla de vigencia tiene una sola definición.
         var actividades = (await contratosContext.ActividadesContrato.AsNoTracking()
                 .Where(a => contratoIds.Contains(a.ContratoAccesoId))
                 .ToListAsync(cancellationToken))
-            .Where(a => ActividadCuentaEn(a, contratoPorId[a.ContratoAccesoId], fecha, ignorarInicioDelContrato))
-            .ToLookup(a => a.ContratoAccesoId, a => a.ActividadId);
+            .ToLookup(a => a.ContratoAccesoId);
         var riesgos = (await contratosContext.RiesgosContrato.AsNoTracking()
                 .Where(r => contratoIds.Contains(r.ContratoAccesoId) && r.Validado)
                 .Select(r => new { r.ContratoAccesoId, r.RiesgoId })
                 .ToListAsync(cancellationToken))
             .ToLookup(r => r.ContratoAccesoId, r => r.RiesgoId);
-        return await CapasDeAsync(
-            plantillasContext, centroId,
-            contratos.Select(c => new ContratoParaCapas(c.Id, c.ClienteEmpresarialId, actividades[c.Id].ToList(), riesgos[c.Id].ToList()))
-                .ToList(),
-            cancellationToken);
+
+        ContratoParaCapas ParaCapas(ContratoAcceso contrato, DateOnly? dia) =>
+            new(contrato.Id, contrato.ClienteEmpresarialId, actividades[contrato.Id]
+                .Where(a => dia is null || ActividadCuentaEn(a, contrato, dia.Value, ignorarInicioDelContrato))
+                .Select(a => a.ActividadId).ToList(), riesgos[contrato.Id].ToList());
+
+        var candidatos = contratos.Select(c => ParaCapas(c, fecha)).ToList();
+        var requisitosDe = await CapasDeAsync(plantillasContext, centroId, candidatos, cancellationToken);
+        var capas = candidatos.ToDictionary(c => c.Id, requisitosDe);
+        IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>> CapasEn(DateOnly dia) =>
+            contratos.ToDictionary(c => c.Id, c => requisitosDe(ParaCapas(c, dia)));
+
+        return await LeerExigenciasAsync(plantillasContext, tiposContext, capas, contratoIds, cancellationToken,
+            fecha is null ? CapasEn : null);
     }
 
     /// <summary>
@@ -335,7 +343,7 @@ internal static class ValoradorRequisitoInbound
     /// de qué plantilla alcanza a un contrato (<see cref="PlantillasQueAlcanzanContrato"/>): una sola lectura con la unión de los
     /// contratos y, después, el reparto de cada plantilla a los contratos a los que alcanza.
     /// </summary>
-    private static async Task<IReadOnlyDictionary<Guid, IReadOnlyList<RequisitoEnCapa>>> CapasDeAsync(
+    private static async Task<Func<ContratoParaCapas, IReadOnlyList<RequisitoEnCapa>>> CapasDeAsync(
         IPlantillasRequisitosQueryContext plantillasContext, Guid centroId, IReadOnlyList<ContratoParaCapas> contratos,
         CancellationToken cancellationToken)
     {
@@ -359,12 +367,10 @@ internal static class ValoradorRequisitoInbound
         var plantillaPorId = plantillas.ToDictionary(p => p.Id);
         bool Alcanza(PlantillaEnCapa p, ContratoParaCapas c) => PlantillasQueAlcanzanContrato.Alcanza(
             p.Tipo, p.ClienteEmpresarialId, p.ActividadId, p.RiesgoId, c.ClienteEmpresarialId, c.ActividadIds, c.RiesgoIdsValidados);
-        return contratos.ToDictionary(
-            c => c.Id,
-            IReadOnlyList<RequisitoEnCapa> (c) => requisitos
-                .Where(r => Alcanza(plantillaPorId[r.PlantillaId], c))
-                .Select(r => new RequisitoEnCapa(r, plantillaPorId[r.PlantillaId].Tipo))
-                .ToList());
+        return c => requisitos
+            .Where(r => Alcanza(plantillaPorId[r.PlantillaId], c))
+            .Select(r => new RequisitoEnCapa(r, plantillaPorId[r.PlantillaId].Tipo))
+            .ToList();
     }
     /// <summary>De una plantilla, lo que decide a qué contratos alcanza.</summary>
     private sealed record PlantillaEnCapa(
@@ -378,7 +384,7 @@ internal static class ValoradorRequisitoInbound
     /// </summary>
     public static List<RequisitoValorado> Evaluar(
         IReadOnlyList<RequisitoExigido> exigidos, IReadOnlyList<EvidenciaInbound> delSujeto, DateOnly hoy, SujetoDelRequisitoInbound sujeto,
-        IReadOnlySet<Guid>? ajenas = null, Func<EvidenciaInbound, bool>? estaAceptada = null) =>
+        IReadOnlySet<Guid>? ajenas = null) =>
         exigidos
             .Select(efectivo =>
             {
@@ -403,7 +409,7 @@ internal static class ValoradorRequisitoInbound
                         // no el tipo del Tenant TCE.
                         var exigido = revelaSalud ? x with { ToleranciaDias = 0 } : x;
                         var resultado = MejorDe(
-                            exigido, delTipo.Where(estaAceptada ?? EvidenciasInboundProyeccion.EstaAceptada).ToList(),
+                            exigido, delTipo.Where(EvidenciasInboundProyeccion.EstaAceptada).ToList(),
                             ajenas ?? new HashSet<Guid>(), hoy);
                         return (Resultado: resultado, HayRechazada: delTipo.Any(EvidenciasInboundProyeccion.EstaRechazada));
                     })
@@ -524,14 +530,8 @@ internal static class ValoradorRequisitoInbound
         if (hoy.DayNumber <= dia.DayNumber)
             return new ResultadoRequisito(EstadoAptitudInbound.Apto, null, dia);
         if (hoy.DayNumber <= dia.DayNumber + tolerancia)
-            return new ResultadoRequisito(EstadoAptitudInbound.EnTolerancia, null, dia)
-            {
-                FechaEfectoPorTiempo = dia.AddDays(1)
-            };
-        return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, dia)
-        {
-            FechaEfectoPorTiempo = dia.AddDays(tolerancia + 1)
-        };
+            return new ResultadoRequisito(EstadoAptitudInbound.EnTolerancia, null, dia);
+        return new ResultadoRequisito(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, dia);
     }
 
     /// <summary>

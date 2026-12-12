@@ -93,16 +93,20 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await handler.Handle(consultaSalud, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, null));
 
-        // La primera pasada tras vencer se procesa en D+3; la transición efectiva ocurrió en D+1.
+        // La primera pasada tras vencer se procesa en D+3. D+1 y D+2 ya están cerrados.
         var diaDePasada = hoy.AddDays(3);
         reloj.FijarDia(diaDePasada);
         await PublicarPasadaAsync(arnes, despachador, tce.Id, diaDePasada);
         (await handler.Handle(consultaSalud, CancellationToken.None)).Should().BeNull();
         (await handler.Handle(consulta, CancellationToken.None)).Should().Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy));
         (await handler.Handle(consulta with { Fecha = hoy.AddDays(1) }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy));
+        (await handler.Handle(consulta with { Fecha = diaDePasada }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, hoy));
         var consultaTolerancia = consulta with { TipoDocumentoId = tipos[4].Id, Fecha = hoy.AddDays(1) };
         (await handler.Handle(consultaTolerancia, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy));
+        (await handler.Handle(consultaTolerancia with { Fecha = diaDePasada }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.EnTolerancia, null, hoy));
         (await contexto.CambiosCumplimientoInbound.IgnoreQueryFilters().CountAsync()).Should().Be(6);
 
@@ -119,10 +123,12 @@ public sealed class CumplimientoInboundBajoRuntimeTests
 
         reloj.FijarInstante(DiaDeNegocio.InicioEnUtc(diaDeDespacho));
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
-        (await handler.Handle(consulta with { Fecha = diaDePasada }, CancellationToken.None)).Should()
+        (await handler.Handle(consulta with { Fecha = diaDeDespacho }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.SinDocumentoValidado, null));
-        (await handler.Handle(consulta with { Fecha = diaDePasada.AddDays(-1) }, CancellationToken.None)).Should()
+        (await handler.Handle(consulta with { Fecha = diaDePasada }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, hoy));
+        (await handler.Handle(consulta with { Fecha = diaDePasada.AddDays(-1) }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy));
 
         evidencia.Validar(Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
         var relojDelEventoAtrasado = new Reloj(hoy);
@@ -141,6 +147,8 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await handler.Handle(consultaTolerancia with { Fecha = hoy.AddDays(4) }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.EnTolerancia, null, hoy));
         (await handler.Handle(consultaTolerancia with { Fecha = hoy.AddDays(5) }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.EnTolerancia, null, hoy));
+        (await handler.Handle(consultaTolerancia with { Fecha = segundaPasada }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, hoy));
 
         using var ambitoAjeno = AmbitoTenantExplicito.Establecer(otroTce.Id);
@@ -282,7 +290,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     }
 
     [Fact]
-    public async Task Una_validacion_despachada_tras_medianoche_se_fecha_el_dia_de_proceso_y_el_cierre_conserva_su_dia()
+    public async Task La_validacion_y_el_cierre_despachados_tras_medianoche_se_fechan_el_dia_de_proceso()
     {
         var diaDelVeredicto = DiaDeNegocio.Hoy();
         var reloj = new Reloj(diaDelVeredicto);
@@ -298,8 +306,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
 
         // La Licencia no tiene evidencia sembrada, así que el despacho del día deja su requisito no apto. Una evidencia validada
-        // a las 23:59 y despachada tras medianoche no acredita el día del veredicto, que ya pasó: solo degradar (#393), el Apto
-        // se fecha el día de proceso. Si la reconstrucción acreditara el pasado, el día del veredicto quedaría Apto.
+        // solo cambia el estado del día de proceso.
         var tipo = tipos[2];
         var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
             new AutorizacionInboundQuePermite(), reloj);
@@ -339,11 +346,12 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         reloj.FijarDia(diaDelEventoDeCierre.AddDays(1));
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
         (await handler.Handle(consulta with { Fecha = diaSiguiente }, CancellationToken.None)).Should().Be(apto);
-        (await handler.Handle(consulta with { Fecha = diaDelEventoDeCierre }, CancellationToken.None)).Should().BeNull();
+        (await handler.Handle(consulta with { Fecha = diaDelEventoDeCierre }, CancellationToken.None)).Should().Be(apto);
+        (await handler.Handle(consulta with { Fecha = diaDelEventoDeCierre.AddDays(1) }, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]
-    public async Task Un_rechazo_del_lunes_despachado_el_miercoles_deja_no_apto_el_martes_que_un_recalculo_grabo_apto()
+    public async Task Un_rechazo_del_lunes_despachado_el_miercoles_conserva_el_apto_del_martes()
     {
         // Se ancla en hoy, como los tests vecinos, para no alejar el Reloj del arnés del now() de la base.
         var martes = DiaDeNegocio.Hoy();
@@ -385,19 +393,16 @@ public sealed class CumplimientoInboundBajoRuntimeTests
 
         reloj.FijarDia(miercoles);
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
-        // La fila nace el martes: el lunes no tiene nada grabado y la reconciliación no lo escribe.
+        // La fila nace el martes. El rechazo solo cambia el miércoles.
         (await handler.Handle(consulta with { Fecha = lunes }, CancellationToken.None)).Should().BeNull();
-        foreach (var dia in new[] { martes, miercoles })
-            (await handler.Handle(consulta with { Fecha = dia }, CancellationToken.None))!.Estado.Should()
-                .Be(EstadoAptitudInbound.NoApto, $"el {dia} la evidencia ya estaba rechazada");
+        (await handler.Handle(consulta, CancellationToken.None))!.Estado.Should().Be(EstadoAptitudInbound.Apto);
+        (await handler.Handle(consulta with { Fecha = miercoles }, CancellationToken.None))!.Estado.Should().Be(EstadoAptitudInbound.NoApto);
     }
 
     [Fact]
-    public async Task Un_rechazo_y_una_revalidacion_despachados_tarde_no_dejan_apto_el_dia_de_la_revalidacion()
+    public async Task Un_rechazo_y_una_revalidacion_despachados_tarde_conservan_ambos_dias_cerrados()
     {
-        // Codex, ronda 2, ALTA 1, bajo RLS: la evidencia deja Apto el lunes y el martes; el martes se confirma su rechazo con
-        // el instante del lunes y se revalida; los dos avisos v2 se despachan juntos el miércoles. La revalidación cuenta desde
-        // su proceso (la marca del despachador), así que el martes no vuelve a quedar Apto.
+        // Los dos avisos se despachan el miércoles, cuando la evidencia ya está revalidada.
         var martes = DiaDeNegocio.Hoy();
         var lunes = martes.AddDays(-1);
         var miercoles = martes.AddDays(1);
@@ -442,7 +447,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(2);
         foreach (var dia in new[] { lunes, martes })
             (await handler.Handle(consulta with { Fecha = dia }, CancellationToken.None))!.Estado.Should()
-                .Be(EstadoAptitudInbound.NoApto, $"el {dia} es anterior al proceso de la revalidación");
+                .Be(EstadoAptitudInbound.Apto, $"el {dia} ya estaba cerrado");
         (await handler.Handle(consulta with { Fecha = miercoles }, CancellationToken.None))!.Estado.Should()
             .Be(EstadoAptitudInbound.Apto, "la revalidación se procesa el miércoles");
     }
@@ -488,7 +493,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             await despachador.DespacharEventoAsync(tce.Id, id, CancellationToken.None);
         (await contexto.ProcesamientosEventoBandejaSalida.AnyAsync(p => p.EventoId == otro)).Should().BeTrue();
 
-        // Si el otro aviso llega el martes, reconcilia el lunes con la marca de la validación del seguro.
+        // El segundo aviso conserva la observación que hizo el primero antes de medianoche.
         var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
             new AutorizacionInboundQuePermite(), reloj);
         var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, contrato.Participaciones.Single().Id, null, tipos[0].Id, lunes);
@@ -502,9 +507,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     [Fact]
     public async Task La_lectura_de_avisos_de_veredicto_devuelve_la_marca_de_proceso_de_este_suscriptor_y_no_la_de_otro()
     {
-        // Revisión de #393, M4: la marca de proceso acota desde cuándo cuenta una evidencia al reconciliar un día pasado. Fija
-        // que la lectura devuelve el instante en que la procesó este suscriptor (no nulo, no el del registro del aviso) y que
-        // la marca de otro suscriptor no cuenta como suya.
+        // La marca de proceso pertenece a cada suscriptor y se distingue del instante de publicación.
         var martes = DiaDeNegocio.Hoy();
         var lunes = martes.AddDays(-1);
         var domingo = lunes.AddDays(-1);
@@ -619,6 +622,76 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var cierres = await contexto.CambiosCumplimientoInbound.AsNoTracking().Where(c => c.Estado == null).ToListAsync();
         cierres.Select(c => c.EstadoCumplimientoId).Should().BeEquivalentTo(conHistorial);
         cierres.Should().OnlyContain(c => c.FechaEfecto == diaSiguiente && c.Causa == null && c.Vencimiento == null);
+    }
+
+    [Fact]
+    public async Task Inspeccion_espera_la_confirmacion_del_recalculo_antes_de_leer_el_dia_cerrado()
+    {
+        var lunes = DiaDeNegocio.Hoy();
+        var medianoche = DiaDeNegocio.InicioEnUtc(lunes.AddDays(1));
+        var reloj = new Reloj(lunes);
+        var tce = new Tenant("Tenant TCE de Inspección");
+        var tec = new Tenant("Tenant TEC de Inspección");
+        var valorado = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var liberar = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, s =>
+        {
+            s.RemoveAll<ISuscriptorEventoBandejaSalida>();
+            s.AddScoped<SuscriptorCumplimientoInbound>();
+            s.AddScoped<ISuscriptorEventoBandejaSalida>(sp => new SuscriptorConPausa(
+                sp.GetRequiredService<SuscriptorCumplimientoInbound>(), async (evento, ct) =>
+                {
+                    if (evento.Tipo == RecalcularCumplimientoInbound.TipoPorVeredicto)
+                    {
+                        var escritor = sp.GetRequiredService<CaeManagerDbContext>();
+                        valorado.TrySetResult(((NpgsqlConnection)escritor.Database.GetDbConnection()).ProcessID);
+                        await liberar.Task.WaitAsync(ct);
+                    }
+                }));
+        }, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(contexto, tec.Id, lunes, reloj, conEvidencias: false);
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        await PublicarPasadaAsync(arnes, despachador, tce.Id, lunes);
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), reloj);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, contrato.Participaciones.Single().Id,
+            null, tipos[0].Id, lunes);
+        (await handler.Handle(consulta, CancellationToken.None))!.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+
+        reloj.FijarInstante(medianoche.AddSeconds(-1));
+        var vencimiento = lunes.AddDays(30);
+        var evidencia = EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(contrato.Id, tec.Id, Guid.NewGuid(), Guid.NewGuid()), tipos[0].Id,
+            new EvidenciaInbound.Sujeto(null, "Empresa contratista de prueba", null), lunes.AddDays(-1), vencimiento,
+            false, null, new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+            Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
+        await new EvidenciaInboundRepository(contexto, reloj).AgregarAsync(evidencia, CancellationToken.None);
+        await contexto.SaveChangesAsync();
+
+        using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var despacho = despachador.DespacharTenantAsync(tce.Id, plazo.Token);
+        Task<CumplimientoInboundAFechaDto?> primera;
+        try
+        {
+            var pid = await valorado.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            reloj.FijarInstante(medianoche.AddSeconds(1));
+            primera = handler.Handle(consulta, plazo.Token);
+            await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(arnes.CadenaPropietario, pid, primera,
+                "Inspección debe esperar al recálculo del lunes que aún no ha confirmado");
+        }
+        finally
+        {
+            liberar.TrySetResult();
+            await despacho;
+        }
+
+        var apto = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, vencimiento);
+        (await primera).Should().Be(apto);
+        (await handler.Handle(consulta, plazo.Token)).Should().Be(apto);
     }
 
     [Fact]

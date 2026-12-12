@@ -68,13 +68,15 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var contratos = new ContratosAccesoQueryContextFalso();
         contratos.ListaContratos.Add(contrato);
         var alcance = new AlcancePorAsignacionDeCartera(true, true, contrato.ClienteEmpresarialId, contrato.CentroId);
+        var historial = new Historial((estado, cambio));
         var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(
-            new Historial((estado, cambio)), contratos, alcance, new Autorizacion(CapacidadInbound.ValidarInbound), reloj);
+            historial, contratos, alcance, new Autorizacion(CapacidadInbound.ValidarInbound), reloj);
         var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, ultimoDia);
 
         (await handler.Handle(consulta, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy));
         (await handler.Handle(consulta with { Fecha = ultimoDia.AddDays(1) }, CancellationToken.None)).Should().BeNull();
+        historial.Esperas.Should().Equal([contrato.Id], "solo se espera al contrato visible en el día que contaba");
     }
 
     [Fact]
@@ -121,6 +123,13 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
     private sealed class Historial(params (EstadoCumplimientoInbound Estado, CambioCumplimientoInbound Cambio)[] entradas)
         : IEstadoCumplimientoInboundQueryContext
     {
+        public List<Guid> Esperas { get; } = [];
+        public Task EsperarRecalculoAsync(Guid contratoId)
+        {
+            Esperas.Add(contratoId);
+            return Task.CompletedTask;
+        }
+
         public IQueryable<EstadoCumplimientoInbound> EstadosCumplimientoInbound =>
             new TestAsyncQueryable<EstadoCumplimientoInbound>(entradas.Select(e => e.Estado).AsQueryable());
         public IQueryable<CambioCumplimientoInbound> CambiosCumplimientoInbound =>

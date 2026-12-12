@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
@@ -11,8 +10,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 /// <summary>
 /// Invalidación del estado del contrato del Tenant TCE. La versión 1 solo lleva la referencia al contrato, y así siguen los
 /// veredictos de salud o de sensibilidad desconocida. La versión 2, para las evidencias clasificadas sin datos de salud, añade la referencia
-/// a la evidencia, el instante del veredicto, su fecha efectiva y si la deja aceptada, para fechar el historial con ese día
-/// cuando el veredicto degrada; una acreditación procesada después de su día se fecha el día de proceso (solo degradar, #393).
+/// a la evidencia, el instante del veredicto, su fecha efectiva y si la deja aceptada. Ambas versiones invalidan
+/// la proyección por igual. El historial se fecha al procesar el aviso, incluso cuando el veredicto es desfavorable.
 /// </summary>
 public sealed record RecalcularCumplimientoInbound(Guid ContratoAccesoId, [property: JsonIgnore] string Clave,
     [property: JsonIgnore] bool PorVeredicto = false,
@@ -49,7 +48,4 @@ public sealed record RecalcularCumplimientoInbound(Guid ContratoAccesoId, [prope
 
     internal static bool AdmiteDetalleDelVeredicto(SensibilidadDocumental? sensibilidad) =>
         sensibilidad is SensibilidadDocumental.SinDatosPersonales or SensibilidadDocumental.DatosPersonales;
-
-    internal static RecalcularCumplimientoInbound? Leer(string payload) =>
-        JsonSerializer.Deserialize<RecalcularCumplimientoInbound>(payload);
 }

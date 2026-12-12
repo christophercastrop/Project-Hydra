@@ -32,7 +32,7 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
     }
 
     public CambioCumplimientoInbound? Aplicar(
-        string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha, bool revelaSalud = false, bool guardarHistorial = true)
+        string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha, bool revelaSalud = false)
     {
         var soloEstadoActual = SoloEstadoActual || revelaSalud;
         if (soloEstadoActual)
@@ -49,20 +49,11 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
         Vencimiento = vencimiento;
         SoloEstadoActual = soloEstadoActual;
         Revision++;
-        return SoloEstadoActual || !guardarHistorial ? null : new CambioCumplimientoInbound(this, fecha, estado, causa, vencimiento);
-    }
-
-    public CambioCumplimientoInbound? RegistrarCambioHistorico(string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha)
-    {
-        if (SoloEstadoActual)
-            return null;
-
-        Revision++;
-        return new CambioCumplimientoInbound(this, fecha, estado, causa, vencimiento);
+        return SoloEstadoActual ? null : new CambioCumplimientoInbound(this, fecha, estado, causa, vencimiento);
     }
 }
 
-/// <summary>Una transición observada o reconstruida. La revisión ordena los cambios del mismo día de negocio.</summary>
+/// <summary>Una transición observada el día de proceso. La revisión ordena los cambios del mismo día de negocio.</summary>
 public sealed class CambioCumplimientoInbound : EntidadConTenant
 {
     public Guid EstadoCumplimientoId { get; private set; }

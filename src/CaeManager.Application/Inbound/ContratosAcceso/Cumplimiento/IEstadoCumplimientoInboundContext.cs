@@ -4,6 +4,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 
 public interface IEstadoCumplimientoInboundQueryContext
 {
+    /// <summary>Espera a que termine el recálculo que pudo observar el día antes de su cierre.</summary>
+    Task EsperarRecalculoAsync(Guid contratoId);
     IQueryable<EstadoCumplimientoInbound> EstadosCumplimientoInbound { get; }
     IQueryable<CambioCumplimientoInbound> CambiosCumplimientoInbound { get; }
 }
@@ -14,10 +16,7 @@ public interface IEstadoCumplimientoInboundContext
     /// <summary>
     /// Avisos de veredicto del contrato (v1 y v2), incluidos los ya despachados, con el instante en que
     /// <paramref name="suscriptor"/> los procesó (la marca que el despachador guarda con su efecto) o nulo si aún no.
-    /// De ellos sale el día de proceso de un veredicto favorable, que acota desde cuándo cuenta su evidencia al
-    /// reconciliar un día pasado. La bandeja de salida es aquí la fuente: una retención que purgue los avisos despachados
-    /// tiene que conservar estos, con sus marcas, o llevarlos antes a un historial propio. Sin el aviso, un veredicto cuenta
-    /// desde su día.
+    /// Las marcas permiten comprobar el despacho. No determinan transiciones de días anteriores.
     /// </summary>
     Task<List<AvisoDeVeredictoInbound>> LeerAvisosDeVeredictoAsync(Guid contratoId, string suscriptor, CancellationToken cancellationToken);
     void Agregar(EstadoCumplimientoInbound estado);

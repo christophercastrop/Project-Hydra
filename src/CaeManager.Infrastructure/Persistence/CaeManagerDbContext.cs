@@ -356,12 +356,18 @@ public partial class CaeManagerDbContext(
     void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound estado) => EstadosCumplimientoInbound.Add(estado);
     void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound cambio) => CambiosCumplimientoInbound.Add(cambio);
 
-    Task CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.SerializarRecalculoAsync(Guid contratoId)
-    {
-        if (Database.CurrentTransaction is null || TenantPropietarioId is not { } tenantId)
-            throw new InvalidOperationException("El recálculo de cumplimiento Inbound requiere una transacción del Tenant TCE.");
+    Task CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext.EsperarRecalculoAsync(Guid contratoId) =>
+        BloquearCumplimientoAsync(contratoId, compartido: true);
 
-        return EstadoMaterializado.CerrojosEstadoMaterializado.BloquearAsync(this, [$"cumplimiento_inbound:{tenantId}:{contratoId}"], compartido: false);
+    Task CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.SerializarRecalculoAsync(Guid contratoId) =>
+        BloquearCumplimientoAsync(contratoId, compartido: false);
+
+    private Task BloquearCumplimientoAsync(Guid contratoId, bool compartido)
+    {
+        if ((!compartido && Database.CurrentTransaction is null) || TenantPropietarioId is not { } tenantId)
+            throw new InvalidOperationException("El cumplimiento Inbound requiere el Tenant TCE y el recálculo también una transacción.");
+
+        return EstadoMaterializado.CerrojosEstadoMaterializado.BloquearAsync(this, [$"cumplimiento_inbound:{tenantId}:{contratoId}"], compartido);
     }
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental> AutorizacionesLecturaDocumental => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental>();
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AutorizacionLecturaDocumental> CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext.AutorizacionesLecturaDocumental => AutorizacionesLecturaDocumental;
