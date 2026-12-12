@@ -119,10 +119,12 @@ public sealed class CumplimientoInboundBajoRuntimeTests
 
         reloj.FijarInstante(DiaDeNegocio.InicioEnUtc(diaDeDespacho));
         (await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None)).Should().Be(1);
-        (await handler.Handle(consulta with { Fecha = diaDePasada }, CancellationToken.None)).Should()
+        (await handler.Handle(consulta with { Fecha = diaDeDespacho }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.SinDocumentoValidado, null));
-        (await handler.Handle(consulta with { Fecha = diaDePasada.AddDays(-1) }, CancellationToken.None)).Should()
+        (await handler.Handle(consulta with { Fecha = diaDePasada }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, hoy));
+        (await handler.Handle(consulta with { Fecha = diaDePasada.AddDays(-1) }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy));
 
         evidencia.Validar(Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime);
         var relojDelEventoAtrasado = new Reloj(hoy);
@@ -132,7 +134,7 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var seguro = filas.Single(e => e.TipoDocumentoId == tipos[0].Id);
         var ultimoCambio = await contexto.CambiosCumplimientoInbound.Where(c => c.EstadoCumplimientoId == seguro.Id)
             .OrderByDescending(c => c.Revision).FirstAsync();
-        ultimoCambio.FechaEfecto.Should().Be(diaDePasada, "un veredicto fuera de orden no se antepone al último Cambio");
+        ultimoCambio.FechaEfecto.Should().Be(diaDeDespacho, "la revalidación conserva su fecha aunque el reloj de la bandeja sea anterior");
         ultimoCambio.Causa.Should().Be(nameof(CausaNoAptitudInbound.Vencido));
 
         var segundaPasada = hoy.AddDays(7);
@@ -141,6 +143,8 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         (await handler.Handle(consultaTolerancia with { Fecha = hoy.AddDays(4) }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.EnTolerancia, null, hoy));
         (await handler.Handle(consultaTolerancia with { Fecha = hoy.AddDays(5) }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.EnTolerancia, null, hoy));
+        (await handler.Handle(consultaTolerancia with { Fecha = segundaPasada }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, hoy));
 
         using var ambitoAjeno = AmbitoTenantExplicito.Establecer(otroTce.Id);
@@ -381,12 +385,16 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         bandeja.Registrar(new RecalcularCumplimientoInbound(contrato.Id, "primer-recalculo"));
         bandeja.Registrar(new RecalcularCumplimientoInbound(contrato.Id, "segundo-recalculo"));
         await contexto.SaveChangesAsync();
-        var eventos = await contexto.EventosBandejaSalida.AsNoTracking().ToListAsync();
+        var eventos = await contexto.EventosIntegracion.AsNoTracking().ToListAsync();
         primerId = eventos.Single(e => e.ClaveIdempotencia == "primer-recalculo").Id;
         var segundoId = eventos.Single(e => e.ClaveIdempotencia == "segundo-recalculo").Id;
         (await contexto.EstadosCumplimientoInbound.AnyAsync()).Should().BeFalse();
         var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
         using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(1));
+        var medianoche = DiaDeNegocio.InicioEnUtc(hoy.AddDays(1));
+        var antes = medianoche.AddSeconds(-1);
+        var despues = medianoche.AddSeconds(1);
+        reloj.FijarInstante(antes);
         var despachos = new List<Task> { despachador.DespacharEventoAsync(tce.Id, primerId, plazo.Token) };
         try
         {
@@ -395,6 +403,8 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             despachos.Add(segundo);
             await EsperaDeBloqueoEnPostgres.BloqueadaPorAsync(arnes.CadenaPropietario, pid, segundo,
                 "el segundo recálculo espera el cerrojo transaccional del contrato");
+            // El primero ya valoró y aún no guardó su marca. El segundo ya empezó, pero sigue esperando el cerrojo.
+            reloj.FijarInstante(despues);
         }
         finally
         {
@@ -402,16 +412,19 @@ public sealed class CumplimientoInboundBajoRuntimeTests
             await Task.WhenAll(despachos);
         }
 
-        eventos = await contexto.EventosBandejaSalida.AsNoTracking().ToListAsync();
+        eventos = await contexto.EventosIntegracion.AsNoTracking().ToListAsync();
         eventos.Should().HaveCount(2).And.OnlyContain(e => e.Estado == EstadoEventoBandejaSalida.Despachado && e.Intentos == 0);
-        (await contexto.ProcesamientosEventoBandejaSalida.Select(p => p.EventoId).ToListAsync())
-            .Should().BeEquivalentTo([primerId, segundoId]);
+        var marcas = await contexto.ProcesamientosEventoBandejaSalida.ToDictionaryAsync(p => p.EventoId, p => p.ProcesadoEnUtc);
+        marcas.Keys.Should().BeEquivalentTo([primerId, segundoId]);
+        marcas[primerId].Should().Be(antes, "la marca conserva el instante de la valoración aunque se guarde mañana");
+        marcas[segundoId].Should().Be(despues, "el día de proceso se fija después de adquirir el cerrojo");
         var filas = await contexto.EstadosCumplimientoInbound.AsNoTracking().ToListAsync();
         filas.Select(f => f.TipoDocumentoId).Should().BeEquivalentTo(tipos.Where(t => !t.RevelaSalud).Select(t => t.Id));
         filas.Should().OnlyContain(f => f.ContratoAccesoId == contrato.Id && f.Revision == 1);
         var cambios = await contexto.CambiosCumplimientoInbound.AsNoTracking().ToListAsync();
         cambios.Select(c => c.EstadoCumplimientoId).Should().BeEquivalentTo(filas.Select(f => f.Id));
         cambios.Should().OnlyContain(c => c.Revision == 1);
+        cambios.Should().OnlyContain(c => c.FechaEfecto == hoy);
     }
 
     [Fact]
@@ -562,10 +575,11 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         public string Nombre => suscriptor.Nombre;
         public bool Atiende(string tipo) => suscriptor.Atiende(tipo);
 
-        public async Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
+        public async Task<DateTime> ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
         {
-            await suscriptor.ProcesarAsync(evento, cancellationToken);
+            var procesadoEnUtc = await suscriptor.ProcesarAsync(evento, cancellationToken);
             await pausar(evento, cancellationToken);
+            return procesadoEnUtc;
         }
     }
 

@@ -24,42 +24,63 @@ public sealed class SuscriptorCumplimientoInbound(
     public string Nombre => "Inbound.EstadoCumplimiento";
 
     public bool Atiende(string tipo) => tipo is RecalcularCumplimientoInbound.TipoEstable or RecalcularCumplimientoInbound.TipoPorVeredicto
-        or DocumentoCaducado.TipoEstable or DocumentoPorVencer.TipoEstable or ContratoAccesoFinalizado.TipoEstable;
+        or RecalcularCumplimientoInbound.TipoVigencia or DocumentoCaducado.TipoEstable or DocumentoPorVencer.TipoEstable or ContratoAccesoFinalizado.TipoEstable;
 
-    public async Task ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
+    public async Task<DateTime> ProcesarAsync(EventoBandejaSalidaLeido evento, CancellationToken cancellationToken)
     {
         if (evento.VersionEsquema != 1)
             throw new InvalidOperationException("Versión de evento de cumplimiento Inbound desconocida.");
 
         await escritura.SerializarRecalculoAsync(evento.AgregadoId);
-        // El despacho puede llegar fuera de orden: se valora lo observado hoy y se conserva el orden del historial por requisito.
-        var hoy = DiaDeNegocio.Hoy(reloj);
-        DateOnly? diaDelVeredicto = evento.Tipo == RecalcularCumplimientoInbound.TipoPorVeredicto
-            ? DiaDeNegocio.De(evento.OcurridoEnUtc) : null;
-        var estados = lectura.EstadosCumplimientoInbound.Where(e => e.ContratoAccesoId == evento.AgregadoId);
-        var actuales = await estados.AsTracking()
-            .ToDictionaryAsync(e => (e.ParticipacionId, e.TrabajadorOrigenId, e.TipoDocumentoId), cancellationToken);
-        var ultimasFechas = await lectura.CambiosCumplimientoInbound.AsNoTracking()
-            .Where(c => estados.Any(e => e.Id == c.EstadoCumplimientoId && !e.SoloEstadoActual))
-            .GroupBy(c => c.EstadoCumplimientoId)
-            .Select(g => new { Id = g.Key, Fecha = g.Max(c => c.FechaEfecto) })
-            .ToDictionaryAsync(c => c.Id, c => c.Fecha, cancellationToken);
         var contrato = await contratos.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones)
-            .Where(c => c.Id == evento.AgregadoId && c.Estado == EstadoContratoAcceso.Activo)
-            .Where(ContratoAcceso.EstaVigenteEn(hoy)).SingleOrDefaultAsync(cancellationToken);
+            .SingleOrDefaultAsync(c => c.Id == evento.AgregadoId, cancellationToken);
+        var vigencias = lectura.VigenciasCumplimientoInbound.AsNoTracking()
+            .Where(v => v.ContratoAccesoId == evento.AgregadoId).OrderByDescending(v => v.Revision);
+        var ultima = await vigencias.FirstOrDefaultAsync(cancellationToken);
+        var soloVigencia = evento.Tipo == RecalcularCumplimientoInbound.TipoVigencia;
+        var estados = lectura.EstadosCumplimientoInbound.Where(e => e.ContratoAccesoId == evento.AgregadoId);
 
-        // shortcut: revalora el contrato del hecho, acotar por sujeto y equivalencias cuando el volumen lo requiera
+        // Se leen todas las entradas antes del instante que compartimos con la marca de despacho.
+        Func<DateOnly, ExigenciasDelCentro>? exigenciasEn = null;
+        ILookup<Guid, EvidenciaInbound>? noAptosDelCentro = null;
+        List<EvidenciaInbound> delContrato = [];
+        if (!soloVigencia && contrato is { Estado: EstadoContratoAcceso.Activo })
+        {
+            delContrato = await evidencias.EvidenciasInbound.AsNoTracking()
+                .Where(e => e.ContratoAccesoId == contrato.Id).ToListAsync(cancellationToken);
+            exigenciasEn = await ValoradorRequisitoInbound.PrepararExigenciasAsync(
+                contratos, plantillas, tipos, contrato.CentroId, [contrato], null, false, cancellationToken);
+            noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
+                contratos, evidencias, contrato.CentroId, [contrato], delContrato, null, _ => Task.FromResult(true), cancellationToken);
+        }
+
+        var procesadoEnUtc = reloj.GetUtcNow().UtcDateTime;
+        var hoy = DiaDeNegocio.De(procesadoEnUtc);
         if (contrato is not null)
         {
+            var anterior = ultima?.FechaEfecto == hoy && ultima.FechaFin != contrato.FechaFin
+                ? await vigencias.FirstOrDefaultAsync(v => v.FechaEfecto < hoy, cancellationToken) : null;
+            if (VigenciaCumplimientoInbound.Observar(contrato, hoy, ultima, anterior) is { } nueva)
+            {
+                escritura.Agregar(nueva);
+                if (ultima is not null && nueva.InicioCobertura > ultima.InicioCobertura)
+                {
+                    foreach (var estado in await estados.AsTracking().Where(e => e.Estado != null).ToListAsync(cancellationToken))
+                        estado.InterrumpirCobertura();
+                }
+            }
+        }
+        if (soloVigencia)
+            return procesadoEnUtc;
+
+        var actuales = await estados.AsTracking()
+            .ToDictionaryAsync(e => (e.ParticipacionId, e.TrabajadorOrigenId, e.TipoDocumentoId), cancellationToken);
+        // shortcut: revalora el contrato del hecho, acotar por sujeto y equivalencias cuando el volumen lo requiera
+        if (contrato is not null && contrato.VigenteEn(hoy) && exigenciasEn is not null && noAptosDelCentro is not null)
+        {
+            var exigencias = exigenciasEn(hoy);
             var participaciones = contrato.Participaciones.Where(p => p.TenantContratistaId is { } tec
                 && contrato.ParticipacionVigenteDe(tec, hoy)?.Id == p.Id).ToList();
-            var exigencias = await ValoradorRequisitoInbound.ExigidosAsync(
-                contratos, plantillas, tipos, contrato.CentroId, [contrato], hoy, false, cancellationToken);
-            var delContrato = await evidencias.EvidenciasInbound.AsNoTracking()
-                .Where(e => e.ContratoAccesoId == contrato.Id).ToListAsync(cancellationToken);
-            // El suscriptor del Tenant TCE incorpora los «No apto» de otros contratos del Centro sin recortar por Asignación de Cartera.
-            var noAptosDelCentro = await ValoradorRequisitoInbound.NoAptosDelCentroAsync(
-                contratos, evidencias, contrato.CentroId, [contrato], delContrato, null, _ => Task.FromResult(true), cancellationToken);
             var porTrabajador = delContrato.ToLookup(e => e.TrabajadorOrigenId);
             Valorar(null, porTrabajador[null].ToList(), []);
             foreach (var trabajador in porTrabajador.Where(g => g.Key.HasValue))
@@ -83,9 +104,6 @@ public sealed class SuscriptorCumplimientoInbound(
                     var revelaSalud = valorado.RevelaSalud || exigencias.Tipo(tipo)?.RevelaSalud != false
                         || delSujeto.Any(e => e.TipoDocumentoId == tipo && e.SoloConclusionAptitud);
                     var resultado = valorado.Resultado;
-                    var fecha = diaDelVeredicto ?? resultado.FechaEfectoPorTiempo ?? hoy;
-                    if (resultado.FechaEfectoPorTiempo is { } porTiempo && porTiempo > fecha)
-                        fecha = porTiempo;
                     var sujeto = trabajador ?? Guid.Empty;
                     foreach (var participacion in participaciones)
                     {
@@ -96,25 +114,20 @@ public sealed class SuscriptorCumplimientoInbound(
                             escritura.Agregar(actual);
                         }
 
-                        Registrar(actual, resultado.Estado.ToString(), resultado.Causa?.ToString(),
-                            resultado.Vencimiento, fecha, revelaSalud);
+                        if (actual.Aplicar(resultado.Estado.ToString(), resultado.Causa?.ToString(),
+                                resultado.Vencimiento, hoy, revelaSalud) is { } cambio)
+                            escritura.Agregar(cambio);
                     }
                 }
             }
         }
 
-        var fechaDeRetirada = evento.Tipo == ContratoAccesoFinalizado.TipoEstable
-            ? DiaDeNegocio.De(evento.OcurridoEnUtc) : diaDelVeredicto ?? hoy;
         foreach (var retirado in actuales.Values)
-            Registrar(retirado, null, null, null, fechaDeRetirada);
-
-        void Registrar(EstadoCumplimientoInbound actual, string? estado, string? causa, DateOnly? vencimiento,
-            DateOnly fecha, bool revelaSalud = false)
         {
-            if (ultimasFechas.TryGetValue(actual.Id, out var ultima) && fecha < ultima)
-                fecha = ultima;
-            if (actual.Aplicar(estado, causa, vencimiento, fecha, revelaSalud) is { } cambio)
-                escritura.Agregar(cambio);
+            if (retirado.Aplicar(null, null, null, hoy) is { } baja)
+                escritura.Agregar(baja);
         }
+
+        return procesadoEnUtc;
     }
 }
