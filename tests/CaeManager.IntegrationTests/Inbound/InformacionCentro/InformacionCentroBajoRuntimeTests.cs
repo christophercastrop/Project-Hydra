@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
@@ -10,6 +11,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.FileStorage;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -639,9 +641,127 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
 
         var error = await Assert.ThrowsAsync<PostgresException>(reactivar);
         (error.SqlState, error.ConstraintName).Should().Be(("23514", "TR_VersionesInformacionCentro_SustitucionIrreversible"));
-        // El rechazo real lleva lo que el contexto exige para traducirlo al conflicto de concurrencia: restricción y función.
-        CaeManagerDbContext.EsSustitucionDeVersionYaSustituida(new DbUpdateException("Fallo al guardar", error))
-            .Should().BeTrue(error.Where);
+        // El rechazo real lleva lo que el contexto exige para leer su versión: la restricción y el texto propio del RAISE.
+        CaeManagerDbContext.VersionDelRechazoDeSustitucion(new DbUpdateException("Fallo al guardar", error))
+            .Should().Be(_versionNorte, error.MessageText);
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #543 (P2): el disparador rechaza con el mismo código, restricción y texto reactivar una versión
+    /// sustituida o cambiar su fecha. Por el contexto, esas dos infracciones no son la carrera de dos publicaciones (el lote leyó
+    /// la versión ya sustituida) y salen como el error de la base, no como conflicto de concurrencia.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reactivar_o_cambiar_la_fecha_de_una_version_sustituida_por_el_contexto_no_es_un_conflicto(bool reactivar)
+    {
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var documento = await contexto.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            documento.PublicarVersion(Archivo('c'), "Nuevo punto de reunión", _usuarioTce, DateTime.UtcNow, _hoy);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var circuito = Contexto(_tce.Id);
+        var sustituida = await circuito.VersionesInformacionCentro.SingleAsync(v => v.Id == _versionNorte);
+        var entrada = circuito.Entry(sustituida);
+        if (reactivar)
+        {
+            entrada.Property(v => v.Estado).CurrentValue = EstadoVersionInformacionCentro.Publicada;
+            entrada.Property(v => v.SustituidaEnUtc).CurrentValue = null;
+        }
+        else
+            entrada.Property(v => v.SustituidaEnUtc).CurrentValue = DateTime.UtcNow.AddDays(-1);
+
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => circuito.SaveChangesAsync());
+
+        error.InnerException.Should().BeOfType<PostgresException>()
+            .Which.ConstraintName.Should().Be(CaeManagerDbContext.DisparadorSustitucionIrreversibleInformacionCentro);
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #543 (P1, E10 de la auditoría de escritores): el circuito publicó una versión, que sigue rastreada,
+    /// y otra publicación la sustituyó después. El repositorio relee el agregado: la vigente es la de la otra publicación, no
+    /// dos publicadas, y el token es el de la base.
+    /// </summary>
+    [Fact]
+    public async Task El_repositorio_relee_el_agregado_que_el_circuito_ya_tenia_rastreado()
+    {
+        await using var circuito = Contexto(_tce.Id);
+        var repositorio = new DocumentoInformacionCentroRepository(circuito);
+        var propia = await repositorio.ObtenerConVersionesAsync(_documentoNorte);
+        var suya = propia!.PublicarVersion(Archivo('a'), "Del circuito", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+        await circuito.SaveChangesAsync();
+
+        Guid ganadora;
+        await using (var otra = Contexto(_tce.Id))
+        {
+            var documento = await otra.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            ganadora = documento.PublicarVersion(Archivo('b'), "De otra persona", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+            await otra.SaveChangesAsync();
+        }
+
+        var releido = await repositorio.ObtenerConVersionesAsync(_documentoNorte);
+
+        releido.Should().BeSameAs(propia, "es la instancia que el circuito ya rastreaba");
+        releido!.VersionVigente.Id.Should().Be(ganadora);
+        releido.Versiones.Single(v => v.Id == suya).Estado.Should().Be(EstadoVersionInformacionCentro.Sustituida);
+        await using var comprobacion = Contexto(_tce.Id);
+        releido.Version.Should().Be((await comprobacion.DocumentosInformacionCentro.SingleAsync(d => d.Id == _documentoNorte)).Version);
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #543 (P1): con <c>EnableRetryOnFailure</c>, un COMMIT confirmado cuya respuesta se perdió se
+    /// reintenta y el reintento falla. Sin la estrategia de reintentos, se simula con un alta ya confirmada y un fallo del
+    /// guardado: la compensación pregunta a la base, la versión está guardada y su PDF se conserva.
+    /// </summary>
+    [Fact]
+    public async Task La_compensacion_no_borra_el_PDF_de_una_version_que_la_base_ya_tiene()
+    {
+        Guid guardada;
+        var archivo = Archivo('d');
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var documento = await contexto.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            guardada = documento.PublicarVersion(archivo, "Confirmada", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var reintento = Contexto(_tce.Id);
+        var repositorio = new DocumentoInformacionCentroRepository(reintento);
+        var almacen = new AlmacenQueAnotaBorrados();
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
+            new GuardadoQueFalla(), repositorio, guardada, almacen, archivo, NullLogger.Instance, CancellationToken.None));
+        almacen.Borrados.Should().BeEmpty("la versión guardada referencia el PDF");
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
+            new GuardadoQueFalla(), repositorio, Guid.NewGuid(), almacen, archivo, NullLogger.Instance, CancellationToken.None));
+        almacen.Borrados.Should().Equal([archivo.ArchivoUrl], "una versión que la base no tiene no referencia nada");
+    }
+
+    private sealed class GuardadoQueFalla : IUnitOfWork
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromException<int>(new DbUpdateException("el reintento choca con lo que el COMMIT perdido ya guardó"));
+    }
+
+    private sealed class AlmacenQueAnotaBorrados : IFileStorageService
+    {
+        public List<string> Borrados { get; } = [];
+
+        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Borrados.Add(identificador);
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>

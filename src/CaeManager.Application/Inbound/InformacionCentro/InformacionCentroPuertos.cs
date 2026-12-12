@@ -175,11 +175,14 @@ public static class ArchivosInformacionCentro
     }
 
     /// <summary>
-    /// Confirma el alta. Solo si EF garantiza que no se confirmó (<see cref="DbUpdateException"/>, también la de concurrencia,
-    /// que llega con la transacción deshecha) borra el PDF recién guardado y relanza. Cualquier otra excepción, por ejemplo la
-    /// de restaurar el contexto RLS después del COMMIT, un corte durante el COMMIT o una cancelación, puede llegar con el alta
-    /// ya confirmada: el PDF no se toca, porque un huérfano es inocuo y una versión publicada sin archivo no se puede descargar
-    /// ni acusar con evidencia (revisión de la #435).
+    /// Confirma el alta de la versión <paramref name="versionId"/>, que lleva <paramref name="archivo"/>. Ante una
+    /// <see cref="DbUpdateException"/> (también la de concurrencia) borra el PDF recién guardado y relanza, pero solo si la
+    /// versión no está guardada en la base: con <c>EnableRetryOnFailure</c>, un COMMIT confirmado cuya respuesta se perdió se
+    /// reintenta, y el reintento falla por la clave o el token que el primero ya escribió (revisión Codex de la #543). Si la
+    /// versión está guardada, o no se puede comprobar, el PDF no se toca. Cualquier otra excepción, por ejemplo la de restaurar
+    /// el contexto RLS después del COMMIT, un corte durante el COMMIT o una cancelación, puede llegar con el alta ya
+    /// confirmada: el PDF tampoco se toca, porque un huérfano es inocuo y una versión publicada sin archivo no se puede
+    /// descargar ni acusar con evidencia (revisión de la #435).
     /// <para>
     /// La cancelación se atiende antes del alta, con el PDF borrado, y el alta se guarda sin token: una cancelación ya no
     /// puede dejar el resultado del COMMIT en duda ni un PDF huérfano (segunda revisión Codex de la #435). Solo un corte real
@@ -187,8 +190,8 @@ public static class ArchivosInformacionCentro
     /// </para>
     /// </summary>
     public static async Task GuardarOBorrarAsync(
-        IUnitOfWork unitOfWork, IFileStorageService almacen, VersionInformacionCentro.ArchivoPublicado archivo,
-        ILogger logger, CancellationToken cancellationToken)
+        IUnitOfWork unitOfWork, IDocumentoInformacionCentroRepository repositorio, Guid versionId, IFileStorageService almacen,
+        VersionInformacionCentro.ArchivoPublicado archivo, ILogger logger, CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
         {
@@ -202,8 +205,40 @@ public static class ArchivosInformacionCentro
         }
         catch (DbUpdateException ex)
         {
-            await BorrarSinPropagarAsync(almacen, archivo, logger, ex.GetType().Name);
+            if (await VersionGuardadaAsync(repositorio, versionId, logger, ex.GetType().Name) is false)
+                await BorrarSinPropagarAsync(almacen, archivo, logger, ex.GetType().Name);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Borra el PDF recién guardado de una publicación que falló antes de llegar al alta: no hubo escritura en la base, así
+    /// que no puede referenciarlo ninguna versión.
+    /// </summary>
+    public static Task BorrarSinAltaAsync(
+        IFileStorageService almacen, VersionInformacionCentro.ArchivoPublicado archivo, ILogger logger, string motivo) =>
+        BorrarSinPropagarAsync(almacen, archivo, logger, motivo);
+
+    /// <summary>true o false según la base; null si no se pudo comprobar (entonces el PDF se conserva).</summary>
+    private static async Task<bool?> VersionGuardadaAsync(
+        IDocumentoInformacionCentroRepository repositorio, Guid versionId, ILogger logger, string motivo)
+    {
+        try
+        {
+            if (!await repositorio.VersionGuardadaAsync(versionId, CancellationToken.None))
+                return false;
+            // Sin la clave ni datos personales: el identificador de la versión basta para revisarla.
+            logger.LogWarning(
+                "El alta de la versión {VersionId} de la Información del Centro falló ({Motivo}) pero la versión está guardada: un COMMIT confirmado y reintentado; el PDF se conserva.",
+                versionId, motivo);
+            return true;
+        }
+        catch (Exception comprobacion)
+        {
+            logger.LogWarning(
+                "No se pudo comprobar si la versión {VersionId} de la Información del Centro quedó guardada ({Motivo}, {TipoComprobacion}); el PDF se conserva.",
+                versionId, motivo, comprobacion.GetType().Name);
+            return null;
         }
     }
 

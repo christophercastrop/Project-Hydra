@@ -363,9 +363,9 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro> DocumentosInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro>();
     public DbSet<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro> VersionesInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro>();
     public DbSet<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro> AcusesInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro>();
-    IQueryable<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.DocumentosInformacionCentro => DocumentosInformacionCentro;
-    IQueryable<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.VersionesInformacionCentro => VersionesInformacionCentro;
-    IQueryable<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.AcusesInformacionCentro => AcusesInformacionCentro;
+    IQueryable<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.DocumentosInformacionCentro => DocumentosInformacionCentro.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.VersionesInformacionCentro => VersionesInformacionCentro.AsNoTracking();
+    IQueryable<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.AcusesInformacionCentro => AcusesInformacionCentro.AsNoTracking();
     // B-09a (CA-22, D-5): consentimiento único del Tenant TEC, su confirmación y su revocación por Tenant TCE. Los lee
     // «Quién lee mis documentos» (B-09b, IConsentimientoLecturaQueryContext).
     public DbSet<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso> AsignacionesTrabajadorContratoAcceso => Set<CaeManager.Domain.Inbound.ConsentimientoLectura.AsignacionTrabajadorContratoAcceso>();
@@ -822,14 +822,14 @@ public partial class CaeManagerDbContext(
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw new CaeManager.Domain.Inbound.Requisitos.AjusteRechazadoPorElDiaDeLaBaseException(ex);
         }
-        catch (DbUpdateException ex) when (EsSustitucionDeVersionYaSustituida(ex))
+        catch (DbUpdateException ex) when (VersionLeidaComoPublicadaYaSustituida(ex) is { } versionId)
         {
             // Otra publicación ya sustituyó la versión que este guardado leyó como vigente: es el mismo choque que el token
             // del documento, solo que la base lo detecta antes. En el lote, el UPDATE del documento con el token viejo afecta
             // a cero filas sin error y el servidor sigue con el UPDATE de la versión, cuyo disparador aborta el lote antes de
             // que EF compruebe las filas del primero: sin esta traducción, el perdedor de la carrera recibía un 500.
             // Queda en el log: si se repite sin publicaciones simultáneas, la causa es otra escritura que el dominio no hace hoy.
-            AvisarVersionYaSustituida((Npgsql.PostgresException)ex.InnerException!);
+            AvisarVersionYaSustituida((Npgsql.PostgresException)ex.InnerException!, versionId);
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw new DbUpdateConcurrencyException(
                 "La versión vigente de la Información del Centro ya la sustituyó otra publicación.", ex);
@@ -847,15 +847,19 @@ public partial class CaeManagerDbContext(
             rechazo.MessageText, rechazo.Where);
     }
 
-    private void AvisarVersionYaSustituida(Npgsql.PostgresException rechazo)
+    /// <summary>
+    /// Solo campos explícitos (revisión Codex de la #543): el código, la restricción y la versión. Ni el mensaje completo ni
+    /// el contexto de PL/pgSQL, para que el registro no dependa de lo que el disparador o el servidor añadan mañana.
+    /// </summary>
+    private void AvisarVersionYaSustituida(Npgsql.PostgresException rechazo, Guid versionId)
     {
         var servicios = ((Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<IServiceProvider>)this).Instance;
         if (servicios.GetService(typeof(Microsoft.Extensions.Logging.ILoggerFactory)) is not Microsoft.Extensions.Logging.ILoggerFactory fabrica)
             return;
         Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(
             Microsoft.Extensions.Logging.LoggerFactoryExtensions.CreateLogger<CaeManagerDbContext>(fabrica),
-            "La base rechazó sustituir una versión de la Información del Centro ya sustituida ({Mensaje}; {Contexto}); se responde Concurrencia.Conflicto.",
-            rechazo.MessageText, rechazo.Where);
+            "La base rechazó sustituir una versión de la Información del Centro ya sustituida (SQLSTATE {CodigoSql}, restricción {Restriccion}, versión {VersionId}); se responde Concurrencia.Conflicto.",
+            rechazo.SqlState, rechazo.ConstraintName, versionId);
     }
 
     /// <summary>Función del disparador <c>TR_AjustesRequisitoContrato_RetirarConFecha</c> (migración <c>RetirarConFechaAjustesYActividadesContrato</c>).</summary>
@@ -882,20 +886,59 @@ public partial class CaeManagerDbContext(
     internal const string FuncionSustitucionIrreversibleInformacionCentro = "version_informacion_centro_sustitucion_irreversible";
 
     /// <summary>
-    /// Solo el <c>check_violation</c> (23514) del disparador de sustitución irreversible de las versiones de la Información del
-    /// Centro: lleva su nombre como restricción y su función en el contexto de PL/pgSQL, y se exigen las dos cosas. Un 23514
-    /// de una restricción CHECK de la tabla, el de otra función o cualquier otro código sigue siendo un error. El dominio solo
-    /// sustituye una versión que ve publicada, así que el disparador solo salta cuando otra publicación la sustituyó después
-    /// de leerla: <c>GuardarTraduciendoAsync</c> lo traduce al conflicto de concurrencia.
+    /// Texto del <c>RAISE</c> de esa función, antes y después del identificador de la versión. Es nuestro, no del servidor:
+    /// <c>lc_messages</c> traduce los mensajes de PostgreSQL y el contexto de PL/pgSQL (<c>Where</c>), pero no el texto de un
+    /// <c>RAISE</c>. <c>SustitucionVersionInformacionCentroYaSustituidaTests</c> comprueba que coincide con la migración.
     /// </summary>
-    internal static bool EsSustitucionDeVersionYaSustituida(DbUpdateException ex) =>
+    internal const string PrefijoRechazoVersionYaSustituida = "La versión ";
+
+    /// <inheritdoc cref="PrefijoRechazoVersionYaSustituida"/>
+    internal const string SufijoRechazoVersionYaSustituida =
+        " de la Información del Centro ya está sustituida: ni vuelve a publicarse ni cambia su sustitución.";
+
+    /// <summary>
+    /// La versión del <c>check_violation</c> (23514) del disparador de sustitución irreversible de las versiones de la
+    /// Información del Centro, o null si el rechazo es otro. Exige su nombre exacto como restricción y el texto propio de su
+    /// <c>RAISE</c> con un identificador de versión; no mira el contexto de PL/pgSQL, que depende del idioma del servidor. Un
+    /// 23514 de una restricción CHECK de la tabla, otro mensaje o cualquier otro código no dan versión.
+    /// </summary>
+    internal static Guid? VersionDelRechazoDeSustitucion(DbUpdateException ex) =>
         ex.InnerException is Npgsql.PostgresException
         {
-            SqlState: Npgsql.PostgresErrorCodes.CheckViolation, ConstraintName: { } restriccion, Where: { } donde
+            SqlState: Npgsql.PostgresErrorCodes.CheckViolation, ConstraintName: { } restriccion, MessageText: { } mensaje
         }
         && string.Equals(restriccion, DisparadorSustitucionIrreversibleInformacionCentro, StringComparison.Ordinal)
-        && donde.Contains("PL/pgSQL function", StringComparison.Ordinal)
-        && donde.Contains($"{FuncionSustitucionIrreversibleInformacionCentro}(", StringComparison.Ordinal);
+        && mensaje.Length > PrefijoRechazoVersionYaSustituida.Length + SufijoRechazoVersionYaSustituida.Length
+        && mensaje.StartsWith(PrefijoRechazoVersionYaSustituida, StringComparison.Ordinal)
+        && mensaje.EndsWith(SufijoRechazoVersionYaSustituida, StringComparison.Ordinal)
+        && Guid.TryParseExact(
+            mensaje[PrefijoRechazoVersionYaSustituida.Length..^SufijoRechazoVersionYaSustituida.Length], "D", out var version)
+            ? version
+            : null;
+
+    /// <summary>
+    /// El disparador rechaza con el mismo código, restricción y texto tres infracciones: sustituir otra vez una versión ya
+    /// sustituida, reactivarla y cambiar su fecha de sustitución. Solo la primera es la carrera de dos publicaciones, y la
+    /// distingue lo que este lote quería hacer, no la base: la entrada de esa versión pasa de <c>Publicada</c> (lo que se leyó)
+    /// a <c>Sustituida</c>. Reactivar o cambiar la fecha parten de una versión que el lote leyó ya sustituida (revisión Codex
+    /// de la #543), y siguen siendo un error.
+    /// </summary>
+    internal static bool SustituyeUnaVersionLeidaComoPublicada(
+        Microsoft.EntityFrameworkCore.ChangeTracking.ChangeTracker rastreo, Guid versionId) =>
+        rastreo.Entries<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro>().Any(e =>
+            e.State == EntityState.Modified
+            && e.Entity.Id == versionId
+            && e.Property(v => v.Estado).OriginalValue == CaeManager.Domain.Inbound.InformacionCentro.EstadoVersionInformacionCentro.Publicada
+            && e.Property(v => v.Estado).CurrentValue == CaeManager.Domain.Inbound.InformacionCentro.EstadoVersionInformacionCentro.Sustituida);
+
+    /// <summary>
+    /// La versión que este guardado leyó como vigente y que otra publicación ya sustituyó, o null si el rechazo es otro:
+    /// <c>GuardarTraduciendoAsync</c> lo traduce al conflicto de concurrencia.
+    /// </summary>
+    internal Guid? VersionLeidaComoPublicadaYaSustituida(DbUpdateException ex) =>
+        VersionDelRechazoDeSustitucion(ex) is { } version && SustituyeUnaVersionLeidaComoPublicada(ChangeTracker, version)
+            ? version
+            : null;
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
