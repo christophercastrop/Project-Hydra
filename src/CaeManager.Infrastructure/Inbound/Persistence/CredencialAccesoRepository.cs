@@ -27,18 +27,21 @@ public class CredencialAccesoRepository(CaeManagerDbContext dbContext) : ICreden
             if (dbContext.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
                 throw new InvalidOperationException("La comprobación de vigencia de la credencial necesita READ COMMITTED.");
 
-            // FOR SHARE espera al UPDATE del cierre y al FOR NO KEY UPDATE de la decisión del Tenant TCE.
-            await BloqueoContratosAcceso.TomarAsync(dbContext, null, contratoId, ct);
+            // FOR SHARE espera al UPDATE del cierre y al FOR NO KEY UPDATE de la decisión del Tenant TCE, en el contrato de
+            // la instantánea y en todos los que pueden sostener el carné (A-3), y al UPDATE de la baja de sus Centros (A-4).
+            await BloqueoContratosAcceso.TomarDelCarneAsync(dbContext, contratoId, tenantOrigenId, trabajadorId, ct);
             // Compartido: frente al exclusivo de RetirarTrabajadorContratoAccesoCommandHandler, no frente a otra emisión.
             await dbContext.BloquearAsignacionAsync(contratoId, trabajadorId, compartido: true, ct);
 
             // Una sentencia posterior a la espera en READ COMMITTED. El Tenant TCE solo lee las asignaciones
-            // mediante la función autorizada. Además de Activo, el carné exige que no haya cierre real.
+            // mediante la función autorizada. Además de Activo, el carné exige que no haya cierre real y que el Centro
+            // no esté dado de baja.
             var asignaciones = await ((IContratosAccesoQueryContext)dbContext)
                 .ListarAsignacionesConfirmadasAsync(tenantOrigenId, null, trabajadorId, ct);
             var clienteEmpresarialId = asignaciones.Any(a => a.ContratoAccesoId == contratoId)
                 ? await dbContext.ContratosAcceso
-                    .Where(c => c.Id == contratoId && c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null)
+                    .Where(c => c.Id == contratoId && c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null
+                                && dbContext.Centros.Any(ce => ce.Id == c.CentroId && !ce.EstaEliminado))
                     .Select(c => (Guid?)c.ClienteEmpresarialId).SingleOrDefaultAsync(ct)
                 : null;
             var otros = asignaciones.Where(a => a.ContratoAccesoId != contratoId)

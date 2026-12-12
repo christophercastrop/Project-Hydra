@@ -20,7 +20,8 @@ namespace CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 //
 // Emitir y regenerar requieren una asignación individual confirmada y vigente, una participación vigente y una evidencia
 // Aceptada del mismo Trabajador y Tenant TEC en un contrato de acceso activo y visible para la Asignación de Cartera del actor.
-// Para regenerar tienen que ser visibles todos los contratos de acceso que sostienen la credencial.
+// Para regenerar tienen que ser visibles todos los contratos de acceso que sostienen la credencial. Tras la baja lógica de su
+// Centro, un contrato ya no basta para emitir ni regenerar (A-4); la baja se comprueba también bajo bloqueo.
 // Revocar exige un contrato de esa cartera que sostenga la credencial o, si ya no la sostiene ninguno del Tenant TCE, uno de esa
 // cartera con una evidencia Aceptada del Trabajador (SujetoAcreditable.AccionesAsync, hallazgo R4-01).
 // La credencial es una por Trabajador y Tenant TCE (M8). Lo que no se encuentra o no se ve responde «no encontrado».
@@ -168,7 +169,9 @@ public class RegenerarCredencialCommandHandler(
         Guid usuarioId, CancellationToken cancellationToken)
     {
         // Tras la espera puede haber cambiado la cartera o haberse confirmado otra asignación. El contrato de la
-        // instantánea ya se comprobó bajo bloqueo. Para los demás, comprobar evidencia y visibilidad en una sola consulta.
+        // instantánea ya se comprobó bajo bloqueo. Los demás llegan leídos con los contratos del Trabajador bloqueados
+        // (ConVigenciaBloqueadaAsync), así que no se confirma otra hasta el COMMIT. Comprobar evidencia y visibilidad en una
+        // sola consulta.
         if (otrosContratosAsignados.Count > 0)
         {
             var conAceptada = evidenciasContext.EvidenciasInbound.Where(EvidenciasInboundProyeccion.AceptadaEnConsulta)
@@ -331,6 +334,9 @@ internal static class SujetoAcreditable
     /// cartera: contrato de acceso Activo y sin cierre real, con una asignación individual confirmada y vigente del Trabajador a
     /// su Centro y una evidencia Aceptada suya en él. La credencial no guarda el contrato desde el que se emitió (sin columna).</item>
     /// <item><b>Regenerar</b> exige al menos un contrato que la sostenga y que todos sean visibles. Para emitir basta uno.</item>
+    /// <item><b>Centro dado de baja (A-4).</b> Para emitir y regenerar solo cuentan los contratos que la sostienen con su Centro
+    /// vigente: al menos uno, y de la cartera para emitir. Un contrato de un Centro dado de baja sigue contando como sostenedor
+    /// para revocar y para exigir alcance sobre todos al regenerar.</item>
     /// <item><b>Revocar</b>, si algún contrato la sostiene: basta uno visible. Ver al Trabajador por otro contrato (con una
     /// evidencia en cualquier estado, o Aceptada en un contrato ya cerrado) no basta: la revocación cortaría el acceso que sostiene
     /// otra cartera.</item>
@@ -361,7 +367,8 @@ internal static class SujetoAcreditable
     /// contratos de otra cartera (se retira la asignación de uno y se confirma la de otro), la lectura de asignaciones podría ver
     /// el estado anterior y la de contratos o evidencias el posterior, concluir que ningún contrato sostiene la credencial y
     /// habilitar la revocación subsidiaria (revisión de Codex de la #447). Al emitir y regenerar se vuelve a comprobar bajo
-    /// bloqueo la vigencia del contrato y de la asignación que dieron la instantánea del carné. Esa relectura no cubre la
+    /// bloqueo la vigencia del contrato, de su Centro y de la asignación que dieron la instantánea del carné, con todos los
+    /// contratos en los que el Trabajador tiene una evidencia y sus Centros bloqueados (A-3, A-4). Esa relectura no cubre la
     /// evidencia Aceptada de la que salen el nombre y el documento ni la baja o la anonimización del Trabajador en el Tenant
     /// TEC: un rechazo de la evidencia confirmado entre la foto y el COMMIT, o una baja confirmada después de la relectura
     /// y antes del COMMIT, no impiden emitir (residuo conocido, sin serializar).
@@ -417,9 +424,14 @@ internal static class SujetoAcreditable
             return resultado;
 
         var contratoIds = aceptadas.Select(e => e.ContratoAccesoId).Distinct().ToList();
+        var centrosVigentes = contratosContext.CentrosVigentes;
         var contratos = (await contratosContext.ContratosAcceso
                 .Where(c => contratoIds.Contains(c.Id))
-                .Select(c => new { c.Id, c.CentroId, Vivo = c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null })
+                .Select(c => new
+                {
+                    c.Id, c.CentroId, Vivo = c.Estado == EstadoContratoAcceso.Activo && c.FechaCierreReal == null,
+                    CentroVigente = centrosVigentes.Contains(c.CentroId),
+                })
                 .ToListAsync(cancellationToken))
             .ToDictionary(c => c.Id);
         var enLaCartera = (await (await ContratoAccesoAutorizacion.VisiblesAsync(
@@ -435,12 +447,14 @@ internal static class SujetoAcreditable
                 .Where(id => contratos.TryGetValue(id, out var c) && c.Vivo
                              && asignadas.Contains((par.TenantOrigenId, par.TrabajadorOrigenId, id, c.CentroId)))
                 .ToList();
-            var sostenedoresEnLaCartera = sostenedores.Where(enLaCartera.Contains).ToList();
             var revocar = sostenedores.Count > 0
-                ? sostenedoresEnLaCartera.Count > 0
+                ? sostenedores.Any(enLaCartera.Contains)
                 : conAceptada.Any(enLaCartera.Contains);
-            var regenerar = sostenedores.Count > 0 && sostenedoresEnLaCartera.Count == sostenedores.Count;
-            resultado[par] = new AccionesCredencial(sostenedoresEnLaCartera, regenerar, revocar);
+            // A-4: un contrato de un Centro dado de baja sigue contando para revocar y para exigir alcance al regenerar, pero
+            // no basta para emitir ni para regenerar.
+            var operativos = sostenedores.Where(id => contratos[id].CentroVigente).ToList();
+            var regenerar = operativos.Count > 0 && sostenedores.All(enLaCartera.Contains);
+            resultado[par] = new AccionesCredencial(operativos.Where(enLaCartera.Contains).ToList(), regenerar, revocar);
         }
 
         return resultado;
@@ -469,9 +483,11 @@ internal static class SujetoAcreditable
 /// <summary>Lo que el actor puede hacer con la credencial de un Trabajador (<see cref="SujetoAcreditable"/>, R4-01).</summary>
 /// <param name="SostenedoresEnLaCartera">
 /// Los contratos de acceso de la Asignación de Cartera del actor que hoy sostienen la credencial (Activo, sin cierre real, con
-/// asignación individual confirmada y vigente y evidencia Aceptada).
+/// asignación individual confirmada y vigente y evidencia Aceptada) y cuyo Centro no está dado de baja (A-4).
 /// </param>
-/// <param name="Regenerar">Hay contratos que la sostienen y todos están en la Asignación de Cartera.</param>
+/// <param name="Regenerar">
+/// Alguno de los contratos que la sostienen tiene su Centro vigente, y todos los que la sostienen están en la Asignación de Cartera.
+/// </param>
 /// <param name="Revocar">
 /// Un contrato de la cartera la sostiene o, si ya no la sostiene ninguno del Tenant TCE, uno de la cartera tiene una evidencia
 /// Aceptada del Trabajador.
