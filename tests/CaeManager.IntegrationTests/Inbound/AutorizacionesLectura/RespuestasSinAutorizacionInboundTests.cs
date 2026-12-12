@@ -4,10 +4,6 @@ using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
-using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.AsignarTrabajadoresAutorizacion;
-using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.ConcederAutorizacionLectura;
-using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.RetirarTrabajadorAutorizacion;
-using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.RevocarAutorizacionLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.Comercial.Commands.ContratarLineaInbound;
@@ -108,7 +104,6 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     private ContratoAcceso _contrato = null!;
     private AsignacionTrabajadorContratoAcceso _asignacion = null!;
     private Guid _consentimientoAjeno;
-    private AutorizacionLecturaDocumental _autorizacion = null!;
     private Documento _documento = null!;
     private DocumentoInformacionCentro _informacion = null!;
     private CredencialAcceso _credencial = null!;
@@ -150,22 +145,16 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             .Select(c => c.Id).SingleAsync();
         _asignacion = await control.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters()
             .FirstAsync(a => a.ContratoAccesoId == _contrato.Id && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada);
-        // Moncayo ya tiene consentimiento y asignaciones confirmadas. Los comandos de la autorización
-        // anterior (M1) necesitan además una fila real del Tenant TEC, ajena a Somontano.
+        // Moncayo ya tiene consentimiento y asignaciones confirmadas, ajenos a Somontano.
         await using (var moncayo = _escenario.Propietario(_asignacion.TenantId))
         {
             _consentimientoAjeno = await moncayo.ConsentimientosLecturaDocumental
                 .Where(c => c.RevocadoEnUtc == null).Select(c => c.Id).SingleAsync();
-            var anterior = AutorizacionLecturaDocumental.Conceder(_contrato.TenantId, _contrato.Id, true,
-                _hoy, null, _asignacion.AsignadaPorUsuarioId, DateTime.UtcNow);
-            moncayo.AutorizacionesLecturaDocumental.Add(anterior);
-            moncayo.AutorizacionesLecturaTrabajadores.Add(anterior.AsignarTrabajador(_asignacion.TrabajadorId));
             // Solo Moncayo ha confirmado a Ribera como Tenant TCE. Somontano no puede decidir ni revocar por esa relación.
             moncayo.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(
                 _otroTenant, _asignacion.AsignadaPorUsuarioId, DateTime.UtcNow));
             await moncayo.SaveChangesAsync();
         }
-        _autorizacion = await control.AutorizacionesLecturaDocumental.IgnoreQueryFilters().SingleAsync(a => a.ContratoAccesoId == _contrato.Id);
         _documento = await control.Documentos.IgnoreQueryFilters()
             .FirstAsync(d => d.TenantId == _asignacion.TenantId && d.TrabajadorId == _asignacion.TrabajadorId && d.ArchivoUrl != null);
 
@@ -526,7 +515,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         var version = _plantilla.Version;
 
         yield return new(c.CentroId, ContratoAccesoErrores.CentroNoEncontrado,
-            id => new CrearContratoAccesoCommand(c.ClienteEmpresarialId, id, _empresaContratistaLocal, _hoy, null, null));
+            id => new CrearContratoAccesoCommand(c.ClienteEmpresarialId, id, _empresaContratistaLocal, _hoy, null, null,
+                ContactoNombre: "Ana Ruiz", ContactoCorreo: "ana.ruiz@example.com"));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
             id => new ActualizarContratoAccesoCommand(id, null, "Revisión", c.Version));
         yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
@@ -596,14 +586,6 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(_ajuste.Id, AjusteRequisitoContratoErrores.NoEncontrado,
             id => new AnularAjusteRequisitoContratoCommand(id, "Duplicado", _ajuste.Version));
 
-        yield return new(_autorizacion.Id, AutorizacionLecturaAutoridad.NoEncontrada,
-            id => new AsignarTrabajadoresAutorizacionCommand(id, [trabajador], _autorizacion.Version));
-        yield return new(_autorizacion.Id, AutorizacionLecturaAutoridad.NoEncontrada,
-            id => new RetirarTrabajadorAutorizacionCommand(id, trabajador, _autorizacion.Version));
-        yield return new(_autorizacion.Id, AutorizacionLecturaAutoridad.NoEncontrada,
-            id => new RevocarAutorizacionLecturaCommand(id, _autorizacion.Version));
-        yield return new(trabajador, AutorizacionLecturaAutoridad.TrabajadorNoEncontrado,
-            id => new ConcederAutorizacionLecturaCommand(c.TenantId, c.Id, true, _hoy, null, [id]));
         yield return new(c.Id, SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado,
             id => new SubirDocumentoRequerimientoTecCommand(id, _tipoSubida, SujetoRequerimientoTec.Trabajador,
                 trabajador, _hoy, null, $"{_activo:N}/prueba.pdf", null));
