@@ -34,6 +34,8 @@ public class HistorialVigenciaContrato : EntidadConTenant
             throw new ArgumentException("El cambio de vigencia debe pertenecer a un contrato de acceso.", nameof(contratoAccesoId));
         if (registradoPorUsuarioId == Guid.Empty)
             throw new ArgumentException("El cambio de vigencia debe registrar quién lo hizo.", nameof(registradoPorUsuarioId));
+        if (registradoEnUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El registro de vigencia debe estar en UTC.", nameof(registradoEnUtc));
         if (fechaFinAnterior == fechaFinNueva)
             throw new ArgumentException("Un cambio de vigencia cambia el fin contratado.", nameof(fechaFinNueva));
 

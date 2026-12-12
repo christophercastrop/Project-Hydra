@@ -96,6 +96,9 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
         if (asignadaPorUsuarioId == Guid.Empty)
             throw new ArgumentException("La asignación debe tener un autor.", nameof(asignadaPorUsuarioId));
 
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
+
         return new AsignacionTrabajadorContratoAcceso
         {
             TenantTceId = tenantTceId,
@@ -114,6 +117,8 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
             throw new ArgumentException("La retirada debe tener un autor.", nameof(retiradaPorUsuarioId));
         if (!EstaVigente)
             throw new InvalidOperationException("La asignación ya estaba retirada.");
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
         if (ahoraUtc < AsignadaEnUtc)
             throw new ArgumentException("La retirada no puede ser anterior a la asignación.", nameof(ahoraUtc));
 

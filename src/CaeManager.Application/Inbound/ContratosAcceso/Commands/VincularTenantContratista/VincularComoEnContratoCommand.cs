@@ -23,7 +23,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// <c>ObtenerContratosReferenciaVinculoQuery</c>, con la misma regla (<see cref="ReferenciaVinculo"/>).
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record VincularComoEnContratoCommand(Guid ContratoAccesoId, Guid Version = default) : ICommand, IComandoInbound;
+public record VincularComoEnContratoCommand(Guid ContratoAccesoId, Guid Version) : ICommand, IComandoInbound;
 
 public class VincularComoEnContratoCommandValidator : AbstractValidator<VincularComoEnContratoCommand>
 {
@@ -62,7 +62,7 @@ public static class ReferenciaVinculo
 /// busca solo entre los contratos de la cartera de quien vincula.
 /// <para>
 /// Primero se averigua, sin rastrear, la Empresa contratista del contrato visible (no cambia nunca: solo la fija
-/// <see cref="ContratoAcceso.Crear"/>). Después, con esa Empresa bloqueada (<see cref="IBloqueoEmpresaContratistaDelAtajo"/>),
+/// <see cref="ContratoAcceso.Crear"/>). Se exige la versión vista antes de bloquear la Empresa. Bajo el bloqueo (<see cref="IBloqueoEmpresaContratistaDelAtajo"/>),
 /// se invalida el alcance memoizado y se vuelve a leer todo lo que decide: el contrato, su cartera, «ya vinculado», la
 /// Version, que el contrato siga abierto (<see cref="ContratoAcceso.EstaAbierto"/>, R3-02) y la referencia vigente. Si la referencia dejó de estar vigente mientras se esperaba el bloqueo, la respuesta es
 /// <see cref="SinReferencia"/>, la misma que sin referencia: la pantalla la lleva a la búsqueda por CIF. Finalizar la
@@ -96,6 +96,9 @@ public class VincularComoEnContratoCommandHandler(
         if (empresaContratista is not { } empresaContratistaId)
             return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
 
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
+
         return await bloqueoEmpresa.EjecutarConEmpresaBloqueadaAsync(
             empresaContratistaId, ct => VincularBajoBloqueoAsync(request, empresaContratistaId, ct), cancellationToken);
     }
@@ -109,7 +112,7 @@ public class VincularComoEnContratoCommandHandler(
         if (contrato is null || contrato.EmpresaContratistaId != empresaContratistaId
             || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(VinculoTenantContratistaErrores.NoEncontrado);
-        // «Ya vinculado» antes que la Version: es un resultado propio (maqueta de Vincular, n.º 14) aunque la pantalla
+        // «Ya vinculado» antes de comparar versiones: es un resultado propio (maqueta de Vincular, n.º 14) aunque la pantalla
         // tuviera una Version anterior, que es lo normal si otra persona acaba de vincularlo.
         if (contrato.TenantContratistaId is not null)
             return Result.Fallo(VinculoTenantContratistaErrores.YaVinculado);

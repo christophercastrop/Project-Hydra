@@ -44,6 +44,20 @@ public class SenalInboundTests
         senal.ProcesadaEnUtc.Should().Be(Creada.AddMinutes(5));
     }
 
+    [Theory]
+    [InlineData(DateTimeKind.Local)]
+    [InlineData(DateTimeKind.Unspecified)]
+    public void Un_instante_sin_UTC_no_marca_la_senal_como_procesada(DateTimeKind tipo)
+    {
+        var senal = Nacida();
+        var instante = DateTime.SpecifyKind(Creada.AddMinutes(5), tipo);
+
+        var procesar = () => senal.MarcarProcesada(instante);
+
+        procesar.Should().Throw<ArgumentException>().WithParameterName("ahoraUtc");
+        senal.ProcesadaEnUtc.Should().BeNull();
+    }
+
     [Fact]
     public void Se_procesa_una_sola_vez()
     {

@@ -494,7 +494,7 @@ public sealed class InboundTenantTecTests : BunitContext
                 concedida ? EstadoLecturaClienteTec.Lee : EstadoLecturaClienteTec.SinAutorizacion),
             new LecturaClienteTec(ClienteRevocadoId, "Frío Industrial Cierzo S.L.", 1, ["Planta Cierzo"], 3, 1, null, new DateOnly(2026, 10, 1),
                 EstadoLecturaClienteTec.RevocadaPorTi, RevocacionMostradaId),
-        ]);
+        ], TieneCuentaPropiaAdministradora: true);
 
     private static readonly Guid ClienteRevocadoId = Guid.NewGuid();
     private static readonly Guid RevocacionMostradaId = Guid.NewGuid();
@@ -515,7 +515,8 @@ public sealed class InboundTenantTecTests : BunitContext
         // la autorización única, la base no le deja leer y la pantalla no puede decir «Lee».
         Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(new PanoramaLecturaTec(
             new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), "Javier Lacasa"),
-            [new LecturaClienteTec(OtroClienteEmpresarialId, "Logística Delta Sur S.A.", 1, ["Planta Norte"], 4, 0, null, null, estado)])));
+            [new LecturaClienteTec(OtroClienteEmpresarialId, "Logística Delta Sur S.A.", 1, ["Planta Norte"], 4, 0, null, null, estado)],
+            TieneCuentaPropiaAdministradora: true)));
 
         var cut = Render<QuienLeeMisDocumentos>();
 
@@ -539,7 +540,7 @@ public sealed class InboundTenantTecTests : BunitContext
                     EstadoLecturaClienteTec.SinAutorizacion),
                 new LecturaClienteTec(sinConfirmar, "Transportes Moncayo S.L.", 1, ["Planta Sur"], 2, 0, null, null,
                     EstadoLecturaClienteTec.SinConfirmar),
-            ]));
+            ], TieneCuentaPropiaAdministradora: true));
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
 
@@ -618,7 +619,7 @@ public sealed class InboundTenantTecTests : BunitContext
     {
         // B-09b: el nombre sale del directorio de usuarios alcanzables desde el Tenant activo; si no se resuelve, no se inventa.
         Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(
-            new PanoramaLecturaTec(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), null), [])));
+            new PanoramaLecturaTec(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), null), [], TieneCuentaPropiaAdministradora: true)));
 
         var cut = Render<QuienLeeMisDocumentos>();
 

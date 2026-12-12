@@ -568,8 +568,8 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
     private sealed class ContratosFijos(IReadOnlyList<ClienteContratosTec> datos) : IContratosAccesoTenantTec
     {
-        public Task<IReadOnlyList<ClienteContratosTec>?> ObtenerAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<ClienteContratosTec>?>(datos);
+        public Task<PanoramaContratosTec?> ObtenerAsync(CancellationToken ct = default) =>
+            Task.FromResult<PanoramaContratosTec?>(new PanoramaContratosTec(datos, TieneCuentaPropiaAdministradora: true));
 
         public Task<RespuestaDecisionTec> ConfirmarClienteAsync(Guid tenantTceId, CancellationToken ct = default) =>
             throw new NotSupportedException();

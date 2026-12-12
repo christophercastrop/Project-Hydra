@@ -72,6 +72,39 @@ public class ResolucionRequisitosPorCapasTests
     }
 
     [Fact]
+    public void La_resolucion_impide_vaciar_los_niveles_y_las_vigencias_o_anadir_cobertura()
+    {
+        var tipo = Tipo();
+        var n1 = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N1),
+            Basicos with { Origen = OrigenRequisito.LegalN1, BloqueaAcceso = true });
+        var resultado = Resolver([EnCapa(_centro, n1)]);
+        var efectivo = resultado.Single();
+        var nivel = efectivo.Niveles.Single();
+
+        ComprobarQueNoSePuedeVaciar(resultado);
+        ComprobarQueNoSePuedeVaciar(efectivo.Niveles);
+        ComprobarQueNoSePuedeVaciar(nivel.Vigencias);
+        ComprobarQueNoSePuedeAnadirCobertura(nivel);
+
+        efectivo.BloqueaAcceso.Should().BeTrue();
+        efectivo.NivelOrigen.Should().Be(NivelExigencia.N1);
+        nivel.Vigencias.Should().Equal(new VigenciaNivel(ModoVigenciaRequisito.LaPoneElDocumento, null));
+        nivel.TiposQueLoCubren.Should().BeEquivalentTo([tipo.Id]);
+    }
+
+    private static void ComprobarQueNoSePuedeVaciar<T>(IReadOnlyList<T> lista)
+    {
+        if (lista is ICollection<T> coleccion)
+            FluentActions.Invoking(() => coleccion.Clear()).Should().Throw<NotSupportedException>();
+    }
+
+    private static void ComprobarQueNoSePuedeAnadirCobertura(NivelExigido nivel)
+    {
+        if (nivel.TiposQueLoCubren is ICollection<Guid> tipos)
+            FluentActions.Invoking(() => tipos.Add(Guid.NewGuid())).Should().Throw<NotSupportedException>();
+    }
+
+    [Fact]
     public void Solo_cuentan_los_requisitos_activos_de_la_entidad_pedida()
     {
         var trabajador = _centro.AnadirRequisito(Tipo(), null, Basicos);
@@ -96,6 +129,24 @@ public class ResolucionRequisitosPorCapasTests
             .Should().Equal(todos.TipoDocumentoId);
         Resolver(capas, tipoContratacion: TipoContratacion.Extranjero).Should().HaveCount(2);
         Resolver(capas, tipoContratacion: null).Should().HaveCount(2, "sin saber el modelo, falla cerrado");
+    }
+
+    [Fact]
+    public void Una_modalidad_desconocida_conserva_el_N1_y_el_ajuste_Incluir_como_la_modalidad_nula()
+    {
+        var tipo = Tipo();
+        var n1 = _centro.AnadirRequisito(tipo, Base(NivelExigencia.N1),
+            Basicos with { Origen = OrigenRequisito.LegalN1, TiposContratacion = TiposContratacion.Extranjero });
+        var incluido = Incluir(tipo, new AtributosInclusionRequisito(
+            ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, TiposContratacion.Autonomo, false, null,
+            AmbitoDocumentoRequisito.GeneralTec));
+        var capas = new[] { EnCapa(_centro, n1) };
+
+        var sinModelo = Resolver(capas, ajustes: [incluido]).Single();
+        var desconocido = Resolver(capas, tipoContratacion: (TipoContratacion)4, ajustes: [incluido]).Single();
+
+        sinModelo.Niveles.Select(n => n.NivelOrigen).Should().Equal(NivelExigencia.N1, NivelExigencia.N3);
+        desconocido.Niveles.Select(n => n.Requisito).Should().Equal(sinModelo.Niveles.Select(n => n.Requisito));
     }
 
     [Fact]
@@ -128,6 +179,8 @@ public class ResolucionRequisitosPorCapasTests
 
         todos.Should().HaveCount(2);
         var sinNiveles = todos.Single(r => r.TipoDocumentoId == tipo.Id);
+        ComprobarQueNoSePuedeVaciar(todos);
+        ComprobarQueNoSePuedeVaciar(sinNiveles.NivelesNoAplica);
         sinNiveles.Niveles.Should().BeEmpty();
         sinNiveles.NivelesNoAplica.Select(n => n.Requisito).Should().BeEquivalentTo([delCentro, delCliente]);
         sinNiveles.BloqueaAcceso.Should().BeFalse("sin niveles exigidos no bloquea");
@@ -244,6 +297,24 @@ public class ResolucionRequisitosPorCapasTests
     }
 
     [Theory]
+    [InlineData(" es ", "ES")]
+    [InlineData("es", "ES")]
+    [InlineData(" ", null)]
+    [InlineData("E1", null)]
+    [InlineData("ESP", null)]
+    public void El_pais_se_normaliza_como_en_el_contrato_y_sin_codigo_valido_se_pide_todo(string pais, string? normalizado)
+    {
+        var nacional = _centro.AnadirRequisito(Tipo(AmbitoAplicacion.Empresa), Base(NivelExigencia.N1),
+            Basicos with { Origen = OrigenRequisito.LegalN1, SePideA = DestinatarioRequisito.Nacionales });
+        var extranjero = _centro.AnadirRequisito(Tipo(AmbitoAplicacion.Empresa), null,
+            Basicos with { SePideA = DestinatarioRequisito.Extranjeros });
+        var capas = new[] { EnCapa(_centro, nacional), EnCapa(_centro, extranjero) };
+
+        Resolver(capas, entidad: EntidadRequisito.Empresa, pais: pais).Select(r => r.TipoDocumentoId)
+            .Should().Equal(Resolver(capas, entidad: EntidadRequisito.Empresa, pais: normalizado).Select(r => r.TipoDocumentoId));
+    }
+
+    [Theory]
     [InlineData("ES")]
     [InlineData("PT")]
     [InlineData(null)]
@@ -256,6 +327,26 @@ public class ResolucionRequisitosPorCapasTests
         Resolver([capa], pais: pais, tipoContratacion: TipoContratacion.CuentaAjena).Should().ContainSingle();
         Resolver([capa], pais: pais, tipoContratacion: TipoContratacion.Extranjero).Should().BeEmpty();
     }
+
+    [Fact]
+    public void La_vigencia_fija_solo_admite_de_un_mes_a_ciento_veinte()
+    {
+        FluentActions.Invoking(() => new VigenciaNivel(ModoVigenciaRequisito.Fija, 0)).Should().Throw<ArgumentOutOfRangeException>();
+        FluentActions.Invoking(() => new VigenciaNivel(ModoVigenciaRequisito.Fija, 121)).Should().Throw<ArgumentOutOfRangeException>();
+
+        var minima = new VigenciaNivel(ModoVigenciaRequisito.Fija, 1);
+        var maxima = new VigenciaNivel(ModoVigenciaRequisito.Fija, 120);
+        minima.AlMenosTanExigenteQue(maxima).Should().BeTrue();
+        maxima.AlMenosTanExigenteQue(minima).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(ModoVigenciaRequisito.Fija, null)]
+    [InlineData(ModoVigenciaRequisito.SinVencimiento, 1)]
+    [InlineData(ModoVigenciaRequisito.LaPoneElDocumento, 1)]
+    [InlineData((ModoVigenciaRequisito)0, null)]
+    public void La_vigencia_rechaza_modos_desconocidos_y_meses_incompatibles(ModoVigenciaRequisito modo, int? meses) =>
+        FluentActions.Invoking(() => new VigenciaNivel(modo, meses)).Should().Throw<ArgumentException>();
 
     [Fact]
     public void Un_Modificar_sustituye_los_valores_de_su_nivel_y_el_otro_nivel_sigue_contando()
@@ -359,6 +450,7 @@ public class ResolucionRequisitosPorCapasTests
     {
         var acortada = NivelDeUnN1ConAjusteAnterior(Fija12, new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 0, null));
         acortada.ToleranciaDias.Should().Be(0);
+        ComprobarQueNoSePuedeVaciar(acortada.Vigencias);
         acortada.Vigencias.Should().Equal(
             [new VigenciaNivel(ModoVigenciaRequisito.Fija, 12), new VigenciaNivel(ModoVigenciaRequisito.Fija, 6)],
             "un «No apto» transcrito sigue vigente con la vigencia del requisito");
@@ -401,6 +493,7 @@ public class ResolucionRequisitosPorCapasTests
         nivel.Vigencias.Should().Equal(new VigenciaNivel(ModoVigenciaRequisito.Fija, 6));
         nivel.BloqueaAcceso.Should().BeTrue();
         nivel.BloqueaPago.Should().BeTrue("el «Incluir» guarda su bloqueo de pago (decisión 6)");
+        ComprobarQueNoSePuedeAnadirCobertura(nivel);
         nivel.TiposQueLoCubren.Should().BeEquivalentTo([tipo.Id]);
         Resolver([], ajustes: [incluido], entidad: EntidadRequisito.Empresa).Should().BeEmpty("se pide al sujeto de su tipo");
     }
