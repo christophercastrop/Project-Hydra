@@ -64,7 +64,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
         (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarGlobal(c, u, t).Handle(antigua, default)))
             .EsExitoso.Should().BeTrue();
         await NoLeeAsync("C1 se revocó");
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("v1"), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), default)))
             .EsExitoso.Should().BeTrue();
         var nuevo = await ConsentimientoVigenteAsync();
         nuevo.Should().NotBe(antigua.ConsentimientoId);

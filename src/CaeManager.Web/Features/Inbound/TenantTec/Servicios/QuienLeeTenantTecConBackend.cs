@@ -1,5 +1,6 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
@@ -29,6 +30,8 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
     /// </summary>
     private static readonly IReadOnlyDictionary<string, string> ClavePorCodigo = new Dictionary<string, string>
     {
+        [ConsentimientoLecturaErrores.YaDado.Codigo] = "QlYaConcedida",
+        [ConsentimientoLecturaErrores.TextoCambiado.Codigo] = "QlTextoCambiado",
         [ConsentimientoLecturaErrores.LecturaYaRevocada.Codigo] = "QlErrorYaRevocada",
         [ConsentimientoLecturaErrores.SinRevocacion.Codigo] = "QlErrorSinRevocacion",
         [ConsentimientoLecturaErrores.SinContratoVinculado.Codigo] = "QlErrorSinContrato",
@@ -53,7 +56,8 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             consentimiento is not null,
             consentimiento is null ? null : DateOnly.FromDateTime(APeninsular(consentimiento.OtorgadoEnUtc)),
             consentimiento?.OtorgadoPor,
-            consentimiento?.ConsentimientoId);
+            consentimiento?.ConsentimientoId,
+            consentimiento?.OtorgadoEnUtc);
 
         var clientes = panorama.TenantsTce
             .Select(t => new LecturaClienteTec(
@@ -71,20 +75,21 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
                 t.RevocacionId))
             .ToList();
 
-        return new PanoramaLecturaTec(autorizacion, clientes, panorama.TieneCuentaPropiaAdministradora);
+        return new PanoramaLecturaTec(autorizacion, clientes, panorama.TieneCuentaPropiaAdministradora, panorama.Autorizante);
     }
 
     /// <summary>No se llama mientras <see cref="RegistroDisponible"/> sea false: una lista vacía afirmaría que nadie leyó nada.</summary>
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         throw new NotSupportedException("El registro de lecturas todavía no tiene Query: RegistroDisponible es false.");
 
-    /// <summary>
-    /// Dar el consentimiento desde esta pantalla no está publicado: el plan (B9-1) exige el texto legal versionado y
-    /// aprobado, y lo conecta B-09c. Hasta entonces responde «no disponible», como el sustituto sin backend, y no envía
-    /// ningún Command: un consentimiento creado aquí sería real y no caduca.
-    /// </summary>
-    public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) =>
-        Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
+    public async Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(string versionMostrada, CancellationToken ct = default)
+    {
+        var resultado = await mediator.Send(new DarConsentimientoLecturaCommand(versionMostrada), ct);
+        if (resultado.EsFallido && resultado.Error.Codigo == ConsentimientoLecturaErrores.NoDisponible.Codigo)
+            return ResultadoAccionTec.NoDisponible;
+
+        return Traducir(resultado);
+    }
 
     /// <param name="clienteEmpresarialId">El <c>TenantTceId</c> (deuda terminológica: ver la clase).</param>
     /// <param name="revocacionId">La revocación que mostraba el panorama: si ya no es la vigente, el Command no cierra nada.</param>

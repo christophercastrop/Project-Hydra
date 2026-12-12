@@ -18,11 +18,10 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConse
 /// Tenant TEC.
 /// </summary>
 /// <remarks>
-/// Hoy no tiene llamador en Web, a propósito: el plan (B9-1) no publica la concesión sin el texto legal versionado y
-/// aprobado. Lo conecta B-09c con ese texto; hasta entonces «Quién lee mis documentos» responde «no disponible» al
-/// conceder y no envía este Command.
+/// «Quién lee mis documentos» envía la versión leída. El servidor comprueba de nuevo la publicación y la vigencia
+/// al conceder (B9-1), también para llamadas directas y diálogos abiertos antes de un cambio.
 /// </remarks>
-/// <param name="VersionTexto">La versión del texto del consentimiento que se mostró y se aceptó. El texto legal no vive aquí (B9-1).</param>
+/// <param name="VersionTexto">La versión de la autorización única que se mostró y se aceptó.</param>
 [AreaDelEncargo("AutorizacionesLectura")]
 public record DarConsentimientoLecturaCommand(string VersionTexto) : ICommand;
 
@@ -48,7 +47,8 @@ public class DarConsentimientoLecturaCommandHandler(
     IAutorizacionInbound autorizacionInbound,
     IDescarteCambiosPendientes descarteCambios,
     ITenantActual tenantActual,
-    IAdministradorDelTenantPropietario administradorDelTenant)
+    IAdministradorDelTenantPropietario administradorDelTenant,
+    DisponibilidadAutorizacionUnica? publicacion = null)
     : IRequestHandler<DarConsentimientoLecturaCommand, Result>
 {
     public async Task<Result> Handle(DarConsentimientoLecturaCommand request, CancellationToken cancellationToken)
@@ -63,6 +63,12 @@ public class DarConsentimientoLecturaCommandHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
                 currentUserService, tenantActual, administradorDelTenant, cancellationToken))
             return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia);
+
+        if (publicacion?.Disponible != true)
+            return Result.Fallo(ConsentimientoLecturaErrores.NoDisponible);
+
+        if (request.VersionTexto != TextoAutorizacionUnica.Vigente.Version)
+            return Result.Fallo(ConsentimientoLecturaErrores.TextoCambiado);
 
         // El índice único filtrado IX_ConsentimientosLectura_UnoSinRevocarPorTenant cierra la carrera entre dos altas.
         if (await repositorio.ObtenerConsentimientoSinRevocarAsync(cancellationToken) is not null)

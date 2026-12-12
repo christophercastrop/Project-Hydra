@@ -48,6 +48,8 @@ public sealed class AsignacionesContratoQueryContextFalso : IConsentimientoLectu
 {
     public List<AsignacionTrabajadorContratoAcceso> Asignaciones { get; } = [];
 
+    public IQueryable<EmpresaAutorizanteTec> EmpresasAutorizantes => throw new NotSupportedException();
+
     public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental =>
         new TestAsyncQueryable<ConsentimientoLecturaDocumental>(Enumerable.Empty<ConsentimientoLecturaDocumental>().AsQueryable());
 

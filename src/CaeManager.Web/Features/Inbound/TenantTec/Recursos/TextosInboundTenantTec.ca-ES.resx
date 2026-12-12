@@ -9,65 +9,14 @@
   <data name="AuAlConfirmar" xml:space="preserve">
     <value>En confirmar</value>
   </data>
-  <data name="AuCasilla" xml:space="preserve">
-    <value>Autoritzo, en nom de la meva Empresa, que TALVEG aporti els meus documents als Clients amb qui tingui un contracte d&apos;accés.</value>
-  </data>
-  <data name="AuFuturos" xml:space="preserve">
-    <value>Clients futurs</value>
-  </data>
-  <data name="AuFuturosDetalle" xml:space="preserve">
-    <value>En confirmar el primer contracte de cadascun</value>
-  </data>
-  <data name="AuIncluidos" xml:space="preserve">
-    <value>Inclosos</value>
-  </data>
-  <data name="AuIntro" xml:space="preserve">
-    <value>Puges cada document una vegada i TALVEG l&apos;aporta a cada Client amb qui tinguis un contracte d&apos;accés, ara i en el futur.</value>
-  </data>
   <data name="AuLoVerasSiempre" xml:space="preserve">
     <value>Ho veuràs sempre a «Qui llegeix els meus documents»</value>
   </data>
   <data name="AuMotivoCasilla" xml:space="preserve">
     <value>Marca la casella per poder autoritzar.</value>
   </data>
-  <data name="AuNoOcurre1" xml:space="preserve">
-    <value>Ningú no veu els Treballadors que no li hagis assignat.</value>
-  </data>
-  <data name="AuNoOcurre2" xml:space="preserve">
-    <value>No es comparteix la validació d&apos;un Client amb un altre.</value>
-  </data>
-  <data name="AuNoOcurre3" xml:space="preserve">
-    <value>No inclou connexions per API amb altres sistemes.</value>
-  </data>
-  <data name="AuNotaExcluir" xml:space="preserve">
-    <value>Per excloure un Treballador concret, escriu a Suport TALVEG.</value>
-  </data>
-  <data name="AuNotaRetirar" xml:space="preserve">
-    <value>Pots retirar l&apos;autorització a cada Client quan vulguis. El que ja va validar ho conserva com a prova, però deixa de rebre documents nous.</value>
-  </data>
-  <data name="AuOcurre1" xml:space="preserve">
-    <value>Els documents de la teva Empresa s&apos;aporten a cada Client que els demani.</value>
-  </data>
-  <data name="AuOcurre2" xml:space="preserve">
-    <value>Els d&apos;un Treballador s&apos;aporten només quan l&apos;assignes a un contracte i a un Centre.</value>
-  </data>
-  <data name="AuOcurre3" xml:space="preserve">
-    <value>Cada Client els valida amb els seus propis criteris: arriben com a «Pendent de validar» fins que el seu Gestor CAE els validi.</value>
-  </data>
-  <data name="AuQueNoOcurre" xml:space="preserve">
-    <value>Què no passa</value>
-  </data>
-  <data name="AuQueOcurre" xml:space="preserve">
-    <value>Què passa</value>
-  </data>
   <data name="AuQuienLeera" xml:space="preserve">
     <value>Qui llegirà els teus documents en confirmar</value>
-  </data>
-  <data name="AuSobretitulo" xml:space="preserve">
-    <value>Una sola vegada per a tota la teva Empresa</value>
-  </data>
-  <data name="AuTitulo" xml:space="preserve">
-    <value>Autoritza que els teus documents arribin sols als teus Clients</value>
   </data>
   <data name="Autorizar" xml:space="preserve">
     <value>Autoritza</value>
@@ -439,7 +388,16 @@
     <value>Client sense nom disponible</value>
   </data>
   <data name="QlAutorizarNoDisponible" xml:space="preserve">
-    <value>Encara no pots donar l&apos;autorització des d&apos;aquí: estarà disponible quan es publiqui el text que l&apos;acompanya.</value>
+    <value>L’autorització única encara no està disponible.</value>
+  </data>
+  <data name="QlYaConcedida" xml:space="preserve">
+    <value>La teva empresa ja havia donat l’autorització única.</value>
+  </data>
+  <data name="QlTextoCambiado" xml:space="preserve">
+    <value>El text ha canviat. Torna a llegir-lo abans de donar permís.</value>
+  </data>
+  <data name="QlResultadoIncierto" xml:space="preserve">
+    <value>No hem pogut confirmar el resultat. Consulta l’estat de l’autorització abans de tornar-ho a provar.</value>
   </data>
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contractes actius</value>

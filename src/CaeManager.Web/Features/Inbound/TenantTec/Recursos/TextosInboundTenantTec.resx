@@ -9,65 +9,14 @@
   <data name="AuAlConfirmar" xml:space="preserve">
     <value>Al confirmar</value>
   </data>
-  <data name="AuCasilla" xml:space="preserve">
-    <value>Autorizo, en nombre de mi Empresa, que TALVEG aporte mis documentos a los Clientes con los que tenga un contrato de acceso.</value>
-  </data>
-  <data name="AuFuturos" xml:space="preserve">
-    <value>Clientes futuros</value>
-  </data>
-  <data name="AuFuturosDetalle" xml:space="preserve">
-    <value>Al confirmar el primer contrato de cada uno</value>
-  </data>
-  <data name="AuIncluidos" xml:space="preserve">
-    <value>Incluidos</value>
-  </data>
-  <data name="AuIntro" xml:space="preserve">
-    <value>Subes cada documento una vez y TALVEG lo aporta a cada Cliente con el que tengas un contrato de acceso, ahora y en el futuro.</value>
-  </data>
   <data name="AuLoVerasSiempre" xml:space="preserve">
     <value>Lo verás siempre en «Quién lee mis documentos»</value>
   </data>
   <data name="AuMotivoCasilla" xml:space="preserve">
     <value>Marca la casilla para poder autorizar.</value>
   </data>
-  <data name="AuNoOcurre1" xml:space="preserve">
-    <value>Nadie ve a los Trabajadores que no le hayas asignado.</value>
-  </data>
-  <data name="AuNoOcurre2" xml:space="preserve">
-    <value>No se comparte la validación de un Cliente con otro.</value>
-  </data>
-  <data name="AuNoOcurre3" xml:space="preserve">
-    <value>No incluye conexiones por API con otros sistemas.</value>
-  </data>
-  <data name="AuNotaExcluir" xml:space="preserve">
-    <value>Para excluir a un Trabajador concreto, escribe a Soporte TALVEG.</value>
-  </data>
-  <data name="AuNotaRetirar" xml:space="preserve">
-    <value>Puedes retirar la autorización a cada Cliente cuando quieras. Lo que ya validó lo conserva como prueba, pero deja de recibir documentos nuevos.</value>
-  </data>
-  <data name="AuOcurre1" xml:space="preserve">
-    <value>Tus documentos de la Empresa se aportan a cada Cliente que los pida.</value>
-  </data>
-  <data name="AuOcurre2" xml:space="preserve">
-    <value>Los de un Trabajador se aportan solo cuando lo asignas a un contrato y a un Centro.</value>
-  </data>
-  <data name="AuOcurre3" xml:space="preserve">
-    <value>Cada Cliente los valida con sus propios criterios: llegan como «Pendiente de validar» hasta que su Gestor CAE los valide.</value>
-  </data>
-  <data name="AuQueNoOcurre" xml:space="preserve">
-    <value>Qué no ocurre</value>
-  </data>
-  <data name="AuQueOcurre" xml:space="preserve">
-    <value>Qué ocurre</value>
-  </data>
   <data name="AuQuienLeera" xml:space="preserve">
     <value>Quién leerá tus documentos al confirmar</value>
-  </data>
-  <data name="AuSobretitulo" xml:space="preserve">
-    <value>Una sola vez para toda tu Empresa</value>
-  </data>
-  <data name="AuTitulo" xml:space="preserve">
-    <value>Autoriza que tus documentos lleguen solos a tus Clientes</value>
   </data>
   <data name="Autorizar" xml:space="preserve">
     <value>Autorizar</value>
@@ -439,7 +388,16 @@
     <value>Cliente sin nombre disponible</value>
   </data>
   <data name="QlAutorizarNoDisponible" xml:space="preserve">
-    <value>Todavía no puedes dar la autorización desde aquí: estará disponible cuando se publique el texto que la acompaña.</value>
+    <value>La autorización única todavía no está disponible.</value>
+  </data>
+  <data name="QlYaConcedida" xml:space="preserve">
+    <value>Tu empresa ya había dado la autorización única.</value>
+  </data>
+  <data name="QlTextoCambiado" xml:space="preserve">
+    <value>El texto ha cambiado. Vuelve a leerlo antes de dar permiso.</value>
+  </data>
+  <data name="QlResultadoIncierto" xml:space="preserve">
+    <value>No hemos podido confirmar el resultado. Consulta el estado de la autorización antes de volver a intentarlo.</value>
   </data>
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contratos activos</value>

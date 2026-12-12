@@ -602,7 +602,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
-        public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(string versionMostrada, CancellationToken ct = default) => throw new NotSupportedException();
 
         public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default) => throw new NotSupportedException();
 

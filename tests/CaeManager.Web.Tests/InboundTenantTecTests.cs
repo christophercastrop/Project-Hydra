@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Web.Tests.Email;
 using Microsoft.Extensions.Logging;
 using AngleSharp.Dom;
@@ -16,8 +17,7 @@ namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// Pantallas del Tenant TEC (Inbound): Requerimientos con su detalle, Subir documento, Quién lee mis documentos y el aviso de
-/// contrato nuevo. Los datos son de prueba: en ejecución los servicios son los «sin backend» (B-09, B-11, B-20), que no
-/// inventan nada y avisan de que la función todavía no está disponible.
+/// contrato nuevo. Los dobles permiten probar también la ausencia de backend.
 /// </summary>
 public sealed class InboundTenantTecTests : BunitContext
 {
@@ -496,12 +496,15 @@ public sealed class InboundTenantTecTests : BunitContext
 
         public List<Guid> Revocados { get; } = [];
 
-        public bool Concedida { get; private set; }
+        public List<string> Versiones { get; } = [];
+        public Func<Task<RespuestaAccionTec>> Conceder { get; init; } =
+            () => Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
+        public PanoramaLecturaTec? TrasConceder { get; init; }
 
         public Task<PanoramaLecturaTec?> ObtenerAsync(CancellationToken ct = default)
         {
             VecesObtenido++;
-            return Task.FromResult(panorama);
+            return Task.FromResult(Versiones.Count == 0 ? panorama : TrasConceder ?? panorama);
         }
 
         public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
@@ -515,10 +518,10 @@ public sealed class InboundTenantTecTests : BunitContext
 
         public int VecesObtenido { get; private set; }
 
-        public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default)
+        public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(string versionMostrada, CancellationToken ct = default)
         {
-            Concedida = true;
-            return Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
+            Versiones.Add(versionMostrada);
+            return Conceder();
         }
 
         public List<(Guid TenantTce, Guid Revocacion)> Restablecidos { get; } = [];
@@ -536,6 +539,8 @@ public sealed class InboundTenantTecTests : BunitContext
         }
     }
 
+    private static readonly EmpresaAutorizanteTec EmpresaPropia = new("Montajes Moncayo S.L.", "B10380186");
+
     private static PanoramaLecturaTec Panorama(bool concedida = true) => new(
         new AutorizacionUnicaTec(concedida, concedida ? new DateOnly(2026, 11, 10) : null, concedida ? "Javier Lacasa" : null),
         [
@@ -544,7 +549,7 @@ public sealed class InboundTenantTecTests : BunitContext
                 concedida ? EstadoLecturaClienteTec.Lee : EstadoLecturaClienteTec.SinAutorizacion),
             new LecturaClienteTec(ClienteRevocadoId, "Frío Industrial Cierzo S.L.", 1, ["Planta Cierzo"], 3, 1, null, new DateOnly(2026, 10, 1),
                 EstadoLecturaClienteTec.RevocadaPorTi, RevocacionMostradaId),
-        ], TieneCuentaPropiaAdministradora: true);
+        ], TieneCuentaPropiaAdministradora: true, Autorizante: concedida ? null : EmpresaPropia);
 
     private static readonly Guid ClienteRevocadoId = Guid.NewGuid();
     private static readonly Guid RevocacionMostradaId = Guid.NewGuid();
@@ -590,7 +595,7 @@ public sealed class InboundTenantTecTests : BunitContext
                     EstadoLecturaClienteTec.SinAutorizacion),
                 new LecturaClienteTec(sinConfirmar, "Transportes Moncayo S.L.", 1, ["Planta Sur"], 2, 0, null, null,
                     EstadoLecturaClienteTec.SinConfirmar),
-            ], TieneCuentaPropiaAdministradora: true));
+            ], TieneCuentaPropiaAdministradora: true, Autorizante: EmpresaPropia));
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
 
@@ -752,32 +757,95 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
-    public void QuienLee_sin_autorizacion_concedida_ofrece_Autorizar_y_el_dialogo_exige_marcar_la_casilla()
+    public void QuienLee_apagada_avisa_sin_ofrecer_la_accion()
     {
-        var doble = new QuienLeeDoble(Panorama(concedida: false));
+        // Mutante: ofrecer el botón solo por tener cuenta propia.
+        var doble = new QuienLeeDoble(Panorama(false) with { Autorizante = null });
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
-        cut.Markup.Should().Contain("Sin conceder");
 
+        cut.Find(".ql-autorizacion").TextContent.Should().Contain("La autorización única todavía no está disponible.");
+        cut.FindAll(".ql-autorizacion button").Should().BeEmpty();
+        cut.FindAll(".au-casilla").Should().BeEmpty();
+        doble.Versiones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task QuienLee_exige_la_casilla_envia_una_vez_la_version_vista_y_relee_la_fecha_guardada()
+    {
+        // Mutantes: premarcar, omitir información, reenviar durante el guardado o fabricar la fecha en Web.
+        var pendiente = new TaskCompletionSource<RespuestaAccionTec>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var doble = new QuienLeeDoble(Panorama(false))
+        {
+            Conceder = () => pendiente.Task,
+            TrasConceder = Panorama() with
+            {
+                Autorizacion = new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), null,
+                    OtorgadaEnUtc: new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc)),
+            },
+        };
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
         cut.Find(".ql-autorizacion button").Click();
+        cut.Find(".au-casilla input").HasAttribute("checked").Should().BeFalse();
+        BotonDelDialogo(cut, "Dar permiso").HasAttribute("disabled").Should().BeTrue();
+        cut.Find(".au-cuerpo p a").Click();
+        var texto = TextoAutorizacionUnica.Vigente;
+        cut.FindAll("#au-informacion p").Select(p => p.TextContent).Should().Equal(
+            texto.Informacion.Select(p => string.Format(p, EmpresaPropia.RazonSocial, EmpresaPropia.Cif)));
+        var dialogo = cut.Find("[role=dialog]").TextContent;
+        dialogo.Should().Contain("Autorización única").And.Contain("uno a uno").And.Contain("versión AU-TEC 0.1.");
+        dialogo.Should().Contain("en nombre de Montajes Moncayo S.L.").And.Contain("CIF B10380186");
+        dialogo.Should().Contain("3.13. Cambios de este texto.").And.Contain("privacidad@talveg.es");
+        dialogo.Should().NotContainAny("[REVISAR", "[VERIFICAR", "[DECISIÓN", "{{", "consentimiento");
+        dialogo.Should().Contain("Logística Delta Sur S.A.").And.NotContain("Frío Industrial Cierzo S.L.");
 
-        var dialogo = cut.Find("[role=dialog]");
-        dialogo.TextContent.Should().Contain("Una sola vez para toda tu Empresa");
-        dialogo.TextContent.Should().Contain("Qué ocurre");
-        dialogo.TextContent.Should().Contain("Qué no ocurre");
-        dialogo.TextContent.Should().Contain("Quién leerá tus documentos al confirmar");
-        dialogo.TextContent.Should().Contain("Clientes futuros");
-        // «Quién leerá al confirmar» solo nombra a los Clientes que hoy leen: el revocado no aparece como futuro lector.
-        dialogo.TextContent.Should().Contain("Logística Delta Sur S.A.");
-        dialogo.TextContent.Should().NotContain("Frío Industrial Cierzo S.L.");
-        var autorizar = dialogo.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Autorizar");
-        autorizar.HasAttribute("disabled").Should().BeTrue();
+        cut.Find(".au-casilla input").Change(true);
+        BotonDelDialogo(cut, "Dar permiso").HasAttribute("disabled").Should().BeFalse();
+        var envio = BotonDelDialogo(cut, "Dar permiso").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => doble.Versiones.Should().ContainSingle());
+        // Segundo aviso ya encolado, incluso si el kit ha deshabilitado el botón.
+        var segundo = cut.FindComponent<AutorizacionUnicaDialogo>().Instance.OnAutorizar;
+        await cut.InvokeAsync(() => segundo.InvokeAsync()).WaitAsync(TimeSpan.FromSeconds(3));
+        pendiente.SetResult(ResultadoAccionTec.Hecho);
+        await envio;
 
-        cut.Find("[role=dialog] input[type=checkbox]").Change(true);
-        cut.Find("[role=dialog]").QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Autorizar").HasAttribute("disabled").Should().BeFalse();
-        cut.Find("[role=dialog]").QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Autorizar").Click();
+        doble.Versiones.Should().Equal("AU-TEC 0.1");
+        doble.VecesObtenido.Should().Be(2);
+        cut.Find(".ql-autorizacion [role=status]").TextContent.Should().Contain("Autorización guardada el 10/11/2026 · 09:00");
+        cut.FindAll(".ql-autorizacion button").Should().BeEmpty();
+    }
 
-        doble.Concedida.Should().BeTrue();
+    [Theory]
+    [InlineData("anterior", "El texto ha cambiado. Vuelve a leerlo antes de dar permiso.")]
+    [InlineData("carrera", "Tu empresa ya había dado la autorización única.")]
+    [InlineData("incierto", "No hemos podido confirmar el resultado.")]
+    public void QuienLee_cierra_y_relee_sin_atribuirse_una_concesion_ajena_o_incierta(string caso, string aviso)
+    {
+        // Mutantes: éxito genérico tras una carrera, fallo rotundo tras perder la respuesta o reutilizar la casilla.
+        var doble = new QuienLeeDoble(Panorama(false))
+        {
+            Conceder = () => caso == "incierto"
+                ? throw new OperationCanceledException("texto interno")
+                : Task.FromResult(new RespuestaAccionTec(ResultadoAccionTec.Error, aviso)),
+            TrasConceder = Panorama(caso != "anterior"),
+        };
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.Find(".ql-autorizacion button").Click();
+        cut.Find(".au-casilla input").Change(true);
+        BotonDelDialogo(cut, "Dar permiso").Click();
+
+        doble.VecesObtenido.Should().Be(2);
+        cut.FindAll(".au-casilla").Should().BeEmpty();
+        cut.Find("[role=alert]").TextContent.Should().Contain(aviso);
+        cut.Find(".contenedor-pagina").TextContent.Should().NotContainAny("Autorización guardada", "No se ha podido conceder", "texto interno");
+        if (caso == "anterior")
+        {
+            cut.Find(".ql-autorizacion button").Click();
+            cut.Find(".au-casilla input").HasAttribute("checked").Should().BeFalse();
+            BotonDelDialogo(cut, "Dar permiso").HasAttribute("disabled").Should().BeTrue();
+        }
     }
 
     [Fact]

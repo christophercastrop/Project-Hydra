@@ -1,3 +1,4 @@
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
@@ -21,7 +22,8 @@ public sealed record RespuestaAccionTec(ResultadoAccionTec Resultado, string? Me
 /// <summary>La autorización única de reutilización de la Empresa (consentimiento único, CA-22).</summary>
 /// <param name="ConsentimientoId">El consentimiento que se muestra, para que retirarlo (revocación global, B-09c) envíe
 /// exactamente este y no «el vigente» (E13); null si no hay ninguno concedido.</param>
-public sealed record AutorizacionUnicaTec(bool Concedida, DateOnly? Fecha, string? Por, Guid? ConsentimientoId = null);
+public sealed record AutorizacionUnicaTec(bool Concedida, DateOnly? Fecha, string? Por, Guid? ConsentimientoId = null,
+    DateTime? OtorgadaEnUtc = null);
 
 /// <summary>
 /// Si un Cliente empresarial lee hoy los documentos y, si no, el primer motivo (el mismo orden que
@@ -57,7 +59,8 @@ public sealed record LecturaClienteTec(
     Guid? RevocacionId = null);
 
 public sealed record PanoramaLecturaTec(
-    AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes, bool TieneCuentaPropiaAdministradora);
+    AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes, bool TieneCuentaPropiaAdministradora,
+    EmpresaAutorizanteTec? Autorizante = null);
 
 /// <summary>Una lectura del registro. «Leído por» nombra al Cliente empresarial, nunca a una persona suya.</summary>
 public sealed record RegistroLecturaTec(DateTimeOffset Fecha, string Documento, string DeQuien, string LeidoPor);
@@ -86,7 +89,7 @@ public interface IQuienLeeTenantTec
     Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
 
     /// <summary>Concede la autorización única de reutilización de la Empresa.</summary>
-    Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default);
+    Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(string versionMostrada, CancellationToken ct = default);
 
     /// <summary>
     /// Vuelve a autorizar la lectura de un Cliente empresarial cuya lectura se había revocado: cierra solo la revocación
@@ -112,7 +115,7 @@ public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         throw new NotSupportedException("Sin backend no hay registro de lecturas: RegistroDisponible es false.");
 
-    public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(CancellationToken ct = default) =>
+    public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(string versionMostrada, CancellationToken ct = default) =>
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 
     public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default) =>
@@ -179,6 +182,12 @@ public static class InboundTenantTecServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddInboundTenantTec(this IServiceCollection servicios)
     {
+        servicios.AddSingleton(sp =>
+        {
+            var entorno = sp.GetRequiredService<IHostEnvironment>();
+            var configuracion = sp.GetRequiredService<IConfiguration>();
+            return new DisponibilidadAutorizacionUnica(entorno.EnvironmentName, () => configuracion[DisponibilidadAutorizacionUnica.Clave]);
+        });
         servicios.AddScoped<IContratosAccesoTenantTec, ContratosAccesoTenantTecConBackend>();
         servicios.AddScoped<IAsignacionesContratoTenantTec, AsignacionesContratoTenantTecConBackend>();
         servicios.AddScoped<IRequerimientosTenantTec, RequerimientosTenantTecConBackend>();

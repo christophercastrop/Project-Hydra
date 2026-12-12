@@ -3,6 +3,8 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 
+public sealed record EmpresaAutorizanteTec(string RazonSocial, string? Cif);
+
 /// <summary>
 /// Lectura de las tablas del Tenant TEC que dicen quién lee sus Documentos (B-09b). Todas viven en el Tenant TEC, su
 /// Tenant propietario: el filtro de Tenant y RLS solo dejan ver las del Tenant activo, y el Tenant TCE nunca las ve por aquí.
@@ -11,6 +13,9 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// </summary>
 public interface IConsentimientoLecturaQueryContext
 {
+    /// <summary>Solo la identificación de las Empresas propias no eliminadas del Tenant TEC activo.</summary>
+    IQueryable<EmpresaAutorizanteTec> EmpresasAutorizantes { get; }
+
     IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental { get; }
 
     IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce { get; }
