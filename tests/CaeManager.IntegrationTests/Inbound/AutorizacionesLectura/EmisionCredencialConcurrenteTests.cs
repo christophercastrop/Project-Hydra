@@ -2,7 +2,10 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Comprobar;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Plataforma;
+using CaeManager.Application.Tenants;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
@@ -10,6 +13,7 @@ using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -77,13 +81,20 @@ public partial class LecturaInboundBajoRuntimeTests
         await using var escritor = corte == CorteDeVigencia.Retirada
             ? Contexto(_contratista.Id, _usuarioContratista)
             : Contexto(_lector.Id, usuarioActual: usuario);
+        // Las dos conexiones se abren antes: EF ya no las suelta, y el PID de cada participante queda fijo para comprobar
+        // la espera por la pareja exacta.
+        await db.Database.OpenConnectionAsync();
+        await escritor.Database.OpenConnectionAsync();
+        var pidEmision = Pid(db);
+        var pidCorte = Pid(escritor);
+        pidEmision.Should().NotBe(pidCorte);
         Task? cambio = null;
         var guardado = new GuardadoIntercalado(db, async () =>
         {
             if (emisionPrimero)
             {
                 cambio = CortarVigenciaAsync(escritor, corte!.Value);
-                await EsperarBloqueoDeCredencialAsync(db, cambio);
+                await EsperarBloqueoAsync(bloqueante: pidEmision, bloqueada: pidCorte, cambio);
             }
         });
         var handler = new EmitirCredencialCommandHandler(new CredencialAccesoRepository(db), db, db,
@@ -92,19 +103,25 @@ public partial class LecturaInboundBajoRuntimeTests
         Result<Guid> resultado;
         if (corte is { } primero && !emisionPrimero)
         {
-            // La foto todavía ve la asignación y el contrato vigentes. El corte se confirma durante la espera.
-            await using var transaccion = await escritor.Database.BeginTransactionAsync();
-            await CortarVigenciaAsync(escritor, primero);
-            var emision = handler.Handle(new(_contratista.Id, _ana), CancellationToken.None);
+            // La foto todavía ve la asignación y el contrato vigentes. El corte se confirma cuando la emisión ya espera.
+            Task<Result<Guid>>? emision = null;
             try
             {
-                await EsperarBloqueoDeCredencialAsync(escritor, emision);
+                await CortarVigenciaAsync(escritor, primero, antesDeConfirmar: async () =>
+                {
+                    emision = handler.Handle(new(_contratista.Id, _ana), CancellationToken.None);
+                    await EsperarBloqueoAsync(bloqueante: pidCorte, bloqueada: pidEmision, emision);
+                });
             }
-            finally
+            catch
             {
-                await transaccion.CommitAsync();
-                resultado = await emision;
+                // El corte se deshizo y soltó lo que tenía: la emisión termina sola y el fallo original es el que cuenta.
+                if (emision is not null)
+                    await Task.WhenAny(emision);
+                throw;
             }
+            emision.Should().NotBeNull("el corte llega a su COMMIT solo después de lanzar la emisión");
+            resultado = await emision!;
             guardado.Alcanzado.Should().BeFalse();
         }
         else
@@ -126,27 +143,28 @@ public partial class LecturaInboundBajoRuntimeTests
         return (resultado, emitida);
     }
 
-    private async Task CortarVigenciaAsync(CaeManagerDbContext escritor, CorteDeVigencia corte)
+    /// <param name="antesDeConfirmar">Si tiene valor, corre con el corte ya escrito y sus bloqueos tomados, antes del COMMIT.</param>
+    private async Task CortarVigenciaAsync(CaeManagerDbContext escritor, CorteDeVigencia corte, Func<Task>? antesDeConfirmar = null)
     {
+        if (corte == CorteDeVigencia.Retirada)
+        {
+            // El handler real, con su ITransaccionDeComando: el cerrojo de la pareja y el guardado van en la transacción que
+            // abre él. La pausa va tras el guardado y antes de su COMMIT: si el guardado o el cerrojo salieran de esa
+            // transacción, la emisión ya no esperaría y EsperarBloqueoAsync fallaría.
+            var asignacion = await escritor.AsignacionesTrabajadorContratoAcceso
+                .Where(a => a.ContratoAccesoId == _vigente.Id && a.TrabajadorId == _ana).Select(a => a.Id).SingleAsync();
+            (await RetiradaDelTec(escritor, antesDeConfirmar)
+                    .Handle(new RetirarTrabajadorContratoAccesoCommand(asignacion), CancellationToken.None))
+                .EsExitoso.Should().BeTrue();
+            return;
+        }
+
+        await using var transaccion = await escritor.Database.BeginTransactionAsync();
         if (corte == CorteDeVigencia.Cierre)
         {
             var contrato = await escritor.ContratosAcceso.SingleAsync(c => c.Id == _vigente.Id);
             contrato.Finalizar(_hoy);
-        }
-        else if (corte == CorteDeVigencia.Retirada)
-        {
-            // Lo que hace RetirarTrabajadorContratoAccesoCommandHandler: cerrojo de la pareja y guardado en la misma transacción.
-            await using var propia = escritor.Database.CurrentTransaction is null
-                ? await escritor.Database.BeginTransactionAsync()
-                : null;
-            var asignacion = await escritor.AsignacionesTrabajadorContratoAcceso.SingleAsync(
-                a => a.ContratoAccesoId == _vigente.Id && a.TrabajadorId == _ana);
-            await new DecisionesTenantTecRepository(escritor).BloquearAsignacionParaRetirarAsync(_vigente.Id, _ana);
-            asignacion.Retirar(_usuarioContratista, DateTime.UtcNow);
             await escritor.SaveChangesAsync();
-            if (propia is not null)
-                await propia.CommitAsync();
-            return;
         }
         else
         {
@@ -156,28 +174,49 @@ public partial class LecturaInboundBajoRuntimeTests
             (await new DecisorAsignacionTrabajadorTceEnBase(escritor)
                 .DecidirAsync(_vigente.Id, id, confirmar: false, superarCupo: false))
                 .Should().Be(RespuestaDecisionAsignacion.RechazadaTrasConfirmar);
-            return;
         }
-        await escritor.SaveChangesAsync();
+        if (antesDeConfirmar is not null)
+            await antesDeConfirmar();
+        await transaccion.CommitAsync();
     }
 
-    private async Task EsperarBloqueoDeCredencialAsync(CaeManagerDbContext primero, Task segunda)
+    /// <summary>
+    /// <see cref="RetirarTrabajadorContratoAccesoCommandHandler"/> con su <see cref="TransaccionDeComando"/> real sobre la
+    /// conexión del Tenant TEC. La autoridad no se prueba aquí (la prueban <c>DecisionesTenantTecCommandsBajoRuntimeTests</c>):
+    /// solo su Administrador, que lo es de verdad en la siembra, pasa el predicado de cuenta.
+    /// </summary>
+    private RetirarTrabajadorContratoAccesoCommandHandler RetiradaDelTec(CaeManagerDbContext escritor, Func<Task>? antesDeConfirmar) =>
+        new(new AutorizacionInboundQuePermite(), new SinSesionPrivilegiadaEnRetirada(),
+            new ActorDeLaRetirada(ActorAuditoria.Normal(_usuarioContratista)),
+            new CurrentUserServiceFalso(_usuarioContratista, Roles.Administrador, tenantOrigenId: _contratista.Id),
+            new TenantActualAmbiental { TenantId = _contratista.Id },
+            new SoloAdministradorDelTec(_usuarioContratista, _contratista.Id),
+            new DecisionesTenantTecRepository(escritor), new TransaccionDeComando(escritor),
+            new GuardadoAntesDeConfirmar(escritor, antesDeConfirmar), escritor, TimeProvider.System);
+
+    private static int Pid(CaeManagerDbContext contexto) => ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
+
+    /// <summary>
+    /// Espera a ver la pareja exacta: la sesión <paramref name="bloqueada"/> espera un bloqueo y
+    /// <c>pg_blocking_pids</c> la da bloqueada por la sesión <paramref name="bloqueante"/>. Una espera ajena no cuenta.
+    /// </summary>
+    private async Task EsperarBloqueoAsync(int bloqueante, int bloqueada, Task tareaBloqueada)
     {
         await using var observadora = new NpgsqlConnection(_cadena);
         await observadora.OpenAsync();
-        await using var consulta = new NpgsqlCommand(
-            "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE @pid = ANY(pg_blocking_pids(pid)))", observadora);
-        consulta.Parameters.AddWithValue("pid", ((NpgsqlConnection)primero.Database.GetDbConnection()).ProcessID);
+        await using var consulta = new NpgsqlCommand("SELECT @bloqueante = ANY(pg_blocking_pids(@bloqueada))", observadora);
+        consulta.Parameters.AddWithValue("bloqueante", bloqueante);
+        consulta.Parameters.AddWithValue("bloqueada", bloqueada);
         var limite = DateTime.UtcNow.AddSeconds(15);
-        while (!segunda.IsCompleted && DateTime.UtcNow < limite)
+        while (!tareaBloqueada.IsCompleted && DateTime.UtcNow < limite)
         {
             if ((bool)(await consulta.ExecuteScalarAsync())!)
                 return;
             await Task.Delay(50);
         }
-        if (segunda.IsCompleted)
-            await segunda;
-        throw new InvalidOperationException("La segunda sesión no esperó el bloqueo de la primera.");
+        if (tareaBloqueada.IsCompleted)
+            await tareaBloqueada;
+        throw new InvalidOperationException($"La sesión {bloqueada} no llegó a esperar el bloqueo de la sesión {bloqueante}.");
     }
 
     private async Task<ResultadoComprobacionCredencial> ComprobarEntradaAsync(CredencialAcceso credencial)
@@ -205,6 +244,39 @@ public partial class LecturaInboundBajoRuntimeTests
             Alcanzado = true;
             return await db.SaveChangesAsync(cancellationToken);
         }
+    }
+
+    // Guarda de verdad y, con el cerrojo de la retirada todavía tomado, deja hacer algo antes de que el handler confirme.
+    private sealed class GuardadoAntesDeConfirmar(CaeManagerDbContext db, Func<Task>? antesDeConfirmar) : IUnitOfWork
+    {
+        public async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            var filas = await db.SaveChangesAsync(cancellationToken);
+            if (antesDeConfirmar is not null)
+                await antesDeConfirmar();
+            return filas;
+        }
+    }
+
+    private sealed class SinSesionPrivilegiadaEnRetirada : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<SesionPrivilegiadaActiva?>(null);
+    }
+
+    private sealed class ActorDeLaRetirada(ActorAuditoria actor) : IActorAuditoria
+    {
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
+    }
+
+    private sealed class SoloAdministradorDelTec(Guid administrador, Guid tenantTec) : IAdministradorDelTenantPropietario
+    {
+        public Task<bool> EsAdministradorEnBaseAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(usuarioId == administrador && tenantId == tenantTec);
     }
 
     private sealed class FirmaValida(CredencialAcceso credencial, Guid centroId) : IFirmanteCredencialAcceso

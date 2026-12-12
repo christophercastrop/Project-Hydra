@@ -12,8 +12,8 @@ public partial class CaeManagerDbContext
     /// (<c>DecisionesTenantTecRepository.BloquearAsignacionParaRetirarAsync</c>) y compartido en la emisión y la regeneración
     /// de la credencial de acceso (<c>CredencialAccesoRepository.ConVigenciaBloqueadaAsync</c>). La RLS oculta al Tenant TCE
     /// la fila que retira el Tenant TEC, así que no puede bloquearla con FOR SHARE; los dos conocen la pareja sin leer datos
-    /// del otro Tenant. Espacio de clave propio, distinto del candado por contrato de la asignación de Trabajadores
-    /// (<c>inbound.asignacion:</c>) y de los del estado materializado.
+    /// del otro Tenant. Espacio de clave propio (<c>inbound.vigencia_asignacion:</c>), que no comparte con ningún otro
+    /// cerrojo de asesoramiento del repositorio.
     /// </summary>
     internal Task BloquearAsignacionAsync(Guid contratoId, Guid trabajadorId, bool compartido, CancellationToken cancellationToken)
     {

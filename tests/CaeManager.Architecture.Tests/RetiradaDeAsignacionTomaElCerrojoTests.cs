@@ -30,8 +30,8 @@ namespace CaeManager.Architecture.Tests;
 /// </summary>
 public class RetiradaDeAsignacionTomaElCerrojoTests
 {
-    private static readonly Assembly[] Produccion = ["CaeManager.Application", "CaeManager.Domain", "CaeManager.Infrastructure",
-        "CaeManager.Migrations.PostgreSQL", "CaeManager.Web"].Select(Assembly.Load).ToArray();
+    private static readonly Assembly[] Produccion = new[] { "CaeManager.Application", "CaeManager.Domain", "CaeManager.Infrastructure",
+        "CaeManager.Migrations.PostgreSQL", "CaeManager.Web" }.Select(Assembly.Load).ToArray();
 
     [Fact]
     public void Solo_retiran_asignaciones_el_handler_con_cerrojo_y_la_siembra()
