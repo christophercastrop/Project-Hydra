@@ -2,12 +2,14 @@ using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.DependencyInjection;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.IntegrationTests.Arranque;
@@ -28,6 +30,43 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
 {
     private readonly AlmacenDeSiembraInboundEnMemoria _almacen = new();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_asignacion_rechazada_no_da_requerimientos_ni_permite_alta_o_renovacion(bool conDocumento)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        await using var proveedor = Aplicacion(Tec);
+        if (conDocumento)
+        {
+            using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+            await using var alta = proveedor.CreateAsyncScope();
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        }
+
+        await using var tec = Runtime(Tec);
+        var asignacion = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync();
+        await using (var tce = Runtime(Tce))
+        {
+            var decision = await new DecisorAsignacionTrabajadorTceEnBase(tce)
+                .DecidirAsync(fila.ContratoAccesoId, asignacion.Id, confirmar: false, superarCupo: false);
+            decision.Should().Be(RespuestaDecisionAsignacion.RechazadaTrasConfirmar);
+        }
+
+        using var tenantTec = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var ambito = proveedor.CreateAsyncScope();
+        var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
+        (await emisor.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false))).Should().BeEmpty();
+        var llamadas = _almacen.Llamadas;
+        var intento = await emisor.Send(new SubirDocumentoRequerimientoTecCommand(
+            fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
+            Hoy, Hoy.AddYears(2), $"{Tec.Id:N}/intento.pdf", null));
+        intento.Error.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado);
+        (await SubirAsync(ambito.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Error);
+        _almacen.Llamadas.Should().Be(llamadas);
+        (await tec.Documentos.CountAsync()).Should().Be(conDocumento ? 1 : 0);
+    }
 
     [Fact]
     public async Task Un_contrato_de_otro_Tenant_TEC_no_admite_subida_ni_renovacion()
