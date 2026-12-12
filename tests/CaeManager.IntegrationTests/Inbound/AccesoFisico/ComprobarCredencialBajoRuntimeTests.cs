@@ -120,6 +120,29 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_reintento_de_una_baja_ya_preparada_conserva_el_fallo_original_y_no_confirma_un_lote_vacio()
+    {
+        await using var contexto = Contexto(_tceX.Id, _gestor, Roles.GestorCae, reintentar: true);
+        var centro = await contexto.Centros.SingleAsync(c => c.Id == _asignado.CentroId);
+        centro.MarcarComoEliminado(_gestor);
+        var original = new PostgresException("Fallo transitorio", "ERROR", "ERROR", PostgresErrorCodes.SerializationFailure);
+        var guardados = 0;
+
+        var fallo = await FluentActions.Awaiting(() => new CentroRepository(contexto).GuardarBajasAsync([centro.Id], async ct =>
+        {
+            guardados++;
+            await contexto.SaveChangesAsync(ct);
+            if (guardados == 1)
+                throw original;
+        }, default)).Should().ThrowAsync<InvalidOperationException>();
+
+        fallo.Which.InnerException.Should().BeSameAs(original);
+        guardados.Should().Be(1);
+        await using var control = Contexto(_tceX.Id);
+        (await control.Centros.AnyAsync(c => c.Id == centro.Id && !c.EstaEliminado)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task La_baja_bloquea_el_guardado_de_entradas_y_al_confirmarse_invalida_la_entrada_ya_preparada()
     {
         await using var porteria = Contexto(_tceX.Id, _portero, Roles.ControlAcceso);
@@ -270,13 +293,17 @@ public class ComprobarCredencialBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra y lectura de control). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.GestorCae, bool reintentar = false)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, rol, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
-            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+            n =>
+            {
+                n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (reintentar) n.EnableRetryOnFailure();
+            });
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

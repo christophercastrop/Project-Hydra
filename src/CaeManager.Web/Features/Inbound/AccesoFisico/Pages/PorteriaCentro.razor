@@ -367,13 +367,19 @@
                 return;
             }
 
-            // Una portería abierta solo para salidas nunca ofrece una entrada con una respuesta discordante.
+            // Una respuesta normal solo vale si el Centro sigue asignado y se ha restaurado desde la última carga.
             if (_centro is { SoloSalida: true } && resultado.Valor is not
                 { SoloSalida: true, Resultado: ResultadoComprobacionCredencial.CredencialNoValida })
             {
                 Olvidar();
-                _error = Textos["ErrorEntradaNoAutorizada"].Value;
-                return;
+                await CargarAsync();
+                if (generacion != _generacion || _errorCarga || _noAsignado || _ciclo.IsCancellationRequested)
+                    return;
+                if (_centro is not { SoloSalida: false })
+                {
+                    _error = Textos["ErrorEntradaNoAutorizada"].Value;
+                    return;
+                }
             }
 
             // Lo comprobado sigue en pantalla hasta registrar o leer otra credencial.
@@ -412,16 +418,17 @@
     }
 
     // Tras la baja, una credencial sin entrada abierta recibe la misma denegación que un Centro no asignado.
-    // Si aún quedan salidas pendientes, la portería debe poder leer la siguiente credencial.
+    // Si aún quedan salidas pendientes o el Centro se ha restaurado, se puede leer la siguiente credencial.
     private async Task RevisarCentroAsync(string claveError)
     {
         var generacion = _generacion;
+        var soloSalida = _centro is { SoloSalida: true };
         _noAsignado = true;
         await CargarAsync();
         if (generacion != _generacion || _errorCarga)
             return;
 
-        _noAsignado = _centro is not { SoloSalida: true };
+        _noAsignado = _centro is null || (!soloSalida && !_centro.SoloSalida);
         if (!_noAsignado)
             _error = Textos[claveError].Value;
     }

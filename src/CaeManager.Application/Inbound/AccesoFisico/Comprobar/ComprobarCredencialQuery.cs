@@ -24,8 +24,8 @@ public enum ResultadoComprobacionCredencial
     /// <summary>
     /// Firma alterada, <c>kid</c> desconocido, serie antigua, fecha máxima vencida, Centro que el token no cubre, credencial
     /// revocada o caducada, o de otro Tenant TCE: todo responde igual y sin ningún dato, para no revelar si la credencial existe
-    /// ni por qué no vale. Una sola excepción, <see cref="ComprobacionCredencialDto.SoloSalida"/>: la credencial que no vale para
-    /// entrar, pero con la que el Trabajador tiene una entrada abierta en el Centro.
+    /// ni por qué no vale. Con <see cref="ComprobacionCredencialDto.SoloSalida"/> se ofrece cerrar una entrada abierta
+    /// del Trabajador, también cuando el Centro está de baja y la credencial sigue vigente.
     /// </summary>
     CredencialNoValida = 0,
 
@@ -72,9 +72,9 @@ public record RequisitoPendienteDto(
 /// <param name="FechaMaxima">La fecha máxima que el token firmado da a este Centro.</param>
 /// <param name="TrabajadorId">Solo en la proyección completa.</param>
 /// <param name="ContratoAccesoId">Solo en la proyección completa: el contrato de donde sale el estado.</param>
-/// <param name="SoloSalida">La credencial no vale para entrar (Centro de baja, revocada, en estado Caducada, serie antigua o token caducado),
-/// pero el Trabajador tiene abierta en este Centro una entrada registrada con ella: solo se puede registrar su salida, que
-/// con el veredicto que calcule el comando. Va con <see cref="ResultadoComprobacionCredencial.CredencialNoValida"/> y
+/// <param name="SoloSalida">Solo se puede registrar la salida del Trabajador con entrada abierta en este Centro de baja
+/// o con una credencial que ya no vale para entrar. En este último caso la entrada debe ser de esa misma credencial.
+/// Va con <see cref="ResultadoComprobacionCredencial.CredencialNoValida"/> y
 /// solo con el nombre y el DNI parcial de la credencial (el mismo de la proyección de portería, también para el Gestor CAE),
 /// para que la portería compruebe que quien sale es el titular de la entrada que se va a cerrar (decisión del 2026-12-05);
 /// ningún otro dato.</param>
@@ -95,7 +95,7 @@ public record ComprobacionCredencialDto(
         new(ResultadoComprobacionCredencial.CredencialNoValida, false, null, null, null, null, null, []);
 
     /// <summary>
-    /// La credencial que no vale para entrar, con una entrada abierta suya en el Centro (<see cref="SoloSalida"/>). El documento
+    /// El Trabajador con entrada abierta en el Centro que solo puede salir (<see cref="SoloSalida"/>). El documento
     /// sale siempre enmascarado con <see cref="DniParcialAptosHoy"/>, el mismo DNI parcial que la proyección de portería.
     /// </summary>
     public static ComprobacionCredencialDto SoloSalidaDe(string nombre, string? documentoIdentidad) =>
@@ -120,7 +120,7 @@ public record ComprobarCredencialQuery(string? Token, Guid CentroId) : IRequest<
 /// Gestor CAE) la proyección completa, si el Centro está en su alcance; sin ella (el rol «Control de acceso»), la proyección de
 /// portería y solo en un Centro que el Gestor CAE le asignó (<see cref="UsuarioControlAccesoCentro"/>). Sin capacidad, con un Centro
 /// fuera de alcance o no asignado, la misma denegación, antes de mirar el token. Tras la baja del Centro solo se admite
-/// la comprobación que ofrece cerrar una entrada abierta de esa misma credencial. Las demás se deniegan sin traza.
+/// la comprobación que ofrece cerrar una entrada abierta del Trabajador. Las demás se deniegan sin traza.
 /// </para>
 /// <para>
 /// <b>Credencial en un Centro vigente.</b> La firma la verifica <see cref="IFirmanteCredencialAcceso"/>; después se lee la credencial por su id en el
@@ -219,8 +219,8 @@ public class ComprobarCredencialQueryHandler(
 
     private async Task<Result<ComprobacionCredencialDto>> ComprobarAsync(ComprobarCredencialQuery request, CancellationToken cancellationToken)
     {
-        // El mismo cálculo con el que registran entrada y salida (AF-06b). Con la vía de la salida: si la credencial no vale para
-        // entrar, la comprobación solo dice si se puede registrar su salida, con la misma regla que RegistrarSalidaCommand.
+        // Como en RegistrarSalidaCommand, la credencial vigente puede cerrar la entrada del Trabajador aunque se haya
+        // reemitido. Si ya no vale, solo puede cerrar su propia entrada. Tras la baja del Centro solo se ofrece la salida.
         var comprobador = new ComprobadorCredencialEnCentro(
             firmante, credenciales, centrosAsignados, contratosContext, evidenciasContext, plantillasContext, tiposContext,
             alcanceDatos, currentUser, autorizacionInbound);
@@ -236,12 +236,15 @@ public class ComprobarCredencialQueryHandler(
             is not { } comprobada)
             return Denegar();
 
-        if (comprobada.SoloSalida)
+        if (deBaja || comprobada.SoloSalida)
         {
             var c = comprobada.Credencial;
             var ultimo = await registros.UltimoDelTrabajadorEnCentroAsync(
                 request.CentroId, c.TenantOrigenId, c.TrabajadorOrigenId, cancellationToken);
-            return RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, c.Id)
+            var puedeSalir = comprobada.SoloSalida
+                ? RegistroAcceso.EsEntradaAbiertaDeLaCredencial(ultimo, c.Id)
+                : RegistroAcceso.EsEntradaAbierta(ultimo);
+            return puedeSalir
                 ? Result.Exito(ComprobacionCredencialDto.SoloSalidaDe(c.SujetoNombre, c.SujetoDocumentoIdentidad))
                 : Denegar();
         }

@@ -103,8 +103,8 @@ internal sealed class ComprobadorCredencialEnCentro(
     /// en estado Caducada, el token sea de una serie antigua o su fecha máxima haya vencido. Entonces devuelve la credencial con
     /// <see cref="CredencialComprobada.SoloSalida"/> y sin aptitud, y quien llama tiene que exigir la entrada abierta de esa
     /// misma credencial en el Centro. Nunca admite una firma alterada, un <c>kid</c> desconocido, otro Tenant TCE ni un Centro
-    /// que el token no cubre. La consulta indica si el Centro está de baja para ofrecer únicamente la salida.
-    /// El comando comprueba la vigencia en su transacción y conserva la regla de entrada abierta.
+    /// que el token no cubre. Con el Centro de baja se omite la aptitud también para una credencial vigente. Si quien llama no
+    /// indica <paramref name="centroDeBaja"/>, la vigencia del Centro se comprueba aquí, dentro de su transacción.
     /// </summary>
     internal Task<CredencialComprobada?> ComprobarParaSalidaAsync(
         string? token, Guid centroId, bool completa, DateOnly hoy, CancellationToken cancellationToken, bool? centroDeBaja = null) =>
@@ -123,7 +123,7 @@ internal sealed class ComprobadorCredencialEnCentro(
         if (credencial is null)
             return null;
 
-        if (centroDeBaja == true || credencial.Estado != EstadoCredencialAcceso.Emitida || !verificada.Admite(centroId, hoy, credencial.Serie))
+        if (credencial.Estado != EstadoCredencialAcceso.Emitida || !verificada.Admite(centroId, hoy, credencial.Serie))
         {
             // Sin evaluar la aptitud: la credencial no vale para entrar, y la salida queda No autorizado.
             return paraSalida && verificada.Cubre(centroId)
@@ -133,7 +133,8 @@ internal sealed class ComprobadorCredencialEnCentro(
 
         var fechaMaxima = FechaMaximaEn(verificada, centroId);
         // La salida sigue cerrando la entrada tras la baja, pero los contratos del Centro ya no acreditan aptitud.
-        if (paraSalida && centroDeBaja is null && !await centrosAsignados.CentroVigenteAsync(centroId, cancellationToken))
+        if (centroDeBaja == true
+            || (paraSalida && centroDeBaja is null && !await centrosAsignados.CentroVigenteAsync(centroId, cancellationToken)))
             return new CredencialComprobada(credencial, fechaMaxima, null, null);
 
         var evaluador = new EvaluadorAptitudInbound(contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos);
@@ -178,7 +179,7 @@ internal sealed class ComprobadorCredencialEnCentro(
 
 /// <summary>
 /// Una credencial válida en el Centro y su aptitud (<c>null</c>: sin evidencia en un contrato que cuente hoy allí con una
-/// participación vigente de su Tenant TEC y una asignación individual confirmada y vigente, o <paramref name="SoloSalida"/>)
+/// participación vigente de su Tenant TEC y una asignación individual confirmada y vigente, Centro de baja o <paramref name="SoloSalida"/>)
 /// y, con aptitud, la participación vigente que la da. Con <paramref name="SoloSalida"/> (revocada, en estado Caducada, serie
 /// antigua o token caducado) solo vale sobre la entrada abierta de esa misma credencial. Sin aptitud, su resultado es No
 /// autorizado y la salida copia la participación de su entrada.

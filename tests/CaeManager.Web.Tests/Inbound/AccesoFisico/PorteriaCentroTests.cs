@@ -397,6 +397,51 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Fact]
+    public async Task Al_restaurar_el_Centro_la_misma_lectura_permite_registrar_la_entrada_sin_reabrir_la_porteria()
+    {
+        _mediador.MisCentrosDeLaPrimeraCarga = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        var cut = await AbrirAsync();
+
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-entrada]").Click();
+
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+        var entrada = Enviadas<RegistrarEntradaCommand>().Single();
+        (entrada.CentroId, entrada.Token).Should().Be((CentroId, CodigoLeido));
+        Enviadas<ComprobarCredencialQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_se_restaura_el_Centro_tras_una_denegacion_el_lector_sigue_disponible_sin_recuperar_la_lectura_denegada()
+    {
+        _mediador.MisCentrosDeLaPrimeraCarga = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        var cut = await AbrirAsync();
+        _mediador.Comprobacion = Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
+        await LeerAsync(cut, "denegada");
+        cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
+
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado));
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-entrada]").Click();
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token
+            .Should().Be(CodigoLeido), Plazo);
+    }
+
+    [Fact]
+    public async Task Una_lectura_discordante_se_descarta_si_el_Centro_ya_no_esta_asignado()
+    {
+        _mediador.MisCentrosDeLaPrimeraCarga = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        _mediador.MisCentros = [];
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+
+        cut.FindAll("[data-pieza=porteria-no-asignado]").Should().ContainSingle();
+        cut.FindAll("[data-pieza=porteria-resultado], [data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Una_autorizacion_de_entrada_desfasada_no_se_ofrece_en_un_Centro_de_baja()
     {
         _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];

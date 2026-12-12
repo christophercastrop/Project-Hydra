@@ -16,12 +16,13 @@ public partial class CaeManagerDbContext
         var tenantId = TenantPropietarioId ?? throw new InvalidOperationException("Falta el Tenant propietario del Centro.");
         var claves = ids.Select(id => $"inbound.vigencia_centro:{tenantId}:{id}").ToArray();
         var iniciado = false;
+        Exception? falloOriginal = null;
         await new TransaccionDeComando(this).EjecutarAsync(async ct =>
         {
             // El lote ya se preparó antes de abrir la transacción. Tras un rollback el contexto se limpia:
             // solo se puede repetir el comando completo, nunca confirmar un guardado vacío.
             if (iniciado)
-                throw new InvalidOperationException("El guardado de acceso al Centro requiere repetir el comando completo.");
+                throw new InvalidOperationException("El guardado de acceso al Centro requiere repetir el comando completo.", falloOriginal);
             iniciado = true;
             if (paraEntrada && Database.CurrentTransaction!.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
                 throw new InvalidOperationException("La vigencia del Centro requiere READ COMMITTED.");
@@ -35,6 +36,6 @@ public partial class CaeManagerDbContext
 
             await guardar(ct);
             return Result.Exito();
-        }, cancellationToken);
+        }, cancellationToken, confirmarOConservarEfectos: null, alFallar: ex => falloOriginal ??= ex);
     }
 }

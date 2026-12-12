@@ -538,13 +538,36 @@ public partial class ComprobarCredencialTests
     }
 
     [Fact]
-    public async Task Tras_la_baja_otra_credencial_otro_Centro_o_una_firma_invalida_no_dan_salida_ni_traza()
+    public async Task Tras_la_baja_la_credencial_reemitida_vigente_permite_comprobar_y_cerrar_la_entrada_del_Trabajador()
+    {
+        EnRegla();
+        (await Entrar(Token())).EsExitoso.Should().BeTrue();
+        _credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, _portero, Ahora.UtcDateTime);
+        var nueva = CredencialAcceso.Emitir(
+            new CredencialAcceso.Sujeto(_tenantContratista, _trabajador, "Pilar Sanjuán Aznar", "12345678Z"),
+            _portero, Ahora.UtcDateTime, _credencial.Serie);
+        _credenciales.Filas.Add(nueva);
+        var token = _firmante.Firmar(new CredencialParaFirmar(
+            nueva.Id, nueva.Serie, [new CentroConFechaMaxima(_centro, FechaMaxima)])).Single();
+        _asignaciones.CentroEliminado = _centro;
+        _asignaciones.ConEntradasAbiertas = true;
+
+        (await ComprobarOk(token)).Should().BeEquivalentTo(ComprobacionCredencialDto.SoloSalidaDe(nueva.SujetoNombre, "12345678Z"));
+        (await Entrar(token)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        (await Salir(token)).EsExitoso.Should().BeTrue();
+        _registros.Filas.Select(f => (f.Tipo, f.CredencialId)).Should().Equal(
+            (TipoRegistroAcceso.Entrada, _credencial.Id), (TipoRegistroAcceso.Salida, nueva.Id));
+    }
+
+    [Fact]
+    public async Task Tras_la_baja_un_token_caducado_sin_entrada_propia_otro_Centro_o_una_firma_invalida_no_dan_salida_ni_traza()
     {
         _asignaciones.CentroEliminado = _centro;
         _asignaciones.ConEntradasAbiertas = true;
-        _registros.Filas.Add(EntradaYaRegistrada(_centro, Guid.NewGuid()));
         _registros.Filas.Add(EntradaYaRegistrada(Guid.NewGuid(), _credencial.Id));
         (await Comprobar(Token())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _registros.Filas.Add(EntradaYaRegistrada(_centro, Guid.NewGuid()));
+        (await Comprobar(Token(fechaMaxima: Ayer))).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
 
         _registros.Filas.Clear();
         _registros.Filas.Add(EntradaYaRegistrada(_centro, _credencial.Id));
