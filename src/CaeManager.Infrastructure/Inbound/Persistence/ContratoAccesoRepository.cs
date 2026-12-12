@@ -29,7 +29,6 @@ public class ContratoAccesoRepository(CaeManagerDbContext dbContext) : IContrato
         {
             if (seguido.State != EntityState.Unchanged)
                 throw new InvalidOperationException("El contrato de acceso tiene cambios sin guardar y no se puede releer bloqueado.");
-            seguido.State = EntityState.Detached;
         }
 
         var bloqueadas = await dbContext.Database.SqlQuery<Guid>($"""
