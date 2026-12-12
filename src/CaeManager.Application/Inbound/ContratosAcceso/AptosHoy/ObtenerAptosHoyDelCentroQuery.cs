@@ -146,10 +146,9 @@ public record ObtenerAptosHoyDelCentroQuery(Guid CentroId) : IRequest<IReadOnlyL
 /// anulado ni una Actividad que no vale hoy en el contrato (anulada, cerrada antes de hoy o que empieza después); el
 /// ámbito y el criterio de un «Incluir» no deciden lo que se exige y no se leen aquí. (3) En el Trabajador ni la
 /// máscara de tipos de contratación ni <c>SePideA</c> se evalúan aquí: el Tenant TCE no conoce su modelo de contratación
-/// (abierto el 2026-12-03), así que cada requisito de Trabajador se aplica a todos los Trabajadores del Centro (falla cerrado). La pantalla Requerimientos del Tenant
-/// TEC (<c>ObtenerRequerimientosTecQuery</c>, #2342) sí aplica la máscara al Trabajador, donde es el único criterio y
-/// <c>SePideA</c> no se lee; este cálculo todavía no la adopta, y adoptarla cambia quién sale NoApto, así que es otra línea de
-/// trabajo y no se hace aquí. (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo tipo de documento en varias
+/// y exige todas las modalidades hasta el piloto o un caso real de ETT o Trabajador extranjero (B15b-8).
+/// La pantalla Requerimientos del Tenant TEC (<c>ObtenerRequerimientosTecQuery</c>) sí aplica la máscara al Trabajador.
+/// (4) Los requisitos de vehículo o máquina no entran. (5) Con el mismo tipo de documento en varias
 /// capas del contrato, sale un solo requisito («Cubre N niveles»): cada nivel se evalúa con su vigencia y su tolerancia y manda el que peor está
 /// (DECISION_LOG 2026-11-14; Q13). Un «No aplica» vigente quita su nivel también ante un «No apto» ajeno (Q12: un requisito
 /// obligatorio con «No aplica» deja de bloquear). (6) Un requisito que toma el vencimiento del documento y

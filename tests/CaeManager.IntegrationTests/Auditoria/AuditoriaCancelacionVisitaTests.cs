@@ -129,8 +129,13 @@ public class AuditoriaCancelacionVisitaTests : IAsyncLifetime
     /// La instantánea del Trabajador en la credencial de acceso físico (AF-02: nombre y documento, de otro Tenant) no llega
     /// en claro al historial, ni al emitir ni al regenerar: Soporte TALVEG lee RegistrosAuditoria pero no CredencialesAcceso.
     /// </summary>
-    [Fact]
-    public async Task La_instantanea_del_Trabajador_en_la_credencial_de_acceso_se_enmascara_en_la_auditoria()
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData(RegistroAuditoria.AccionCredencialRevocada, false)]
+    [InlineData(RegistroAuditoria.AccionCredencialRevocada, true)]
+    public async Task La_instantanea_del_Trabajador_en_la_credencial_de_acceso_se_enmascara_en_la_auditoria(
+        string? accionFinal, bool guardarTodoJunto)
     {
         await SembrarVisitaAsync();
         var usuario = Guid.NewGuid();
@@ -141,32 +146,43 @@ public class AuditoriaCancelacionVisitaTests : IAsyncLifetime
                 new CaeManager.Domain.Inbound.AccesoFisico.CredencialAcceso.Sujeto(Guid.NewGuid(), Guid.NewGuid(), "Ana Pérez", "12345678Z"),
                 usuario, DateTime.UtcNow, serieAnterior: null);
             contexto.CredencialesAcceso.Add(credencial);
-            await contexto.SaveChangesAsync();
             credencialId = credencial.Id;
+            if (guardarTodoJunto)
+                await RegenerarYGuardarAsync(contexto, credencial);
+            else
+                await contexto.SaveChangesAsync();
         }
 
-        await using (var contexto = CrearContexto(new ActorAuditoriaFalso(ActorAuditoria.Normal(usuario))))
+        if (!guardarTodoJunto)
         {
+            await using var contexto = CrearContexto(new ActorAuditoriaFalso(ActorAuditoria.Normal(usuario)));
             var credencial = await contexto.CredencialesAcceso.SingleAsync(c => c.Id == credencialId);
+            await RegenerarYGuardarAsync(contexto, credencial);
+        }
+
+        async Task RegenerarYGuardarAsync(CaeManagerDbContext contexto, CredencialAcceso credencial)
+        {
             credencial.Regenerar("Ana María Pérez", "87654321X", usuario, DateTime.UtcNow);
+            if (accionFinal == RegistroAuditoria.AccionCredencialRevocada)
+                credencial.Revocar(MotivoRevocacionCredencial.Otro, usuario, DateTime.UtcNow);
             await contexto.SaveChangesAsync();
+            ((IAccionAuditoriaPropia)credencial).ConsumirAccionAuditoria().Should().BeNull();
         }
 
         await using var lectura = CrearContexto(new ActorAuditoriaFalso(ActorAuditoria.SinResolver));
         var registros = await lectura.RegistrosAuditoria
             .Where(r => r.EntidadTipo == "CredencialAcceso" && r.EntidadId == credencialId).ToListAsync();
 
-        registros.Should().HaveCount(2, "la emisión y la regeneración");
+        var acciones = new List<string> { RegistroAuditoria.AccionCredencialEmitida, RegistroAuditoria.AccionCredencialRegenerada };
+        if (accionFinal is not null)
+            acciones.Add(accionFinal);
+        registros.Select(r => r.Accion).Should().BeEquivalentTo(acciones, "cada acción deja exactamente una fila");
         foreach (var registro in registros)
         {
             var texto = (registro.DatosAntes ?? "") + (registro.DatosDespues ?? "");
             texto.Should().NotContain("Ana").And.NotContain("12345678Z").And.NotContain("87654321X");
         }
-        registros.Select(r => r.Accion).Should().BeEquivalentTo(
-            new[] { RegistroAuditoria.AccionCredencialEmitida, RegistroAuditoria.AccionCredencialRegenerada },
-            "la emisión (O0-1, IAccionAuditoriaAlta) y la regeneración (AF-09) llevan su acción propia");
-        registros.Should().OnlyContain(r => r.UsuarioId == usuario && r.ActorRealUsuarioId == usuario,
-            "las dos filas son del actor que emitió y regeneró");
+        registros.Should().OnlyContain(r => r.UsuarioId == usuario && r.ActorRealUsuarioId == usuario);
         registros.Single(r => r.Accion == RegistroAuditoria.AccionCredencialRegenerada).DatosDespues.Should().Contain("\"Serie\":2",
             "la serie no es dato personal y queda en claro");
     }

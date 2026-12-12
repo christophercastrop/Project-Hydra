@@ -48,6 +48,12 @@ internal static class PresentesAhora
         IBitacoraAccesoQueryContext bitacora, ICentrosQueryContext centros, IQueryable<Empresa> empresas,
         Guid centroId, CancellationToken cancellationToken)
     {
+        // Una asignación de portería o una cartera ya calculada pueden sobrevivir a la baja lógica del Centro.
+        var centro = await centros.Centros.Where(c => c.Id == centroId && !c.EstaEliminado)
+            .Select(c => new { c.Nombre }).FirstOrDefaultAsync(cancellationToken);
+        if (centro is null)
+            return PresentesAhoraDto.Vacio(centroId);
+
         var registros = bitacora.RegistrosAcceso.Where(r => r.CentroId == centroId);
         var presentes = await registros
             .Where(r => r.Tipo == TipoRegistroAcceso.Entrada)
@@ -61,11 +67,8 @@ internal static class PresentesAhora
             .Select(e => new { e.SujetoNombre, e.EmpresaContratistaId, e.OcurridoEnUtc })
             .ToListAsync(cancellationToken);
 
-        // El nombre se lee aquí, tras la capacidad y el alcance que ya comprobó el manejador, y también cuando no hay nadie dentro:
-        // un Centro visible y vacío sale con su nombre y Total 0, no como el resultado vacío de quien no puede verlo.
-        var nombreCentro = await centros.Centros.Where(c => c.Id == centroId).Select(c => c.Nombre).FirstOrDefaultAsync(cancellationToken);
         if (presentes.Count == 0)
-            return new PresentesAhoraDto(centroId, nombreCentro, 0, [], []);
+            return new PresentesAhoraDto(centroId, centro.Nombre, 0, [], []);
 
         var empresaIds = presentes.Select(p => p.EmpresaContratistaId).Distinct().ToList();
         var razonesSociales = (await empresas
@@ -90,7 +93,7 @@ internal static class PresentesAhora
             .ThenBy(r => r.EmpresaContratistaId)
             .ToList();
 
-        return new PresentesAhoraDto(centroId, nombreCentro, lista.Count, recuento, lista);
+        return new PresentesAhoraDto(centroId, centro.Nombre, lista.Count, recuento, lista);
     }
 }
 

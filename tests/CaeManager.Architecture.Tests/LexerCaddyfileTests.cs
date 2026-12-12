@@ -113,7 +113,7 @@ public class LexerCaddyfileTests
 
     /// <summary>
     /// Caddy 2.11.7 (#7875): una llave entrecomillada es un argumento literal y no abre ni
-    /// cierra bloque. Hasta 2.11.4 sí lo hacía; el compose de producción fija 2.11.7.
+    /// cierra bloque. Hasta 2.11.4 sí lo hacía; el compose de producción fija 2.11.9 (mismo comportamiento).
     /// </summary>
     [Fact]
     public void Una_llave_entrecomillada_es_un_argumento_y_no_un_bloque()

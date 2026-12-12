@@ -25,11 +25,11 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 ///
 /// <list type="bullet">
 /// <item>Un Usuario del Tenant TCE con el rol «Control de acceso» y el Centro de Zaragoza asignado: la portería.</item>
-/// <item>Las evidencias validadas de los cuatro requisitos que bloquean en ese Centro (la aptitud y la formación del primer
+/// <item>Completa las evidencias que faltan sin alterar decisiones previas para los cuatro requisitos que bloquean en ese Centro (la aptitud y la formación del primer
 /// Trabajador del Tenant TEC Montajes Moncayo, y el seguro y la Seguridad Social de su Empresa contratista), con la procedencia
 /// que les da <c>RegistrarEvidenciaInboundCommand</c>: contrato Activo, amparo del contrato, Documento original y sus fechas.
 /// Dos huecos de demo conocidos: la copia del archivo es una ruta de relleno (no hay binario) y el original de la Seguridad
-/// Social del Tenant TEC se corrige a emisión reciente para que el recorrido parta de verde.</item>
+/// Social del Tenant TEC se corrige a emisión reciente solo si falta su evidencia, para que el recorrido inicial parta de verde.</item>
 /// <item>La credencial de ese Trabajador, emitida por la Gestora CAE.</item>
 /// </list>
 ///
@@ -95,6 +95,7 @@ public static class AccesoFisicoDemoSeeder
         // ── Tenant TCE: ya sembrado, el contrato de Moncayo y los tipos de documento de sus plantillas ──────────────
         Guid contratoId, centroContratoId;
         Dictionary<string, Guid> tiposTce;
+        HashSet<Guid> documentosConEvidencia;
         ApplicationUser gestora;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
@@ -126,6 +127,11 @@ public static class AccesoFisicoDemoSeeder
                 throw new InvalidOperationException("El Tenant TCE no tiene la línea Inbound vigente. La siembra de acceso físico no escribe nada.");
 
             (contratoId, centroContratoId) = (contrato.Id, contrato.CentroId);
+            // La unicidad es por contrato y Documento original, también si la Gestora CAE rechazó la evidencia.
+            documentosConEvidencia = await db.EvidenciasInbound
+                .Where(e => e.ContratoAccesoId == contratoId)
+                .Select(e => e.DocumentoOrigenId)
+                .ToHashSetAsync(cancellationToken);
             tiposTce = await db.TiposDocumento.ToDictionaryAsync(t => t.Nombre, t => t.Id, cancellationToken);
             db.ChangeTracker.Clear();
         }
@@ -157,8 +163,11 @@ public static class AccesoFisicoDemoSeeder
             // propio original del Tenant TEC: emitido hace cinco días y con el vencimiento mensual automático de ese tipo (un mes desde la emisión, el que calcularía el producto; «Fija 1 mes» da la misma fecha). Es dato de demo de su Tenant propietario, escrito en su ámbito.
             var tipoSeguridadSocial = tiposTec.Single(t => t.Value == CorrienteSeguridadSocial).Key;
             var originalSeguridadSocial = documentos.Single(d => d.TipoDocumentoId == tipoSeguridadSocial && d.TrabajadorId == null);
-            originalSeguridadSocial.CorregirVigencia(hoy.AddDays(-5), VigenciaDocumento.VenceEl(hoy.AddDays(-5).AddMonths(1)));
-            await db.SaveChangesAsync(cancellationToken);
+            if (!documentosConEvidencia.Contains(originalSeguridadSocial.Id))
+            {
+                originalSeguridadSocial.CorregirVigencia(hoy.AddDays(-5), VigenciaDocumento.VenceEl(hoy.AddDays(-5).AddMonths(1)));
+                await db.SaveChangesAsync(cancellationToken);
+            }
 
             originales = documentos
                 .Select(d => (Tipo: tiposTec[d.TipoDocumentoId], DocumentoId: d.Id, d.FechaEmision, d.FechaVencimiento,
@@ -198,25 +207,22 @@ public static class AccesoFisicoDemoSeeder
             var archivo = new EvidenciaInbound.ArchivoCopiado(
                 "inbound-demo/acceso-fisico/copia.pdf", new string('a', EvidenciaInbound.LongitudHuellaSha256));
 
-            var aptitud = Original(originales, AptitudMedica, deTrabajador: true);
-            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
-                Procedencia(aptitud.DocumentoId), tiposTce[AptitudMedica], trabajador, aptitud.Emision, aptitud.Vencimiento,
-                soloConclusionAptitud: true, ConclusionAptitud.Apto, archivo: null, gestora.Id, ahora));
+            void RegistrarSiFalta(string tipo, EvidenciaInbound.Sujeto sujeto, bool soloConclusionAptitud = false)
+            {
+                var original = Original(originales, tipo, deTrabajador: sujeto.TrabajadorOrigenId != null);
+                if (documentosConEvidencia.Contains(original.DocumentoId))
+                    return;
 
-            var formacion = Original(originales, FormacionArt19, deTrabajador: true);
-            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
-                Procedencia(formacion.DocumentoId), tiposTce[FormacionArt19], trabajador, formacion.Emision, formacion.Vencimiento,
-                soloConclusionAptitud: false, conclusion: null, archivo, gestora.Id, ahora));
+                db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
+                    Procedencia(original.DocumentoId), tiposTce[tipo], sujeto, original.Emision, original.Vencimiento,
+                    soloConclusionAptitud, soloConclusionAptitud ? ConclusionAptitud.Apto : null,
+                    soloConclusionAptitud ? null : archivo, gestora.Id, ahora));
+            }
 
-            var seguro = Original(originales, SeguroResponsabilidadCivil, deTrabajador: false);
-            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
-                Procedencia(seguro.DocumentoId), tiposTce[SeguroResponsabilidadCivil], empresa, seguro.Emision, seguro.Vencimiento,
-                soloConclusionAptitud: false, conclusion: null, archivo, gestora.Id, ahora));
-
-            var seguridadSocial = Original(originales, CorrienteSeguridadSocial, deTrabajador: false);
-            db.EvidenciasInbound.Add(EvidenciaInbound.Registrar(
-                Procedencia(seguridadSocial.DocumentoId), tiposTce[CorrienteSeguridadSocial], empresa, seguridadSocial.Emision, seguridadSocial.Vencimiento,
-                soloConclusionAptitud: false, conclusion: null, archivo, gestora.Id, ahora));
+            RegistrarSiFalta(AptitudMedica, trabajador, soloConclusionAptitud: true);
+            RegistrarSiFalta(FormacionArt19, trabajador);
+            RegistrarSiFalta(SeguroResponsabilidadCivil, empresa);
+            RegistrarSiFalta(CorrienteSeguridadSocial, empresa);
 
             db.CredencialesAcceso.Add(CredencialAcceso.Emitir(
                 new CredencialAcceso.Sujeto(tecId, trabajadorId, NombreTrabajador, dni), gestora.Id, ahora,

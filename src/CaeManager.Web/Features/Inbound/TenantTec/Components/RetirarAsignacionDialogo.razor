@@ -1,0 +1,106 @@
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IJSRuntime JS
+
+@* Maqueta «Asignaciones de Trabajadores · retirar» (tablero 4): un diálogo para la asignación Confirmada y otro para la Pendiente
+   de confirmar, y el estado «Retirando…» que bloquea el cierre y el segundo envío. Pide solo la asignación: ni motivo ni fecha.
+   La maqueta enseña además cuándo se asignó o confirmó; ese dato no llega de la Query de la página, así que no se pinta. *@
+<Modal Visible="@(Visible && Asignacion is not null)" VisibleChanged="VisibleChanged" Sobretitulo="@Sobretitulo" Titulo="@Titulo"
+       Bloqueante="EnProgreso">
+    <ChildContent>
+        @if (Asignacion is { } asignacion)
+        {
+            @if (EnProgreso)
+            {
+                <p class="ra-estado" role="status">@Textos["RaRetirandoEstado"]</p>
+            }
+            else
+            {
+                <div class="ra-cuerpo" id="ra-cuerpo-@Version">
+                    @if (!string.IsNullOrEmpty(Aviso))
+                    {
+                        @* La asignación cambió mientras el diálogo estaba abierto: no se ha enviado nada y hace falta confirmar otra vez. *@
+                        <div class="ra-aviso ra-aviso-advertencia" role="alert" data-retirar-cambio>
+                            <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" /><span>@Aviso</span>
+                        </div>
+                    }
+                    @if (asignacion.Confirmada)
+                    {
+                        <div class="ra-aviso ra-aviso-advertencia" role="alert" data-retirar-confirmada>
+                            <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" />
+                            <span><strong>@Textos["RaAvisoConfirmadaDestacado", Detalle.Cliente]</strong> @Textos["RaReasignacion"] @Textos["RaAvisoConfirmadaResto", Detalle.Cliente]</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ra-aviso ra-aviso-info" role="note" data-retirar-pendiente>
+                            <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["RaAvisoPendiente", Detalle.Cliente] @Textos["RaReasignacion"]</span>
+                        </div>
+                    }
+                    <dl class="ra-datos">
+                        <dt>@Textos["RaDatoContrato"]</dt><dd>@Detalle.Centro</dd>
+                        @if (asignacion.Confirmada)
+                        {
+                            <dt>@Textos["McDatoCliente"]</dt><dd>@Detalle.Cliente</dd>
+                        }
+                    </dl>
+                </div>
+            }
+        }
+    </ChildContent>
+    <Pie>
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="EnProgreso" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["Cancelar"]</Boton>
+        @* Boton consulta su OnClick al procesar el clic. Una versión nueva necesita su propia instancia. *@
+        <Boton @key="Version" Variante="VarianteBoton.Destructivo" Deshabilitado="EnProgreso" OnClick="OnConfirmar">
+            @(EnProgreso ? Textos["RaRetirando"] : Textos["RaRetirarAsignacion"])
+        </Boton>
+    </Pie>
+</Modal>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+
+    /// <summary>La asignación que se va a retirar; sin ella el diálogo no se pinta.</summary>
+    [Parameter] public AsignacionTec? Asignacion { get; set; }
+
+    [Parameter, EditorRequired] public DetalleContratoTec Detalle { get; set; } = default!;
+
+    /// <summary>Mientras el Command trabaja: el cuerpo pasa a «Retirando la asignación…», los dos botones se bloquean y no hay cierre.</summary>
+    [Parameter] public bool EnProgreso { get; set; }
+
+    /// <summary>Si la asignación cambió mientras el diálogo estaba abierto: lo dice y la retirada exige confirmar otra vez.</summary>
+    [Parameter] public string? Aviso { get; set; }
+
+    [Parameter, EditorRequired] public int Version { get; set; }
+    [Parameter] public EventCallback OnConfirmar { get; set; }
+
+    private string Sobretitulo => Asignacion?.Confirmada == true ? Textos["RaSobretituloConfirmada"] : Textos["AcPendienteConfirmar"];
+
+    private string Titulo => Textos["RaTitulo", Asignacion?.Trabajador ?? string.Empty];
+
+    private bool _estabaEnProgreso;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var abierto = Visible && Asignacion is not null;
+        var devolverFoco = abierto && _estabaEnProgreso && !EnProgreso;
+        _estabaEnProgreso = abierto && EnProgreso;
+        if (!devolverFoco) return;
+
+        // El Modal sigue abierto, pero el botón que tenía el foco se deshabilitó y cambió de versión.
+        var selector = $"[role=dialog]:has(#ra-cuerpo-{Version})";
+        try
+        {
+            await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialogo-foco.js");
+            if (modulo is not null)
+                await modulo.InvokeVoidAsync("enfocarSelector", selector);
+        }
+        catch (Exception)
+        {
+            // Como en Modal, se puede seguir usando el diálogo aunque falle la gestión del foco.
+        }
+    }
+}

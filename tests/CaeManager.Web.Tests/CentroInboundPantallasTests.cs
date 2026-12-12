@@ -2,11 +2,15 @@ using System.Reflection;
 using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentroPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Web.Features.Inbound.CentroInbound;
 using CaeManager.Web.Features.Inbound.CentroInbound.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
@@ -41,6 +45,9 @@ public class CentroInboundPantallasTests : BunitContext
         public IReadOnlyList<ContratoAccesoDto> Contratos { get; init; } = [];
         public IReadOnlyList<AptoHoyDto> AptosHoy { get; init; } = [];
         public List<ObtenerContratosAccesoQuery> PeticionesContratos { get; } = [];
+        public List<ObtenerQueSeLePediraInboundQuery> PeticionesRequisitos { get; } = [];
+        public Func<ObtenerQueSeLePediraInboundQuery, Result<QueSeLePediraInboundDto>> Requisitos { get; set; } =
+            _ => Result.Fallo<QueSeLePediraInboundDto>(Error.Crear("Prueba", "Lectura no disponible"));
 
         /// <summary>
         /// Si está puesta, la respuesta a <see cref="ObtenerClientesAutorizadosQuery"/> espera a que el test la abra: así el test
@@ -58,6 +65,11 @@ public class CentroInboundPantallasTests : BunitContext
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
+            if (request is ObtenerQueSeLePediraInboundQuery requisitos)
+            {
+                PeticionesRequisitos.Add(requisitos);
+                return (TResponse)(object)Requisitos(requisitos);
+            }
             if (request is ObtenerClientesAutorizadosQuery && PuertaAutorizados is { } puerta)
                 await puerta.Task;
             if (request is ObtenerContratosAccesoQuery && PrimeraCargaContratos is { } carga)
@@ -429,14 +441,135 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     [Fact]
-    public async Task Requisitos_del_Centro_sin_backend_dice_que_no_esta_disponible()
+    public async Task Requisitos_del_Centro_separan_los_sujetos_y_cuentan_los_tipos_ya_fusionados()
+    {
+        Preparar();
+        var tipo = Guid.NewGuid();
+        RequisitoQueSePideDto Pedido(string nombre) =>
+            new(tipo, nombre, NivelExigencia.N3, EfectoRequisito.BloqueaAcceso, null, []);
+        _mediador.Requisitos = q => Result.Exito(new QueSeLePediraInboundDto(
+            q.CentroId!.Value, ClienteId, null, null, [Pedido("Seguro")], [Pedido("Formación")]));
+
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        _mediador.PeticionesRequisitos.Should().Equal(ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(CentroId));
+        cut.Find("[data-kpi=requisitos] .inbound-kpi-valor").TextContent.Should().Be("2");
+        await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Requisitos del Centro")).ClickAsync(new MouseEventArgs());
+        var grupos = cut.FindAll("[data-pieza=requisitos-centro] section");
+        grupos[0].TextContent.Should().Contain("Empresa contratista").And.Contain("Seguro").And.NotContain("Formación");
+        grupos[1].TextContent.Should().Contain("Trabajadores").And.Contain("Formación").And.NotContain("Seguro");
+    }
+
+    [Fact]
+    public async Task Requisitos_sin_exigencias_dan_cero()
+    {
+        Preparar();
+        _mediador.Requisitos = _ => Result.Exito(new QueSeLePediraInboundDto(CentroId, ClienteId, null, null, [], []));
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        cut.Find("[data-kpi=requisitos] .inbound-kpi-valor").TextContent.Should().Be("0");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Requisitos_del_Centro_sin_lectura_dejan_el_indicador_sin_dato(bool excepcion)
     {
         Preparar(contratos: Contrato());
+        if (excepcion)
+            _mediador.Requisitos = _ => throw new TimeoutException();
         var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
 
+        cut.Find("[data-kpi=requisitos] .inbound-kpi-valor").TextContent.Should().Be("—");
+        cut.Find("[data-kpi=empresas]").TextContent.Should().Contain("1 con contrato activo");
         await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Requisitos del Centro")).ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("Los requisitos del Centro no están disponibles");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Aptos_por_Empresa_contratista_distingue_homonimas_y_no_duplica_entre_contratos(bool repetida)
+    {
+        ContratoAccesoDto Vinculado(Guid empresa) => Contrato() with
+        {
+            Id = Guid.NewGuid(),
+            EmpresaContratistaId = empresa,
+            Vinculado = true,
+            Participaciones = [new(Guid.NewGuid(), empresa, EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null)],
+        };
+        var primero = Vinculado(EmpresaId);
+        var segundo = Vinculado(Guid.NewGuid());
+        var tercero = Vinculado(repetida ? EmpresaId : Guid.NewGuid());
+        var retirado = Vinculado(EmpresaId);
+        retirado = retirado with
+        {
+            Participaciones = [retirado.Participaciones.Single() with
+            {
+                Estado = EstadoParticipacionContrato.Retirada, FechaRetirada = new DateOnly(2021, 1, 1),
+            }],
+        };
+        AptoHoyDto Fila(ContratoAccesoDto contrato, EstadoAptitudInbound estado, params Guid[] empresas) =>
+            new(Guid.NewGuid(), "Ana", "12345678Z", contrato.Id, contrato.EmpresaContratistaId, null, estado,
+                null, null, null, null, EmpresasContratistaIds: empresas);
+        Preparar(aptosDelBackend:
+        [
+            Fila(primero, EstadoAptitudInbound.Apto, EmpresaId, segundo.EmpresaContratistaId),
+            Fila(primero, EstadoAptitudInbound.EnTolerancia),
+            Fila(tercero, EstadoAptitudInbound.NoApto),
+        ], contratos: [primero, segundo, tercero, retirado]);
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+        string Cuenta(Guid id) => cut.Find($"[data-contrato='{id}'] td:nth-child(4) span").TextContent;
+        Cuenta(primero.Id).Should().Be(repetida ? "—" : "2");
+        Cuenta(segundo.Id).Should().Be("1");
+        Cuenta(tercero.Id).Should().Be(repetida ? "—" : "0");
+        Cuenta(retirado.Id).Should().Be("—");
+    }
+
+    [Fact]
+    public async Task Aptos_por_Empresa_contratista_solo_se_atribuyen_a_contratos_vigentes_vinculados_y_de_su_Empresa_principal()
+    {
+        var alta = new DateOnly(2020, 1, 1);
+        ContratoAccesoDto Con(Guid empresa, bool vigente = true, bool vinculado = true, params Guid[] tambien) => Contrato() with
+        {
+            Id = Guid.NewGuid(),
+            EmpresaContratistaId = empresa,
+            Vinculado = vinculado,
+            VigenteHoy = vigente,
+            Participaciones =
+            [
+                new(Guid.NewGuid(), empresa, EstadoParticipacionContrato.Activa, alta, null),
+                .. tambien.Select(e => new ParticipacionContratoAccesoDto(Guid.NewGuid(), e, EstadoParticipacionContrato.Activa, alta, null)),
+            ],
+        };
+        AptoHoyDto Fila(ContratoAccesoDto contrato, params Guid[] empresas) =>
+            new(Guid.NewGuid(), "Ana", "12345678Z", contrato.Id, contrato.EmpresaContratistaId, null, EstadoAptitudInbound.Apto,
+                null, null, null, null, EmpresasContratistaIds: empresas);
+        // La misma Empresa con un contrato vigente y otro que ya no lo es: el segundo no puede volver ambiguo al primero.
+        var empresaConHistorial = Guid.NewGuid();
+        var vigente = Con(empresaConHistorial);
+        var noVigente = Con(empresaConHistorial, vigente: false);
+        // Un contrato sin vincular a un Tenant contratista no recibe el recuento de su Empresa.
+        var sinVincular = Con(Guid.NewGuid(), vinculado: false);
+        // Una Empresa que solo participa en un contrato ajeno no le pone su recuento: el contrato lleva el de su principal.
+        var principal = Guid.NewGuid();
+        var participante = Guid.NewGuid();
+        var compartido = Con(principal, tambien: [participante]);
+        Preparar(aptosDelBackend:
+        [
+            Fila(vigente),
+            Fila(sinVincular),
+            Fila(compartido, participante),
+            Fila(compartido),
+        ], contratos: [vigente, noVigente, sinVincular, compartido]);
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+        string Cuenta(Guid id) => cut.Find($"[data-contrato='{id}'] td:nth-child(4) span").TextContent;
+
+        Cuenta(vigente.Id).Should().Be("1");
+        Cuenta(noVigente.Id).Should().Be("—");
+        Cuenta(sinVincular.Id).Should().Be("—");
+        Cuenta(compartido.Id).Should().Be("2");
     }
 
     [Fact]
@@ -484,6 +617,7 @@ public class CentroInboundPantallasTests : BunitContext
         cut.Find("h1").TextContent.Should().Contain("Almacén Sur");
         cut.Find("[data-kpi=informacion]").TextContent.Should().Contain("0 documentos")
             .And.NotContain("con acuses pendientes", "la Información del Centro del primer Centro no se pinta en la ficha del segundo");
+        _mediador.PeticionesRequisitos.Should().Equal(ObtenerQueSeLePediraInboundQuery.DeUnContratoHipotetico(otro));
     }
     [Fact]
     public async Task Un_Centro_que_no_es_visible_dice_que_no_se_encuentra()

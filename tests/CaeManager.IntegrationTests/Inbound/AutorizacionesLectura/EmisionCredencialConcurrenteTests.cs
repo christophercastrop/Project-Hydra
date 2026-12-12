@@ -35,7 +35,37 @@ public partial class LecturaInboundBajoRuntimeTests
         (await ComprobarEntradaAsync(credencial)).Should().Be(ResultadoComprobacionCredencial.Autorizado);
     }
 
-    public enum CorteDeVigencia { Retirada, Cierre, Rechazo }
+    public enum CorteDeVigencia { Retirada, Cierre, Rechazo, BajaCentro }
+
+    /// <summary>
+    /// A-4 (DECISION_LOG 2026-12-12): con el Centro del contrato ya dado de baja, la emisión no llega al guardado. Lo frenan la
+    /// instantánea (<c>CentrosVigentes</c>) y la relectura bajo bloqueo; esta prueba solo fija que las dos se traducen y corren
+    /// bajo runtime. Que la instantánea sola lo frene lo fija la prueba unitaria de <c>CredencialesAccesoTests</c>.
+    /// </summary>
+    [Fact]
+    public async Task EmisionCredencialConcurrente_con_el_Centro_ya_dado_de_baja_no_emite()
+    {
+        var (resultado, credencial) = await EmitirParaAnaConCorteAsync(centroDadoDeBajaAntes: true);
+
+        credencial.Should().BeNull();
+        resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+    }
+
+    /// <summary>
+    /// A-4: la emisión que ya tiene el Centro bloqueado (FOR SHARE) hace esperar a la baja hasta su COMMIT; el helper falla si
+    /// la baja no llega a esperar a la emisión. La emisión, anterior a la baja, se guarda.
+    /// </summary>
+    [Fact]
+    public async Task EmisionCredencialConcurrente_si_la_emision_gana_a_la_baja_del_Centro_la_baja_espera()
+    {
+        var (resultado, credencial) = await EmitirParaAnaConCorteAsync(CorteDeVigencia.BajaCentro, emisionPrimero: true);
+
+        resultado.EsExitoso.Should().BeTrue();
+        credencial.Should().NotBeNull();
+        await using var lectura = Contexto(_lector.Id, usuarioActual: new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id));
+        (await lectura.Centros.IgnoreQueryFilters().Where(c => c.Id == _vigente.CentroId).Select(c => c.EstaEliminado).SingleAsync())
+            .Should().BeTrue("la baja se confirmó después de la emisión");
+    }
 
     [Theory]
     [InlineData(CorteDeVigencia.Retirada)]
@@ -55,6 +85,7 @@ public partial class LecturaInboundBajoRuntimeTests
     [InlineData(CorteDeVigencia.Retirada)]
     [InlineData(CorteDeVigencia.Cierre)]
     [InlineData(CorteDeVigencia.Rechazo)]
+    [InlineData(CorteDeVigencia.BajaCentro)]
     public async Task EmisionCredencialConcurrente_sin_asignacion_o_con_contrato_cerrado_debe_rechazarse(CorteDeVigencia corte)
     {
         var (resultado, credencial) = await EmitirParaAnaConCorteAsync(corte);
@@ -64,7 +95,7 @@ public partial class LecturaInboundBajoRuntimeTests
     }
 
     private async Task<(Result<Guid> Resultado, CredencialAcceso? Emitida)> EmitirParaAnaConCorteAsync(
-        CorteDeVigencia? corte = null, bool emisionPrimero = false)
+        CorteDeVigencia? corte = null, bool emisionPrimero = false, bool centroDadoDeBajaAntes = false)
     {
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
         await using var db = Contexto(_lector.Id, usuarioActual: usuario);
@@ -77,6 +108,11 @@ public partial class LecturaInboundBajoRuntimeTests
             _hoy.AddMonths(-2), _hoy.AddYears(1), false, null,
             new($"{_lector.Id:N}/formacion.pdf", new string('a', 64)), _usuarioLector, DateTime.UtcNow));
         await db.SaveChangesAsync();
+        if (centroDadoDeBajaAntes)
+        {
+            await using var baja = Contexto(_lector.Id, usuarioActual: usuario);
+            await CortarVigenciaAsync(baja, CorteDeVigencia.BajaCentro);
+        }
 
         await using var escritor = corte == CorteDeVigencia.Retirada
             ? Contexto(_contratista.Id, _usuarioContratista)
@@ -135,7 +171,7 @@ public partial class LecturaInboundBajoRuntimeTests
                 if (cambio is not null)
                     await cambio;
             }
-            guardado.Alcanzado.Should().BeTrue();
+            guardado.Alcanzado.Should().Be(!centroDadoDeBajaAntes);
         }
 
         await using var lectura = Contexto(_lector.Id, usuarioActual: usuario);
@@ -164,6 +200,13 @@ public partial class LecturaInboundBajoRuntimeTests
         {
             var contrato = await escritor.ContratosAcceso.SingleAsync(c => c.Id == _vigente.Id);
             contrato.Finalizar(_hoy);
+            await escritor.SaveChangesAsync();
+        }
+        else if (corte == CorteDeVigencia.BajaCentro)
+        {
+            // La baja lógica es un UPDATE de la fila del Centro, como EliminarCentroCommandHandler.
+            var centro = await escritor.Centros.SingleAsync(c => c.Id == _vigente.CentroId);
+            centro.MarcarComoEliminado(_usuarioLector);
             await escritor.SaveChangesAsync();
         }
         else

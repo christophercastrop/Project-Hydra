@@ -92,6 +92,7 @@ public class AptosHoyDelCentroConBackendTests
         var fila = (await Adaptador(mediador).ObtenerAsync(CentroId))!.Should().ContainSingle().Subject;
 
         fila.EmpresaContratista.Should().Be("Instalaciones Cinca S.L.");
+        fila.EmpresasContratistaIds.Should().Equal(OtraEmpresaId, EmpresaId);
         fila.EmpresasParaFiltrar.Should().BeEquivalentTo(["Instalaciones Cinca S.L.", "Montajes Moncayo S.L."]);
     }
 

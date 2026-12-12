@@ -860,7 +860,7 @@ VALUES (@id, ARRAY['control'], ARRAY[]::text[], @actor, now(), gen_random_uuid()
         return (Guid)(await comando.ExecuteScalarAsync())!;
     }
 
-    private static async Task<(Guid?, Guid?, Guid?, bool)> ContextoValidadoAsync(NpgsqlConnection conexion)
+    internal static async Task<(Guid?, Guid?, Guid?, bool)> ContextoValidadoAsync(NpgsqlConnection conexion)
     {
         await using var comando = conexion.CreateCommand();
         comando.CommandText = "SELECT tenant_id, tenant_origen_id, usuario_id, valido FROM app_contexto_validado();";

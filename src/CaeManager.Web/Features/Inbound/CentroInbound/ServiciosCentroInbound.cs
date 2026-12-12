@@ -25,6 +25,9 @@ public sealed record TrabajadorAptoHoy(
 {
     /// <summary>Todas las Empresas por las que el filtro encuentra al Trabajador, la de la fila incluida.</summary>
     public IReadOnlyList<string> EmpresasParaFiltrar => EmpresasContratistas is { Count: > 0 } todas ? todas : [EmpresaContratista];
+
+    // Las razones sociales pueden coincidir. El recuento por Empresa contratista usa las participaciones de la consulta.
+    public IReadOnlyList<Guid> EmpresasContratistaIds { get; init; } = [];
 }
 
 /// <summary>
