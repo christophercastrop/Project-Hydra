@@ -171,12 +171,14 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Markup.Should().Contain("Mantenimiento industrial");
         cut.Markup.Should().Contain("Actividad");
         // Requisito legal: lo pone TALVEG, sin Editar; el propio sí se edita. Contratos: sin dato hasta B-15.
-        cut.Markup.Should().Contain("Lo pone TALVEG");
-        cut.Markup.Should().Contain("No admite No aplica");
+        var filaLegal = cut.Find($"tr[data-requisito='{ReqLegalId}']");
+        filaLegal.TextContent.Should().Contain("Lo pone TALVEG").And.Contain("No admite No aplica");
+        filaLegal.QuerySelectorAll("a[href*='?editar=']").Should().BeEmpty();
         cut.Markup.Should().Contain("5 años");
         cut.Markup.Should().Contain("Aptitud médica");
         cut.Markup.Should().Contain("1 año");
-        cut.FindAll("a[href*='?editar=']").Should().HaveCount(1);
+        cut.FindAll("a[href*='?editar=']").Should().ContainSingle()
+            .Which.GetAttribute("href").Should().EndWith($"?editar={ReqPropioId}");
         cut.Markup.Should().Contain($"/inbound/plantillas/{PlantillaId}/requisitos?anadir=true");
         cut.Markup.Should().Contain("Contratos de acceso que la usan: sin dato");
         cut.Markup.Should().NotContain("Usada en 0");
