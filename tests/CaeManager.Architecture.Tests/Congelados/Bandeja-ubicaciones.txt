@@ -212,13 +212,11 @@ src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: (nombre d
 src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: BandejaSalida = 3
 src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: BandejaSalidaEventos = 1
 src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: EventoBandejaSalida = 1
-src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: EventosBandejaSalida = 1
 src/CaeManager.Infrastructure/BandejaSalida/BandejaSalidaEventos.cs :: IBandejaSalidaEventos = 1
 # IN-42: implementación de IClavesDeBandejaSalida (lectura de las claves de idempotencia ya registradas en la bandeja de salida).
 src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: (nombre de fichero) = 1
 src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: BandejaSalida = 2
 src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: ClavesDeBandejaSalida = 1
-src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: EventosBandejaSalida = 1
 src/CaeManager.Infrastructure/BandejaSalida/ClavesDeBandejaSalida.cs :: IClavesDeBandejaSalida = 1
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: (nombre de fichero) = 1
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: BandejaSalida = 3
@@ -226,7 +224,7 @@ src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: Despa
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EstadoEventoBandejaSalida = 5
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventoBandejaSalida = 2
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventoBandejaSalidaLeido = 3
-src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventosBandejaSalida = 5
+src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: EventosBandejaSalida = 1
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: ISuscriptorEventoBandejaSalida = 2
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: ProcesamientoEventoBandejaSalida = 1
 src/CaeManager.Infrastructure/BandejaSalida/DespachadorBandejaSalida.cs :: ProcesamientosEventoBandejaSalida = 2
@@ -258,9 +256,8 @@ src/CaeManager.Infrastructure/Inbound/Persistence/EvidenciaInboundRepository.cs 
 src/CaeManager.Infrastructure/Inbound/Persistence/EvidenciaInboundRepository.cs :: bandeja = 2
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: BandejaSalida = 4
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: EventoBandejaSalida = 2
-src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: EventosBandejaSalida = 1
 src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: ProcesamientoEventoBandejaSalida = 2
-src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: ProcesamientosEventoBandejaSalida = 1
+src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.cs :: ProcesamientosEventoBandejaSalida = 2
 src/CaeManager.Infrastructure/Persistence/Configurations/EventoBandejaSalidaConfiguration.cs :: (nombre de fichero) = 1
 src/CaeManager.Infrastructure/Persistence/Configurations/EventoBandejaSalidaConfiguration.cs :: AK_EventosBandejaSalida_TenantId_Id = 1
 src/CaeManager.Infrastructure/Persistence/Configurations/EventoBandejaSalidaConfiguration.cs :: BandejaSalida = 1

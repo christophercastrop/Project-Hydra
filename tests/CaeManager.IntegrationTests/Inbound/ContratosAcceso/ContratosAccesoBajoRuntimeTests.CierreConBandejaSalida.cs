@@ -52,7 +52,7 @@ public partial class ContratosAccesoBajoRuntimeTests
             contrato.EstadoEfectivo.Should().Be(EstadoContratoAcceso.Finalizado);
             contrato.FechaCierreReal.Should().Be(fechaCierre);
 
-            var evento = await segundoCierre.EventosBandejaSalida.IgnoreQueryFilters().AsNoTracking().SingleAsync();
+            var evento = await segundoCierre.EventosIntegracion.IgnoreQueryFilters().AsNoTracking().SingleAsync();
             evento.TenantId.Should().Be(_propietario.Id);
             evento.Tipo.Should().Be(ContratoAccesoFinalizado.TipoEstable);
             evento.AgregadoId.Should().Be(contrato.Id);
@@ -67,7 +67,7 @@ public partial class ContratosAccesoBajoRuntimeTests
 
         await using var lectura = Contexto(_propietario.Id, _administrador);
         (await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contratoVigente)).FechaCierreReal.Should().Be(fechaCierre);
-        (await lectura.EventosBandejaSalida.IgnoreQueryFilters().SingleAsync()).Id.Should().Be(eventoId);
+        (await lectura.EventosIntegracion.IgnoreQueryFilters().SingleAsync()).Id.Should().Be(eventoId);
     }
 
     [Fact]
@@ -82,9 +82,9 @@ public partial class ContratosAccesoBajoRuntimeTests
             new CerrarContratoAccesoCommand(_contratoAjeno, fechaCierre))).EsExitoso.Should().BeTrue();
 
         // Sin filtro de EF ni predicado por Tenant: cada lectura tiene un evento propio como control positivo de RLS.
-        (await propietario.EventosBandejaSalida.IgnoreQueryFilters().AsNoTracking().SingleAsync())
+        (await propietario.EventosIntegracion.IgnoreQueryFilters().AsNoTracking().SingleAsync())
             .AgregadoId.Should().Be(_contratoVigente);
-        (await ajeno.EventosBandejaSalida.IgnoreQueryFilters().AsNoTracking().SingleAsync())
+        (await ajeno.EventosIntegracion.IgnoreQueryFilters().AsNoTracking().SingleAsync())
             .AgregadoId.Should().Be(_contratoAjeno);
     }
 
@@ -109,7 +109,7 @@ public partial class ContratosAccesoBajoRuntimeTests
         guardado.Version.Should().Be(versionConcurrente);
         guardado.Estado.Should().Be(EstadoContratoAcceso.Activo);
         guardado.FechaCierreReal.Should().BeNull();
-        (await lectura.EventosBandejaSalida.IgnoreQueryFilters().ToListAsync()).Should().BeEmpty();
+        (await lectura.EventosIntegracion.IgnoreQueryFilters().ToListAsync()).Should().BeEmpty();
     }
 
     private static Task<Result> CerrarAsync(

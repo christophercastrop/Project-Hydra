@@ -444,7 +444,7 @@ public class CaducidadesInboundBajoRuntimeTests
     {
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(arnes.CadenaPropietario).Options;
         await using var propietario = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), new TenantActualAmbiental());
-        return await propietario.EventosBandejaSalida.IgnoreQueryFilters().AsNoTracking()
+        return await propietario.EventosIntegracion.IgnoreQueryFilters().AsNoTracking()
             .Where(e => e.TenantId == tenantId && (tipo == null ? e.Tipo.StartsWith("Inbound.Documento") : e.Tipo == tipo))
             .ToListAsync();
     }

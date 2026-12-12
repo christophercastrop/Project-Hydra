@@ -30,6 +30,7 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var reloj = new RelojFijo(DiaDeNegocio.Hoy());
         var hoy = DiaDeNegocio.Hoy(reloj);
         var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), hoy.AddDays(-1), null, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
         var participacion = contrato.Participaciones.Single();
         var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
             Guid.Empty, Guid.NewGuid());
@@ -46,6 +47,34 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
             estado.TipoDocumentoId, fechaFutura ? hoy.AddDays(1) : hoy), CancellationToken.None);
 
         resultado.Should().Be(devuelveEstado ? new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy) : null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task El_historial_no_arrastra_un_estado_a_un_dia_fuera_de_la_vigencia_que_lo_origino(bool huboRenovacion)
+    {
+        var ultimoDia = new DateOnly(2026, 12, 7);
+        var hoy = ultimoDia.AddDays(3);
+        var reloj = new RelojFijo(hoy);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ultimoDia.AddDays(-1), ultimoDia, null);
+        contrato.VincularTenantContratista(Guid.NewGuid());
+        if (huboRenovacion)
+            contrato.Renovar(hoy.AddDays(10), Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(hoy));
+        var participacion = contrato.Participaciones.Single();
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, Guid.NewGuid());
+        var cambio = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, hoy, ultimoDia)!;
+        var contratos = new ContratosAccesoQueryContextFalso();
+        contratos.ListaContratos.Add(contrato);
+        var alcance = new AlcancePorAsignacionDeCartera(true, true, contrato.ClienteEmpresarialId, contrato.CentroId);
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(
+            new Historial(estado, cambio), contratos, alcance, new Autorizacion(CapacidadInbound.ValidarInbound), reloj);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, ultimoDia);
+
+        (await handler.Handle(consulta, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, hoy));
+        (await handler.Handle(consulta with { Fecha = ultimoDia.AddDays(1) }, CancellationToken.None)).Should().BeNull();
     }
 
     private sealed class AlcancePorAsignacionDeCartera(bool tenantEntero, bool ladoGestion, Guid clienteEmpresarialId, Guid centroId)

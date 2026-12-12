@@ -343,6 +343,15 @@ public partial class CaeManagerDbContext(
 
     IQueryable<CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound> CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext.EstadosCumplimientoInbound => EstadosCumplimientoInbound;
     IQueryable<CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound> CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundQueryContext.CambiosCumplimientoInbound => CambiosCumplimientoInbound;
+    Task<List<CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.AvisoDeVeredictoInbound>> CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.LeerAvisosDeVeredictoAsync(
+        Guid contratoId, string suscriptor, CancellationToken cancellationToken) =>
+        EventosIntegracion.AsNoTracking().Where(e => e.AgregadoId == contratoId
+            && e.Tipo == CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.RecalcularCumplimientoInbound.TipoPorVeredicto)
+            .Select(e => new CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.AvisoDeVeredictoInbound(
+                e.Id, e.VersionEsquema, e.OcurridoEnUtc, e.Payload,
+                ProcesamientosEventoBandejaSalida.Where(p => p.EventoId == e.Id && p.Suscriptor == suscriptor)
+                    .Select(p => (DateTime?)p.ProcesadoEnUtc).FirstOrDefault()))
+            .ToListAsync(cancellationToken);
     void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.EstadoCumplimientoInbound estado) => EstadosCumplimientoInbound.Add(estado);
     void CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento.IEstadoCumplimientoInboundContext.Agregar(CaeManager.Domain.Inbound.Cumplimiento.CambioCumplimientoInbound cambio) => CambiosCumplimientoInbound.Add(cambio);
 
@@ -420,7 +429,7 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.EstadoMaterializado.EstadoEntidad> EstadosEntidad => Set<CaeManager.Domain.EstadoMaterializado.EstadoEntidad>();
     public DbSet<CaeManager.Domain.EstadoMaterializado.VersionEstadoTenant> VersionesEstadoTenant => Set<CaeManager.Domain.EstadoMaterializado.VersionEstadoTenant>();
     public DbSet<CaeManager.Domain.EstadoMaterializado.RecalculoPendiente> RecalculosPendientes => Set<CaeManager.Domain.EstadoMaterializado.RecalculoPendiente>();
-    public DbSet<CaeManager.Domain.BandejaSalida.EventoBandejaSalida> EventosBandejaSalida => Set<CaeManager.Domain.BandejaSalida.EventoBandejaSalida>();
+    public DbSet<CaeManager.Domain.BandejaSalida.EventoBandejaSalida> EventosIntegracion => Set<CaeManager.Domain.BandejaSalida.EventoBandejaSalida>();
     public DbSet<CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida> ProcesamientosEventoBandejaSalida => Set<CaeManager.Domain.BandejaSalida.ProcesamientoEventoBandejaSalida>();
     IQueryable<CaeManager.Domain.EstadoMaterializado.EstadoEntidad> CaeManager.Application.EstadoMaterializado.IEstadoMaterializadoQueryContext.EstadosEntidad => EstadosEntidad;
     IQueryable<CaeManager.Domain.EstadoMaterializado.EstadoRequisito> CaeManager.Application.EstadoMaterializado.IEstadoMaterializadoQueryContext.EstadosRequisito => EstadosRequisito;
