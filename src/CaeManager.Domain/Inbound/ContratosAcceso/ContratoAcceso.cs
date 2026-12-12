@@ -54,12 +54,23 @@ namespace CaeManager.Domain.Inbound.ContratosAcceso;
 /// solapados no se prohíben, como en Proyecto (varios Proyectos abiertos en un Centro).
 /// </para>
 /// </summary>
-public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
+public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesSensiblesAuditoria
 {
     public const int LongitudMaximaNotas = 1000;
 
     /// <summary>Longitud del código ISO 3166-1 alfa-2 de <see cref="PaisEmpresaContratista"/>.</summary>
     public const int LongitudPais = 2;
+
+    /// <summary>Longitud máxima de <see cref="ContactoNombre"/>.</summary>
+    public const int LongitudMaximaContactoNombre = 200;
+
+    /// <summary>Longitud máxima de <see cref="ContactoCorreo"/>: la de un correo de la ficha de Empresa (RFC 5321).</summary>
+    public const int LongitudMaximaContactoCorreo = 254;
+
+    // El nombre y el correo del contacto de la Empresa contratista son datos personales de un tercero: el historial conserva
+    // que se fijaron, quién y cuándo, nunca el valor (mismo criterio que el contacto de la Visita 360 y de la ficha de Empresa).
+    IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(ContactoNombre), nameof(ContactoCorreo)];
 
     private readonly List<HistorialVigenciaContrato> _historialVigencia = [];
     private readonly List<ParticipacionContratoAcceso> _participaciones = [];
@@ -98,6 +109,22 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
     /// <see cref="FijarPaisEmpresaContratista"/>.
     /// </summary>
     public string? PaisEmpresaContratista { get; private set; }
+
+    /// <summary>
+    /// Nombre de la persona de contacto de la Empresa contratista en el alta de este contrato (B-06; DECISION_LOG 2026-11-13,
+    /// «el contacto de la Empresa contratista es obligatorio en el alta»). Va siempre con <see cref="ContactoCorreo"/>: los dos o
+    /// ninguno, y la base lo repite con un CHECK. Obligatorio en las altas nuevas (lo exige <c>CrearContratoAccesoCommand</c>);
+    /// nulo en los contratos dados de alta antes de esta columna. Vive en el contrato y no en la Empresa contraparte (decisión
+    /// de B-08). Es un dato personal de un tercero: no llega en claro al historial de auditoría
+    /// (<see cref="IPropiedadesSensiblesAuditoria"/>). Ver <see cref="EstablecerContacto"/>.
+    /// </summary>
+    public string? ContactoNombre { get; private set; }
+
+    /// <summary>
+    /// Correo de la persona de contacto de la Empresa contratista en el alta (ver <see cref="ContactoNombre"/>). Si ninguna
+    /// organización de TALVEG tiene el CIF de la Empresa contratista, es a quien se invita a darse de alta (B-08).
+    /// </summary>
+    public string? ContactoCorreo { get; private set; }
 
     /// <summary>
     /// El Tenant de la Empresa contratista (Inbound M1, PR 2): el otro extremo del contrato, donde viven los Documentos
@@ -383,6 +410,35 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia
 
         PaisEmpresaContratista = normalizado;
         return true;
+    }
+
+    /// <summary>
+    /// Fija el contacto de la Empresa contratista del alta (<see cref="ContactoNombre"/> y <see cref="ContactoCorreo"/>), los
+    /// dos a la vez y recortados. Solo en un contrato abierto, como <see cref="FijarPaisEmpresaContratista"/>. El correo ha de
+    /// cumplir <see cref="CorreoDeContacto.TieneFormatoValido"/>, la misma regla que aplican el validador y el handler del
+    /// comando; las longitudes se miden, como allí, sobre el valor recortado.
+    /// </summary>
+    public void EstablecerContacto(string nombre, string correo)
+    {
+        ExigirEstado("fijar el contacto de la Empresa contratista",
+            EstadoContratoAcceso.PendienteDeConfirmar, EstadoContratoAcceso.Activo, EstadoContratoAcceso.Suspendido);
+        // Se normalizan los dos antes de asignar: si uno no vale, el contrato no queda con el contacto a medias.
+        var nombreNormalizado = NormalizarContacto(nombre, LongitudMaximaContactoNombre, nameof(nombre));
+        var correoNormalizado = NormalizarContacto(correo, LongitudMaximaContactoCorreo, nameof(correo));
+        if (!CorreoDeContacto.TieneFormatoValido(correoNormalizado))
+            throw new ArgumentException("El correo del contacto de la Empresa contratista no es una dirección válida.", nameof(correo));
+        ContactoNombre = nombreNormalizado;
+        ContactoCorreo = correoNormalizado;
+    }
+
+    private static string NormalizarContacto(string valor, int longitudMaxima, string parametro)
+    {
+        if (string.IsNullOrWhiteSpace(valor))
+            throw new ArgumentException("El contacto de la Empresa contratista lleva nombre y correo.", parametro);
+        var recortado = valor.Trim();
+        if (recortado.Length > longitudMaxima)
+            throw new ArgumentException($"El contacto de la Empresa contratista admite como mucho {longitudMaxima} caracteres.", parametro);
+        return recortado;
     }
 
     private static string? NormalizarPais(string? pais)
