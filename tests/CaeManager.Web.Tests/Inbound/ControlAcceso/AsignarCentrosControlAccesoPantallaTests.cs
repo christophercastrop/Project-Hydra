@@ -92,6 +92,13 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
 
         public TaskCompletionSource? RetenerAsignadosDePrimeraCuenta { get; set; }
 
+        /// <summary>Si se fija, la lectura de asignados de la primera cuenta, al soltarse, falla con una excepción que no es de
+        /// cancelación (un error de base de datos que llega después de cambiar de cuenta).</summary>
+        public bool AsignadosDePrimeraCuentaFallanAlSoltar { get; set; }
+
+        /// <summary>Si se fija, la lectura de la primera cuenta no responde hasta que se complete, aunque se cancele.</summary>
+        public TaskCompletionSource? RetenerCuentaDePrimeraCuenta { get; set; }
+
         /// <summary>Si se fija, el guardado no responde hasta que se complete: para ver la pantalla guardando.</summary>
         public TaskCompletionSource? RetenerGuardado { get; set; }
 
@@ -138,7 +145,15 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
             // Conserva la respuesta original aunque la consulta ignore la cancelación al navegar.
             if (request is ObtenerCentrosDeControlAccesoDeUsuarioQuery consulta && consulta.UsuarioId == UsuarioId
                 && RetenerAsignadosDePrimeraCuenta is { } espera)
+            {
                 await espera.Task;
+                if (AsignadosDePrimeraCuentaFallanAlSoltar)
+                    throw new InvalidOperationException("fallo tardío de prueba");
+            }
+
+            if (request is ObtenerCuentaUsuarioQuery lectura && lectura.UsuarioId == UsuarioId
+                && RetenerCuentaDePrimeraCuenta is { } cuentaRetenida)
+                await cuentaRetenida.Task;
             return (TResponse)respuesta;
         }
 
@@ -548,12 +563,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         _mediador.RetenerCentros = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var otra = PrepararSegundaCuenta();
         cut.Render(p => p.Add(c => c.UsuarioId, otra));
-        // El registro de la lectura de Centros de B no repinta, así que se espera por sondeo y no por render.
-        await Task.Run(async () =>
-        {
-            while (Enviadas<ObtenerCentrosParaSelectorQuery>().Count < 2)
-                await Task.Delay(10);
-        }).WaitAsync(Plazo);
+        await EsperarRegistroAsync(() => Enviadas<ObtenerCentrosParaSelectorQuery>().Count == 2);
         var renders = cut.RenderCount;
         await cut.InvokeAsync(_mediador.RetenerAsignadosDePrimeraCuenta.SetResult);
         await cut.WaitForStateAsync(() => cut.RenderCount > renders, Plazo);
@@ -566,6 +576,89 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         Titulo(cut).Should().Contain("Lucía Vidal");
         EstaMarcada(cut, Huesca).Should().BeTrue();
         EstaMarcada(cut, Zaragoza).Should().BeFalse("las asignaciones de A no entran en la selección de B");
+    }
+
+    // El registro de una petición en el doble no repinta la pantalla, así que se espera por sondeo con plazo y no por render.
+    private static Task EsperarRegistroAsync(Func<bool> condicion) =>
+        Task.Run(async () =>
+        {
+            while (!condicion())
+                await Task.Delay(10);
+        }).WaitAsync(Plazo);
+
+    // Mutación: que el guardado de A, al responder tarde, dé por terminado el guardado de B, que sigue en vuelo.
+    [Fact]
+    public async Task El_guardado_tardio_de_A_no_desbloquea_el_guardado_en_vuelo_de_B()
+    {
+        var guardadoA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.RetenerGuardado = guardadoA;
+        _mediador.GuardadoIgnoraCancelacion = true;
+        _mediador.RespuestaGuardar = Result.Fallo(Error.Crear("ControlAcceso.Otro", "No se pudo guardar."));
+        var cut = await AbrirAsync();
+        await AlternarAsync(cut, Zaragoza, true);
+        var guardadoDeA = PulsarAsync(Guardar(cut));
+        await _mediador.EntroAsync<AsignarCentrosControlAccesoCommand>();
+
+        var otra = PrepararSegundaCuenta();
+        cut.Render(p => p.Add(c => c.UsuarioId, otra));
+        await cut.WaitForStateAsync(() => Casillas(cut).Count == 3, Plazo);
+        var guardadoB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.RetenerGuardado = guardadoB;
+        await AlternarAsync(cut, Calatayud, true);
+        var guardadoDeB = PulsarAsync(Guardar(cut));
+        await EsperarRegistroAsync(() => Enviadas<AsignarCentrosControlAccesoCommand>().Count == 2);
+
+        await cut.InvokeAsync(guardadoA.SetResult);
+        await guardadoDeA.WaitAsync(Plazo);
+        Casillas(cut).Should().OnlyContain(c => c.HasAttribute("disabled"), "el guardado de B sigue en vuelo");
+        await cut.InvokeAsync(() => cut.FindComponent<ModalFormulario>().Instance.OnGuardar.InvokeAsync()).WaitAsync(Plazo);
+        Enviadas<AsignarCentrosControlAccesoCommand>().Should().HaveCount(2, "sin una segunda orden de B mientras la primera sigue en vuelo");
+
+        await cut.InvokeAsync(guardadoB.SetResult);
+        await guardadoDeB.WaitAsync(Plazo);
+        Enviadas<AsignarCentrosControlAccesoCommand>().Select(o => o.UsuarioId).Should().Equal(UsuarioId, otra);
+    }
+
+    // Mutación: publicar en B la cuenta A, leída tarde (su nombre en el título, o seguir leyendo sus Centros).
+    [Fact]
+    public async Task La_cuenta_leida_tarde_de_A_no_cambia_el_titulo_de_B_ni_sigue_leyendo()
+    {
+        _mediador.RetenerCuentaDePrimeraCuenta = new();
+        var cut = await AbrirAsync(esperarCarga: false);
+        await _mediador.EntroAsync<ObtenerCuentaUsuarioQuery>();
+
+        var otra = PrepararSegundaCuenta();
+        cut.Render(p => p.Add(c => c.UsuarioId, otra));
+        await cut.WaitForStateAsync(() => Casillas(cut).Count == 3, Plazo);
+        var renders = cut.RenderCount;
+        await cut.InvokeAsync(_mediador.RetenerCuentaDePrimeraCuenta.SetResult);
+        await cut.WaitForStateAsync(() => cut.RenderCount > renders, Plazo);
+
+        Titulo(cut).Should().Contain("Lucía Vidal").And.NotContain(Persona);
+        AlertaDelFormulario(cut).Should().BeNull();
+        Enviadas<ObtenerCentrosParaSelectorQuery>().Should().ContainSingle("solo lee Centros la cuenta abierta");
+        Enviadas<ObtenerCentrosDeControlAccesoDeUsuarioQuery>().Select(c => c.UsuarioId).Should().Equal(otra);
+    }
+
+    // Mutación: enseñar en B el error de una lectura de A que falla después de cambiar de cuenta.
+    [Fact]
+    public async Task Un_fallo_tardio_de_la_lectura_de_A_no_ensena_error_en_B()
+    {
+        _mediador.RetenerAsignadosDePrimeraCuenta = new();
+        _mediador.AsignadosDePrimeraCuentaFallanAlSoltar = true;
+        var cut = await AbrirAsync(esperarCarga: false);
+        await _mediador.EntroAsync<ObtenerCentrosDeControlAccesoDeUsuarioQuery>();
+
+        var otra = PrepararSegundaCuenta();
+        cut.Render(p => p.Add(c => c.UsuarioId, otra));
+        await cut.WaitForStateAsync(() => Casillas(cut).Count == 3, Plazo);
+        var renders = cut.RenderCount;
+        await cut.InvokeAsync(_mediador.RetenerAsignadosDePrimeraCuenta.SetResult);
+        await cut.WaitForStateAsync(() => cut.RenderCount > renders, Plazo);
+
+        AlertaDelFormulario(cut).Should().BeNull();
+        Casillas(cut).Should().HaveCount(3).And.OnlyContain(c => !c.HasAttribute("disabled"));
+        EstaMarcada(cut, Huesca).Should().BeTrue();
     }
 
     // Mutación: tratar CambioConcurrente como un error reintentable con la misma selección.
