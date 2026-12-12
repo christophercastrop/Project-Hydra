@@ -492,7 +492,9 @@ public class CentroInboundPantallasTests : BunitContext
     {
         ContratoAccesoDto Vinculado(Guid empresa) => Contrato() with
         {
-            Id = Guid.NewGuid(), EmpresaContratistaId = empresa, Vinculado = true,
+            Id = Guid.NewGuid(),
+            EmpresaContratistaId = empresa,
+            Vinculado = true,
             Participaciones = [new(Guid.NewGuid(), empresa, EstadoParticipacionContrato.Activa, new DateOnly(2020, 1, 1), null)],
         };
         var primero = Vinculado(EmpresaId);
@@ -530,7 +532,10 @@ public class CentroInboundPantallasTests : BunitContext
         var alta = new DateOnly(2020, 1, 1);
         ContratoAccesoDto Con(Guid empresa, bool vigente = true, bool vinculado = true, params Guid[] tambien) => Contrato() with
         {
-            Id = Guid.NewGuid(), EmpresaContratistaId = empresa, Vinculado = vinculado, VigenteHoy = vigente,
+            Id = Guid.NewGuid(),
+            EmpresaContratistaId = empresa,
+            Vinculado = vinculado,
+            VigenteHoy = vigente,
             Participaciones =
             [
                 new(Guid.NewGuid(), empresa, EstadoParticipacionContrato.Activa, alta, null),
