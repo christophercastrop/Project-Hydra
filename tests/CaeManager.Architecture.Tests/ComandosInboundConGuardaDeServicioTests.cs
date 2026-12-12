@@ -39,14 +39,6 @@ public class ComandosInboundConGuardaDeServicioTests
         ["CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales.RotarClaveFirmaCredencialesCommand"] =
             "Plano de Plataforma; Actor de Plataforma TALVEG con AdminPlataforma global, fuera de Sesión Privilegiada; " +
             "sin papel de negocio",
-        ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.AsignarTrabajadoresAutorizacion.AsignarTrabajadoresAutorizacionCommand"] =
-            "Lado del Tenant TEC (DN-2): del marcador lo eximió que también lo hacía el Operador CAE externo que lo opera en Outbound, y la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec; desde B9-2 exige además rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, así que el Operador CAE externo ya no lo hace",
-        ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.ConcederAutorizacionLectura.ConcederAutorizacionLecturaCommand"] =
-            "Lado del Tenant TEC (DN-2): del marcador lo eximió que también lo hacía el Operador CAE externo que lo opera en Outbound, y la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec; desde B9-2 exige además rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, así que el Operador CAE externo ya no lo hace",
-        ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.RetirarTrabajadorAutorizacion.RetirarTrabajadorAutorizacionCommand"] =
-            "Lado del Tenant TEC (DN-2): del marcador lo eximió que también lo hacía el Operador CAE externo que lo opera en Outbound, y la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec; desde B9-2 exige además rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, así que el Operador CAE externo ya no lo hace",
-        ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.RevocarAutorizacionLectura.RevocarAutorizacionLecturaCommand"] =
-            "Lado del Tenant TEC (DN-2): del marcador lo eximió que también lo hacía el Operador CAE externo que lo opera en Outbound, y la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec; desde B9-2 exige además rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, así que el Operador CAE externo ya no lo hace",
         ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec.SubirDocumentoRequerimientoTecCommand"] =
             "Lado del Tenant TEC (DN-2): lo hace su Administrador propio o el Operador CAE externo que lo opera en Outbound; con el marcador, la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec",
         ["CaeManager.Application.Inbound.InformacionCentro.AcusarInformacionCentroCommand"] =
@@ -56,13 +48,13 @@ public class ComandosInboundConGuardaDeServicioTests
             "lo autorizan ParticipanteTec y el rol efectivo Administrador; la consulta de cartera se conserva como defensa en profundidad, pero con rol Administrador el alcance es total y no recorta",
         // B-09b: el consentimiento único y la revocación por Tenant TCE son del lado del Tenant TEC, como las autorizaciones M1.
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura.DarConsentimientoLecturaCommand"] =
-            "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC (B9-2)",
+            "Lado del Tenant TEC (DN-2): lo autoriza IAutorizacionInbound con ParticipanteTec, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC (B9-2)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura.RevocarConsentimientoLecturaCommand"] =
-            "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC (B9-2)",
+            "Lado del Tenant TEC (DN-2): lo autoriza IAutorizacionInbound con ParticipanteTec, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC (B9-2)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce.RevocarLecturaTenantTceCommand"] =
-            "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC (B9-2)",
+            "Lado del Tenant TEC (DN-2): lo autoriza IAutorizacionInbound con ParticipanteTec, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC (B9-2)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce.RestablecerLecturaTenantTceCommand"] =
-            "Lado del Tenant TEC (DN-2), como ConcederAutorizacionLecturaCommand: lo autoriza IAutorizacionInbound con ParticipanteTec, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC (B9-2)",
+            "Lado del Tenant TEC (DN-2): lo autoriza IAutorizacionInbound con ParticipanteTec, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC (B9-2)",
         // B-09b, PR 2: decidir un contrato de acceso o el par y asignar o retirar Trabajadores también son del lado del Tenant TEC.
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec.DecidirContratoAccesoTecCommand"] =
             "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2); la función de la base repite la cuenta propia",
