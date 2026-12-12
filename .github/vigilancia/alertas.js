@@ -208,17 +208,23 @@ const MARCADOR_CVES = /<!-- vigilancia-cves: ([A-Za-z0-9._,:-]*) -->/;
 const claveAnunciada = (cve) => (cve.severidad === 'CRITICAL' ? `${cve.clave}:C` : cve.clave);
 const FILA_DE_CVE = /^\| \[?([^\]|]+?)\]?(?:\(https:[^)]*\))? \| (CRITICAL|HIGH) \| /;
 
-// Filas de la tabla que escribió este módulo en la issue abierta: se conservan cuando hoy no
-// se ha podido mirar algún objetivo de la imagen (no mirar no es haberlo corregido).
-function filasAnteriores(cuerpo, conEntorno) {
-  const columnas = conEntorno ? 4 : 3;
+const sinRevision = (nombre) => String(nombre).replace(/\s*\([0-9a-f]{7}\)\s*$/, '');
+
+// Filas de la tabla que escribió este módulo en la issue abierta que hoy no se pueden dar por
+// corregidas: las atribuidas («Dónde») a un objetivo que no se ha podido mirar. La fila queda
+// atribuida solo a esos, así desaparece en cuanto se miren. Una fila sin «Dónde» (la tabla
+// anterior era de un solo objetivo) se atribuye a todo lo no mirado.
+function filasAnteriores(cuerpo, sinEscanear) {
+  const pendientes = sinEscanear.map((n) => escaparCelda(sinRevision(n)));
   return String(cuerpo)
     .split(/\r?\n/)
     .flatMap((linea) => {
       const m = FILA_DE_CVE.exec(linea);
       if (!m) return [];
-      const celdas = linea.slice(2, -2).split(' | ').slice(0, columnas);
-      while (celdas.length < columnas) celdas.push('');
+      const celdas = linea.slice(2, -2).split(' | ');
+      const donde = celdas.length > 3 ? celdas[3].split(', ').filter((n) => pendientes.includes(sinRevision(n))) : pendientes;
+      if (donde.length === 0) return [];
+      celdas.splice(3, celdas.length, donde.join(', '));
       return [{ clave: claveSegura(m[1]), id: m[1], severidad: m[2], fila: `| ${celdas.join(' | ')} |` }];
     });
 }
@@ -309,8 +315,9 @@ function planificarImagenes({ existentes, grupos, completo }) {
     for (const d of sobrantes) plan.duplicadas.push({ number: d.number, de: principal.number });
     let vista = grupo;
     if (principal && !grupo.completo && grupo.cves.length > 0) {
-      const hoy = new Set(grupo.cves.map((c) => c.clave));
-      const conservadas = filasAnteriores(principal.body, grupo.nombres.length > 1).filter((c) => !hoy.has(c.clave));
+      // La clave de hoy se saca igual que la de una fila: del identificador ya escapado.
+      const hoy = new Set(grupo.cves.map((c) => claveSegura(escaparCelda(c.id, 100))));
+      const conservadas = filasAnteriores(principal.body, grupo.sinEscanear).filter((c) => !hoy.has(c.clave));
       vista = { ...grupo, cves: ordenarCves([...grupo.cves, ...conservadas]) };
     }
     if (grupo.cves.length === 0) {

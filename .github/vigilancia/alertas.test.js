@@ -156,6 +156,15 @@ test('con la aplicación a medio mirar se conservan las filas de lo no escaneado
   assert.deepEqual(otra.actualizar, []);
 });
 
+test('lo corregido en un objetivo que sí se ha mirado desaparece aunque falte el otro', () => {
+  const staging = (ids) => ({ nombre: 'caemanager staging (abc1234)', estado: 'ok', informe: informe(ids.map((id) => vuln(id, 'HIGH'))) });
+  const sinProduccion = (ids) => v.agruparPorImagen([{ nombre: 'caemanager producción', estado: 'ausente' }, staging(ids)]);
+  const [antes] = sinProduccion(['CVE-2026-0001', 'CVE-2026-0002']);
+  const [{ alerta }] = porImagen([abierta(7, antes)], sinProduccion(['CVE-2026-0002']), false).actualizar;
+  assert.ok(!alerta.cuerpo.includes('CVE-2026-0001'));
+  assert.ok(alerta.cuerpo.includes('[CVE-2026-0002]'));
+});
+
 test('una imagen fuera del inventario se cierra solo con el escaneo completo; las issues por CVE antiguas no se tocan', () => {
   const [g] = unaImagen([vuln('CVE-2026-0001', 'HIGH')], 'redis:7');
   const antigua = { number: 9, state: 'open', title: 'x', body: v.marcador('imagenes', 'CVE-2026-0001') };
