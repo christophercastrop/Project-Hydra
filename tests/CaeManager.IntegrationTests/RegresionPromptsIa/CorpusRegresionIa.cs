@@ -28,7 +28,7 @@ public sealed record DocumentoCorpusIa(
     IReadOnlyDictionary<string, string> CamposQueDebenContener);
 
 /// <summary>
-/// Corpus deliberadamente pequeño (5 documentos) y fijo: crecerlo es barato
+/// Corpus deliberadamente pequeño (6 documentos) y fijo: crecerlo es barato
 /// cuando haga falta, pero el valor de la suite es que corra rápido en cada
 /// cambio de prompt/modelo, no cubrir cada tipo de documento del catálogo.
 /// Cada entrada ejercita una regla distinta del prompt maestro (ver
@@ -105,15 +105,42 @@ public static class CorpusRegresionIa
                 ["articuloLey"] = "19"
             }),
 
-        // Lleva filas de trabajadores a propósito: una relación nominal sin relación es un
-        // documento incompleto, y una confianza baja ante él sería un acierto del modelo, no
-        // una regresión. Los documentos 00000001R a 00000003A no son de nadie.
         new DocumentoCorpusIa(
             Nombre: "RNT de empresa",
             TipoEsperado: "RNT",
             Texto: """
                 TESORERÍA GENERAL DE LA SEGURIDAD SOCIAL (SIMULACIÓN)
-                RELACIÓN NOMINAL DE TRABAJADORES (RNT)
+                RELACIÓN NOMINAL DE TRABAJADORES (RNT) — MODELO TC2
+
+                Empresa: Construcciones Ejemplo S.L.
+                CIF: B12345678
+                Código de cuenta de cotización: 28/1234567/89
+                Periodo de liquidación: Enero 2026
+
+                Documento generado electrónicamente por el Sistema RED.
+                Fecha de generación: 05/02/2026
+                """,
+            ConfianzaMinimaEsperada: 60,
+            CamposExactos: new Dictionary<string, string>
+            {
+                ["cifEmpresa"] = "B12345678",
+                ["fechaEmision"] = "2026-02-05"
+            },
+            CamposQueDebenContener: new Dictionary<string, string>
+            {
+                ["nombreEmpresa"] = "Construcciones Ejemplo"
+            }),
+
+        // Pareja del caso anterior: el mismo RNT con sus trabajadores. El anterior es solo la
+        // cabecera y en su primera ejecución con clave real dio confianza 55. Si cae solo él,
+        // pesa lo que le falta al documento; si caen los dos, hay que mirar el prompt o el
+        // modelo. Los documentos 00000001R a 00000003A son de prueba.
+        new DocumentoCorpusIa(
+            Nombre: "RNT de empresa con trabajadores",
+            TipoEsperado: "RNT",
+            Texto: """
+                TESORERÍA GENERAL DE LA SEGURIDAD SOCIAL (SIMULACIÓN)
+                RELACIÓN NOMINAL DE TRABAJADORES (RNT) — MODELO TC2
 
                 Empresa: Construcciones Ejemplo S.L.
                 CIF: B12345678
