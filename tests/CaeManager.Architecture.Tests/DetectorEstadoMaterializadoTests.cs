@@ -177,6 +177,7 @@ public class DetectorEstadoMaterializadoTests
             "InstantaneaDeLectura.cs",                 // foto REPEATABLE READ de solo lectura (la base lo hace cumplir): no puede escribir entradas del cálculo
             "PilotoOutboundSeeder.cs",                 // siembra (en el arranque y en el modo CLI, dentro del ámbito «sin recálculo», que encola sus Tenants al cerrar)
             "ParticipanteTecDemoSeeder.cs",            // siembra del CIF del Tenant propietario de la demo Inbound (DN-1): las tres altas de CifsPropietarioTenant en una transacción; no toca entradas
+            "ConfirmacionAsignacionesDemoSeeder.cs",   // siembra: un solo ExecuteUpdate sobre AsignacionesTrabajadorContratoAcceso, que no es entrada del cálculo, sin SaveChanges dentro; la transacción solo deshace el lote del Tenant TEC si hay conflicto
             "TrabajoAnalisisDocumentoRepository.cs",   // reclama un trabajo de IA; no toca entradas
             "GeneradorExportacionCompletaHostedService.cs", // reclama una solicitud de exportación (#2008) y abre la foto de solo lectura del núcleo; no toca entradas
             "EventoWebhookRepository.cs",              // registra un webhook; no toca entradas
