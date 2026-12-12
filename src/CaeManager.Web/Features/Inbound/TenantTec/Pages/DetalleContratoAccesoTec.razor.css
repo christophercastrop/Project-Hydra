@@ -43,3 +43,26 @@
     justify-content: flex-end;
     color: var(--color-text-muted);
 }
+
+/* Motivo escrito de «Retirar asignación» deshabilitado (tablero 4): una sola vez sobre la tabla, no en cada fila. */
+.ct-nota {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-info-500);
+    border-radius: var(--radius-md);
+    background: var(--color-info-50);
+    color: var(--color-text);
+}
+
+.ct-acciones {
+    white-space: nowrap;
+}
+
+/* Terciaria destructiva de fila: el DS no tiene variante fantasma destructiva, así que «accion-fila-enlace» (acento) cede el color
+   al token de peligro. Ambas llevan !important, gana la más específica (esta lleva además el atributo de aislamiento). */
+.ct-retirar {
+    color: var(--color-danger-700) !important;
+}

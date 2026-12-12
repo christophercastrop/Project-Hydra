@@ -1080,4 +1080,79 @@
   <data name="IcFirmar" xml:space="preserve">
     <value>Signar informació</value>
   </data>
+  <data name="RaRetirarAsignacion" xml:space="preserve">
+    <value>Retirar assignació</value>
+  </data>
+  <data name="RaRetirarA" xml:space="preserve">
+    <value>Retirar assignació de {0}</value>
+  </data>
+  <data name="RaRetirando" xml:space="preserve">
+    <value>Retirant…</value>
+  </data>
+  <data name="RaRetirandoEstado" xml:space="preserve">
+    <value>Retirant l&apos;assignació…</value>
+  </data>
+  <data name="RaSobretituloConfirmada" xml:space="preserve">
+    <value>Assignació confirmada</value>
+  </data>
+  <data name="RaTitulo" xml:space="preserve">
+    <value>Vols retirar {0} d&apos;aquest contracte?</value>
+  </data>
+  <data name="RaAvisoConfirmadaDestacado" xml:space="preserve">
+    <value>{0} deixarà de llegir els seus documents per aquest contracte.</value>
+  </data>
+  <data name="RaAvisoConfirmadaResto" xml:space="preserve">
+    <value>Si la tornes a assignar, serà una assignació nova i haurà de confirmar-la una altra vegada.</value>
+  </data>
+  <data name="RaAvisoPendiente" xml:space="preserve">
+    <value>{0} deixarà de veure aquesta assignació entre les que té per decidir. Pots assignar-lo una altra vegada quan vulguis.</value>
+  </data>
+  <data name="RaDatoContrato" xml:space="preserve">
+    <value>Contracte</value>
+  </data>
+  <data name="RaExitoConfirmada" xml:space="preserve">
+    <value>Has retirat {0} d&apos;aquest contracte. {1} ja no llegeix els seus documents per aquest contracte.</value>
+  </data>
+  <data name="RaExitoPendiente" xml:space="preserve">
+    <value>Has retirat {0} d&apos;aquest contracte.</value>
+  </data>
+  <data name="RaYaRetirada" xml:space="preserve">
+    <value>Aquesta assignació ja estava retirada. No s&apos;ha canviat res.</value>
+  </data>
+  <data name="RaErrNoEncontrada" xml:space="preserve">
+    <value>No trobem aquesta assignació. Actualitza la pàgina.</value>
+  </data>
+  <data name="RaSoloAdministrador" xml:space="preserve">
+    <value>Només l&apos;Administrador de {0}, amb el seu propi compte, pot retirar assignacions.</value>
+  </data>
+  <data name="RaSoloAdministradorSinNombre" xml:space="preserve">
+    <value>Només l&apos;Administrador de la teva Empresa contractista, amb el seu propi compte, pot retirar assignacions.</value>
+  </data>
+  <data name="RaPideselo" xml:space="preserve">
+    <value>Demana-ho a l&apos;Administrador de {0}.</value>
+  </data>
+  <data name="RaPideseloSinNombre" xml:space="preserve">
+    <value>Demana-ho a l&apos;Administrador de la teva Empresa contractista.</value>
+  </data>
+  <data name="RaErrFallo" xml:space="preserve">
+    <value>No hem pogut retirar l&apos;assignació. No s&apos;ha canviat res. Torna-ho a provar.</value>
+  </data>
+  <data name="RaErrFalloMotivo" xml:space="preserve">
+    <value>No hem pogut retirar l&apos;assignació. No s&apos;ha canviat res. {0}</value>
+  </data>
+  <data name="RaInciertoTitulo" xml:space="preserve">
+    <value>No hem pogut confirmar si s&apos;ha retirat l&apos;assignació.</value>
+  </data>
+  <data name="RaInciertoTexto" xml:space="preserve">
+    <value>Comprova a la taula si continua assignada abans de tornar-ho a provar.</value>
+  </data>
+  <data name="RaRechazada" xml:space="preserve">
+    <value>Rebutjada</value>
+  </data>
+  <data name="RaRechazadaEl" xml:space="preserve">
+    <value>Rebutjada el {0}</value>
+  </data>
+  <data name="RaRechazadaAccion" xml:space="preserve">
+    <value>Per tornar-la a incloure, assigna-la de nou</value>
+  </data>
 </root>

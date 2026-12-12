@@ -10,12 +10,13 @@
 @using Microsoft.Extensions.Logging
 @inject IAsignacionesContratoTenantTec Asignaciones
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject ToastService Toasts
 @inject NavigationManager Navegacion
 @inject IServiceProvider Servicios
 @inject ILogger<DetalleContratoAccesoTec> Registro
 
 @* Maqueta «Acceso a Centros · confirmar, asignar y emitir» (2026-12-05), tablero 2.1 (contrato de acceso con «Asignar
-   Trabajadores»). Lo que el Tenant TEC todavía no puede leer no se pinta: el máximo del contrato (tarjeta «Trabajadores
+   Trabajadores»), y maqueta «Retirar un Trabajador del contrato» (tablero 4: «Retirar asignación» en la fila). Lo que el Tenant TEC todavía no puede leer no se pinta: el máximo del contrato (tarjeta «Trabajadores
    asignados» y aviso de 2.3), «Requisitos del Centro», la columna «Acceso hoy» y las pestañas distintas de Trabajadores. *@
 <LimiteDeErrores Pagina="this">
 <PageTitle>@TituloPagina — @Marca.Nombre</PageTitle>
@@ -70,6 +71,15 @@
                             Pista="@Textos["AcTarjetaPendientesDetalle"]" />
         </div>
 
+        @* Tablero 4: quien no es Administrador con su propia cuenta ve «Retirar asignación» deshabilitado y el motivo escrito. La
+           autoridad real es la del Command: esto solo decide qué enseña la pantalla. *@
+        @if (!_puedeRetirar && d.Asignaciones.Any(a => !a.Rechazada))
+        {
+            <div class="ct-nota" role="note" id="@IdMotivoRetirar" data-sin-autoridad-retirar>
+                <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@SoloAdministrador(d)</span>
+            </div>
+        }
+
         <section class="ct-lista" aria-label="@Textos["AcSeccionAsignados"]">
             <table class="tabla-datos">
                 <thead>
@@ -77,6 +87,7 @@
                         <th scope="col">@Textos["AcColTrabajador"]</th>
                         <th scope="col">@Textos["AcColDocumento"]</th>
                         <th scope="col">@Textos["AcColAsignacion"]</th>
+                        <th scope="col">@Textos["McColAcciones"]</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -91,13 +102,35 @@
                             </td>
                             <td class="ct-cifras">@Documento(a)</td>
                             <td>
-                                @if (a.Confirmada)
+                                @if (a.Rechazada)
+                                {
+                                    <Badge Tono="TonoBadge.Peligro">@Textos["RaRechazada"]</Badge>
+                                    @if (a.RechazadaEl is { } rechazadaEl)
+                                    {
+                                        <span class="ct-secundaria">@Textos["RaRechazadaEl", PresentacionTenantTec.Fecha(rechazadaEl)]</span>
+                                    }
+                                }
+                                else if (a.Confirmada)
                                 {
                                     <span class="ct-secundaria">@Textos["AcAsignado"]</span>
                                 }
                                 else
                                 {
                                     <Badge Tono="TonoBadge.Neutro">@Textos["AcPendienteConfirmar"]</Badge>
+                                }
+                            </td>
+                            <td class="ct-acciones">
+                                @if (a.Rechazada)
+                                {
+                                    @* Una Rechazada no se retira (el Command lo admitiría, la maqueta no lo ofrece): se vuelve a asignar. *@
+                                    <span class="ct-secundaria" data-rechazada-sin-accion>@Textos["RaRechazadaAccion"]</span>
+                                }
+                                else
+                                {
+                                    <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" class="accion-fila-enlace ct-retirar"
+                                           Deshabilitado="@(!_puedeRetirar || _retirando)" aria-label="@Textos["RaRetirarA", a.Trabajador].Value"
+                                           aria-describedby="@(_puedeRetirar ? null : IdMotivoRetirar)"
+                                           OnClick="() => AbrirRetirar(a)">@Textos["RaRetirarAsignacion"]</Boton>
                                 }
                             </td>
                         </tr>
@@ -114,6 +147,9 @@
         {
             <AsignarTrabajadoresDrawer @bind-Visible="_drawerAbierto" Detalle="d" AlAsignar="CargarAsync" />
         }
+
+        <RetirarAsignacionDialogo Visible="@(_aRetirar is not null)" VisibleChanged="CerrarRetirar" Asignacion="_aRetirar" Detalle="d"
+                                  EnProgreso="_retirando" OnConfirmar="RetirarAsync" />
     }
 </div>
 </LimiteDeErrores>
@@ -128,6 +164,10 @@
     private bool _errorCarga;
     private bool _drawerAbierto;
     private DateTime? _cargadoA;
+    private bool _puedeRetirar;
+    private bool _retirando;
+    private AsignacionTec? _aRetirar;
+    private const string IdMotivoRetirar = "ct-motivo-retirar";
 
     private string TituloPagina => _detalle?.Centro ?? Textos["McTitulo"];
 
@@ -143,6 +183,7 @@
         try
         {
             _detalle = await Asignaciones.ObtenerAsync(ContratoAccesoId);
+            _puedeRetirar = _detalle is not null && await Asignaciones.PuedeRetirarAsync();
             var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
             _cargadoA = reloj.GetUtcNow().UtcDateTime.EnHoraPeninsular();
         }
@@ -156,6 +197,100 @@
             _cargando = false;
         }
     }
+
+    private void AbrirRetirar(AsignacionTec asignacion)
+    {
+        if (_retirando)
+        {
+            return;
+        }
+
+        _aRetirar = asignacion;
+    }
+
+    /// <summary>Cancelar, la X, Escape o el fondo cierran el diálogo; con la retirada en curso no se cierra nada.</summary>
+    private void CerrarRetirar(bool visible)
+    {
+        if (!visible && !_retirando)
+        {
+            _aRetirar = null;
+        }
+    }
+
+    /// <summary>
+    /// Retira la asignación y vuelve a leer el contrato. Un resultado fallido es definitivo (no se ha cambiado nada); una excepción
+    /// es un desenlace incierto y no afirma ni éxito ni fracaso. El resultado se avisa (ToastService, el canal del resultado de una
+    /// acción, que no autodescarta los errores) antes de la relectura, que va siempre: el aviso no depende de que acierte. La
+    /// autoridad es la del Command: la pantalla solo traduce su respuesta.
+    /// </summary>
+    private async Task RetirarAsync()
+    {
+        // Guarda de reentrada: el segundo clic llega antes de que el primero repinte el botón deshabilitado.
+        if (_retirando || _aRetirar is not { } fila || _detalle is not { } detalle)
+        {
+            return;
+        }
+
+        _retirando = true;
+        try
+        {
+            RespuestaRetiradaTec? respuesta = null;
+            try
+            {
+                respuesta = await Asignaciones.RetirarAsync(fila.AsignacionId);
+            }
+            catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+            {
+                Registro.LogError(excepcion, "No se ha podido confirmar la retirada de una asignación del contrato de acceso del Tenant TEC.");
+                Toasts.Mostrar($"{Textos["RaInciertoTitulo"]} {Textos["RaInciertoTexto"]}", TonoToast.Error);
+            }
+
+            if (respuesta is not null)
+            {
+                Anunciar(respuesta, fila, detalle);
+            }
+
+            _aRetirar = null;
+            await CargarAsync();
+        }
+        finally
+        {
+            _retirando = false;
+        }
+    }
+
+    private void Anunciar(RespuestaRetiradaTec respuesta, AsignacionTec fila, DetalleContratoTec detalle)
+    {
+        switch (respuesta.Resultado)
+        {
+            case ResultadoRetiradaTec.Hecho:
+                Toasts.Mostrar(
+                    fila.Confirmada ? Textos["RaExitoConfirmada", fila.Trabajador, detalle.Cliente] : Textos["RaExitoPendiente", fila.Trabajador],
+                    TonoToast.Exito);
+                break;
+            case ResultadoRetiradaTec.YaRetirada:
+                Toasts.Mostrar(Textos["RaYaRetirada"], TonoToast.Info);
+                break;
+            case ResultadoRetiradaTec.NoEncontrada:
+                Toasts.Mostrar(Textos["RaErrNoEncontrada"], TonoToast.Error);
+                break;
+            case ResultadoRetiradaTec.SinAutoridad:
+                Toasts.Mostrar($"{SoloAdministrador(detalle)} {PideseloAlAdministrador(detalle)}", TonoToast.Error);
+                break;
+            default:
+                Toasts.Mostrar(
+                    respuesta.Motivo is { Length: > 0 } motivo ? Textos["RaErrFalloMotivo", motivo] : Textos["RaErrFallo"], TonoToast.Error);
+                break;
+        }
+    }
+
+    private string SoloAdministrador(DetalleContratoTec d) => d.EmpresaPropia is { } empresa
+        ? Textos["RaSoloAdministrador", empresa]
+        : Textos["RaSoloAdministradorSinNombre"];
+
+    private string PideseloAlAdministrador(DetalleContratoTec d) => d.EmpresaPropia is { } empresa
+        ? Textos["RaPideselo", empresa]
+        : Textos["RaPideseloSinNombre"];
 
     /// <summary>«DNI ****678Z» o «NIE ****772D». Sin documento, la celda queda vacía.</summary>
     private string Documento(AsignacionTec a) => string.IsNullOrEmpty(a.Documento)

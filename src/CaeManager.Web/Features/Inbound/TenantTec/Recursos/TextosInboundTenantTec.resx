@@ -1080,4 +1080,79 @@
   <data name="IcFirmar" xml:space="preserve">
     <value>Firmar información</value>
   </data>
+  <data name="RaRetirarAsignacion" xml:space="preserve">
+    <value>Retirar asignación</value>
+  </data>
+  <data name="RaRetirarA" xml:space="preserve">
+    <value>Retirar asignación de {0}</value>
+  </data>
+  <data name="RaRetirando" xml:space="preserve">
+    <value>Retirando…</value>
+  </data>
+  <data name="RaRetirandoEstado" xml:space="preserve">
+    <value>Retirando la asignación…</value>
+  </data>
+  <data name="RaSobretituloConfirmada" xml:space="preserve">
+    <value>Asignación confirmada</value>
+  </data>
+  <data name="RaTitulo" xml:space="preserve">
+    <value>¿Retirar a {0} de este contrato?</value>
+  </data>
+  <data name="RaAvisoConfirmadaDestacado" xml:space="preserve">
+    <value>{0} dejará de leer sus documentos por este contrato.</value>
+  </data>
+  <data name="RaAvisoConfirmadaResto" xml:space="preserve">
+    <value>Si la vuelves a asignar, será una asignación nueva y tendrá que confirmarla otra vez.</value>
+  </data>
+  <data name="RaAvisoPendiente" xml:space="preserve">
+    <value>{0} dejará de ver esta asignación entre las que tiene por decidir. Puedes asignarlo otra vez cuando quieras.</value>
+  </data>
+  <data name="RaDatoContrato" xml:space="preserve">
+    <value>Contrato</value>
+  </data>
+  <data name="RaExitoConfirmada" xml:space="preserve">
+    <value>Has retirado a {0} de este contrato. {1} ya no lee sus documentos por él.</value>
+  </data>
+  <data name="RaExitoPendiente" xml:space="preserve">
+    <value>Has retirado a {0} de este contrato.</value>
+  </data>
+  <data name="RaYaRetirada" xml:space="preserve">
+    <value>Esta asignación ya estaba retirada. No se ha cambiado nada.</value>
+  </data>
+  <data name="RaErrNoEncontrada" xml:space="preserve">
+    <value>No encontramos esta asignación. Actualiza la página.</value>
+  </data>
+  <data name="RaSoloAdministrador" xml:space="preserve">
+    <value>Solo el Administrador de {0}, con su propia cuenta, puede retirar asignaciones.</value>
+  </data>
+  <data name="RaSoloAdministradorSinNombre" xml:space="preserve">
+    <value>Solo el Administrador de tu Empresa contratista, con su propia cuenta, puede retirar asignaciones.</value>
+  </data>
+  <data name="RaPideselo" xml:space="preserve">
+    <value>Pídeselo al Administrador de {0}.</value>
+  </data>
+  <data name="RaPideseloSinNombre" xml:space="preserve">
+    <value>Pídeselo al Administrador de tu Empresa contratista.</value>
+  </data>
+  <data name="RaErrFallo" xml:space="preserve">
+    <value>No hemos podido retirar la asignación. No se ha cambiado nada. Inténtalo de nuevo.</value>
+  </data>
+  <data name="RaErrFalloMotivo" xml:space="preserve">
+    <value>No hemos podido retirar la asignación. No se ha cambiado nada. {0}</value>
+  </data>
+  <data name="RaInciertoTitulo" xml:space="preserve">
+    <value>No hemos podido confirmar si se ha retirado la asignación.</value>
+  </data>
+  <data name="RaInciertoTexto" xml:space="preserve">
+    <value>Comprueba en la tabla si sigue asignada antes de volver a intentarlo.</value>
+  </data>
+  <data name="RaRechazada" xml:space="preserve">
+    <value>Rechazada</value>
+  </data>
+  <data name="RaRechazadaEl" xml:space="preserve">
+    <value>Rechazada el {0}</value>
+  </data>
+  <data name="RaRechazadaAccion" xml:space="preserve">
+    <value>Para volver a incluirla, asígnala de nuevo</value>
+  </data>
 </root>

@@ -1,0 +1,70 @@
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+
+@* Maqueta «Asignaciones de Trabajadores · retirar» (tablero 4): un diálogo para la asignación Confirmada y otro para la Pendiente
+   de confirmar, y el estado «Retirando…» que bloquea el cierre y el segundo envío. Pide solo la asignación: ni motivo ni fecha.
+   La maqueta enseña además cuándo se asignó o confirmó; ese dato no llega de la Query de la página, así que no se pinta. *@
+<Modal Visible="@(Visible && Asignacion is not null)" VisibleChanged="VisibleChanged" Sobretitulo="@Sobretitulo" Titulo="@Titulo"
+       Bloqueante="EnProgreso">
+    <ChildContent>
+        @if (Asignacion is { } asignacion)
+        {
+            @if (EnProgreso)
+            {
+                <p class="ra-estado" role="status">@Textos["RaRetirandoEstado"]</p>
+            }
+            else
+            {
+                <div class="ra-cuerpo">
+                    @if (asignacion.Confirmada)
+                    {
+                        <div class="ra-aviso ra-aviso-advertencia" role="alert" data-retirar-confirmada>
+                            <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" />
+                            <span><strong>@Textos["RaAvisoConfirmadaDestacado", Detalle.Cliente]</strong> @Textos["RaAvisoConfirmadaResto"]</span>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="ra-aviso ra-aviso-info" role="note" data-retirar-pendiente>
+                            <Icono Nombre="info" Tamano="TamanoIcono.Pequeno" /><span>@Textos["RaAvisoPendiente", Detalle.Cliente]</span>
+                        </div>
+                    }
+                    <dl class="ra-datos">
+                        <dt>@Textos["RaDatoContrato"]</dt><dd>@Detalle.Centro</dd>
+                        @if (asignacion.Confirmada)
+                        {
+                            <dt>@Textos["McDatoCliente"]</dt><dd>@Detalle.Cliente</dd>
+                        }
+                    </dl>
+                </div>
+            }
+        }
+    </ChildContent>
+    <Pie>
+        <Boton Variante="VarianteBoton.Secundario" Deshabilitado="EnProgreso" OnClick="() => VisibleChanged.InvokeAsync(false)">@Textos["Cancelar"]</Boton>
+        <Boton Variante="VarianteBoton.Destructivo" Deshabilitado="EnProgreso" OnClick="OnConfirmar">
+            @(EnProgreso ? Textos["RaRetirando"] : Textos["RaRetirarAsignacion"])
+        </Boton>
+    </Pie>
+</Modal>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+
+    /// <summary>La asignación que se va a retirar; sin ella el diálogo no se pinta.</summary>
+    [Parameter] public AsignacionTec? Asignacion { get; set; }
+
+    [Parameter, EditorRequired] public DetalleContratoTec Detalle { get; set; } = default!;
+
+    /// <summary>Mientras el Command trabaja: el cuerpo pasa a «Retirando la asignación…», los dos botones se bloquean y no hay cierre.</summary>
+    [Parameter] public bool EnProgreso { get; set; }
+
+    [Parameter] public EventCallback OnConfirmar { get; set; }
+
+    private string Sobretitulo => Asignacion?.Confirmada == true ? Textos["RaSobretituloConfirmada"] : Textos["AcPendienteConfirmar"];
+
+    private string Titulo => Textos["RaTitulo", Asignacion?.Trabajador ?? string.Empty];
+}

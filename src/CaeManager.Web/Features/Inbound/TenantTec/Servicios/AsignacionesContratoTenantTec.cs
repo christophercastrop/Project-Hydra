@@ -1,15 +1,30 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
+using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
 using MediatR;
 using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 
-/// <summary>Un Trabajador asignado al contrato. <paramref name="Documento"/> llega ya enmascarado (cuatro últimos caracteres).</summary>
-public sealed record AsignacionTec(Guid AsignacionId, string Trabajador, string? Puesto, string Documento, bool EsNie, bool Confirmada);
+/// <summary>
+/// Un Trabajador asignado al contrato. <paramref name="Documento"/> llega ya enmascarado (cuatro últimos caracteres).
+/// <paramref name="Rechazada"/>: el Cliente empresarial la rechazó; sin acción de retirar, se vuelve a asignar (tablero 4). Hoy
+/// <c>ObtenerAsignacionesContratoTecQuery</c> no lista las Rechazadas, así que el adaptador nunca la informa.
+/// </summary>
+public sealed record AsignacionTec(
+    Guid AsignacionId,
+    string Trabajador,
+    string? Puesto,
+    string Documento,
+    bool EsNie,
+    bool Confirmada,
+    bool Rechazada = false,
+    DateOnly? RechazadaEl = null);
 
 /// <summary>Un Trabajador de la Empresa contratista en el drawer «Asignar Trabajadores».</summary>
 public sealed record TrabajadorAsignableTec(Guid TrabajadorId, string Trabajador, string? Puesto, bool YaAsignado);
@@ -31,7 +46,7 @@ public sealed record DetalleContratoTec(
     IReadOnlyList<TrabajadorAsignableTec> Trabajadores,
     bool PuedeAsignar = false)
 {
-    public int Pendientes => Asignaciones.Count(a => !a.Confirmada);
+    public int Pendientes => Asignaciones.Count(a => !a.Confirmada && !a.Rechazada);
 }
 
 /// <summary>Cómo acabó «Asignar Trabajadores»: todo o nada (tablero 2.4), o sin permiso para asignar.</summary>
@@ -43,8 +58,33 @@ public enum ResultadoAsignacionTec
 }
 
 /// <summary>
+/// Cómo acabó «Retirar asignación» (tablero 4). Todo menos <see cref="Hecho"/> es definitivo: el Command respondió y no cambió
+/// nada. Un desenlace incierto no es un valor de esta lista: es una excepción de <see cref="IAsignacionesContratoTenantTec.RetirarAsync"/>.
+/// </summary>
+public enum ResultadoRetiradaTec
+{
+    Hecho,
+
+    /// <summary>La asignación ya estaba retirada (otra persona de la organización, o una retirada anterior).</summary>
+    YaRetirada,
+
+    /// <summary>No existe o es de otro Tenant: el mismo resultado para las dos, como en el Command.</summary>
+    NoEncontrada,
+
+    /// <summary>Quien retira no es Administrador con su propia cuenta de la Empresa contratista, o actúa en nombre de otro.</summary>
+    SinAutoridad,
+
+    /// <summary>Cualquier otro rechazo. <see cref="RespuestaRetiradaTec.Motivo"/> lleva el texto si es de los que se enseñan tal cual.</summary>
+    Fallo,
+}
+
+/// <param name="Resultado">Cómo acabó.</param>
+/// <param name="Motivo">Solo con <see cref="ResultadoRetiradaTec.Fallo"/>: el motivo que escribió quien rechazó, ya redactado para la persona.</param>
+public sealed record RespuestaRetiradaTec(ResultadoRetiradaTec Resultado, string? Motivo = null);
+
+/// <summary>
 /// Detalle del contrato de acceso de la Empresa contratista y la asignación de sus Trabajadores (maqueta «Acceso a Centros ·
-/// confirmar, asignar y emitir», tableros 2.1, 2.2 y 2.4).
+/// confirmar, asignar y emitir», tableros 2.1, 2.2 y 2.4) y la retirada de una asignación (tablero 4).
 /// </summary>
 public interface IAsignacionesContratoTenantTec
 {
@@ -52,12 +92,27 @@ public interface IAsignacionesContratoTenantTec
     Task<DetalleContratoTec?> ObtenerAsync(Guid contratoAccesoId, CancellationToken ct = default);
 
     Task<ResultadoAsignacionTec> AsignarAsync(Guid contratoAccesoId, Guid centroId, IReadOnlyList<Guid> trabajadorIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Si la cuenta de quien mira es Administrador del propio Tenant TEC: decide si la fila ofrece «Retirar asignación» o la enseña
+    /// deshabilitada con su motivo. No es la autoridad (esa es la del Command), solo lo que la pantalla enseña. Distinto de
+    /// <see cref="DetalleContratoTec.PuedeAsignar"/>, que además exige que el contrato admita asignaciones: retirar vale con el
+    /// contrato ya no vigente.
+    /// </summary>
+    Task<bool> PuedeRetirarAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Retira la asignación. Devuelve el desenlace que respondió el Command; si el servicio lanza, el desenlace es incierto y
+    /// quien llama no debe afirmar ni éxito ni fracaso.
+    /// </summary>
+    Task<RespuestaRetiradaTec> RetirarAsync(Guid asignacionId, CancellationToken ct = default);
 }
 
 /// <summary>
 /// Con datos reales: el detalle sale de <see cref="ObtenerAsignacionesContratoTecQuery"/> y asignar es
-/// <see cref="AsignarTrabajadoresContratoAccesoCommand"/>, todo o nada. La autoridad (solo un Administrador con cuenta propia
-/// del Tenant TEC) la deciden los handlers; aquí solo se traduce.
+/// <see cref="AsignarTrabajadoresContratoAccesoCommand"/>, todo o nada; retirar es <see cref="RetirarTrabajadorContratoAccesoCommand"/>
+/// y si la cuenta puede retirar sale de <see cref="ObtenerQuienLeeQuery"/> (<c>TieneCuentaPropiaAdministradora</c>). La autoridad
+/// (solo un Administrador con cuenta propia del Tenant TEC) la deciden los handlers; aquí solo se traduce.
 /// </summary>
 public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, IStringLocalizer<TextosInboundTenantTec> textos)
     : IAsignacionesContratoTenantTec
@@ -71,6 +126,18 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
     [
         AutorizacionLecturaAutoridad.SoloAdministrador.Codigo,
         DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
+    ];
+
+    /// <summary>
+    /// Fallos de retirar que son falta de autoridad: los dos de la cuenta y el de actuar en nombre de otro (Sesión Privilegiada o
+    /// impersonación), que la maqueta explica con el mismo texto («con su propia cuenta»). A diferencia de asignar, aquí este
+    /// último también es falta de autoridad: retirar no tiene un estado de error distinto para él.
+    /// </summary>
+    private static readonly HashSet<string> CodigosSinAutoridadParaRetirar =
+    [
+        AutorizacionLecturaAutoridad.SoloAdministrador.Codigo,
+        DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia.Codigo,
+        DecisionesTenantTecErrores.SinActuarEnNombreDeOtro.Codigo,
     ];
 
     public async Task<DetalleContratoTec?> ObtenerAsync(Guid contratoAccesoId, CancellationToken ct = default)
@@ -108,4 +175,35 @@ public sealed class AsignacionesContratoTenantTecConBackend(IMediator mediator, 
             return ResultadoAsignacionTec.Hecho;
         return CodigosSinPermiso.Contains(resultado.Error.Codigo) ? ResultadoAsignacionTec.SinPermiso : ResultadoAsignacionTec.Error;
     }
+
+    public async Task<bool> PuedeRetirarAsync(CancellationToken ct = default) =>
+        (await mediator.Send(new ObtenerQuienLeeQuery(), ct))?.TieneCuentaPropiaAdministradora == true;
+
+    public async Task<RespuestaRetiradaTec> RetirarAsync(Guid asignacionId, CancellationToken ct = default)
+    {
+        var resultado = await mediator.Send(new RetirarTrabajadorContratoAccesoCommand(asignacionId), ct);
+        if (resultado.EsExitoso)
+            return new RespuestaRetiradaTec(ResultadoRetiradaTec.Hecho);
+
+        var error = resultado.Error;
+        if (error.Codigo == DecisionesTenantTecErrores.AsignacionNoEncontrada.Codigo)
+            return new RespuestaRetiradaTec(ResultadoRetiradaTec.NoEncontrada);
+        if (error.Codigo == DecisionesTenantTecErrores.YaRetirada.Codigo)
+            return new RespuestaRetiradaTec(ResultadoRetiradaTec.YaRetirada);
+        if (CodigosSinAutoridadParaRetirar.Contains(error.Codigo))
+            return new RespuestaRetiradaTec(ResultadoRetiradaTec.SinAutoridad);
+
+        return new RespuestaRetiradaTec(ResultadoRetiradaTec.Fallo, MotivoQueSeEnsena(error));
+    }
+
+    /// <summary>
+    /// Solo los errores que ponen los behaviors antes del handler (<c>Autorizacion.*</c>, <c>AutorizacionInbound.*</c> y
+    /// <c>Contexto.SeleccionObsoleta</c>) llevan un texto escrito para la persona. Otro rechazo (p. ej. <c>DecisionesTenantTec.Invalido</c>,
+    /// que repite el mensaje de una excepción de dominio) no se enseña tal cual: la pantalla usa su texto genérico.
+    /// </summary>
+    private static string? MotivoQueSeEnsena(Error error) =>
+        error.Codigo.StartsWith("Autorizacion", StringComparison.Ordinal)
+        || error.Codigo.StartsWith("Contexto.", StringComparison.Ordinal)
+            ? error.Mensaje
+            : null;
 }
