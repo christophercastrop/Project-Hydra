@@ -852,20 +852,31 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var detalleA = mediador.Detalle!;
         var otra = Guid.NewGuid();
         var primera = new TaskCompletionSource<PlantillaRequisitosDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var tercera = new TaskCompletionSource<PlantillaRequisitosDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var lecturas = 0;
-        mediador.LecturaDetalle = consulta => Interlocked.Increment(ref lecturas) == 1
-            ? primera.Task
-            : Task.FromResult<PlantillaRequisitosDto?>(consulta.Id == PlantillaId ? detalleA : detalleA with { Id = otra, Requisitos = [] });
+        mediador.LecturaDetalle = consulta => Interlocked.Increment(ref lecturas) switch
+        {
+            1 => primera.Task,
+            2 => Task.FromResult<PlantillaRequisitosDto?>(detalleA with { Id = otra, Requisitos = [] }),
+            _ => tercera.Task,
+        };
 
         var cut = Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId));
-        // La lectura retenida no provoca un render: se espera al contador, no a una aserción sobre el marcado.
+        // Las lecturas retenidas no provocan un render: se espera al contador, no a una aserción sobre el marcado.
         SpinWait.SpinUntil(() => Volatile.Read(ref lecturas) == 1, TimeSpan.FromSeconds(5)).Should().BeTrue();
         cut.Render(p => p.Add(c => c.Id, otra));
         cut.Render(p => p.Add(c => c.Id, PlantillaId));
+        var renders = cut.RenderCount;
         primera.SetException(new InvalidOperationException("lectura tardía"));
 
+        // Al terminar la primera carga y la de B, el componente se vuelve a pintar; la carga vigente (la tercera) sigue en curso.
+        SpinWait.SpinUntil(() => Volatile.Read(ref lecturas) == 3, TimeSpan.FromSeconds(5)).Should().BeTrue();
+        cut.WaitForState(() => cut.RenderCount >= renders + 2, TimeSpan.FromSeconds(5));
+        cut.Markup.Should().Contain("esqueleto-lista", "la finalización de una carga descartada no da por terminada la vigente");
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Reintentar");
+
+        tercera.SetResult(detalleA);
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"), TimeSpan.FromSeconds(5));
-        Volatile.Read(ref lecturas).Should().Be(3);
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Reintentar");
         cut.Markup.Should().NotContain("esqueleto-lista");
     }

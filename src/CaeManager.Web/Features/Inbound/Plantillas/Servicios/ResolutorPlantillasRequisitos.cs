@@ -41,14 +41,6 @@ public sealed record ReferenciasPlantillas(
         };
         return origen.GetValueOrDefault(referenciaId);
     }
-
-    public IReadOnlyDictionary<Guid, string> OpcionesDe(TipoPlantillaRequisitos tipo) => tipo switch
-    {
-        TipoPlantillaRequisitos.PorActividad => Actividades,
-        TipoPlantillaRequisitos.PorRiesgo => Riesgos,
-        TipoPlantillaRequisitos.DeCentro => Centros,
-        _ => Clientes,
-    };
 }
 
 /// <summary>
