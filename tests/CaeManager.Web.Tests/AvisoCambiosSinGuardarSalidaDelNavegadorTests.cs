@@ -29,10 +29,27 @@ public class AvisoCambiosSinGuardarSalidaDelNavegadorTests : BunitContext
     /// <summary>Si está puesto, el AlDescartar de la página no termina hasta que se complete: un descarte a medias.</summary>
     private TaskCompletionSource? _frenoDescartePagina;
 
-    /// <summary>Lo que el AlDescartar de la página hace antes de frenarse (p. ej. cerrar su propio formulario).</summary>
-    private Action? _alDescartarPagina;
+    private Desmontable? _contenedorDelAvisoDePagina;
 
-    private bool _avisoDePaginaMontado = true;
+    /// <summary>Contiene el aviso de la página y lo deja desmontar a mitad de la prueba, como hace un formulario que se cierra.</summary>
+    private sealed class Desmontable : ComponentBase
+    {
+        private bool _montado = true;
+
+        [Parameter] public RenderFragment? ChildContent { get; set; }
+
+        public Task DesmontarAsync() => InvokeAsync(() =>
+        {
+            _montado = false;
+            StateHasChanged();
+        });
+
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder b)
+        {
+            if (_montado)
+                b.AddContent(0, ChildContent);
+        }
+    }
 
     public AvisoCambiosSinGuardarSalidaDelNavegadorTests()
     {
@@ -54,18 +71,20 @@ public class AvisoCambiosSinGuardarSalidaDelNavegadorTests : BunitContext
             b.AddAttribute(6, nameof(DrawerFormulario.AlDescartarPorNavegacion), EventCallback.Factory.Create(this, () => _descartesKit++));
             b.CloseComponent();
 
-            if (!_avisoDePaginaMontado)
-                return;
-
-            b.OpenComponent<AvisoCambiosSinGuardar>(10);
-            b.AddAttribute(11, nameof(AvisoCambiosSinGuardar.HayCambios), (Func<bool>)(() => _paginaHayCambios));
-            b.AddAttribute(12, nameof(AvisoCambiosSinGuardar.AlDescartar), EventCallback.Factory.Create(this, async () =>
+            b.OpenComponent<Desmontable>(9);
+            b.AddAttribute(10, nameof(Desmontable.ChildContent), (RenderFragment)(contenido =>
             {
-                _descartesPagina++;
-                _alDescartarPagina?.Invoke();
-                if (_frenoDescartePagina is { } freno)
-                    await freno.Task;
+                contenido.OpenComponent<AvisoCambiosSinGuardar>(0);
+                contenido.AddAttribute(1, nameof(AvisoCambiosSinGuardar.HayCambios), (Func<bool>)(() => _paginaHayCambios));
+                contenido.AddAttribute(2, nameof(AvisoCambiosSinGuardar.AlDescartar), EventCallback.Factory.Create(this, async () =>
+                {
+                    _descartesPagina++;
+                    if (_frenoDescartePagina is { } freno)
+                        await freno.Task;
+                }));
+                contenido.CloseComponent();
             }));
+            b.AddComponentReferenceCapture(11, o => _contenedorDelAvisoDePagina = (Desmontable)o);
             b.CloseComponent();
         });
 
@@ -272,12 +291,13 @@ public class AvisoCambiosSinGuardarSalidaDelNavegadorTests : BunitContext
         (await ConsultarDetalladoAsync(cut, esRecorrido: true)).Should().Be(ResultadoConsultaSalida.Detenida);
 
         _frenoDescartePagina = new TaskCompletionSource();
-        _alDescartarPagina = () => _avisoDePaginaMontado = false;
         var descartando = Pulsar(cut, "Salir y descartar");
         RecorridosReanudados.Should().Be(0, "el recorrido confirmado aún no se ha repetido");
 
         // El formulario de la página se cierra con su descarte: el aviso se desmonta, pero su salida no ha terminado.
-        await cut.InvokeAsync(() => cut.Render());
+        var montadosAntes = cut.FindComponents<AvisoCambiosSinGuardar>().Count;
+        await cut.InvokeAsync(() => _contenedorDelAvisoDePagina!.DesmontarAsync());
+        cut.FindComponents<AvisoCambiosSinGuardar>().Count.Should().Be(montadosAntes - 1, "control: el aviso de la página sí se desmontó");
         Preguntas(cut).Should().Be(0);
 
         (await ConsultarDetalladoAsync(cut, esRecorrido: true, destino: "http://localhost/centros"))
