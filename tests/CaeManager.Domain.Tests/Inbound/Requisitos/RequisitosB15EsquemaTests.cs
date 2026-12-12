@@ -604,9 +604,14 @@ public class RequisitosB15EsquemaTests
         var antes = JsonSerializer.Serialize(ajuste);
         var cambios = Inclusion with
         {
-            ModoVigencia = ModoVigenciaRequisito.LaPoneElDocumento, VigenciaMeses = null, ToleranciaDias = 3,
-            BloqueaAcceso = false, BloqueaPago = false, TiposContratacion = TiposContratacion.Autonomo,
-            Criterio = "Con sello del Centro", AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro,
+            ModoVigencia = ModoVigenciaRequisito.LaPoneElDocumento,
+            VigenciaMeses = null,
+            ToleranciaDias = 3,
+            BloqueaAcceso = false,
+            BloqueaPago = false,
+            TiposContratacion = TiposContratacion.Autonomo,
+            Criterio = "Con sello del Centro",
+            AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro,
         };
 
         FluentActions.Invoking(() => ajuste.EditarInclusion(tipo, cambios, motivo, Hoy.AddDays(2), Hoy.AddDays(diasHasta), Hoy))

@@ -159,10 +159,16 @@ public class PlantillaRequisitosTests
         var antes = JsonSerializer.Serialize(plantilla);
         var cambios = Basicos with
         {
-            BloqueaAcceso = false, BloqueaPago = true, Criterio = "Otro criterio",
-            ModoVigencia = ModoVigenciaRequisito.Fija, VigenciaMeses = 6, ToleranciaDias = 3,
-            TiposContratacion = TiposContratacion.Autonomo, Equivalencias = ["Certificado equivalente"],
-            BaseNormativa = "Norma de prueba", ReferenciaNormativa = "Artículo 2",
+            BloqueaAcceso = false,
+            BloqueaPago = true,
+            Criterio = "Otro criterio",
+            ModoVigencia = ModoVigenciaRequisito.Fija,
+            VigenciaMeses = 6,
+            ToleranciaDias = 3,
+            TiposContratacion = TiposContratacion.Autonomo,
+            Equivalencias = ["Certificado equivalente"],
+            BaseNormativa = "Norma de prueba",
+            ReferenciaNormativa = "Artículo 2",
             AmbitoDocumento = (AmbitoDocumentoRequisito)0,
         };
 
