@@ -13,6 +13,59 @@ namespace CaeManager.Web.Tests;
 
 public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Revocar_y_restablecer_dependen_de_la_cuenta_propia_desde_la_primera_consulta(bool cuentaPropia)
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        Services.AddLogging();
+        var fecha = new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc);
+        var panorama = new QuienLeeDto(new ConsentimientoVigenteDto(Guid.NewGuid(), fecha.AddDays(-1), "v1", null),
+        [
+            new TenantTceQuienLeeDto(Guid.NewGuid(), "Planta Norte", null, EstadoConfirmacionPar.Confirmado,
+                0, null, [], EstadoLecturaTenantTce.Lee),
+            new TenantTceQuienLeeDto(Guid.NewGuid(), "Almacenes Sur", fecha, EstadoConfirmacionPar.Confirmado,
+                0, null, [], EstadoLecturaTenantTce.RevocadaPorTi, Guid.NewGuid()),
+        ], cuentaPropia);
+        var mediador = new MediadorPorFuncion(_ => panorama);
+        Services.AddScoped<IMediator>(_ => mediador);
+        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
+
+        var cut = Render<QuienLeeMisDocumentos>();
+
+        cut.FindAll("tbody tr[data-cliente]").Should().HaveCount(2);
+        var acciones = cut.FindAll("tbody .req-accion button");
+        if (cuentaPropia)
+            acciones.Select(b => b.TextContent.Trim()).Should().Equal("Revocar", "Autorizar");
+        else
+        {
+            acciones.Should().BeEmpty();
+            cut.Find("button.req-nombre").Click();
+            cut.FindAll("[data-registro-no-disponible]").Should().ContainSingle();
+        }
+        mediador.Enviadas.Should().ContainSingle().Which.Should().BeOfType<ObtenerQuienLeeQuery>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void El_boton_de_autorizar_la_lectura_exige_la_cuenta_propia_desde_la_primera_consulta(bool cuentaPropia)
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        Services.AddLogging();
+        var panorama = new QuienLeeDto(null, [], cuentaPropia);
+        var mediador = new MediadorPorFuncion(_ => panorama);
+        Services.AddScoped<IMediator>(_ => mediador);
+        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
+
+        var cut = Render<QuienLeeMisDocumentos>();
+
+        cut.FindAll(".ql-autorizacion button").Select(b => b.TextContent.Trim()).Should().Equal(cuentaPropia ? new[] { "Autorizar" } : Array.Empty<string>());
+    }
+
     [Fact]
     public void Autorizar_envia_el_Tenant_TCE_elegido_con_la_revocacion_que_se_ve_y_relee_tras_denegacion()
     {
@@ -33,7 +86,7 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
                     0, null, [], EstadoLecturaTenantTce.RevocadaPorTi, revocacionOtro),
                 new TenantTceQuienLeeDto(elegido, denegada ? "Almacenes Sur S.A." : "Almacenes Sur", revocadaEl,
                     EstadoConfirmacionPar.Confirmado, 0, null, [], EstadoLecturaTenantTce.RevocadaPorTi, revocacionElegido),
-            ]);
+            ], TieneCuentaPropiaAdministradora: true);
 
         var mediador = new MediadorPorFuncion(peticion =>
         {
