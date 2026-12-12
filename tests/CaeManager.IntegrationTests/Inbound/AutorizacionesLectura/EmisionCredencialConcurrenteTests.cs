@@ -27,7 +27,7 @@ public partial class LecturaInboundBajoRuntimeTests
     [Fact]
     public async Task EmisionCredencialConcurrente_sin_cambios_la_credencial_permite_entrar()
     {
-        var (resultado, credencial) = await EmitirParaAnaAsync();
+        var (resultado, credencial) = await EmitirParaAnaConCorteAsync();
 
         resultado.EsExitoso.Should().BeTrue();
         credencial.Should().NotBeNull();
@@ -43,7 +43,7 @@ public partial class LecturaInboundBajoRuntimeTests
     [InlineData(CorteDeVigencia.Rechazo)]
     public async Task EmisionCredencialConcurrente_si_la_emision_gana_el_corte_espera_y_despues_impide_entrar(CorteDeVigencia corte)
     {
-        var (resultado, credencial) = await EmitirParaAnaAsync(corte, emisionPrimero: true);
+        var (resultado, credencial) = await EmitirParaAnaConCorteAsync(corte, emisionPrimero: true);
 
         resultado.EsExitoso.Should().BeTrue();
         credencial.Should().NotBeNull();
@@ -57,13 +57,13 @@ public partial class LecturaInboundBajoRuntimeTests
     [InlineData(CorteDeVigencia.Rechazo)]
     public async Task EmisionCredencialConcurrente_sin_asignacion_o_con_contrato_cerrado_debe_rechazarse(CorteDeVigencia corte)
     {
-        var (resultado, credencial) = await EmitirParaAnaAsync(corte);
+        var (resultado, credencial) = await EmitirParaAnaConCorteAsync(corte);
 
         credencial.Should().BeNull();
         resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
     }
 
-    private async Task<(Result<Guid> Resultado, CredencialAcceso? Emitida)> EmitirParaAnaAsync(
+    private async Task<(Result<Guid> Resultado, CredencialAcceso? Emitida)> EmitirParaAnaConCorteAsync(
         CorteDeVigencia? corte = null, bool emisionPrimero = false)
     {
         var usuario = new CurrentUserServiceFalso(_usuarioLector, Roles.GestorCae, tenantOrigenId: _lector.Id);
