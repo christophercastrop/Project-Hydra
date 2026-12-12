@@ -38,8 +38,8 @@ public record AutorizacionLecturaDto(
 /// <summary>
 /// Las autorizaciones de lectura que el Tenant activo, como Tenant de la Empresa contratista, ha concedido. Solo sus
 /// propias filas: el filtro de Tenant y RLS no dejan ver las que otros Tenants concedieron, tampoco al Tenant
-/// destinatario. Solo Administrador, el mismo criterio que concederlas (<see cref="AutorizacionLecturaAutoridad"/>);
-/// para el resto, lista vacía. Las más recientes primero.
+/// destinatario. Se exige la capacidad ParticipanteTec y el rol efectivo Administrador
+/// (<see cref="AutorizacionLecturaAutoridad"/>). Para el resto, lista vacía. Las más recientes primero.
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
 public record ObtenerAutorizacionesLecturaQuery : IRequest<IReadOnlyList<AutorizacionLecturaDto>>;

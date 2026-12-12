@@ -60,18 +60,9 @@ public class EscriturasSobreEntidadesConCarteraTests
         ["RegistrarHistorialInformeCommandHandler"] =
             "anota en el historial del propio usuario qué informe generó; no escribe sobre el Cliente empresarial, y " +
             "el informe ya sale filtrado por la cartera",
-        ["ConcederAutorizacionLecturaCommandHandler"] =
-            "autorización de lectura del Tenant de la Empresa contratista: acto de Propiedad del Tenant propietario; " +
-            "el handler exige rol efectivo Administrador (AutorizacionLecturaAutoridad), cuyo alcance de " +
-            "IAlcanceDatosService es null (sin recorte de cartera), y los Trabajadores se comprueban contra el propio " +
-            "Tenant. La exención vale SOLO mientras la autoridad sea únicamente Administrador: si DN-2 la amplía a un " +
-            "rol con cartera, el handler tiene que consultar el alcance y esta entrada se retira. La ata " +
-            "La_autoridad_de_las_autorizaciones_de_lectura_exentas_es_solo_Administrador",
-        ["AsignarTrabajadoresAutorizacionCommandHandler"] = "mismo motivo que ConcederAutorizacionLecturaCommandHandler",
-        ["RetirarTrabajadorAutorizacionCommandHandler"] = "mismo motivo que ConcederAutorizacionLecturaCommandHandler",
         ["AsignarTrabajadorContratoAccesoCommandHandler"] =
-            "asignación de un Trabajador del Tenant TEC a un contrato de acceso de un Tenant TCE (B-09b, PR 2, C4): mismo " +
-            "motivo que ConcederAutorizacionLecturaCommandHandler. AutoridadDecisionTenantTec exige el rol efectivo " +
+            "asignación de un Trabajador del Tenant TEC a un contrato de acceso de un Tenant TCE (B-09b, PR 2, C4). " +
+            "AutoridadDecisionTenantTec exige el rol efectivo " +
             "Administrador por AutorizacionLecturaAutoridad.EsAdministradorAsync (alcance null en IAlcanceDatosService), " +
             "sin Sesión Privilegiada ni impersonación y con cuenta Administrador del propio Tenant TEC (B9-2), y el Trabajador se comprueba contra el propio Tenant TEC; el " +
             "Trabajador solo se lee para validarlo. La atan La_autoridad_de_las_autorizaciones_de_lectura_exentas_es_solo_Administrador " +
@@ -152,8 +143,8 @@ public class EscriturasSobreEntidadesConCarteraTests
     }
 
     /// <summary>
-    /// Ata la exención de ConcederAutorizacionLectura, AsignarTrabajadoresAutorizacion y RetirarTrabajadorAutorizacion
-    /// a su motivo: de todos los roles, solo Administrador (alcance null en <see cref="IAlcanceDatosService"/>) pasa
+    /// La exención de cartera al asignar Trabajadores a contratos de acceso exige que solo el rol
+    /// Administrador (alcance null en <see cref="IAlcanceDatosService"/>) pase
     /// <c>AutorizacionLecturaAutoridad</c>. Si alguien amplía la autoridad a un rol con cartera, este test falla y
     /// obliga a retirar la exención y consultar el alcance en esos handlers.
     /// </summary>

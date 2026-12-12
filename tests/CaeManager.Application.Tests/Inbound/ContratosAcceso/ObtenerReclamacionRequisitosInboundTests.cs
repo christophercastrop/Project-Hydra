@@ -392,6 +392,24 @@ public class ObtenerReclamacionRequisitosInboundTests
         resultado.Should().BeEquivalentTo(ReclamacionRequisitosInboundDto.Vacio);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_Empresa_fuera_del_ambito_de_lectura_conserva_sus_pendientes_o_avisos_sin_razon_social(bool conAviso)
+    {
+        if (conAviso)
+            Dar(null, _montajes.RazonSocial, _seguro, new DateOnly(2026, 1, 1), venc: Dia.AddDays(15));
+
+        var resultado = await Consultar(alcance: new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: []));
+
+        var fila = resultado.EmpresasContratistas.Should().ContainSingle().Which;
+        fila.EmpresaContratistaId.Should().Be(_montajes.Id);
+        fila.EmpresaContratista.Should().BeNull();
+        fila.Pendientes.Should().HaveCount(conAviso ? 0 : 1);
+        fila.Avisos.Should().HaveCount(conAviso ? 1 : 0);
+    }
+
     [Fact]
     public async Task Una_cartera_acotada_solo_reclama_lo_de_los_Centros_de_su_alcance()
     {
@@ -405,7 +423,7 @@ public class ObtenerReclamacionRequisitosInboundTests
         Contrato(centro2.Id, cimentaciones.Id);
 
         var resultado = await Consultar(alcance: new AlcanceDatosServiceFalso(
-            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id]));
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], centroIdsVisibles: [_centro.Id], empresaIdsVisibles: [_montajes.Id]));
 
         resultado.EmpresasContratistas.Should().ContainSingle("la Empresa del Centro fuera de la cartera no sale ni por nombre")
             .Which.EmpresaContratista.Should().Be("Montajes Moncayo S.L.");
@@ -656,7 +674,8 @@ public class ObtenerReclamacionRequisitosInboundTests
         var handler = new ObtenerReclamacionRequisitosInboundQueryHandler(
             _contratos, new EvidenciasQueryContextFalso(_evidencias), new PendientesValidacionQueryContextFalso(_subidos),
             _plantillasConsulta, _tipos,
-            _empresas, alcance ?? new AlcanceDatosServiceFalso(), puerta ?? new AutorizacionInboundQuePermite());
+            _empresas, alcance ?? new AlcanceDatosServiceFalso(),
+            puerta ?? new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso());
         return await handler.Handle(new ObtenerReclamacionRequisitosInboundQuery(dia, modo), CancellationToken.None);
     }
 

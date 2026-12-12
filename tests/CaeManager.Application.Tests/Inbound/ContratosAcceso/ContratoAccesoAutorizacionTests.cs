@@ -502,6 +502,25 @@ public class ContratoAccesoAutorizacionTests
     }
 
     [Fact]
+    public async Task Actualizar_a_un_fin_anterior_a_una_Participacion_responde_FechaFinInvalida_con_el_mensaje_generico_sin_guardar()
+    {
+        // El texto específico del rechazo está a falta del visto bueno de Chris: no viaja ningún texto nuevo (DECISION_LOG, 2026-12-12).
+        var contrato = ContratoExistente();
+        var posterior = contrato.AnadirParticipacion(Guid.NewGuid(), Inicio.AddDays(20));
+
+        var resultado = await Actualizar(AlcanceSinAcceso(_cliente.Id))
+            .Handle(new ActualizarContratoAccesoCommand(contrato.Id, Inicio.AddDays(10), "Cambiada", contrato.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(ContratoAccesoErrores.FinAnteriorAUnaParticipacion);
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.FechaFinInvalida");
+        resultado.Error.Mensaje.Should().Be(ContratoAccesoErrores.VersionRequerida.Mensaje)
+            .And.NotContain(posterior.Id.ToString());
+        contrato.FechaFin.Should().BeNull();
+        contrato.Notas.Should().Be("Nota");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Cerrar_fuera_de_alcance_falla_sin_tocarlo()
     {
         var contrato = ContratoExistente();
