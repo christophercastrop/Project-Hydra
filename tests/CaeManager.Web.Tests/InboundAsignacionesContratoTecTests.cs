@@ -516,23 +516,29 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
             .Which.ImplementationType.Should().Be(typeof(AsignacionesContratoTenantTecConBackend));
     }
 
-    [Fact]
-    public async Task El_adaptador_traduce_la_Query_y_une_nombre_y_apellidos()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_adaptador_traduce_la_Query_y_une_nombre_y_apellidos(bool puedeAsignar)
     {
         var dto = new AsignacionesContratoTecDto(ContratoId, CentroId, null, "Conservas Rías Altas S.A.", "Montajes Norte S.L.", "Activo",
             new DateOnly(2026, 12, 14), null,
             [new AsignacionContratoTecDto(AsignacionPendienteId, AnaId, "Ana", "Ruiz Sanz", null, "****772D", EsNie: true, Confirmada: false)],
-            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", "Electricista", YaAsignado: false)], PuedeAsignar: false);
+            [new TrabajadorAsignableTecDto(MarcosId, "Marcos", "Vidal Roca", "Electricista", YaAsignado: false)], PuedeAsignar: puedeAsignar);
+        var mediador = new MediadorFijo(detalle: dto);
 
-        var detalle = await Adaptador(new MediadorFijo(detalle: dto)).ObtenerAsync(ContratoId);
+        var detalle = await Adaptador(mediador).ObtenerAsync(ContratoId);
 
-        detalle!.Centro.Should().Be("Centro sin nombre disponible");
+        mediador.Recibidos.Should().ContainSingle().Which.Should().Be(new ObtenerAsignacionesContratoTecQuery(ContratoId));
+        detalle!.ContratoAccesoId.Should().Be(ContratoId);
+        detalle.CentroId.Should().Be(CentroId);
+        detalle.Centro.Should().Be("Centro sin nombre disponible");
         detalle.Estado.Should().Be(EstadoContratoTec.Activo);
         detalle.Asignaciones.Should().ContainSingle().Which.Should().Be(
             new AsignacionTec(AsignacionPendienteId, "Ana Ruiz Sanz", null, "****772D", true, false));
         detalle.Trabajadores.Should().ContainSingle().Which.Should().Be(
             new TrabajadorAsignableTec(MarcosId, "Marcos Vidal Roca", "Electricista", false));
-        detalle.PuedeAsignar.Should().BeFalse("la autoridad de asignar viaja tal cual desde la Query");
+        detalle.PuedeAsignar.Should().Be(puedeAsignar, "la autoridad de asignar viaja tal cual desde la Query");
     }
 
     [Fact]
@@ -548,8 +554,10 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
 
         (await Adaptador(mediador).AsignarAsync(ContratoId, CentroId, [MarcosId, AnaId])).Should().Be(ResultadoAsignacionTec.Hecho);
 
-        mediador.Recibidos.Should().ContainSingle().Which.Should().BeOfType<AsignarTrabajadoresContratoAccesoCommand>()
-            .Which.TrabajadorIds.Should().Equal(MarcosId, AnaId);
+        var comando = mediador.Recibidos.Should().ContainSingle().Which.Should().BeOfType<AsignarTrabajadoresContratoAccesoCommand>().Which;
+        comando.ContratoAccesoId.Should().Be(ContratoId);
+        comando.CentroId.Should().Be(CentroId);
+        comando.TrabajadorIds.Should().Equal(MarcosId, AnaId);
     }
 
     [Fact]

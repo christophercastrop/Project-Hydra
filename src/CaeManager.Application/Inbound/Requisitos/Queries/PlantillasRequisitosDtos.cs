@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 
@@ -7,8 +8,18 @@ namespace CaeManager.Application.Inbound.Requisitos.Queries;
 public record PlantillaRequisitosResumenDto(
     Guid Id, TipoPlantillaRequisitos Tipo, Guid ReferenciaId, bool Activa, int RequisitosActivos, Guid Version);
 
+public record PaginaPlantillasRequisitos(
+    IReadOnlyList<PlantillaRequisitosResumenDto> Elementos, int TotalElementos, int Pagina, int TamanoPagina,
+    AltasPlantillasRequisitos? Altas = null)
+    : ResultadoPaginado<PlantillaRequisitosResumenDto>(Elementos, TotalElementos, Pagina, TamanoPagina);
+
+/// <summary>Opciones de alta entre las referencias visibles. Un conjunto nulo no restringe el selector.</summary>
+public record AltasPlantillasRequisitos(
+    bool PorActividadORiesgo, IReadOnlySet<Guid>? Centros, IReadOnlySet<Guid>? ClientesEmpresariales);
+
 public record PlantillaRequisitosDto(
-    Guid Id, TipoPlantillaRequisitos Tipo, Guid ReferenciaId, bool Activa, Guid Version, IReadOnlyList<RequisitoPlantillaDto> Requisitos);
+    Guid Id, TipoPlantillaRequisitos Tipo, Guid ReferenciaId, bool Activa, Guid Version, IReadOnlyList<RequisitoPlantillaDto> Requisitos,
+    bool PuedeEditar);
 
 /// <param name="ToleranciaDias">La fijada. La que cuenta para decidir es <see cref="RequisitoPlantilla.ToleranciaEfectiva"/> (R-6).</param>
 public record RequisitoPlantillaDto(
