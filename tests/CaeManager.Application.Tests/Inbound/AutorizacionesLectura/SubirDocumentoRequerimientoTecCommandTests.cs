@@ -337,11 +337,14 @@ public class SubirDocumentoRequerimientoTecCommandTests
         alta.TipoDocumentoId.Should().Be(_seguro.Id);
     }
 
-    [Fact]
-    public async Task Con_un_documento_vigente_propio_del_tipo_lo_renueva_con_su_version()
+    [Theory]
+    [InlineData(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Confirmada)]
+    public async Task Con_un_documento_vigente_propio_del_tipo_lo_renueva_con_su_version(EstadoAsignacionTrabajadorContrato estado)
     {
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
+        _asignaciones.FijarEstado(_contrato, _asignado.Id, estado);
         var vigente = Documento.DeTrabajador(_asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1)));
         _documentos.ListaDocumentos.Add(vigente);
         var (handler, mediador, _) = Montar();
@@ -538,6 +541,36 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+    }
+
+    [Theory]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Rechazada, false, false)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Rechazada, false, true)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, true, false)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, true, true)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Confirmada, true, false)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Confirmada, true, true)]
+    public async Task Una_asignacion_rechazada_o_retirada_impide_el_alta_y_la_renovacion_aunque_haya_otra_en_otro_contrato(
+        EstadoAsignacionTrabajadorContrato estado, bool retirada, bool conDocumento)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        _asignaciones.FijarEstado(_contrato, _asignado.Id, estado);
+        if (retirada)
+            _asignaciones.Asignaciones.Single().Retirar(Guid.NewGuid(), DateTime.UtcNow);
+        var otroContrato = Guid.NewGuid();
+        _requisitos.Add(requisito with { ContratoAccesoId = otroContrato });
+        AsignarA(otroContrato, _asignado);
+        if (conDocumento)
+            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1))));
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Codigo);
+        mediador.Enviados.Should().BeEmpty();
+        _senalizador.Senaladas.Should().BeEmpty();
     }
 
     [Fact]

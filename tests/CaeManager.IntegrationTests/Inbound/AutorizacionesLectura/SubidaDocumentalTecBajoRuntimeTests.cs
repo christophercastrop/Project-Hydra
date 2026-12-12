@@ -106,6 +106,41 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         }
     }
 
+    [Fact]
+    public async Task Retirar_la_asignacion_oculta_el_requerimiento_e_impide_renovar_con_la_clave_anterior()
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        await using var proveedor = Aplicacion(Tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using (var alta = proveedor.CreateAsyncScope())
+        {
+            var subida = await SubirAsync(alta.ServiceProvider, fila.Id);
+            subida.Resultado.Should().Be(ResultadoSubidaTec.Subido, subida.Mensaje);
+        }
+
+        await using var tec = Runtime(Tec);
+        var anterior = await tec.Documentos.AsNoTracking().SingleAsync();
+        var asignacion = await tec.AsignacionesTrabajadorContratoAcceso.SingleAsync();
+        asignacion.Retirar(Tec.Usuario, DateTime.UtcNow);
+        await tec.SaveChangesAsync();
+
+        await using var ambito = proveedor.CreateAsyncScope();
+        var emisor = ambito.ServiceProvider.GetRequiredService<ISender>();
+        (await emisor.Send(new ObtenerRequerimientosTecQuery())).Should().BeEmpty();
+        var llamadas = _almacen.Llamadas;
+        var subidaAnterior = await SubirAsync(ambito.ServiceProvider, fila.Id);
+        subidaAnterior.Resultado.Should().Be(ResultadoSubidaTec.Error);
+        subidaAnterior.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado.Mensaje);
+        _almacen.Llamadas.Should().Be(llamadas);
+
+        var intento = await emisor.Send(new SubirDocumentoRequerimientoTecCommand(
+            fila.ContratoAccesoId, fila.TipoDocumentoId, fila.Sujeto, fila.SujetoId,
+            Hoy, Hoy.AddYears(2), $"{Tec.Id:N}/intento.pdf", null));
+        intento.Error.Codigo.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Codigo);
+        var actual = await tec.Documentos.AsNoTracking().SingleAsync();
+        (actual.Id, actual.Version).Should().Be((anterior.Id, anterior.Version));
+    }
+
     private async Task<RequerimientoTecDto> PrepararAsync(Sesion tce, Sesion tec, string zona, string nombre)
     {
         var acceso = await SembrarAccesoAsync(tce, tec, zona, nombre);

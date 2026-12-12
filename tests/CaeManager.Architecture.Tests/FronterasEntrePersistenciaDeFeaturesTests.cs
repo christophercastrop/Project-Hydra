@@ -890,7 +890,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IDocumentosQueryContext"),
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IConfiguracionQueryContext"),
         // B-09b: los Trabajadores sujetos de un requerimiento son los de la asignación vigente al contrato de acceso y a su
-        // Centro, en cualquier estado de confirmación (D5; la lectura del Tenant TCE, C4, exige además la Confirmada), no los
+        // Centro, Pendiente de confirmar o Confirmada (D5 y C-1; la lectura del Tenant TCE, C4, exige la Confirmada), no los
         // de la autorización M1. Solo lee las asignaciones del propio Tenant TEC; no escribe.
         ("AutorizacionesLectura.ObtenerRequerimientosTecQueryHandler", "IConsentimientoLecturaQueryContext"),
         // Carné del Trabajador del Tenant TEC (AF-04): las credenciales llegan solo por la lectura entre Tenants
