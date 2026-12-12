@@ -1,6 +1,8 @@
 using CaeManager.Application.Common;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Seed;
@@ -91,6 +93,78 @@ public class AccesoFisicoDemoSeederTests : IAsyncLifetime
             (await db.Users.AnyAsync(u => u.Email == AccesoFisicoDemoSeeder.EmailPorteriaTce)).Should().BeFalse();
         }
         error.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Match(mensaje);
+    }
+
+    // Mutaciones S01: volver a insertar los cuatro originales, ignorar las rechazadas o corregir siempre el certificado.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(EstadoAcreditacion.Aceptada)]
+    [InlineData(EstadoAcreditacion.Rechazada)]
+    public async Task Completa_solo_las_evidencias_ausentes_y_respeta_la_decision_y_el_original(EstadoAcreditacion? previa)
+    {
+        const string tipo = "Certificado de estar al corriente con la Seguridad Social";
+        using var ambito = _lote.Arnes.Servicios.CreateScope();
+        var servicios = ambito.ServiceProvider;
+        var db = servicios.GetRequiredService<CaeManagerDbContext>();
+        var tceId = await db.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantTce).Select(t => t.Id).SingleAsync();
+        var tecId = await db.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo).Select(t => t.Id).SingleAsync();
+        Documento original;
+        using (AmbitoTenantExplicito.Establecer(tecId))
+        {
+            var tipoId = await db.TiposDocumento.Where(t => t.Nombre == tipo).Select(t => t.Id).SingleAsync();
+            original = await db.Documentos.AsNoTracking().SingleAsync(d => d.TipoDocumentoId == tipoId && d.EmpresaId != null);
+        }
+
+        Guid contratoId;
+        Guid? evidenciaManualId = null;
+        using (AmbitoTenantExplicito.Establecer(tceId))
+        {
+            contratoId = await db.ContratosAcceso.Where(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo)
+                .Select(c => c.Id).SingleAsync();
+            if (previa != null)
+            {
+                var gestora = await db.Users.Where(u => u.Email == InboundDemoSeeder.EmailGestoraTce).Select(u => u.Id).SingleAsync();
+                var tipoId = await db.TiposDocumento.Where(t => t.Nombre == tipo).Select(t => t.Id).SingleAsync();
+                var manual = EvidenciaInbound.Registrar(new(contratoId, tecId, original.Id, contratoId), tipoId,
+                    new(null, InboundDemoSeeder.Moncayo, InboundDemoSeeder.CifDeTec(0)), original.FechaEmision, original.FechaVencimiento,
+                    false, null, new("manual.pdf", new string('b', EvidenciaInbound.LongitudHuellaSha256)), gestora, DateTime.UtcNow);
+                db.EvidenciasInbound.Add(manual);
+                await db.SaveChangesAsync();
+                if (previa == EstadoAcreditacion.Rechazada)
+                {
+                    manual.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "Copia ilegible", gestora, DateTime.UtcNow);
+                    await db.SaveChangesAsync();
+                }
+                evidenciaManualId = manual.Id;
+                db.ChangeTracker.Clear();
+            }
+        }
+
+        await SembrarAsync(servicios);
+        await SembrarAsync(servicios);
+
+        using (AmbitoTenantExplicito.Establecer(tceId))
+        {
+            var evidencias = await db.EvidenciasInbound.AsNoTracking().Where(e => e.ContratoAccesoId == contratoId).ToListAsync();
+            evidencias.Should().HaveCount(4).And.OnlyHaveUniqueItems(e => e.DocumentoOrigenId);
+            var certificado = evidencias.Single(e => e.DocumentoOrigenId == original.Id);
+            certificado.Estado.Should().Be(previa ?? EstadoAcreditacion.Aceptada);
+            if (previa != null)
+            {
+                certificado.Id.Should().Be(evidenciaManualId!.Value);
+                certificado.ArchivoUrl.Should().Be("manual.pdf");
+            }
+            (await db.CredencialesAcceso.CountAsync(c => c.TenantOrigenId == tecId)).Should().Be(1);
+            (await db.UsuariosControlAccesoCentro.CountAsync()).Should().Be(1);
+        }
+        using (AmbitoTenantExplicito.Establecer(tecId))
+        {
+            var actual = await db.Documentos.AsNoTracking().SingleAsync(d => d.Id == original.Id);
+            if (previa != null)
+                (actual.FechaEmision, actual.FechaVencimiento).Should().Be((original.FechaEmision, original.FechaVencimiento));
+            else
+                actual.FechaVencimiento.Should().BeAfter(DiaDeNegocio.Hoy());
+        }
     }
 
     private Task SembrarAsync(IServiceProvider servicios)
