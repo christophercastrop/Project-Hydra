@@ -117,13 +117,14 @@ public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
     }
 
     // E08, A-1. Con el mismo contexto firmado, SQL comprueba la versión y el Tenant TEC.
-    // La autoridad personal la exige Application. El papel y el rol efectivo se dan ya resueltos.
+    // La autoridad personal la exige Application: SQL ni ve el papel ni el rol, y admite la escritura directa en las cuatro filas.
+    // El papel y el rol efectivo se dan ya resueltos; la fila Inbound no pretende ser un escenario realista, solo aísla la denegación de Application.
     [Theory]
     [InlineData(Roles.Administrador, PapelActivo.TenantDeOrigen, true)]
     [InlineData(Roles.Administrador, PapelActivo.Outbound, true)]
     [InlineData(Roles.Administrador, PapelActivo.Inbound, false)]
     [InlineData(Roles.Consulta, PapelActivo.TenantDeOrigen, false)]
-    public async Task El_acuse_SQL_admite_a_quien_el_Command_deniega_por_falta_de_ParticipanteTec(
+    public async Task El_acuse_SQL_no_exige_la_autoridad_personal_que_exige_el_Command(
         string rol, PapelActivo papel, bool autorizado)
     {
         var acceso = await SembrarAccesoAsync(Tce, Tec, "Norte", "Ana");
