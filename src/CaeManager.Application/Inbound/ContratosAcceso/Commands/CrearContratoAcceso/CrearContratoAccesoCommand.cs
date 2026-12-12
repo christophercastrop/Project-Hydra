@@ -42,7 +42,7 @@ public class CrearContratoAccesoCommandValidator : AbstractValidator<CrearContra
 /// pueden coexistir (D-20, ver <see cref="ContratoAcceso"/>). Nace Activo hasta que la confirmación por Tenant TCE (B-09)
 /// diga cuándo nace Pendiente de confirmar.
 /// <para>
-/// La Empresa contratista tiene que estar entre las que ofrece el selector del alta
+/// La Empresa contratista tiene que cumplir las condiciones de escritura del alta
 /// (<see cref="AlcanceEmpresasContratistas.Elegibles"/>, B-06): una Empresa contraparte sin baja, no la Empresa propia, y dentro
 /// del alcance de quien da el alta (con Asignación de Cartera, su cartera más las contraparte libres, sin rol de Outbound ni
 /// Relación Empresarial; con papel Inbound, las contraparte libres y las Empresas contratistas de sus contratos de acceso; nunca
@@ -88,10 +88,10 @@ public class CrearContratoAccesoCommandHandler(
                 "ContratoAcceso.CentroNoPerteneceACliente", "Este Centro de trabajo no pertenece al Cliente seleccionado."));
         }
 
-        // La Empresa contratista, en el mismo universo que el selector del alta (B-06) y del Tenant actual, comprobado aquí y
-        // no solo por el filtro global y la RLS debajo; sin Tenant resuelto, falla cerrado. La autoridad sobre el contrato sigue
-        // siendo la del Cliente empresarial (ver ContratoAccesoAutorizacion). La contratista igual al Cliente empresarial la
-        // rechaza antes el validador con su mensaje de campo; aquí cae en el mismo error genérico.
+        // La Empresa contratista debe cumplir B-06 aunque figure en el selector por A-2 (DECISION_LOG, 2026-12-12).
+        // Además del filtro global y la RLS, se comprueba el Tenant propietario. Sin él se deniega el alta.
+        // La autoridad sobre el contrato sigue siendo la del Cliente empresarial (ver ContratoAccesoAutorizacion).
+        // Si ambas Empresas coinciden, el validador lo indica en el campo y aquí se devuelve el error genérico.
         if (tenantActual.TenantId is not { } tenantId || request.EmpresaContratistaId == request.ClienteEmpresarialId)
             return Result.Fallo<Guid>(noEncontrado);
 
