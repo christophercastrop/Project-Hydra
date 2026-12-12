@@ -773,9 +773,33 @@ public class InformacionCentroHandlersTests : IDisposable
                 TimeProvider.System)
             .Handle(new ObtenerInformacionCentroQuery(_centro.Id), CancellationToken.None);
 
-    private sealed class UsuarioConPapel(PapelActivo papel) : CurrentUserServiceFalso(), ICurrentUserService
+    private sealed class UsuarioConPapel(PapelActivo papel, string? rol = null) : CurrentUserServiceFalso(rol: rol), ICurrentUserService
     {
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, Administrador, true)]
+    [InlineData(PapelActivo.Outbound, Administrador, true)]
+    [InlineData(PapelActivo.Inbound, Administrador, false)]
+    [InlineData(PapelActivo.TenantDeOrigen, "Consulta", false)]
+    public async Task El_acuse_exige_ParticipanteTec_segun_el_papel_y_el_rol_efectivo(
+        PapelActivo papel, string rol, bool autorizado)
+    {
+        var usuario = new UsuarioConPapel(papel, rol);
+        var lector = new LectorFalso();
+        var version = Guid.NewGuid();
+        var resultado = await new AcusarInformacionCentroCommandHandler(new AutorizacionInbound(usuario), usuario, lector)
+            .Handle(new AcusarInformacionCentroCommand(version, "Ana", "Gerente"), CancellationToken.None);
+
+        resultado.EsExitoso.Should().Be(autorizado);
+        if (autorizado)
+            lector.Acuses.Should().Equal((version, "Ana", "Gerente"));
+        else
+        {
+            resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+            lector.Llamadas.Should().Be(0);
+        }
     }
 
     [Theory]
