@@ -86,7 +86,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     private readonly InboundDemoSeederFixture _datos = new();
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
     private EscenarioInbound _escenario = null!;
-    private Guid _activo, _usuario, _otroTenant;
+    private Guid _activo, _usuario, _otroTenant, _administradorTce;
     private ContratoAcceso _contrato = null!;
     private AsignacionTrabajadorContratoAcceso _asignacion = null!;
     private AutorizacionLecturaDocumental _autorizacion = null!;
@@ -132,7 +132,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await activo.SaveChangesAsync();
 
         await using var db = _escenario.Propietario(_contrato.TenantId);
-        var autor = await db.Users.Where(u => u.Email == InboundDemoSeeder.EmailAdministradorTce).Select(u => u.Id).SingleAsync();
+        var autor = _administradorTce = await db.Users.Where(u => u.Email == InboundDemoSeeder.EmailAdministradorTce)
+            .Select(u => u.Id).SingleAsync();
         var actividad = new ActividadCatalogo("prueba-equivalencia", "Mantenimiento de equipos");
         var tipo = new TipoDocumento("Formación de mantenimiento", null, false, 1, AmbitoAplicacion.Trabajador);
         var certificado = new TipoDocumento("Certificado de mantenimiento", null, false, 2, AmbitoAplicacion.Trabajador);
@@ -188,6 +189,10 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         identidad.Parameters.AddWithValue("tenant", _activo);
         identidad.Parameters.AddWithValue("usuario", _usuario);
         (await identidad.ExecuteScalarAsync()).Should().Be(true);
+        // La lectura de asignaciones es la _v2 con testigo (la v1 pierde el EXECUTE del runtime). El testigo es real y se
+        // reserva antes del recuento: lo confirma el Tenant TCE propietario del contrato, así que la _v2 lo tiene que
+        // descartar por ser de otro Tenant lector y otro usuario, no por inexistente.
+        var testigo = await ReservarAsignacionesComoTceAsync();
         await using var propietario = new NpgsqlConnection(_escenario.Cadena);
         await propietario.OpenAsync();
         await using var recuentos = PrepararRecuentos(propietario);
@@ -209,6 +214,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
                 comando.Parameters.AddWithValue("version", _contrato.Version);
                 comando.Parameters.AddWithValue("desde", _hoy.AddDays(-1));
                 comando.Parameters.AddWithValue("hasta", _hoy.AddDays(1));
+                comando.Parameters.AddWithValue("testigo", testigo);
                 // ExecuteScalar distingue cero filas (null) de una fila con NULL (DBNull).
                 (await comando.ExecuteScalarAsync()).Should().Be(esperado, "identificador {0}", id);
                 (await ContarAsync(recuentos)).Should().Equal(antes, "identificador {0}", id);
@@ -219,7 +225,13 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_documentos_autorizados(@id)");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_archivo_autorizado(@id, @documento)");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_bloquear_fechas_documento(@id, @documento, @archivo)");
-        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_tce_asignaciones_del_contrato(@id)");
+        await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_tce_asignaciones_del_contrato_v2(@id, @testigo)");
+        await using (var consumida = new NpgsqlCommand(
+            """SELECT "ConsumidaEnUtc" IS NULL FROM public."AccesosLecturaInbound" WHERE "Id" = @testigo""", propietario))
+        {
+            consumida.Parameters.AddWithValue("testigo", testigo);
+            (await consumida.ExecuteScalarAsync()).Should().Be(true, "la _v2 no consume el testigo ajeno");
+        }
         await ComprobarAsync(_asignacion.TrabajadorId, "SELECT 1 FROM public.app_inbound_tce_asignaciones_confirmadas(@tec, @centro, @id)");
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tenant_tec_elegible_para_contrato(@id)", false);
         // app_operacion_inbound_amparada no va aquí: con una Asignación de Operación interna devuelve false para cualquier
@@ -240,6 +252,18 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tce_decidir_asignacion(@id, @asignacion, true, false)", "NoEncontrada");
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_vincular_contrato_por_cif(@id, @version)", "SinCoincidencia");
         await ComprobarAsync(_documento.Id, "SELECT 1 FROM public.app_inbound_senalar('DocumentoSubido', @id)", 1);
+    }
+
+    // En autocommit, como el lector: la reserva queda confirmada antes de que la _v2 la mire.
+    private async Task<Guid> ReservarAsignacionesComoTceAsync()
+    {
+        await using var db = _escenario.Runtime(new TenantActualAmbiental { TenantId = _contrato.TenantId },
+            new CurrentUserServiceFalso(_administradorTce, Roles.Administrador, _contrato.TenantId));
+        var testigo = (await db.Database.SqlQueryRaw<string>(
+            """SELECT public.app_inbound_reservar_lectura('Asignaciones', @contrato, NULL)::text AS "Value" """,
+            new NpgsqlParameter("contrato", _contrato.Id)).ToListAsync()).Single();
+        testigo.Should().NotBeNull("control: el Tenant TCE propietario del contrato pasa el gate de la reserva");
+        return Guid.Parse(testigo!);
     }
 
     private sealed record Caso(Guid Ajeno, Func<Guid, object> Crear);
