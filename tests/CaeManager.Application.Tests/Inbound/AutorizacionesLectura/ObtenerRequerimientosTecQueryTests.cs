@@ -925,6 +925,22 @@ public class ObtenerRequerimientosTecQueryTests
         (await Leer()).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, true)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Confirmada, true)]
+    [InlineData(EstadoAsignacionTrabajadorContrato.Rechazada, false)]
+    public async Task Solo_una_asignacion_pendiente_o_confirmada_da_requerimientos_al_Tenant_TEC(
+        EstadoAsignacionTrabajadorContrato estado, bool visible)
+    {
+        _requisitos.Add(Requisito("Formación en altura"));
+        Asignar(trabajadores: [_asignado]);
+        var asignacion = _asignaciones.Asignaciones.Single();
+        typeof(AsignacionTrabajadorContratoAcceso).GetProperty(nameof(AsignacionTrabajadorContratoAcceso.Estado))!
+            .SetValue(asignacion, estado);
+
+        (await Leer()).Any(f => f.SujetoId == _asignado.Id).Should().Be(visible);
+    }
+
     [Fact]
     public async Task Una_asignacion_retirada_no_asigna_a_nadie()
     {

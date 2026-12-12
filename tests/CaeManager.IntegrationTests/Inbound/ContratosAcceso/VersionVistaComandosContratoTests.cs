@@ -153,7 +153,7 @@ public partial class ContratosAccesoBajoRuntimeTests
             "eliminar" => await new EliminarContratoAccesoCommandHandler(repo, cartera, pantalla, usuario, TimeProvider.System, permiso)
                 .Handle(new(id, version), CancellationToken.None),
             "vincular por CIF" => await new VincularTenantContratistaCommandHandler(repo, cartera, permiso,
-                new VinculoContratoPorCifEnBase(pantalla, new ActorAuditoriaFijoFalso()))
+                new VinculoContratoPorCifEnBase(pantalla, new ActorAuditoriaFijoFalso()), cartera)
                 .Handle(new(id, version), CancellationToken.None),
             "vincular como en contrato" => await new VincularComoEnContratoCommandHandler(repo, pantalla, cartera, pantalla, permiso,
                 new TenantTecDeReferenciaElegibleEnBase(pantalla), new BloqueoEmpresaContratistaDelAtajoEnBase(pantalla), cartera)

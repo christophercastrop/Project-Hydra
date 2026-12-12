@@ -6,6 +6,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
@@ -305,6 +306,13 @@ public class RequerimientosTecParidadConResolucionPorCapasTests : IAsyncLifetime
         var respaldo = Documento.DeEmpresa(cliente.Id, tipos["respaldo"].Id, _hoy, VigenciaDocumento.NoCaduca, "respaldo.pdf");
         contexto.Documentos.Add(respaldo);
         await contexto.SaveChangesAsync();
+
+        await using (var tec = Contexto(_tec.Id))
+        {
+            tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                _tce.Id, espana.Id, centro.Id, _pilar, _usuarioTec, DateTime.UtcNow));
+            await tec.SaveChangesAsync();
+        }
 
         // Capas por contrato: la Soldadura y el riesgo de altura (Validado) son del de España y del otro Tenant TEC; el riesgo
         // eléctrico solo está propuesto; la Pintura es del de Francia.

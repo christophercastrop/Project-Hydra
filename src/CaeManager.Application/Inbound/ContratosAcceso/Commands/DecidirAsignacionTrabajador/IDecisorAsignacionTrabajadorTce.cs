@@ -5,7 +5,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignac
 /// (asignaciones confirmables, PR 2), por la función <c>app_inbound_tce_decidir_asignacion</c> de la migración
 /// <c>AnadeDecisionAsignacionesTce</c>: la asignación es una fila del Tenant TEC y la RLS la oculta a la conexión del Tenant
 /// TCE. La función toma el Tenant TCE del contexto firmado, exige la línea Inbound, bloquea el contrato, comprueba que la
-/// asignación es de ese contrato y cuenta el cupo. No escribe auditoría: la escribe quien llama, en la misma transacción.
+/// asignación es de ese contrato y cuenta el cupo. Para confirmar una asignación nueva exige además que el contrato no esté
+/// Cancelado ni Finalizado, que la Participación siga Activa y que el par Tenant TEC–Tenant TCE no esté rechazado.
+/// La auditoría la escribe quien llama, en la misma transacción.
 /// <para>
 /// No comprueba la capacidad, el lado de gestión, la cartera ni la impersonación: eso lo hace el único consumidor,
 /// <see cref="DecidirAsignacionTrabajadorCommandHandler"/>, antes de llamar.
@@ -48,8 +50,9 @@ public enum RespuestaDecisionAsignacion
 
     /// <summary>
     /// Una sola forma para «no existe», «no es de ese contrato», «el contrato no es de este Tenant o no está vinculado»,
-    /// «es de un Centro anterior del contrato» y, solo al confirmar, «su Trabajador está eliminado o anonimizado»
-    /// (<c>EndureceFuncionesDefinerInbound</c>): la función no las distingue y la aplicación tampoco.
+    /// «es de un Centro anterior del contrato» y, al confirmar, «su Trabajador está eliminado o anonimizado».
+    /// La misma respuesta impide confirmar una asignación nueva con contrato Cancelado o Finalizado,
+    /// sin Participación Activa o con el par Tenant TEC–Tenant TCE rechazado.
     /// </summary>
     NoEncontrada,
 

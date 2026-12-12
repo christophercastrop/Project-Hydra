@@ -818,7 +818,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.Inbound.Senales.ISenalizadorInbound, CaeManager.Infrastructure.Inbound.Senales.SenalizadorInboundEnBase>();
         // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif, fuera de transacción.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista.ICotejoCifInbound, CotejoCifInboundEnBase>();
-        // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): app_inbound_vincular_contrato_por_cif, fuera de transacción.
+        // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): app_inbound_vincular_contrato_por_cif, con transacción propia.
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista.IVinculoContratoPorCif, VinculoContratoPorCifEnBase>();
         // Asignaciones confirmables, PR 2: el Tenant TCE confirma o rechaza una asignación por app_inbound_tce_decidir_asignacion (DEFINER).
         services.AddScoped<CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador.IDecisorAsignacionTrabajadorTce, DecisorAsignacionTrabajadorTceEnBase>();

@@ -13,7 +13,9 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// <remarks>
 /// Por la función <c>SECURITY DEFINER</c> de la migración <c>AnadeVinculoContratoPorCifInbound</c> y no por EF, con el patrón de
 /// <see cref="CotejoCifInboundEnBase"/>: solo pasa el contrato y su Version; el Tenant TCE, el Usuario y el CIF los toma la
-/// función. Se llama fuera de toda transacción (la traza y el contador del cotejo no pueden deshacerse con el llamante) y
+/// función. Se rechazan las transacciones del llamante para que no pueda deshacer la traza ni el contador. Una
+/// transacción propia conserva el bloqueo hasta revalidar la Asignación de Cartera y confirma también los cotejos sin
+/// coincidencia. Si se perdió la Asignación de Cartera, se deshace todo sin revelar el resultado del cotejo. El adaptador
 /// traduce 54000 a <see cref="ResultadoVinculoPorCif.LimiteSuperado"/> y 42501 a <see cref="ResultadoVinculoPorCif.Denegado"/>;
 /// cualquier otro error se propaga.
 /// <para>
@@ -26,7 +28,7 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// </para>
 /// <para>
 /// La estrategia de reintentos del contexto (<c>EnableRetryOnFailure</c>) puede repetir la llamada si la conexión cae después
-/// del commit implícito de la sentencia y antes de que llegue la respuesta. El reintento encuentra el contrato ya vinculado y
+/// del commit de la transacción y antes de que llegue la respuesta. El reintento encuentra el contrato ya vinculado y
 /// responde <see cref="ResultadoVinculoPorCif.YaVinculado"/> antes de contar ni trazar, así que el cotejo cuenta una sola
 /// vez; pero quien vinculó ve «ya vinculado» en vez de «vinculado» y la fila «Modificado» de auditoría no se escribe, con
 /// el mismo hueco de atribución de arriba. Se acepta como riesgo residual porque no vincula nada distinto ni revela nada.
@@ -37,19 +39,34 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
     private const string LimiteSuperado = "54000";
     private const string SinPermiso = "42501";
 
-    public async Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version, CancellationToken cancellationToken = default)
+    public async Task<ResultadoVinculoPorCif> VincularAsync(Guid contratoAccesoId, Guid version,
+        Func<CancellationToken, Task<bool>> revalidarCartera, CancellationToken cancellationToken = default)
     {
         if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
             throw new InvalidOperationException(
-                "El vínculo por CIF deja la traza y el contador del cotejo en ConsultasCifInbound y no puede ir dentro de una " +
-                "transacción: un rollback del llamante borraría la traza. Llámalo fuera de la transacción.");
+                "El vínculo por CIF deja la traza y el contador del cotejo en ConsultasCifInbound y no admite una " +
+                "transacción del llamante: un rollback del llamante borraría la traza. Llámalo fuera de la transacción.");
 
         string respuesta;
         try
         {
-            respuesta = await dbContext.Database
+            var consulta = dbContext.Database
                 .SqlQuery<string>($"SELECT app_inbound_vincular_contrato_por_cif({contratoAccesoId}, {version}) AS \"Value\"")
-                .SingleAsync(cancellationToken);
+                .TagWith("Vínculo por CIF bajo bloqueo del contrato");
+            respuesta = await dbContext.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(
+                async ct =>
+                {
+                    var valor = await consulta.SingleAsync(ct);
+                    if (!await revalidarCartera(ct))
+                        throw new CarteraRetiradaException();
+                    return valor;
+                },
+                verifySucceeded: _ => Task.FromResult(false),
+                cancellationToken: cancellationToken);
+        }
+        catch (CarteraRetiradaException)
+        {
+            return ResultadoVinculoPorCif.FueraDeCartera;
         }
         catch (PostgresException ex) when (ex.SqlState == LimiteSuperado)
         {
@@ -65,6 +82,8 @@ public class VinculoContratoPorCifEnBase(CaeManagerDbContext dbContext, IActorAu
             await AuditarAsync(contratoAccesoId);
         return resultado;
     }
+
+    private sealed class CarteraRetiradaException : Exception { }
 
     private async Task AuditarAsync(Guid contratoAccesoId)
     {
