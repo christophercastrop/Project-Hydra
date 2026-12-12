@@ -46,9 +46,9 @@ name: Vigilancia de imágenes desplegadas
 # severidades, sin `--ignore-unfixed` ni `.trivyignore`) solo para informar: resumen
 # del run y artefacto `vigilancia-sin-filtro`, sin issues (mejora 1.6, 2026-11-05).
 #
-# Alarma: UNA issue por imagen (sin su versión; producción y staging de la
-# aplicación comparten una) con la tabla de sus CVE, la etiqueta `Seguridad:
-# alerta` (se crea si falta) y un marcador invisible en el cuerpo que la
+# Alarma: UNA issue por imagen (sin su versión) y, en la aplicación, una por
+# imagen y entorno (producción y staging), con la tabla de sus CVE, la etiqueta
+# `Seguridad: alerta` (se crea si falta) y un marcador invisible en el cuerpo que la
 # deduplica. Se reescribe cuando cambia lo afectado; un CVE que no estaba se
 # anuncia además con un comentario (editar el cuerpo no notifica), y la issue se
 # cierra sola cuando no queda ninguno. Se decide imagen a imagen: la que no se ha
@@ -430,7 +430,7 @@ jobs:
 
             const filasObjetivos = objetivos.map((o) => [v.escaparCelda(o.nombre), o.estado]);
             const filasImagenes = grupos.map((g) => [
-              v.escaparCelda(g.nombres.join(', '), 250),
+              v.escaparCelda(g.etiqueta, 250),
               g.escaneados.length > 0 ? String(g.cves.length) : 'sin mirar',
               g.escaneados.length > 0 ? String(g.cves.filter((c) => c.severidad === 'CRITICAL').length) : 'sin mirar',
             ]);

@@ -5,7 +5,8 @@
 // La usan los workflows de vigilancia (vigilancia-imagenes.yml). Cada capa de
 // vigilancia entrega una lista de alertas { clave, titulo, cuerpo, critica } y esta
 // conciliación deja en el repositorio exactamente una issue abierta por alerta (en las imágenes,
-// una por imagen con la tabla de sus CVE: ver planificarImagenes):
+// una por imagen, y en la aplicación por imagen y entorno, con la tabla de sus CVE:
+// ver planificarImagenes):
 //
 //   - la identidad de una issue es un marcador HTML invisible en su cuerpo,
 //     `<!-- vigilancia:<capa>:<clave> -->`, no su título (que cambia con las imágenes
@@ -169,31 +170,41 @@ const MAX_CUERPO = 60000;
 const MAX_PAQUETES = 5;
 const CAPA_IMAGEN = 'imagen';
 
-// Identidad estable de la imagen de un objetivo: sin la etiqueta de versión (subir de versión
-// no cambia de issue) y, para la aplicación, un solo grupo aunque producción y staging lleven
-// revisiones distintas.
-function grupoDeImagen(nombre) {
-  const n = String(nombre).replace(/\s*\([0-9a-f]{7}\)\s*$/, '').trim();
-  if (n.startsWith('caemanager ')) return 'caemanager';
-  return n.replace(/:[^:/]+$/, '');
+const sinRevision = (nombre) => String(nombre).replace(/\s*\([0-9a-f]{7}\)\s*$/, '').trim();
+const ENTORNOS = ['producción', 'staging'];
+
+// Issues a las que alimenta un objetivo, sin la etiqueta de versión ni la revisión (subir de
+// versión no cambia de issue). La aplicación tiene una por ENTORNO, así lo que no se ha podido
+// mirar no se reescribe; el objetivo «producción y staging» (mismo run) alimenta las dos.
+function gruposDeImagen(nombre) {
+  const n = sinRevision(nombre);
+  if (n.startsWith('caemanager ')) {
+    const entornos = ENTORNOS.filter((e) => n.includes(e)).map((e) => `caemanager ${e}`);
+    if (entornos.length > 0) return entornos;
+  }
+  return [n.replace(/:[^:/]+$/, '')];
 }
 
-// objetivos: [{ nombre, estado, informe }]. Devuelve un grupo por imagen, también los que no
-// tienen ningún CVE (son los que permiten cerrar su issue). `completo` es por grupo: todos sus
-// objetivos escaneados.
+const claveDeGrupo = (grupo) => claveSegura(grupo.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-'));
+
+// objetivos: [{ nombre, estado, informe }]. Devuelve un grupo por issue, también los que no
+// tienen ningún CVE (son los que permiten cerrarla). `completo`: todos sus objetivos escaneados.
 function agruparPorImagen(objetivos) {
   const grupos = new Map();
   for (const o of objetivos) {
-    const grupo = grupoDeImagen(o.nombre);
-    if (!grupos.has(grupo)) grupos.set(grupo, []);
-    grupos.get(grupo).push(o);
+    for (const grupo of gruposDeImagen(o.nombre)) {
+      if (!grupos.has(grupo)) grupos.set(grupo, []);
+      grupos.get(grupo).push(o);
+    }
   }
   return [...grupos].map(([grupo, miembros]) => {
     const escaneados = miembros.filter((o) => o.estado === 'ok');
     const porCve = agruparTrivy(escaneados.map((o) => ({ imagen: o.nombre, informe: o.informe })));
+    const revision = /\([0-9a-f]{7}\)\s*$/.exec(miembros[0].nombre);
     return {
-      clave: claveSegura(grupo),
+      clave: claveDeGrupo(grupo),
       grupo,
+      etiqueta: grupo.startsWith('caemanager ') ? `${grupo}${revision ? ` ${revision[0]}` : ''}` : miembros[0].nombre,
       nombres: miembros.map((o) => o.nombre),
       escaneados: escaneados.map((o) => o.nombre),
       sinEscanear: miembros.filter((o) => o.estado !== 'ok').map((o) => o.nombre),
@@ -206,42 +217,13 @@ function agruparPorImagen(objetivos) {
 // Claves ya anunciadas, con `:C` las CRITICAL (para avisar también de una subida a CRITICAL).
 const MARCADOR_CVES = /<!-- vigilancia-cves: ([A-Za-z0-9._,:-]*) -->/;
 const claveAnunciada = (cve) => (cve.severidad === 'CRITICAL' ? `${cve.clave}:C` : cve.clave);
-const FILA_DE_CVE = /^\| \[?([^\]|]+?)\]?(?:\(https:[^)]*\))? \| (CRITICAL|HIGH) \| /;
-
-const sinRevision = (nombre) => String(nombre).replace(/\s*\([0-9a-f]{7}\)\s*$/, '');
-
-// Filas de la tabla que escribió este módulo en la issue abierta que hoy no se pueden dar por
-// corregidas: las atribuidas («Dónde») a un objetivo que no se ha podido mirar. La fila queda
-// atribuida solo a esos, así desaparece en cuanto se miren. Una fila sin «Dónde» (la tabla
-// anterior era de un solo objetivo) se atribuye a todo lo no mirado.
-function filasAnteriores(cuerpo, sinEscanear) {
-  const pendientes = sinEscanear.map((n) => escaparCelda(sinRevision(n)));
-  return String(cuerpo)
-    .split(/\r?\n/)
-    .flatMap((linea) => {
-      const m = FILA_DE_CVE.exec(linea);
-      if (!m) return [];
-      const celdas = linea.slice(2, -2).split(' | ');
-      const donde = celdas.length > 3 ? celdas[3].split(', ').filter((n) => pendientes.includes(sinRevision(n))) : pendientes;
-      if (donde.length === 0) return [];
-      celdas.splice(3, celdas.length, donde.join(', '));
-      return [{ clave: claveSegura(m[1]), id: m[1], severidad: m[2], pendientes: donde, fila: `| ${celdas.join(' | ')} |` }];
-    });
-}
-
 function filaDeCve(cve, conEntorno) {
-  if (cve.fila) return cve.fila;
   const id = escaparCelda(cve.id, 100);
   const enlace = cve.url ? `[${id}](${cve.url})` : id;
   const paquetes = [...new Set(cve.afectados.map((a) => `${escaparCelda(a.paquete, 60)} ${escaparCelda(a.instalada, 40)} → ${escaparCelda(a.corregida, 60)}`))];
   const resto = paquetes.length - MAX_PAQUETES;
   const celdas = [enlace, cve.severidad, paquetes.slice(0, MAX_PAQUETES).join('; ') + (resto > 0 ? `; +${resto}` : '')];
-  if (conEntorno) {
-    // Más los objetivos no mirados hoy en los que la tabla anterior ya lo daba.
-    const donde = cve.afectados.map((a) => escaparCelda(a.imagen));
-    const antes = (cve.pendientes || []).filter((n) => !donde.some((d) => sinRevision(d) === sinRevision(n)));
-    celdas.push([...new Set([...donde, ...antes])].join(', '));
-  }
+  if (conEntorno) celdas.push([...new Set(cve.afectados.map((a) => escaparCelda(a.imagen)))].join(', '));
   return `| ${celdas.join(' | ')} |`;
 }
 
@@ -250,7 +232,7 @@ function filaDeCve(cve, conEntorno) {
 // antes que a una HIGH.
 function alertaDeImagen(grupo) {
   const conEntorno = grupo.nombres.length > 1;
-  const nombre = grupo.grupo === 'caemanager' ? grupo.nombres.join(', ') : grupo.nombres[0];
+  const nombre = grupo.etiqueta;
   const criticas = grupo.cves.filter((c) => c.severidad === 'CRITICAL').length;
   const cabecera = [
     marcador(CAPA_IMAGEN, grupo.clave),
@@ -259,7 +241,7 @@ function alertaDeImagen(grupo) {
     'Escaneo diario de las imágenes desplegadas (`vigilancia-imagenes.yml`), con la base de CVE del día y sin reconstruir nada.',
     ...(grupo.completo
       ? []
-      : ['', `> **Escaneo incompleto:** no se pudo mirar ${grupo.sinEscanear.map((n) => escaparCelda(n)).join(', ')}. Se conservan las filas anteriores; nada de lo listado se da por corregido.`]),
+      : ['', `> **Escaneo incompleto:** no se pudo mirar ${grupo.sinEscanear.map((n) => escaparCelda(n)).join(', ')}. Sus filas pueden faltar; no significa que estén corregidas.`]),
     '',
     `| CVE | Severidad | Paquete: instalada → corregida |${conEntorno ? ' Dónde |' : ''}`,
     `|---|---|---|${conEntorno ? '---|' : ''}`,
@@ -318,25 +300,16 @@ function planificarImagenes({ existentes, grupos, completo }) {
     const cerradas = issues.filter((i) => i.state !== 'open').sort((a, b) => b.number - a.number);
     const [principal, ...sobrantes] = abiertas;
     for (const d of sobrantes) plan.duplicadas.push({ number: d.number, de: principal.number });
-    let vista = grupo;
-    if (principal && !grupo.completo && grupo.cves.length > 0) {
-      // La clave de hoy se saca igual que la de una fila: del identificador ya escapado.
-      const anteriores = new Map(filasAnteriores(principal.body, grupo.sinEscanear).map((c) => [c.clave, c]));
-      const deHoy = grupo.cves.map((c) => {
-        const clave = claveSegura(escaparCelda(c.id, 100));
-        const anterior = anteriores.get(clave);
-        anteriores.delete(clave);
-        return anterior ? { ...c, pendientes: anterior.pendientes } : c;
-      });
-      vista = { ...grupo, cves: ordenarCves([...deHoy, ...anteriores.values()]) };
-    }
-    if (grupo.cves.length === 0) {
-      if (!principal) continue;
-      if (grupo.completo) plan.cerrar.push({ number: principal.number, clave: grupo.clave });
-      else plan.conservadas.push({ number: principal.number, clave: grupo.clave });
+    // Con algo sin mirar, la issue abierta no se toca: ni se cierra ni se reescribe.
+    if (principal && !grupo.completo) {
+      plan.conservadas.push({ number: principal.number, clave: grupo.clave });
       continue;
     }
-    const alerta = alertaDeImagen(vista);
+    if (grupo.cves.length === 0) {
+      if (principal) plan.cerrar.push({ number: principal.number, clave: grupo.clave });
+      continue;
+    }
+    const alerta = alertaDeImagen(grupo);
     if (principal) {
       if (principal.title === alerta.titulo && principal.body === alerta.cuerpo) continue;
       // Editar el cuerpo no notifica a nadie: un CVE nuevo en una issue ya abierta se comenta.
@@ -508,7 +481,7 @@ module.exports = {
   agruparTrivy,
   ordenarCves,
   resumirObjetivos,
-  grupoDeImagen,
+  gruposDeImagen,
   agruparPorImagen,
   alertaDeImagen,
   planificar,

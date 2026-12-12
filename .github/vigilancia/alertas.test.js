@@ -81,12 +81,18 @@ test('el cuerpo es determinista, escapa texto ajeno y la CRITICAL se marca', () 
   assert.equal(a1.titulo, '[Vigilancia imágenes] datalust/seq:2026.2: 1 CVE (1 CRITICAL)');
 });
 
-test('la clave de la imagen no cambia al subir de versión y la aplicación es un solo grupo', () => {
-  assert.equal(v.grupoDeImagen('datalust/seq:2026.1.17114'), v.grupoDeImagen('datalust/seq:2026.2.17886'));
-  assert.equal(v.grupoDeImagen('mcr.microsoft.com/dotnet/aspnet:10.0.16'), 'mcr.microsoft.com/dotnet/aspnet');
-  assert.equal(v.grupoDeImagen('registro:5000/x/y'), 'registro:5000/x/y');
-  assert.equal(v.grupoDeImagen('caemanager producción (abc1234)'), 'caemanager');
-  assert.equal(v.grupoDeImagen('caemanager producción y staging (abc1234)'), 'caemanager');
+test('la clave no cambia al subir de versión y la aplicación tiene una issue por entorno', () => {
+  assert.deepEqual(v.gruposDeImagen('datalust/seq:2026.1.17114'), v.gruposDeImagen('datalust/seq:2026.2.17886'));
+  assert.deepEqual(v.gruposDeImagen('mcr.microsoft.com/dotnet/aspnet:10.0.16'), ['mcr.microsoft.com/dotnet/aspnet']);
+  assert.deepEqual(v.gruposDeImagen('registro:5000/x/y'), ['registro:5000/x/y']);
+  assert.deepEqual(v.gruposDeImagen('caemanager producción (abc1234)'), ['caemanager producción']);
+  assert.deepEqual(v.gruposDeImagen('caemanager staging'), ['caemanager staging']);
+  assert.deepEqual(v.gruposDeImagen('caemanager producción y staging (abc1234)'), ['caemanager producción', 'caemanager staging']);
+  const grupos = v.agruparPorImagen([{ nombre: 'caemanager producción y staging (abc1234)', estado: 'ok', informe: informe([vuln('CVE-2026-0001', 'HIGH')]) }]);
+  assert.deepEqual(grupos.map((g) => [g.clave, g.etiqueta, g.cves.length]), [
+    ['caemanager-produccion', 'caemanager producción (abc1234)', 1],
+    ['caemanager-staging', 'caemanager staging (abc1234)', 1],
+  ]);
 });
 
 const abierta = (number, grupo, extra = {}) => {
@@ -126,57 +132,63 @@ test('sin CVE se cierra la issue de la imagen; si no se ha podido mirar, se cons
   assert.deepEqual(plan.conservadas.map((x) => x.number), [5]);
 });
 
-test('con la aplicación a medio mirar no se cierra y el cuerpo lo dice', () => {
-  const objetivos = (vulns) => [
-    { nombre: 'caemanager producción (abc1234)', estado: 'ok', informe: informe(vulns) },
-    { nombre: 'caemanager staging', estado: 'ausente' },
-  ];
-  const [conCve] = v.agruparPorImagen(objetivos([vuln('CVE-2026-0001', 'HIGH')]));
-  assert.match(v.alertaDeImagen(conCve).cuerpo, /Escaneo incompleto.*caemanager staging/);
-  const plan = porImagen([abierta(6, conCve)], v.agruparPorImagen(objetivos([])), false);
-  assert.deepEqual(plan.cerrar, []);
-  assert.deepEqual(plan.conservadas.map((x) => x.number), [6]);
-});
-
 test('cada imagen se cierra por sí misma aunque el escaneo global esté incompleto', () => {
   const [con] = unaImagen([vuln('CVE-2026-0001', 'HIGH')]);
   assert.deepEqual(porImagen([abierta(5, con)], unaImagen([]), false).cerrar.map((x) => x.number), [5]);
 });
 
-test('con la aplicación a medio mirar se conservan las filas de lo no escaneado y no se reanuncian', () => {
-  const produccion = { nombre: 'caemanager producción (abc1234)', estado: 'ok', informe: informe([vuln('CVE-2026-0001', 'HIGH')]) };
-  const [ambos] = v.agruparPorImagen([produccion, { nombre: 'caemanager staging', estado: 'ok', informe: informe([vuln('CVE-2026-0002', 'CRITICAL')]) }]);
-  const soloProduccion = v.agruparPorImagen([produccion, { nombre: 'caemanager staging', estado: 'ausente' }]);
-  const [{ alerta, comentario }] = porImagen([abierta(6, ambos)], soloProduccion, false).actualizar;
-  assert.match(alerta.cuerpo, /\[CVE-2026-0002\]\(https:[^)]*\) \| CRITICAL \|/);
-  assert.ok(alerta.cuerpo.includes('<!-- vigilancia-cves: CVE-2026-0002:C,CVE-2026-0001 -->'));
-  assert.equal(comentario, '');
-  // Al día siguiente, sin cambios, no se reescribe.
-  const otra = porImagen([{ number: 6, state: 'open', title: alerta.titulo, body: alerta.cuerpo }], soloProduccion, false);
-  assert.deepEqual(otra.actualizar, []);
+// Un objetivo por entorno; sin lista de CVE, el objetivo no se ha podido mirar.
+const app = (produccion, staging) =>
+  v.agruparPorImagen(
+    [['caemanager producción (abc1234)', produccion], ['caemanager staging (def5678)', staging]].map(([nombre, vulns]) =>
+      vulns ? { nombre, estado: 'ok', informe: informe(vulns) } : { nombre: nombre.replace(/ \(.*$/, ''), estado: 'ausente' },
+    ),
+  );
+// Las issues que dejaría abiertas el primer escaneo, numeradas, y su aplicación tras otro.
+const trasCrear = (grupos) =>
+  porImagen([], grupos).crear.map(({ alerta }, i) => ({ number: i + 1, state: 'open', title: alerta.titulo, body: alerta.cuerpo }));
+const fila = (cuerpo, id) => new RegExp(`^\\| \\[${id}\\]\\([^)]*\\) \\|.*$`, 'm').exec(cuerpo);
+const alta = (id) => vuln(id, 'HIGH');
+
+test('lo que no se mira no se reescribe: ni una tabla llena pierde CVE del otro entorno', () => {
+  const comunes = Array.from({ length: 338 }, (_, i) => alta(`CVE-2026-${1000 + i}`));
+  const abiertas = trasCrear(app(comunes, [...comunes, alta('CVE-2026-9999')]));
+  assert.equal(abiertas.length, 2);
+  assert.ok(fila(abiertas[1].body, 'CVE-2026-9999'));
+  const plan = porImagen(abiertas, app(comunes, null), false);
+  assert.deepEqual([plan.actualizar, plan.cerrar, plan.crear], [[], [], []]);
+  assert.deepEqual(plan.conservadas.map((x) => x.number), [2]);
 });
 
-test('lo corregido en un objetivo que sí se ha mirado desaparece aunque falte el otro', () => {
-  const staging = (ids) => ({ nombre: 'caemanager staging (abc1234)', estado: 'ok', informe: informe(ids.map((id) => vuln(id, 'HIGH'))) });
-  const sinProduccion = (ids) => v.agruparPorImagen([{ nombre: 'caemanager producción', estado: 'ausente' }, staging(ids)]);
-  const [antes] = sinProduccion(['CVE-2026-0001', 'CVE-2026-0002']);
-  const [{ alerta }] = porImagen([abierta(7, antes)], sinProduccion(['CVE-2026-0002']), false).actualizar;
-  assert.ok(!alerta.cuerpo.includes('CVE-2026-0001'));
-  assert.ok(alerta.cuerpo.includes('[CVE-2026-0002]'));
+test('lo corregido en lo que sí se mira se cierra aunque falte el otro entorno', () => {
+  const abiertas = trasCrear(app([alta('CVE-2026-0001')], [alta('CVE-2026-0002')]));
+  const plan = porImagen(abiertas, app([], null), false);
+  assert.deepEqual(plan.cerrar.map((x) => x.number), [1]);
+  assert.deepEqual(plan.conservadas.map((x) => x.number), [2]);
 });
 
-test('un CVE de los dos entornos no desaparece mientras uno siga sin mirar', () => {
-  const entorno = (nombre, ids) => (ids ? { nombre, estado: 'ok', informe: informe(ids.map((id) => vuln(id, 'HIGH'))) } : { nombre, estado: 'ausente' });
-  const app = (produccion, staging) =>
-    v.agruparPorImagen([entorno('caemanager producción (abc1234)', produccion), entorno('caemanager staging', staging)]);
-  const [ambos] = app(['CVE-2026-0001'], ['CVE-2026-0001']);
-  // Día 2: staging no se mira y producción lo sigue teniendo.
-  const dia2 = porImagen([abierta(8, ambos)], app(['CVE-2026-0001'], null), false).actualizar[0].alerta;
-  assert.match(dia2.cuerpo, /caemanager producción \(abc1234\), caemanager staging/);
-  // Día 3: producción lo corrige y staging sigue sin mirar.
-  const issueDia2 = { number: 8, state: 'open', title: dia2.titulo, body: dia2.cuerpo };
-  const dia3 = porImagen([issueDia2], app(['CVE-2026-0002'], null), false).actualizar[0].alerta;
-  assert.match(dia3.cuerpo, /\[CVE-2026-0001\].*\| caemanager staging \|/);
+test('la severidad del entorno no mirado se conserva y al volver no se anuncia una subida', () => {
+  const produccion = [alta('CVE-2026-0001')];
+  const staging = [vuln('CVE-2026-0001', 'CRITICAL')];
+  const abiertas = trasCrear(app(produccion, staging));
+  assert.match(fila(abiertas[1].body, 'CVE-2026-0001')[0], /\| CRITICAL \|/);
+  assert.match(fila(abiertas[0].body, 'CVE-2026-0001')[0], /\| HIGH \|/);
+  const sinStaging = porImagen(abiertas, app(produccion, null), false);
+  assert.deepEqual([sinStaging.actualizar, sinStaging.cerrar], [[], []]);
+  const vuelve = porImagen(abiertas, app(produccion, staging));
+  assert.deepEqual([vuelve.actualizar, vuelve.cerrar, vuelve.crear], [[], [], []]);
+});
+
+test('una imagen de terceros con dos versiones y una sin mirar no toca su issue', () => {
+  const dos = (estado) =>
+    v.agruparPorImagen([
+      { nombre: 'postgres:18.7', estado: 'ok', informe: informe([alta('CVE-2026-0002')]) },
+      { nombre: 'postgres:18.6', estado, informe: informe([alta('CVE-2026-0001')]) },
+    ]);
+  const abiertas = trasCrear(dos('ok'));
+  const plan = porImagen(abiertas, dos('fallo'), false);
+  assert.deepEqual([plan.actualizar, plan.cerrar], [[], []]);
+  assert.deepEqual(plan.conservadas.map((x) => x.number), [1]);
 });
 
 test('una imagen fuera del inventario se cierra solo con el escaneo completo; las issues por CVE antiguas no se tocan', () => {
