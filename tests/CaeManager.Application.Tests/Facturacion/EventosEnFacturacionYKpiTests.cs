@@ -294,6 +294,8 @@ public class EventosEnFacturacionYKpiTests
         IQueryable<Proyecto> IProyectosQueryContext.Proyectos => new TestAsyncQueryable<Proyecto>(Proyectos.AsQueryable());
         IQueryable<ProyectoTecnico> IProyectosQueryContext.ProyectosTecnicos => new TestAsyncQueryable<ProyectoTecnico>(Tecnicos.AsQueryable());
         IQueryable<Documento> IDocumentosQueryContext.Documentos => new TestAsyncQueryable<Documento>(Documentos.AsQueryable());
+        Task<bool> IDocumentosQueryContext.ExisteDocumentoReservadoAsync(Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult(Documentos.Any(d => d.Id == id));
 
         IQueryable<CredencialAccesoEmpresa> IEmpresasQueryContext.CredencialesAccesoEmpresa => throw new NotSupportedException();
         IQueryable<PlataformaCaeClienteEmpresarial> IEmpresasQueryContext.PlataformasCaeClienteEmpresarial => throw new NotSupportedException();

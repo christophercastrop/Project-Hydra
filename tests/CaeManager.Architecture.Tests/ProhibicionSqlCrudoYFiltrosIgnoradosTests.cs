@@ -429,6 +429,15 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Persistence/Repositories/ProductoContratadoRepository.cs",
             """await dbContext.Database.SqlQuery<DateTime>($"SELECT now() AS \"Value\"").SingleAsync(cancellationToken),""")] = 1,
 
+        // Hallazgos I02-I05 (auditoría de infraestructura, 2026-12-12): si se pierde la respuesta del COMMIT, la
+        // transacción del Command recupera su resultado consultando el estado de su propia transacción en vez de repetir
+        // la escritura. Solo funciones de pg_catalog sobre el identificador de la transacción propia, sin leer tablas; el
+        // xid va parametrizado por EF.
+        [("src/CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs",
+            """.SqlQuery<string>($"SELECT pg_catalog.pg_xact_status({anterior.Xid}::xid8) AS \"Value\"")""")] = 1,
+        [("src/CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs",
+            """? await dbContext.Database.SqlQuery<string>($"SELECT pg_catalog.pg_current_xact_id()::text AS \"Value\"").SingleAsync(ct)""")] = 1,
+
         // ADR-011 § 8.7, punto 3: Soporte TALVEG restablece la 2FA del Administrador único
         // desde una Sesión Privilegiada. Esa conexión lleva cae_app_soporte (solo
         // SELECT), así que Identity no puede escribir: la única puerta es la
@@ -773,6 +782,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Trabajadores pedidos dentro de la transacción del guardado, frente a su baja o anonimización. Mismas razones:
         // parametrizado (el array de Ids), bajo la RLS de cae_app_runtime y solo sobre filas del Tenant activo.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoTrabajadoresAsignablesEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        // Subida del Tenant TEC a un requerimiento (revisión Codex de la PR #568, hallazgo 1): FOR SHARE de la asignación sin
+        // retirar de la pareja contrato y Trabajador antes de comprobarla, frente a la retirada y al rechazo del Tenant TCE; y un
+        // SELECT 1 tras la operación, que falla (25P02) si una sentencia tragada dejó la transacción abortada y el COMMIT sería un
+        // ROLLBACK silencioso. Parametrizado, bajo la RLS de cae_app_runtime y solo sobre filas del Tenant activo.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoAsignacionTrabajadorContratoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoAsignacionTrabajadorContratoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync($\"SELECT 1\", cancellationToken);")] = 1,
         // FOR SHARE del contrato de acceso antes de leerlo en los escritores que lo exigen abierto
         // («No aplica», ajustes de requisito y Actividades), frente al UPDATE del cierre. Mismas
         // razones: parametrizado, bajo la RLS de cae_app_runtime y solo sobre una fila del Tenant activo.

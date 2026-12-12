@@ -12,8 +12,8 @@ using Xunit;
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 
 /// <summary>
-/// El selector de la Empresa contratista del alta de un contrato de acceso (B-06) con el mismo universo que el alta
-/// (<c>CrearContratoAccesoAlcanceContratistaTests</c>): el Tenant comprobado contra ITenantActual además del filtro de EF y la
+/// El selector de la Empresa contratista del alta de un contrato de acceso (B-06 y excepción de lectura A-2).
+/// Se comprueba el Tenant propietario contra ITenantActual además del filtro de EF y la
 /// RLS (que aquí no existen: el doble de Empresas no filtra por Tenant), el papel Inbound frente a una cartera acotada, los
 /// contratos de acceso eliminados y las listas null de una cartera acotada. El resto del selector (orden, bajas, Empresa
 /// propia, cartera universal) lo cubre <c>DarDeAltaEmpresaContratistaCommandTests</c>.
@@ -62,13 +62,17 @@ public class ObtenerEmpresasContratistasQueryTests
         public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
     }
 
-    private async Task<IReadOnlyList<Guid>> ListarAsync(
-        IAlcanceDatosService alcance, PapelActivo papel = PapelActivo.TenantDeOrigen, bool sinTenant = false)
-    {
-        var opciones = await new ObtenerEmpresasContratistasQueryHandler(
+    private Task<IReadOnlyList<EmpresaContratistaOpcionDto>> OpcionesAsync(
+        IAlcanceDatosService alcance, PapelActivo papel = PapelActivo.TenantDeOrigen, bool sinTenant = false) =>
+        new ObtenerEmpresasContratistasQueryHandler(
                 _empresas, _contratos, new AutorizacionInboundQuePermite(), alcance, new Usuario(papel),
                 new TenantActualFijo(sinTenant ? null : _tenant))
             .Handle(new ObtenerEmpresasContratistasQuery(), CancellationToken.None);
+
+    private async Task<IReadOnlyList<Guid>> ListarAsync(
+        IAlcanceDatosService alcance, PapelActivo papel = PapelActivo.TenantDeOrigen, bool sinTenant = false)
+    {
+        var opciones = await OpcionesAsync(alcance, papel, sinTenant);
         return [.. opciones.Select(o => o.Id)];
     }
 
@@ -175,6 +179,47 @@ public class ObtenerEmpresasContratistasQueryTests
     // ── Otro papel con una cartera acotada ───────────────────────────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task En_origen_con_cartera_de_lista_el_selector_muestra_la_contraparte_libre_y_la_de_un_contrato_visible()
+    {
+        // SB queda fuera de la cartera de Empresas y solo entra por la segunda participación del contrato de A.
+        var contrato = TenantDeEntidad.Fijar(ContratoAcceso.Crear(_clienteA.Id, Guid.NewGuid(), _subcontrataA.Id, Inicio, null, null), _tenant);
+        contrato.AnadirParticipacion(_subcontrataB.Id, Inicio);
+        _contratos.ListaContratos.Add(contrato);
+
+        var opciones = await OpcionesAsync(CarteraSoloA());
+
+        opciones.Should().Equal(
+            new EmpresaContratistaOpcionDto(_clienteA.Id, _clienteA.RazonSocial, _clienteA.Cif),
+            new EmpresaContratistaOpcionDto(_subcontrataB.Id, _subcontrataB.RazonSocial, _subcontrataB.Cif),
+            new EmpresaContratistaOpcionDto(_sinRol.Id, _sinRol.RazonSocial, _sinRol.Cif),
+            new EmpresaContratistaOpcionDto(_subcontrataA.Id, _subcontrataA.RazonSocial, _subcontrataA.Cif));
+    }
+
+    [Fact]
+    public void La_opcion_del_selector_solo_expone_el_Id_la_razon_social_y_el_CIF()
+    {
+        var tipo = typeof(EmpresaContratistaOpcionDto);
+        tipo.GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
+            ["Id", "RazonSocial", "Cif"], "A-2 excluye cualquier otro dato, incluidos recuentos y documentos");
+        tipo.GetFields().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task En_origen_un_contrato_fuera_de_cartera_eliminado_o_de_otro_Tenant_no_amplia_el_selector()
+    {
+        ContratoAcceso Contrato(Guid clienteEmpresarialId, Guid tenantId) =>
+            TenantDeEntidad.Fijar(ContratoAcceso.Crear(clienteEmpresarialId, Guid.NewGuid(), _subcontrataB.Id, Inicio, null, null), tenantId);
+
+        var eliminado = Contrato(_clienteA.Id, _tenant);
+        eliminado.MarcarComoEliminado(Guid.NewGuid());
+        _contratos.ListaContratos.AddRange([Contrato(_clienteB.Id, _tenant), eliminado, Contrato(_clienteA.Id, Guid.NewGuid())]);
+
+        var ids = await ListarAsync(CarteraSoloA());
+
+        ids.Should().NotContain(_subcontrataB.Id);
+    }
+
+    [Fact]
     public async Task Con_cartera_solo_sobre_A_lista_A_su_Subcontrata_y_las_contraparte_sin_rol()
     {
         var ids = await ListarAsync(CarteraSoloA());
@@ -185,6 +230,9 @@ public class ObtenerEmpresasContratistasQueryTests
     [Fact]
     public async Task Con_cartera_acotada_y_listas_null_sin_el_Tenant_entero_solo_lista_las_contraparte_sin_rol()
     {
+        _contratos.ListaContratos.Add(TenantDeEntidad.Fijar(
+            ContratoAcceso.Crear(_clienteA.Id, Guid.NewGuid(), _subcontrataB.Id, Inicio, null, null), _tenant));
+
         var ids = await ListarAsync(new CarteraAcotadaConListasNull());
 
         ids.Should().Equal(_sinRol.Id);

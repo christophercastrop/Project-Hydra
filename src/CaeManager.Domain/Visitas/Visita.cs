@@ -217,13 +217,10 @@ public class Visita : EntidadBase
     /// principio ni al final (lo mismo que comprueba <c>EmailAddress()</c> de FluentValidation), sin espacios y dentro
     /// de <see cref="LongitudMaximaContactoCorreo"/>. Así, un correo copiado del Centro siempre se puede volver a guardar
     /// desde Visita 360. La migración <c>AnadeContactoVisita</c> aplica la misma regla en SQL a las Visitas existentes.
+    /// El formato es <see cref="CorreoDeContacto.TieneFormatoValido"/>, compartido con el contacto del contrato de acceso.
     /// </summary>
-    public static bool EsCorreoDeContactoValido(string texto)
-    {
-        var arroba = texto.IndexOf('@');
-        return arroba > 0 && arroba == texto.LastIndexOf('@') && arroba < texto.Length - 1
-            && !texto.Any(char.IsWhiteSpace) && texto.Length <= LongitudMaximaContactoCorreo;
-    }
+    public static bool EsCorreoDeContactoValido(string texto) =>
+        CorreoDeContacto.TieneFormatoValido(texto) && texto.Length <= LongitudMaximaContactoCorreo;
 
     private static string? NormalizarCampoContacto(string? valor, int longitudMaxima, string parametro)
     {

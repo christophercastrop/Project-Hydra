@@ -149,7 +149,9 @@ public class RotarClaveFirmaCredencialesCommandTests
         var critico = e.Registro.Entradas.Should().ContainSingle(entrada => entrada.Nivel == LogLevel.Critical).Which.Contenido;
         critico.Should().StartWith("La clave de firma de credenciales se rotó")
             .And.Contain($"ActorId={Actor}").And.Contain($"Accion={accion}").And.Contain($"Kid={Entorno.KidNuevo}")
-            .And.Contain("Diagnostico=TimeoutException");
+            .And.Contain("Diagnostico=TimeoutException")
+            .And.Contain("no se sabe si guardó su fila", "con una excepción el COMMIT pudo confirmarse igualmente")
+            .And.NotContain("no guardó su fila");
     }
 
     [Fact]
