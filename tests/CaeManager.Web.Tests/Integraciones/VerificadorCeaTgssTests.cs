@@ -87,6 +87,9 @@ public sealed class VerificadorCeaTgssTests : IDisposable
             resultado.Desenlace.ToString().Should().Be(esperado, "el código venía en {0}", campo);
             resultado.CodigoOrganismo.Should().Be(codigo);
         }
+
+        _registro.Todo.Contains($"código del organismo: {codigo}", StringComparison.Ordinal)
+            .Should().Be(esperado == nameof(Desenlace.RespuestaNoInterpretable), "solo deja aviso lo que no se sabe interpretar");
     }
 
     [Fact]
@@ -262,6 +265,13 @@ public sealed class VerificadorCeaTgssTests : IDisposable
         ((string?)identificador.Attribute("ValueType")).Should().EndWith("#X509v3");
         ((string?)seguridad.Descendants(ds + "SignatureMethod").Single().Attribute("Algorithm")).Should().EndWith("#rsa-sha256");
         ((string?)seguridad.Descendants(ds + "DigestMethod").Single().Attribute("Algorithm")).Should().EndWith("#sha256");
+
+        // Lo que fija el ejemplo del apartado 6 del manual y la verificación de la firma no distingue.
+        const string exclusiva = "http://www.w3.org/2001/10/xml-exc-c14n#";
+        seguridad.Parent!.Name.LocalName.Should().Be("Header");
+        ((string?)identificador.Attribute("EncodingType")).Should().EndWith("#Base64Binary");
+        ((string?)seguridad.Descendants(ds + "CanonicalizationMethod").Single().Attribute("Algorithm")).Should().Be(exclusiva);
+        ((string?)seguridad.Descendants(ds + "Transform").Single().Attribute("Algorithm")).Should().Be(exclusiva);
     }
 
     [Fact]
@@ -289,6 +299,10 @@ public sealed class VerificadorCeaTgssTests : IDisposable
 
         _registro.Todo.Should().Contain("503").And.NotContain(Cea).And.NotContain("dato del tercero").And.NotContain(Convert.ToBase64String(Pdf));
     }
+
+    [Fact]
+    public void El_texto_de_una_respuesta_SOAP_no_lleva_su_XML() =>
+        new RespuestaSoap(new XElement("documento", "dato del tercero"), default).ToString().Should().NotContain("dato del tercero");
 
     /// <summary>Comprueba la firma como lo haría quien la recibe: con su propia búsqueda del <c>wsu:Id</c>, no con la del producto.</summary>
     private bool FirmaValida(string sobre)

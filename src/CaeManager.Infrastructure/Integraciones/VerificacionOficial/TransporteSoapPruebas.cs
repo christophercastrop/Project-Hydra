@@ -8,7 +8,11 @@ using Microsoft.Extensions.Logging;
 namespace CaeManager.Infrastructure.Integraciones.VerificacionOficial;
 
 /// <summary>El elemento que traía el <c>Body</c>, o por qué no lo hay.</summary>
-internal readonly record struct RespuestaSoap(XElement? Contenido, DesenlaceVerificacionOficial Fallo);
+internal readonly record struct RespuestaSoap(XElement? Contenido, DesenlaceVerificacionOficial Fallo)
+{
+    /// <summary>Sin el XML: puede llevar el documento de un tercero, y el texto que genera un record acabaría en un log.</summary>
+    public override string ToString() => Contenido is null ? $"Sin contenido: {Fallo}" : "Con contenido";
+}
 
 /// <summary>
 /// Envío SOAP 1.1 con certificado de cliente y lectura defensiva de la respuesta: sin redirecciones, con límite de tiempo y
@@ -60,6 +64,7 @@ internal sealed class TransporteSoapPruebas : IDisposable
     {
         using var peticion = new HttpRequestMessage(HttpMethod.Post, destino) { Content = new ByteArrayContent(sobre) };
         peticion.Content.Headers.ContentType = new MediaTypeHeaderValue("text/xml") { CharSet = "utf-8" };
+        // Los WSDL de los dos organismos declaran soapAction="".
         peticion.Headers.TryAddWithoutValidation("SOAPAction", "\"\"");
 
         HttpResponseMessage respuesta;
@@ -94,6 +99,17 @@ internal sealed class TransporteSoapPruebas : IDisposable
                 _logger.LogWarning("El entorno de pruebas respondió {CodigoHttp} en {Operacion}; se trata como {Desenlace}.", (int)respuesta.StatusCode, operacion, leida.Fallo);
             return leida;
         }
+    }
+
+    /// <summary>
+    /// Deja rastro de un sobre SOAP bien formado que el cliente no ha sabido interpretar (un <c>Fault</c> desconocido, un código
+    /// fuera de la guía). Del organismo solo se escribe su código, que los clientes ya han reducido a unas pocas cifras.
+    /// </summary>
+    public ResultadoVerificacionOficial AvisarSiNoSeInterpreta(ResultadoVerificacionOficial resultado, string operacion)
+    {
+        if (resultado.Desenlace == DesenlaceVerificacionOficial.RespuestaNoInterpretable)
+            _logger.LogWarning("No se sabe interpretar la respuesta SOAP de {Operacion} (código del organismo: {CodigoOrganismo}).", operacion, resultado.CodigoOrganismo ?? "ninguno");
+        return resultado;
     }
 
     public void Dispose() => _http.Dispose();

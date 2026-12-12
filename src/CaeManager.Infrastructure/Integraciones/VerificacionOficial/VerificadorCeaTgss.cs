@@ -59,9 +59,15 @@ internal sealed partial class VerificadorCeaTgss : IDisposable
             _certificado);
 
         var respuesta = await _transporte.EnviarAsync(EntornosPruebasOficiales.Tgss, sobre, Operacion, cancellationToken);
-        if (respuesta.Contenido is not { } contenido)
-            return new(respuesta.Fallo);
+        return respuesta.Contenido is { } contenido
+            ? _transporte.AvisarSiNoSeInterpreta(Interpretar(contenido), Operacion)
+            : new(respuesta.Fallo);
+    }
 
+    public void Dispose() => _transporte.Dispose();
+
+    private static ResultadoVerificacionOficial Interpretar(XElement contenido)
+    {
         if (contenido.Name == TransporteSoapPruebas.Soap + "Fault")
             return InterpretarFault(contenido);
 
@@ -73,8 +79,6 @@ internal sealed partial class VerificadorCeaTgss : IDisposable
             _ => DesenlaceVerificacionOficial.RespuestaNoInterpretable,
         });
     }
-
-    public void Dispose() => _transporte.Dispose();
 
     /// <summary>
     /// El XSD de <c>ExcepcionWS</c> tiene <c>codigo</c> y <c>codIncidencia</c>, y el manual no dice en cuál va el código de su

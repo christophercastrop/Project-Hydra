@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -121,6 +122,7 @@ public class CotejadorCsvAeatTests
     {
         _red.Responder(HttpStatusCode.InternalServerError, Fault("<detail>Superado el número de accesos fallidos</detail>"));
         (await Cotejar()).Desenlace.Should().Be(Desenlace.RespuestaNoInterpretable);
+        _registro.Todo.Should().Contain("No se sabe interpretar", "superar el límite diario de la AEAT no puede quedar sin rastro");
 
         _red.Redirigir("https://otro.example/servicio");
         (await Cotejar()).Desenlace.Should().Be(Desenlace.RespuestaNoInterpretable);
@@ -146,6 +148,18 @@ public class CotejadorCsvAeatTests
         _red.Peticiones.Should().BeEmpty("cada acceso fallido cuenta para el límite diario de la AEAT");
     }
 
+    /// <summary>El constructor público es el que monta la conexión real: sin redirecciones y con el certificado.</summary>
+    [Fact]
+    public void Un_certificado_sin_clave_privada_se_rechaza_al_construir_el_cliente()
+    {
+        using var completo = CrearCertificado();
+        using var soloPublico = X509CertificateLoader.LoadCertificate(completo.RawData);
+
+        var sinClave = () => new CotejadorCsvAeat(soloPublico, TipoCertificadoAeat.Personal, _registro);
+
+        sinClave.Should().Throw<ArgumentException>();
+    }
+
     [Fact]
     public async Task La_peticion_va_al_host_de_pruebas_de_cada_tipo_de_certificado()
     {
@@ -157,6 +171,8 @@ public class CotejadorCsvAeatTests
         _red.Peticiones.Select(p => p.Uri).Should().Equal(
             new Uri("https://prewww1.aeat.es/wlpl/KATA-APLI/CotejoInternetV1SOAP"),
             new Uri("https://prewww10.aeat.es/wlpl/KATA-APLI/CotejoInternetV1SOAP"));
+
+        _red.Peticiones.Should().OnlyContain(p => p.SoapAction == "\"\"", "su WSDL declara soapAction vacío");
 
         XNamespace peticion = Esquemas + "cotejo_request_int_V1.xsd";
         XNamespace soap = "http://schemas.xmlsoap.org/soap/envelope/";

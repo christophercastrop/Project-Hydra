@@ -34,6 +34,8 @@ internal sealed partial class CotejadorCsvAeat : IDisposable
     private static readonly XNamespace Respuesta = EsquemasAeat + "cotejo_response_int_V1.xsd";
     private const string EsquemasAeat = "https://www3.agenciatributaria.gob.es/static_files/common/internet/dep/aduanas/es/aeat/kata/apli/ws/";
 
+    private const string Operacion = "CotejoInternetV1";
+
     private readonly Uri _destino;
     private readonly TransporteSoapPruebas _transporte;
 
@@ -73,9 +75,11 @@ internal sealed partial class CotejadorCsvAeat : IDisposable
                 new XElement(Peticion + "peticionDocumento", new XElement(Peticion + "CSV", csv))));
 
         var respuesta = await _transporte.EnviarAsync(
-            _destino, Encoding.UTF8.GetBytes(sobre.ToString(SaveOptions.DisableFormatting)), "CotejoInternetV1", cancellationToken);
+            _destino, Encoding.UTF8.GetBytes(sobre.ToString(SaveOptions.DisableFormatting)), Operacion, cancellationToken);
 
-        return respuesta.Contenido is { } contenido ? Interpretar(contenido) : new(respuesta.Fallo);
+        return respuesta.Contenido is { } contenido
+            ? _transporte.AvisarSiNoSeInterpreta(Interpretar(contenido), Operacion)
+            : new(respuesta.Fallo);
     }
 
     public void Dispose() => _transporte.Dispose();
