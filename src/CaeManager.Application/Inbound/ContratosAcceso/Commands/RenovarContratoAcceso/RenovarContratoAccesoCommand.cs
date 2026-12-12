@@ -21,7 +21,6 @@ public class RenovarContratoAccesoCommandValidator : AbstractValidator<RenovarCo
     public RenovarContratoAccesoCommandValidator()
     {
         RuleFor(c => c.Id).NotEmpty();
-        RuleFor(c => c.Version).NotEmpty();
     }
 }
 
@@ -39,6 +38,7 @@ public class RenovarContratoAccesoCommandHandler(
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
 
+        // Única fuente del código contractual: el validador no rechaza la versión vacía, porque su ValidationException se saltaría este código.
         if (request.Version == Guid.Empty)
             return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 

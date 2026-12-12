@@ -21,7 +21,6 @@ public class ActualizarContratoAccesoCommandValidator : AbstractValidator<Actual
     public ActualizarContratoAccesoCommandValidator()
     {
         RuleFor(c => c.Id).NotEmpty();
-        RuleFor(c => c.Version).NotEmpty();
         RuleFor(c => c.Notas).MaximumLength(ContratoAcceso.LongitudMaximaNotas);
     }
 }
@@ -40,6 +39,7 @@ public class ActualizarContratoAccesoCommandHandler(
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(Error.Crear("ContratoAcceso.NoEncontrado", "El contrato de acceso no existe o no tienes acceso."));
 
+        // Única fuente del código contractual: el validador no rechaza la versión vacía, porque su ValidationException se saltaría este código.
         if (request.Version == Guid.Empty)
             return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
