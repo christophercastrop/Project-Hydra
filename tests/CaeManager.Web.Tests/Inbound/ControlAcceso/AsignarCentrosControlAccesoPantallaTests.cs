@@ -123,6 +123,8 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
+            // Respuestas capturadas antes de registrar la petición: el test puede cambiarlas en cuanto ve el registro.
+            var cuentaLeida = Cuenta;
             var asignados = Asignados;
             Enviadas.Add(request);
             Tokens.Add((request, cancellationToken));
@@ -136,7 +138,7 @@ public class AsignarCentrosControlAccesoPantallaTests : BunitContext
 
             object respuesta = request switch
             {
-                ObtenerCuentaUsuarioQuery => Cuenta,
+                ObtenerCuentaUsuarioQuery => cuentaLeida,
                 ObtenerCentrosParaSelectorQuery => Centros,
                 ObtenerCentrosDeControlAccesoDeUsuarioQuery => asignados,
                 AsignarCentrosControlAccesoCommand => RespuestaGuardar,
