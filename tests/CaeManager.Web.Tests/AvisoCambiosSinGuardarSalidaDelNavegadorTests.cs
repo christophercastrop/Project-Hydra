@@ -26,6 +26,14 @@ public class AvisoCambiosSinGuardarSalidaDelNavegadorTests : BunitContext
     private int _descartesKit;
     private int _descartesPagina;
 
+    /// <summary>Si está puesto, el AlDescartar de la página no termina hasta que se complete: un descarte a medias.</summary>
+    private TaskCompletionSource? _frenoDescartePagina;
+
+    /// <summary>Lo que el AlDescartar de la página hace antes de frenarse (p. ej. cerrar su propio formulario).</summary>
+    private Action? _alDescartarPagina;
+
+    private bool _avisoDePaginaMontado = true;
+
     public AvisoCambiosSinGuardarSalidaDelNavegadorTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
@@ -46,9 +54,18 @@ public class AvisoCambiosSinGuardarSalidaDelNavegadorTests : BunitContext
             b.AddAttribute(6, nameof(DrawerFormulario.AlDescartarPorNavegacion), EventCallback.Factory.Create(this, () => _descartesKit++));
             b.CloseComponent();
 
+            if (!_avisoDePaginaMontado)
+                return;
+
             b.OpenComponent<AvisoCambiosSinGuardar>(10);
             b.AddAttribute(11, nameof(AvisoCambiosSinGuardar.HayCambios), (Func<bool>)(() => _paginaHayCambios));
-            b.AddAttribute(12, nameof(AvisoCambiosSinGuardar.AlDescartar), EventCallback.Factory.Create(this, () => _descartesPagina++));
+            b.AddAttribute(12, nameof(AvisoCambiosSinGuardar.AlDescartar), EventCallback.Factory.Create(this, async () =>
+            {
+                _descartesPagina++;
+                _alDescartarPagina?.Invoke();
+                if (_frenoDescartePagina is { } freno)
+                    await freno.Task;
+            }));
             b.CloseComponent();
         });
 
@@ -60,7 +77,10 @@ public class AvisoCambiosSinGuardarSalidaDelNavegadorTests : BunitContext
         return presentaciones.Select(i => i.Arguments[0]).OfType<DotNetObjectReference<SalidaDelNavegador>>().Last().Value;
     }
 
-    private Task<bool> ConsultarAsync(IRenderedComponent<IComponent> cut, bool esRecorrido, string destino = Destino)
+    private async Task<bool> ConsultarAsync(IRenderedComponent<IComponent> cut, bool esRecorrido, string destino = Destino) =>
+        await ConsultarDetalladoAsync(cut, esRecorrido, destino) != ResultadoConsultaSalida.Sigue;
+
+    private Task<ResultadoConsultaSalida> ConsultarDetalladoAsync(IRenderedComponent<IComponent> cut, bool esRecorrido, string destino = Destino)
     {
         var punto = PuntoDeConsulta();
         return cut.InvokeAsync(() => punto.ConsultarSalida(destino, esRecorrido));
@@ -188,6 +208,87 @@ public class AvisoCambiosSinGuardarSalidaDelNavegadorTests : BunitContext
         Preguntas(cut).Should().Be(1);
         await Pulsar(cut, "Salir y descartar");
         RecorridosReanudados.Should().Be(1, "la respuesta es para la primera navegación, el recorrido");
+    }
+
+    /// <summary>
+    /// El navegador necesita saber, de una sola respuesta, si ESTA navegación abrió la pregunta o ya estaba abierta (aviso-salida-
+    /// navegador.js no cambia el recorrido que espera por el que llega después; dos consultas seguidas no se pisan).
+    /// </summary>
+    [Fact]
+    public async Task La_primera_consulta_abre_la_pregunta_y_la_siguiente_dice_que_ya_preguntaba()
+    {
+        var cut = KitYAvisoDePagina();
+
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true)).Should().Be(ResultadoConsultaSalida.Detenida);
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true)).Should().Be(ResultadoConsultaSalida.YaPreguntaba);
+        (await ConsultarDetalladoAsync(cut, esRecorrido: false, destino: "http://localhost/centros")).Should().Be(ResultadoConsultaSalida.YaPreguntaba);
+        Preguntas(cut).Should().Be(1);
+
+        await Pulsar(cut, "Seguir editando");
+
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true)).Should().Be(ResultadoConsultaSalida.Detenida, "«Seguir editando» cerró la pregunta: la siguiente navegación abre otra");
+    }
+
+    [Fact]
+    public async Task Sin_cambios_la_consulta_sigue()
+    {
+        _paginaHayCambios = false;
+        var cut = KitYAvisoDePagina();
+
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true)).Should().Be(ResultadoConsultaSalida.Sigue);
+    }
+
+    [Fact]
+    public async Task Con_el_descarte_resolviendose_otro_recorrido_no_se_atiende_y_no_sustituye_al_confirmado()
+    {
+        var cut = KitYAvisoDePagina();
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true)).Should().Be(ResultadoConsultaSalida.Detenida);
+
+        // «Salir y descartar» y el AlDescartar de la página aún sin terminar: la pregunta ya no se ve, pero el recorrido no se ha repetido.
+        _frenoDescartePagina = new TaskCompletionSource();
+        var descartando = Pulsar(cut, "Salir y descartar");
+        Preguntas(cut).Should().Be(0, "la pregunta se cerró");
+        RecorridosReanudados.Should().Be(0, "el recorrido confirmado aún no se ha repetido");
+
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true, destino: "http://localhost/centros"))
+            .Should().Be(ResultadoConsultaSalida.YaPreguntaba, "en ese hueco no se atiende otra navegación del navegador");
+        Preguntas(cut).Should().Be(0, "ni se abre otra pregunta");
+
+        _frenoDescartePagina.SetResult();
+        await descartando;
+
+        RecorridosReanudados.Should().Be(1);
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true)).Should().Be(ResultadoConsultaSalida.Detenida, "terminado el descarte, el hueco se cierra");
+    }
+
+    /// <summary>
+    /// El AlDescartar de un aviso suele cerrar su propio formulario: el aviso se desmonta (deja el registro de avisos montados)
+    /// con su salida a medias, y ese hueco sigue contando como pregunta abierta.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_descarte_a_medias_y_el_aviso_desmontado_por_su_propio_descarte_el_hueco_sigue_cerrado()
+    {
+        var cut = KitYAvisoDePagina();
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true)).Should().Be(ResultadoConsultaSalida.Detenida);
+
+        _frenoDescartePagina = new TaskCompletionSource();
+        _alDescartarPagina = () => _avisoDePaginaMontado = false;
+        var descartando = Pulsar(cut, "Salir y descartar");
+        RecorridosReanudados.Should().Be(0, "el recorrido confirmado aún no se ha repetido");
+
+        // El formulario de la página se cierra con su descarte: el aviso se desmonta, pero su salida no ha terminado.
+        await cut.InvokeAsync(() => cut.Render());
+        Preguntas(cut).Should().Be(0);
+
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true, destino: "http://localhost/centros"))
+            .Should().Be(ResultadoConsultaSalida.YaPreguntaba, "desmontado el aviso, su salida a medias sigue contando");
+
+        _frenoDescartePagina.SetResult();
+        await descartando;
+
+        RecorridosReanudados.Should().Be(1, "el recorrido confirmado se repite aunque el aviso se haya desmontado");
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true, destino: "http://localhost/centros"))
+            .Should().Be(ResultadoConsultaSalida.Sigue, "terminado el descarte el contador vuelve a cero aunque el aviso ya no esté montado");
     }
 
     [Fact]
