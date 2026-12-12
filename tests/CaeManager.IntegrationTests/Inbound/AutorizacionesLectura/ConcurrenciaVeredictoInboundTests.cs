@@ -94,6 +94,36 @@ public partial class EvidenciasInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Las_consultas_devuelven_la_version_vigente_aunque_el_contexto_ya_rastree_la_evidencia()
+    {
+        var id = await RegistrarAsync(_formacion, _tipoFormacionX);
+        var vista = await LeerEvidenciaAsync(id);
+        await using var contexto = AbrirContexto();
+        var rastreada = await contexto.EvidenciasInbound.AsTracking().SingleAsync(e => e.Id == id);
+        rastreada.Version.Should().Be(vista.Version);
+
+        await using (var otro = AbrirContexto())
+        {
+            var vigente = await otro.EvidenciasInbound.SingleAsync(e => e.Id == id);
+            vigente.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Datos incorrectos", _usuarioLector, vista.ValidadaEnUtc);
+            await otro.SaveChangesAsync();
+        }
+        var actual = await LeerEvidenciaAsync(id);
+        actual.Version.Should().NotBe(vista.Version);
+
+        var porId = await new ObtenerEvidenciaInboundPorIdQueryHandler(
+                contexto, contexto, contexto, Alcance(), Usuario(), new AutorizacionInboundQuePermite())
+            .Handle(new(id), CancellationToken.None);
+        porId!.Version.Should().Be(actual.Version);
+        porId.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+
+        var porContrato = await new ObtenerEvidenciasInboundQueryHandler(
+                contexto, contexto, contexto, Alcance(), Usuario(), new AutorizacionInboundQuePermite())
+            .Handle(new(_contrato.Id), CancellationToken.None);
+        porContrato!.Should().ContainSingle(e => e.Id == id).Which.Version.Should().Be(actual.Version);
+    }
+
+    [Fact]
     public async Task Una_version_vacia_no_omite_la_comprobacion_en_ninguno_de_los_dos_comandos()
     {
         var id = await RegistrarAsync(_formacion, _tipoFormacionX);
