@@ -27,6 +27,9 @@ internal static class FirmaWsSecurity
     public static readonly XNamespace Wsse = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd";
     public static readonly XNamespace Wsu = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd";
 
+    // Solo tiene que ser único dentro del mensaje, y cada mensaje lleva un Body y una firma.
+    private const string IdCuerpo = "cuerpo-firmado";
+
     private const string TipoX509 = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-x509-token-profile-1.0#X509v3";
     private const string CodificacionBase64 = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary";
 
@@ -38,14 +41,13 @@ internal static class FirmaWsSecurity
             ?? throw new ArgumentException("La firma necesita un certificado RSA con clave privada.", nameof(certificado));
 
         var soap = TransporteSoapPruebas.Soap;
-        var idCuerpo = "id-" + Guid.NewGuid().ToString("N");
         var sobre = new XElement(soap + "Envelope",
             new XAttribute(XNamespace.Xmlns + "soapenv", soap.NamespaceName),
             new XElement(soap + "Header",
                 new XElement(Wsse + "Security", new XAttribute(XNamespace.Xmlns + "wsse", Wsse.NamespaceName))),
             new XElement(soap + "Body",
                 new XAttribute(XNamespace.Xmlns + "wsu", Wsu.NamespaceName),
-                new XAttribute(Wsu + "Id", idCuerpo),
+                new XAttribute(Wsu + "Id", IdCuerpo),
                 operacion));
 
         var documento = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
@@ -54,11 +56,11 @@ internal static class FirmaWsSecurity
 
         var raiz = documento.DocumentElement!;
         var seguridad = raiz["Header", soap.NamespaceName]!["Security", Wsse.NamespaceName]!;
-        var firma = new FirmaDelCuerpo(documento, raiz["Body", soap.NamespaceName]!, idCuerpo) { SigningKey = clave };
+        var firma = new FirmaDelCuerpo(documento, raiz["Body", soap.NamespaceName]!) { SigningKey = clave };
         firma.SignedInfo!.CanonicalizationMethod = SignedXml.XmlDsigExcC14NTransformUrl;
         firma.SignedInfo.SignatureMethod = SignedXml.XmlDsigRSASHA256Url;
 
-        var referencia = new Reference("#" + idCuerpo) { DigestMethod = SignedXml.XmlDsigSHA256Url };
+        var referencia = new Reference("#" + IdCuerpo) { DigestMethod = SignedXml.XmlDsigSHA256Url };
         referencia.AddTransform(new XmlDsigExcC14NTransform());
         firma.AddReference(referencia);
 
@@ -82,8 +84,8 @@ internal static class FirmaWsSecurity
     }
 
     /// <summary><see cref="SignedXml"/> solo busca atributos <c>Id</c> sin espacio de nombres; aquí la referencia es a <c>wsu:Id</c>.</summary>
-    private sealed class FirmaDelCuerpo(XmlDocument documento, XmlElement cuerpo, string idCuerpo) : SignedXml(documento)
+    private sealed class FirmaDelCuerpo(XmlDocument documento, XmlElement cuerpo) : SignedXml(documento)
     {
-        public override XmlElement? GetIdElement(XmlDocument? document, string idValue) => idValue == idCuerpo ? cuerpo : null;
+        public override XmlElement? GetIdElement(XmlDocument? document, string idValue) => idValue == IdCuerpo ? cuerpo : null;
     }
 }
