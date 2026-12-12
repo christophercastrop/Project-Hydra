@@ -165,6 +165,20 @@ test('lo corregido en un objetivo que sí se ha mirado desaparece aunque falte e
   assert.ok(alerta.cuerpo.includes('[CVE-2026-0002]'));
 });
 
+test('un CVE de los dos entornos no desaparece mientras uno siga sin mirar', () => {
+  const entorno = (nombre, ids) => (ids ? { nombre, estado: 'ok', informe: informe(ids.map((id) => vuln(id, 'HIGH'))) } : { nombre, estado: 'ausente' });
+  const app = (produccion, staging) =>
+    v.agruparPorImagen([entorno('caemanager producción (abc1234)', produccion), entorno('caemanager staging', staging)]);
+  const [ambos] = app(['CVE-2026-0001'], ['CVE-2026-0001']);
+  // Día 2: staging no se mira y producción lo sigue teniendo.
+  const dia2 = porImagen([abierta(8, ambos)], app(['CVE-2026-0001'], null), false).actualizar[0].alerta;
+  assert.match(dia2.cuerpo, /caemanager producción \(abc1234\), caemanager staging/);
+  // Día 3: producción lo corrige y staging sigue sin mirar.
+  const issueDia2 = { number: 8, state: 'open', title: dia2.titulo, body: dia2.cuerpo };
+  const dia3 = porImagen([issueDia2], app(['CVE-2026-0002'], null), false).actualizar[0].alerta;
+  assert.match(dia3.cuerpo, /\[CVE-2026-0001\].*\| caemanager staging \|/);
+});
+
 test('una imagen fuera del inventario se cierra solo con el escaneo completo; las issues por CVE antiguas no se tocan', () => {
   const [g] = unaImagen([vuln('CVE-2026-0001', 'HIGH')], 'redis:7');
   const antigua = { number: 9, state: 'open', title: 'x', body: v.marcador('imagenes', 'CVE-2026-0001') };

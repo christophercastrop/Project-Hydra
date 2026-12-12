@@ -225,7 +225,7 @@ function filasAnteriores(cuerpo, sinEscanear) {
       const donde = celdas.length > 3 ? celdas[3].split(', ').filter((n) => pendientes.includes(sinRevision(n))) : pendientes;
       if (donde.length === 0) return [];
       celdas.splice(3, celdas.length, donde.join(', '));
-      return [{ clave: claveSegura(m[1]), id: m[1], severidad: m[2], fila: `| ${celdas.join(' | ')} |` }];
+      return [{ clave: claveSegura(m[1]), id: m[1], severidad: m[2], pendientes: donde, fila: `| ${celdas.join(' | ')} |` }];
     });
 }
 
@@ -236,7 +236,12 @@ function filaDeCve(cve, conEntorno) {
   const paquetes = [...new Set(cve.afectados.map((a) => `${escaparCelda(a.paquete, 60)} ${escaparCelda(a.instalada, 40)} → ${escaparCelda(a.corregida, 60)}`))];
   const resto = paquetes.length - MAX_PAQUETES;
   const celdas = [enlace, cve.severidad, paquetes.slice(0, MAX_PAQUETES).join('; ') + (resto > 0 ? `; +${resto}` : '')];
-  if (conEntorno) celdas.push([...new Set(cve.afectados.map((a) => escaparCelda(a.imagen)))].join(', '));
+  if (conEntorno) {
+    // Más los objetivos no mirados hoy en los que la tabla anterior ya lo daba.
+    const donde = cve.afectados.map((a) => escaparCelda(a.imagen));
+    const antes = (cve.pendientes || []).filter((n) => !donde.some((d) => sinRevision(d) === sinRevision(n)));
+    celdas.push([...new Set([...donde, ...antes])].join(', '));
+  }
   return `| ${celdas.join(' | ')} |`;
 }
 
@@ -316,9 +321,14 @@ function planificarImagenes({ existentes, grupos, completo }) {
     let vista = grupo;
     if (principal && !grupo.completo && grupo.cves.length > 0) {
       // La clave de hoy se saca igual que la de una fila: del identificador ya escapado.
-      const hoy = new Set(grupo.cves.map((c) => claveSegura(escaparCelda(c.id, 100))));
-      const conservadas = filasAnteriores(principal.body, grupo.sinEscanear).filter((c) => !hoy.has(c.clave));
-      vista = { ...grupo, cves: ordenarCves([...grupo.cves, ...conservadas]) };
+      const anteriores = new Map(filasAnteriores(principal.body, grupo.sinEscanear).map((c) => [c.clave, c]));
+      const deHoy = grupo.cves.map((c) => {
+        const clave = claveSegura(escaparCelda(c.id, 100));
+        const anterior = anteriores.get(clave);
+        anteriores.delete(clave);
+        return anterior ? { ...c, pendientes: anterior.pendientes } : c;
+      });
+      vista = { ...grupo, cves: ordenarCves([...deHoy, ...anteriores.values()]) };
     }
     if (grupo.cves.length === 0) {
       if (!principal) continue;
