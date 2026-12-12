@@ -9,6 +9,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     {
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Una sola frontera entre la foto inicial y las escrituras que ya publican aviso. Va antes de cualquier otro
+            // bloqueo de la migración: una escritura en curso toma estas tablas antes que CambiosCumplimientoInbound.
+            migrationBuilder.Sql("""
+                LOCK TABLE public."ContratosAcceso", public."ParticipacionesContratoAcceso",
+                    public."EstadosCumplimientoInbound" IN SHARE ROW EXCLUSIVE MODE;
+                """);
+
             migrationBuilder.CreateTable(
                 name: "VigenciasCumplimientoInbound",
                 columns: table => new
@@ -58,9 +65,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     BEFORE UPDATE OR DELETE ON public."VigenciasCumplimientoInbound"
                     FOR EACH ROW EXECUTE FUNCTION public.vigencia_inbound_solo_insercion();
 
-                -- Una sola frontera entre la foto inicial y las escrituras que ya publican aviso.
-                LOCK TABLE public."ContratosAcceso", public."ParticipacionesContratoAcceso",
-                    public."EstadosCumplimientoInbound" IN SHARE ROW EXCLUSIVE MODE;
                 DO $relleno$
                 BEGIN
                     IF pg_catalog.row_security_active('public."ContratosAcceso"'::regclass)
