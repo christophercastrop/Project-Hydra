@@ -18,8 +18,9 @@ namespace CaeManager.Web.Features.Inbound.TenantTec.Servicios;
 /// <para>
 /// El archivo sigue el camino del alta individual (<c>DrawerGestionDocumento</c>): lectura con reserva del presupuesto de
 /// memoria, firma del contenido real, conversión a un único PDF y guardado cifrado. Si el comando responde con un fallo o
-/// la validación lo rechaza, la clave recién guardada se borra (de mejor esfuerzo), porque ningún Documento la adopta; si
-/// lanza otra excepción, se conserva, porque el alta pudo confirmarse antes. El motivo claro llega a la pantalla. Sin emisión se toma hoy, como el alta individual. Todavía no hay
+/// la validación lo rechaza, se borra la clave de mejor esfuerzo. El comando comprueba el Id reservado antes de devolver
+/// un fallo tras intentar escribir. Ante una confirmación incierta que no pueda comprobar, lanza una excepción y se
+/// conserva el PDF. El motivo claro llega a la pantalla. Sin emisión se toma hoy, como el alta individual. Todavía no hay
 /// filtro de contenido de datos de salud (B-20): nunca responde <see cref="ResultadoSubidaTec.NoAceptadoPorDatosDeSalud"/>.
 /// </para>
 /// </summary>

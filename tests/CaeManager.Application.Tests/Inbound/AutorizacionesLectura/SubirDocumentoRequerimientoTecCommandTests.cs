@@ -2,6 +2,7 @@ using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
+using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
@@ -83,9 +84,21 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     /// <summary>Resuelve la Query con su handler real y anota los comandos de Documentos sin ejecutarlos.</summary>
-    private sealed class MediadorDePrueba(ObtenerRequerimientosTecQueryHandler consulta) : ISender
+    private sealed class MediadorDePrueba(ObtenerRequerimientosTecQueryHandler consulta) : IMediator
     {
-        public Guid IdDevuelto { get; } = Guid.NewGuid();
+        public Guid IdDevuelto { get; private set; }
+        public List<Guid> Publicados { get; } = [];
+        public Action? AlPublicar { get; set; }
+
+        public Task Publish<TNotification>(TNotification notification, CancellationToken cancellationToken = default)
+            where TNotification : INotification => Publish((object)notification, cancellationToken);
+
+        public Task Publish(object notification, CancellationToken cancellationToken = default)
+        {
+            AlPublicar?.Invoke();
+            Publicados.Add(((DocumentacionCambiadaEvent)notification).DocumentoId);
+            return Task.CompletedTask;
+        }
 
         /// <summary>El comando de Documentos responde un fallo (alcance, firma del archivo, concurrencia…).</summary>
         public bool ComandoFalla { get; set; }
@@ -102,11 +115,15 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
             Enviados.Add(request);
             AlEnviarComando?.Invoke();
-            return request is CrearDocumentoCommand or RenovarDocumentoCommand
-                ? (TResponse)(object)(ComandoFalla
-                    ? Result.Fallo<Guid>(Error.Crear("Documento.ArchivoNoValido", "El archivo no es válido."))
-                    : Result.Exito(IdDevuelto))
-                : throw new NotSupportedException($"Petición no prevista: {request.GetType().Name}.");
+            IdDevuelto = request switch
+            {
+                CrearDocumentoCommand { DocumentoIdReservado: { } id } => id,
+                RenovarDocumentoCommand { DocumentoIdReservado: { } id } => id,
+                _ => throw new NotSupportedException($"Petición sin Id reservado: {request.GetType().Name}.")
+            };
+            return (TResponse)(object)(ComandoFalla
+                ? Result.Fallo<Guid>(Error.Crear("Documento.ArchivoNoValido", "El archivo no es válido."))
+                : Result.Exito(IdDevuelto));
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
@@ -186,6 +203,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         public bool Dentro { get; private set; }
 
         public Action? MientrasEspera { get; set; }
+        public Action? EntreIntentos { get; set; }
 
         /// <summary>El COMMIT falla después de que la operación escribiera.</summary>
         public Exception? FalloAlConfirmar { get; set; }
@@ -200,6 +218,11 @@ public class SubirDocumentoRequerimientoTecCommandTests
             try
             {
                 var resultado = await operacion(cancellationToken);
+                if (EntreIntentos is { } preparar)
+                {
+                    preparar();
+                    resultado = await operacion(cancellationToken);
+                }
                 return FalloAlConfirmar is { } fallo ? throw fallo : resultado;
             }
             finally
@@ -662,6 +685,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _bloqueo.MientrasEspera = () => lecturasAlBloquear = lector.Llamadas;
         var escrituraDentro = new List<bool>();
         mediador.AlEnviarComando = () => escrituraDentro.Add(_bloqueo.Dentro);
+        var publicacionDentro = new List<bool>();
+        mediador.AlPublicar = () => publicacionDentro.Add(_bloqueo.Dentro);
         var senalDentro = new List<bool>();
         _senalizador.AlSenalar = () => senalDentro.Add(_bloqueo.Dentro);
 
@@ -672,6 +697,8 @@ public class SubirDocumentoRequerimientoTecCommandTests
         lecturasAlBloquear.Should().Be(0, "nada se lee antes de tomar el bloqueo");
         escrituraDentro.Should().Equal([true]);
         mediador.Enviados.Single().Should().BeOfType(conDocumento ? typeof(RenovarDocumentoCommand) : typeof(CrearDocumentoCommand));
+        publicacionDentro.Should().Equal([false], "la evaluación de Visitas va después del COMMIT");
+        mediador.Publicados.Should().Equal([resultado.Valor]);
         senalDentro.Should().Equal([false], "la señal va después del COMMIT");
     }
 
@@ -687,6 +714,33 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _bloqueo.Bloqueadas.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_reintento_solo_repite_la_escritura_si_no_consta_el_Id_reservado(bool confirmado)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+        Guid reservado = default;
+        _bloqueo.EntreIntentos = () =>
+        {
+            reservado = mediador.IdDevuelto;
+            if (confirmado)
+                _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+                    _asignado.Id, _formacion.Id, _hoy, VigenciaDocumento.VenceEl(_hoy.AddMonths(1)),
+                    "clave-del-pdf", idReservado: reservado));
+        };
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        reservado.Should().NotBeEmpty();
+        resultado.Valor.Should().Be(reservado);
+        mediador.Enviados.Should().HaveCount(confirmado ? 1 : 2);
+        mediador.Publicados.Should().Equal([reservado]);
+        _senalizador.Senaladas.Should().Equal([reservado]);
+    }
+
     [Fact]
     public async Task Si_el_COMMIT_falla_tras_escribir_la_subida_falla_y_no_emite_la_senal()
     {
@@ -699,6 +753,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
 
         await subir.Should().ThrowAsync<InvalidOperationException>();
         mediador.Enviados.Should().ContainSingle();
+        mediador.Publicados.Should().BeEmpty();
         _senalizador.Senaladas.Should().BeEmpty();
     }
 

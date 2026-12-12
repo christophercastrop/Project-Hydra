@@ -1,7 +1,10 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
+using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Configuracion;
@@ -21,6 +24,7 @@ using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -232,6 +236,7 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         var respuesta = await subida.WaitAsync(TimeSpan.FromSeconds(60));
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
         respuesta.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Mensaje);
+        _almacen.Archivos.Should().HaveCount(conDocumento ? 1 : 0, "solo se borra el PDF sin Documento");
         (await tec.Documentos.AsNoTracking().Select(d => new { d.Id, d.Version }).ToListAsync()).Should().BeEquivalentTo(antes);
         (await SenalesAsync()).Should().Be(senalesAntes);
     }
@@ -274,15 +279,75 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         (await lectura.AsignacionesTrabajadorContratoAcceso.AsNoTracking().SingleAsync()).RetiradaEnUtc.Should().NotBeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reasignar_espera_a_la_subida_incluso_si_la_pareja_ya_no_tiene_asignacion_vigente(bool retirada)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        await using var escritor = Runtime(Tec);
+        var anterior = await escritor.AsignacionesTrabajadorContratoAcceso.SingleAsync();
+        if (retirada)
+        {
+            anterior.Retirar(Tec.Usuario, DateTime.UtcNow);
+            await escritor.SaveChangesAsync();
+        }
+        else
+        {
+            await using var tce = Runtime(Tce);
+            (await new DecisorAsignacionTrabajadorTceEnBase(tce)
+                .DecidirAsync(fila.ContratoAccesoId, anterior.Id, confirmar: false, superarCupo: false))
+                .Should().Be(RespuestaDecisionAsignacion.RechazadaTrasConfirmar);
+        }
+
+        await using var lectura = Runtime(Tec);
+        var bloqueo = new BloqueoAsignacionTrabajadorContratoEnBase(lectura);
+        var dentro = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var seguir = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subida = bloqueo.EjecutarConAsignacionBloqueadaAsync(fila.ContratoAccesoId, fila.SujetoId, async ct =>
+        {
+            dentro.SetResult();
+            await seguir.Task.WaitAsync(ct);
+            // La operación no puede encontrar una fila nueva tras el FOR SHARE de la pareja vacía o rechazada.
+            var vigente = await lectura.AsignacionesTrabajadorContratoAcceso.AnyAsync(a =>
+                a.RetiradaEnUtc == null && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada, ct);
+            return vigente ? Result.Exito() : Result.Fallo(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado);
+        });
+        await dentro.Task.WaitAsync(TimeSpan.FromSeconds(60));
+
+        await using var transaccion = await escritor.Database.BeginTransactionAsync();
+        var repositorio = new DecisionesTenantTecRepository(escritor);
+        // Paso común al alta individual y al lote, dentro de la transacción que inserta la asignación.
+        var consulta = repositorio.ObtenerAsignacionVigenteAsync(fila.ContratoAccesoId, fila.SujetoId);
+        try
+        {
+            await EsperarUnaSesionBloqueadaAsync("la reasignación espera al cerrojo de la pareja", soloConsultivo: true);
+            consulta.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            seguir.TrySetResult();
+        }
+        (await subida.WaitAsync(TimeSpan.FromSeconds(60))).Error.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado);
+        (await consulta).Should().BeNull();
+        repositorio.AgregarAsignacion(AsignacionTrabajadorContratoAcceso.Asignar(
+            Tce.Id, fila.ContratoAccesoId, anterior.CentroId, fila.SujetoId, Tec.Usuario, DateTime.UtcNow));
+        await escritor.SaveChangesAsync();
+        await transaccion.CommitAsync();
+        (await lectura.AsignacionesTrabajadorContratoAcceso.CountAsync()).Should().Be(2);
+    }
+
     // Revisión del delta: la espera se comprueba en la base y no con un temporizador. Sin el bloqueo, ninguna sesión de
     // cae_app_runtime llega a esperar y esto falla al agotar el plazo, por lenta que sea la máquina.
-    private async Task EsperarUnaSesionBloqueadaAsync(string motivo)
+    private async Task EsperarUnaSesionBloqueadaAsync(string motivo, bool soloConsultivo = false)
     {
         await using var observador = new NpgsqlConnection(Cadena);
         await observador.OpenAsync();
         await using var esperando = new NpgsqlCommand(
-            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = 'cae_app_runtime' AND wait_event_type = 'Lock'",
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = 'cae_app_runtime' AND wait_event_type = 'Lock' " +
+            "AND (NOT @soloConsultivo OR wait_event = 'advisory')",
             observador);
+        esperando.Parameters.AddWithValue("soloConsultivo", soloConsultivo);
         var limite = DateTime.UtcNow.AddSeconds(30);
         while ((long)(await esperando.ExecuteScalarAsync())! < 1)
         {
@@ -292,7 +357,7 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
     }
 
     // El SELECT 1 de BloqueoAsignacionTrabajadorContratoEnBase: una sentencia que falla dentro de la operación y cuyo error se
-    // traga (como el handler de DocumentacionCambiadaEvent) deja la transacción abortada. La operación devuelve éxito, pero la
+    // traga deja la transacción abortada. La operación devuelve éxito, pero la
     // subida no puede darse por hecha: tiene que fallar y no dejar nada escrito.
     [Fact]
     public async Task Una_transaccion_abortada_por_un_error_tragado_hace_fallar_la_operacion_bloqueada_sin_escribir()
@@ -321,6 +386,102 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         (await operar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.InFailedSqlTransaction);
         await using var lectura = Runtime(Tec);
         (await lectura.TiposDocumento.AnyAsync(t => t.Nombre == nombre)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task La_respuesta_perdida_del_COMMIT_conserva_el_PDF_y_publica_solo_tras_confirmar(
+        bool renovacion, bool falloDevuelto)
+    {
+        var fila = await PrepararAsync(Tce, Tec, "Norte", "Ana");
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        if (renovacion)
+        {
+            await using var inicial = Aplicacion(Tec);
+            await using var alta = inicial.CreateAsyncScope();
+            (await SubirAsync(alta.ServiceProvider, fila.Id)).Resultado.Should().Be(ResultadoSubidaTec.Subido);
+        }
+
+        async Task RetirarAsync()
+        {
+            await using var otra = Runtime(Tec);
+            var asignacion = await otra.AsignacionesTrabajadorContratoAcceso.SingleAsync();
+            asignacion.Retirar(Tec.Usuario, DateTime.UtcNow);
+            await otra.SaveChangesAsync();
+        }
+
+        var perdida = new PerderRespuestaDelCommit(RetirarAsync);
+        var observador = new ObservadorDePublicacion(() => Runtime(Tec));
+        await using var proveedor = Aplicacion(Tec, servicios =>
+        {
+            servicios.AddSingleton<INotificationHandler<DocumentacionCambiadaEvent>>(observador);
+            if (falloDevuelto)
+                servicios.AddScoped<IBloqueoAsignacionTrabajadorContrato>(sp =>
+                    new BloqueoAsignacionTrabajadorContratoEnBase(sp.GetRequiredService<CaeManagerDbContext>(),
+                        new FalloTrasConfirmar(sp.GetRequiredService<ITransaccionDeComando>(), RetirarAsync)));
+            else
+                servicios.ConfigureDbContext<CaeManagerDbContext>(opciones => opciones.AddInterceptors(perdida));
+        });
+        await using var ambito = proveedor.CreateAsyncScope();
+        var respuesta = await SubirAsync(ambito.ServiceProvider, fila.Id);
+
+        await using var lectura = Runtime(Tec);
+        (await lectura.AsignacionesTrabajadorContratoAcceso.SingleAsync()).RetiradaEnUtc.Should().NotBeNull();
+        var documentos = await lectura.Documentos.AsNoTracking().ToListAsync();
+        documentos.Should().HaveCount(renovacion ? 2 : 1);
+        var vigente = documentos.Single(d => !d.EstaSustituido);
+        if (!falloDevuelto)
+            perdida.Confirmado.Should().Be(vigente.Id);
+        _almacen.Archivos.Should().ContainKey(vigente.ArchivoUrl!);
+        respuesta.Resultado.Should().Be(ResultadoSubidaTec.Subido, respuesta.Mensaje);
+        observador.Publicaciones.Should().Equal([(vigente.Id, true)]);
+    }
+
+    // EF reintenta después de un COMMIT real cuya respuesta no llega. La retirada ya es visible en el segundo intento.
+    private sealed class PerderRespuestaDelCommit(Func<Task> retirar) : DbTransactionInterceptor
+    {
+        public Guid? Confirmado { get; private set; }
+
+        public override async Task TransactionCommittedAsync(
+            DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+        {
+            if (Confirmado is not null)
+                return;
+            var nuevo = eventData.Context!.ChangeTracker.Entries<Documento>()
+                .SingleOrDefault(e => !e.Entity.EstaSustituido);
+            if (nuevo is null)
+                return;
+            Confirmado = nuevo.Entity.Id;
+            await retirar();
+            throw new TimeoutException("Respuesta perdida tras confirmar la subida.");
+        }
+    }
+
+    // El segundo intento devuelve un fallo sin entrar de nuevo en el delegado de escritura.
+    private sealed class FalloTrasConfirmar(ITransaccionDeComando real, Func<Task> retirar) : ITransaccionDeComando
+    {
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            var resultado = await real.EjecutarAsync(operacion, cancellationToken);
+            resultado.EsExitoso.Should().BeTrue();
+            await retirar();
+            return Result.Fallo(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado);
+        }
+    }
+
+    private sealed class ObservadorDePublicacion(Func<CaeManagerDbContext> abrir) : INotificationHandler<DocumentacionCambiadaEvent>
+    {
+        public List<(Guid Id, bool Visible)> Publicaciones { get; } = [];
+
+        public async Task Handle(DocumentacionCambiadaEvent notification, CancellationToken cancellationToken)
+        {
+            await using var lectura = abrir();
+            Publicaciones.Add((notification.DocumentoId,
+                await lectura.Documentos.AnyAsync(d => d.Id == notification.DocumentoId, cancellationToken)));
+        }
     }
 
     private async Task<int> SenalesAsync()
@@ -375,7 +536,7 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
             contenido, Hoy, Hoy.AddYears(1), null));
     }
 
-    private ServiceProvider Aplicacion(Sesion sesion)
+    private ServiceProvider Aplicacion(Sesion sesion, Action<IServiceCollection>? configurar = null)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -397,6 +558,7 @@ public class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInbound
         builder.Services.AddSingleton<IAlcanceDatosService>(new AlcanceDatosServiceFalso());
         builder.Services.AddSingleton<IEmailService>(new ArnesPilotoOutbound.EspiaDeCorreo());
         builder.Services.AddSingleton<IFileStorageService>(_almacen);
+        configurar?.Invoke(builder.Services);
         return builder.Services.BuildServiceProvider();
     }
 }

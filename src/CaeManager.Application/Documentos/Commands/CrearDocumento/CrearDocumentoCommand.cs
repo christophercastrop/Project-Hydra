@@ -44,12 +44,14 @@ public record CrearDocumentoCommand(
     : ICommand<Guid>
 {
     /// <summary>
-    /// El Id con el que nace el Documento, para quien deja pendiente en el contexto un cambio que apunta a él y debe
-    /// confirmarse en este guardado (el reparto de adjuntos, ver <c>ActualizarDocumentoDesdeAdjuntoCommand</c>). No es
-    /// contrato: solo se fija dentro de esta capa y ninguna serialización lo lee ni lo escribe.
+    /// El Id con el que nace el Documento, para el reparto de adjuntos y para reconocer una subida ya confirmada
+    /// cuando se pierde la respuesta del COMMIT. Solo se fija dentro de esta capa y ninguna serialización lo lee ni lo escribe.
     /// </summary>
     [JsonIgnore]
     public Guid? DocumentoIdReservado { get; internal init; }
+
+    /// <summary>Quien abre la transacción publica el cambio de documentación después de su COMMIT.</summary>
+    internal bool DifierePublicacion { get; init; }
 }
 
 public class CrearDocumentoCommandValidator : AbstractValidator<CrearDocumentoCommand>
@@ -203,10 +205,8 @@ public class CrearDocumentoCommandHandler(
 
         // Después del guardado: este documento puede ser el último que le faltaba al
         // expediente de una visita pendiente (Project-Hydra-Negocio/tecnico/ARQUITECTURA-INTEGRACIONES.md § 6.5).
-        // Es después del COMMIT salvo cuando quien envía el comando ya abrió una transacción
-        // (SubirDocumentoRequerimientoTecCommand, con la asignación bloqueada): entonces corre antes de
-        // su COMMIT y un fallo de base de la evaluación deshace también el alta.
-        await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);
+        if (!request.DifierePublicacion)
+            await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);
 
         return Result.Exito(documento.Id);
     }

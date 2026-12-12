@@ -3,6 +3,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
+using CaeManager.Application.Documentos.Eventos;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
@@ -51,13 +52,16 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// </para>
 ///
 /// <para>
-/// <b>Atómica frente a la retirada y al rechazo</b> (revisión Codex de la PR #568, hallazgo 1). Para un Trabajador, la
-/// comprobación y la escritura van en una sola transacción con su asignación vigente al contrato bloqueada con FOR SHARE
-/// antes de leer nada (<see cref="IBloqueoAsignacionTrabajadorContrato"/>). La retirada del Tenant TEC
-/// (<c>RetirarTrabajadorContratoAccesoCommand</c>) y la decisión del Tenant TCE (<c>app_inbound_tce_decidir_asignacion</c>,
-/// FOR UPDATE) cambian esa fila, así que o esperan al COMMIT de la subida o la subida espera al suyo y, en READ COMMITTED,
-/// sus lecturas ya ven la asignación retirada o rechazada y la rechazan. Sin el bloqueo, la retirada podía confirmarse entre
-/// la comprobación y el guardado. La Empresa propia no depende de ninguna asignación y no bloquea nada.
+/// <b>Asignación del Trabajador.</b> El cerrojo compartido de la pareja contrato y Trabajador impide asignar o retirar
+/// hasta el COMMIT, incluso si aún no hay fila vigente. Después, FOR SHARE de las filas sin retirar impide confirmar o
+/// rechazar durante la comprobación y la escritura (<see cref="IBloqueoAsignacionTrabajadorContrato"/>). La Empresa propia
+/// no depende de ninguna asignación.
+/// </para>
+///
+/// <para>
+/// <b>Confirmación.</b> El alta y la renovación reservan un solo Id por subida. Si se perdió la respuesta del COMMIT,
+/// se reconoce ese Documento antes de repetir la escritura o de permitir borrar el PDF. La evaluación del expediente de
+/// Visita se publica después del COMMIT para que la última subida en confirmar vea también las anteriores.
 /// </para>
 ///
 /// <para>
@@ -142,7 +146,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     ITiposDocumentoQueryContext tiposDocumentoContext,
     IDocumentosQueryContext documentosContext,
     IBloqueoAsignacionTrabajadorContrato bloqueoAsignacion,
-    ISender mediator,
+    IMediator mediator,
     ISenalizadorInbound senalizador,
     ILogger<SubirDocumentoRequerimientoTecCommandHandler> logger)
     : IRequestHandler<SubirDocumentoRequerimientoTecCommand, Result<Guid>>
@@ -155,24 +159,56 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
         if (!await AutorizacionLecturaAutoridad.EsAdministradorAsync(currentUserService))
             return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.SoloAdministrador);
 
-        // Para un Trabajador, comprobar y escribir van en una transacción con su asignación al contrato bloqueada desde antes de
-        // leer nada: una retirada o un rechazo concurrentes no pueden confirmarse entre la comprobación y el guardado.
+        var reservado = IdentificadorEntidad.Nuevo();
         Result<Guid>? escrito = null;
+        var intentoAnterior = false;
+        Task<bool> ConfirmadoAsync() => documentosContext.ExisteDocumentoReservadoAsync(reservado, CancellationToken.None);
+
         async Task<Result> ComprobarYEscribirAsync(CancellationToken ct)
         {
-            escrito = await ComprobarYEscribirSinBloqueoAsync(request, ct);
+            // Una retirada entre intentos no deshace un COMMIT anterior. Solo se revalida si hace falta escribir.
+            if (intentoAnterior && await ConfirmadoAsync())
+                return escrito = Result.Exito(reservado);
+            intentoAnterior = true;
+            escrito = await ComprobarYEscribirSinBloqueoAsync(request, reservado, ct);
             return escrito;
         }
 
-        var resultado = request.Sujeto == SujetoRequerimientoTec.Trabajador
-            ? await bloqueoAsignacion.EjecutarConAsignacionBloqueadaAsync(
-                request.ContratoAccesoId, request.SujetoId, ComprobarYEscribirAsync, cancellationToken)
-            : await ComprobarYEscribirAsync(cancellationToken);
+        Result resultado;
+        try
+        {
+            resultado = request.Sujeto == SujetoRequerimientoTec.Trabajador
+                ? await bloqueoAsignacion.EjecutarConAsignacionBloqueadaAsync(
+                    request.ContratoAccesoId, request.SujetoId, ComprobarYEscribirAsync, cancellationToken)
+                : await ComprobarYEscribirAsync(cancellationToken);
+        }
+        catch (Exception)
+        {
+            // También se puede perder la respuesta sin otro intento. Si la comprobación falla, el adaptador conserva el PDF.
+            if (!await ConfirmadoAsync())
+                throw;
+            resultado = escrito = Result.Exito(reservado);
+        }
         if (resultado.EsFallido)
-            return Result.Fallo<Guid>(resultado.Error);
+        {
+            // Un fallo permite al adaptador borrar el archivo. Comprobar la base, incluso si el reintento no llegó a escribir.
+            if (!await ConfirmadoAsync())
+                return Result.Fallo<Guid>(resultado.Error);
+            escrito = Result.Exito(reservado);
+        }
         var subido = escrito ?? throw new InvalidOperationException("El bloqueo de la asignación confirmó sin ejecutar la subida.");
 
-        // Después del COMMIT: la función de la señal calcula los destinatarios sobre el Documento ya confirmado.
+        // Ambas notificaciones corresponden al Documento confirmado, aunque ya se haya cancelado la petición.
+        try
+        {
+            await mediator.Publish(new DocumentacionCambiadaEvent(subido.Valor), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // Un fallo de publicación no puede convertir un COMMIT en un rechazo ni impedir B-12.
+            logger.LogWarning("No se pudo publicar el cambio de documentación del Documento {DocumentoId}. {Diagnostico}",
+                subido.Valor, DiagnosticoExcepcion.Describir(ex));
+        }
         await SenalarAsync(subido.Valor);
         return subido;
     }
@@ -183,7 +219,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     /// ve la retirada o el rechazo confirmados mientras tanto, y puede repetirse si la estrategia de ejecución reintenta.
     /// </summary>
     private async Task<Result<Guid>> ComprobarYEscribirSinBloqueoAsync(
-        SubirDocumentoRequerimientoTecCommand request, CancellationToken cancellationToken)
+        SubirDocumentoRequerimientoTecCommand request, Guid reservado, CancellationToken cancellationToken)
     {
         // X-2 (D10): algún nivel de este contrato de acceso pide hoy ese tipo al Tenant TEC del contexto firmado. Un tipo que
         // solo pide otro contrato no sale aquí.
@@ -218,8 +254,10 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
 
         var vigente = await DocumentoVigenteAsync(tipo.Valor, request, cancellationToken);
         return vigente is { } anterior
-            ? await mediator.Send(Renovacion(anterior.Id, anterior.Version, request), cancellationToken)
-            : await mediator.Send(Alta(tipo.Valor, request), cancellationToken);
+            ? await mediator.Send(Renovacion(anterior.Id, anterior.Version, request) with
+                { DocumentoIdReservado = reservado, DifierePublicacion = true }, cancellationToken)
+            : await mediator.Send(Alta(tipo.Valor, request) with
+                { DocumentoIdReservado = reservado, DifierePublicacion = true }, cancellationToken);
     }
 
     /// <summary>

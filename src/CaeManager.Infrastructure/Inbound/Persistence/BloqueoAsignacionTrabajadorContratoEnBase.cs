@@ -7,18 +7,15 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
 /// <summary>
-/// <see cref="IBloqueoAsignacionTrabajadorContrato"/> con el patrón de <see cref="BloqueoTrabajadoresAsignablesEnBase"/>:
-/// dentro de la transacción de la operación (o de la ya abierta) y antes de que lea nada, las filas sin retirar de la pareja
-/// contrato y Trabajador con FOR SHARE, en orden de Id.
+/// <see cref="IBloqueoAsignacionTrabajadorContrato"/> toma primero el cerrojo de la pareja y en otra sentencia bloquea
+/// las filas sin retirar. Así ve incluso una reasignación confirmada mientras esperaba el cerrojo.
 /// <para>
 /// FOR SHARE y no FOR UPDATE: dos subidas del mismo Trabajador no se esperan entre sí; sí esperan, en los dos sentidos, el
 /// UPDATE de la retirada y el FOR UPDATE de la decisión del Tenant TCE. El runtime puede bloquear la fila porque tiene UPDATE
-/// sobre dos de sus columnas (las de la retirada), y la RLS la acota al Tenant activo: un contrato o un Trabajador de otro
-/// Tenant no bloquea nada y la relectura de la operación lo rechaza.
+/// sobre dos de sus columnas (las de la retirada). La RLS limita las filas al Tenant activo.
 /// </para>
 /// <para>
-/// <b>Transacción sana antes del COMMIT.</b> La operación puede publicar notificaciones que se tragan sus excepciones (la
-/// evaluación del expediente de visita tras un alta de Documento). Si una sentencia SQL suya falló, la transacción queda
+/// <b>Transacción sana antes del COMMIT.</b> Si la operación absorbe un error de una sentencia SQL, la transacción queda
 /// abortada y PostgreSQL convierte el COMMIT en un ROLLBACK sin error: la subida se daría por hecha sin Documento. Por eso,
 /// con la operación en éxito, se ejecuta una sentencia más antes de devolver: en una transacción abortada falla (25P02) y la
 /// subida falla con ella.
@@ -31,9 +28,9 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
         Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion,
         CancellationToken cancellationToken = default)
     {
-        // Un Command que ya abrió su transacción: el bloqueo dura lo que ella, y confirmar o deshacer es de quien la abrió.
+        // El llamador publica la evaluación de Visitas y B-12 al volver. Necesita que el COMMIT ya haya terminado.
         if (dbContext.Database.CurrentTransaction is not null)
-            return BloquearYEjecutarAsync(contratoAccesoId, trabajadorId, operacion, cancellationToken);
+            throw new InvalidOperationException("La subida del Trabajador necesita su propia transacción.");
 
         return (transaccion ?? new TransaccionDeComando(dbContext)).EjecutarAsync(
             ct => BloquearYEjecutarAsync(contratoAccesoId, trabajadorId, operacion, ct), cancellationToken);
@@ -42,6 +39,7 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
     private async Task<Result> BloquearYEjecutarAsync(
         Guid contratoAccesoId, Guid trabajadorId, Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken)
     {
+        await dbContext.BloquearAsignacionAsync(contratoAccesoId, trabajadorId, compartido: true, cancellationToken);
         await dbContext.Database.ExecuteSqlAsync(
             $"""
              SELECT 1 FROM "AsignacionesTrabajadorContratoAcceso"
