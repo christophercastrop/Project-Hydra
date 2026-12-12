@@ -3,6 +3,7 @@ using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 using CaeManager.Application.Inbound.ContratosAcceso.Eventos;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
@@ -622,6 +623,59 @@ public sealed class CumplimientoInboundBajoRuntimeTests
         var cierres = await contexto.CambiosCumplimientoInbound.AsNoTracking().Where(c => c.Estado == null).ToListAsync();
         cierres.Select(c => c.EstadoCumplimientoId).Should().BeEquivalentTo(conHistorial);
         cierres.Should().OnlyContain(c => c.FechaEfecto == diaSiguiente && c.Causa == null && c.Vencimiento == null);
+    }
+
+    [Fact]
+    public async Task Una_renovacion_confirmada_el_martes_no_recupera_el_apto_del_domingo_para_el_lunes_cerrado()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var domingo = hoy.AddDays((7 - (int)hoy.DayOfWeek) % 7);
+        var lunes = domingo.AddDays(1);
+        var martes = lunes.AddDays(1);
+        var medianoche = DiaDeNegocio.InicioEnUtc(martes);
+        var reloj = new Reloj(domingo);
+        var tce = new Tenant("Tenant TCE de renovación");
+        var tec = new Tenant("Tenant TEC de renovación");
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var lectura = arnes.Servicios.CreateScope();
+        var contexto = lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(contexto, tec.Id, domingo, reloj, fechaFin: domingo);
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), reloj);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, contrato.Participaciones.Single().Id,
+            null, tipos[0].Id, lunes);
+        var apto = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, domingo);
+        (await handler.Handle(consulta with { Fecha = domingo }, CancellationToken.None)).Should().Be(apto);
+
+        // Sin pasada diaria ni baja. Inspección lee en otra conexión mientras la renovación sigue sin confirmar.
+        using var escritura = arnes.Servicios.CreateScope();
+        var escritor = escritura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var renovar = new RenovarContratoAccesoCommandHandler(new ContratoAccesoRepository(escritor),
+            new AlcanceDatosServiceFalso(), escritor, new CurrentUserServiceFalso(Guid.NewGuid()), reloj,
+            new AutorizacionInboundQuePermite());
+        var resultado = await new TransaccionDeComando(escritor).EjecutarAsync(async ct =>
+        {
+            reloj.FijarInstante(medianoche.AddMinutes(-1));
+            var guardado = await renovar.Handle(new(contrato.Id, martes.AddDays(30), contrato.Version), ct);
+            guardado.EsExitoso.Should().BeTrue();
+            reloj.FijarInstante(medianoche.AddMinutes(1));
+            (await handler.Handle(consulta, ct)).Should().BeNull();
+            return guardado;
+        });
+        resultado.EsExitoso.Should().BeTrue();
+        var cambio = await contexto.HistorialVigenciaContratos.AsNoTracking().SingleAsync(c => c.ContratoAccesoId == contrato.Id);
+        cambio.RegistradoEnUtc.Should().Be(medianoche.AddMinutes(-1));
+        (await handler.Handle(consulta, CancellationToken.None)).Should().BeNull();
+        (await handler.Handle(consulta with { Fecha = domingo }, CancellationToken.None)).Should().Be(apto);
+
+        await PublicarPasadaAsync(arnes, despachador, tce.Id, martes);
+        (await handler.Handle(consulta with { Fecha = martes }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, domingo));
+        (await handler.Handle(consulta, CancellationToken.None)).Should().BeNull();
     }
 
     [Fact]

@@ -753,6 +753,36 @@ public class CaducidadesInboundTests
     }
 
     [Fact]
+    public async Task El_primer_recalculo_tras_la_renovacion_vuelve_a_fechar_el_mismo_apto_una_sola_vez()
+    {
+        var domingo = Hoy.AddDays(1);
+        var lunes = domingo.AddDays(1);
+        var martes = lunes.AddDays(1);
+        var miercoles = martes.AddDays(1);
+        var contexto = new CumplimientoFalso();
+        _contrato.Actualizar(domingo, null, _usuario, AhoraUtc);
+        Dar(_seguro, venc: miercoles.AddDays(30));
+        var aviso = Aviso(_evidencias.Single(), aceptada: true);
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(domingo)).ProcesarAsync(aviso, CancellationToken.None);
+        var participacion = _contrato.Participaciones.Single().Id;
+        _contrato.Renovar(miercoles.AddDays(60), _usuario, DiaDeNegocio.InicioEnUtc(martes).AddMinutes(-1));
+        (await ConsultarAsync(contexto, participacion, _seguro.Id, lunes, martes)).Should()
+            .BeNull("la ampliación no acredita el lunes sin una observación");
+        var suscriptor = CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(martes).AddMinutes(1));
+        await suscriptor.ProcesarAsync(aviso, CancellationToken.None);
+        await suscriptor.ProcesarAsync(aviso, CancellationToken.None);
+        await CrearSuscriptor(contexto, DiaDeNegocio.InicioEnUtc(miercoles)).ProcesarAsync(aviso, CancellationToken.None);
+
+        Task<CumplimientoInboundAFechaDto?> LeerAsync(DateOnly dia) =>
+            ConsultarAsync(contexto, participacion, _seguro.Id, dia, miercoles);
+        var apto = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, miercoles.AddDays(30));
+        (await LeerAsync(domingo)).Should().Be(apto);
+        (await LeerAsync(lunes)).Should().BeNull();
+        (await LeerAsync(martes)).Should().Be(apto);
+        contexto.Historial.Select(c => c.FechaEfecto).Should().Equal(domingo, martes);
+    }
+
+    [Fact]
     public async Task Un_veredicto_del_hueco_entre_el_fin_pactado_y_la_renovacion_no_acredita_el_hueco()
     {
         var finPactado = Hoy.AddDays(2);

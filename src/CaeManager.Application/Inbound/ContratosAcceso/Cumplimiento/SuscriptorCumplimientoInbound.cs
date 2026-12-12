@@ -62,7 +62,17 @@ public sealed class SuscriptorCumplimientoInbound(
         var hoy = DiaDeNegocio.De(procesadoEnUtc);
         if (contrato is not null && exigenciasEn is not null && noAptosDelCentro is not null
             && VigenciaCumplimientoInbound.ContratoEn(contrato, hoy))
-            ValorarActual(contrato, exigenciasEn(hoy), noAptosDelCentro);
+        {
+            // Una nueva vigencia puede empezar con el mismo valor. Solo se vuelve a fechar la primera
+            // observación si la revisión actual aún pertenece al tramo anterior.
+            HashSet<Guid> delTramoAnterior = [];
+            if (VigenciaCumplimientoInbound.InicioDelTramoAmpliado(contrato, hoy) is { } inicio)
+                delTramoAnterior = await (from estado in estados
+                                          join cambio in lectura.CambiosCumplimientoInbound on estado.Id equals cambio.EstadoCumplimientoId
+                                          where !estado.SoloEstadoActual && cambio.Revision == estado.Revision && cambio.FechaEfecto < inicio
+                                          select estado.Id).ToHashSetAsync(cancellationToken);
+            ValorarActual(contrato, exigenciasEn(hoy), noAptosDelCentro, delTramoAnterior);
+        }
 
         foreach (var retirada in actuales.Values)
         {
@@ -72,7 +82,8 @@ public sealed class SuscriptorCumplimientoInbound(
 
         return procesadoEnUtc;
 
-        void ValorarActual(ContratoAcceso contratoActual, ExigenciasDelCentro exigencias, ILookup<Guid, EvidenciaInbound> noAptos)
+        void ValorarActual(ContratoAcceso contratoActual, ExigenciasDelCentro exigencias, ILookup<Guid, EvidenciaInbound> noAptos,
+            HashSet<Guid> delTramoAnterior)
         {
             // shortcut: revalora el contrato del hecho, acotar por sujeto y equivalencias cuando el volumen lo requiera
             var participaciones = ParticipacionesEn(contratoActual, hoy);
@@ -110,7 +121,7 @@ public sealed class SuscriptorCumplimientoInbound(
                         }
 
                         if (actual.Aplicar(resultado.Estado.ToString(), resultado.Causa?.ToString(),
-                                resultado.Vencimiento, hoy, revelaSalud) is { } cambio)
+                                resultado.Vencimiento, hoy, revelaSalud, iniciaNuevaVigencia: delTramoAnterior.Contains(actual.Id)) is { } cambio)
                             escritura.Agregar(cambio);
                     }
                 }

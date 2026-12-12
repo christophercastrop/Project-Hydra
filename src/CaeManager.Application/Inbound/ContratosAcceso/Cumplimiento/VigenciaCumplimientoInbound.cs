@@ -32,6 +32,27 @@ internal static class VigenciaCumplimientoInbound
         && participacion.FechaAlta <= dia
         && participacion.Estado is EstadoParticipacionContrato.Activa or EstadoParticipacionContrato.Retirada;
 
+    // El registro de una ampliación puede preceder a su confirmación. Pasado el fin anterior,
+    // solo una observación del nuevo tramo acredita el cumplimiento, incluso si no hubo baja.
+    public static DateOnly? InicioDelTramoAmpliado(ContratoAcceso contrato, DateOnly dia)
+    {
+        DateOnly? inicio = null;
+        foreach (var cambio in contrato.HistorialVigencia)
+        {
+            if (cambio.FechaFinAnterior is not { } fin || fin >= dia || cambio.FechaFinNueva <= fin)
+                continue;
+
+            var registro = DiaDeNegocio.De(cambio.RegistradoEnUtc);
+            if (registro > dia)
+                continue;
+
+            var desde = registro > fin ? registro : fin.AddDays(1);
+            if (inicio is null || inicio < desde)
+                inicio = desde;
+        }
+        return inicio;
+    }
+
     // El primer cambio posterior al cierre del día conserva el fin que se conocía entonces.
     private static DateOnly? FinContratadoEn(ContratoAcceso contrato, DateOnly dia)
     {

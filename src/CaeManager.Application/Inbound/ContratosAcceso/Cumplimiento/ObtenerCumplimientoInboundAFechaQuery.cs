@@ -54,6 +54,9 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
         if (request.Fecha < hoy)
             await contexto.EsperarRecalculoAsync(request.ContratoAccesoId);
 
+        var desde = request.Fecha < hoy
+            ? VigenciaCumplimientoInbound.InicioDelTramoAmpliado(contratoVisible, request.Fecha)
+            : null;
         var trabajador = request.TrabajadorOrigenId ?? Guid.Empty;
         var estados = from contrato in contratos
                       join estado in contexto.EstadosCumplimientoInbound on contrato.Id equals estado.ContratoAccesoId
@@ -63,6 +66,7 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
         var historial = from estado in estados
                         join cambio in contexto.CambiosCumplimientoInbound on estado.Id equals cambio.EstadoCumplimientoId
                         where !estado.SoloEstadoActual && cambio.FechaEfecto <= request.Fecha
+                            && (desde == null || cambio.FechaEfecto >= desde)
                         select new { cambio.Estado, cambio.Causa, cambio.Vencimiento, cambio.FechaEfecto, cambio.Revision };
 
         // shortcut: historial de requisitos de salud pendiente de decisión de producto (DN salud), sin historial fechado hasta entonces

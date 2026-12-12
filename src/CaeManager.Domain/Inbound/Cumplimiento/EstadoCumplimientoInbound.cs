@@ -32,7 +32,8 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
     }
 
     public CambioCumplimientoInbound? Aplicar(
-        string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha, bool revelaSalud = false)
+        string? estado, string? causa, DateOnly? vencimiento, DateOnly fecha, bool revelaSalud = false,
+        bool iniciaNuevaVigencia = false)
     {
         var soloEstadoActual = SoloEstadoActual || revelaSalud;
         if (soloEstadoActual)
@@ -41,7 +42,8 @@ public sealed class EstadoCumplimientoInbound : EntidadConTenant
             vencimiento = null;
         }
 
-        if (Estado == estado && Causa == causa && Vencimiento == vencimiento && SoloEstadoActual == soloEstadoActual)
+        if (Estado == estado && Causa == causa && Vencimiento == vencimiento && SoloEstadoActual == soloEstadoActual
+            && (!iniciaNuevaVigencia || soloEstadoActual || estado is null))
             return null;
 
         Estado = estado;
