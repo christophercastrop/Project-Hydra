@@ -11,7 +11,7 @@ namespace CaeManager.Web.Tests;
 /// en el momento de llamar al Command (cuyo almacenamiento reserva por su cuenta el claro y el cifrado) no queda retenida
 /// ninguna: si siguiera, el guardado esperaría a la propia página y, con una petición mayor en cola entre las dos, se
 /// bloquearían hasta rechazarse (OWASP API4:2023, ASVS 4.0.3 V12.1.1, CWE-400). La excepción es un Command que guarda con
-/// <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/> (la publicación de la Información del Centro): ese
+/// <see cref="FlujoConReservaDeGuardado"/> (la publicación de la Información del Centro): ese
 /// almacenamiento no copia el archivo ni espera, así que la página lo conserva con su reserva durante la llamada, y se
 /// afirma con <see cref="RetenidoEnLaLlamada.DebeSerSoloElArchivo"/>.
 ///
@@ -107,7 +107,7 @@ internal static class InvarianteReservaArchivoRetenido
         }
 
         /// <summary>
-        /// Para un Command que guarda con <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>: hubo al menos una
+        /// Para un Command que guarda con <see cref="FlujoConReservaDeGuardado"/>: hubo al menos una
         /// llamada y en todas seguía viva la reserva del archivo, y solo ella (<paramref name="bytesArchivo"/>).
         /// </summary>
         public void DebeSerSoloElArchivo(string llamada, long bytesArchivo)

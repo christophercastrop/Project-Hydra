@@ -14,7 +14,19 @@ using Microsoft.Extensions.Logging;
 namespace CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 
 /// <summary>
-/// Da de alta o actualiza la declaración única del Trabajador en el Tenant TEC (IN-43a2).
+/// Da de alta o cambia la declaración única del Trabajador en el Tenant TEC (IN-43a2).
+/// <para>
+/// <b>Vigencia (IN-43b, P-6 y D-1).</b> La primera declaración vale desde hoy; un cambio guarda la versión de mañana, o
+/// sustituye la de mañana si ya la había, y nunca toca la versión vigente hoy (<see cref="PerfilTrabajador.Cambiar"/>). La
+/// <c>Version</c> que se compara es la de la última versión, la que ve quien edita. Dos declaraciones del mismo Trabajador se
+/// serializan con un cerrojo por Tenant propietario y Trabajador. Después se bloquea y revalida al Trabajador y se toma
+/// el día de la base. Un rechazo de los disparadores se responde como conflicto o como Trabajador no encontrado.
+/// </para>
+/// <para>
+/// <b>Reintentos.</b> La transacción puede repetirse tras un fallo transitorio, también si el COMMIT llegó y solo se perdió su
+/// respuesta. Un reintento responde éxito si encuentra guardada su propia versión; conflicto si la última versión ya no es la
+/// que vio el primer intento, traiga o no <c>Version</c> la solicitud; y solo si no ha cambiado aplica otra vez la solicitud.
+/// </para>
 /// <para>
 /// <b>Señal (IN-43b, B-12).</b> Solo si el alta o la actualización se guardan, se emite la señal sin datos
 /// <c>PerfilTrabajadorCambiado</c> con el id del Trabajador (<see cref="ISenalizadorInbound"/>): llega a los Tenants TCE que
@@ -78,6 +90,7 @@ public class DeclararPerfilTrabajadorCommandHandler(
     IAlcanceDatosService alcanceDatos,
     IPerfilTrabajadorRepository repositorio,
     IUnitOfWork unitOfWork,
+    ITransaccionDeComando transaccion,
     ISenalizadorInbound senalizador,
     ILogger<DeclararPerfilTrabajadorCommandHandler> logger) : IRequestHandler<DeclararPerfilTrabajadorCommand, Result<Guid>>
 {
@@ -94,51 +107,124 @@ public class DeclararPerfilTrabajadorCommandHandler(
             || !await alcanceDatos.TrabajadorVisibleAsync(request.TrabajadorId, cancellationToken))
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
 
+        PerfilTrabajador? perfilGuardado = null;
+        UltimaObservada? observada = null;
+        var resultado = await transaccion.EjecutarAsync(async ct =>
+        {
+            if (await repositorio.BloquearYObtenerHoyAsync(request.TrabajadorId, ct) is not { } hoy)
+                return Result.Fallo(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
+
+            // SaveChanges ya asignó el token definitivo. Si se perdió la respuesta del COMMIT, se recupera el éxito
+            // antes de comprobar el token de la solicitud o de volver a aplicar el cambio.
+            if (perfilGuardado is not null && await repositorio.CoincideVersionGuardadaAsync(perfilGuardado, ct))
+                return Result.Exito();
+
+            // El cerrojo se suelta entre intentos. Si la última versión ya no es la que vio el primero, otra declaración ha
+            // confirmado entre medias (quizá encima de la nuestra) y volver a aplicar la solicitud la pisaría: con Version
+            // vacía no habría token que lo impidiera. Si no ha cambiado, el intento anterior no confirmó y se aplica de nuevo.
+            var ultima = await repositorio.ObtenerUltimaAsync(request.TrabajadorId, ct);
+            var actual = UltimaObservada.De(ultima);
+            if (observada is { } anterior && anterior != actual)
+                return Result.Fallo(DeclararPerfilTrabajadorErrores.Conflicto);
+            observada = actual;
+
+            var guardado = await DeclararBajoCerrojoAsync(request, ultima, hoy, ct);
+            if (guardado.EsFallido)
+                return Result.Fallo(guardado.Error);
+            perfilGuardado = guardado.Valor;
+            return Result.Exito();
+        }, cancellationToken);
+        if (resultado.EsFallido)
+            return Result.Fallo<Guid>(resultado.Error);
+
+        // shortcut: con P-6 la señal sale el día en que se guarda y el cambio vale desde mañana, así que quien la procese hoy
+        // relee la versión de hoy, y el día en que empieza la versión nueva no sale ninguna; mejorarlo en la PR 2b-2 de IN-43b,
+        // con el primer consumidor, con una señal (o un barrido diario) el día en que empieza cada versión.
+        var perfilId = perfilGuardado!.Id;
+        await SenalarAsync(request.TrabajadorId, perfilId);
+        return Result.Exito(perfilId);
+    }
+
+    /// <summary>
+    /// La última versión que vio el primer intento, o ninguna (los dos valores nulos); «todavía no se ha leído» es que no haya
+    /// <see cref="UltimaObservada"/>. Copia los valores porque la entidad cambia al sustituirla en el sitio y al guardarla.
+    /// </summary>
+    private readonly record struct UltimaObservada(Guid? Id, Guid? Version)
+    {
+        public static UltimaObservada De(PerfilTrabajador? ultima) => new(ultima?.Id, ultima?.Version);
+    }
+
+    /// <summary>
+    /// Con el cerrojo por Tenant propietario y Trabajador (<see cref="IPerfilTrabajadorRepository.BloquearYObtenerHoyAsync"/>),
+    /// dos declaraciones del mismo Trabajador se ejecutan una tras otra: la segunda recibe en <paramref name="ultima"/> la
+    /// versión que confirmó la primera y, si trae la <c>Version</c> que leyó, ya no coincide y es conflicto. Con <c>Version</c>
+    /// vacía (el formulario de un Trabajador sin perfil) no hay token que comparar: la segunda se aplica sobre la primera como
+    /// un cambio desde mañana, igual que dos envíos seguidos. Eso vale para lo confirmado antes de su primer intento; lo que
+    /// confirme otra entre sus intentos es conflicto, con <c>Version</c> o sin ella, y no llega aquí. El disparador de D-1
+    /// comprueba el día de la base al guardar.
+    /// </summary>
+    private async Task<Result<PerfilTrabajador>> DeclararBajoCerrojoAsync(
+        DeclararPerfilTrabajadorCommand request, PerfilTrabajador? ultima, DateOnly hoy, CancellationToken cancellationToken)
+    {
         PerfilTrabajador declaracion;
         try
         {
             declaracion = PerfilTrabajador.Declarar(
-                request.TrabajadorId, request.CodigoPuesto, request.CodigosActividades, request.CodigosRiesgos, request.CodigoConvenio);
+                request.TrabajadorId, request.CodigoPuesto, request.CodigosActividades, request.CodigosRiesgos, request.CodigoConvenio, hoy);
         }
         catch (ArgumentException ex)
         {
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Invalido(ex.Message));
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Invalido(ex.Message));
         }
 
         if (!await repositorio.ActividadesActivasAsync(declaracion.CodigosActividades, cancellationToken))
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.ActividadNoActiva);
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.ActividadNoActiva);
 
         if (!await repositorio.RiesgosActivosAsync(declaracion.CodigosRiesgos, cancellationToken))
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.RiesgoNoActivo);
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.RiesgoNoActivo);
 
-        var existente = await repositorio.ObtenerAsync(request.TrabajadorId, cancellationToken);
-        if (existente is not null)
+        // La versión que se guarda: la primera (desde hoy), una nueva desde mañana o la de mañana sustituida (P-6, D-1).
+        PerfilTrabajador guardada;
+        if (ultima is not null)
         {
-            if (ConcurrenciaOptimista.Verificar(existente, request.Version, "este perfil") is { } conflicto)
-                return Result.Fallo<Guid>(conflicto);
+            if (ConcurrenciaOptimista.Verificar(ultima, request.Version, "este perfil") is { } conflicto)
+                return Result.Fallo<PerfilTrabajador>(conflicto);
 
-            existente.Actualizar(declaracion.CodigoPuesto, declaracion.CodigosActividades,
-                declaracion.CodigosRiesgos, declaracion.CodigoConvenio);
+            var nueva = ultima.Cambiar(declaracion.CodigoPuesto, declaracion.CodigosActividades,
+                declaracion.CodigosRiesgos, declaracion.CodigoConvenio, hoy);
+            if (nueva is not null)
+                repositorio.Agregar(nueva);
+            guardada = nueva ?? ultima;
         }
         else
         {
             if (request.Version != Guid.Empty)
-                return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
+                return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Conflicto);
             repositorio.Agregar(declaracion);
+            guardada = declaracion;
         }
 
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException ex) when (existente is null && ex.InnerException is DbException { SqlState: "23505" })
+        catch (DbUpdateException ex) when (guardada != ultima && ex.InnerException is DbException { SqlState: "23505" })
         {
-            return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.Conflicto);
+            // Otra declaración dio de alta a la vez la misma versión sin pasar por el cerrojo (la ranura anterior del relevo).
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Conflicto);
+        }
+        catch (PerfilTrabajadorRechazadoPorLaBaseException ex) when (ex.Motivo == MotivoRechazoPerfilTrabajador.VersionEmpezada)
+        {
+            // La medianoche entre el cerrojo y el guardado puede hacer que la sucesora que se quería insertar o sustituir
+            // ya haya empezado para la base.
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Conflicto);
+        }
+        catch (PerfilTrabajadorRechazadoPorLaBaseException ex) when (ex.Motivo == MotivoRechazoPerfilTrabajador.TrabajadorAnonimizado)
+        {
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
         }
 
-        var perfilId = (existente ?? declaracion).Id;
-        await SenalarAsync(request.TrabajadorId, perfilId);
-        return Result.Exito(perfilId);
+        return Result.Exito(guardada);
     }
 
     /// <summary>

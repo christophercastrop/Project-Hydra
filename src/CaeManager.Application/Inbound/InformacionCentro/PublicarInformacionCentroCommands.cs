@@ -19,8 +19,8 @@ namespace CaeManager.Application.Inbound.InformacionCentro;
 /// del acuse es de <see cref="DocumentoInformacionCentro.PlazoAcuseDias"/> días (D-14).
 /// <para>
 /// Quien envía el Command retiene <paramref name="Contenido"/> con su propia reserva del presupuesto de memoria mientras dura:
-/// el handler lo guarda con <see cref="IFileStorageService.GuardarContenidoReservadoAsync"/>, que no lo copia y, si no cabe el
-/// cifrado, lanza <see cref="PresupuestoMemoriaAgotadoException"/> sin esperar.
+/// el handler la hace crecer hasta cubrir el cifrado (sin esperar: <see cref="PresupuestoMemoriaAgotadoException"/> si no cabe)
+/// y guarda el PDF sin copiarlo ni pedir otra reserva.
 /// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -30,7 +30,8 @@ public record PublicarInformacionCentroCommand(
     TipoInformacionCentro Tipo,
     ModalidadAcuseInformacion Modalidad,
     byte[] Contenido,
-    string NombreArchivo) : ICommand<Guid>, IComandoInbound;
+    string NombreArchivo,
+    ReservaMemoriaDocumentos ReservaGuardado) : ICommand<Guid>, IComandoInbound;
 
 /// <summary>
 /// El Tenant TCE publica una versión nueva de un documento: la vigente pasa a sustituida y los acuses de todas las Empresas
@@ -44,7 +45,8 @@ public record PublicarVersionInformacionCentroCommand(
     byte[] Contenido,
     string NombreArchivo,
     string Cambio,
-    Guid Version) : ICommand<Guid>, IComandoInbound;
+    Guid Version,
+    ReservaMemoriaDocumentos ReservaGuardado) : ICommand<Guid>, IComandoInbound;
 
 public class PublicarInformacionCentroCommandValidator : AbstractValidator<PublicarInformacionCentroCommand>
 {
@@ -105,22 +107,28 @@ public class PublicarInformacionCentroCommandHandler(
             return Result.Fallo<Guid>(InformacionCentroErrores.CentroNoEncontrado);
 
         if (await ArchivosInformacionCentro.GuardarSiEsValidoAsync(
-                request.Contenido, request.NombreArchivo, centro.TenantId, almacen, cancellationToken) is not { } archivo)
+                request.Contenido, request.NombreArchivo, centro.TenantId, almacen, request.ReservaGuardado, cancellationToken) is not { } archivo)
             return Result.Fallo<Guid>(InformacionCentroErrores.ArchivoNoValido);
 
         var documento = DocumentoInformacionCentro.Publicar(
             request.CentroId, request.Nombre, request.Tipo, request.Modalidad, archivo,
             usuarioId, reloj.GetUtcNow().UtcDateTime, DiaDeNegocio.Hoy());
         repositorio.Agregar(documento);
-        await ArchivosInformacionCentro.GuardarOBorrarAsync(unitOfWork, almacen, archivo, logger, cancellationToken);
+        await ArchivosInformacionCentro.GuardarOBorrarAsync(
+            unitOfWork, repositorio, documento.VersionVigente.Id, request.CentroId, almacen, archivo, logger, cancellationToken);
         return Result.Exito(documento.Id);
     }
 }
 
 /// <summary>
 /// Mismo orden que <see cref="PublicarInformacionCentroCommandHandler"/>, con el Centro del documento; si el documento
-/// cambió desde que se vio, el conflicto de <see cref="ConcurrenciaOptimista"/>. Dos publicaciones simultáneas chocan en el
-/// token del documento y, en la base, en el índice de una sola versión publicada por documento.
+/// cambió desde que se vio, el conflicto de <see cref="ConcurrenciaOptimista"/>. Dos publicaciones simultáneas que leyeron el
+/// mismo token chocan al guardar: en el lote de la perdedora, el UPDATE del documento con el token viejo no afecta a ninguna
+/// fila y el de la versión ya sustituida lo rechaza el disparador de sustitución irreversible, que el contexto traduce también a
+/// <see cref="Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException"/>; <c>ConcurrenciaBehavior</c> lo devuelve como el
+/// mismo conflicto y <see cref="ArchivosInformacionCentro.GuardarOBorrarAsync"/> borra antes el PDF de la perdedora, cuya
+/// versión no está guardada. El repositorio relee el agregado que el circuito ya tenía rastreado; si aun así no tiene una
+/// sola versión publicada, es el mismo conflicto y se responde sin guardar el PDF.
 /// </summary>
 public class PublicarVersionInformacionCentroCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -156,13 +164,30 @@ public class PublicarVersionInformacionCentroCommandHandler(
         if (ConcurrenciaOptimista.Verificar(documento, request.Version, "el documento") is { } conflicto)
             return Result.Fallo<Guid>(conflicto);
 
+        // El agregado leído no tiene una sola versión publicada: lo cambió otra publicación entre lecturas. Es el mismo
+        // conflicto, y se responde antes de guardar el PDF, que así no queda huérfano (revisión Codex de la #543).
+        if (documento.Versiones.Count(v => v.Estado == EstadoVersionInformacionCentro.Publicada) != 1)
+            return Result.Fallo<Guid>(ConcurrenciaOptimista.Conflicto("el documento"));
+
         if (await ArchivosInformacionCentro.GuardarSiEsValidoAsync(
-                request.Contenido, request.NombreArchivo, centro.TenantId, almacen, cancellationToken) is not { } archivo)
+                request.Contenido, request.NombreArchivo, centro.TenantId, almacen, request.ReservaGuardado, cancellationToken) is not { } archivo)
             return Result.Fallo<Guid>(InformacionCentroErrores.ArchivoNoValido);
 
-        var nueva = documento.PublicarVersion(
-            archivo, request.Cambio.Trim(), usuarioId, reloj.GetUtcNow().UtcDateTime, DiaDeNegocio.Hoy());
-        await ArchivosInformacionCentro.GuardarOBorrarAsync(unitOfWork, almacen, archivo, logger, cancellationToken);
+        VersionInformacionCentro nueva;
+        try
+        {
+            nueva = documento.PublicarVersion(
+                archivo, request.Cambio.Trim(), usuarioId, reloj.GetUtcNow().UtcDateTime, DiaDeNegocio.Hoy());
+        }
+        catch (Exception rechazo)
+        {
+            // El dominio rechazó la versión después de guardar el PDF y antes de cualquier escritura en la base.
+            await ArchivosInformacionCentro.BorrarSinAltaAsync(almacen, archivo, logger, rechazo.GetType().Name);
+            throw;
+        }
+
+        await ArchivosInformacionCentro.GuardarOBorrarAsync(
+            unitOfWork, repositorio, nueva.Id, documento.CentroId, almacen, archivo, logger, cancellationToken);
         return Result.Exito(nueva.Id);
     }
 }

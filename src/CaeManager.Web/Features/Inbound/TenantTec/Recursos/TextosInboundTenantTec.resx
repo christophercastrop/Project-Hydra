@@ -963,4 +963,121 @@
   <data name="AvVigenciaDesde" xml:space="preserve">
     <value>Desde el {0}</value>
   </data>
+  <data name="AcTarjetaPendientes" xml:space="preserve">
+    <value>Pendientes de confirmar</value>
+  </data>
+  <data name="AcTarjetaPendientesDetalle" xml:space="preserve">
+    <value>No ocupan máximo hasta que se confirmen</value>
+  </data>
+  <data name="AcAsignarTrabajadores" xml:space="preserve">
+    <value>Asignar Trabajadores</value>
+  </data>
+  <data name="AcAceptaAntes" xml:space="preserve">
+    <value>Acepta antes el contrato</value>
+  </data>
+  <data name="AcSeccionAsignados" xml:space="preserve">
+    <value>Trabajadores asignados al contrato</value>
+  </data>
+  <data name="AcColTrabajador" xml:space="preserve">
+    <value>Trabajador</value>
+  </data>
+  <data name="AcColDocumento" xml:space="preserve">
+    <value>Documento</value>
+  </data>
+  <data name="AcColAsignacion" xml:space="preserve">
+    <value>Asignación</value>
+  </data>
+  <data name="AcAsignado" xml:space="preserve">
+    <value>Asignado</value>
+  </data>
+  <data name="AcPendienteConfirmar" xml:space="preserve">
+    <value>Pendiente de confirmar</value>
+  </data>
+  <data name="AcDni" xml:space="preserve">
+    <value>DNI</value>
+  </data>
+  <data name="AcNie" xml:space="preserve">
+    <value>NIE</value>
+  </data>
+  <data name="AcBuscarTrabajador" xml:space="preserve">
+    <value>Buscar Trabajador</value>
+  </data>
+  <data name="AcDarDeAlta" xml:space="preserve">
+    <value>Dar de alta Trabajador</value>
+  </data>
+  <data name="AcTrabajadoresDe" xml:space="preserve">
+    <value>Trabajadores de {0}</value>
+  </data>
+  <data name="AcSeleccionados" xml:space="preserve">
+    <value>{0} seleccionados</value>
+  </data>
+  <data name="AcSeleccionados1" xml:space="preserve">
+    <value>1 seleccionado</value>
+  </data>
+  <data name="AcYaAsignado" xml:space="preserve">
+    <value>Ya asignado</value>
+  </data>
+  <data name="AcSeleccionar" xml:space="preserve">
+    <value>Seleccionar a {0}</value>
+  </data>
+  <data name="AcAvisoPendientes" xml:space="preserve">
+    <value>Quedarán «Pendiente de confirmar»: {0} confirma o rechaza la asignación. Los documentos que ya tengas se aportan solos al Centro como «Pendiente de validación»; lo que falte lo subes después.</value>
+  </data>
+  <data name="AcAsignarN" xml:space="preserve">
+    <value>Asignar {0} Trabajadores</value>
+  </data>
+  <data name="AcAsignar1" xml:space="preserve">
+    <value>Asignar 1 Trabajador</value>
+  </data>
+  <data name="AcVacioTitulo" xml:space="preserve">
+    <value>No hay Trabajadores para asignar</value>
+  </data>
+  <data name="AcVacioTexto" xml:space="preserve">
+    <value>Todos tus Trabajadores ya están asignados a este contrato, o todavía no has dado de alta ninguno.</value>
+  </data>
+  <data name="AcErrorTitulo" xml:space="preserve">
+    <value>No se ha podido asignar a los Trabajadores</value>
+  </data>
+  <data name="AcErrorTexto" xml:space="preserve">
+    <value>No se ha guardado ninguna asignación. Tu selección sigue marcada: vuelve a intentarlo.</value>
+  </data>
+  <data name="AcSinPermiso" xml:space="preserve">
+    <value>Solo un Administrador de {0} puede asignar o retirar Trabajadores. Tu organización gestiona esta Empresa contratista, pero no decide por ella. Puedes consultar las asignaciones desde la lista del contrato.</value>
+  </data>
+  <data name="AcCerrar" xml:space="preserve">
+    <value>Cerrar</value>
+  </data>
+  <data name="IcTitulo" xml:space="preserve">
+    <value>Firmar información del Centro</value>
+  </data>
+  <data name="IcEtiquetaDocumentos" xml:space="preserve">
+    <value>Documentos a firmar</value>
+  </data>
+  <data name="IcDatosVersion" xml:space="preserve">
+    <value>{0} · versión {1} · publicada el {2}</value>
+  </data>
+  <data name="IcEstadoFirmado" xml:space="preserve">
+    <value>Firmado {0}</value>
+  </data>
+  <data name="IcEstadoFirmadoPor" xml:space="preserve">
+    <value>Firmado {0} por {1}</value>
+  </data>
+  <data name="IcEstadoLeido" xml:space="preserve">
+    <value>Leído {0}</value>
+  </data>
+  <data name="IcPendienteFirmar" xml:space="preserve">
+    <value>Pendiente de firmar · vence el {0}</value>
+  </data>
+  <data name="IcNombre" xml:space="preserve">
+    <value>Nombre de quien firma</value>
+  </data>
+  <data name="IcCargo" xml:space="preserve">
+    <value>Cargo</value>
+  </data>
+  <data name="IcHeLeido" xml:space="preserve">
+    <value>He leído y recibido la información</value>
+  </data>
+  <data name="IcFirmar" xml:space="preserve">
+    <value>Firmar información</value>
+  </data>
 </root>

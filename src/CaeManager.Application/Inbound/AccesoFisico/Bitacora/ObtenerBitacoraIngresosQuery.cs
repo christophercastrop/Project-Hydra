@@ -27,7 +27,11 @@ public record ObtenerBitacoraIngresosQuery(
     Guid? CentroId = null, Guid? EmpresaContratistaId = null, string? Trabajador = null,
     DateOnly? Desde = null, DateOnly? Hasta = null, int Pagina = 1, int TamanoPagina = 25, bool ConRecuentos = true,
     DateTime? RegistradoHastaUtc = null)
-    : IRequest<BitacoraIngresosDto>;
+    : IRequest<BitacoraIngresosDto>
+{
+    /// <summary>Solo los valores distintos de los filtros de todos los ingresos visibles, sin paginar.</summary>
+    public bool SoloOpciones { get; init; }
+}
 
 /// <summary>
 /// Un ingreso de la bitácora: una entrada y, si la hay, su salida. Solo el nombre del Trabajador (la instantánea del registro):
@@ -48,7 +52,13 @@ public sealed record IngresoBitacoraDto
     public string? Centro { get; init; }
 }
 
-public sealed record BitacoraIngresosDto(ResultadoPaginado<IngresoBitacoraDto> Ingresos, int EntradasSinSalida);
+public sealed record OpcionFiltroBitacoraDto(Guid Id, string Nombre);
+
+public sealed record BitacoraIngresosDto(ResultadoPaginado<IngresoBitacoraDto> Ingresos, int EntradasSinSalida)
+{
+    public IReadOnlyList<OpcionFiltroBitacoraDto> Centros { get; init; } = [];
+    public IReadOnlyList<OpcionFiltroBitacoraDto> EmpresasContratistas { get; init; } = [];
+}
 
 /// <summary>
 /// Bitácora de ingresos del Tenant TCE (AF-08, tarjeta 43), paginada en la base. Cada fila es una entrada; su salida es la
@@ -59,7 +69,7 @@ public sealed record BitacoraIngresosDto(ResultadoPaginado<IngresoBitacoraDto> I
 /// <b>Autorización.</b> <see cref="CapacidadInbound.LeerInbound"/> (el rol de control de acceso no la tiene) y la Asignación de
 /// Cartera con el criterio de <see cref="ContratoAccesoAutorizacion.VisibleAsync"/>: el Cliente empresarial del contrato de acceso
 /// de la entrada está entre los visibles. Sin capacidad, la bitácora sale vacía sin decir por qué. El total, las entradas sin
-/// salida, la página y la exportación salen de la misma consulta (<see cref="Universo"/>).
+/// salida, la página, la exportación y las opciones de los filtros de Centro y Empresa contratista salen de la misma consulta (<see cref="Universo"/>).
 /// </para>
 /// </summary>
 public class ObtenerBitacoraIngresosQueryHandler(
@@ -83,6 +93,25 @@ public class ObtenerBitacoraIngresosQueryHandler(
             return new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>([], 0, pagina, tamano), 0);
 
         var universo = await UniversoVisibleAsync(bitacora, contratos, centros, empresas, alcanceDatos, request, cancellationToken);
+        if (request.SoloOpciones)
+        {
+            // Primero los Id distintos del universo (solo la columna de la entrada: ni la salida emparejada ni los nombres
+            // entran en el DISTINCT) y después el nombre de ese conjunto pequeño, de las mismas tablas que el universo. Un Id
+            // sin nombre visible no da opción, igual que la fila de la tabla sale sin nombre.
+            var centroIds = universo.Select(i => i.CentroId).Distinct();
+            var empresaIds = universo.Select(i => i.EmpresaContratistaId).Distinct();
+            var centrosVisibles = await centros.Centros.Where(c => centroIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.Nombre })
+                .ToListAsync(cancellationToken);
+            var empresasVisibles = await empresas.Empresas.Where(e => empresaIds.Contains(e.Id))
+                .Select(e => new { e.Id, Nombre = e.RazonSocial })
+                .ToListAsync(cancellationToken);
+            return new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>([], 0, pagina, tamano), 0)
+            {
+                Centros = centrosVisibles.Select(o => new OpcionFiltroBitacoraDto(o.Id, o.Nombre)).ToList(),
+                EmpresasContratistas = empresasVisibles.Select(o => new OpcionFiltroBitacoraDto(o.Id, o.Nombre)).ToList(),
+            };
+        }
 
         var total = await universo.CountAsync(cancellationToken);
         var elementos = await universo

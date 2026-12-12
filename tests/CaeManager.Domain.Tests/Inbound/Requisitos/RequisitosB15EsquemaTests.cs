@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -574,6 +575,49 @@ public class RequisitosB15EsquemaTests
         ajuste.EstaVigente(Hoy).Should().BeTrue("el fin es inclusivo");
         ajuste.EstaVigente(Hoy.AddDays(1)).Should().BeFalse();
         FluentActions.Invoking(() => ajuste.Retirar(Hoy.AddDays(1))).Should().Throw<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData(" ", 30, "motivo")]
+    [InlineData("Otro motivo", 1, "vigenteHasta")]
+    public void Editar_una_modificacion_con_motivo_o_vigencia_invalidos_no_cambia_nada(string motivo, int diasHasta, string parametro)
+    {
+        var requisito = Requisito();
+        var ajuste = Modificacion(SoloBloqueo, requisito, desde: Manana);
+        var antes = JsonSerializer.Serialize(ajuste);
+        var valores = new ValoresModificadosRequisito(ModoVigenciaRequisito.Fija, 6, 3, true);
+
+        FluentActions.Invoking(() => ajuste.EditarModificacion(requisito.Requisito, requisito.Tipo, valores,
+                motivo, Hoy.AddDays(2), Hoy.AddDays(diasHasta), Hoy))
+            .Should().Throw<ArgumentException>().WithParameterName(parametro);
+
+        JsonSerializer.Serialize(ajuste).Should().Be(antes);
+    }
+
+    [Theory]
+    [InlineData(" ", 30, "motivo")]
+    [InlineData("Otro motivo", 1, "vigenteHasta")]
+    public void Editar_una_inclusion_con_motivo_o_vigencia_invalidos_no_cambia_nada(string motivo, int diasHasta, string parametro)
+    {
+        var tipo = Tipo();
+        var ajuste = AjusteRequisitoContrato.Incluir(Contrato, tipo, Inclusion, "Motivo", Autor, Manana, null, Hoy);
+        var antes = JsonSerializer.Serialize(ajuste);
+        var cambios = Inclusion with
+        {
+            ModoVigencia = ModoVigenciaRequisito.LaPoneElDocumento,
+            VigenciaMeses = null,
+            ToleranciaDias = 3,
+            BloqueaAcceso = false,
+            BloqueaPago = false,
+            TiposContratacion = TiposContratacion.Autonomo,
+            Criterio = "Con sello del Centro",
+            AmbitoDocumento = AmbitoDocumentoRequisito.EspecificoCentro,
+        };
+
+        FluentActions.Invoking(() => ajuste.EditarInclusion(tipo, cambios, motivo, Hoy.AddDays(2), Hoy.AddDays(diasHasta), Hoy))
+            .Should().Throw<ArgumentException>().WithParameterName(parametro);
+
+        JsonSerializer.Serialize(ajuste).Should().Be(antes);
     }
 
     [Fact]
