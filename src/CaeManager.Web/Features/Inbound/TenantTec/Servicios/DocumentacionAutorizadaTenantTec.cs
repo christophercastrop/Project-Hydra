@@ -60,7 +60,7 @@ public sealed record LecturaClienteTec(
 
 public sealed record PanoramaLecturaTec(
     AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes, bool TieneCuentaPropiaAdministradora,
-    EmpresaAutorizanteTec? Autorizante = null);
+    EmpresaAutorizanteTec? Autorizante = null, bool DatosEmpresaIncompletos = false);
 
 /// <summary>Una lectura del registro. «Leído por» nombra al Cliente empresarial, nunca a una persona suya.</summary>
 public sealed record RegistroLecturaTec(DateTimeOffset Fecha, string Documento, string DeQuien, string LeidoPor);
@@ -88,8 +88,9 @@ public interface IQuienLeeTenantTec
 
     Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default);
 
-    /// <summary>Concede la autorización única de reutilización de la Empresa.</summary>
-    Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(string versionMostrada, CancellationToken ct = default);
+    /// <summary>Envía la versión y la identificación de la Empresa propia que se mostraron al autorizar.</summary>
+    Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(
+        string versionMostrada, EmpresaAutorizanteTec autorizanteMostrada, CancellationToken ct = default);
 
     /// <summary>
     /// Vuelve a autorizar la lectura de un Cliente empresarial cuya lectura se había revocado: cierra solo la revocación
@@ -115,7 +116,8 @@ public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         throw new NotSupportedException("Sin backend no hay registro de lecturas: RegistroDisponible es false.");
 
-    public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(string versionMostrada, CancellationToken ct = default) =>
+    public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(
+        string versionMostrada, EmpresaAutorizanteTec autorizanteMostrada, CancellationToken ct = default) =>
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 
     public Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default) =>

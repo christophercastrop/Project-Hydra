@@ -7,6 +7,15 @@ public sealed class TextoAutorizacionUnica
 {
     public static TextoAutorizacionUnica Vigente { get; } = new("AU-TEC 0.1", aprobado: false);
 
+    public ImmutableArray<string> PendientesParaAprobar { get; } =
+    [
+        "Revocar la autorización para todas las empresas desde «Quién lee mis documentos».",
+        "Consultar qué documentos se han leído.",
+        "Excluir a un Trabajador de la aportación automática por oposición y avisar a su Empresa.",
+        "Mostrar al Tenant TCE el aviso de falta de autorización de reutilización.",
+        "Enlazar la plantilla de información a los Trabajadores.",
+    ];
+
     private TextoAutorizacionUnica(string version, bool aprobado)
     {
         Version = version;
@@ -66,6 +75,7 @@ public sealed class DisponibilidadAutorizacionUnica(string entorno, Func<string?
     public const string Clave = "Inbound:AutorizacionUnica:Habilitada";
 
     public bool Disponible =>
-        (TextoAutorizacionUnica.Vigente.Aprobado || string.Equals(entorno, "Development", StringComparison.OrdinalIgnoreCase))
+        (string.Equals(entorno, "Development", StringComparison.OrdinalIgnoreCase)
+            || (TextoAutorizacionUnica.Vigente.Aprobado && TextoAutorizacionUnica.Vigente.PendientesParaAprobar.IsEmpty))
         && string.Equals(leerOpcion(), "true", StringComparison.OrdinalIgnoreCase);
 }

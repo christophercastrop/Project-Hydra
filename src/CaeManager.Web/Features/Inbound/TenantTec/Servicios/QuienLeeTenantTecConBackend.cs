@@ -75,16 +75,18 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
                 t.RevocacionId))
             .ToList();
 
-        return new PanoramaLecturaTec(autorizacion, clientes, panorama.TieneCuentaPropiaAdministradora, panorama.Autorizante);
+        return new PanoramaLecturaTec(autorizacion, clientes, panorama.TieneCuentaPropiaAdministradora,
+            panorama.Autorizante, panorama.DatosEmpresaIncompletos);
     }
 
     /// <summary>No se llama mientras <see cref="RegistroDisponible"/> sea false: una lista vacía afirmaría que nadie leyó nada.</summary>
     public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
         throw new NotSupportedException("El registro de lecturas todavía no tiene Query: RegistroDisponible es false.");
 
-    public async Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(string versionMostrada, CancellationToken ct = default)
+    public async Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(
+        string versionMostrada, EmpresaAutorizanteTec autorizanteMostrada, CancellationToken ct = default)
     {
-        var resultado = await mediator.Send(new DarConsentimientoLecturaCommand(versionMostrada), ct);
+        var resultado = await mediator.Send(new DarConsentimientoLecturaCommand(versionMostrada, autorizanteMostrada), ct);
         if (resultado.EsFallido && resultado.Error.Codigo == ConsentimientoLecturaErrores.NoDisponible.Codigo)
             return ResultadoAccionTec.NoDisponible;
 

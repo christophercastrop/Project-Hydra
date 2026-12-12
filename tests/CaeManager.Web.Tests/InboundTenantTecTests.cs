@@ -497,6 +497,7 @@ public sealed class InboundTenantTecTests : BunitContext
         public List<Guid> Revocados { get; } = [];
 
         public List<string> Versiones { get; } = [];
+        public List<EmpresaAutorizanteTec> Autorizantes { get; } = [];
         public Func<Task<RespuestaAccionTec>> Conceder { get; init; } =
             () => Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.Hecho);
         public PanoramaLecturaTec? TrasConceder { get; init; }
@@ -518,9 +519,11 @@ public sealed class InboundTenantTecTests : BunitContext
 
         public int VecesObtenido { get; private set; }
 
-        public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(string versionMostrada, CancellationToken ct = default)
+        public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(
+            string versionMostrada, EmpresaAutorizanteTec autorizanteMostrada, CancellationToken ct = default)
         {
             Versiones.Add(versionMostrada);
+            Autorizantes.Add(autorizanteMostrada);
             return Conceder();
         }
 
@@ -765,9 +768,45 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<QuienLeeMisDocumentos>();
 
         cut.Find(".ql-autorizacion").TextContent.Should().Contain("La autorización única todavía no está disponible.");
+        cut.Find(".ql-autorizacion").TextContent.Should().NotContain("Los datos de tu empresa");
         cut.FindAll(".ql-autorizacion button").Should().BeEmpty();
         cut.FindAll(".au-casilla").Should().BeEmpty();
         doble.Versiones.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void QuienLee_con_datos_incompletos_pide_revisarlos_sin_ofrecer_la_accion()
+    {
+        // Mutante: confundir la falta de identificación con la publicación cerrada.
+        var doble = new QuienLeeDoble(Panorama(false) with { Autorizante = null, DatosEmpresaIncompletos = true });
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.Find(".ql-autorizacion").TextContent.Should().Contain("Los datos de tu empresa están incompletos.")
+            .And.Contain("la razón social y el CIF").And.NotContain("todavía no está disponible");
+        cut.FindAll(".ql-autorizacion button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void QuienLee_en_catalan_mantiene_el_texto_legal_en_espanol_y_los_lectores_en_catalan()
+    {
+        // Mutantes: heredar el idioma de la pantalla en el título o el botón, o el del texto legal en los lectores.
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(Panorama(false)));
+            var cut = Render<QuienLeeMisDocumentos>();
+            cut.Find(".ql-autorizacion button").Click();
+            cut.Find("[role=dialog] h2[lang=es]").TextContent.Should().Be(TextoAutorizacionUnica.Vigente.Titulo);
+            cut.Find(".au-cuerpo").GetAttribute("lang").Should().Be("es");
+            cut.Find(".au-lectores[lang=ca-ES]").TextContent.Should().Contain("Qui llegirà els teus documents");
+            BotonDelDialogo(cut, "Dar permiso").QuerySelector("[lang=es]")!.TextContent.Should().Be("Dar permiso");
+            BotonDelDialogo(cut, "Cancel·la").Closest("[lang=es]").Should().BeNull();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]
@@ -811,13 +850,14 @@ public sealed class InboundTenantTecTests : BunitContext
         await envio;
 
         doble.Versiones.Should().Equal("AU-TEC 0.1");
+        doble.Autorizantes.Should().Equal(EmpresaPropia);
         doble.VecesObtenido.Should().Be(2);
         cut.Find(".ql-autorizacion [role=status]").TextContent.Should().Contain("Autorización guardada el 10/11/2026 · 09:00");
         cut.FindAll(".ql-autorizacion button").Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData("anterior", "El texto ha cambiado. Vuelve a leerlo antes de dar permiso.")]
+    [InlineData("anterior", "El texto ha cambiado. No se ha guardado la autorización. Recarga la página y vuelve a leerlo antes de dar permiso.")]
     [InlineData("carrera", "Tu empresa ya había dado la autorización única.")]
     [InlineData("incierto", "No hemos podido confirmar el resultado.")]
     public void QuienLee_cierra_y_relee_sin_atribuirse_una_concesion_ajena_o_incierta(string caso, string aviso)
@@ -839,6 +879,8 @@ public sealed class InboundTenantTecTests : BunitContext
         doble.VecesObtenido.Should().Be(2);
         cut.FindAll(".au-casilla").Should().BeEmpty();
         cut.Find("[role=alert]").TextContent.Should().Contain(aviso);
+        if (caso == "incierto")
+            cut.Find("[role=alert]").TextContent.Should().NotContain("No se ha guardado");
         cut.Find(".contenedor-pagina").TextContent.Should().NotContainAny("Autorización guardada", "No se ha podido conceder", "texto interno");
         if (caso == "anterior")
         {
@@ -846,6 +888,29 @@ public sealed class InboundTenantTecTests : BunitContext
             cut.Find(".au-casilla input").HasAttribute("checked").Should().BeFalse();
             BotonDelDialogo(cut, "Dar permiso").HasAttribute("disabled").Should().BeTrue();
         }
+    }
+
+    [Theory]
+    [InlineData(ResultadoAccionTec.Error, "No se ha guardado la autorización. Recarga la página")]
+    [InlineData(ResultadoAccionTec.NoDisponible, "No se ha guardado la autorización. Recarga la página")]
+    [InlineData(ResultadoAccionTec.Hecho, "Se ha guardado la autorización. Recarga la página")]
+    public void QuienLee_con_respuesta_sin_mensaje_y_sin_fecha_no_anuncia_incertidumbre(ResultadoAccionTec resultado, string aviso)
+    {
+        // Mutante: usar la falta de mensaje o de fecha como si se hubiera perdido la respuesta.
+        var doble = new QuienLeeDoble(Panorama(false))
+        {
+            Conceder = () => Task.FromResult(new RespuestaAccionTec(resultado)),
+            TrasConceder = Panorama(resultado == ResultadoAccionTec.Hecho),
+        };
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.Find(".ql-autorizacion button").Click();
+        cut.Find(".au-casilla input").Change(true);
+        BotonDelDialogo(cut, "Dar permiso").Click();
+
+        doble.VecesObtenido.Should().Be(2);
+        cut.Find("[role=alert]").TextContent.Should().Contain(aviso).And.NotContain("No hemos podido confirmar");
+        cut.FindAll(".au-casilla").Should().BeEmpty();
     }
 
     [Fact]

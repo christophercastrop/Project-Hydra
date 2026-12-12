@@ -44,6 +44,7 @@ public class ConsentimientoLecturaHandlersTests
     private readonly RepositorioFalso _repositorio = new();
     private readonly LectorFalso _lector = new();
     private readonly UnitOfWorkFalso _unitOfWork = new();
+    private readonly TransaccionDeComandoFalsa _transaccion = new();
     private readonly DescarteCambiosPendientesFalso _descarte = new();
     private readonly AdministradoresDelTenantFalsos _cuentas = new();
     private readonly List<Trabajador> _trabajadores = [];
@@ -131,6 +132,15 @@ public class ConsentimientoLecturaHandlersTests
     }
 
     [Fact]
+    public void La_version_no_puede_aprobarse_con_funciones_pendientes()
+    {
+        // Mutante: cambiar solo aprobado a true mientras el texto promete funciones pendientes.
+        var texto = TextoAutorizacionUnica.Vigente;
+        (texto.Aprobado && !texto.PendientesParaAprobar.IsEmpty).Should().BeFalse(
+            "antes de aprobar {0} deben resolverse estos pendientes: {1}", texto.Version, texto.PendientesParaAprobar);
+    }
+
+    [Fact]
     public void La_version_fija_el_texto_completo_incluida_la_informacion_enlazada()
     {
         // Mutante: cambiar una palabra del apartado 3 o de la casilla conservando la versión.
@@ -164,13 +174,13 @@ public class ConsentimientoLecturaHandlersTests
         // Mutantes: comprobar solo en Web, habilitar por defecto o fiarse de la opción fuera de Development.
         var publicacion = entorno is null ? null : new DisponibilidadAutorizacionUnica(entorno, () => opcion);
         var admin = Admin();
-        _repositorio.Propias.Add(new EmpresaAutorizanteTec("Empresa propia", "B10380186"));
         var panorama = await Quien(admin, new AutorizacionInboundQuePermite(), publicacion: publicacion)
             .Handle(new ObtenerQuienLeeQuery(), default);
         panorama!.Autorizante.Should().BeNull();
+        panorama.DatosEmpresaIncompletos.Should().BeFalse();
 
         var resultado = await CrearConcesion(admin, publicacion)
-            .Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), default);
+            .Handle(Solicitud(), default);
         resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.NoDisponible.Codigo);
         _repositorio.Consentimientos.Should().BeEmpty();
         _unitOfWork.VecesGuardado.Should().Be(0);
@@ -181,12 +191,86 @@ public class ConsentimientoLecturaHandlersTests
     {
         // Mutantes: sustituir el CIF por vacío o elegir la primera de dos Empresas propias.
         var consulta = Quien(Admin(), new AutorizacionInboundQuePermite(), publicacion: Habilitada);
+        _repositorio.Propias.Clear();
+        var sinEmpresa = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        sinEmpresa!.Autorizante.Should().BeNull();
+        sinEmpresa.DatosEmpresaIncompletos.Should().BeTrue();
+        var cerrada = await Quien(Admin(), new AutorizacionInboundQuePermite(), publicacion: null)
+            .Handle(new ObtenerQuienLeeQuery(), default);
+        cerrada!.Autorizante.Should().BeNull();
+        cerrada.DatosEmpresaIncompletos.Should().BeFalse("sin publicación nunca se ofrecen datos para autorizar");
         _repositorio.Propias.Add(new EmpresaAutorizanteTec("Sin CIF", null));
-        (await consulta.Handle(new ObtenerQuienLeeQuery(), default))!.Autorizante.Should().BeNull();
+        var sinCif = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        sinCif!.Autorizante.Should().BeNull();
+        sinCif.DatosEmpresaIncompletos.Should().BeTrue();
         _repositorio.Propias.Clear();
         _repositorio.Propias.Add(new EmpresaAutorizanteTec("Primera", "B10380186"));
         _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", "B10380194"));
         (await consulta.Handle(new ObtenerQuienLeeQuery(), default))!.Autorizante.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Se_relee_la_identificacion_en_la_misma_transaccion_que_el_guardado()
+    {
+        // Mutante: leer la Empresa propia antes de abrir la transacción o guardar después de cerrarla.
+        bool EnTransaccion() => _transaccion.Ejecutadas > _transaccion.Confirmadas + _transaccion.Deshechas;
+        var lecturas = 0;
+        _repositorio.AlLeerPropias = () =>
+        {
+            EnTransaccion().Should().BeTrue();
+            lecturas++;
+        };
+        _unitOfWork.AlGuardar = () => EnTransaccion().Should().BeTrue();
+        (await Dar(Admin()).Handle(Solicitud(), default)).EsExitoso.Should().BeTrue();
+        lecturas.Should().Be(1);
+        _transaccion.Confirmadas.Should().Be(1);
+        _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("razón social")]
+    [InlineData("CIF")]
+    [InlineData("ninguna")]
+    [InlineData("dos")]
+    [InlineData("dos, una sin CIF")]
+    public async Task Si_cambia_la_Empresa_propia_tras_leer_no_se_concede(string cambio)
+    {
+        // Mutantes: fiarse de la Query, comparar solo un campo o elegir la primera Empresa propia completa.
+        var admin = Admin();
+        var panorama = await Quien(admin, new AutorizacionInboundQuePermite(), publicacion: Habilitada)
+            .Handle(new ObtenerQuienLeeQuery(), default);
+        panorama!.Autorizante.Should().Be(EmpresaPropia);
+        panorama.DatosEmpresaIncompletos.Should().BeFalse();
+        var solicitud = new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version, panorama.Autorizante!);
+        switch (cambio)
+        {
+            case "razón social": _repositorio.Propias[0] = EmpresaPropia with { RazonSocial = "Otra razón social" }; break;
+            case "CIF": _repositorio.Propias[0] = EmpresaPropia with { Cif = "B10380194" }; break;
+            case "ninguna": _repositorio.Propias.Clear(); break;
+            case "dos": _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", "B10380194")); break;
+            case "dos, una sin CIF": _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", null)); break;
+        }
+
+        var resultado = await Dar(admin).Handle(solicitud, default);
+        resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.TextoCambiado.Codigo);
+        _repositorio.Consentimientos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(" ", "B10380186")]
+    [InlineData("Empresa propia", null)]
+    [InlineData("Empresa propia", " ")]
+    public async Task Una_llamada_directa_con_datos_incompletos_no_concede_aunque_coincidan(string razonSocial, string? cif)
+    {
+        // Mutante: comparar los datos sin exigir razón social y CIF completos.
+        var empresa = new EmpresaAutorizanteTec(razonSocial, cif);
+        _repositorio.Propias[0] = empresa;
+        var solicitud = new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version, empresa);
+        var resultado = await Dar(Admin()).Handle(solicitud, default);
+        resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.TextoCambiado.Codigo);
+        _repositorio.Consentimientos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]
@@ -196,14 +280,12 @@ public class ConsentimientoLecturaHandlersTests
         var opcion = "true";
         var publicacion = new DisponibilidadAutorizacionUnica("Development", () => opcion);
         var admin = Admin();
-        var empresa = new EmpresaAutorizanteTec("Empresa propia", "B10380186");
-        _repositorio.Propias.Add(empresa);
         var panorama = await Quien(admin, new AutorizacionInboundQuePermite(), publicacion: publicacion)
             .Handle(new ObtenerQuienLeeQuery(), default);
-        panorama!.Autorizante.Should().Be(empresa);
+        panorama!.Autorizante.Should().Be(EmpresaPropia);
         opcion = "false";
         var resultado = await CrearConcesion(admin, publicacion)
-            .Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), default);
+            .Handle(Solicitud(), default);
         resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.NoDisponible.Codigo);
         _repositorio.Consentimientos.Should().BeEmpty();
     }
@@ -217,7 +299,7 @@ public class ConsentimientoLecturaHandlersTests
     public async Task Una_version_distinta_obliga_a_releer_sin_guardar(string version)
     {
         // Mutante: normalizar o sustituir la versión vista por la vigente al confirmar.
-        var resultado = await Dar(Admin()).Handle(new DarConsentimientoLecturaCommand(version), default);
+        var resultado = await Dar(Admin()).Handle(new DarConsentimientoLecturaCommand(version, EmpresaPropia), default);
         resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.TextoCambiado.Codigo);
         _repositorio.Consentimientos.Should().BeEmpty();
         _unitOfWork.VecesGuardado.Should().Be(0);
@@ -226,7 +308,7 @@ public class ConsentimientoLecturaHandlersTests
     [Fact]
     public async Task El_Administrador_del_Tenant_TEC_con_cuenta_propia_da_el_consentimiento()
     {
-        var resultado = await Dar(Admin()).Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), CancellationToken.None);
+        var resultado = await Dar(Admin()).Handle(Solicitud(), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         var consentimiento = _repositorio.Consentimientos.Should().ContainSingle().Subject;
@@ -279,7 +361,7 @@ public class ConsentimientoLecturaHandlersTests
     {
         var degradada = new UsuarioConPapel(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
 
-        var resultado = await Dar(degradada).Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), CancellationToken.None);
+        var resultado = await Dar(degradada).Handle(Solicitud(), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(AutorizacionLecturaAutoridad.SoloAdministradorConCuentaPropia.Codigo);
         _repositorio.Consentimientos.Should().BeEmpty();
@@ -292,14 +374,14 @@ public class ConsentimientoLecturaHandlersTests
     public async Task No_hay_dos_consentimientos_sin_revocar_y_revocado_se_puede_volver_a_consentir()
     {
         var admin = Admin();
-        (await Dar(admin).Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Dar(admin).Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
-        var doble = await Dar(admin).Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), CancellationToken.None);
+        var doble = await Dar(admin).Handle(Solicitud(), CancellationToken.None);
         doble.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.YaDado.Codigo);
         _repositorio.Consentimientos.Should().ContainSingle();
 
         (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(_repositorio.Consentimientos.Single().Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
-        (await Dar(admin).Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Dar(admin).Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         _repositorio.Consentimientos.Should().HaveCount(2);
         _repositorio.Consentimientos.Count(c => !c.EstaRevocado).Should().Be(1);
@@ -509,10 +591,10 @@ public class ConsentimientoLecturaHandlersTests
     public async Task La_revocacion_de_un_Tenant_TCE_sobrevive_a_la_revocacion_global_y_a_un_consentimiento_nuevo()
     {
         var admin = Admin();
-        (await Dar(admin).Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Dar(admin).Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await RevocarTce(admin).Handle(new RevocarLecturaTenantTceCommand(_tenantTce), CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await RevocarGlobal(admin).Handle(new RevocarConsentimientoLecturaCommand(_repositorio.Consentimientos.Single().Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
-        (await Dar(admin).Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Dar(admin).Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         _repositorio.Revocaciones.Should().ContainSingle().Which.EstaVigente.Should().BeTrue();
     }
@@ -893,6 +975,8 @@ public class ConsentimientoLecturaHandlersTests
     // ── Andamiaje ─────────────────────────────────────────────────────────────────────
 
     private static readonly DisponibilidadAutorizacionUnica Habilitada = new("Development", () => "true");
+    private static readonly EmpresaAutorizanteTec EmpresaPropia = new("Empresa propia", "B10380186");
+    private static DarConsentimientoLecturaCommand Solicitud() => new(TextoAutorizacionUnica.Vigente.Version, EmpresaPropia);
 
     private DarConsentimientoLecturaCommandHandler Dar(ICurrentUserService usuario, IAutorizacionInbound? puerta = null) =>
         CrearConcesion(usuario, Habilitada, puerta);
@@ -900,7 +984,7 @@ public class ConsentimientoLecturaHandlersTests
     private DarConsentimientoLecturaCommandHandler CrearConcesion(
         ICurrentUserService usuario, DisponibilidadAutorizacionUnica? publicacion, IAutorizacionInbound? puerta = null) =>
         new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte,
-            new TenantActualFalso(_tenantPropio), _cuentas, publicacion);
+            new TenantActualFalso(_tenantPropio), _cuentas, new QueryContextFalso(_repositorio), _transaccion, publicacion);
 
     private RevocarConsentimientoLecturaCommandHandler RevocarGlobal(ICurrentUserService usuario, IAutorizacionInbound? puerta = null) =>
         new(_repositorio, usuario, TimeProvider.System, _unitOfWork, puerta ?? new AutorizacionInbound(usuario), _descarte,
@@ -922,7 +1006,7 @@ public class ConsentimientoLecturaHandlersTests
 
     private Task<Result> Ejecutar(string handler, ICurrentUserService usuario) => handler switch
     {
-        "Dar" => Dar(usuario).Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), CancellationToken.None),
+        "Dar" => Dar(usuario).Handle(Solicitud(), CancellationToken.None),
         "RevocarGlobal" => RevocarGlobal(usuario).Handle(new RevocarConsentimientoLecturaCommand(_repositorio.Consentimientos.Single().Id), CancellationToken.None),
         "RevocarTce" => RevocarTce(usuario).Handle(new RevocarLecturaTenantTceCommand(_tenantTce), CancellationToken.None),
         "Restablecer" => Restablecer(usuario).Handle(new RestablecerLecturaTenantTceCommand(_tenantTce, _repositorio.Revocaciones.Single().Id), CancellationToken.None),
@@ -953,7 +1037,7 @@ public class ConsentimientoLecturaHandlersTests
 
     private async Task<List<Result>> EjecutarTodosAsync(ICurrentUserService usuario, IAutorizacionInbound puerta) =>
     [
-        await Dar(usuario, puerta).Handle(new DarConsentimientoLecturaCommand(TextoAutorizacionUnica.Vigente.Version), CancellationToken.None),
+        await Dar(usuario, puerta).Handle(Solicitud(), CancellationToken.None),
         // Con los identificadores de las filas vigentes: lo único que debe parar la escritura es la autoridad.
         await RevocarGlobal(usuario, puerta).Handle(
             new RevocarConsentimientoLecturaCommand(_repositorio.Consentimientos.Single(c => !c.EstaRevocado).Id), CancellationToken.None),
@@ -990,7 +1074,8 @@ public class ConsentimientoLecturaHandlersTests
     /// </summary>
     private sealed class RepositorioFalso : IConsentimientoLecturaRepository
     {
-        public List<EmpresaAutorizanteTec> Propias { get; } = [];
+        public List<EmpresaAutorizanteTec> Propias { get; } = [EmpresaPropia];
+        public Action? AlLeerPropias { get; set; }
 
         public List<ConsentimientoLecturaDocumental> Consentimientos { get; } = [];
         public List<RevocacionLecturaTenantTce> Revocaciones { get; } = [];
@@ -1039,8 +1124,14 @@ public class ConsentimientoLecturaHandlersTests
 
     private sealed class QueryContextFalso(RepositorioFalso repositorio) : IConsentimientoLecturaQueryContext
     {
-        public IQueryable<EmpresaAutorizanteTec> EmpresasAutorizantes =>
-            new TestAsyncQueryable<EmpresaAutorizanteTec>(repositorio.Propias.AsQueryable());
+        public IQueryable<EmpresaAutorizanteTec> EmpresasAutorizantes
+        {
+            get
+            {
+                repositorio.AlLeerPropias?.Invoke();
+                return new TestAsyncQueryable<EmpresaAutorizanteTec>(repositorio.Propias.AsQueryable());
+            }
+        }
 
         public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental =>
             new TestAsyncQueryable<ConsentimientoLecturaDocumental>(repositorio.Consentimientos.AsQueryable());

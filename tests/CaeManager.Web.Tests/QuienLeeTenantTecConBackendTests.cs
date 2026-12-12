@@ -204,23 +204,38 @@ public class QuienLeeTenantTecConBackendTests
     }
 
     [Fact]
+    public async Task El_panorama_conserva_la_identificacion_y_distingue_los_datos_incompletos()
+    {
+        // Mutante: perder la identificación o el motivo por el que falta en el adaptador.
+        var empresa = new EmpresaAutorizanteTec("Empresa propia", "B10380186");
+        var mediador = new MediatorFalso { Panorama = new QuienLeeDto(null, [], true, empresa) };
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+        (await servicio.ObtenerAsync())!.Autorizante.Should().Be(empresa);
+        mediador.Panorama = new QuienLeeDto(null, [], true, DatosEmpresaIncompletos: true);
+        (await servicio.ObtenerAsync())!.DatosEmpresaIncompletos.Should().BeTrue();
+        mediador.Panorama = new QuienLeeDto(null, [], true);
+        (await servicio.ObtenerAsync())!.DatosEmpresaIncompletos.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Conceder_envia_la_version_vista_y_traduce_sin_exponer_errores_internos()
     {
+        var empresa = new EmpresaAutorizanteTec("Empresa leída", "B10380186");
         var mediador = new MediatorFalso();
         var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
 
         // Mutante: reemplazar la versión antigua por la vigente en el adaptador.
         mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.TextoCambiado);
-        (await servicio.ConcederAutorizacionUnicaAsync("anterior")).Mensaje.Should().Be("QlTextoCambiado");
-        mediador.Enviados.Should().ContainSingle().Which.Should().Be(new DarConsentimientoLecturaCommand("anterior"));
+        (await servicio.ConcederAutorizacionUnicaAsync("anterior", empresa)).Mensaje.Should().Be("QlTextoCambiado");
+        mediador.Enviados.Should().ContainSingle().Which.Should().Be(new DarConsentimientoLecturaCommand("anterior", empresa));
 
         var version = TextoAutorizacionUnica.Vigente.Version;
         mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.YaDado);
-        (await servicio.ConcederAutorizacionUnicaAsync(version)).Mensaje.Should().Be("QlYaConcedida");
+        (await servicio.ConcederAutorizacionUnicaAsync(version, empresa)).Mensaje.Should().Be("QlYaConcedida");
         mediador.Resultado = Result.Fallo(ConsentimientoLecturaErrores.NoDisponible);
-        (await servicio.ConcederAutorizacionUnicaAsync(version)).Resultado.Should().Be(ResultadoAccionTec.NoDisponible);
+        (await servicio.ConcederAutorizacionUnicaAsync(version, empresa)).Resultado.Should().Be(ResultadoAccionTec.NoDisponible);
         mediador.Resultado = Result.Fallo(Error.Crear("Otro", "texto interno"));
-        (await servicio.ConcederAutorizacionUnicaAsync(version)).Mensaje.Should().BeNull();
+        (await servicio.ConcederAutorizacionUnicaAsync(version, empresa)).Mensaje.Should().BeNull();
     }
 
     private sealed class TextosFalsos : IStringLocalizer<TextosInboundTenantTec>

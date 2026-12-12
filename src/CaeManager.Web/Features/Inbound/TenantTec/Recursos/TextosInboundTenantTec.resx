@@ -390,11 +390,20 @@
   <data name="QlAutorizarNoDisponible" xml:space="preserve">
     <value>La autorización única todavía no está disponible.</value>
   </data>
+  <data name="QlDatosEmpresaIncompletos" xml:space="preserve">
+    <value>Los datos de tu empresa están incompletos. Revisa la razón social y el CIF antes de autorizar.</value>
+  </data>
+  <data name="QlConcesionRechazada" xml:space="preserve">
+    <value>No se ha guardado la autorización. Recarga la página antes de volver a intentarlo.</value>
+  </data>
+  <data name="QlGuardadaRecargar" xml:space="preserve">
+    <value>Se ha guardado la autorización. Recarga la página para ver su estado actual.</value>
+  </data>
   <data name="QlYaConcedida" xml:space="preserve">
     <value>Tu empresa ya había dado la autorización única.</value>
   </data>
   <data name="QlTextoCambiado" xml:space="preserve">
-    <value>El texto ha cambiado. Vuelve a leerlo antes de dar permiso.</value>
+    <value>El texto ha cambiado. No se ha guardado la autorización. Recarga la página y vuelve a leerlo antes de dar permiso.</value>
   </data>
   <data name="QlResultadoIncierto" xml:space="preserve">
     <value>No hemos podido confirmar el resultado. Consulta el estado de la autorización antes de volver a intentarlo.</value>

@@ -7,8 +7,8 @@
 @* Autorización única de reutilización (consentimiento único, CA-22): se concede una vez por Empresa. Es la misma
    autorización que «Quién lee mis documentos» muestra como concedida (plan de pantallas, § 5 bis). *@
 <ModalFormulario Visible="true" VisibleChanged="VisibleChanged" Ancho="AnchoModal.Grande"
-                 Titulo="@Texto.Titulo" HayCambios="() => _marcado"
-                 TextoGuardar="@Texto.Boton" TextoCancelar="@Textos["Cancelar"]"
+                 Titulo="@Texto.Titulo" IdiomaTitulo="es" HayCambios="() => _marcado"
+                 TextoGuardar="@Texto.Boton" IdiomaTextoGuardar="es" TextoCancelar="@Textos["Cancelar"]"
                  Guardando="Enviando" OnGuardar="GuardarAsync"
                  MotivoGuardarDeshabilitado="@(_marcado ? null : Textos["AuMotivoCasilla"].Value)">
         <div class="au-cuerpo" lang="es">
@@ -21,7 +21,7 @@
             </ul>
             @if (Clientes.Count > 0)
             {
-                <section class="au-lectores">
+                <section class="au-lectores" lang="@System.Globalization.CultureInfo.CurrentUICulture.Name">
                     <div class="au-lectores-cabecera">
                         <strong>@Textos["AuQuienLeera"]</strong>
                         <span class="det-sub">@Textos["AuLoVerasSiempre"]</span>

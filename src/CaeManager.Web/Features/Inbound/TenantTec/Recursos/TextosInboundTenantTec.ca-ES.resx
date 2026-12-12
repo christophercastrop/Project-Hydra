@@ -390,11 +390,20 @@
   <data name="QlAutorizarNoDisponible" xml:space="preserve">
     <value>L’autorització única encara no està disponible.</value>
   </data>
+  <data name="QlDatosEmpresaIncompletos" xml:space="preserve">
+    <value>Les dades de la teva empresa són incompletes. Revisa la raó social i el CIF abans d’autoritzar.</value>
+  </data>
+  <data name="QlConcesionRechazada" xml:space="preserve">
+    <value>No s’ha desat l’autorització. Torna a carregar la pàgina abans de tornar-ho a provar.</value>
+  </data>
+  <data name="QlGuardadaRecargar" xml:space="preserve">
+    <value>S’ha desat l’autorització. Torna a carregar la pàgina per veure’n l’estat actual.</value>
+  </data>
   <data name="QlYaConcedida" xml:space="preserve">
     <value>La teva empresa ja havia donat l’autorització única.</value>
   </data>
   <data name="QlTextoCambiado" xml:space="preserve">
-    <value>El text ha canviat. Torna a llegir-lo abans de donar permís.</value>
+    <value>El text ha canviat. No s’ha desat l’autorització. Torna a carregar la pàgina i llegeix-lo de nou abans de donar permís.</value>
   </data>
   <data name="QlResultadoIncierto" xml:space="preserve">
     <value>No hem pogut confirmar el resultat. Consulta l’estat de l’autorització abans de tornar-ho a provar.</value>

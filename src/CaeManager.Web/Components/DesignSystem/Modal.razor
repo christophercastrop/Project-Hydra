@@ -8,7 +8,7 @@
             <div class="modal-header">
                 @if (Sobretitulo is null && Subtitulo is null)
                 {
-                    <h2 id="@_tituloId">@Titulo</h2>
+                    <h2 id="@_tituloId" lang="@IdiomaTitulo">@Titulo</h2>
                 }
                 else
                 {
@@ -18,7 +18,7 @@
                         {
                             <span class="modal-sobretitulo">@Sobretitulo</span>
                         }
-                        <h2 id="@_tituloId">@Titulo</h2>
+                        <h2 id="@_tituloId" lang="@IdiomaTitulo">@Titulo</h2>
                         @if (Subtitulo is not null)
                         {
                             <span class="modal-subtitulo">@Subtitulo</span>
@@ -60,6 +60,7 @@
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
     [Parameter] public string Titulo { get; set; } = string.Empty;
+    [Parameter] public string? IdiomaTitulo { get; set; }
 
     /// <summary>Antetítulo sobre el título (en mayúsculas atenuadas). Opcional: sin valor la cabecera no cambia.</summary>
     [Parameter] public string? Sobretitulo { get; set; }

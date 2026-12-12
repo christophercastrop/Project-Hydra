@@ -61,12 +61,12 @@
                 }
                 else
                 {
-                    <p class="det-sub">@Textos["QlAutorizarNoDisponible"]</p>
+                    <p class="det-sub">@Textos[_panorama.DatosEmpresaIncompletos ? "QlDatosEmpresaIncompletos" : "QlAutorizarNoDisponible"]</p>
                 }
             }
             @if (_confirmacion is not null)
             {
-                <p role="status">@_confirmacion</p>
+                <p role="status" lang="es">@_confirmacion</p>
             }
         </section>
 
@@ -154,9 +154,9 @@
     }
 </div>
 
-@if (_dialogoAutorizacion is { } texto && _panorama?.Autorizante is { } empresa)
+@if (_dialogoAutorizacion is { } dialogo && _panorama is not null)
 {
-    <AutorizacionUnicaDialogo Texto="texto" Empresa="empresa" VisibleChanged="v => { if (!v) _dialogoAutorizacion = null; }"
+    <AutorizacionUnicaDialogo Texto="dialogo.Texto" Empresa="dialogo.Empresa" VisibleChanged="v => { if (!v) _dialogoAutorizacion = null; }"
                               Clientes="@_panorama.Clientes.Where(LeeraAlAutorizar).ToList()" Enviando="_enviando"
                               OnAutorizar="ConcederAsync" />
 }
@@ -249,7 +249,7 @@
     private bool _errorCarga;
     private bool _enviando;
     private string? _errorAccion;
-    private TextoAutorizacionUnica? _dialogoAutorizacion;
+    private (TextoAutorizacionUnica Texto, EmpresaAutorizanteTec Empresa)? _dialogoAutorizacion;
     private string? _confirmacion;
     private LecturaClienteTec? _aRevocar;
     private LecturaClienteTec? _registroDe;
@@ -344,12 +344,13 @@
     private void AbrirAutorizacion()
     {
         _errorAccion = null;
-        _dialogoAutorizacion = TextoAutorizacionUnica.Vigente;
+        if (_panorama?.Autorizante is { } empresa)
+            _dialogoAutorizacion = (TextoAutorizacionUnica.Vigente, empresa);
     }
 
     private async Task ConcederAsync()
     {
-        if (_enviando || _dialogoAutorizacion is not { } texto || _panorama is not { TieneCuentaPropiaAdministradora: true, Autorizante: not null })
+        if (_enviando || _dialogoAutorizacion is not { } dialogo || _panorama is not { TieneCuentaPropiaAdministradora: true, Autorizante: not null })
             return;
 
         _enviando = true;
@@ -358,7 +359,7 @@
             RespuestaAccionTec? respuesta;
             try
             {
-                respuesta = await QuienLee.ConcederAutorizacionUnicaAsync(texto.Version);
+                respuesta = await QuienLee.ConcederAutorizacionUnicaAsync(dialogo.Texto.Version, dialogo.Empresa);
             }
             catch (Exception)
             {
@@ -369,11 +370,14 @@
             _dialogoAutorizacion = null;
             await CargarAsync(trasConcesion: true);
             if (respuesta?.Resultado == ResultadoAccionTec.Hecho && _panorama?.Autorizacion.OtorgadaEnUtc is { } fecha)
-                _confirmacion = string.Format(texto.Confirmacion, PresentacionTenantTec.FechaHoraPeninsular(fecha));
-            else if (respuesta?.Resultado == ResultadoAccionTec.NoDisponible)
-                _errorAccion = _panorama?.Autorizante is null ? null : Textos["QlAutorizarNoDisponible"];
+                _confirmacion = string.Format(dialogo.Texto.Confirmacion, PresentacionTenantTec.FechaHoraPeninsular(fecha));
             else
-                _errorAccion = respuesta?.Mensaje ?? Textos["QlResultadoIncierto"];
+                _errorAccion = respuesta switch
+                {
+                    null => Textos["QlResultadoIncierto"].Value,
+                    { Resultado: ResultadoAccionTec.Hecho } => Textos["QlGuardadaRecargar"].Value,
+                    _ => respuesta.Mensaje ?? Textos["QlConcesionRechazada"].Value,
+                };
         }
         finally
         {
@@ -420,8 +424,8 @@
                 // fallo de negocio trae su motivo (otra pestaña ya revocó, ya no hay revocación...): se dice ese motivo y
                 // se recarga el panorama, que puede haber cambiado por debajo.
                 _errorAccion = respuesta.Resultado == ResultadoAccionTec.NoDisponible
-                    ? Textos["QlAutorizarNoDisponible"]
-                    : respuesta.Mensaje ?? Textos[claveError];
+                    ? Textos["QlAutorizarNoDisponible"].Value
+                    : respuesta.Mensaje ?? Textos[claveError].Value;
                 if (respuesta.Resultado == ResultadoAccionTec.Error)
                 {
                     await CargarAsync();
