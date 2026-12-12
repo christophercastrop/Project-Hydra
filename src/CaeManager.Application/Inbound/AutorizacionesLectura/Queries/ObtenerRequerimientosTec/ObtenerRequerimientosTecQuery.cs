@@ -397,10 +397,8 @@ public class ObtenerRequerimientosTecQueryHandler(
                 var trabajador = trabajadoresPorId[trabajadorId];
                 // La máscara de contratación es el único criterio para pedir algo a un Trabajador (#2338): un requisito
                 // solo de Extranjero no se pide a un Trabajador por cuenta ajena. «Se pide a» no se lee en el Trabajador.
-                // shortcut: aquí no hay paridad con la aptitud del Tenant TCE, que no conoce el TipoContratacion del Trabajador
-                // y le exige todo (ExigenciasDelCentro.De, en ValoradorRequisitoInbound, pasa nulo): un requisito que bloquea
-                // y cuya máscara no lo incluye lo deja No apto en el Tenant TCE sin que su Tenant TEC lo vea pedido. Mejorarlo cuando Chris decida cómo
-                // conoce el Tenant TCE el modelo de contratación del Trabajador (pendiente, DECISION_LOG 2026-12-03, B-15b).
+                // El Tenant TEC aplica la modalidad. Un requisito que aquí no se pide puede bloquear la aptitud en el Tenant TCE.
+                // shortcut: el Tenant TCE exige todas las modalidades, revisar en el piloto o ante un caso real de ETT o Trabajador extranjero (B15b-8)
                 // «No aplica» de ese Trabajador en el contrato (B-15b): el Tenant TCE no le exige ese nivel.
                 var niveles = deTrabajador
                     .Where(r => ((TiposContratacion)r.TiposContratacion).Incluye(trabajador.TipoContratacion) && !r.NoAplicaA(trabajadorId))

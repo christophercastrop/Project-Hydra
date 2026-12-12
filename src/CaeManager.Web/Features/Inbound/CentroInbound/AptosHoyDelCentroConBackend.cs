@@ -39,7 +39,10 @@ public sealed class AptosHoyDelCentroConBackend(
                     f.TrabajadorId, f.Nombre, EnmascararDocumento(f.DocumentoIdentidad),
                     empresas.GetValueOrDefault(f.EmpresaContratistaId) ?? textos["EmpresaNoDisponible"].Value, TipoDe(f), EstadoDe(f.Estado),
                     f.Requisito, DetalleDe(f), f.ProyeccionCompleta,
-                    TodasLasEmpresas(f).Select(id => empresas.GetValueOrDefault(id) ?? textos["EmpresaNoDisponible"].Value).Distinct().ToList()))
+                    TodasLasEmpresas(f).Select(id => empresas.GetValueOrDefault(id) ?? textos["EmpresaNoDisponible"].Value).Distinct().ToList())
+                {
+                    EmpresasContratistaIds = TodasLasEmpresas(f).ToList(),
+                })
                 .ToList();
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
