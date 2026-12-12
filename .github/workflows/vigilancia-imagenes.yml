@@ -63,7 +63,8 @@ name: Vigilancia de imágenes desplegadas
 # la de staging es un aviso. Sin el latido de Better Stack, el rojo de un run
 # programado lo notifica GitHub a quien editó por última vez el cron (y queda en
 # Actions).
-## Ping a Better Stack: paso opcional, DESACTIVADO mientras no exista el secreto
+#
+# Ping a Better Stack: paso opcional, DESACTIVADO mientras no exista el secreto
 # BETTERSTACK_LATIDO_VIGILANCIA_IMAGENES (URL de un latido dedicado). Con él, cada
 # ejecución hace ping a <url> si todo está bien y a <url>/fail si hay alguna CRITICAL
 # o el escaneo ha fallado; un latido que deja de llegar también alarma.
@@ -446,7 +447,7 @@ jobs:
               .addTable([[{ data: 'Objetivo', header: true }, { data: 'Estado', header: true }], ...filasObjetivos])
               .addTable([[{ data: 'Imagen', header: true }, { data: 'CVE', header: true }, { data: 'CRITICAL', header: true }], ...filasImagenes]);
             await core.summary.write();
-            for (const g of grupos) core.info(`${g.grupo}: ${g.cves.length} CVE`);
+            for (const g of grupos) core.info(`${g.grupo}: ${g.cves.length} CVE ${g.cves.map((c) => c.id).join(' ')}`);
             core.info(`CVE alertables distintos: ${unicos.size}; CRITICAL: ${numCriticas}; completo: ${completo}`);
             for (const o of ausentes) core.warning(`Sin artefacto que escanear: ${o.nombre}. No se cierra la issue de esa imagen.`);
             for (const mensaje of errores) core.error(mensaje);

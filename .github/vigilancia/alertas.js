@@ -17,6 +17,8 @@
 //   - una issue abierta cuya alerta ya no aparece se cierra sola, PERO solo cuando el
 //     escaneo ha sido completo: un escáner que no ha podido mirar una imagen no es un
 //     «ya no está», y entonces no se cierra nada.
+// Las issues por imagen (capa `imagen`) no tienen tope y deciden el cierre imagen a imagen
+// (planificarImagenes); el tope y el cierre global son de las demás capas.
 //
 // El módulo no lee ficheros ni el entorno: recibe los datos ya leídos y el cliente
 // de Octokit, así sus reglas se prueban con `node --test .github/vigilancia/*.test.js`.
@@ -84,7 +86,7 @@ function escaparCelda(texto, max = 160) {
 
 function urlSegura(url) {
   const s = String(url || '');
-  return /^https:\/\/[^\s<>()"'`]+$/.test(s) ? s : '';
+  return /^https:\/\/[^\s<>()"'`|]+$/.test(s) ? s : '';
 }
 
 function mayorSeveridad(a, b) {
@@ -140,8 +142,8 @@ function agruparTrivy(resultados) {
   return porCve;
 }
 
-// Orden de prioridad (decide qué entra bajo el tope de issues nuevas): CRITICAL primero,
-// después por identificador.
+// Orden de prioridad (decide qué se queda fuera si la tabla de una imagen no cabe): CRITICAL
+// primero, después por identificador.
 function ordenarCves(cves) {
   return [...cves].sort((a, b) =>
     a.severidad === b.severidad ? a.clave.localeCompare(b.clave) : (ORDEN_SEVERIDAD[b.severidad] || 0) - (ORDEN_SEVERIDAD[a.severidad] || 0),
@@ -201,9 +203,28 @@ function agruparPorImagen(objetivos) {
   });
 }
 
-const MARCADOR_CVES = /<!-- vigilancia-cves: ([A-Za-z0-9._,-]*) -->/;
+// Claves ya anunciadas, con `:C` las CRITICAL (para avisar también de una subida a CRITICAL).
+const MARCADOR_CVES = /<!-- vigilancia-cves: ([A-Za-z0-9._,:-]*) -->/;
+const claveAnunciada = (cve) => (cve.severidad === 'CRITICAL' ? `${cve.clave}:C` : cve.clave);
+const FILA_DE_CVE = /^\| \[?([^\]|]+?)\]?(?:\(https:[^)]*\))? \| (CRITICAL|HIGH) \| /;
+
+// Filas de la tabla que escribió este módulo en la issue abierta: se conservan cuando hoy no
+// se ha podido mirar algún objetivo de la imagen (no mirar no es haberlo corregido).
+function filasAnteriores(cuerpo, conEntorno) {
+  const columnas = conEntorno ? 4 : 3;
+  return String(cuerpo)
+    .split(/\r?\n/)
+    .flatMap((linea) => {
+      const m = FILA_DE_CVE.exec(linea);
+      if (!m) return [];
+      const celdas = linea.slice(2, -2).split(' | ').slice(0, columnas);
+      while (celdas.length < columnas) celdas.push('');
+      return [{ clave: claveSegura(m[1]), id: m[1], severidad: m[2], fila: `| ${celdas.join(' | ')} |` }];
+    });
+}
 
 function filaDeCve(cve, conEntorno) {
+  if (cve.fila) return cve.fila;
   const id = escaparCelda(cve.id, 100);
   const enlace = cve.url ? `[${id}](${cve.url})` : id;
   const paquetes = [...new Set(cve.afectados.map((a) => `${escaparCelda(a.paquete, 60)} ${escaparCelda(a.instalada, 40)} → ${escaparCelda(a.corregida, 60)}`))];
@@ -222,13 +243,12 @@ function alertaDeImagen(grupo) {
   const criticas = grupo.cves.filter((c) => c.severidad === 'CRITICAL').length;
   const cabecera = [
     marcador(CAPA_IMAGEN, grupo.clave),
-    `<!-- vigilancia-cves: ${grupo.cves.map((c) => c.clave).join(',')} -->`,
     `## ${escaparCelda(nombre, 250)}: ${grupo.cves.length} CVE con corrección disponible (${criticas} CRITICAL)`,
     '',
     'Escaneo diario de las imágenes desplegadas (`vigilancia-imagenes.yml`), con la base de CVE del día y sin reconstruir nada.',
     ...(grupo.completo
       ? []
-      : ['', `> **Escaneo incompleto:** no se pudo mirar ${grupo.sinEscanear.map((n) => escaparCelda(n)).join(', ')}. Sus filas pueden faltar; no significa que estén corregidas.`]),
+      : ['', `> **Escaneo incompleto:** no se pudo mirar ${grupo.sinEscanear.map((n) => escaparCelda(n)).join(', ')}. Se conservan las filas anteriores; nada de lo listado se da por corregido.`]),
     '',
     `| CVE | Severidad | Paquete: instalada → corregida |${conEntorno ? ' Dónde |' : ''}`,
     `|---|---|---|${conEntorno ? '---|' : ''}`,
@@ -243,19 +263,26 @@ function alertaDeImagen(grupo) {
     '',
     'Esta issue la mantiene el workflow: la tabla se reescribe cuando cambia lo afectado, un CVE nuevo se anuncia con un comentario y la issue se cierra sola cuando no queda ninguno. Cerrarla a mano no sirve: se reabre en el siguiente escaneo; el riesgo se acepta CVE a CVE en `.trivyignore`.',
   ];
-  let libre = MAX_CUERPO - [...cabecera, ...pie].join('\n').length - 200;
+  // Cada CVE gasta su fila y su entrada en el marcador de anunciados: así el cuerpo cabe
+  // siempre, y lo que no cabe no queda apuntado como ya visto.
+  let libre = MAX_CUERPO - [...cabecera, ...pie].join('\n').length - 300;
   const filas = [];
+  const anunciadas = [];
   for (const cve of grupo.cves) {
     const fila = filaDeCve(cve, conEntorno);
-    if (fila.length + 1 > libre) break;
-    libre -= fila.length + 1;
+    const clave = claveAnunciada(cve);
+    const coste = fila.length + clave.length + 2;
+    if (coste > libre) break;
+    libre -= coste;
     filas.push(fila);
+    anunciadas.push(clave);
   }
+  cabecera.splice(1, 0, `<!-- vigilancia-cves: ${anunciadas.join(',')} -->`);
   const sobrantes = grupo.cves.length - filas.length;
   return {
     clave: grupo.clave,
     titulo: `[Vigilancia imágenes] ${String(nombre).replace(/[\r\n]+/g, ' ')}: ${grupo.cves.length} CVE (${criticas} CRITICAL)`.slice(0, 250),
-    cuerpo: [...cabecera, ...filas, ...(sobrantes > 0 ? ['', `… y ${sobrantes} CVE más que no caben (ver el resumen del run).`] : []), ...pie].join('\n'),
+    cuerpo: [...cabecera, ...filas, ...(sobrantes > 0 ? ['', `… y ${sobrantes} CVE más que no caben (la lista completa está en el registro del run).`] : []), ...pie].join('\n'),
     critica: criticas > 0,
     cves: grupo.cves.map((c) => ({ clave: c.clave, id: c.id, severidad: c.severidad })),
   };
@@ -280,23 +307,30 @@ function planificarImagenes({ existentes, grupos, completo }) {
     const cerradas = issues.filter((i) => i.state !== 'open').sort((a, b) => b.number - a.number);
     const [principal, ...sobrantes] = abiertas;
     for (const d of sobrantes) plan.duplicadas.push({ number: d.number, de: principal.number });
+    let vista = grupo;
+    if (principal && !grupo.completo && grupo.cves.length > 0) {
+      const hoy = new Set(grupo.cves.map((c) => c.clave));
+      const conservadas = filasAnteriores(principal.body, grupo.nombres.length > 1).filter((c) => !hoy.has(c.clave));
+      vista = { ...grupo, cves: ordenarCves([...grupo.cves, ...conservadas]) };
+    }
     if (grupo.cves.length === 0) {
       if (!principal) continue;
       if (grupo.completo) plan.cerrar.push({ number: principal.number, clave: grupo.clave });
       else plan.conservadas.push({ number: principal.number, clave: grupo.clave });
       continue;
     }
-    const alerta = alertaDeImagen(grupo);
+    const alerta = alertaDeImagen(vista);
     if (principal) {
       if (principal.title === alerta.titulo && principal.body === alerta.cuerpo) continue;
       // Editar el cuerpo no notifica a nadie: un CVE nuevo en una issue ya abierta se comenta.
       const marca = MARCADOR_CVES.exec(principal.body);
       const antes = new Set(marca ? marca[1].split(',') : []);
-      const nuevos = alerta.cves.filter((c) => !antes.has(c.clave));
+      // Nuevo, o ya anunciado como HIGH y hoy CRITICAL.
+      const nuevos = alerta.cves.filter((c) => !antes.has(`${c.clave}:C`) && (c.severidad === 'CRITICAL' || !antes.has(c.clave)));
       const comentario =
         nuevos.length === 0
           ? ''
-          : `CVE nuevos desde la última actualización (${nuevos.length}): ${nuevos.slice(0, 50).map((c) => `${escaparCelda(c.id, 100)} (${c.severidad})`).join(', ')}${nuevos.length > 50 ? '…' : ''}.`;
+          : `CVE nuevos o que han subido a CRITICAL desde la última actualización (${nuevos.length}): ${nuevos.map((c) => `${escaparCelda(c.id, 100)} (${c.severidad})`).join(', ').slice(0, MAX_CUERPO)}.`;
       plan.actualizar.push({ number: principal.number, alerta, comentario });
     } else if (cerradas.length > 0) {
       plan.reabrir.push({ number: cerradas[0].number, alerta });

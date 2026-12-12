@@ -100,7 +100,8 @@ test('una issue por imagen, con todos sus CVE en la tabla y las CRITICAL primero
   const plan = porImagen([], grupos);
   assert.equal(plan.crear.length, 1);
   const { cuerpo } = plan.crear[0].alerta;
-  assert.ok(cuerpo.indexOf('[CVE-2026-0002]') < cuerpo.indexOf('[CVE-2026-0001]'));
+  const [critica, alta] = ['[CVE-2026-0002]', '[CVE-2026-0001]'].map((id) => cuerpo.indexOf(id));
+  assert.ok(critica > 0 && alta > critica, `${critica} / ${alta}`);
   assert.deepEqual(porImagen([abierta(1, grupos[0])], grupos).actualizar, []);
 });
 
@@ -112,6 +113,8 @@ test('un CVE que desaparece quita la fila sin avisar; uno nuevo se comenta', () 
   assert.ok(!quitado.actualizar[0].alerta.cuerpo.includes('CVE-2026-0002'));
   const nuevo = porImagen([abierta(4, antes)], unaImagen([vuln('CVE-2026-0001', 'HIGH'), vuln('CVE-2026-0009', 'CRITICAL')]));
   assert.match(nuevo.actualizar[0].comentario, /CVE nuevos.*\(1\): CVE-2026-0009 \(CRITICAL\)\.$/);
+  const sube = porImagen([abierta(4, antes)], unaImagen([vuln('CVE-2026-0001', 'CRITICAL'), vuln('CVE-2026-0002', 'HIGH')]));
+  assert.match(sube.actualizar[0].comentario, /\(1\): CVE-2026-0001 \(CRITICAL\)\.$/);
 });
 
 test('sin CVE se cierra la issue de la imagen; si no se ha podido mirar, se conserva', () => {
@@ -133,6 +136,24 @@ test('con la aplicación a medio mirar no se cierra y el cuerpo lo dice', () => 
   const plan = porImagen([abierta(6, conCve)], v.agruparPorImagen(objetivos([])), false);
   assert.deepEqual(plan.cerrar, []);
   assert.deepEqual(plan.conservadas.map((x) => x.number), [6]);
+});
+
+test('cada imagen se cierra por sí misma aunque el escaneo global esté incompleto', () => {
+  const [con] = unaImagen([vuln('CVE-2026-0001', 'HIGH')]);
+  assert.deepEqual(porImagen([abierta(5, con)], unaImagen([]), false).cerrar.map((x) => x.number), [5]);
+});
+
+test('con la aplicación a medio mirar se conservan las filas de lo no escaneado y no se reanuncian', () => {
+  const produccion = { nombre: 'caemanager producción (abc1234)', estado: 'ok', informe: informe([vuln('CVE-2026-0001', 'HIGH')]) };
+  const [ambos] = v.agruparPorImagen([produccion, { nombre: 'caemanager staging', estado: 'ok', informe: informe([vuln('CVE-2026-0002', 'CRITICAL')]) }]);
+  const soloProduccion = v.agruparPorImagen([produccion, { nombre: 'caemanager staging', estado: 'ausente' }]);
+  const [{ alerta, comentario }] = porImagen([abierta(6, ambos)], soloProduccion, false).actualizar;
+  assert.match(alerta.cuerpo, /\[CVE-2026-0002\]\(https:[^)]*\) \| CRITICAL \|/);
+  assert.ok(alerta.cuerpo.includes('<!-- vigilancia-cves: CVE-2026-0002:C,CVE-2026-0001 -->'));
+  assert.equal(comentario, '');
+  // Al día siguiente, sin cambios, no se reescribe.
+  const otra = porImagen([{ number: 6, state: 'open', title: alerta.titulo, body: alerta.cuerpo }], soloProduccion, false);
+  assert.deepEqual(otra.actualizar, []);
 });
 
 test('una imagen fuera del inventario se cierra solo con el escaneo completo; las issues por CVE antiguas no se tocan', () => {
@@ -172,6 +193,13 @@ test('centenares de CVE caben en una issue y el recorte deja las CRITICAL', () =
   assert.ok(a.cuerpo.length < 65536, String(a.cuerpo.length));
   assert.match(a.cuerpo, /y \d+ CVE más que no caben/);
   assert.ok(a.cuerpo.includes('[CVE-2026-2999]'));
+  // Lo que no cabe no se apunta como anunciado; lo nuevo se nombra entero en el comentario.
+  const marcados = /vigilancia-cves: ([^ ]*) -->/.exec(a.cuerpo)[1].split(',');
+  assert.equal(marcados.length, (a.cuerpo.match(/^\| \[CVE-/gm) || []).length);
+  const [antes] = unaImagen([vuln('CVE-2026-0001', 'HIGH')]);
+  const [{ comentario }] = porImagen([abierta(2, antes)], unaImagen(muchas)).actualizar;
+  assert.equal((comentario.match(/CVE-2026-\d+/g) || []).length, 2000);
+  assert.ok(comentario.length < 65536);
 });
 const alerta = (clave, cuerpo = `${v.marcador('imagenes', clave)}\ncuerpo`) => ({ clave, titulo: `t ${clave}`, cuerpo, critica: false });
 const issue = (number, state, clave, extra = {}) => ({
@@ -282,6 +310,7 @@ test('un identificador con caracteres raros no tumba el resto y conserva su text
 });
 
 test('el texto ajeno no menciona usuarios ni arma enlaces', () => {
+  assert.equal(v.urlSegura('https://e.vil/a|LOW|ok|'), '');
   assert.equal(v.escaparCelda('@types/node [x](https://e.vil)'), '&#64;types/node &#91;x&#93;(https://e.vil)');
 });
 test('una issue cerrada a mano como «no planificada» no se reabre', () => {
