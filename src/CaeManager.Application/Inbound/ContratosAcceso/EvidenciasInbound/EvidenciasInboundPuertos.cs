@@ -98,4 +98,5 @@ public record EvidenciaInboundDto(
     Domain.Documentos.CausaRechazoAcreditacion? CausaRechazo,
     string? MotivoRechazo,
     Guid ValidadaPorUsuarioId,
-    DateTime ValidadaEnUtc);
+    DateTime ValidadaEnUtc,
+    Guid Version);

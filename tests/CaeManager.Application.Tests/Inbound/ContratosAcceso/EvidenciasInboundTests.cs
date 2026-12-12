@@ -469,11 +469,11 @@ public partial class EvidenciasInboundTests
         ValidarEvidenciaInboundCommandHandler Validar(string rol, Guid cliente) =>
             new(_repositorio, _contratos, Alcance(cliente), new UsuarioConRol(rol), _unidad, reloj, new AutorizacionInboundQuePermite(),
                 _serializacionFechas, new ActorFijo(SinImpersonacion));
-        var rechazo = new RechazarEvidenciaInboundCommand(evidencia.Id, CausaRechazoAcreditacion.DatosErroneos, "El NIE no coincide");
+        var rechazo = new RechazarEvidenciaInboundCommand(evidencia.Id, CausaRechazoAcreditacion.DatosErroneos, "El NIE no coincide", evidencia.Version);
 
         (await Rechazar("Consulta", _cliente).Handle(rechazo, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
         (await Rechazar("GestorCae", Guid.NewGuid()).Handle(rechazo, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
-        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
+        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
         _repositorio.EventosDeVeredicto.Should().BeEmpty();
 
@@ -481,7 +481,7 @@ public partial class EvidenciasInboundTests
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
         (await Rechazar("GestorCae", _cliente).Handle(rechazo, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
 
-        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Validar("GestorCae", _cliente).Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
         _repositorio.EventosDeVeredicto.Should().Equal(
             (evidencia.ContratoAccesoId, evidencia.Id, EstadoAcreditacion.Rechazada),
@@ -571,7 +571,7 @@ public partial class EvidenciasInboundTests
         var evidencia = await RechazadaAsync();
         MarcarSubidoPorQuienLee();
 
-        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.ValidaLoQueSubio);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
@@ -584,7 +584,7 @@ public partial class EvidenciasInboundTests
         var evidencia = await RechazadaAsync();
         _lector.Documentos.Clear();
 
-        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.OriginalNoVisibleParaRevalidar,
             "sin el original (sustituido, revocado o fuera de la autorización) no se sabe quién lo subió");
@@ -597,7 +597,7 @@ public partial class EvidenciasInboundTests
     {
         var evidencia = await RechazadaAsync();
 
-        var resultado = await Revalidar(ConImpersonacion).Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
+        var resultado = await Revalidar(ConImpersonacion).Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
@@ -609,7 +609,7 @@ public partial class EvidenciasInboundTests
     {
         var evidencia = await RechazadaAsync();
 
-        (await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
         _orden.Should().Equal(["Documentos", "SaveChanges"]);
@@ -625,7 +625,7 @@ public partial class EvidenciasInboundTests
         _lector.Documentos[0] = _lector.Documentos[0] with { FechaVencimiento = corregidas.Vencimiento };
         var vistas = seVieronLasDelOriginalActual ? corregidas : FechasDelOriginal;
 
-        var resultado = await Revalidar().Handle(new(evidencia.Id, vistas), CancellationToken.None);
+        var resultado = await Revalidar().Handle(new(evidencia.Id, vistas, evidencia.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
@@ -655,7 +655,7 @@ public partial class EvidenciasInboundTests
         var evidencia = await RechazadaAsync();
         _serializacionFechas.AntesDeBloquear = () => _repositorio.Agregadas.Clear();
 
-        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
@@ -669,9 +669,66 @@ public partial class EvidenciasInboundTests
         var evidencia = await RechazadaAsync();
         _serializacionFechas.AntesDeBloquear = () => evidencia.Validar(Guid.NewGuid(), new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc));
 
-        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
 
         resultado.Error.Should().Be(EvidenciaInboundErrores.EstadoNoAdmite);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    // E07: dos cambios mientras se espera el cerrojo (validar y volver a rechazar) dejan el mismo estado y las mismas
+    // fechas; solo la versión distingue la evidencia que se vio de la que hay ahora.
+    [Fact]
+    public async Task Revalidar_relee_la_evidencia_bajo_el_cerrojo_y_no_valida_si_cambio_la_version_aunque_vuelva_a_estar_rechazada()
+    {
+        var evidencia = await RechazadaAsync();
+        var comando = new ValidarEvidenciaInboundCommand(evidencia.Id, FechasDelOriginal, evidencia.Version);
+        _serializacionFechas.AntesDeBloquear = () =>
+        {
+            evidencia.Validar(Guid.NewGuid(), new DateTime(2026, 10, 24, 8, 0, 0, DateTimeKind.Utc));
+            evidencia.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Otra vez", Guid.NewGuid(), new DateTime(2026, 10, 24, 8, 30, 0, DateTimeKind.Utc));
+            // El interceptor de concurrencia renueva la versión en cada guardado; el repositorio falso no guarda.
+            typeof(EntidadBase).GetProperty(nameof(EntidadBase.Version))!.SetValue(evidencia, Guid.NewGuid());
+        };
+
+        var resultado = await Revalidar().Handle(comando, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        _repositorio.EventosDeVeredicto.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Fact]
+    public async Task Revalidar_con_una_version_que_no_es_la_actual_da_conflicto_sin_leer_el_otro_Tenant()
+    {
+        var evidencia = await RechazadaAsync();
+
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, Guid.NewGuid()), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        _lector.Llamadas.Should().BeEmpty();
+        _orden.Should().NotContain("SaveChanges");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rechazar_exige_la_version_vista(bool versionVacia)
+    {
+        await Registrar().Handle(Comando(), CancellationToken.None);
+        var evidencia = _repositorio.Agregadas.Single();
+        _orden.Clear();
+        var rechazar = new RechazarEvidenciaInboundCommandHandler(_repositorio, _contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"),
+            _unidad, new RelojFijo(new DateTimeOffset(2026, 10, 24, 9, 0, 0, TimeSpan.Zero)), new AutorizacionInboundQuePermite());
+        var versionVista = versionVacia ? Guid.Empty : Guid.NewGuid();
+
+        var resultado = await rechazar.Handle(
+            new(evidencia.Id, CausaRechazoAcreditacion.DatosErroneos, "El NIE no coincide", versionVista), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        evidencia.Estado.Should().Be(EstadoAcreditacion.Aceptada);
         _repositorio.EventosDeVeredicto.Should().BeEmpty();
         _orden.Should().NotContain("SaveChanges");
     }
@@ -680,7 +737,7 @@ public partial class EvidenciasInboundTests
     public async Task Revalidar_sin_fechas_vistas_da_el_error_de_validacion_sin_leer_el_original()
     {
         var evidencia = await RechazadaAsync();
-        var comando = new ValidarEvidenciaInboundCommand(evidencia.Id, null!);
+        var comando = new ValidarEvidenciaInboundCommand(evidencia.Id, null!, evidencia.Version);
         var validacion = new ValidarEvidenciaInboundCommandValidator().Validate(comando);
         validacion.Errors.Should().ContainSingle().Which.PropertyName.Should().Be(nameof(comando.FechasVistas));
 
@@ -747,7 +804,7 @@ public partial class EvidenciasInboundTests
         _serializacionFechas.AntesDeBloquear = () =>
             _lector.Documentos[0] = _lector.Documentos[0] with { FechaEmision = FechasDelOriginal.Emision.AddDays(1) };
 
-        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal), CancellationToken.None);
+        var resultado = await Revalidar().Handle(new(evidencia.Id, FechasDelOriginal, evidencia.Version), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         evidencia.Estado.Should().Be(EstadoAcreditacion.Rechazada);
@@ -775,10 +832,13 @@ public partial class EvidenciasInboundTests
         var lista = await Lista("GestorCae", _cliente).Handle(new(_contrato.Id), CancellationToken.None);
         var dto = lista.Should().ContainSingle().Subject;
         dto.Id.Should().Be(evidencia.Id);
+        dto.Version.Should().Be(evidencia.Version);
         dto.TieneArchivo.Should().BeTrue();
         dto.TipoDocumentoNombre.Should().Be("Formación PRL");
         typeof(EvidenciaInboundDto).GetProperties().Select(p => p.Name).Should().NotContain("ArchivoUrl");
-        (await PorId("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None))!.Id.Should().Be(evidencia.Id);
+        var detalle = await PorId("GestorCae", _cliente).Handle(new(evidencia.Id), CancellationToken.None);
+        detalle!.Id.Should().Be(evidencia.Id);
+        detalle.Version.Should().Be(evidencia.Version);
     }
 
     // --- Demo mínima (DECISION_LOG 2026-11-17, opción b): Rechazar con rechazo inicial y la cola de validación ---
