@@ -73,7 +73,7 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Sin_linea_Inbound_el_comando_se_deniega_en_la_puerta_y_no_se_persiste_nada()
     {
-        var resultado = await EnviarComoAdministradorAsync(_tce.Id);
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, beneficiariosVisibles: []);
 
         resultado.EsFallido.Should().BeTrue();
         resultado.Error.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo,
@@ -86,7 +86,7 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
     {
         await SembrarLineaAsync(_tce.Id, dadaDeBaja: false);
 
-        var resultado = await EnviarComoAdministradorAsync(_tce.Id);
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, beneficiariosVisibles: [_tce.Id]);
 
         resultado.EsExitoso.Should().BeTrue(resultado.EsFallido ? $"código: {resultado.Error.Codigo}" : string.Empty);
         (await ContarFilasAsync(_tce.Id)).Should().Be((1, 1),
@@ -98,7 +98,7 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
     {
         await SembrarLineaAsync(_tce.Id, dadaDeBaja: true);
 
-        var resultado = await EnviarComoAdministradorAsync(_tce.Id);
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, beneficiariosVisibles: [_tce.Id]);
 
         resultado.Error.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo);
         (await ContarFilasAsync()).Should().Be((0, 0));
@@ -109,17 +109,35 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
     {
         await SembrarLineaAsync(_otro.Id, dadaDeBaja: false);
 
-        var resultado = await EnviarComoAdministradorAsync(_tce.Id);
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, beneficiariosVisibles: []);
 
         resultado.Error.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo,
             "la línea de otro Tenant no la ve la RLS ni la consulta, que filtra por el Tenant activo");
         (await ContarFilasAsync()).Should().Be((0, 0));
     }
 
-    private async Task<Result> EnviarComoAdministradorAsync(Guid tenantId)
+    private async Task<Result> EnviarComoAdministradorAsync(Guid tenantId, Guid[] beneficiariosVisibles)
     {
         await using var servicios = ComponerAplicacion(tenantId);
         await using var ambito = servicios.CreateAsyncScope();
+        var contexto = Assert.IsType<CaeManagerDbContext>(ambito.ServiceProvider.GetRequiredService<ILineaInboundQueryContext>());
+        // Mantenemos abierta la conexión de la puerta hasta que termine el comando.
+        await contexto.Database.OpenConnectionAsync();
+        (await contexto.Database.SqlQueryRaw<string>(
+            """SELECT session_user::text || '/' || current_user::text AS "Value" """).SingleAsync())
+            .Should().Be("cae_app_runtime/cae_app_runtime");
+        (await contexto.Database.SqlQuery<bool>($"""
+            SELECT COALESCE(public.app_ctx_valido()
+                AND public.app_ctx_tenant_id() = {tenantId}
+                AND public.app_ctx_tenant_origen_id() = {tenantId}
+                AND public.app_ctx_usuario_id() = {_administrador}, false) AS "Value"
+            """).SingleAsync()).Should().BeTrue("la sesión debe acreditar al Administrador y al Tenant TCE de origen");
+
+        // Sin el filtro global de EF ni el predicado por Tenant beneficiario de la puerta, solo actúa la RLS.
+        (await contexto.Database.SqlQueryRaw<Guid>(
+            """SELECT "TenantId" AS "Value" FROM public."ProductosContratados" """).ToListAsync())
+            .Should().BeEquivalentTo(beneficiariosVisibles);
+
         return await ambito.ServiceProvider.GetRequiredService<ISender>().Send(
             new CambiarInterruptorCadenaInboundCommand(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, VersionEsperada: 0));
     }
