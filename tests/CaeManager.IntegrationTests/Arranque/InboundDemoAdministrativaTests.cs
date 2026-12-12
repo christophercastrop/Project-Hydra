@@ -290,6 +290,26 @@ public class InboundDemoAdministrativaNegativasTests
             fecha: hoy.AddDays(-1), hoy: hoy);
     }
 
+    // Mutación S03: incluir el lote de volumen desde la vía administrativa de la demo.
+    [Fact]
+    public async Task Un_nombre_de_volumen_sin_marcador_no_bloquea_la_demo_administrativa()
+    {
+        await using var arnes = await ArnesPilotoOutbound.CrearAsync();
+        await CrearTenantAsync(arnes, InboundVolumenSeeder.NombreTenantTce, conMarcador: false);
+        var directorio = Directory.CreateTempSubdirectory("inbound-demo-credenciales-").FullName;
+        try
+        {
+            var resultado = await InboundDemoAdministrativaFixture.SembrarEnAsync(
+                arnes, InboundDemoAdministrativaFixture.Opciones(directorio), NullLogger.Instance);
+            resultado.Discrepancias.Should().BeEmpty();
+            resultado.Tenants.Select(t => t.Nombre).Should().BeEquivalentTo(InboundDemoSeeder.NombresTenants);
+        }
+        finally
+        {
+            Directory.Delete(directorio, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Una_cuenta_del_lote_que_pertenece_a_otro_Tenant_se_niega_sin_escribir()
     {
