@@ -61,6 +61,13 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
             t.HasCheckConstraint(
                 "CK_ContratosAcceso_PaisEmpresaContratista",
                 $"\"{nameof(ContratoAcceso.PaisEmpresaContratista)}\" IS NULL OR \"{nameof(ContratoAcceso.PaisEmpresaContratista)}\" ~ '^[A-Z]{{2}}$'");
+            // B-06: el contacto de la Empresa contratista va entero o no va (los contratos anteriores no lo tienen), y nunca en
+            // blanco: el dominio recorta y exige los dos (ContratoAcceso.EstablecerContacto).
+            t.HasCheckConstraint(
+                "CK_ContratosAcceso_ContactoCompleto",
+                $"(\"{nameof(ContratoAcceso.ContactoNombre)}\" IS NULL) = (\"{nameof(ContratoAcceso.ContactoCorreo)}\" IS NULL) " +
+                $"AND (\"{nameof(ContratoAcceso.ContactoNombre)}\" IS NULL OR \"{nameof(ContratoAcceso.ContactoNombre)}\" ~ '[^[:space:]]') " +
+                $"AND (\"{nameof(ContratoAcceso.ContactoCorreo)}\" IS NULL OR \"{nameof(ContratoAcceso.ContactoCorreo)}\" ~ '[^[:space:]]')");
         });
         builder.HasKey(c => c.Id);
 
@@ -74,6 +81,8 @@ public class ContratoAccesoConfiguration : IEntityTypeConfiguration<ContratoAcce
         builder.Property(c => c.PropiaActividad).HasConversion<string>().HasMaxLength(30);
         builder.Property(c => c.MotivoCupo).HasMaxLength(CondicionesContratoAcceso.LongitudMaximaMotivoCupo);
         builder.Property(c => c.PaisEmpresaContratista).HasMaxLength(ContratoAcceso.LongitudPais);
+        builder.Property(c => c.ContactoNombre).HasMaxLength(ContratoAcceso.LongitudMaximaContactoNombre);
+        builder.Property(c => c.ContactoCorreo).HasMaxLength(ContratoAcceso.LongitudMaximaContactoCorreo);
         builder.Ignore(c => c.Condiciones);
 
         // Cascade y no Restrict: la única vía que borra un contrato es la retirada de un Tenant de demostración
