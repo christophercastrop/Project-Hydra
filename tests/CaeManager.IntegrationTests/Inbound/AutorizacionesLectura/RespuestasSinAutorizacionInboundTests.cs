@@ -175,8 +175,11 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         var rol = await db.Roles.Where(r => r.Name == Roles.ControlAcceso).Select(r => r.Id).SingleAsync();
         db.Users.Add(new ApplicationUser
         {
-            Id = _porteroTce, TenantId = _contrato.TenantId, NombreCompleto = "Cuenta de portería",
-            UserName = "porteria@caemanager.local", NormalizedUserName = "PORTERIA@CAEMANAGER.LOCAL",
+            Id = _porteroTce,
+            TenantId = _contrato.TenantId,
+            NombreCompleto = "Cuenta de portería",
+            UserName = "porteria@caemanager.local",
+            NormalizedUserName = "PORTERIA@CAEMANAGER.LOCAL",
         });
         db.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _porteroTce, RoleId = rol });
         var actividad = new ActividadCatalogo("prueba-equivalencia", "Mantenimiento de equipos");
