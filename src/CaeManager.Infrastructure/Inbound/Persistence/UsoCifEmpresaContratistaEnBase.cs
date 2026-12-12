@@ -92,11 +92,13 @@ internal static class BloqueoContratosAcceso
 {
     /// <summary>
     /// El carné (<c>CredencialAccesoRepository.ConVigenciaBloqueadaAsync</c>): FOR SHARE del contrato de la instantánea y de
-    /// todos los del Tenant TCE en los que el Trabajador tiene una evidencia en cualquier estado, que son los únicos que pueden
-    /// llegar a sostener la credencial (A-3: confirmar una asignación toma FOR NO KEY UPDATE del contrato y espera). Después,
-    /// FOR SHARE de los Centros de esos contratos, que espera a la baja lógica (un UPDATE) y la hace esperar (A-4). Siempre en
-    /// ese orden, contratos y luego Centros, y por Id. Residuo: una evidencia registrada y aceptada en otro contrato durante
-    /// la espera no queda bloqueada (el INSERT solo toma FOR KEY SHARE del contrato).
+    /// todos los del Tenant TCE en los que el Trabajador tiene una evidencia en cualquier estado (A-3): confirmar una
+    /// asignación en cualquiera de ellos toma FOR NO KEY UPDATE del contrato y espera al COMMIT. Después, FOR SHARE de los
+    /// Centros de esos contratos, que espera a la baja lógica (un UPDATE) y la hace esperar (A-4). Siempre en ese orden,
+    /// contratos y luego Centros, y por Id. Residuo declarado: un contrato puede empezar a sostener la credencial durante la
+    /// espera sin un bloqueo que choque con FOR SHARE si se valida una evidencia suya que estaba Rechazada (solo bloquea el
+    /// Documento), si se registra y acepta en él una evidencia nueva o si se da de alta una Participación (el INSERT solo
+    /// toma FOR KEY SHARE del contrato). Equivale al orden «regenerar y después validar», no a una anomalía de serialización.
     /// </summary>
     internal static async Task TomarDelCarneAsync(
         CaeManagerDbContext dbContext, Guid contratoId, Guid tenantOrigenId, Guid trabajadorId, CancellationToken cancellationToken)

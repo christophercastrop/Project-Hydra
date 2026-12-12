@@ -38,8 +38,9 @@ public partial class LecturaInboundBajoRuntimeTests
     public enum CorteDeVigencia { Retirada, Cierre, Rechazo, BajaCentro }
 
     /// <summary>
-    /// A-4 (DECISION_LOG 2026-12-12): con el Centro del contrato ya dado de baja, la instantánea no lo cuenta como contrato que
-    /// permita emitir (<c>CentrosVigentes</c> traducido a SQL bajo runtime) y la emisión no llega al guardado.
+    /// A-4 (DECISION_LOG 2026-12-12): con el Centro del contrato ya dado de baja, la emisión no llega al guardado. Lo frenan la
+    /// instantánea (<c>CentrosVigentes</c>) y la relectura bajo bloqueo; esta prueba solo fija que las dos se traducen y corren
+    /// bajo runtime. Que la instantánea sola lo frene lo fija la prueba unitaria de <c>CredencialesAccesoTests</c>.
     /// </summary>
     [Fact]
     public async Task EmisionCredencialConcurrente_con_el_Centro_ya_dado_de_baja_no_emite()

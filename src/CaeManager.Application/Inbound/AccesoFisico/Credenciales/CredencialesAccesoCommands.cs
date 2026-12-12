@@ -170,8 +170,8 @@ public class RegenerarCredencialCommandHandler(
     {
         // Tras la espera puede haber cambiado la cartera o haberse confirmado otra asignación. El contrato de la
         // instantánea ya se comprobó bajo bloqueo. Los demás llegan leídos con los contratos del Trabajador bloqueados
-        // (ConVigenciaBloqueadaAsync), así que no se confirma otra hasta el COMMIT. Comprobar evidencia y visibilidad en una
-        // sola consulta.
+        // (ConVigenciaBloqueadaAsync), así que en ellos no se confirma otra asignación hasta el COMMIT (residuo declarado en
+        // BloqueoContratosAcceso.TomarDelCarneAsync). Comprobar evidencia y visibilidad en una sola consulta.
         if (otrosContratosAsignados.Count > 0)
         {
             var conAceptada = evidenciasContext.EvidenciasInbound.Where(EvidenciasInboundProyeccion.AceptadaEnConsulta)
