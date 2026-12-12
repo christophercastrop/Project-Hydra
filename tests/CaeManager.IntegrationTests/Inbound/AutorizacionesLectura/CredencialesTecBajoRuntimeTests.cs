@@ -49,7 +49,7 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     private readonly Guid _usuarioTec = Guid.NewGuid();
     private readonly Guid _usuarioOtroTec = Guid.NewGuid();
     private readonly Guid _gestorTce = Guid.NewGuid();
-    private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
+    private DateOnly _hoy;
 
     // Trabajadores de su Tenant TEC: la credencial del Tenant TCE los nombra sin FK, y la función solo devuelve credenciales
     // de un Trabajador del Tenant TEC del contexto que existe y no está eliminado ni anonimizado
@@ -79,6 +79,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(_tce.Id);
         await contexto.Database.MigrateAsync();
+        _hoy = DiaDeNegocio.De(await contexto.Database.SqlQueryRaw<DateTime>(
+            """SELECT pg_catalog.now() AS "Value" """).SingleAsync());
         contexto.Tenants.AddRange(_tce, _tec, _otroTec);
 
         var cliente = Empresa.CrearComoCliente("Cliente empresarial de Delta Sur", "B10380186", false, null, null);
@@ -180,6 +182,13 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
+        return await LeerAsignaciones(transaccion, tenantFirmado, centro);
+    }
+
+    private async Task<IReadOnlyList<AsignacionIndividualConfirmada>> LeerAsignaciones(
+        NpgsqlTransaction transaccion, Guid tenantFirmado, Guid? centro = null)
+    {
+        var conexion = transaccion.Connection!;
         await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenantFirmado, tenantOrigenId: tenantFirmado,
             usuarioId: _gestorTce, local: true, transaccion: transaccion);
         var tenant = new TenantActualAmbiental { TenantId = tenantFirmado };
@@ -238,21 +247,63 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     [InlineData(-1)]  // después del cierre real
     public async Task Al_finalizar_el_contrato_ni_la_lectura_TCE_ni_el_carne_lo_dan_sea_cual_sea_el_dia_del_cierre(int diasHastaCierre)
     {
+        await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await runtime.OpenAsync();
+        await using var lectura = await runtime.BeginTransactionAsync();
+        var hoy = await DiaDeLecturaAsync(lectura);
         var asignacionSinFin = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
         var asignacionConFin = new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin);
-        (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionConFin], "control de partida");
-        (await CentrosDelCarneAsync()).Should().BeEquivalentTo([_centroSinFin, _centroConFin], "control de partida");
+        (await LeerAsignaciones(lectura, _tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionConFin], "control de partida");
+        (await CentrosDelCarneAsync(lectura)).Should().BeEquivalentTo([_centroSinFin, _centroConFin], "control de partida");
 
         await using (var tce = Contexto(_tce.Id))
         {
-            (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoConFin)).Finalizar(_hoy.AddDays(diasHastaCierre));
+            (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoConFin)).Finalizar(hoy.AddDays(diasHastaCierre));
             await tce.SaveChangesAsync();
         }
 
-        (await LeerAsignaciones(_tce.Id)).Should().Equal([asignacionSinFin],
+        (await LeerAsignaciones(lectura, _tce.Id)).Should().Equal([asignacionSinFin],
             "la aptitud no cuenta un contrato Finalizado, tampoco el día de su cierre real ni antes");
-        (await CentrosDelCarneAsync()).Should().Equal([_centroSinFin],
+        (await CentrosDelCarneAsync(lectura)).Should().Equal([_centroSinFin],
             "el Centro cuyo único contrato con asignación se finaliza sale del carné el mismo día en las dos lecturas");
+    }
+
+    // Las dos funciones usan now(), constante en la transacción incluso si se cruza la medianoche de Madrid.
+    // En READ COMMITTED cada lectura ve los cambios ya confirmados desde la conexión de siembra.
+    private static async Task<DateOnly> DiaDeLecturaAsync(NpgsqlTransaction lectura)
+    {
+        await using var comando = new NpgsqlCommand("SELECT pg_catalog.now()", lectura.Connection, lectura);
+        return DiaDeNegocio.De((DateTime)(await comando.ExecuteScalarAsync())!);
+    }
+
+    [Theory]
+    [InlineData(Funcion)]
+    [InlineData(FuncionAsignacionesTce)]
+    public async Task El_dia_del_cierre_cambia_a_medianoche_de_Madrid_aunque_en_UTC_siga_siendo_ayer(string firma)
+    {
+        await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await runtime.OpenAsync();
+        await using var lectura = await runtime.BeginTransactionAsync();
+        var funcion = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(runtime, lectura, firma));
+
+        // Evaluamos la expresión instalada de v_hoy sustituyendo solo el reloj, sin redefinir la función.
+        var asignacion = funcion.Definicion.Split('\n').Select(l => l.Trim())
+            .Single(l => l.StartsWith("v_hoy ", StringComparison.Ordinal) && l.Contains(":="));
+        var expresion = asignacion.Split(":=")[1].Trim().TrimEnd(';');
+        expresion.Should().Contain("pg_catalog.now()");
+        await using var comando = new NpgsqlCommand(
+            "SELECT " + expresion.Replace("pg_catalog.now()", "@instante"), runtime, lectura);
+        var medianoche = DiaDeNegocio.InicioEnUtc(_hoy);
+        DateOnly.FromDateTime(medianoche).Should().Be(_hoy.AddDays(-1));
+        foreach (var instante in new[] { medianoche.AddSeconds(-1), medianoche })
+        {
+            comando.Parameters.Clear();
+            comando.Parameters.AddWithValue("instante", instante);
+            await using var lector = await comando.ExecuteReaderAsync();
+            (await lector.ReadAsync()).Should().BeTrue();
+            lector.GetFieldValue<DateOnly>(0).Should().Be(DiaDeNegocio.De(instante),
+                $"{firma} debe cambiar de día al empezar el día de negocio");
+        }
     }
 
     // Un contrato Activo con cierre real solo lo deja el relevo azul/verde (la versión anterior de Cerrar no conoce el
@@ -265,7 +316,10 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     [InlineData(40)]  // cierre real posterior al fin contratado: manda el fin contratado
     public async Task Un_Activo_con_cierre_real_da_acceso_hasta_ese_dia_inclusive_en_las_dos_lecturas(int diasHastaCierre)
     {
-        var cierre = _hoy.AddDays(diasHastaCierre);
+        await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await runtime.OpenAsync();
+        await using var lectura = await runtime.BeginTransactionAsync();
+        var cierre = (await DiaDeLecturaAsync(lectura)).AddDays(diasHastaCierre);
         foreach (var contrato in new[] { _contratoSinFin, _contratoConFin })
         {
             await AlterarComoPropietarioAsync(
@@ -273,8 +327,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
                 contrato);
         }
 
-        var asignaciones = await LeerAsignaciones(_tce.Id);
-        var carne = (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Where(f => f.CredencialId == _credencialConCarne).ToList();
+        var asignaciones = await LeerAsignaciones(lectura, _tce.Id);
+        var carne = (await LeerComoRuntimeAsync(lectura, _tec.Id, _usuarioTec)).Where(f => f.CredencialId == _credencialConCarne).ToList();
         if (diasHastaCierre < 0)
         {
             asignaciones.Should().BeEmpty("pasado el cierre real el contrato no da acceso");
@@ -292,8 +346,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
             "el menor entre el fin contratado y el cierre real, antes de agregar por Centro");
     }
 
-    private async Task<List<Guid>> CentrosDelCarneAsync() =>
-        (await LeerComoRuntimeAsync(_tec.Id, _usuarioTec)).Where(f => f.CredencialId == _credencialConCarne)
+    private async Task<List<Guid>> CentrosDelCarneAsync(NpgsqlTransaction transaccion) =>
+        (await LeerComoRuntimeAsync(transaccion, _tec.Id, _usuarioTec)).Where(f => f.CredencialId == _credencialConCarne)
             .Select(f => f.CentroId).ToList();
 
     [Fact]
@@ -531,13 +585,17 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
     public async Task El_Up_y_el_Down_de_la_alineacion_con_la_aptitud_cambian_solo_el_predicado_del_cierre_real()
     {
         var migracion = new AlineaCierreRealLecturasInboundConAptitud();
+        await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await runtime.OpenAsync();
+        await using var lectura = await runtime.BeginTransactionAsync();
+        var hoy = await DiaDeLecturaAsync(lectura);
         await using (var tce = Contexto(_tce.Id))
         {
-            (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoConFin)).Finalizar(_hoy);
+            (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoConFin)).Finalizar(hoy);
             await tce.SaveChangesAsync();
         }
         await AlterarComoPropietarioAsync(
-            $"""UPDATE public."ContratosAcceso" SET "FechaCierreReal" = DATE '{_hoy:yyyy-MM-dd}' WHERE "Id" = @contrato AND "Estado" = 'Activo'""",
+            $"""UPDATE public."ContratosAcceso" SET "FechaCierreReal" = DATE '{hoy:yyyy-MM-dd}' WHERE "Id" = @contrato AND "Estado" = 'Activo'""",
             _contratoSinFin);
         var asignacionSinFin = new AsignacionIndividualConfirmada(_conCarne, _contratoSinFin, _centroSinFin);
         var asignacionFinalizada = new AsignacionIndividualConfirmada(_conCarne, _contratoConFin, _centroConFin);
@@ -555,8 +613,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
         var qrAlineado = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
         var tceAlineada = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
-        (await LeerAsignaciones(_tce.Id)).Should().Equal([asignacionSinFin], "Up: el Finalizado no cuenta el día de su cierre");
-        (await CentrosDelCarneAsync()).Should().Equal([_centroSinFin], "Up: el Activo con cierre real de hoy sale en el carné");
+        (await LeerAsignaciones(lectura, _tce.Id)).Should().Equal([asignacionSinFin], "Up: el Finalizado no cuenta el día de su cierre");
+        (await CentrosDelCarneAsync(lectura)).Should().Equal([_centroSinFin], "Up: el Activo con cierre real de hoy sale en el carné");
 
         await EjecutarAsync(migracion.DownOperations.OfType<SqlOperation>());
         var qrAnterior = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
@@ -565,9 +623,9 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         tceAnterior.Definicion.Should().NotBe(tceAlineada.Definicion);
         (qrAnterior with { Definicion = "" }).Should().Be(qrAlineado with { Definicion = "" }, "el Down no toca propietario ni privilegios");
         (tceAnterior with { Definicion = "" }).Should().Be(tceAlineada with { Definicion = "" }, "el Down no toca propietario ni privilegios");
-        (await LeerAsignaciones(_tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionFinalizada],
+        (await LeerAsignaciones(lectura, _tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionFinalizada],
             "Down: la lectura del Tenant TCE vuelve a dar el Finalizado el día de su cierre real");
-        (await CentrosDelCarneAsync()).Should().BeEmpty("Down: el carné vuelve a excluir el Activo con cierre real");
+        (await CentrosDelCarneAsync(lectura)).Should().BeEmpty("Down: el carné vuelve a excluir el Activo con cierre real");
 
         await EjecutarAsync(migracion.UpOperations.OfType<SqlOperation>());
         (await FuncionEnCatalogoAsync(conexion, null, Funcion)).Should().Be(qrAlineado);
@@ -576,8 +634,8 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         {
             definicion.Should().Contain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
         }
-        (await LeerAsignaciones(_tce.Id)).Should().Equal([asignacionSinFin]);
-        (await CentrosDelCarneAsync()).Should().Equal([_centroSinFin]);
+        (await LeerAsignaciones(lectura, _tce.Id)).Should().Equal([asignacionSinFin]);
+        (await CentrosDelCarneAsync(lectura)).Should().Equal([_centroSinFin]);
     }
 
     private static async Task<FuncionEnCatalogo?> FuncionEnCatalogoAsync(
@@ -642,6 +700,12 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await conexion.OpenAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
+        return await LeerComoRuntimeAsync(transaccion, tenant, usuario, antes);
+    }
+
+    private async Task<List<Fila>> LeerComoRuntimeAsync(NpgsqlTransaction transaccion, Guid tenant, Guid usuario, string? antes = null)
+    {
+        var conexion = transaccion.Connection!;
         await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario,
             local: true, transaccion: transaccion);
 
