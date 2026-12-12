@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Registrar;
@@ -11,7 +12,9 @@ using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.AccesoFisico;
 using FluentAssertions;
+using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Application.Tests.Inbound.Comercial;
@@ -91,19 +94,22 @@ public class PuertaLineaInboundBehaviorTests
         typeof(IComandoInbound).IsAssignableFrom(typeof(RegistrarSalidaCommand)).Should().BeTrue(
             "control: la salida sigue marcada y pasa la guarda por servicio");
 
-        var (_, llego) = await EjecutarAsync(
-            (RegistrarSalidaCommand)RuntimeHelpers.GetUninitializedObject(typeof(RegistrarSalidaCommand)),
-            Result.Exito(), TenantActivo, sinServicios: true);
+        var exito = Result.Exito(new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Salida,
+            VeredictoRegistroAcceso.Autorizado, Ahora, false));
+        var (respuesta, llego) = await EjecutarAsync(
+            new RegistrarSalidaCommand(null, Guid.NewGuid(), Guid.NewGuid()), exito, TenantActivo, sinServicios: true);
 
         llego.Should().BeTrue();
+        respuesta.Should().BeSameAs(exito);
     }
 
     [Fact]
     public async Task La_entrada_de_porteria_si_se_cierra_sin_la_linea()
     {
+        var exito = Result.Exito(new RegistroAccesoDto(Guid.NewGuid(), TipoRegistroAcceso.Entrada,
+            VeredictoRegistroAcceso.Autorizado, Ahora, false));
         var (respuesta, llego) = await EjecutarAsync(
-            (RegistrarEntradaCommand)RuntimeHelpers.GetUninitializedObject(typeof(RegistrarEntradaCommand)),
-            Result.Exito(), TenantActivo);
+            new RegistrarEntradaCommand(null, Guid.NewGuid(), Guid.NewGuid()), exito, TenantActivo);
 
         llego.Should().BeFalse("la exención es solo de la salida");
         DebeSerLaDenegacionDeLaPuerta(respuesta);
@@ -120,13 +126,26 @@ public class PuertaLineaInboundBehaviorTests
     [MemberData(nameof(ComandosInbound))]
     public async Task Ningun_comando_marcado_llega_al_handler_sin_la_linea_Inbound_vigente(Type tipo)
     {
+        var solicitud = tipo.GetInterfaces().Single(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequest<>));
+        var comprobar = typeof(PuertaLineaInboundBehaviorTests)
+            .GetMethod(nameof(ComprobarDenegacionAsync), BindingFlags.Instance | BindingFlags.NonPublic)!
+            .MakeGenericMethod(tipo, solicitud.GetGenericArguments().Single())
+            .CreateDelegate<Func<Task>>(this);
+        await comprobar();
+    }
+
+    private async Task ComprobarDenegacionAsync<TComando, TRespuesta>()
+        where TComando : IRequest<TRespuesta>
+        where TRespuesta : Result
+    {
         Contratar(OtroTenant);
         Contratar(TenantActivo, LineaProductoContratado.OutboundGestionPropia);
 
-        var (respuesta, llego) = await EjecutarAsync<object, Result>(
-            RuntimeHelpers.GetUninitializedObject(tipo), Result.Exito(), TenantActivo);
+        // El handler nunca debe ejecutarse, por lo que su valor de retorno no se usa.
+        var (respuesta, llego) = await EjecutarAsync<TComando, TRespuesta>(
+            (TComando)RuntimeHelpers.GetUninitializedObject(typeof(TComando)), default!, TenantActivo);
 
-        llego.Should().BeFalse($"{tipo.Name} es del lado del Tenant TCE y el Tenant activo no tiene la línea Inbound");
+        llego.Should().BeFalse($"{typeof(TComando).Name} es del lado del Tenant TCE y el Tenant activo no tiene la línea Inbound");
         DebeSerLaDenegacionDeLaPuerta(respuesta);
     }
 
