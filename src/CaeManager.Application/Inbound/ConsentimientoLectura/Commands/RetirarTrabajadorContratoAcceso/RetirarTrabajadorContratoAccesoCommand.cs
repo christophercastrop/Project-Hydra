@@ -39,6 +39,10 @@ public class RetirarTrabajadorContratoAccesoCommandValidator : AbstractValidator
 /// credencial de acceso del Tenant TCE toman el mismo cerrojo compartido y comprueban la asignación después: o la credencial
 /// espera a que la retirada se confirme y la ve, o la retirada espera a que la credencial se guarde.
 /// </para>
+/// <para>
+/// La subida del Tenant TEC a un requerimiento toma el mismo cerrojo compartido y después FOR SHARE de la asignación
+/// (<see cref="IBloqueoAsignacionTrabajadorContrato"/>). Una retirada anterior ya se ve al revalidar el requerimiento.
+/// </para>
 /// </summary>
 public class RetirarTrabajadorContratoAccesoCommandHandler(
     IAutorizacionInbound autorizacionInbound,

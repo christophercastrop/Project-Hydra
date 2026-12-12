@@ -8,6 +8,8 @@ namespace CaeManager.Application.Tests.Documentos;
 public class DocumentosQueryContextFalso : IDocumentosQueryContext
 {
     public List<Documento> ListaDocumentos { get; } = [];
+    public Task<bool> ExisteDocumentoReservadoAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(ListaDocumentos.Any(d => d.Id == id));
     public List<RevisionIaDocumento> ListaRevisionesIaDocumento { get; } = [];
     public List<AprobacionDocumento> ListaAprobacionesDocumento { get; } = [];
     public List<VerificacionDocumentoOficial> ListaVerificacionesDocumentoOficial { get; } = [];

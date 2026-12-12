@@ -47,6 +47,9 @@ public record RenovarDocumentoCommand(
     /// </summary>
     [JsonIgnore]
     public Guid? DocumentoIdReservado { get; internal init; }
+
+    /// <summary>Quien abre la transacción publica el cambio de documentación después de su COMMIT.</summary>
+    internal bool DifierePublicacion { get; init; }
 }
 
 public class RenovarDocumentoCommandValidator : AbstractValidator<RenovarDocumentoCommand>
@@ -171,9 +174,11 @@ public class RenovarDocumentoCommandHandler(
 
         // Renovar puede sacar de "Vencido" el último documento que bloqueaba el expediente de una visita pendiente. El
         // evento lleva el Id del documento que queda en uso.
-        await publisher.Publish(new DocumentacionCambiadaEvent(nuevo!.Id), cancellationToken);
+        var id = nuevo!.Id;
+        if (!request.DifierePublicacion)
+            await publisher.Publish(new DocumentacionCambiadaEvent(id), cancellationToken);
 
-        return Result.Exito(nuevo.Id);
+        return Result.Exito(id);
     }
 
     /// <summary>
@@ -200,7 +205,8 @@ public class RenovarDocumentoCommandHandler(
         // el reinicio de acreditaciones. Ese bloqueo serializa los cambios de fechas con los veredictos Inbound.
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);
+        if (!request.DifierePublicacion)
+            await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);
 
         return Result.Exito(documento.Id);
     }
