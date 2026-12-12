@@ -109,7 +109,11 @@ namespace CaeManager.Architecture.Tests
             "AnalizarPlantillaDocumentosQuery",
             "AnalizarPlantillaMaestraQuery",
             "AsignarTrabajadorContratoAccesoCommand",
+            // Partida 1 de Inbound: la asignación en lote del drawer «Asignar Trabajadores», el área del singular.
+            "AsignarTrabajadoresContratoAccesoCommand",
             "AsignarTrabajadoresAutorizacionCommand",
+            // B-29: el acuse de la Información del Centro del Tenant TEC es AutorizacionesLectura, como su lista.
+            "AcusarInformacionCentroCommand",
             "BuscarDatosPurgablesCommand",
             "CancelarPurgaCommand",
             "ComprobarAccesoBuzonQuery",
@@ -118,6 +122,8 @@ namespace CaeManager.Architecture.Tests
             "ConectarBuzonMicrosoft365Command",
             "ConfirmarYEnviarPrimerAvisoCommand",
             "CrearLineaWhatsAppCommand",
+            // B-29: la descarga del PDF de la Información del Centro del Tenant TEC, AutorizacionesLectura como su lista.
+            "DescargarInformacionCentroTecQuery",
             "CrearTarifaClienteCommand",
             // B-09b: el consentimiento único del Tenant TEC y la revocación por Tenant TCE son AutorizacionesLectura, como
             // las autorizaciones M1 que sustituyen: fuera del encargo no pleno.
@@ -147,6 +153,8 @@ namespace CaeManager.Architecture.Tests
             "MarcarCobroLiquidacionOperadorCaeCommand",
             "MarcarTenantAvisadoCommand",
             "ObtenerAccesosDocumentosSensiblesQuery",
+            // Partida 1 de Inbound: el detalle del contrato del Tenant TEC con sus asignaciones, el área de su Command.
+            "ObtenerAsignacionesContratoTecQuery",
             "ObtenerAuditoriaIaQuery",
             "ObtenerAuditoriaQuery",
             "ObtenerAutorizacionesLecturaQuery",
@@ -163,6 +171,8 @@ namespace CaeManager.Architecture.Tests
             "ObtenerContactosSeguridadPropuestosQuery",
             "ObtenerHistorialImportacionesQuery",
             "ObtenerIncidenteSeguridadQuery",
+            // B-29: la Información del Centro que lista el Tenant TEC es AutorizacionesLectura, como su carné.
+            "ObtenerInformacionCentroTecQuery",
             // AF-15: los ingresos de los Trabajadores del Tenant TEC leen por una lectura entre Tenants del mismo tipo que el
             // carné y quedan excluidos del encargo no pleno como el resto del área AutorizacionesLectura.
             "ObtenerIngresosTecQuery",

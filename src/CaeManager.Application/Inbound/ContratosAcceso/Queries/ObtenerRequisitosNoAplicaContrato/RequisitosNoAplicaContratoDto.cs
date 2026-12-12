@@ -1,0 +1,68 @@
+using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.Requisitos;
+
+namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
+
+/// <summary>
+/// Los requisitos de un contrato de acceso del Tenant TCE con su «No aplica» vigente (B-11, lectura de B-16).
+/// </summary>
+/// <param name="ContratoCerrado">
+/// Finalizado, Cancelado o Rechazado: Marcar y Editar lo rechazan (<c>NoAplicaRequisitoErrores.ContratoCerrado</c>), así que la
+/// pantalla solo lo enseña.
+/// </param>
+/// <param name="Hoy">El día de negocio de Europe/Madrid con el que se decidió qué «No aplica» está vigente.</param>
+public sealed record RequisitosNoAplicaContratoDto(
+    Guid ContratoAccesoId, bool ContratoCerrado, DateOnly Hoy, IReadOnlyList<RequisitoNoAplicaContratoDto> Requisitos);
+
+/// <summary>
+/// Un requisito de plantilla que alcanza al contrato, por la capa de la que sale. Un mismo tipo de documento puede salir en
+/// varias filas, una por capa que lo pide («Cubre N niveles»): el «No aplica» se marca sobre el requisito de una capa
+/// (<see cref="RequisitoId"/>), no sobre el tipo.
+/// </summary>
+/// <param name="Capa">La plantilla de la que sale: del Centro, de exigencias del Cliente empresarial, de una Actividad o de un riesgo.</param>
+/// <param name="AdmiteNoAplica">
+/// Falso en un N1 (Q-9): el dominio y la base lo rechazan. Es la única regla que el servidor aplica sobre el requisito.
+/// </param>
+/// <param name="NoAplica">
+/// Los «No aplica» vigentes hoy de este requisito en el contrato: como mucho uno para todo el contrato y uno por sujeto concreto
+/// (Q12). Uno con fin hoy (retirado hoy, D-23) sigue vigente hasta mañana y sale. Vacío si no tiene ninguno.
+/// </param>
+public sealed record RequisitoNoAplicaContratoDto(
+    Guid RequisitoId,
+    Guid PlantillaId,
+    TipoPlantillaRequisitos Capa,
+    Guid TipoDocumentoId,
+    string TipoDocumentoNombre,
+    EntidadRequisito Entidad,
+    OrigenRequisito Origen,
+    NivelExigencia NivelOrigen,
+    bool BloqueaAcceso,
+    bool AdmiteNoAplica,
+    IReadOnlyList<NoAplicaVigenteDto> NoAplica);
+
+/// <summary>
+/// Un «No aplica» vigente, con todo lo que <c>EditarNoAplicaRequisitoCommand</c> sustituye (motivo, quién lo autoriza, el
+/// documento de respaldo y el fin) y su <see cref="Version"/> para la concurrencia optimista.
+/// </summary>
+/// <param name="SujetoId">
+/// Nulo: todo el contrato (o la Empresa contratista en un requisito de Empresa). Si no, un Trabajador o un vehículo o máquina,
+/// según la <see cref="RequisitoNoAplicaContratoDto.Entidad"/> del requisito. El sujeto vive en el Tenant TEC: el Tenant TCE
+/// no tiene su nombre.
+/// </param>
+/// <param name="VigenteDesde">Desde que se marca (Q11; DL 2026-11-25): editar no lo cambia.</param>
+/// <param name="VigenteHasta">Último día en que vale, o nulo si es permanente.</param>
+/// <param name="DocumentoRespaldoTipoNombre">
+/// El tipo del Documento de respaldo registrado, resuelto por Id aunque después se haya sustituido; nulo si ya no se lee
+/// (eliminado). No depende de que el Documento siga siendo elegible ni de que el contrato siga abierto.
+/// </param>
+public sealed record NoAplicaVigenteDto(
+    Guid ExcepcionId,
+    Guid Version,
+    Guid? SujetoId,
+    string Motivo,
+    string AutorizadoPorNombre,
+    string AutorizadoPorCargo,
+    Guid DocumentoRespaldoId,
+    DateOnly VigenteDesde,
+    DateOnly? VigenteHasta,
+    string? DocumentoRespaldoTipoNombre = null);

@@ -159,7 +159,8 @@ public class EditarEmpresaCifContratoVinculadoTests
     public async Task Una_participacion_vinculada_y_dada_de_baja_no_bloquea()
     {
         var contrato = ContratoDeOtraConParticipacionVinculada(out var participacion);
-        participacion.MarcarComoEliminado(Guid.NewGuid());
+        // Simula una fila eliminada por SQL con el rol propietario: la aplicación no puede producirla.
+        typeof(EntidadBase).GetProperty(nameof(EntidadBase.EstaEliminado))!.SetValue(participacion, true);
 
         var resultado = await Ejecutar(new UsoCifEmpresaContratistaEnMemoria(contrato), CifNuevo);
 

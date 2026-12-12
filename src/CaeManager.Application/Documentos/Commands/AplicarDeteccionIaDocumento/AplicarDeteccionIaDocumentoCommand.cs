@@ -159,6 +159,8 @@ public class AplicarDeteccionIaDocumentoCommandHandler(
             : null;
         auditoria?.RegistrarDecisionHumana(DecisionHumanaIa.ConfirmadaManual, usuarioId.Value);
 
+        // También en la aceptación en bloque, el UPDATE de EF retiene el bloqueo de fila del Documento hasta
+        // confirmar la revisión. Es la misma fila que bloquean los veredictos Inbound.
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         await publisher.Publish(new DocumentacionCambiadaEvent(revision.DocumentoId), cancellationToken);

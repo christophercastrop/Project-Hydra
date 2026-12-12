@@ -485,8 +485,6 @@
         "jerga-de-producto-en-pantalla"
       ],
       "ficheros": [
-        "src/CaeManager.Web/Features/Inbound/Plataforma/Recursos/TextosAltaTenantTce.resx",
-        "src/CaeManager.Web/Features/Inbound/Plataforma/Recursos/TextosAltaTenantTce.ca-ES.resx",
         "src/CaeManager.Application/Inbound/Comercial/Commands/ContratarLineaInbound/ContratarLineaInboundCommand.cs",
         "src/CaeManager.Application/Inbound/Comercial/Commands/CorregirLineaInbound/CorregirLineaInboundCommand.cs",
         "src/CaeManager.Application/Inbound/Comercial/Commands/DarDeBajaLineaInbound/DarDeBajaLineaInboundCommand.cs",
@@ -494,7 +492,7 @@
       ],
       "claves": null,
       "contexto": "acceso de plataforma",
-      "motivo": "Pantallas y comandos que solo usa un Actor de Plataforma TALVEG (plano 3) para dar de alta, corregir o dar de baja la línea Inbound de un Tenant TCE, y la vía de acceso «Asignación de operación» de su panel de privilegios: no es usuario final y necesita el vocabulario canónico (Tenant TCE, Tenant propietario, Asignación de Operación) para no confundir los planos. Auditoría de pantallas del 2026-11-19, § 6.2: «puede conservar el vocabulario canónico; no es usuario final»."
+      "motivo": "Pantallas y comandos que solo usa un Actor de Plataforma TALVEG (plano 3) para dar de alta, corregir o dar de baja la línea Inbound de un Tenant TCE (sus mensajes de error ya no llegan a la pantalla: ésta los traduce por código a TextosAltaTenantTce), y la vía de acceso «Asignación de operación» de su panel de privilegios: no es usuario final y necesita el vocabulario canónico (Tenant TCE, Tenant propietario, Asignación de Operación) para no confundir los planos. Auditoría de pantallas del 2026-11-19, § 6.2: «puede conservar el vocabulario canónico; no es usuario final»."
     },
     {
       "id": "nombre-de-hoja-del-libro-de-importacion",
@@ -569,19 +567,6 @@
       "claves": null,
       "contexto": "rótulos de la bandeja de Comunicaciones",
       "motivo": "La misma decisión del 2026-11-11 (E24) para el marcado de la página de la bandeja: el filtro, «Sin Cliente empresarial asignado», «Asignar Cliente empresarial…» y el panel «Contexto del Cliente empresarial». «Sin Cliente empresarial asignado» y «Asignar Cliente empresarial…» viven ahora en CabeceraConversacion.razor, la cabecera que se extrajo de la página sin cambiar esos textos. Un .razor no tiene claves, así que la excepción cubre el fichero entero."
-    },
-    {
-      "id": "tenant-en-alta-tenant-tce",
-      "prohibidos": [
-        "tenant-a-secas"
-      ],
-      "ficheros": [
-        "src/CaeManager.Web/Features/Inbound/Plataforma/Recursos/TextosAltaTenantTce.resx",
-        "src/CaeManager.Web/Features/Inbound/Plataforma/Recursos/TextosAltaTenantTce.ca-ES.resx"
-      ],
-      "claves": null,
-      "contexto": "acceso de plataforma",
-      "motivo": "Pantalla de Plataforma (tarjeta 31, /plataforma/inbound/alta-tenant-tce, kicker «Plataforma · Tenants») que solo opera dentro de una Sesión Privilegiada de Aprovisionamiento: la abre un Actor de Plataforma TALVEG (plano 3), cuyo objeto de trabajo es el Tenant como tal (Tenant TCE, Tenant beneficiario del Producto Contratado). Mismo criterio que tenant-en-pagina-de-plataforma; el rótulo «Alta del Tenant TCE» es el de la maqueta AltaTenantTCE.dc.html."
     },
     {
       "id": "tenant-en-pagina-de-plataforma",

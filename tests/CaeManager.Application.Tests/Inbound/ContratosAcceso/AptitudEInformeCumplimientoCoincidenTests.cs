@@ -26,7 +26,10 @@ namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
 /// cuentan lo mismo porque los dos usan <c>ValoradorRequisitoInbound</c>, que resuelve los requisitos por capas (B-15a y B-15b:
 /// Actividades y riesgos Validados del contrato, país de la Empresa contratista y ajustes «Modificar» e «Incluir»). Cada caso
 /// monta un escenario y comprueba, con los mismos datos, el estado del Trabajador, el recuento del informe y que el Trabajador es
-/// Apto (o en tolerancia) si y solo si el informe no cuenta nada que no esté al día. Los datos son ficticios.
+/// Apto (o en tolerancia) si y solo si el informe no cuenta nada que no esté al día. Precondición: el Trabajador tiene la
+/// Asignación individual confirmada y vigente (la siembra <c>Dar</c>). Sin ella la aptitud no da fila y el informe, que
+/// valora requisitos y no asignaciones, puede contarlo al día: ese caso queda fuera de esta propiedad.
+/// Los datos son ficticios.
 /// </summary>
 public class AptitudEInformeCumplimientoCoincidenTests
 {
@@ -388,13 +391,16 @@ public class AptitudEInformeCumplimientoCoincidenTests
             _contrato.Id, requisito, sujeto, "No subirá a la plataforma elevadora", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(),
             _usuario, new DateOnly(2026, 11, 1), null, new DateOnly(2026, 11, 1)));
 
-    private void Dar(TipoDocumento tipo, DateOnly emision) =>
+    private void Dar(TipoDocumento tipo, DateOnly emision)
+    {
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, _pilar);
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia(_contrato.Id, _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id, new EvidenciaInbound.Sujeto(_pilar, "Pilar Sanjuán Aznar", "12345678Z"),
             emision, null, soloConclusionAptitud: false, null,
             new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
             _usuario, Ahora.UtcDateTime));
+    }
 
     private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
     {

@@ -35,8 +35,16 @@ public static class ConcurrenciaOptimista
         if (versionEsperada == Guid.Empty || entidad.Version == versionEsperada)
             return null;
 
-        return Error.Crear(
+        return Conflicto(nombreParaElUsuario);
+    }
+
+    /// <summary>
+    /// El mismo error, para quien compara lo visto en pantalla con otra cosa que la
+    /// versión (por ejemplo, las fechas de un Documento original de otro Tenant, que no
+    /// expone su versión).
+    /// </summary>
+    public static Error Conflicto(string nombreParaElUsuario) =>
+        Error.Crear(
             CodigoConflicto,
             $"Otra persona modificó {nombreParaElUsuario} mientras lo editabas. Vuelve a abrirlo para ver los cambios y aplica los tuyos de nuevo.");
-    }
 }

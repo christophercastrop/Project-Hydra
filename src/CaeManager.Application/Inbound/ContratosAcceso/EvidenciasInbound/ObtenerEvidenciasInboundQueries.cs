@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 
 // Lecturas de las evidencias del Tenant del Cliente empresarial: no tocan el otro Tenant (son copias propias) y siguen
-// después de una revocación. La autoridad es la de LecturaInboundAutoridad sobre el contrato; null = no encontrado, sin
+// después de una revocación, de una retirada o de un rechazo de la asignación (EvidenciasInboundProyeccion). La autoridad es la de LecturaInboundAutoridad sobre el contrato; null = no encontrado, sin
 // distinguir contrato invisible, rol que no valida o evidencia inexistente. La referencia del archivo copiado no sale.
 
 [AreaDelEncargo("ContratosAcceso")]
@@ -59,6 +59,17 @@ public class ObtenerEvidenciaInboundPorIdQueryHandler(
     }
 }
 
+/// <summary>
+/// La proyección de las copias de evidencia a su DTO.
+/// <para>
+/// <b>Conservación del DNI (normativo).</b> La copia conserva el nombre y el documento de identidad completo del
+/// Trabajador (<c>SujetoDocumentoIdentidad</c>) y se proyecta sin enmascarar, también cuando la asignación del Trabajador
+/// al contrato se retira o se rechaza después de validar. Es la conservación decidida para la revocación del
+/// consentimiento (Q-4 (a), P-5, DN-4 (b), R-13), extendida a la retirada y al rechazo de la asignación por decisión de
+/// Chris del 2026-12-10 (R3-01). No se enmascara nada aquí. El plazo de retención de estas copias sigue pendiente de
+/// DI-11.
+/// </para>
+/// </summary>
 internal static class EvidenciasInboundProyeccion
 {
     /// <summary>

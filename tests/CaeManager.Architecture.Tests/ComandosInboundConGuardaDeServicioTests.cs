@@ -12,7 +12,9 @@ namespace CaeManager.Architecture.Tests;
 /// (<see cref="ICommandBase"/>) de <c>CaeManager.Application.Inbound</c> lleva <see cref="IComandoInbound"/>, salvo los
 /// de <see cref="Exentos"/> con su motivo; ninguno de fuera lo lleva; y la guarda que lo comprueba
 /// (<see cref="GuardaPorServicioBehavior{TRequest,TResponse}"/>) está registrada en el pipeline. Así un comando Inbound
-/// nuevo no puede ejecutarse con papel Outbound por olvido.
+/// nuevo no puede ejecutarse con papel Outbound por olvido. El mismo marcador lo somete a la puerta por producto de
+/// Inbound (ADR-013 N-5, <c>PuertaLineaInboundBehavior</c>; su registro lo vigila <see cref="PuertaLineaInboundEnElPipelineTests"/>):
+/// sin él, también se ejecutaría en un Tenant sin la línea Inbound vigente.
 ///
 /// <para>
 /// Mide por reflexión sobre el ensamblado compilado, no sobre el texto. Lo que no demuestra: que la guarda falle cerrada
@@ -47,6 +49,8 @@ public class ComandosInboundConGuardaDeServicioTests
             "Lado del Tenant TEC (DN-2): del marcador lo eximió que también lo hacía el Operador CAE externo que lo opera en Outbound, y la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec; desde B9-2 exige además rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, así que el Operador CAE externo ya no lo hace",
         ["CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec.SubirDocumentoRequerimientoTecCommand"] =
             "Lado del Tenant TEC (DN-2): lo hace su Administrador propio o el Operador CAE externo que lo opera en Outbound; con el marcador, la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec",
+        ["CaeManager.Application.Inbound.InformacionCentro.AcusarInformacionCentroCommand"] =
+            "Lado del Tenant TEC (DN-2, B-29): acusa la Información del Centro su Administrador propio o el Operador CAE externo que lo opera en Outbound (el acuse guarda su Tenant de origen); con el marcador, la guarda lo negaba con papel Outbound. Lo autoriza IAutorizacionInbound con ParticipanteTec y rol efectivo Administrador",
         ["CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador.DeclararPerfilTrabajadorCommand"] =
             "Lado del Tenant TEC (IN-43a2, D-8): lo declara su Administrador o el del Operador CAE externo Outbound; " +
             "lo autorizan ParticipanteTec y el rol efectivo Administrador; la consulta de cartera se conserva como defensa en profundidad, pero con rol Administrador el alcance es total y no recorta",
@@ -66,6 +70,8 @@ public class ComandosInboundConGuardaDeServicioTests
             "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso.AsignarTrabajadorContratoAccesoCommand"] =
             "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2)",
+        ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso.AsignarTrabajadoresContratoAccesoCommand"] =
+            "Lado del Tenant TEC (DN-2), como AsignarTrabajadorContratoAccesoCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2)",
         ["CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso.RetirarTrabajadorContratoAccesoCommand"] =
             "Lado del Tenant TEC (DN-2), como DarConsentimientoLecturaCommand: AutoridadDecisionTenantTec (ParticipanteTec, sin Sesión Privilegiada ni impersonación, rol efectivo Administrador y cuenta Administrador del propio Tenant TEC, B9-2)",
     };
@@ -93,7 +99,7 @@ public class ComandosInboundConGuardaDeServicioTests
             .ToList();
 
         sinMarcador.Should().BeEmpty(
-            "un comando de Inbound sin IComandoInbound se ejecutaría con papel Outbound; márcalo o exímelo con motivo");
+            "un comando de Inbound sin IComandoInbound se ejecutaría con papel Outbound y sin la línea Inbound vigente; márcalo o exímelo con motivo");
     }
 
     [Fact]

@@ -194,6 +194,15 @@
     /// <summary>Tras «Salir y descartar» del aviso de navegación, además de cerrar el modal (un modal Bloqueante no se cierra: solo se sale guardando).</summary>
     [Parameter] public EventCallback AlDescartarPorNavegacion { get; set; }
 
+    /// <summary>
+    /// La pantalla navega ella misma a otra ruta al cerrarse el modal (se abre por URL y su <see cref="VisibleChanged"/> lleva a la lista
+    /// de la que viene). Con esto, «Salir y descartar» del aviso de navegación no invoca <see cref="VisibleChanged"/>: el aviso ya
+    /// lleva al destino que se quiso, y cerrar navegaría antes a la ruta de vuelta (una entrada de más en el historial y la pantalla
+    /// desmontada por una ruta que nadie pidió). Como en un modal <see cref="Bloqueante"/>, la pantalla limpia su estado en
+    /// <see cref="AlDescartarPorNavegacion"/>. «Cancelar», la X, Escape y el clic fuera siguen cerrando por <see cref="VisibleChanged"/>.
+    /// </summary>
+    [Parameter] public bool CierraNavegandoAOtraRuta { get; set; }
+
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private string? MotivoEfectivo =>
@@ -263,7 +272,7 @@
     {
         // Un modal Bloqueante solo se sale guardando: «Salir y descartar» deja continuar la navegación (la pantalla se va con ella) pero
         // no cierra el modal por su cuenta; si la pantalla quiere limpiar su estado, lo hace en AlDescartarPorNavegacion.
-        if (!Bloqueante)
+        if (!Bloqueante && !CierraNavegandoAOtraRuta)
             await VisibleChanged.InvokeAsync(false);
         await AlDescartarPorNavegacion.InvokeAsync();
     }

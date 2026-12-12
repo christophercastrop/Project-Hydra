@@ -7,6 +7,7 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.AccesoFisico;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 using Xunit;
@@ -68,6 +69,36 @@ public partial class ComprobarCredencialTests
 
         resultado.Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
         _registros.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_asignacion_individual_rechazada_no_autoriza_una_entrada_con_evidencias_validas()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        _contratos.AsignacionesIndividuales.Clear();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, _trabajador, EstadoAsignacionTrabajadorContrato.Rechazada);
+
+        (await Entrar(Token())).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        _registros.Filas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Retirar_la_asignacion_individual_corta_la_entrada_y_permite_la_salida_de_la_entrada_abierta()
+    {
+        Dar(_formacion, new DateOnly(2026, 6, 1));
+        Dar(_aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var token = Token();
+        (await Entrar(token)).EsExitoso.Should().BeTrue();
+        var entrada = _registros.Filas.Single();
+
+        _contratos.AsignacionesIndividuales.Single().Retirar(_portero, Ahora.UtcDateTime);
+        (await Salir(token)).Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
+        var salida = _registros.Filas[^1];
+        (salida.Tipo, salida.ParticipacionContratoAccesoId).Should().Be((TipoRegistroAcceso.Salida, entrada.ParticipacionContratoAccesoId));
+
+        (await Entrar(token)).Error.Should().Be(RegistroAccesoErrores.EntradaNoAutorizada);
+        _registros.Filas.Should().HaveCount(2);
     }
 
     [Fact]

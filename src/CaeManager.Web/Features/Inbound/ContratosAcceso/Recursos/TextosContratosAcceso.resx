@@ -324,12 +324,6 @@
   <data name="VacioEmpresasDescripcion" xml:space="preserve">
     <value>Aquí verás las Empresas subcontratadas por la Empresa contratista, con su papel y sus Trabajadores. Llegará con el alta de subcontratas.</value>
   </data>
-  <data name="VacioRequerimientosTitulo" xml:space="preserve">
-    <value>Aún no se muestran los Requerimientos</value>
-  </data>
-  <data name="VacioRequerimientosDescripcion" xml:space="preserve">
-    <value>Aquí verás los Requerimientos de Empresa que se aplican a este contrato. Llegarán con los Requerimientos de Empresa.</value>
-  </data>
   <data name="KpisEtiqueta" xml:space="preserve">
     <value>Indicadores del contrato de acceso</value>
   </data>
@@ -728,5 +722,209 @@
   </data>
   <data name="VincTextoNoVinculado" xml:space="preserve">
     <value>Este contrato no está unido a la cuenta de {0} en TALVEG.</value>
+  </data>
+  <data name="CredErrorCargaTitulo" xml:space="preserve">
+    <value>No se pudieron cargar las credenciales</value>
+  </data>
+  <data name="CredVacioTitulo" xml:space="preserve">
+    <value>Todavía no hay Trabajadores a los que emitir credencial</value>
+  </data>
+  <data name="CredVacioTexto" xml:space="preserve">
+    <value>Aparecerán cuando {0} los asigne a este contrato de acceso y tengan algún documento validado.</value>
+  </data>
+  <data name="CredIrAPorValidar" xml:space="preserve">
+    <value>Ir a Por validar</value>
+  </data>
+  <data name="CredAvisoAlcance" xml:space="preserve">
+    <value>Una credencial por Trabajador: vale en todos los Centros de esta organización y no se comparte con otras. {0} descarga el carné en «Credenciales».</value>
+  </data>
+  <data name="CredSinPermiso" xml:space="preserve">
+    <value>Puedes consultar las credenciales, pero emitirlas, regenerarlas y revocarlas requiere el permiso de gestión de Valida. Pídeselo a un Gestor CAE con ese permiso.</value>
+  </data>
+  <data name="CredTablaEtiqueta" xml:space="preserve">
+    <value>Trabajadores y credenciales</value>
+  </data>
+  <data name="CredColTrabajador" xml:space="preserve">
+    <value>Trabajador</value>
+  </data>
+  <data name="CredColAccesoHoy" xml:space="preserve">
+    <value>Acceso hoy</value>
+  </data>
+  <data name="CredColCredencial" xml:space="preserve">
+    <value>Credencial</value>
+  </data>
+  <data name="CredColAcciones" xml:space="preserve">
+    <value>Acciones</value>
+  </data>
+  <data name="CredNoAutorizado" xml:space="preserve">
+    <value>No autorizado</value>
+  </data>
+  <data name="CredAutorizado" xml:space="preserve">
+    <value>Autorizado</value>
+  </data>
+  <data name="CredAutorizadoTolerancia" xml:space="preserve">
+    <value>Autorizado en tolerancia</value>
+  </data>
+  <data name="CredEmitidaSerie" xml:space="preserve">
+    <value>Emitida · serie {0}</value>
+  </data>
+  <data name="CredSinEmitir" xml:space="preserve">
+    <value>Sin emitir</value>
+  </data>
+  <data name="CredRevocada" xml:space="preserve">
+    <value>Revocada</value>
+  </data>
+  <data name="CredCaducada" xml:space="preserve">
+    <value>Caducada</value>
+  </data>
+  <data name="CredRevocadaDetalle" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="CredSinDocumentos" xml:space="preserve">
+    <value>Sin documentos validados todavía</value>
+  </data>
+  <data name="CredMasAcciones" xml:space="preserve">
+    <value>Más acciones de la credencial de {0}</value>
+  </data>
+  <data name="CredMenuTitulo" xml:space="preserve">
+    <value>Credencial · serie {0}</value>
+  </data>
+  <data name="CredRegenerar" xml:space="preserve">
+    <value>Regenerar credencial</value>
+  </data>
+  <data name="CredRevocar" xml:space="preserve">
+    <value>Revocar credencial</value>
+  </data>
+  <data name="CredEmitir" xml:space="preserve">
+    <value>Emitir credencial</value>
+  </data>
+  <data name="CredPieTotal" xml:space="preserve">
+    <value>{0} de {0} Trabajadores</value>
+  </data>
+  <data name="CredPieHora" xml:space="preserve">
+    <value>Datos de las {0}</value>
+  </data>
+  <data name="CredSobretitulo" xml:space="preserve">
+    <value>Credencial de acceso</value>
+  </data>
+  <data name="CredEmitirTitulo" xml:space="preserve">
+    <value>Emitir credencial a {0}</value>
+  </data>
+  <data name="CredErrorEmitirTitulo" xml:space="preserve">
+    <value>No se ha podido emitir la credencial</value>
+  </data>
+  <data name="CredErrorEmitirTexto" xml:space="preserve">
+    <value>Este Trabajador ya tiene una credencial vigente o alguien la ha cambiado hace un momento. Actualiza la ficha para verla.</value>
+  </data>
+  <data name="CredDatoTrabajador" xml:space="preserve">
+    <value>Trabajador</value>
+  </data>
+  <data name="CredDatoEmpresa" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="CredDatoCredencial" xml:space="preserve">
+    <value>Credencial</value>
+  </data>
+  <data name="CredNuevaSerie" xml:space="preserve">
+    <value>Nueva, serie {0}</value>
+  </data>
+  <data name="CredEmitirNotaCarne" xml:space="preserve">
+    <value>El carné lleva nombre, puesto y código QR, más los campos de tu plantilla de credencial. Nunca datos médicos.</value>
+  </data>
+  <data name="CredEmitirNotaDescarga" xml:space="preserve">
+    <value>{0} lo descarga en «Credenciales». TALVEG no se lo envía al Trabajador.</value>
+  </data>
+  <data name="CredEmitirNotaPresencia" xml:space="preserve">
+    <value>Emitir o descargar el carné no cuenta como presencia: la entrada se registra en el Centro.</value>
+  </data>
+  <data name="CredActualizarFicha" xml:space="preserve">
+    <value>Actualizar la ficha</value>
+  </data>
+  <data name="CredHecho" xml:space="preserve">
+    <value>Hecho</value>
+  </data>
+  <data name="CredEmitidaTitulo" xml:space="preserve">
+    <value>Credencial emitida</value>
+  </data>
+  <data name="CredDatoSerie" xml:space="preserve">
+    <value>Serie</value>
+  </data>
+  <data name="CredDatoEmitida" xml:space="preserve">
+    <value>Emitida</value>
+  </data>
+  <data name="CredEmitidaDescarga" xml:space="preserve">
+    <value>{0} ya puede descargar el carné en «Credenciales».</value>
+  </data>
+  <data name="CredVolverAlContrato" xml:space="preserve">
+    <value>Volver al contrato de acceso</value>
+  </data>
+  <data name="CredAccionSecundaria" xml:space="preserve">
+    <value>Acción secundaria</value>
+  </data>
+  <data name="CredRegenerarTitulo" xml:space="preserve">
+    <value>Regenerar la credencial de {0}</value>
+  </data>
+  <data name="CredVigenteSerie" xml:space="preserve">
+    <value>Credencial vigente · serie {0}</value>
+  </data>
+  <data name="CredRegenerarAvisoTitulo" xml:space="preserve">
+    <value>La serie {0} deja de valer al instante.</value>
+  </data>
+  <data name="CredRegenerarAvisoTexto" xml:space="preserve">
+    <value>El carné que el Trabajador ya tenga no abrirá ningún Centro. {0} tendrá que descargar el nuevo.</value>
+  </data>
+  <data name="CredRegenerarNotaSerie" xml:space="preserve">
+    <value>Pasa a la serie {0}, con el nombre y el documento actualizados.</value>
+  </data>
+  <data name="CredRegenerarNotaCuando" xml:space="preserve">
+    <value>Sirve para un carné filtrado, o si se ha corregido un dato del Trabajador.</value>
+  </data>
+  <data name="CredToastRegenerada" xml:space="preserve">
+    <value>Credencial regenerada: serie {0}. La serie {1} ya no vale.</value>
+  </data>
+  <data name="CredRevocarTitulo" xml:space="preserve">
+    <value>Revocar la credencial de {0}</value>
+  </data>
+  <data name="CredRevocarAvisoTitulo" xml:space="preserve">
+    <value>No se puede reactivar.</value>
+  </data>
+  <data name="CredRevocarAvisoTexto" xml:space="preserve">
+    <value>Para volver a darle acceso habrá que emitir una credencial nueva.</value>
+  </data>
+  <data name="CredMotivoLeyenda" xml:space="preserve">
+    <value>Motivo de la revocación</value>
+  </data>
+  <data name="CredMotivoPerdidaOExtravio" xml:space="preserve">
+    <value>Pérdida o extravío</value>
+  </data>
+  <data name="CredMotivoUsoIndebido" xml:space="preserve">
+    <value>Uso indebido</value>
+  </data>
+  <data name="CredMotivoFinDeLaRelacion" xml:space="preserve">
+    <value>Fin de la relación</value>
+  </data>
+  <data name="CredMotivoOtro" xml:space="preserve">
+    <value>Otro</value>
+  </data>
+  <data name="CredMotivoAyuda" xml:space="preserve">
+    <value>El motivo se elige de la lista: no se escribe texto libre, para no guardar datos personales en la credencial. Se puede revocar aunque el contrato ya haya terminado.</value>
+  </data>
+  <data name="CredToastRevocada" xml:space="preserve">
+    <value>Credencial revocada por {0}.</value>
+  </data>
+  <data name="CredFechaHoraEmision" xml:space="preserve">
+    <value>{0:d 'de' MMMM 'de' yyyy, HH:mm}</value>
+  </data>
+  <data name="CredErrorNoEncontrada" xml:space="preserve">
+    <value>No encontramos al Trabajador o su credencial de acceso.</value>
+  </data>
+  <data name="CredErrorEstadoNoAdmite" xml:space="preserve">
+    <value>La credencial no está en un estado que admita este cambio.</value>
+  </data>
+  <data name="CredErrorConflicto" xml:space="preserve">
+    <value>La credencial cambió mientras la modificabas. Vuelve a abrirla e inténtalo de nuevo.</value>
+  </data>
+  <data name="CredErrorSinPermiso" xml:space="preserve">
+    <value>No tienes permiso para esta acción de Valida en esta organización.</value>
   </data>
 </root>

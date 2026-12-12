@@ -4,8 +4,9 @@ namespace CaeManager.Application.Common.Archivos;
 /// Apertura de un archivo del almacenamiento con la carpeta y la clave de un Tenant propietario explícito, no con las del
 /// Tenant activo. Es lo que el almacén del Núcleo ofrece para que el módulo Inbound abra, desde la petición del Tenant del
 /// Cliente empresarial, los originales del Tenant de la Empresa contratista sin que el Núcleo conozca el puerto ni el DTO
-/// de Inbound (ADR-013, K-3): el adaptador <c>AdaptadorAlmacenOriginalesInbound</c> aplica antes la regla de Inbound y
-/// llama aquí.
+/// de Inbound (ADR-013, K-3), y, en la dirección contraria, para que el Tenant de la Empresa contratista (Tenant TEC) abra el
+/// PDF de la Información del Centro del Tenant TCE (B-29) con el DTO de la función definer: el adaptador
+/// <c>AdaptadorAlmacenOriginalesInbound</c> aplica antes, en las dos entradas, la misma regla de carpeta de Inbound y llama aquí.
 ///
 /// <para>
 /// <see cref="IFileStorageService"/> solo abre lo del Tenant activo; esta interfaz cruza a propósito el aislamiento del

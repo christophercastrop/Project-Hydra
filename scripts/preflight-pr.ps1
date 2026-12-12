@@ -27,8 +27,8 @@
     xUnit.MaxParallelThreads = nucleos / 4 plazas, minimo 2 (ver Get-ArgumentosXunitEnPlaza). Los procesos van en prioridad
     BelowNormal solo si HYDRA_BLD_PRIORIDAD_BAJA=1 (transicion: mientras haya ramas con el preflight antiguo,
     que corre en Normal, BelowNormal dejaria sin CPU a quien lo usa; por defecto, Normal). Imprime
-    PLAZA-COMPILACION n/4, o ESPERANDO-PLAZA-COMPILACION mientras espera. Si no hay plaza libre, el arbol esta
-    limpio, HEAD esta empujado y la Dell tiene plaza, la compilacion con -warnaserror se hace alli con
+    PLAZA-COMPILACION n/4, o ESPERANDO-PLAZA-COMPILACION mientras espera. Si no hay plaza libre, no hay
+    cambios en ficheros seguidos (los sin seguimiento no cuentan), HEAD esta empujado y la Dell tiene plaza, la compilacion con -warnaserror se hace alli con
     bld -SoloDell mientras se espera; restauracion, formato y tests esperan siempre plaza local. Si la Dell
     falla al compilar (error de codigo en HEAD), el preflight falla; si su resultado no vale (infraestructura
     de la Dell), se compila aqui.
@@ -280,6 +280,16 @@ function Get-RemotosGit {
     }
 }
 
+function Test-CambiosSeguidos([string]$Ruta = '.') {
+    # $true si el arbol de $Ruta tiene cambios en ficheros SEGUIDOS (modificados, en el indice o borrados).
+    # Los ficheros sin seguimiento no cuentan: no forman parte de lo empujado, que es lo que compila la Dell,
+    # y un log o un borrador sin seguimiento no debe impedir el salto (el 2026-12-08 un preflight.log sin
+    # seguimiento dejo la Dell ociosa durante horas). Si git falla, se trata como sucio: sin certeza no se salta.
+    $salida = @(git -C $Ruta status --porcelain --untracked-files=no 2>$null)
+    if ($LASTEXITCODE -ne 0) { return $true }
+    return $salida.Count -gt 0
+}
+
 # Carga como biblioteca (. .\scripts\preflight-pr.ps1): solo quedan definidas las funciones de arriba.
 if ($MyInvocation.InvocationName -eq '.') { return }
 
@@ -437,14 +447,15 @@ $ordenCompilar = 'dotnet build CaeManager.slnx --no-restore -warnaserror -nodeRe
 
 function Start-CompilacionEnDell {
     # Salto a la Dell cuando no hay plaza local: SOLO la compilacion con warnings como errores, con
-    # `bld -SoloDell` (el Dell compila la rama tal como esta en el remoto del repositorio, por eso exige el
-    # arbol limpio y HEAD empujado a ese remoto).
+    # `bld -SoloDell` (el Dell compila la rama tal como esta en el remoto del repositorio, por eso exige que
+    # no haya cambios en ficheros seguidos y HEAD empujado a ese remoto; los ficheros sin seguimiento no
+    # cuentan, ver Test-CambiosSeguidos).
     # Devuelve un objeto con Motivo no vacio si no es viable; entonces se espera plaza local para todo.
     $bld = Join-Path (Split-Path -Parent $moduloPlazas) 'bld.ps1'
     if (-not (Test-Path -LiteralPath $bld -PathType Leaf)) { return [pscustomobject]@{ Motivo = "no existe $bld" } }
     $rama = (git symbolic-ref --quiet --short HEAD 2>$null)
     if (-not $rama) { return [pscustomobject]@{ Motivo = 'HEAD no esta en una rama' } }
-    if (@(git status --porcelain 2>$null).Count -gt 0) { return [pscustomobject]@{ Motivo = 'hay cambios sin commitear (la Dell compila lo empujado)' } }
+    if (Test-CambiosSeguidos) { return [pscustomobject]@{ Motivo = 'hay cambios sin commitear en ficheros seguidos (la Dell compila lo empujado)' } }
     $head = (git rev-parse HEAD 2>$null)
     $lr = (git ls-remote $remotoRepo "refs/heads/$rama" 2>$null)
     $remota = if ($lr) { ("$lr" -split '\s+')[0] } else { '' }
@@ -480,8 +491,9 @@ function Get-ResultadoDell($Remoto) {
     if ($dest -ne 'dell' -or $sha -ne $Remoto.Sha -or $null -eq $cod) {
         return "invalido (destino '$dest', SHA '$sha', codigo '$cod')"
     }
-    # El arbol pudo cambiar durante la espera: el veredicto de la Dell solo vale para el HEAD limpio que compilo.
-    if ((git rev-parse HEAD 2>$null) -ne $Remoto.Sha -or @(git status --porcelain 2>$null).Count -gt 0) {
+    # El arbol pudo cambiar durante la espera: el veredicto de la Dell solo vale para el HEAD que compilo, sin
+    # cambios en ficheros seguidos (los sin seguimiento, como los logs, no lo invalidan: misma regla que el salto).
+    if ((git rev-parse HEAD 2>$null) -ne $Remoto.Sha -or (Test-CambiosSeguidos)) {
         return 'invalido (HEAD o el arbol de trabajo cambiaron durante la espera)'
     }
     if ($cod -eq 0) { return 'pasa' }

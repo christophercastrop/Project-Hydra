@@ -22,4 +22,12 @@ public interface IDecisionesTenantTecRepository
     Task<AsignacionTrabajadorContratoAcceso?> ObtenerAsignacionPorIdAsync(Guid asignacionId, CancellationToken cancellationToken = default);
 
     void AgregarAsignacion(AsignacionTrabajadorContratoAcceso asignacion);
+
+    /// <summary>
+    /// Cerrojo exclusivo de la pareja contrato y Trabajador hasta el final de la transacción en curso, que tiene que existir.
+    /// La retirada lo toma antes de guardar; la emisión y la regeneración de la credencial de acceso del Tenant TCE toman el
+    /// mismo cerrojo compartido antes de comprobar la vigencia. La RLS no deja al Tenant TCE bloquear la fila de la asignación,
+    /// que es del Tenant TEC, y los dos conocen la pareja sin leer datos del otro Tenant.
+    /// </summary>
+    Task BloquearAsignacionParaRetirarAsync(Guid contratoAccesoId, Guid trabajadorId, CancellationToken cancellationToken = default);
 }

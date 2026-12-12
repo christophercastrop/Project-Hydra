@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Common.Archivos;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Infrastructure.Inbound.FileStorage;
@@ -241,6 +242,43 @@ public sealed class AdaptadorAlmacenOriginalesInboundTests : IDisposable
         var referencia = await Disco(_contratista).GuardarAsync(new MemoryStream("por la composición"u8.ToArray()), "x.pdf");
         (await LeerAsync(await ambito.ServiceProvider.GetRequiredService<IAlmacenOriginalesInbound>()
             .AbrirOriginalAsync(Apertura(_contratista, referencia)))).Should().Equal("por la composición"u8.ToArray());
+    }
+
+    /// <summary>
+    /// B-29 (opción (a) de Chris, «Puerta revisada (a)»): el mismo adaptador abre el PDF de la Información del Centro del Tenant
+    /// TCE solo con el DTO de la función definer, con la misma guarda de carpeta antes de tocar el almacén y la misma única
+    /// llamada a la lectura entre Tenants del Núcleo.
+    /// </summary>
+    [Fact]
+    public async Task La_Informacion_del_Centro_pasa_por_la_misma_guarda_de_carpeta_y_la_misma_apertura()
+    {
+        var almacen = new AlmacenEspia();
+        IAlmacenInformacionCentroInbound puerta = new AdaptadorAlmacenOriginalesInbound(almacen);
+
+        foreach (var (tenant, referencia, motivo) in AperturasQueNoSonDeLaCarpetaDelTenant())
+        {
+            await FluentActions.Awaiting(() => puerta.AbrirAsync(new ArchivoInformacionCentroDto(tenant, referencia!, "x.pdf", new string('a', 64))))
+                .Should().ThrowAsync<FileNotFoundException>(motivo);
+        }
+        almacen.Aperturas.Should().BeEmpty("la regla de carpeta se aplica antes de cualquier lectura");
+
+        var valida = $"{_contratista:N}/{Guid.NewGuid():N}.pdf";
+        await using var flujo = await puerta.AbrirAsync(new ArchivoInformacionCentroDto(_contratista, valida, "x.pdf", new string('a', 64)));
+        almacen.Aperturas.Should().ContainSingle().Which.Should().Be((valida, _contratista, CancellationToken.None));
+        flujo.Should().BeSameAs(almacen.Devuelto);
+    }
+
+    [Fact]
+    public void La_composicion_resuelve_el_puerto_de_la_Informacion_del_Centro_al_mismo_adaptador_una_sola_vez()
+    {
+        var servicios = new ServiceCollection();
+        var configuracion = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["AlmacenamientoArchivos:Ruta"] = _ruta })
+            .Build();
+        servicios.AddInfrastructure(configuracion, new EntornoFalso());
+
+        servicios.Where(d => d.ServiceType == typeof(IAlmacenInformacionCentroInbound)).Should().ContainSingle()
+            .Which.ImplementationType.Should().Be(typeof(AdaptadorAlmacenOriginalesInbound));
     }
 
     private sealed class AlmacenEspia : IAlmacenArchivosDelTenantPropietario

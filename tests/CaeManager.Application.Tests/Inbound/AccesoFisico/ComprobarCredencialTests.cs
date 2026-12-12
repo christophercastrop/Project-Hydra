@@ -605,6 +605,8 @@ public partial class ComprobarCredencialTests
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             Guid.NewGuid(), Ahora.UtcDateTime);
         _evidencias.Add(evidencia);
+        if (!deEmpresa)
+            _contratos.SembrarAsignacion(contrato ?? _contrato, _tenantContratista, _trabajador);
         return evidencia;
     }
 
@@ -660,6 +662,11 @@ public partial class ComprobarCredencialTests
 
     private sealed class CredencialesFalsas : ICredencialAccesoRepository
     {
+        public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
+            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+            Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public List<CredencialAcceso> Filas { get; } = [];
         public int Agregadas { get; private set; }
 

@@ -196,6 +196,8 @@ public class RenovarDocumentoCommandHandler(
         foreach (var acreditacion in acreditaciones)
             acreditacion.ReiniciarPorRenovacionDocumento();
 
+        // El UPDATE de EF toma el bloqueo de la fila del Documento en el Tenant propietario y lo retiene hasta confirmar
+        // el reinicio de acreditaciones. Ese bloqueo serializa los cambios de fechas con los veredictos Inbound.
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         await publisher.Publish(new DocumentacionCambiadaEvent(documento.Id), cancellationToken);

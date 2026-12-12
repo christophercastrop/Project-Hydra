@@ -1,6 +1,7 @@
 @* Editar las condiciones de un contrato de acceso (FijarCondicionesContratoAccesoCommand): tipo, propia actividad, nivel máximo de
    subcontrata y cupos con su motivo. El comando sustituye las condiciones enteras (lo que va vacío queda sin fijar), por eso el
    formulario parte de lo que el contrato ya tiene. *@
+@using CaeManager.Application.Common
 @using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries
@@ -13,7 +14,8 @@
 
 <DrawerFormulario Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@Textos["CondicionesTitulo"]" Subtitulo="@Textos["CondicionesSubtitulo"]"
                   TextoGuardar="@Textos["BotonGuardar"]" TextoCancelar="@Textos["BotonCancelar"]" HayCambios="() => HayCambiosSinGuardar"
-                  Guardando="_guardando" MensajeError="@_mensajeError" HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
+                  Guardando="_guardando" MensajeError="@_mensajeError" HayErroresDeCampo="@(_errores.Count > 0)"
+                  MotivoGuardarDeshabilitado="@(_recargaPendiente ? _mensajeError : null)" OnGuardar="GuardarAsync">
     <div class="campo">
         <label>@Textos["AltaTipoContrato"]</label>
         <div class="lista-seleccion-multiple">
@@ -74,7 +76,9 @@
     /// <summary>Se invoca cuando el comando salió bien; el padre recarga el contrato y avisa.</summary>
     [Parameter] public EventCallback OnGuardado { get; set; }
 
-    /// <summary>Se invoca cuando el comando devolvió un error: el padre vuelve a leer el contrato para tener la Version vigente.</summary>
+    /// <summary>
+    /// Solicita al padre una nueva lectura del contrato tras un error o al reabrir el cajón con una recarga pendiente.
+    /// </summary>
     [Parameter] public EventCallback OnFallo { get; set; }
 
     private readonly Dictionary<string, string> _errores = [];
@@ -87,22 +91,40 @@
     private string? _mensajeError;
     private bool _guardando;
     private bool _eraVisible;
+    private bool _recargaPendiente;
 
-    protected override void OnParametersSet()
+    // El comando envía la versión de la lectura que dio valor a los campos.
+    private Guid _versionCargada;
+
+    protected override Task OnParametersSetAsync()
     {
-        // Cada apertura parte de las condiciones que el contrato tiene ahora, no de lo que quedó a medias.
-        if (Visible && !_eraVisible)
-        {
-            _errores.Clear();
-            _mensajeError = null;
-            _tipo = Contrato.Tipo?.ToString() ?? string.Empty;
-            _propiaActividad = Contrato.PropiaActividad?.ToString() ?? string.Empty;
-            _nivel = Contrato.NivelMaxSubcontrata?.ToString() ?? string.Empty;
-            _cupoTrabajadores = Contrato.CupoTrabajadores?.ToString() ?? string.Empty;
-            _cupoSubcontratas = Contrato.CupoSubcontratas?.ToString() ?? string.Empty;
-            _motivoCupo = Contrato.MotivoCupo ?? string.Empty;
-        }
+        var abriendo = Visible && !_eraVisible;
         _eraVisible = Visible;
+        if (!Visible)
+            return Task.CompletedTask;
+
+        var hayNuevaVersion = Contrato.Version != _versionCargada;
+        if (abriendo && !_recargaPendiente)
+            _mensajeError = null;
+        if (abriendo || hayNuevaVersion)
+            CargarCondiciones();
+        if (hayNuevaVersion)
+            _recargaPendiente = false;
+
+        // Si el padre conservó la lectura anterior, la reapertura vuelve a solicitar la versión vigente.
+        return abriendo && _recargaPendiente ? OnFallo.InvokeAsync() : Task.CompletedTask;
+    }
+
+    private void CargarCondiciones()
+    {
+        _errores.Clear();
+        _versionCargada = Contrato.Version;
+        _tipo = Contrato.Tipo?.ToString() ?? string.Empty;
+        _propiaActividad = Contrato.PropiaActividad?.ToString() ?? string.Empty;
+        _nivel = Contrato.NivelMaxSubcontrata?.ToString() ?? string.Empty;
+        _cupoTrabajadores = Contrato.CupoTrabajadores?.ToString() ?? string.Empty;
+        _cupoSubcontratas = Contrato.CupoSubcontratas?.ToString() ?? string.Empty;
+        _motivoCupo = Contrato.MotivoCupo ?? string.Empty;
     }
 
     private bool HayCambiosSinGuardar =>
@@ -136,10 +158,11 @@
         _guardando = true;
         try
         {
-            var resultado = await Mediator.Send(new FijarCondicionesContratoAccesoCommand(Contrato.Id, condiciones, Contrato.Version));
+            var resultado = await Mediator.Send(new FijarCondicionesContratoAccesoCommand(Contrato.Id, condiciones, _versionCargada));
             if (!resultado.EsExitoso)
             {
                 _mensajeError = resultado.Error.Mensaje;
+                _recargaPendiente = resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto;
                 await OnFallo.InvokeAsync();
                 return;
             }

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos.Commands.CrearDocumento;
 using CaeManager.Application.Documentos.Commands.RenovarDocumento;
@@ -160,7 +161,9 @@ public class SubirDocumentoRequerimientoTecCommandTests
         var usuario = usuarioActual ?? new CurrentUserServiceFalso(Guid.NewGuid(), rol);
         var consulta = new ObtenerRequerimientosTecQueryHandler(
             lector, _asignaciones, _trabajadores, _empresas, _tipos, _documentos,
-            _configuracion, usuario, new AutorizacionInboundQuePermite());
+            _configuracion, usuario, new AutorizacionInboundQuePermite(),
+            // La subida pide la Query sin veredictos: solo necesita la aplicabilidad.
+            new LectorVeredictosTecFalso { Prohibido = true });
         var mediador = new MediadorDePrueba(consulta);
         var handler = new SubirDocumentoRequerimientoTecCommandHandler(
             puerta ?? new AutorizacionInboundQuePermite(), usuario, lector, _tipos, _documentos, mediador, _senalizador,
@@ -171,10 +174,15 @@ public class SubirDocumentoRequerimientoTecCommandTests
     private const string CorreoPersonal = "persona@ejemplo.test";
     private readonly SenalizadorFalso _senalizador = new();
 
-    /// <summary>Anota las señales pedidas; con <see cref="Falla"/>, lanza como lo haría la función sin contexto firmado.</summary>
+    private sealed class FalloTransitorio() : DbException(CorreoPersonal)
+    {
+        public override bool IsTransient => true;
+    }
+
+    /// <summary>Anota cada intento y devuelve los fallos previstos en orden.</summary>
     private sealed class SenalizadorFalso : ISenalizadorInbound
     {
-        public bool Falla { get; set; }
+        public Queue<Exception> Fallos { get; } = new();
 
         public List<Guid> Senaladas { get; } = [];
 
@@ -185,7 +193,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         {
             Senaladas.Add(documentoId);
             Tokens.Add(cancellationToken);
-            return Falla ? throw new InvalidOperationException(CorreoPersonal) : Task.CompletedTask;
+            return Fallos.TryDequeue(out var fallo) ? Task.FromException(fallo) : Task.CompletedTask;
         }
 
         // Anota en vez de lanzar: el handler se traga las excepciones de la señal, así que lanzar no se vería.
@@ -282,7 +290,7 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
-        var fusionado = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
+        var fusionado = (await mediador.Send(new ObtenerRequerimientosTecQuery(ConVeredictos: false))).Should().ContainSingle().Subject;
         fusionado.Niveles.Select(n => n.AmbitoDocumento).Should().Equal(["GeneralTec", "EspecificoTce"], "el general va primero");
 
         var resultado = await handler.Handle(Subida(general, _asignado.Id), CancellationToken.None);
@@ -435,18 +443,80 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
+    public async Task Un_fallo_transitorio_reintenta_solo_la_senal_del_documento_renovado_aunque_se_cancele_la_peticion()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+            _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), VigenciaDocumento.VenceEl(_hoy.AddMonths(1))));
+        var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
+        var (handler, mediador, _) = Montar(registro: registro);
+        using var peticion = new CancellationTokenSource();
+        mediador.AlEnviarComando = peticion.Cancel;
+        _senalizador.Fallos.Enqueue(new FalloTransitorio());
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), peticion.Token);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(mediador.IdDevuelto);
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<RenovarDocumentoCommand>();
+        _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto, mediador.IdDevuelto]);
+        _senalizador.Tokens.Should().Equal([CancellationToken.None, CancellationToken.None]);
+        registro.Entradas.Should().NotContain(e => e.Nivel == LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Tras_agotar_el_tiempo_de_espera_si_el_reintento_falla_registra_solo_el_ultimo_fallo_sin_repetir_el_alta()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
+        var (handler, mediador, _) = Montar(registro: registro);
+        _senalizador.Fallos.Enqueue(new TimeoutException(CorreoPersonal));
+        _senalizador.Fallos.Enqueue(new FalloTransitorio());
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(mediador.IdDevuelto);
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+        _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto, mediador.IdDevuelto]);
+        registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
+        registro.Entradas.Should().ContainSingle(e => e.Nivel == LogLevel.Warning).Which.Contenido.Should()
+            .Contain($"DocumentoId={resultado.Valor}").And.Contain($"Diagnostico={nameof(FalloTransitorio)}");
+    }
+
+    [Fact]
+    public async Task Un_fallo_transitorio_envuelto_por_la_estrategia_de_reintentos_tambien_se_reintenta()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
+        var (handler, mediador, _) = Montar(registro: registro);
+        // Como llega de EF al agotar su estrategia: InvalidOperationException (RetryLimitExceededException) con el fallo real dentro.
+        _senalizador.Fallos.Enqueue(new InvalidOperationException("reintentos agotados", new FalloTransitorio()));
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+        _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto, mediador.IdDevuelto]);
+        registro.Entradas.Should().NotContain(e => e.Nivel == LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task Si_la_senal_falla_la_subida_sigue_siendo_un_exito_con_el_id_del_documento()
     {
         var requisito = Requisito("Formación en altura");
         Asignar(_asignado);
         var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
         var (handler, mediador, _) = Montar(registro: registro);
-        _senalizador.Falla = true;
+        _senalizador.Fallos.Enqueue(new InvalidOperationException(CorreoPersonal));
 
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
         // Mata: dejar que la excepción de la señal salga del handler (la subida guardada parecería fallida y se repetiría).
-        _senalizador.Senaladas.Should().ContainSingle("control: la señal se intentó");
+        _senalizador.Senaladas.Should().ContainSingle("un fallo no transitorio no se reintenta");
         resultado.EsExitoso.Should().BeTrue();
         resultado.Valor.Should().Be(mediador.IdDevuelto);
         registro.DebeEstarLimpioDeDatosPersonales(CorreoPersonal);
@@ -613,8 +683,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _tipos.ListaTiposDocumento.Add(aptitud);
         var (handler, mediador, _) = Montar();
 
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
+        fila.AdmiteSubida.Should().BeTrue();
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
             .Which.TipoDocumentoId.Should().Be(aptitud.Id);
@@ -631,8 +703,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _tipos.ListaTiposDocumento.Add(archivado);
         var (handler, mediador, _) = Montar();
 
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
+        fila.AdmiteSubida.Should().BeTrue();
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
             .Which.TipoDocumentoId.Should().Be(_formacion.Id);
@@ -646,8 +720,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         _formacion.Archivar(null);
         var (handler, mediador, _) = Montar();
 
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
+        fila.AdmiteSubida.Should().BeFalse();
         resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
         // El nombre es único por Tenant propietario y un tipo archivado no se desarchiva: no se ofrece crearlo.
         resultado.Error.Mensaje.Should().Contain("archivado").And.NotContain("créalo");
@@ -663,11 +739,28 @@ public class SubirDocumentoRequerimientoTecCommandTests
             sensibilidad: SensibilidadDocumental.SinDatosPersonales));
         var (handler, mediador, _) = Montar();
 
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
+        fila.AdmiteSubida.Should().BeTrue();
         resultado.EsExitoso.Should().BeTrue();
         mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>()
             .Which.TipoDocumentoId.Should().Be(_formacion.Id);
+    }
+
+    [Fact]
+    public async Task Si_el_unico_tipo_del_nombre_es_de_otro_ambito_no_se_admite_la_subida()
+    {
+        var requisito = Requisito(_seguro.Nombre);
+        Asignar(_asignado);
+        var (handler, mediador, _) = Montar();
+
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        fila.AdmiteSubida.Should().BeFalse();
+        resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
+        mediador.Enviados.Should().BeEmpty();
     }
 
     [Fact]
@@ -693,8 +786,10 @@ public class SubirDocumentoRequerimientoTecCommandTests
         Asignar(_asignado);
         var (handler, mediador, _) = Montar();
 
+        var fila = (await mediador.Send(new ObtenerRequerimientosTecQuery())).Should().ContainSingle().Subject;
         var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
 
+        fila.AdmiteSubida.Should().BeFalse();
         resultado.Error.Codigo.Should().Be("RequerimientoTec.TipoSinCorrespondencia");
         resultado.Error.Mensaje.Should().Contain("créalo con ese nombre exacto");
         mediador.Enviados.Should().BeEmpty();

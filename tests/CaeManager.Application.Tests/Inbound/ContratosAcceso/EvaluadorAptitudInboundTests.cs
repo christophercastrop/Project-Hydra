@@ -7,6 +7,7 @@ using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -56,6 +57,50 @@ public class EvaluadorAptitudInboundTests
         Requisito(plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
         Requisito(plantilla, _aptitud, ModoVigenciaRequisito.Fija, 12);
         _plantillas.Plantillas.Add(plantilla);
+    }
+
+    [Fact]
+    public async Task Con_documentacion_al_dia_solo_la_asignacion_individual_confirmada_y_vigente_da_aptitud()
+    {
+        var trabajador = Guid.NewGuid();
+        Dar(trabajador, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), asignar: false);
+        Dar(trabajador, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, asignar: false);
+
+        (await Evaluar(trabajador)).Trabajadores.Should().BeEmpty("la participación de Empresa y las evidencias no bastan");
+
+        var asignacion = _contratos.SembrarAsignacion(_contrato, _tenantContratista, trabajador);
+        (await Evaluar(null)).Trabajadores.Should().ContainSingle().Which.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
+
+        asignacion.Retirar(_usuario, Ahora.UtcDateTime);
+        (await Evaluar(trabajador)).Trabajadores.Should().BeEmpty("la retirada corta la aptitud con las mismas evidencias");
+    }
+
+    [Theory]
+    [InlineData("pendiente")]
+    [InlineData("rechazada")]
+    [InlineData("otro Centro")]
+    [InlineData("otro contrato del mismo Centro")]
+    [InlineData("otro Tenant TEC")]
+    [InlineData("otro Trabajador")]
+    public async Task Una_asignacion_individual_que_no_coincide_o_no_esta_confirmada_no_da_aptitud(string caso)
+    {
+        var trabajador = Guid.NewGuid();
+        Dar(trabajador, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1), asignar: false);
+        Dar(trabajador, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto, asignar: false);
+        var contrato = caso == "otro contrato del mismo Centro"
+            ? ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null)
+            : _contrato;
+        var estado = caso switch
+        {
+            "pendiente" => EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar,
+            "rechazada" => EstadoAsignacionTrabajadorContrato.Rechazada,
+            _ => EstadoAsignacionTrabajadorContrato.Confirmada,
+        };
+        _contratos.SembrarAsignacion(contrato, caso == "otro Tenant TEC" ? Guid.NewGuid() : _tenantContratista,
+            caso == "otro Trabajador" ? Guid.NewGuid() : trabajador, estado, caso == "otro Centro" ? Guid.NewGuid() : null);
+
+        (await Evaluar(null)).Trabajadores.Should().BeEmpty();
+        (await Evaluar(trabajador)).Trabajadores.Should().BeEmpty();
     }
 
     [Fact]
@@ -273,25 +318,25 @@ public class EvaluadorAptitudInboundTests
         }
     }
 
-    [Fact]
-    public async Task Con_tipo_de_contratacion_desconocido_se_exige_el_requisito_bloqueante_de_autonomos()
+    [Theory]
+    [InlineData(TiposContratacion.Autonomo, "Formación de personal autónomo")]
+    [InlineData(TiposContratacion.Extranjero, "Permiso de trabajo")]
+    public async Task El_Tenant_TCE_sin_conocer_la_modalidad_exige_el_requisito_bloqueante(TiposContratacion mascara, string nombre)
     {
-        var formacionAutonomos = Tipo("Formación de personal autónomo", AmbitoAplicacion.Trabajador,
+        var tipo = Tipo(nombre, AmbitoAplicacion.Trabajador,
             GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales);
         var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
-        Requisito(exigencias, formacionAutonomos, ModoVigenciaRequisito.Fija, 12, contratacion: TiposContratacion.Autonomo);
+        Requisito(exigencias, tipo, ModoVigenciaRequisito.Fija, 12, contratacion: mascara);
         _plantillas.Plantillas.Add(exigencias);
-        var pilar = Guid.NewGuid();
-        Dar(pilar, "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
-        Dar(pilar, "Pilar Sanjuán Aznar", _aptitud, new DateOnly(2026, 9, 1), ConclusionAptitud.Apto);
+        var pilar = PilarAcreditada();
 
         var antes = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which;
 
         antes.Dto.Estado.Should().Be(EstadoAptitudInbound.NoApto);
-        antes.Dto.Requisito.Should().Be(formacionAutonomos.Nombre);
+        antes.Dto.Requisito.Should().Be(tipo.Nombre);
         antes.Dto.Causa.Should().Be(CausaNoAptitudInbound.SinDocumentoValidado);
 
-        Dar(pilar, "Pilar Sanjuán Aznar", formacionAutonomos, new DateOnly(2026, 6, 1));
+        Dar(pilar, "Pilar Sanjuán Aznar", tipo, new DateOnly(2026, 6, 1));
 
         var despues = (await Evaluar(pilar)).Trabajadores.Should().ContainSingle().Which;
         despues.Dto.Estado.Should().Be(EstadoAptitudInbound.Apto);
@@ -923,7 +968,10 @@ public class EvaluadorAptitudInboundTests
 
     private void Dar(
         Guid? trabajador, string nombre, TipoDocumento tipo, DateOnly emision, ConclusionAptitud? conclusion = null,
-        ContratoAcceso? contrato = null, DateOnly? venc = null, Guid? tenantOrigen = null) =>
+        ContratoAcceso? contrato = null, DateOnly? venc = null, Guid? tenantOrigen = null, bool asignar = true)
+    {
+        if (asignar && trabajador is { } trabajadorId)
+            _contratos.SembrarAsignacion(contrato ?? _contrato, tenantOrigen ?? _tenantContratista, trabajadorId);
         _evidencias.Add(EvidenciaInbound.Registrar(
             new EvidenciaInbound.Procedencia((contrato ?? _contrato).Id, tenantOrigen ?? _tenantContratista, Guid.NewGuid(), Guid.NewGuid()),
             tipo.Id,
@@ -931,6 +979,7 @@ public class EvaluadorAptitudInboundTests
             emision, venc, soloConclusionAptitud: conclusion is not null, conclusion,
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             _usuario, Ahora.UtcDateTime));
+    }
     private sealed class EvidenciasQueryContextFalso(List<EvidenciaInbound> evidencias) : IEvidenciasInboundQueryContext
     {
         public IQueryable<EvidenciaInbound> EvidenciasInbound => new TestAsyncQueryable<EvidenciaInbound>(evidencias.AsQueryable());

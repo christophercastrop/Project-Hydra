@@ -239,6 +239,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.EditarNoAplicaRequisitoCommandHandler",
         // Asignaciones confirmables, PR 2: la cartera del contrato antes de llamar a la función, que exige que la asignación sea suya.
         "ContratosAcceso.DecidirAsignacionTrabajadorCommandHandler",
+        // B-29: publicar la Información del Centro y una versión nueva comprueban el Centro con CentroParaGestionVisibleAsync.
+        "InformacionCentro.PublicarInformacionCentroCommandHandler",
+        "InformacionCentro.PublicarVersionInformacionCentroCommandHandler",
         "ContratosAcceso.EliminarContratoAccesoCommandHandler",
         "ContratosAcceso.FijarCondicionesContratoAccesoCommandHandler",
         "ContratosAcceso.MarcarNoAplicaRequisitoCommandHandler",
@@ -249,8 +252,10 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
 
         // Control de acceso (Inbound AF-01): los Centros que se asignan salen del alcance de quien asigna.
         "ControlAcceso.AsignarCentrosControlAccesoCommandHandler",
-        // Credencial de acceso físico (AF-02): el sujeto es acreditable solo si el actor ve el contrato de acceso de su evidencia
-        // (ContratoAccesoAutorizacion.VisiblesAsync, por el Cliente empresarial del contrato, en la consulta).
+        // Credencial de acceso físico (AF-02): emitir, regenerar y revocar exigen un contrato de acceso de la Asignación de Cartera
+        // del actor que sostenga la credencial; revocar, si ya no la sostiene ninguno, uno de la cartera con evidencia Aceptada
+        // (SujetoAcreditable.AccionesAsync, R4-01; ContratoAccesoAutorizacion.VisiblesAsync, por el Cliente empresarial del
+        // contrato, en la consulta).
         "AccesoFisico.EmitirCredencialCommandHandler",
         "AccesoFisico.RegenerarCredencialCommandHandler",
         "AccesoFisico.RevocarCredencialCommandHandler",
@@ -263,6 +268,10 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         "ContratosAcceso.RegistrarEvidenciaInboundCommandHandler",
         "ContratosAcceso.RechazarEvidenciaInboundCommandHandler",
         "ContratosAcceso.ValidarEvidenciaInboundCommandHandler",
+        // B-22: el veredicto previo y su Deshacer, con la misma autoridad (LecturaInboundAutoridad) por el contrato del veredicto.
+        "ContratosAcceso.RegistrarVeredictoInboundCommandHandler",
+        "ContratosAcceso.DeshacerVeredictoInboundCommandHandler",
+        "ContratosAcceso.MaterializarVeredictosInboundCommandHandler",
         // Plantillas de requisitos del Tenant TCE (Inbound B-14): PlantillaRequisitosAutorizacion, por el Centro (cartera de
         // gestión) o el Cliente empresarial (cartera visible); las de Actividad y riesgo, solo con el Tenant entero.
         "Requisitos.AnadirRequisitoAPlantillaCommandHandler",
@@ -532,6 +541,11 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "mismo motivo que CrearTarifaClienteCommandHandler", Guardas: TarifasPorRol),
 
         // ── Configuración del Tenant, no filas de una cartera ───────────────────────────────────
+        ["InformacionCentro.AcusarInformacionCentroCommandHandler"] = new(
+            "lado del Tenant TEC (B-29): el acuse es del Tenant TCE y lo escribe la función definer con el Tenant TEC, el usuario y " +
+            "el Tenant de origen del contexto firmado; su alcance es la lectura efectiva de hoy en un contrato de acceso del Centro, " +
+            "no una Asignación de Cartera del Tenant TEC. Solo ParticipanteTec y rol efectivo Administrador, sin restricción de cartera",
+            Guardas: SoloAdministrador),
         ["TiposDocumento.ActualizarDeteccionTrabajadoresGlobalCommandHandler"] = new(
             "interruptor de un Tipo de documento para todo el Tenant; solo rol Administrador, que no tiene " +
             "restricción de cartera, y excluido del encargo de administración no pleno (ActosExcluidosDelEncargo)",
@@ -634,7 +648,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// Tope de <see cref="Exentos"/>: una exención nueva tiene que subir este número en el diff, para que
     /// la revisión la vea. Si bajan, baja también.
     /// </summary>
-    private const int MaximoDeExentos = 53;
+    private const int MaximoDeExentos = 54;
 
     /// <summary>De <see cref="Exentos"/>, los que no tienen nada verificable: solo su motivo escrito.</summary>
     private const int MaximoDeExentosSoloConMotivo = 4;
@@ -674,8 +688,9 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
             "tienen cartera. La PR 2 añade, con la misma autoridad (AutoridadDecisionTenantTec), ConfirmacionesTenantTce, la " +
             "decisión de un contrato de acceso del Tenant TCE por app_inbound_tec_decidir_contrato y " +
             "AsignacionesTrabajadorContratoAcceso, que nombra un Trabajador pero solo lo lee para validarlo: el alcance del " +
-            "Administrador es el Tenant entero, así que no hay cartera que recortar. Vale SOLO mientras la autoridad sea " +
-            "únicamente Administrador, como AutorizacionesLectura",
+            "Administrador es el Tenant entero, así que no hay cartera que recortar. La partida 1 de Inbound añade la " +
+            "asignación en lote del drawer «Asignar Trabajadores», con la misma autoridad y las mismas filas. Vale SOLO " +
+            "mientras la autoridad sea únicamente Administrador, como AutorizacionesLectura",
         ["CredencialesAcceso"] =
             "rotación de la clave de firma de las credenciales de acceso (O0-2): plano de Plataforma, un Actor de " +
             "Plataforma TALVEG con AdminPlataforma global fuera de Sesión Privilegiada; escribe solo " +
@@ -877,12 +892,12 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
     /// <summary>
     /// La exención de <c>ConsentimientoLectura</c> es por carpeta, y su motivo (solo el Administrador, filas sin cartera)
     /// vale para las cuatro escrituras de B-09b PR 1 y las cuatro de la PR 2 (decidir contrato, decidir el par, asignar y
-    /// retirar un Trabajador; el motivo se amplió en el mismo diff). Una escritura nueva en la carpeta heredaría la exención
-    /// sin que nadie la mire: este test se pone en rojo para que quien la añada decida si comprueba la cartera o amplía el
-    /// motivo, y actualice la lista.
+    /// retirar un Trabajador; el motivo se amplió en el mismo diff), más la asignación en lote de la partida 1 de Inbound.
+    /// Una escritura nueva en la carpeta heredaría la exención sin que nadie la mire: este test se pone en rojo para que quien
+    /// la añada decida si comprueba la cartera o amplía el motivo, y actualice la lista.
     /// </summary>
     [Fact]
-    public void La_exencion_de_ConsentimientoLectura_cubre_solo_sus_ocho_escrituras_de_hoy()
+    public void La_exencion_de_ConsentimientoLectura_cubre_solo_sus_nueve_escrituras_de_hoy()
     {
         const string carpeta = "CaeManager.Application.Inbound.ConsentimientoLectura";
         var escrituras = ReflexionArquitecturaHelper.TiposDe(typeof(ICommand).Assembly)
@@ -900,6 +915,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
         escrituras.Should().Equal(
             [
                 "AsignarTrabajadorContratoAccesoCommandHandler",
+                "AsignarTrabajadoresContratoAccesoCommandHandler",
                 "DarConsentimientoLecturaCommandHandler",
                 "DecidirContratoAccesoTecCommandHandler",
                 "DecidirTenantTceCommandHandler",
@@ -908,7 +924,7 @@ public class LlamadaAlAlcanceDeCarteraEnEscrituraTests
                 "RevocarConsentimientoLecturaCommandHandler",
                 "RevocarLecturaTenantTceCommandHandler",
             ],
-            "la exención por carpeta de ConsentimientoLectura se justificó para estas ocho escrituras; una nueva tiene " +
+            "la exención por carpeta de ConsentimientoLectura se justificó para estas nueve escrituras; una nueva tiene " +
             "que comprobar la cartera o ampliar el motivo de CaracteristicasSinCartera en el mismo diff");
     }
 

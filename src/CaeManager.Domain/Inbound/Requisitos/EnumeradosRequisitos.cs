@@ -65,7 +65,6 @@ public enum ModoVigenciaRequisito
 /// el país de la Empresa), y los Commands lo siguen recibiendo para los dos.
 /// </para>
 /// </summary>
-// shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista sigue vigente (decisión 2026-11-17)
 public enum DestinatarioRequisito
 {
     Todos = 1,

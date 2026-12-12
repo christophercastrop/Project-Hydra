@@ -76,6 +76,10 @@ public class EscriturasSobreEntidadesConCarteraTests
             "sin Sesión Privilegiada ni impersonación y con cuenta Administrador del propio Tenant TEC (B9-2), y el Trabajador se comprueba contra el propio Tenant TEC; el " +
             "Trabajador solo se lee para validarlo. La atan La_autoridad_de_las_autorizaciones_de_lectura_exentas_es_solo_Administrador " +
             "y, en Application, La_autoridad_de_las_decisiones_del_Tenant_TEC_es_solo_el_rol_Administrador",
+        ["AsignarTrabajadoresContratoAccesoCommandHandler"] =
+            "la misma asignación que AsignarTrabajadorContratoAccesoCommandHandler, varios Trabajadores en una sola escritura " +
+            "(drawer «Asignar Trabajadores», partida 1 de Inbound): mismo motivo y misma AutoridadDecisionTenantTec. La ata, en " +
+            "Application, La_autoridad_de_las_decisiones_del_Tenant_TEC_es_solo_el_rol_Administrador",
         ["IniciarLoteGeneracionDocumentosCommandHandler"] =
             "solo encola el lote; cada documento lo escribe GenerarDocumentoIndividualCommandHandler, que comprueba " +
             "el alcance del Trabajador o Cliente empresarial ítem a ítem",

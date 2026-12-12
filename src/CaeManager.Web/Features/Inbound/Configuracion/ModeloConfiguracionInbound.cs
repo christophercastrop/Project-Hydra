@@ -1,7 +1,7 @@
 namespace CaeManager.Web.Features.Inbound.Configuracion;
 
 /// <summary>
-/// Respuesta de los servicios de configuración de Inbound («No aplica», Reglas de aviso y Gobierno). «No disponible» no es un
+/// Respuesta de los servicios de configuración de Inbound (Reglas de aviso y Gobierno). «No disponible» no es un
 /// error: es la pantalla sin backend, que no pinta datos ni inventa ninguno. <see cref="Mensaje"/> lleva el motivo cuando el
 /// servidor rechaza una petición.
 /// </summary>
@@ -14,83 +14,6 @@ public sealed record RespuestaConfiguracion<T>(bool Disponible, T? Valor, string
     public static RespuestaConfiguracion<T> Rechazada(string mensaje) => new(true, default, mensaje);
 
     public bool Aceptada => Disponible && Mensaje is null && Valor is not null;
-}
-
-// ------------------------------------------------------------------------------------------------ «No aplica» (pantalla 19, B-16)
-
-/// <summary>De dónde viene un requerimiento del contrato de acceso (columna «Origen» de la maqueta).</summary>
-public enum OrigenRequerimiento
-{
-    Legal,
-    Preventivo,
-    Actividad,
-    Centro,
-    ExigenciaDelCliente,
-}
-
-/// <summary>Estado de un requerimiento tal como lo enseña la tabla del contrato de acceso.</summary>
-public enum EstadoRequerimientoContrato
-{
-    Validado,
-    PendienteDeValidar,
-    PendienteDeSubir,
-    Parcial,
-    Incompleto,
-    Rechazado,
-}
-
-/// <summary>
-/// La excepción «No aplica» de un requerimiento. <see cref="TrabajadorId"/> nulo es «todo el contrato de acceso» (o todos los
-/// Trabajadores); <see cref="Hasta"/> nulo es permanente. La marca el Gestor CAE; la autoriza el Tenant TCE
-/// (<see cref="AutorizadoPor"/>, nombre y cargo). <see cref="TrabajadorNombre"/> es solo para pintar: el servidor lo deriva del Trabajador.
-/// </summary>
-public sealed record ExcepcionNoAplica(
-    Guid? TrabajadorId, string? TrabajadorNombre, DateOnly? Hasta, string Motivo, string AutorizadoPor);
-
-/// <summary>Una fila de la tabla de requerimientos del contrato de acceso.</summary>
-/// <param name="Entidad">Texto de la columna «Entidad» (solo para pintar: nada decide por él).</param>
-/// <param name="AplicaATrabajadores">El requisito se exige por Trabajador: el alcance de «No aplica» puede ser uno solo.</param>
-/// <param name="EsN1">Requisito de nivel N1: nunca admite «No aplica».</param>
-public sealed record RequerimientoDeContrato(
-    Guid Id, string Nombre, string Nota, string Entidad, bool AplicaATrabajadores, OrigenRequerimiento Origen, string OrigenTexto, bool EsN1,
-    EstadoRequerimientoContrato Estado, string Detalle, ExcepcionNoAplica? Excepcion)
-{
-    /// <summary>Un requisito legal, preventivo o N1 no admite «No aplica» (Q-9 y duda 7; plan de pantallas, pantalla 19).</summary>
-    public bool AdmiteNoAplica => !EsN1 && Origen is not (OrigenRequerimiento.Legal or OrigenRequerimiento.Preventivo);
-}
-
-public sealed record TrabajadorDelContrato(Guid Id, string Nombre, bool TieneElDocumento);
-
-/// <summary>Lo que el diálogo necesita saber del contrato: los requerimientos, los Trabajadores asignados y los nombres que enseña.</summary>
-public sealed record RequerimientosDeContrato(
-    string Empresa, string Centro, string TenantTce, IReadOnlyList<RequerimientoDeContrato> Requerimientos,
-    IReadOnlyList<TrabajadorDelContrato> Trabajadores);
-
-public sealed record SolicitudNoAplica(Guid ContratoId, Guid RequerimientoId, ExcepcionNoAplica Excepcion);
-
-/// <summary>
-/// Puerto de los requerimientos de un contrato de acceso y de su excepción «No aplica». Sin backend fusionado: los
-/// requerimientos son B-11 y la excepción con respaldo y vencimiento, B-16. Cuando entren, se implementa este puerto sobre sus
-/// Commands y Queries y se cambia el registro; la pantalla no se toca.
-/// </summary>
-public interface IServicioNoAplica
-{
-    Task<RespuestaConfiguracion<RequerimientosDeContrato>> ObtenerAsync(Guid contratoId, CancellationToken cancellationToken = default);
-
-    Task<RespuestaConfiguracion<ExcepcionNoAplica>> GuardarAsync(SolicitudNoAplica solicitud, CancellationToken cancellationToken = default);
-}
-
-public sealed class ServicioNoAplicaSinBackend : IServicioNoAplica
-{
-    // shortcut: sin backend, cablear cuando entre B-11 (Requerimientos de Empresa del contrato, con su origen por capas).
-    public Task<RespuestaConfiguracion<RequerimientosDeContrato>> ObtenerAsync(Guid contratoId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(RespuestaConfiguracion<RequerimientosDeContrato>.NoDisponible);
-
-    // shortcut: sin backend, cablear cuando entre B-16 («No aplica» con respaldo y vencimiento). B-16 comprueba en servidor que el Trabajador pertenece al
-    // ContratoId y deriva su nombre (el del DTO no se fía), y vuelve a comprobar que el requisito no es
-    // N1, legal ni preventivo (la solicitud no lo lleva), y decide si un requerimiento admite una lista de excepciones (una por Trabajador) en lugar de una.
-    public Task<RespuestaConfiguracion<ExcepcionNoAplica>> GuardarAsync(SolicitudNoAplica solicitud, CancellationToken cancellationToken = default) =>
-        Task.FromResult(RespuestaConfiguracion<ExcepcionNoAplica>.NoDisponible);
 }
 
 // ------------------------------------------------------------------------------------------------ Reglas de aviso (pantalla 18, B-31)

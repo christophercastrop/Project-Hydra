@@ -65,6 +65,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         public PlantillaRequisitosDto? Detalle { get; set; }
 
         public bool FallaLaLista { get; init; }
+        public TaskCompletionSource? CargaDetalle { get; set; }
 
         /// <summary>Lo que devuelve cualquier Command de escritura (por defecto, éxito).</summary>
         public Result Escritura { get; set; } = Result.Exito();
@@ -90,6 +91,8 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         {
             await Task.Yield();
             Enviadas.Add(request);
+            if (request is ObtenerPlantillaRequisitosPorIdQuery && CargaDetalle is { } carga)
+                await carga.Task;
             return (TResponse)(request switch
             {
                 ObtenerPlantillasRequisitosQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
@@ -171,12 +174,14 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         cut.Markup.Should().Contain("Mantenimiento industrial");
         cut.Markup.Should().Contain("Actividad");
         // Requisito legal: lo pone TALVEG, sin Editar; el propio sí se edita. Contratos: sin dato hasta B-15.
-        cut.Markup.Should().Contain("Lo pone TALVEG");
-        cut.Markup.Should().Contain("No admite No aplica");
+        var filaLegal = cut.Find($"tr[data-requisito='{ReqLegalId}']");
+        filaLegal.TextContent.Should().Contain("Lo pone TALVEG").And.Contain("No admite No aplica");
+        filaLegal.QuerySelectorAll("a[href*='?editar=']").Should().BeEmpty();
         cut.Markup.Should().Contain("5 años");
         cut.Markup.Should().Contain("Aptitud médica");
         cut.Markup.Should().Contain("1 año");
-        cut.FindAll("a[href*='?editar=']").Should().HaveCount(1);
+        cut.FindAll("a[href*='?editar=']").Should().ContainSingle()
+            .Which.GetAttribute("href").Should().EndWith($"?editar={ReqPropioId}");
         cut.Markup.Should().Contain($"/inbound/plantillas/{PlantillaId}/requisitos?anadir=true");
         cut.Markup.Should().Contain("Contratos de acceso que la usan: sin dato");
         cut.Markup.Should().NotContain("Usada en 0");
@@ -535,12 +540,13 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     [Fact]
     public void Editar_un_requisito_guardado_para_Extranjeros_devuelve_su_SePideA_sin_cambiarlo()
     {
-        // shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista sigue vigente (decisión 2026-11-17)
-        // La pantalla no lo enseña, pero tampoco puede reescribir el dato que la migración dejó intacto.
+        // En el Trabajador decide la modalidad de contratación. La edición conserva SePideA sin ofrecer el selector.
         var mediador = Preparar();
         ConEpi(mediador, DestinatarioRequisito.Extranjeros, TiposContratacion.Extranjero, ["NIE"]);
         var cut = AbrirEdicionDeEpi();
         cut.Markup.Should().Contain("Equivalencias para extranjeros");
+        cut.FindAll("#e-ori").Should().BeEmpty();
+        cut.FindAll("button[role='radio']").Should().BeEmpty();
 
         Guardar(cut);
 
@@ -771,6 +777,38 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     }
 
     // ------------------------------------------------------------ Campos del formulario
+
+    [Fact]
+    public void Si_falla_el_contexto_del_formulario_se_anuncia_la_indisponibilidad_y_se_puede_volver_a_la_plantilla()
+    {
+        var mediador = Preparar();
+        var carga = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        mediador.CargaDetalle = carga;
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("ca-ES");
+            var cut = Render<FormularioCamposRequisito>(p => p
+                .Add(c => c.Id, PlantillaId)
+                .Add(c => c.RequisitoId, ReqPropioId));
+
+            cut.Find(".esqueleto-lista[aria-busy=true]");
+            cut.FindAll("[data-pieza=insignia-proximamente]").Should().BeEmpty();
+            carga.SetException(new InvalidOperationException("Fallo de lectura"));
+
+            Cargada(cut);
+            mediador.Enviadas.OfType<ObtenerPlantillaRequisitosPorIdQuery>().Should().ContainSingle();
+            cut.FindAll("[data-pieza=contexto-formulario]").Should().BeEmpty();
+            cut.Markup.Should().Contain("El formulari del Centre encara no està disponible");
+            cut.Find("[data-pieza=insignia-proximamente]");
+            cut.Find($".estado-vacio-accion a[href='/inbound/plantillas/{PlantillaId}/requisitos']")
+                .TextContent.Should().Contain("Torna als requisits de la plantilla");
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
 
     [Fact]
     public void Campos_del_formulario_dice_que_el_formulario_del_Centro_no_esta_disponible()

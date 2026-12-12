@@ -81,7 +81,8 @@ public class MarcarNoAplicaRequisitoCommandHandler(
 
     private async Task<Result<Guid>> MarcarAsync(MarcarNoAplicaRequisitoCommand request, CancellationToken cancellationToken)
     {
-        var contrato = await contratos.ObtenerPorIdAsync(request.ContratoAccesoId, cancellationToken);
+        // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
+        var contrato = await contratos.ObtenerBloqueandoCierreAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(ContratoAccesoErrores.NoEncontrado);
         if (contrato.EstadoEfectivo is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado)
@@ -140,7 +141,8 @@ public class MarcarNoAplicaRequisitoCommandHandler(
     /// <summary>
     /// El requisito, si es activo y su plantilla es visible para quien marca
     /// (<see cref="PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync"/>) y alcanza al contrato
-    /// (<see cref="PlantillasQueAlcanzanContrato"/>); si no, nulo. Un requisito de vehículo o maquinaria se admite, para todo
+    /// (<see cref="PlantillasQueAlcanzanContrato"/>); si no, nulo. Es el mismo universo que enseña la lectura
+    /// (<see cref="RequisitosNoAplicaDelContrato"/>). Un requisito de vehículo o maquinaria se admite, para todo
     /// el contrato o para uno concreto (B-16). Hoy la aptitud del Tenant TCE no resuelve requisitos de vehículo o maquinaria y la
     /// lectura del Tenant TEC solo aplica el «No aplica» de todo el contrato: el de un vehículo o máquina concreto se guarda
     /// pero aún no lo lee nadie.
@@ -148,14 +150,12 @@ public class MarcarNoAplicaRequisitoCommandHandler(
     private async Task<RequisitoPlantilla?> RequisitoDelContratoAsync(
         ContratoAcceso contrato, Guid requisitoId, CancellationToken cancellationToken)
     {
-        if (await PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync(alcanceDatos, cancellationToken) is not { } filtro)
+        if (await RequisitosNoAplicaDelContrato.PlantillasAsync(
+                contrato, alcanceDatos, plantillasContext, contratosContext, cancellationToken) is not { } alcanzan)
             return null;
 
-        var alcanzan = await PlantillasQueAlcanzanContrato.FiltrarAsync(
-            PlantillaRequisitosAutorizacion.AplicarA(plantillasContext.PlantillasRequisitos, filtro), contratosContext, contrato,
-            cancellationToken);
-        return await plantillasContext.RequisitosPlantilla.AsNoTracking()
-            .Where(r => r.Id == requisitoId && r.Activo && alcanzan.Any(p => p.Id == r.PlantillaId))
+        return await RequisitosNoAplicaDelContrato.Requisitos(alcanzan, plantillasContext)
+            .Where(r => r.Id == requisitoId)
             .FirstOrDefaultAsync(cancellationToken);
     }
 

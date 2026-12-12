@@ -52,7 +52,8 @@ internal static class AjustesContrato
 {
     /// <summary>
     /// El ajuste y su contrato, si quien escribe puede gestionar el contrato (<see cref="ContratoAccesoAutorizacion.GestionableAsync"/>);
-    /// si no, nulo, igual que si no existiera.
+    /// si no, nulo, igual que si no existiera. El contrato se lee bloqueado frente al cierre hasta el COMMIT
+    /// (<see cref="IContratoAccesoRepository.ObtenerBloqueandoCierreAsync"/>), así que va dentro de la transacción del Command.
     /// </summary>
     public static async Task<AjusteYContrato?> GestionableAsync(
         IAjusteRequisitoContratoRepository ajustes, IContratoAccesoRepository contratos, IAlcanceDatosService alcance, Guid ajusteId,
@@ -61,7 +62,7 @@ internal static class AjustesContrato
         var ajuste = await ajustes.ObtenerPorIdAsync(ajusteId, cancellationToken);
         if (ajuste is null)
             return null;
-        var contrato = await contratos.ObtenerPorIdAsync(ajuste.ContratoAccesoId, cancellationToken);
+        var contrato = await contratos.ObtenerBloqueandoCierreAsync(ajuste.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcance, cancellationToken))
             return null;
         return new AjusteYContrato(ajuste, contrato);
@@ -205,7 +206,8 @@ public class CrearAjusteRequisitoContratoCommandHandler(
         // En una transacción para que un choque con la exclusión por periodo (23P01) deshaga y vacíe el contexto.
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
-            var contrato = await contratos.ObtenerPorIdAsync(request.ContratoAccesoId, ct);
+            // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
+            var contrato = await contratos.ObtenerBloqueandoCierreAsync(request.ContratoAccesoId, ct);
             if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
                 return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
             if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)

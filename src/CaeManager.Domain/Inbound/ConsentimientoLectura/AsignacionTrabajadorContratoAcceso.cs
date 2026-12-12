@@ -11,7 +11,10 @@ public enum EstadoAsignacionTrabajadorContrato { PendienteDeConfirmar, Confirmad
 
 /// <summary>
 /// Asignación de un Trabajador del Tenant TEC a un contrato de acceso de un Tenant TCE y a su Centro (CA-22, condición C4;
-/// B-09a2). La decide el Tenant TEC, su Tenant propietario; el Tenant TCE nunca la ve (RLS). Con el consentimiento vigente
+/// B-09a2). La decide el Tenant TEC, su Tenant propietario; la RLS la oculta al Tenant TCE, que solo la lee por la función
+/// <c>app_inbound_tce_asignaciones_del_contrato_v2</c> (migración <c>AnadeLecturaAsignacionesConTestigo</c>; la v1 de
+/// <c>AnadeAsignacionesDelContratoParaTce</c> queda para la ranura anterior; con el gate C1 a C3,
+/// nombre y apellidos del Trabajador en los tres estados y el DNI solo si está Confirmada, D7). Con el consentimiento vigente
 /// (<see cref="ConsentimientoLecturaDocumental"/>), sin revocación para ese Tenant TCE (<see cref="RevocacionLecturaTenantTce"/>)
 /// y con el contrato aceptado (contrato Activo o Finalizado más la <see cref="ConfirmacionTenantTce"/> vigente en estado
 /// Confirmado), el Tenant TCE lee los Documentos de este Trabajador por ese contrato solo si la asignación está vigente y
@@ -94,6 +97,9 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
         if (asignadaPorUsuarioId == Guid.Empty)
             throw new ArgumentException("La asignación debe tener un autor.", nameof(asignadaPorUsuarioId));
 
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
+
         return new AsignacionTrabajadorContratoAcceso
         {
             TenantTceId = tenantTceId,
@@ -112,6 +118,8 @@ public class AsignacionTrabajadorContratoAcceso : EntidadConTenant
             throw new ArgumentException("La retirada debe tener un autor.", nameof(retiradaPorUsuarioId));
         if (!EstaVigente)
             throw new InvalidOperationException("La asignación ya estaba retirada.");
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
         if (ahoraUtc < AsignadaEnUtc)
             throw new ArgumentException("La retirada no puede ser anterior a la asignación.", nameof(ahoraUtc));
 

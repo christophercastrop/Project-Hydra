@@ -24,11 +24,10 @@ public static class InboundServicios
         servicios.AddScoped<IEsTenantTecInbound, EsTenantTecPorContratoVinculado>();
         servicios.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoNoDisponible>();
         servicios.AddScoped<IAptosHoyDelCentro, AptosHoyDelCentroConBackend>();
-        servicios.AddScoped<IInformacionDelCentro, InformacionDelCentroNoDisponible>();
+        servicios.AddScoped<IInformacionDelCentro, InformacionDelCentroConBackend>();
         servicios.AddScoped<ResolutorContratosAcceso>();
-        servicios.AddScoped<IUsoDePlantillasRequisitos, UsoDePlantillasRequisitosNoDisponible>();
+        servicios.AddScoped<IUsoDePlantillasRequisitos, UsoDePlantillasRequisitos>();
         servicios.AddScoped<ResolutorPlantillasRequisitos>();
-        servicios.AddScoped<IServicioNoAplica, ServicioNoAplicaSinBackend>();
         servicios.AddScoped<IServicioReglasAviso, ServicioReglasAvisoSinBackend>();
         servicios.AddScoped<IServicioGobiernoInbound, ServicioGobiernoInboundSinBackend>();
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), Orden: 100));

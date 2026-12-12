@@ -15,6 +15,15 @@ public class EvidenciaInboundRepository(CaeManagerDbContext dbContext, TimeProvi
     public Task<EvidenciaInbound?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.EvidenciasInbound.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
 
+    public Task<EvidenciaInbound?> ObtenerVigentePorIdAsync(Guid id, CancellationToken cancellationToken)
+    {
+        // Materializa el estado y la versión actuales aunque el contexto ya rastreara la evidencia antes del cerrojo.
+        var anterior = dbContext.EvidenciasInbound.Local.FirstOrDefault(e => e.Id == id);
+        if (anterior is not null)
+            dbContext.Entry(anterior).State = EntityState.Detached;
+        return ObtenerPorIdAsync(id, cancellationToken);
+    }
+
     public Task AgregarAsync(EvidenciaInbound evidencia, CancellationToken cancellationToken)
     {
         dbContext.EvidenciasInbound.Add(evidencia);

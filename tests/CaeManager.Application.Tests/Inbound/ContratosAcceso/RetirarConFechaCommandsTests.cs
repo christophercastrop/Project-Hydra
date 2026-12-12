@@ -141,6 +141,69 @@ public class RetirarConFechaCommandsTests
     private CrearAjusteRequisitoContratoCommand Modificacion(ContratoAcceso contrato, Guid requisitoId, DateOnly desde) =>
         new(contrato.Id, requisitoId, NoBloquea, null, null, "Exigencia del contrato", desde, null);
 
+    // ── Serialización con el cierre del contrato (E05b) ─────────────────────────────
+
+    public enum EscritorQueExigeAbierto { CrearAjuste, EditarAjusteFuturo, SustituirAjusteEnVigor, AlargarAjuste, AnadirActividad }
+
+    /// <summary>
+    /// El cierre confirma mientras el escritor espera el bloqueo del contrato: el escritor lo lee cerrado, lo rechaza y no
+    /// guarda. Leer el contrato sin el bloqueo (antes del cierre) lo vería abierto y guardaría.
+    /// </summary>
+    [Theory]
+    [InlineData(EscritorQueExigeAbierto.CrearAjuste)]
+    [InlineData(EscritorQueExigeAbierto.EditarAjusteFuturo)]
+    [InlineData(EscritorQueExigeAbierto.SustituirAjusteEnVigor)]
+    [InlineData(EscritorQueExigeAbierto.AlargarAjuste)]
+    [InlineData(EscritorQueExigeAbierto.AnadirActividad)]
+    public async Task Un_cierre_que_confirma_durante_la_espera_del_bloqueo_impide_la_escritura(EscritorQueExigeAbierto escritor)
+    {
+        var contrato = Empezado(fin: new DateOnly(2026, 12, 31));
+        var (requisito, _) = Requisito();
+        var futuro = Ajuste(contrato, Hoy.AddDays(5), Hoy.AddDays(10));
+        var enVigor = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy.AddDays(10));
+        var antes = _ajustes.Lista.Select(a => (a.Id, a.VigenteDesde, a.VigenteHasta, a.Version)).ToList();
+        _contratos.CierreMientrasEspera = c => c.Finalizar(Hoy, Hoy);
+
+        Result resultado = escritor switch
+        {
+            EscritorQueExigeAbierto.CrearAjuste =>
+                await Crear(Acotado()).Handle(Modificacion(contrato, requisito.Id, Manana), CancellationToken.None),
+            EscritorQueExigeAbierto.EditarAjusteFuturo => await Cambiar(Acotado()).Handle(
+                new CambiarAjusteRequisitoContratoCommand(futuro.Id, NoBloquea, null, "Otro motivo", Hoy.AddDays(6), Hoy.AddDays(20),
+                    futuro.Version), CancellationToken.None),
+            EscritorQueExigeAbierto.SustituirAjusteEnVigor => await Cambiar(Acotado()).Handle(
+                new CambiarAjusteRequisitoContratoCommand(enVigor.Id, NoBloquea, null, "Otro motivo", null, Hoy.AddDays(20),
+                    enVigor.Version), CancellationToken.None),
+            EscritorQueExigeAbierto.AlargarAjuste => await Acabar(Acotado()).Handle(
+                new AcabarAjusteRequisitoContratoCommand(enVigor.Id, Hoy.AddDays(20), enVigor.Version), CancellationToken.None),
+            _ => await Anadir(Acotado()).Handle(new AnadirActividadContratoCommand(contrato.Id, _actividad.Id), CancellationToken.None),
+        };
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.TransicionNoPermitida",
+            "el contrato que el escritor lee después del bloqueo ya está cerrado");
+        _contratos.Bloqueados.Should().Equal([contrato.Id], "el contrato se lee una vez y bloqueado frente al cierre");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+        _ajustes.Lista.Select(a => (a.Id, a.VigenteDesde, a.VigenteHasta, a.Version)).Should().Equal(antes);
+        _actividades.Lista.Should().BeEmpty();
+    }
+
+    /// <summary>Acortar un ajuste sigue permitido con el contrato cerrado, también si el cierre confirma durante la espera.</summary>
+    [Fact]
+    public async Task Acortar_un_ajuste_sigue_permitido_aunque_el_cierre_confirme_durante_la_espera()
+    {
+        var contrato = Empezado(fin: new DateOnly(2026, 12, 31));
+        var enVigor = Ajuste(contrato, new DateOnly(2026, 5, 1), Hoy.AddDays(10));
+        _contratos.CierreMientrasEspera = c => c.Finalizar(Hoy, Hoy);
+
+        var resultado = await Acabar(Acotado()).Handle(
+            new AcabarAjusteRequisitoContratoCommand(enVigor.Id, Hoy, enVigor.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue(resultado.Error.Mensaje);
+        _contratos.Contratos.Single(c => c.Id == contrato.Id).EstaAbierto.Should().BeFalse();
+        enVigor.VigenteHasta.Should().Be(Hoy);
+        _contratos.Bloqueados.Should().Equal([contrato.Id]);
+    }
+
     // ── Crear ajuste ─────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -1173,6 +1236,31 @@ public class RetirarConFechaCommandsTests
     }
 
     [Fact]
+    public void Quitar_deja_la_version_vacia_al_manejador_y_sigue_exigiendo_la_actividad_y_el_motivo()
+    {
+        var validador = new QuitarActividadContratoCommandValidator();
+        var comando = new QuitarActividadContratoCommand(Guid.NewGuid(), Hoy, "Ya no se hace", Guid.Empty);
+
+        validador.Validate(comando).IsValid.Should().BeTrue();
+        validador.Validate(comando with { ActividadContratoId = Guid.Empty }).IsValid.Should().BeFalse();
+        validador.Validate(comando with { Motivo = "" }).IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Quitar_sin_version_vista_comprueba_la_cartera_y_no_cierra_la_actividad()
+    {
+        var actividad = EnContrato(Empezado());
+        var comando = new QuitarActividadContratoCommand(actividad.Id, Hoy, "Ya no se hace", Guid.Empty);
+        var fuera = await Quitar(new AlcanceDatosServiceFalso(tieneAccesoTotal: false)).Handle(comando, CancellationToken.None);
+        var visible = await Quitar(Acotado()).Handle(comando, CancellationToken.None);
+
+        fuera.Error.Codigo.Should().Be("ActividadContrato.NoEncontrada");
+        visible.Error.Codigo.Should().Be("ContratoAcceso.VersionRequerida");
+        actividad.CerradaEnUtc.Should().BeNull();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Quitar_una_empezada_la_cierra_con_ultimo_dia_de_hoy_o_futuro_y_nunca_pasado()
     {
         var contrato = Empezado();
@@ -1370,7 +1458,7 @@ public class RetirarConFechaCommandsTests
         public void Agregar(AjusteRequisitoContrato ajuste) => Lista.Add(ajuste);
     }
 
-    private sealed class ActividadesFalsas : IActividadContratoRepository
+    internal sealed class ActividadesFalsas : IActividadContratoRepository
     {
         public List<ActividadContrato> Lista { get; } = [];
         public Task<ActividadContrato?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>

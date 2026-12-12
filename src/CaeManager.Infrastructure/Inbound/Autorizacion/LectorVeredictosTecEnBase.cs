@@ -13,12 +13,8 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// <see cref="LectorDocumentosInboundEnBase"/>. No deja traza (no lee Documentos ni datos personales del Tenant TCE), así que,
 /// a diferencia de las lecturas X-1, puede ir dentro de una transacción. Un estado que no sea uno de los dos veredictos lanza
 /// en vez de leerse como otro (la función ya filtra a esos dos); una causa sin equivalente Inbound llega como nula.
-/// <para>
-/// Sin consumidor: ningún handler inyecta <see cref="ILectorVeredictosTec"/>, y <c>EndureceFuncionesDefinerInbound</c> retiró
-/// <c>EXECUTE</c> de la función a <c>cae_app_runtime</c>, así que hoy esta llamada lanza 42501. Quien le dé un consumidor
-/// tiene que volver a conceder <c>EXECUTE</c> y, antes, exigir en la función la autoridad del Tenant TEC y filtrar los
-/// veredictos de Trabajadores anonimizados.
-/// </para>
+/// <c>EXECUTE</c> para <c>cae_app_runtime</c> desde <c>LecturaVeredictosTecPorAsignacion</c>, la migración que le dio
+/// consumidor (<c>ObtenerRequerimientosTecQuery</c>) y la autoridad que le faltaba (Trabajador vivo con asignación Confirmada).
 /// </remarks>
 public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorVeredictosTec
 {
@@ -28,13 +24,13 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
 
         return filas
             .Select(f => new VeredictoTecDto(
-                f.ContratoAccesoId, f.DocumentoOrigenId,
+                f.ContratoAccesoId, f.DocumentoOrigenId, f.TipoDocumentoId,
                 PorNombre<EstadoVeredictoTec>(f.Estado)
                     ?? throw new InvalidOperationException($"app_inbound_tec_veredictos devolvió el estado «{f.Estado}», que no es un veredicto."),
                 // Una causa sin equivalente Inbound se calla en vez de tumbar la lectura entera del Tenant TEC: es menos
                 // información, nunca otra.
                 f.CausaRechazo is null ? null : PorNombre<CausaRechazoEvidenciaInbound>(f.CausaRechazo),
-                f.MotivoRechazo, f.FechaVeredictoUtc))
+                f.MotivoRechazo, f.FechaVeredictoUtc, f.FechaEmision, f.FechaVencimiento, f.TipoTceAdmiteTolerancia))
             .ToList();
     }
 
@@ -47,9 +43,13 @@ public class LectorVeredictosTecEnBase(CaeManagerDbContext dbContext) : ILectorV
     {
         public Guid ContratoAccesoId { get; init; }
         public Guid DocumentoOrigenId { get; init; }
+        public Guid TipoDocumentoId { get; init; }
         public string Estado { get; init; } = string.Empty;
         public string? CausaRechazo { get; init; }
         public string? MotivoRechazo { get; init; }
         public DateTime FechaVeredictoUtc { get; init; }
+        public DateOnly? FechaEmision { get; init; }
+        public DateOnly? FechaVencimiento { get; init; }
+        public bool TipoTceAdmiteTolerancia { get; init; }
     }
 }

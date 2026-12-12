@@ -1,0 +1,249 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="EditarDocumento" xml:space="preserve">
+    <value>Editar documento</value>
+  </data>
+  <data name="VuelveAElegirPdf" xml:space="preserve">
+    <value>Vuelve a elegir el documento PDF: cierra y abre «{0}».</value>
+  </data>
+  <data name="TituloPagina" xml:space="preserve">
+    <value>Información del Centro</value>
+  </data>
+  <data name="TituloPestana" xml:space="preserve">
+    <value>Información del Centro — {0}</value>
+  </data>
+  <data name="AnadirDocumento" xml:space="preserve">
+    <value>Añadir documento</value>
+  </data>
+  <data name="Subtitulo" xml:space="preserve">
+    <value>Lo que cada Centro entrega a las Empresas contratistas. Una versión nueva vuelve a pedir la firma o la lectura.</value>
+  </data>
+  <data name="ErrorCargaTitulo" xml:space="preserve">
+    <value>No se pudo cargar la información del Centro</value>
+  </data>
+  <data name="ErrorCargaDescripcion" xml:space="preserve">
+    <value>Inténtalo de nuevo en unos segundos.</value>
+  </data>
+  <data name="VacioTitulo" xml:space="preserve">
+    <value>Ningún Centro ha publicado información</value>
+  </data>
+  <data name="VacioDescripcion" xml:space="preserve">
+    <value>Cuando se añada un documento, aparecerá aquí con el acuse de cada Empresa contratista.</value>
+  </data>
+  <data name="FiltrarAria" xml:space="preserve">
+    <value>Filtrar Información del Centro</value>
+  </data>
+  <data name="FiltrarBuscador" xml:space="preserve">
+    <value>Filtrar: documento o Centro</value>
+  </data>
+  <data name="FiltrarAcuses" xml:space="preserve">
+    <value>Filtrar por acuses</value>
+  </data>
+  <data name="Centro" xml:space="preserve">
+    <value>Centro</value>
+  </data>
+  <data name="Modalidad" xml:space="preserve">
+    <value>Modalidad</value>
+  </data>
+  <data name="SinCoincidenciasTitulo" xml:space="preserve">
+    <value>Ningún documento coincide con los filtros</value>
+  </data>
+  <data name="SinCoincidenciasDescripcion" xml:space="preserve">
+    <value>Prueba con otra búsqueda o quita algún filtro.</value>
+  </data>
+  <data name="QuitarFiltros" xml:space="preserve">
+    <value>Quitar filtros</value>
+  </data>
+  <data name="Documento" xml:space="preserve">
+    <value>Documento</value>
+  </data>
+  <data name="Version" xml:space="preserve">
+    <value>Versión</value>
+  </data>
+  <data name="Empresas" xml:space="preserve">
+    <value>Empresas</value>
+  </data>
+  <data name="Firmado" xml:space="preserve">
+    <value>Firmado</value>
+  </data>
+  <data name="Leido" xml:space="preserve">
+    <value>Leído</value>
+  </data>
+  <data name="DetalleDocumento" xml:space="preserve">
+    <value>Detalle del documento</value>
+  </data>
+  <data name="PendientesFirmaUna" xml:space="preserve">
+    <value>{0} Empresa contratista no ha firmado la {1}, publicada el {2}.</value>
+  </data>
+  <data name="PendientesFirmaVarias" xml:space="preserve">
+    <value>{0} Empresas contratistas no han firmado la {1}, publicada el {2}.</value>
+  </data>
+  <data name="PendientesLecturaUna" xml:space="preserve">
+    <value>{0} Empresa contratista no ha leído la {1}, publicada el {2}.</value>
+  </data>
+  <data name="PendientesLecturaVarias" xml:space="preserve">
+    <value>{0} Empresas contratistas no han leído la {1}, publicada el {2}.</value>
+  </data>
+  <data name="EmpresasDeLaVersion" xml:space="preserve">
+    <value>Empresas contratistas · versión {0}</value>
+  </data>
+  <data name="Versiones" xml:space="preserve">
+    <value>Versiones</value>
+  </data>
+  <data name="CambioVigente" xml:space="preserve">
+    <value>{0} (vigente)</value>
+  </data>
+  <data name="RevisarPublicacion" xml:space="preserve">
+    <value>Revisar la publicación</value>
+  </data>
+  <data name="CancelarDocumento" xml:space="preserve">
+    <value>Cancelar documento</value>
+  </data>
+  <data name="CampoTitulo" xml:space="preserve">
+    <value>Título *</value>
+  </data>
+  <data name="PlaceholderTitulo" xml:space="preserve">
+    <value>Ej.: Evacuación de la nave de picking</value>
+  </data>
+  <data name="CampoTipo" xml:space="preserve">
+    <value>Tipo *</value>
+  </data>
+  <data name="ModalidadAcuse" xml:space="preserve">
+    <value>Modalidad del acuse</value>
+  </data>
+  <data name="DocumentoPdf" xml:space="preserve">
+    <value>Documento PDF</value>
+  </data>
+  <data name="SubirPdf" xml:space="preserve">
+    <value>Subir documento PDF</value>
+  </data>
+  <data name="NingunDocumento" xml:space="preserve">
+    <value>Ningún documento subido</value>
+  </data>
+  <data name="CampoCambio" xml:space="preserve">
+    <value>Qué cambia en la versión {0} *</value>
+  </data>
+  <data name="PlaceholderCambio" xml:space="preserve">
+    <value>Ej.: Nuevo punto de encuentro</value>
+  </data>
+  <data name="ReabreUna" xml:space="preserve">
+    <value>Al publicar se crea la {0}: {1} Empresa contratista vuelve a dar su acuse.</value>
+  </data>
+  <data name="ReabreVarias" xml:space="preserve">
+    <value>Al publicar se crea la {0}: {1} Empresas contratistas vuelven a dar su acuse.</value>
+  </data>
+  <data name="TituloModal" xml:space="preserve">
+    <value>Publicar la {0} de «{1}»</value>
+  </data>
+  <data name="PublicarVersionNueva" xml:space="preserve">
+    <value>Publicar versión nueva</value>
+  </data>
+  <data name="CancelarPublicacion" xml:space="preserve">
+    <value>Cancelar publicación</value>
+  </data>
+  <data name="PlazoUna" xml:space="preserve">
+    <value>La Empresa contratista tendrá un plazo para el nuevo acuse.</value>
+  </data>
+  <data name="PlazoVarias" xml:space="preserve">
+    <value>Las {0} Empresas contratistas tendrán un plazo para el nuevo acuse.</value>
+  </data>
+  <data name="PlazoEtiqueta" xml:space="preserve">
+    <value>Plazo para el nuevo acuse</value>
+  </data>
+  <data name="PlazoDias" xml:space="preserve">
+    <value>{0} días</value>
+  </data>
+  <data name="Venceria" xml:space="preserve">
+    <value>Vencería el {0}.</value>
+  </data>
+  <data name="TipoRiesgos" xml:space="preserve">
+    <value>Información de riesgos</value>
+  </data>
+  <data name="TipoEmergencia" xml:space="preserve">
+    <value>Medidas de emergencia</value>
+  </data>
+  <data name="TipoOtra" xml:space="preserve">
+    <value>Otra instrucción</value>
+  </data>
+  <data name="ConAcusesPendientes" xml:space="preserve">
+    <value>Con acuses pendientes</value>
+  </data>
+  <data name="AlDia" xml:space="preserve">
+    <value>Al día</value>
+  </data>
+  <data name="TodasAlDia" xml:space="preserve">
+    <value>Todas al día</value>
+  </data>
+  <data name="AcuseParcialFirma" xml:space="preserve">
+    <value>{0} de {1} firmaron</value>
+  </data>
+  <data name="AcuseParcialLectura" xml:space="preserve">
+    <value>{0} de {1} leyeron</value>
+  </data>
+  <data name="SubtituloAlta" xml:space="preserve">
+    <value>{0} · se publica como v1</value>
+  </data>
+  <data name="ErrorCentros" xml:space="preserve">
+    <value>No se pudieron cargar los Centros</value>
+  </data>
+  <data name="SinCentros" xml:space="preserve">
+    <value>No hay Centros dados de alta.</value>
+  </data>
+  <data name="FaltaTitulo" xml:space="preserve">
+    <value>Falta el título.</value>
+  </data>
+  <data name="FaltaPdf" xml:space="preserve">
+    <value>Falta el documento PDF.</value>
+  </data>
+  <data name="FaltaCambio" xml:space="preserve">
+    <value>Cuenta qué cambia en la versión nueva.</value>
+  </data>
+  <data name="ToastAlta" xml:space="preserve">
+    <value>Documento añadido en la v1.</value>
+  </data>
+  <data name="ToastVersion" xml:space="preserve">
+    <value>{0} publicada.</value>
+  </data>
+  <data name="ErrorGuardar" xml:space="preserve">
+    <value>No pudimos guardar los cambios. Intenta nuevamente en unos segundos.</value>
+  </data>
+  <data name="PrimeraVersion" xml:space="preserve">
+    <value>Primera versión</value>
+  </data>
+  <data name="QuienFirmo" xml:space="preserve">
+    <value>Firmó {0} · {1}</value>
+  </data>
+  <data name="QuienLeyo" xml:space="preserve">
+    <value>Leyó {0} · {1}</value>
+  </data>
+  <data name="EstadoFirmado" xml:space="preserve">
+    <value>Firmado {0}</value>
+  </data>
+  <data name="EstadoLeido" xml:space="preserve">
+    <value>Leído {0}</value>
+  </data>
+  <data name="AcusePendienteVence" xml:space="preserve">
+    <value>Acuse pendiente · vence el {0}</value>
+  </data>
+  <data name="SinFirmar" xml:space="preserve">
+    <value>Sin firmar</value>
+  </data>
+  <data name="SinLeer" xml:space="preserve">
+    <value>Sin leer</value>
+  </data>
+  <data name="SinFirmante" xml:space="preserve">
+    <value>No consta nombre ni cargo</value>
+  </data>
+</root>

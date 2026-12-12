@@ -17,7 +17,7 @@ public static class PlantillaRequisitosUi
     /// <summary>Opciones del formulario de Editar requisito: tolerancia en días tras el vencimiento (R-6 la limita por tipo).</summary>
     public static IReadOnlyList<int> ToleranciasOfrecidas { get; } = [0, 7, 15, 30];
 
-    // shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista se sigue ofreciendo (decisión 2026-11-17).
+    // Solo la Empresa contratista ofrece la selección por país.
     public static IReadOnlyList<DestinatarioRequisito> Destinatarios { get; } = Enum.GetValues<DestinatarioRequisito>();
 
     public static IReadOnlyList<ModoVigenciaRequisito> ModosVigencia { get; } = Enum.GetValues<ModoVigenciaRequisito>();

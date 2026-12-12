@@ -52,7 +52,8 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
         var autorizacion = new AutorizacionUnicaTec(
             consentimiento is not null,
             consentimiento is null ? null : DateOnly.FromDateTime(APeninsular(consentimiento.OtorgadoEnUtc)),
-            consentimiento?.OtorgadoPor);
+            consentimiento?.OtorgadoPor,
+            consentimiento?.ConsentimientoId);
 
         var clientes = panorama.TenantsTce
             .Select(t => new LecturaClienteTec(
@@ -66,10 +67,11 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
                 0,
                 t.UltimaLecturaUtc is { } ultima ? new DateTimeOffset(APeninsular(ultima), TimeSpan.Zero) : null,
                 t.RevocadaEnUtc is { } revocada ? DateOnly.FromDateTime(APeninsular(revocada)) : null,
-                Traducir(t.Estado)))
+                Traducir(t.Estado),
+                t.RevocacionId))
             .ToList();
 
-        return new PanoramaLecturaTec(autorizacion, clientes);
+        return new PanoramaLecturaTec(autorizacion, clientes, panorama.TieneCuentaPropiaAdministradora);
     }
 
     /// <summary>No se llama mientras <see cref="RegistroDisponible"/> sea false: una lista vacía afirmaría que nadie leyó nada.</summary>
@@ -85,8 +87,9 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
         Task.FromResult<RespuestaAccionTec>(ResultadoAccionTec.NoDisponible);
 
     /// <param name="clienteEmpresarialId">El <c>TenantTceId</c> (deuda terminológica: ver la clase).</param>
-    public async Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-        Traducir(await mediator.Send(new RestablecerLecturaTenantTceCommand(clienteEmpresarialId), ct));
+    /// <param name="revocacionId">La revocación que mostraba el panorama: si ya no es la vigente, el Command no cierra nada.</param>
+    public async Task<RespuestaAccionTec> AutorizarAsync(Guid clienteEmpresarialId, Guid revocacionId, CancellationToken ct = default) =>
+        Traducir(await mediator.Send(new RestablecerLecturaTenantTceCommand(clienteEmpresarialId, revocacionId), ct));
 
     /// <param name="clienteEmpresarialId">El <c>TenantTceId</c> (deuda terminológica: ver la clase).</param>
     public async Task<RespuestaAccionTec> RevocarAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>

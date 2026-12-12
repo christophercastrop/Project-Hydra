@@ -10,7 +10,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 /// un parámetro.
 ///
 /// <para>
-/// <b>Solo suma (D-3).</b> Devuelve el puesto, las Actividades y los riesgos; nunca el convenio (D-7). Sin consentimiento
+/// <b>Solo suma (D-3).</b> Devuelve el puesto, las Actividades y los riesgos de la versión del perfil vigente hoy (P-6: un
+/// cambio vale desde mañana; migración <c>AnadeVigenciaPerfilTrabajador</c>), una por Trabajador; nunca el convenio (D-7). Sin consentimiento
 /// (D-6) o sin ninguna de las otras condiciones devuelve vacío, sin decir el motivo: quien lo use para calcular requisitos lo
 /// trata como «el perfil no añade nada», nunca como un motivo para pedir menos ni para dar de baja algo por ausencia. Sin
 /// contexto firmado la base responde 42501 (excepción), que es distinto de vacío.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using CaeManager.Web.Reportes;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
@@ -12,7 +13,8 @@ namespace CaeManager.Web.Exportacion;
 /// solo lee la constante del nombre de la fuente, que el compilador inserta en el sitio de uso y no crea dependencia. La
 /// fuente embebida la registra Program.cs.
 /// </summary>
-// shortcut: no ajusta el texto de una celda a varias líneas; medirlo con XGraphics si aparecen celdas más anchas que su columna.
+// shortcut: solo el resumen de permanencia ajusta por anchura su primera columna y su pie; las demás celdas, las cabeceras y los
+// informes de Reportes no se ajustan. Extender el ajuste por anchura si aparecen celdas más anchas que su columna.
 public static class PdfDeListado
 {
     private const double Margen = 40;
@@ -20,7 +22,12 @@ public static class PdfDeListado
 
     public static byte[] Generar(
         string titulo, string subtitulo, string[] cabeceras, double[] anchoColumnas, IReadOnlyList<string[]> filas,
-        IEnumerable<string>? lineasPie = null)
+        IEnumerable<string>? lineasPie = null) =>
+        Generar(titulo, subtitulo, cabeceras, anchoColumnas, filas, lineasPie, ajustarPrimeraColumnaYPie: false);
+
+    internal static byte[] Generar(
+        string titulo, string subtitulo, string[] cabeceras, double[] anchoColumnas, IReadOnlyList<string[]> filas,
+        IEnumerable<string>? lineasPie, bool ajustarPrimeraColumnaYPie)
     {
         using var documento = new PdfDocument();
         var fuenteTitulo = new XFont(EmbeddedFontResolver.NombreFuente, 16, XFontStyleEx.Bold);
@@ -57,6 +64,9 @@ public static class PdfDeListado
             y += AltoFila - 8;
         }
 
+        double AnchoCelda(string texto) => graficos!.MeasureString(texto, fuenteCelda).Width;
+        double AnchoPie(string texto) => graficos!.MeasureString(texto, fuenteSubtitulo).Width;
+
         NuevaPagina(conTitulo: true);
         foreach (var fila in filas)
         {
@@ -66,14 +76,21 @@ public static class PdfDeListado
             var x = Margen;
             for (var i = 0; i < fila.Length; i++)
             {
-                graficos!.DrawString(fila[i], fuenteCelda, XBrushes.Black, new XPoint(x, y));
+                var texto = ajustarPrimeraColumnaYPie && i == 0
+                    ? Recortar(fila[i], anchoColumnas[i] - 4, AnchoCelda)
+                    : fila[i];
+                graficos!.DrawString(texto, fuenteCelda, XBrushes.Black, new XPoint(x, y));
                 x += anchoColumnas[i];
             }
             y += AltoFila;
         }
 
         y += 6;
-        foreach (var linea in lineasPie ?? [])
+        var pie = lineasPie ?? [];
+        if (ajustarPrimeraColumnaYPie)
+            pie = pie.SelectMany(nota => Partir(nota, pagina!.Width.Point - 2 * Margen, AnchoPie));
+
+        foreach (var linea in pie)
         {
             if (y + AltoFila > pagina!.Height.Point - Margen)
                 NuevaPagina(conTitulo: false);
@@ -85,5 +102,64 @@ public static class PdfDeListado
         using var salida = new MemoryStream();
         documento.Save(salida);
         return salida.ToArray();
+    }
+
+    private static string Recortar(string nombre, double ancho, Func<string, double> medir)
+    {
+        if (medir(nombre) <= ancho)
+            return nombre;
+        if (medir("…") > ancho)
+            return string.Empty;
+
+        // Solo se corta entre elementos de texto, nunca dentro de un par sustituto ni antes de un acento combinado.
+        var corte = 0;
+        while (corte < nombre.Length)
+        {
+            var fin = corte + StringInfo.GetNextTextElementLength(nombre.AsSpan(corte));
+            if (medir(nombre[..fin] + "…") > ancho)
+                break;
+            corte = fin;
+        }
+        return nombre[..corte] + "…";
+    }
+
+    private static IEnumerable<string> Partir(string nota, double ancho, Func<string, double> medir)
+    {
+        var linea = string.Empty;
+        // Se parte solo por el espacio, como antes: un espacio duro (NBSP) sigue uniendo sus dos palabras.
+        foreach (var palabra in nota.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidata = linea.Length == 0 ? palabra : linea + " " + palabra;
+            if (medir(candidata) <= ancho)
+            {
+                linea = candidata;
+                continue;
+            }
+
+            if (linea.Length > 0)
+                yield return linea;
+            linea = palabra;
+            if (medir(linea) <= ancho)
+                continue;
+
+            // Una palabra que no cabe ni en una línea vacía continúa en la siguiente sin perder caracteres. Se parte entre
+            // elementos de texto, como el recorte: nunca dentro de un par sustituto ni antes de un acento combinado.
+            linea = string.Empty;
+            var elementos = StringInfo.GetTextElementEnumerator(palabra);
+            while (elementos.MoveNext())
+            {
+                var elemento = elementos.GetTextElement();
+                var siguiente = linea + elemento;
+                if (linea.Length > 0 && medir(siguiente) > ancho)
+                {
+                    yield return linea;
+                    linea = elemento;
+                }
+                else
+                    linea = siguiente;
+            }
+        }
+        if (linea.Length > 0)
+            yield return linea;
     }
 }

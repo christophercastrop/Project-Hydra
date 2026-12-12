@@ -64,7 +64,8 @@ public class AnadirActividadContratoCommandHandler(
         // rechazada no queda pendiente para el siguiente guardado del circuito.
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
-            var contrato = await contratos.ObtenerPorIdAsync(request.ContratoAccesoId, ct);
+            // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
+            var contrato = await contratos.ObtenerBloqueandoCierreAsync(request.ContratoAccesoId, ct);
             if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
                 return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
             if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
@@ -144,7 +145,7 @@ public class AnadirActividadContratoCommandHandler(
 /// no ha empezado (<see cref="ActividadContrato.Anular"/>). Nunca se borra.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record QuitarActividadContratoCommand(Guid ActividadContratoId, DateOnly? UltimoDia, string Motivo, Guid Version = default)
+public record QuitarActividadContratoCommand(Guid ActividadContratoId, DateOnly? UltimoDia, string Motivo, Guid Version)
     : ICommand, IComandoInbound;
 
 public class QuitarActividadContratoCommandValidator : AbstractValidator<QuitarActividadContratoCommand>
@@ -153,7 +154,6 @@ public class QuitarActividadContratoCommandValidator : AbstractValidator<QuitarA
     {
         RuleFor(c => c.ActividadContratoId).NotEmpty();
         RuleFor(c => c.Motivo).NotEmpty().MaximumLength(ActividadContrato.LongitudMaximaMotivoCierre);
-        RuleFor(c => c.Version).NotEmpty();
     }
 }
 
@@ -173,6 +173,9 @@ public class QuitarActividadContratoCommandHandler(
         var contrato = await contratos.ObtenerPorIdAsync(actividad.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(ActividadContratoErrores.NoEncontrada);
+
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
         if (ConcurrenciaOptimista.Verificar(actividad, request.Version, "esta Actividad del contrato") is { } conflicto)
             return Result.Fallo(conflicto);

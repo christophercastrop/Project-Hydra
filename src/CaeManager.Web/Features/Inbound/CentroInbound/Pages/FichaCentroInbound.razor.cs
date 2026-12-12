@@ -67,30 +67,48 @@ public partial class FichaCentroInbound
         await CargarAsync();
     }
 
+    // Cada carga cuenta una generación y lee para el CentroId con el que empezó: si CentroId cambia con una carga en curso,
+    // la anterior no pinta nada al terminar, así que la ficha nunca mezcla la cabecera de un Centro con los contratos, los
+    // aptos o la Información del Centro de otro (Codex, ronda 1 de la PR 3 de B-29).
+    private int _carga;
+
     private async Task CargarAsync()
     {
+        var carga = ++_carga;
+        var centroId = CentroId;
         _cargando = true;
         _errorCarga = false;
         _noEncontrado = false;
         try
         {
-            _hoy = DiaDeNegocio.Hoy();
-            _centro = await Mediator.Send(new ObtenerCentroPorIdQuery(CentroId));
-            if (_centro is null)
+            var hoy = DiaDeNegocio.Hoy();
+            var centro = await Mediator.Send(new ObtenerCentroPorIdQuery(centroId));
+            if (carga != _carga)
+                return;
+            if (centro is null)
             {
+                _centro = null;
                 _noEncontrado = true;
                 return;
             }
 
-            var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery(CentroId));
-            _contratos = (await Resolutor.ResolverAsync(contratos))
+            var resueltos = await Resolutor.ResolverAsync(await Mediator.Send(new ObtenerContratosAccesoQuery(centroId)));
+            var contratos = resueltos
                 .OrderBy(f => f.Contrato.Estado is Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Rechazado
                     or Domain.Inbound.ContratosAcceso.EstadoContratoAcceso.Cancelado ? 1 : 0)
                 .ThenBy(f => f.Contrato.FechaFin ?? DateOnly.MaxValue)
                 .ThenBy(f => f.EmpresaNombre, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
-            _aptos = await AptosHoy.ObtenerAsync(CentroId);
-            _informacion = await InformacionCentro.ListarAsync(CentroId);
+            var aptos = await AptosHoy.ObtenerAsync(centroId);
+            var informacion = await InformacionCentro.ListarAsync(centroId);
+            if (carga != _carga)
+                return;
+
+            _hoy = hoy;
+            _centro = centro;
+            _contratos = contratos;
+            _aptos = aptos;
+            _informacion = informacion;
             // La proyección restringida ya trae «en tolerancia» como apto (duda 6): no se ofrece un estado que no puede salir.
             _opcionesAptitud =
             [
@@ -117,14 +135,15 @@ public partial class FichaCentroInbound
         }
         catch (Exception)
         {
-            _errorCarga = true;
+            if (carga == _carga)
+                _errorCarga = true;
         }
         finally
         {
-            _cargando = false;
+            if (carga == _carga)
+                _cargando = false;
         }
     }
-
     private void CambiarPestana(string id) => _pestanaActiva = id;
 
     private void IrABreadcrumb(int indice)

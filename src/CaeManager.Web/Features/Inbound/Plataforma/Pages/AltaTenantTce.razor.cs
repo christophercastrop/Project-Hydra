@@ -245,9 +245,12 @@ public partial class AltaTenantTce
             if (resultado.EsExitoso)
                 _contratado = enviado;
             else
+            {
+                var texto = TextoError(resultado.Error.Codigo, "ErrorNoAutorizadoContratar");
                 _error = resultado.Error.Codigo == ErroresContratarLineaInbound.YaContratada.Codigo
-                    ? $"{resultado.Error.Mensaje} {Textos["YaContratadaPista"]}"
-                    : resultado.Error.Mensaje;
+                    ? $"{texto} {Textos["YaContratadaPista"]}"
+                    : texto;
+            }
         }
         catch
         {
@@ -315,7 +318,7 @@ public partial class AltaTenantTce
             }
             else
             {
-                _errorLinea = resultado.Error.Mensaje;
+                _errorLinea = TextoError(resultado.Error.Codigo, "ErrorNoAutorizadoCorregir");
             }
         }
         catch
@@ -349,7 +352,7 @@ public partial class AltaTenantTce
                 _declaraSoloInbound = false;
             }
             else
-                _errorLinea = resultado.Error.Mensaje;
+                _errorLinea = TextoError(resultado.Error.Codigo, "ErrorNoAutorizadoBaja");
         }
         catch
         {
@@ -362,6 +365,23 @@ public partial class AltaTenantTce
         }
     }
 
+    // Los errores de los comandos vienen del backend, en castellano y con el nombre interno de la línea: la pantalla los
+    // traduce por código a sus textos (es-ES y ca-ES, con «Valida»). Un código que no conoce cae en ErrorInesperado.
+    private static readonly IReadOnlyDictionary<string, string> ClavesDeError = new Dictionary<string, string>
+    {
+        [ErroresContratarLineaInbound.TenantNoEncontrado.Codigo] = "ErrorOrganizacionNoEncontrada",
+        [ErroresContratarLineaInbound.TenantNoValido.Codigo] = "ErrorOrganizacionNoValida",
+        [ErroresContratarLineaInbound.PagadorNoValido.Codigo] = "ErrorPagador",
+        [ErroresContratarLineaInbound.ContratoNoValido.Codigo] = "ErrorTramoModalidadNoValidos",
+        [ErroresContratarLineaInbound.YaContratada.Codigo] = "ErrorYaContratada",
+        [ErroresDarDeBajaLineaInbound.SinLineaVigente.Codigo] = "ErrorSinLineaVigente",
+        [ErroresDarDeBajaLineaInbound.VigenciaAunNoIniciada.Codigo] = "ErrorVigenciaAunNoIniciada",
+    };
+
+    private string TextoError(string codigo, string claveNoAutorizado) =>
+        codigo == ErroresContratarLineaInbound.NoAutorizado.Codigo
+            ? Textos[claveNoAutorizado]
+            : Textos[ClavesDeError.GetValueOrDefault(codigo, "ErrorInesperado")];
     private string TextoTramo(TramoTrabajadoresActivos tramo) => TextoTramo(Textos, tramo);
 
     private string TextoModalidad(ModalidadSuscripcionAlta modalidad) => TextoModalidad(Textos, modalidad);
