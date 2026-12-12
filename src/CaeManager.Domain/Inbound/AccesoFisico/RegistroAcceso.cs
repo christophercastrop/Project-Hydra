@@ -86,8 +86,11 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     /// <summary>Lo que decía la evaluación cuando se registró; no se recalcula después.</summary>
     public VeredictoRegistroAcceso VeredictoAlRegistrar { get; private set; }
 
-    /// <summary>Hora del dispositivo que registró (sin conexión puede ir desviada): la que ordena la bitácora.</summary>
+    /// <summary>Hora efectiva que ordena la bitácora. La salida nunca es anterior a su entrada.</summary>
     public DateTime OcurridoEnUtc { get; private set; }
+
+    /// <summary>La hora recibida para la salida era anterior a la entrada y se ajustó a la de esta.</summary>
+    public bool HoraCorregida { get; private set; }
 
     /// <summary>Hora del servidor al guardar la fila.</summary>
     public DateTime RegistradoEnUtc { get; private set; }
@@ -174,11 +177,17 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
         if (sujeto.TenantOrigenId != entrada.TenantOrigenId || sujeto.TrabajadorOrigenId != entrada.TrabajadorOrigenId)
             throw new ArgumentException("La salida es del mismo Trabajador, del mismo Tenant TEC, que la entrada abierta.", nameof(sujeto));
 
-        return Crear(TipoRegistroAcceso.Salida, medio,
+        var salida = Crear(TipoRegistroAcceso.Salida, medio,
             new LugarRegistroAcceso(
                 entrada.CentroId, entrada.ContratoAccesoId, entrada.EmpresaContratistaId, entrada.ParticipacionContratoAccesoId), sujeto,
             veredictoAlRegistrar, ocurridoEnUtc, registradoEnUtc, registradoPorUsuarioId, puntoDeAccesoId, claveIdempotencia,
             fechaDatosInstantaneaUtc);
+        if (salida.OcurridoEnUtc < entrada.OcurridoEnUtc)
+        {
+            salida.OcurridoEnUtc = entrada.OcurridoEnUtc;
+            salida.HoraCorregida = true;
+        }
+        return salida;
     }
 
     private static RegistroAcceso Crear(
@@ -317,7 +326,7 @@ public enum VeredictoRegistroAcceso
 /// </summary>
 public interface ILectorUltimoRegistroAcceso
 {
-    /// <summary>La última fila del Trabajador (de su Tenant TEC) en el Centro, por hora del evento y después de registro.</summary>
+    /// <summary>Última fila del Trabajador de ese Tenant TEC en el Centro por hora efectiva, corrección, registro e Id.</summary>
     Task<RegistroAcceso?> UltimoDelTrabajadorEnCentroAsync(
         Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default);
 }

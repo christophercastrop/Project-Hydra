@@ -8334,6 +8334,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime?>("FechaDatosInstantaneaUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("HoraCorregida")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Medio")
                         .IsRequired()
                         .HasMaxLength(20)
