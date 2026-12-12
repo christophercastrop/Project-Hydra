@@ -105,17 +105,28 @@ public static class CorpusRegresionIa
                 ["articuloLey"] = "19"
             }),
 
+        // Lleva filas de trabajadores a propósito: una relación nominal sin relación es un
+        // documento incompleto, y una confianza baja ante él sería un acierto del modelo, no
+        // una regresión. Los documentos 00000001R a 00000003A no son de nadie.
         new DocumentoCorpusIa(
             Nombre: "RNT de empresa",
             TipoEsperado: "RNT",
             Texto: """
                 TESORERÍA GENERAL DE LA SEGURIDAD SOCIAL (SIMULACIÓN)
-                RELACIÓN NOMINAL DE TRABAJADORES (RNT) — MODELO TC2
+                RELACIÓN NOMINAL DE TRABAJADORES (RNT)
 
                 Empresa: Construcciones Ejemplo S.L.
                 CIF: B12345678
                 Código de cuenta de cotización: 28/1234567/89
                 Periodo de liquidación: Enero 2026
+
+                IPF         APELLIDOS Y NOMBRE           DÍAS   BASE
+                00000001R   NAVARRO SOLÍS, LUCÍA         31     1.850,00
+                00000002W   BELTRÁN MORA, ANDRÉS         31     1.720,50
+                00000003A   QUINTANA VIDAL, NEREA        15     910,25
+
+                Total de trabajadores: 3
+                Suma de bases: 4.480,75
 
                 Documento generado electrónicamente por el Sistema RED.
                 Fecha de generación: 05/02/2026
