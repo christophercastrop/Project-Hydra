@@ -96,7 +96,7 @@ public partial class ContratosAccesoLista
                 }
                 if (_pendiente == PendienteVence && _proximosAVencer is null && _todas.Count > 0)
                     _proximosAVencer = (await Mediator.Send(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true)
-                        { SoloIndice = true })).Select(c => c.Id).ToHashSet();
+                    { SoloIndice = true })).Select(c => c.Id).ToHashSet();
                 Recalcular();
                 var filas = _visibles.Skip((_numeroPagina - 1) * _tamanoPagina).Take(_tamanoPagina).ToList();
                 Pagina = await Resolutor.CompletarPaginaAsync(filas);

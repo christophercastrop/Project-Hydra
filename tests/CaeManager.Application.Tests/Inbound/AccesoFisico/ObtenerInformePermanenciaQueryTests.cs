@@ -474,17 +474,17 @@ public class ObtenerInformePermanenciaQueryTests
         informe.Totales.Should().Be(new TotalesPermanenciaDto(2, 1, 2, 3, 2000, TimeSpan.FromHours(7)));
         informe.PorTrabajador.Should().Equal(
             new ResumenPermanenciaDto(null, "Ana 1999", 2, 0.4m, TimeSpan.FromHours(6), 2, 2000)
-                { CentrosVisitados = 2, Trabajadores = 1, MediaPorJornada = TimeSpan.FromHours(3) },
+            { CentrosVisitados = 2, Trabajadores = 1, MediaPorJornada = TimeSpan.FromHours(3) },
             new ResumenPermanenciaDto(null, "Luis", 1, 0.2m, TimeSpan.FromHours(1), 1, 0)
-                { CentrosVisitados = 1, Trabajadores = 1, MediaPorJornada = TimeSpan.FromHours(1) });
+            { CentrosVisitados = 1, Trabajadores = 1, MediaPorJornada = TimeSpan.FromHours(1) });
         informe.PorEmpresaContratista.Should().Equal(
             new ResumenPermanenciaDto(_contratista.Id, _contratista.RazonSocial, 2, 0.4m, TimeSpan.FromHours(7), 3, 2000)
-                { CentrosVisitados = 2, Trabajadores = 2 });
+            { CentrosVisitados = 2, Trabajadores = 2 });
         informe.PorCentro.Should().Equal(
             new ResumenPermanenciaDto(_centroA.Id, _centroA.Nombre, 1, 0.2m, TimeSpan.FromHours(3), 2, 0)
-                { CentrosVisitados = 1, Trabajadores = 2 },
+            { CentrosVisitados = 1, Trabajadores = 2 },
             new ResumenPermanenciaDto(_centroB.Id, _centroB.Nombre, 1, 0.2m, TimeSpan.FromHours(4), 1, 2000)
-                { CentrosVisitados = 1, Trabajadores = 1 });
+            { CentrosVisitados = 1, Trabajadores = 1 });
     }
 
     [Fact]

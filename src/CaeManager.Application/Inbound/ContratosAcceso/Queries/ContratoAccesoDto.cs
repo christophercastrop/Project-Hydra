@@ -51,7 +51,8 @@ public record ContratoAccesoDto(
                 // conserva la cronología de las salidas y el Id desempata el resto.
                 .OrderBy(p => p.FechaAlta).ThenBy(p => p.FechaRetirada ?? DateOnly.MaxValue).ThenBy(p => p.Id)
                 .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))],
-            c.TenantContratistaId is not null) { ParticipacionesCargadas = incluirParticipaciones };
+            c.TenantContratistaId is not null)
+        { ParticipacionesCargadas = incluirParticipaciones };
 }
 
 /// <summary>
