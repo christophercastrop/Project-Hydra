@@ -190,6 +190,10 @@ public partial class FichaCentroInbound
                 .Select(p => (p.EmpresaContratistaId, Contrato: c)))
             .GroupBy(par => par.EmpresaContratistaId);
 
+        // El criterio de vigencia es el del contrato (incluye un Finalizado dentro de su periodo), más ancho que el de la aptitud,
+        // y dos contratos vigentes de la misma Empresa dejan «sin dato». Una Empresa sin ningún Trabajador con evidencia tampoco
+        // tiene número (la consulta de aptos solo lista Trabajadores con evidencia), y cada Trabajador cuenta con su peor estado
+        // en el Centro, también para las demás Empresas por las que se le encuentra.
         // shortcut: sin denominador de asignados, añadirlo cuando B-17 dé el cupo ocupado por contrato
         return porEmpresaVigente.Where(g => g.Count() == 1 && porEmpresa.ContainsKey(g.Key))
             .Select(g => g.Single())

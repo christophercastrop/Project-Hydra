@@ -525,6 +525,49 @@ public class CentroInboundPantallasTests : BunitContext
     }
 
     [Fact]
+    public async Task Aptos_por_Empresa_contratista_solo_se_atribuyen_a_contratos_vigentes_vinculados_y_de_su_Empresa_principal()
+    {
+        var alta = new DateOnly(2020, 1, 1);
+        ContratoAccesoDto Con(Guid empresa, bool vigente = true, bool vinculado = true, params Guid[] tambien) => Contrato() with
+        {
+            Id = Guid.NewGuid(), EmpresaContratistaId = empresa, Vinculado = vinculado, VigenteHoy = vigente,
+            Participaciones =
+            [
+                new(Guid.NewGuid(), empresa, EstadoParticipacionContrato.Activa, alta, null),
+                .. tambien.Select(e => new ParticipacionContratoAccesoDto(Guid.NewGuid(), e, EstadoParticipacionContrato.Activa, alta, null)),
+            ],
+        };
+        AptoHoyDto Fila(ContratoAccesoDto contrato, params Guid[] empresas) =>
+            new(Guid.NewGuid(), "Ana", "12345678Z", contrato.Id, contrato.EmpresaContratistaId, null, EstadoAptitudInbound.Apto,
+                null, null, null, null, EmpresasContratistaIds: empresas);
+        // La misma Empresa con un contrato vigente y otro que ya no lo es: el segundo no puede volver ambiguo al primero.
+        var empresaConHistorial = Guid.NewGuid();
+        var vigente = Con(empresaConHistorial);
+        var noVigente = Con(empresaConHistorial, vigente: false);
+        // Un contrato sin vincular a un Tenant contratista no recibe el recuento de su Empresa.
+        var sinVincular = Con(Guid.NewGuid(), vinculado: false);
+        // Una Empresa que solo participa en un contrato ajeno no le pone su recuento: el contrato lleva el de su principal.
+        var principal = Guid.NewGuid();
+        var participante = Guid.NewGuid();
+        var compartido = Con(principal, tambien: participante);
+        Preparar(aptosDelBackend:
+        [
+            Fila(vigente),
+            Fila(sinVincular),
+            Fila(compartido, participante),
+            Fila(compartido),
+        ], contratos: [vigente, noVigente, sinVincular, compartido]);
+        var cut = await CargadaAsync(Render<FichaCentroInbound>(p => p.Add(c => c.CentroId, CentroId)));
+        await cut.FindAll("[role=tab]").First(t => t.TextContent.Contains("Empresas contratistas")).ClickAsync(new MouseEventArgs());
+        string Cuenta(Guid id) => cut.Find($"[data-contrato='{id}'] td:nth-child(4) span").TextContent;
+
+        Cuenta(vigente.Id).Should().Be("1");
+        Cuenta(noVigente.Id).Should().Be("—");
+        Cuenta(sinVincular.Id).Should().Be("—");
+        Cuenta(compartido.Id).Should().Be("2");
+    }
+
+    [Fact]
     public async Task La_pestaña_Informacion_del_Centro_muestra_los_acuses_y_enlaza_a_la_pantalla_15()
     {
         Preparar(docs: [Documento("Normas de seguridad del Centro", alDia: false)], contratos: Contrato());
