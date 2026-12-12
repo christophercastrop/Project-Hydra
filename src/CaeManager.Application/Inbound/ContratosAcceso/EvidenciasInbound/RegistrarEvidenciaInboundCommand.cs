@@ -317,11 +317,13 @@ public class RegistrarEvidenciaInboundCommandHandler(
                     // La evidencia es de quien dio el veredicto, aunque la materialice otro Gestor CAE con el contrato en su
                     // cartera (DECISION_LOG 2026-12-12, opción A); quien la materializa queda como actor en la Auditoría.
                     var autor = veredicto?.RegistradoPorUsuarioId ?? usuarioId;
+                    // Un solo instante para el alta, el rechazo inicial y la materialización: dos lecturas del reloj podrían
+                    // quedar invertidas (ajuste del reloj de pared) y el rechazo no admite un instante anterior a la validación.
                     var ahora = reloj.GetUtcNow().UtcDateTime;
                     var evidencia = EvidenciaInbound.Registrar(
                         procedencia, request.TipoDocumentoId, sujeto, bloqueado.FechaEmision, bloqueado.FechaVencimiento,
                         soloConclusion, request.Conclusion, archivoCopiado, autor, ahora);
-                    AplicarRechazo(evidencia, request.Rechazo, autor);
+                    AplicarRechazo(evidencia, request.Rechazo, autor, ahora);
                     veredicto?.Materializar(evidencia.Id, ahora);
                     await repositorio.AgregarAsync(evidencia, ct);
                     await unitOfWork.SaveChangesAsync(ct);
@@ -380,10 +382,10 @@ public class RegistrarEvidenciaInboundCommandHandler(
     }
 
     // Antes de Agregar y del único guardado: la evidencia rechazada nunca llega a la base como Aceptada.
-    private void AplicarRechazo(EvidenciaInbound evidencia, RechazoInicialEvidenciaInbound? rechazo, Guid usuarioId)
+    private static void AplicarRechazo(EvidenciaInbound evidencia, RechazoInicialEvidenciaInbound? rechazo, Guid usuarioId, DateTime ahora)
     {
         if (rechazo is not null)
-            evidencia.Rechazar(rechazo.Causa, rechazo.Motivo, usuarioId, reloj.GetUtcNow().UtcDateTime);
+            evidencia.Rechazar(rechazo.Causa, rechazo.Motivo, usuarioId, ahora);
     }
 }
 

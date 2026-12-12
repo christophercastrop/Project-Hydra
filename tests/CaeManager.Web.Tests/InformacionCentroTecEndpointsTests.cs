@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 
 namespace CaeManager.Web.Tests;
 
@@ -70,6 +71,30 @@ public class InformacionCentroTecEndpointsTests
         paginas.Enabled.Should().BeFalse("el visor queda en blanco, sin la página de error de la aplicación");
         contexto.Response.Headers["X-Frame-Options"].ToString().Should().Be("SAMEORIGIN");
         ((MemoryStream)contexto.Response.Body).Length.Should().Be(0);
+    }
+
+    [Fact]
+    public Task Sin_privilegio_de_lectura_responde_403_sin_exponer_el_archivo() =>
+        ComprobarErrorDelVisorAsync(new PostgresException("sin privilegio", "ERROR", "ERROR", "42501"),
+            StatusCodes.Status403Forbidden);
+
+    [Fact]
+    public Task Al_agotarse_el_tiempo_de_lectura_responde_503_sin_exponer_el_archivo() =>
+        ComprobarErrorDelVisorAsync(new TimeoutException(), StatusCodes.Status503ServiceUnavailable);
+
+    private static async Task ComprobarErrorDelVisorAsync(Exception error, int estadoEsperado)
+    {
+        var sender = new SenderFalso(() => throw error);
+        var paginas = new PaginasDeEstadoFalsas { Enabled = true };
+
+        var contexto = await ServirAsync(sender, paginas);
+
+        sender.Pedidas.Should().Equal(VersionId);
+        contexto.Response.StatusCode.Should().Be(estadoEsperado);
+        ((MemoryStream)contexto.Response.Body).Length.Should().Be(0);
+        contexto.Response.Headers.ContainsKey("Content-Disposition").Should().BeFalse();
+        paginas.Enabled.Should().BeFalse();
+        contexto.Response.Headers["X-Frame-Options"].ToString().Should().Be("SAMEORIGIN");
     }
 
     [Fact]
