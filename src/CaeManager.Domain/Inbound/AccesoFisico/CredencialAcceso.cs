@@ -134,6 +134,10 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
         if (Estado != EstadoCredencialAcceso.Emitida)
             throw new InvalidOperationException("Solo una credencial emitida se regenera.");
 
+        ExigirOrdenTemporal(momentoUtc);
+        if (Serie == int.MaxValue)
+            throw new InvalidOperationException("La serie de la credencial no admite una siguiente.");
+
         Serie++;
         SujetoNombre = nombre.Trim();
         SujetoDocumentoIdentidad = LimpiarDocumento(documentoIdentidad);
@@ -149,6 +153,7 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
         ExigirId(usuarioId, "el usuario que revoca");
         if (Estado != EstadoCredencialAcceso.Emitida)
             throw new InvalidOperationException("Solo una credencial emitida se revoca.");
+        ExigirOrdenTemporal(momentoUtc);
 
         Estado = EstadoCredencialAcceso.Revocada;
         MotivoRevocacion = motivo;
@@ -162,9 +167,16 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
     {
         if (Estado != EstadoCredencialAcceso.Emitida)
             throw new InvalidOperationException("Solo una credencial emitida caduca.");
+        ExigirOrdenTemporal(momentoUtc);
 
         Estado = EstadoCredencialAcceso.Caducada;
         CaducadaEnUtc = momentoUtc;
+    }
+
+    private void ExigirOrdenTemporal(DateTime momentoUtc)
+    {
+        if (momentoUtc < (RegeneradaEnUtc ?? EmitidaEnUtc))
+            throw new ArgumentException("El cambio no puede ser anterior a la emisión de la serie vigente.", nameof(momentoUtc));
     }
 
     private static void ValidarSujeto(string nombre, string? documentoIdentidad)

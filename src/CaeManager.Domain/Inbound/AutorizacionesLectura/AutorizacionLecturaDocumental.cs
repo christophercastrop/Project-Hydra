@@ -150,6 +150,8 @@ public class AutorizacionLecturaDocumental : EntidadConTenant, IVersionable
             throw new ArgumentException("La revocación debe tener un autor.", nameof(revocadaPorUsuarioId));
         if (EstaRevocada)
             throw new InvalidOperationException("La autorización de lectura ya estaba revocada.");
+        if (ahoraUtc < ConcedidaEnUtc)
+            throw new ArgumentException("La revocación no puede ser anterior a la concesión.", nameof(ahoraUtc));
 
         RevocadaPorUsuarioId = revocadaPorUsuarioId;
         RevocadaEnUtc = ahoraUtc;

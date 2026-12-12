@@ -1,3 +1,4 @@
+using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 
@@ -38,8 +39,11 @@ namespace CaeManager.Domain.Inbound.EvidenciasInbound;
 /// estados son de una plataforma destino y aquí no se usan. Revocar la autorización no toca la evidencia.
 /// </para>
 /// </summary>
-public class EvidenciaInbound : EntidadBase
+public class EvidenciaInbound : EntidadBase, IPropiedadesSensiblesAuditoria
 {
+    IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
+        [nameof(SujetoNombre), nameof(SujetoDocumentoIdentidad), nameof(ConclusionAptitud)];
+
     public const int LongitudMaximaSujetoNombre = 300;
     public const int LongitudMaximaDocumentoIdentidad = 50;
     public const int LongitudMaximaArchivoUrl = 500;
@@ -118,6 +122,8 @@ public class EvidenciaInbound : EntidadBase
         ExigirId(procedencia.AutorizacionId, "la autorización de lectura");
         ExigirId(tipoDocumentoId, "el tipo de documento");
         ExigirId(validadaPorUsuarioId, "el usuario que valida");
+        if (sujeto.TrabajadorOrigenId is Guid trabajadorId)
+            ExigirId(trabajadorId, "el Trabajador de origen");
         if (string.IsNullOrWhiteSpace(sujeto.Nombre))
             throw new ArgumentException("La evidencia necesita el nombre de su sujeto.", nameof(sujeto));
         if (sujeto.Nombre.Length > LongitudMaximaSujetoNombre)
@@ -190,6 +196,8 @@ public class EvidenciaInbound : EntidadBase
         ExigirId(usuarioId, "el usuario que rechaza");
         if (Estado != EstadoAcreditacion.Aceptada)
             throw new InvalidOperationException("Solo una evidencia validada se rechaza.");
+        if (momentoUtc < ValidadaEnUtc)
+            throw new ArgumentException("El rechazo no puede ser anterior a la validación.", nameof(momentoUtc));
 
         Estado = EstadoAcreditacion.Rechazada;
         CausaRechazo = causa;
@@ -216,6 +224,8 @@ public class EvidenciaInbound : EntidadBase
         ExigirId(usuarioId, "el usuario que valida");
         if (Estado != EstadoAcreditacion.Rechazada)
             throw new InvalidOperationException("Solo una evidencia rechazada se vuelve a validar.");
+        if (momentoUtc < RechazadaEnUtc)
+            throw new ArgumentException("La nueva validación no puede ser anterior al rechazo.", nameof(momentoUtc));
 
         Estado = EstadoAcreditacion.Aceptada;
         ValidadaPorUsuarioId = usuarioId;

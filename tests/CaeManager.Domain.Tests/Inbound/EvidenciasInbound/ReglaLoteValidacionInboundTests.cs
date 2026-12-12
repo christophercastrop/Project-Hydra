@@ -33,6 +33,30 @@ public class ReglaLoteValidacionInboundTests
         ReglaLoteValidacionInbound.EsLoteValido([Elemento()]).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("Trabajador", MotivoRechazoLoteValidacionInbound.ElementoSinTrabajador)]
+    [InlineData("Requisito", MotivoRechazoLoteValidacionInbound.ElementoSinRequisito)]
+    [InlineData("Documento", MotivoRechazoLoteValidacionInbound.ElementoConIdentificadorVacio)]
+    [InlineData("Contrato", MotivoRechazoLoteValidacionInbound.ElementoConIdentificadorVacio)]
+    [InlineData("Centro", MotivoRechazoLoteValidacionInbound.ElementoConIdentificadorVacio)]
+    [InlineData("TenantTce", MotivoRechazoLoteValidacionInbound.ElementoConIdentificadorVacio)]
+    public void Un_lote_unitario_exige_cada_identificador(string campo, MotivoRechazoLoteValidacionInbound motivo)
+    {
+        var elemento = campo switch
+        {
+            "Trabajador" => Elemento(trabajador: Guid.Empty),
+            "Requisito" => Elemento(requisito: Guid.Empty),
+            "Documento" => Elemento(documento: Guid.Empty),
+            "Contrato" => Elemento(contrato: Guid.Empty),
+            "Centro" => Elemento(centro: Guid.Empty),
+            "TenantTce" => Elemento(tenantTce: Guid.Empty),
+            _ => throw new ArgumentOutOfRangeException(nameof(campo)),
+        };
+
+        ReglaLoteValidacionInbound.MotivoDeRechazo([elemento]).Should().Be(motivo);
+        ReglaLoteValidacionInbound.EsLoteValido([elemento]).Should().BeFalse();
+    }
+
     [Fact]
     public void Documentos_distintos_del_mismo_Trabajador_y_requisito_se_rechazan()
     {
