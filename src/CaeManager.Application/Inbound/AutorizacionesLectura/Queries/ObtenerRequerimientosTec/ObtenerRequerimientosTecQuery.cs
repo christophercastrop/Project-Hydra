@@ -201,11 +201,11 @@ public class ObtenerRequerimientosTecQueryHandler(
             return [];
 
         // C-1: una reasignación entre X-2 y EF no puede separar el «No aplica» de la asignación que se evalúa.
-        var (requisitos, asignados) = await lector.ConRequisitosEnInstantaneaAsync(async (filas, tenantTcePorContrato, ct) =>
+        var (requisitos, asignados) = await lector.ConRequisitosEnInstantaneaAsync(consentimientoContext, async (filas, tenantTcePorContrato, contexto, ct) =>
         {
             var contratoYCentro = filas.Select(r => (r.ContratoAccesoId, r.CentroId)).ToHashSet();
             var contratos = contratoYCentro.Select(c => c.ContratoAccesoId).Distinct().ToList();
-            var asignaciones = contratos.Count == 0 ? [] : await consentimientoContext.AsignacionesTrabajadorContratoAcceso
+            var asignaciones = contratos.Count == 0 ? [] : await contexto.AsignacionesTrabajadorContratoAcceso
                 .Where(a => contratos.Contains(a.ContratoAccesoId) && a.RetiradaEnUtc == null
                     && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
                         || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))

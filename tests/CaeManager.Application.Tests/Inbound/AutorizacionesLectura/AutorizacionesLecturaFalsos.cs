@@ -20,10 +20,11 @@ internal sealed class LectorRequerimientosTecFalso(IReadOnlyList<RequisitoTecDto
     }
 
     public async Task<T> ConRequisitosEnInstantaneaAsync<T>(
-        Func<IReadOnlyList<RequisitoTecDto>, IReadOnlyDictionary<Guid, Guid>, CancellationToken, Task<T>> lectura,
+        IConsentimientoLecturaQueryContext contexto,
+        LecturaRequerimientosTec<T> lectura,
         CancellationToken cancellationToken = default) =>
         await lectura(await RequisitosAsync(cancellationToken),
-            filas.Select(f => f.ContratoAccesoId).Distinct().ToDictionary(id => id, _ => tenantTceId), cancellationToken);
+            filas.Select(f => f.ContratoAccesoId).Distinct().ToDictionary(id => id, _ => tenantTceId), contexto, cancellationToken);
 }
 
 /// <summary>
@@ -34,9 +35,6 @@ public class AutorizacionLecturaRepositorioFalso : IAutorizacionLecturaRepositor
 {
     public List<AutorizacionLecturaDocumental> Autorizaciones { get; } = [];
     public List<AutorizacionLecturaTrabajador> Trabajadores { get; } = [];
-
-    public Task<AutorizacionLecturaDocumental?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        Task.FromResult(Autorizaciones.FirstOrDefault(a => a.Id == id));
 
     public Task<IReadOnlyList<AutorizacionLecturaTrabajador>> ObtenerTrabajadoresAsync(
         Guid autorizacionId, CancellationToken cancellationToken = default) =>
@@ -50,8 +48,6 @@ public class AutorizacionLecturaRepositorioFalso : IAutorizacionLecturaRepositor
     public void Agregar(AutorizacionLecturaDocumental autorizacion) => Autorizaciones.Add(autorizacion);
 
     public void AgregarTrabajador(AutorizacionLecturaTrabajador trabajador) => Trabajadores.Add(trabajador);
-
-    public void RetirarTrabajador(AutorizacionLecturaTrabajador trabajador) => Trabajadores.Remove(trabajador);
 }
 
 public class AutorizacionesLecturaQueryContextFalso(AutorizacionLecturaRepositorioFalso repositorio) : IAutorizacionesLecturaQueryContext
@@ -70,6 +66,14 @@ public class AutorizacionesLecturaQueryContextFalso(AutorizacionLecturaRepositor
 public sealed class AsignacionesContratoQueryContextFalso : IConsentimientoLecturaQueryContext
 {
     public List<AsignacionTrabajadorContratoAcceso> Asignaciones { get; } = [];
+
+    // En producción la decisión del Tenant TCE la escribe la función de la base.
+    public void FijarEstado(Guid contratoId, Guid trabajadorId, EstadoAsignacionTrabajadorContrato estado)
+    {
+        var asignacion = Asignaciones.Single(a => a.ContratoAccesoId == contratoId && a.TrabajadorId == trabajadorId);
+        typeof(AsignacionTrabajadorContratoAcceso).GetProperty(nameof(AsignacionTrabajadorContratoAcceso.Estado))!
+            .SetValue(asignacion, estado);
+    }
 
     public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental =>
         new TestAsyncQueryable<ConsentimientoLecturaDocumental>(Enumerable.Empty<ConsentimientoLecturaDocumental>().AsQueryable());

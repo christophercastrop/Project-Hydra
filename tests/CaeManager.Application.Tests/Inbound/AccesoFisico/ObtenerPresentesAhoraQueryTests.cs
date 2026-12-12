@@ -112,6 +112,17 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     [Fact]
+    public async Task Una_salida_corregida_cierra_la_entrada_aunque_tambien_retroceda_el_reloj_de_registro()
+    {
+        var entrada = Entrada(_contratoA, _ana, A(10));
+        Salida(entrada, A(9));
+
+        var resultado = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
+
+        resultado.Presentes.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Con_la_misma_hora_de_evento_manda_la_hora_de_registro_y_una_salida_registrada_despues_cierra_la_entrada()
     {
         var entrada = Entrada(_contratoA, _ana, A(9), registradoEnUtc: A(9).AddMinutes(1));
@@ -234,7 +245,8 @@ public class ObtenerPresentesAhoraQueryTests
 
         var presentes = await Gestor().Handle(new(_centroA.Id), CancellationToken.None);
         var bitacora = await new ObtenerBitacoraIngresosQueryHandler(
-                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite())
+                Bitacora(), _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(),
+                new AutorizacionInboundQuePermite(), new UsuarioLecturaInboundFalso())
             .Handle(new ObtenerBitacoraIngresosQuery(CentroId: _centroA.Id, TamanoPagina: 500), CancellationToken.None);
 
         var sinSalida = bitacora.Ingresos.Elementos.Where(i => i.SalidaUtc == null).ToList();
@@ -258,13 +270,20 @@ public class ObtenerPresentesAhoraQueryTests
     {
         Entrada(_contratoA, _ana, A(8));
         Entrada(_contratoB, _luis, A(8), "Luis Gil");
-        var conCarteraA = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_centroA.Id]);
+        var conCarteraA = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, centroIdsVisibles: [_centroA.Id], empresaIdsVisibles: []);
         var sinCartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: []);
 
         var propio = await Gestor(alcance: conCarteraA).Handle(new(_centroA.Id), CancellationToken.None);
         var ajeno = await Gestor(alcance: conCarteraA).Handle(new(_centroB.Id), CancellationToken.None);
         var ninguno = await Gestor(alcance: sinCartera).Handle(new(_centroA.Id), CancellationToken.None);
         var todoElTenant = await Gestor().Handle(new(_centroB.Id), CancellationToken.None);
+
+        propio.Presentes.Single().EmpresaContratista.Should().BeNull();
+        var grupo = propio.PorEmpresaContratista.Should().ContainSingle().Which;
+        grupo.EmpresaContratistaId.Should().Be(_montajes.Id);
+        grupo.EmpresaContratista.Should().BeNull();
+        grupo.Presentes.Should().Be(1);
 
         propio.Presentes.Select(p => p.Trabajador).Should().Equal("Ana Pérez");
         ajeno.Should().Be(PresentesAhoraDto.Vacio(_centroB.Id), "el Centro del Cliente empresarial B no está en su cartera");
@@ -273,12 +292,25 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     [Fact]
+    public async Task Con_papel_Inbound_basta_el_contrato_visible_para_ver_la_razon_social_Q25()
+    {
+        Entrada(_contratoA, _ana, A(8));
+        var sinEmpresas = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, centroIdsVisibles: [_centroA.Id], empresaIdsVisibles: []);
+
+        var presentes = await Gestor(alcance: sinEmpresas, papel: PapelActivo.Inbound).Handle(new(_centroA.Id), CancellationToken.None);
+
+        presentes.Presentes.Select(p => (p.Trabajador, p.EmpresaContratista)).Should().Equal(("Ana Pérez", "Montajes Moncayo S.L."));
+    }
+
+    [Fact]
     public async Task La_porteria_ve_los_presentes_de_su_Centro_asignado_y_nada_de_otro_Centro_del_Tenant()
     {
         Entrada(_contratoA, _ana, A(8));
         Entrada(_contratoB, _luis, A(8), "Luis Gil");
 
-        var asignado = await Porteria(_portero).Handle(new(_centroA.Id), CancellationToken.None);
+        var sinEmpresas = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, empresaIdsVisibles: []);
+        var asignado = await Porteria(_portero, alcance: sinEmpresas).Handle(new(_centroA.Id), CancellationToken.None);
         var noAsignado = await Porteria(_portero).Handle(new(_centroB.Id), CancellationToken.None);
 
         asignado.Presentes.Select(p => (p.Trabajador, p.EmpresaContratista)).Should().Equal(("Ana Pérez", "Montajes Moncayo S.L."));
@@ -317,8 +349,9 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     private ObtenerPresentesAhoraDelCentroQueryHandler Gestor(
-        CapacidadInbound capacidad = CapacidadInbound.LeerInbound, AlcanceDatosServiceFalso? alcance = null) =>
-        new(Bitacora(), _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new Puerta(capacidad));
+        CapacidadInbound capacidad = CapacidadInbound.LeerInbound, AlcanceDatosServiceFalso? alcance = null,
+        PapelActivo papel = PapelActivo.TenantDeOrigen) =>
+        new(Bitacora(), _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new Puerta(capacidad), new UsuarioLecturaInboundFalso(papel));
 
     private ObtenerPresentesAhoraEnPorteriaQueryHandler Porteria(
         Guid? usuario, CapacidadInbound capacidad = CapacidadInbound.ControlarAcceso, AlcanceDatosServiceFalso? alcance = null) =>
@@ -371,6 +404,9 @@ public class ObtenerPresentesAhoraQueryTests
         public void Agregar(UsuarioControlAccesoCentro asignacion) => Filas.Add(asignacion);
 
         public void Retirar(UsuarioControlAccesoCentro asignacion) => Filas.Remove(asignacion);
+
+        public Task BloquearDeUsuarioAsync(Guid tenantId, Guid usuarioId, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class UsuarioActual(Guid? id) : ICurrentUserService

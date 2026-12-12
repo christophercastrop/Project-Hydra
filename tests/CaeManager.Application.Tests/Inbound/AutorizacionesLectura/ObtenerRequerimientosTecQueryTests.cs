@@ -674,6 +674,25 @@ public class ObtenerRequerimientosTecQueryTests
     }
 
     [Fact]
+    public async Task Con_la_asignacion_rechazada_no_se_ve_el_requerimiento_ni_su_veredicto_aunque_otro_contrato_la_confirme()
+    {
+        var requisito = Requisito("Formación en altura");
+        var otroContrato = Guid.NewGuid();
+        _requisitos.AddRange([requisito, requisito with { ContratoAccesoId = otroContrato }]);
+        Asignar(trabajadores: [_asignado]);
+        Asignar(contrato: otroContrato, trabajadores: [_asignado]);
+        _asignaciones.FijarEstado(_contrato, _asignado.Id, EstadoAsignacionTrabajadorContrato.Rechazada);
+        _asignaciones.FijarEstado(otroContrato, _asignado.Id, EstadoAsignacionTrabajadorContrato.Confirmada);
+        var documento = DocumentoDe(_asignado, _formacion, VigenciaDocumento.VenceEl(_hoy.AddMonths(6)));
+        Veredicto(requisito, documento, EstadoVeredictoTec.Aceptada, Validada);
+
+        var fila = (await Leer()).Should().ContainSingle().Which;
+
+        fila.ContratoAccesoId.Should().Be(otroContrato);
+        fila.Veredicto.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Tipos_distintos_y_el_mismo_tipo_en_otro_contrato_siguen_saliendo_por_separado()
     {
         var otroContrato = Guid.NewGuid();

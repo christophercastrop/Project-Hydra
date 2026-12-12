@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.IngresosTec;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.CredencialesAcceso;
@@ -115,6 +116,48 @@ public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
         }
     }
 
+    // E08, A-1. Con el mismo contexto firmado, SQL comprueba la versión y el Tenant TEC.
+    // La autoridad personal la exige Application: SQL ni ve el papel ni el rol, y admite la escritura directa en las cuatro filas.
+    // El papel y el rol efectivo se dan ya resueltos; la fila Inbound no pretende ser un escenario realista, solo aísla la denegación de Application.
+    [Theory]
+    [InlineData(Roles.Administrador, PapelActivo.TenantDeOrigen, true)]
+    [InlineData(Roles.Administrador, PapelActivo.Outbound, true)]
+    [InlineData(Roles.Administrador, PapelActivo.Inbound, false)]
+    [InlineData(Roles.Consulta, PapelActivo.TenantDeOrigen, false)]
+    public async Task El_acuse_SQL_no_exige_la_autoridad_personal_que_exige_el_Command(
+        string rol, PapelActivo papel, bool autorizado)
+    {
+        var acceso = await SembrarAccesoAsync(Tce, Tec, "Norte", "Ana");
+        var (_, version, _) = await PrepararLecturasAsync(acceso);
+        var externo = papel != PapelActivo.TenantDeOrigen;
+        var cuenta = externo ? OtroTec : rol == Roles.Consulta ? await CrearCuentaConsultaAsync() : Tec;
+        var sesion = new CurrentUserServiceFalso(cuenta.Usuario, cuenta.Rol, cuenta.Id, porOperacion: externo, papel: papel);
+        await using var proveedor = AplicacionLecturasInbound.Crear(Cadena, Tec.Id, cuenta.Usuario, sesion,
+            new AlcanceDatosServiceFalso(), _ => { });
+        await using var peticion = proveedor.CreateAsyncScope();
+        var db = await AplicacionLecturasInbound.ComprobarContextoAsync(peticion.ServiceProvider, Tec.Id, cuenta.Id, cuenta.Usuario);
+        var lector = new LectorInformacionCentroTecEnBase(db);
+        var handler = new AcusarInformacionCentroCommandHandler(new AutorizacionInbound(sesion), sesion, lector);
+        var resultado = await handler.Handle(new AcusarInformacionCentroCommand(version, null, null), CancellationToken.None);
+        resultado.EsExitoso.Should().Be(autorizado);
+        if (!autorizado)
+            resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+
+        // El acuse es idempotente. Observamos la escritura antes de repetirla por la función SQL.
+        await using var tce = Runtime(Tce);
+        var acuses = tce.AcusesInformacionCentro.AsNoTracking().Where(a => a.VersionId == version);
+        (await acuses.CountAsync()).Should().Be(autorizado ? 1 : 0);
+        var directo = await lector.AcusarAsync(version, null, null);
+        directo.EsExitoso.Should().BeTrue();
+        var guardado = await acuses.SingleAsync();
+        guardado.Id.Should().Be(directo.Valor);
+        if (autorizado)
+            guardado.Id.Should().Be(resultado.Valor);
+        guardado.TenantContratistaId.Should().Be(Tec.Id);
+        guardado.UsuarioId.Should().Be(cuenta.Usuario);
+        guardado.TenantOrigenId.Should().Be(externo ? cuenta.Id : null);
+    }
+
     private async Task ComprobarIngresosAsync(ISender mediador, CaeManagerDbContext db, Acceso acceso, bool porMediador, bool porSql)
     {
         var desde = Hoy.AddDays(-91);
@@ -127,22 +170,20 @@ public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
         else
             ingresos.Should().BeEmpty();
 
-        // Mutación: llevar el límite inclusivo de 92 días de MediatR a SQL o aceptar 93 en el validador.
+        // El límite inclusivo de 92 días está en el validador y en la función SQL. Mutación: quitarlo de cualquiera de los dos.
         var consultar93 = () => mediador.Send(new ObtenerIngresosTecQuery(desde.AddDays(-1), Hoy));
         (await consultar93.Should().ThrowAsync<ValidationException>()).Which.Errors
             .Should().ContainSingle().Which.ErrorMessage.Should().Contain("92");
         var lector = new LectorIngresosTecEnBase(db);
-        foreach (var inicio in new[] { desde, desde.AddDays(-1) })
+        var filas = await lector.IngresosAsync(desde, Hoy);
+        if (porSql)
         {
-            var filas = await lector.IngresosAsync(inicio, Hoy);
-            if (porSql)
-            {
-                var fila = filas.Should().ContainSingle().Which;
-                (fila.TenantTceId, fila.CentroId, fila.TrabajadorOrigenId).Should().Be((Tce.Id, acceso.Contrato.CentroId, acceso.Trabajador));
-            }
-            else
-                filas.Should().BeEmpty();
+            var fila = filas.Should().ContainSingle().Which;
+            (fila.TenantTceId, fila.CentroId, fila.TrabajadorOrigenId).Should().Be((Tce.Id, acceso.Contrato.CentroId, acceso.Trabajador));
         }
+        else
+            filas.Should().BeEmpty();
+        (await lector.IngresosAsync(desde.AddDays(-1), Hoy)).Should().BeEmpty("la función no devuelve filas con 93 días");
     }
 
     private async Task<(Guid Documento, Guid Version, ArchivoInformacionCentroDto Archivo)> PrepararLecturasAsync(Acceso acceso)

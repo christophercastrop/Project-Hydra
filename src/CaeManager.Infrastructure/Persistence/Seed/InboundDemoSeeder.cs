@@ -750,8 +750,9 @@ public static class InboundDemoSeeder
                 ConsentimientoLecturaDocumental.Otorgar(tec.UsuarioUnicoId, VersionTextoConsentimiento, desdeUtc));
             db.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(tceId, tec.UsuarioUnicoId, desdeUtc));
 
-            AsignacionTrabajadorContratoAcceso Asignar(ContratoSembrado contrato, Guid trabajadorId, DateOnly desde)
+            async Task<AsignacionTrabajadorContratoAcceso> AsignarAsync(ContratoSembrado contrato, Guid trabajadorId, DateOnly desde)
             {
+                await db.BloquearAsignacionAsync(contrato.Id, trabajadorId, compartido: false, cancellationToken);
                 var asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
                     tceId, contrato.Id, contrato.CentroId, trabajadorId, tec.UsuarioUnicoId,
                     desde.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc));
@@ -763,8 +764,8 @@ public static class InboundDemoSeeder
             // Dos de los tres Trabajadores quedan asignados al contrato Activo y a su Centro.
             if (contratos.TryGetValue(Contratos.MoncayoActivo, out var activo))
             {
-                Asignar(activo, trabajadores[0], hoy.AddDays(-120));
-                Asignar(activo, trabajadores[1], hoy.AddDays(-120));
+                await AsignarAsync(activo, trabajadores[0], hoy.AddDays(-120));
+                await AsignarAsync(activo, trabajadores[1], hoy.AddDays(-120));
             }
             else
                 logger.LogWarning(
@@ -775,7 +776,7 @@ public static class InboundDemoSeeder
             // Se guarda por segunda vez dentro de la misma transacción.
             AsignacionTrabajadorContratoAcceso? alTerminar = null;
             if (contratos.TryGetValue(Contratos.MoncayoFinalizado, out var finalizado))
-                alTerminar = Asignar(finalizado, trabajadores[2], hoy.AddDays(-300));
+                alTerminar = await AsignarAsync(finalizado, trabajadores[2], hoy.AddDays(-300));
             else
                 logger.LogWarning(
                     "La siembra Inbound omite en {Tec} las asignaciones del contrato «{Contrato}»: no lo encuentra por las Notas.",

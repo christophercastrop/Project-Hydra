@@ -142,6 +142,19 @@ public class DocumentacionPendientePantallaTests : BunitContext
     // ------------------------------------------------------------ Lectura
 
     [Fact]
+    public async Task Una_Empresa_sin_razon_social_se_muestra_y_se_busca_por_el_rotulo_disponible()
+    {
+        Preparar(Moncayo() with { EmpresaContratista = null });
+        var cut = Cargada();
+
+        cut.Find("tbody[data-empresa]").TextContent.Should().Contain("Empresa no disponible");
+        await Buscar(cut, "no disponible");
+        cut.FindAll("tbody[data-empresa]").Should().ContainSingle();
+        await Buscar(cut, "Moncayo");
+        cut.FindAll("tbody[data-empresa]").Should().BeEmpty();
+    }
+
+    [Fact]
     public void Pinta_cada_Empresa_contratista_con_lo_que_le_falta_y_los_totales()
     {
         Preparar(

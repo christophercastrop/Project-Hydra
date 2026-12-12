@@ -1,4 +1,5 @@
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,19 +15,30 @@ namespace CaeManager.Infrastructure.Inbound.Autorizacion;
 /// </remarks>
 public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILectorRequerimientosTec
 {
-    public Task<T> ConRequisitosEnInstantaneaAsync<T>(
-        Func<IReadOnlyList<RequisitoTecDto>, IReadOnlyDictionary<Guid, Guid>, CancellationToken, Task<T>> lectura,
-        CancellationToken cancellationToken = default) =>
-        InstantaneaDeLectura.EjecutarEstrictaAsync(dbContext, async ct =>
+    public async Task<T> ConRequisitosEnInstantaneaAsync<T>(
+        IConsentimientoLecturaQueryContext contexto,
+        LecturaRequerimientosTec<T> lectura,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ReferenceEquals(contexto, dbContext))
+            throw new InvalidOperationException("Las asignaciones y X-2 deben partir del mismo contexto.");
+
+        // La subida espera el bloqueo en READ COMMITTED. Solo después de esa espera se toma la foto
+        // de las tres lecturas, sin soltar el bloqueo ni adelantar la instantánea al inicio de la escritura.
+        await using var independiente = dbContext.CrearLecturaDeSubida();
+        var instantanea = independiente ?? dbContext;
+        var lector = independiente is null ? this : new LectorRequerimientosTecEnBase(independiente);
+        return await InstantaneaDeLectura.EjecutarEstrictaAsync(instantanea, async ct =>
         {
-            var requisitos = await RequisitosAsync(ct);
+            var requisitos = await lector.RequisitosAsync(ct);
             // X-2 devuelve el nombre del Tenant TCE. Su id procede del contrato vinculado, nunca de la asignación.
             var tenantTcePorContrato = requisitos.Count == 0
                 ? new Dictionary<Guid, Guid>()
-                : (await new LectorContratosVinculadosTecEnBase(dbContext).ContratosVinculadosAsync(ct))
+                : (await new LectorContratosVinculadosTecEnBase(instantanea).ContratosVinculadosAsync(ct))
                     .ToDictionary(c => c.ContratoAccesoId, c => c.TenantTceId);
-            return await lectura(requisitos, tenantTcePorContrato, ct);
+            return await lectura(requisitos, tenantTcePorContrato, instantanea, ct);
         }, cancellationToken);
+    }
 
     public async Task<IReadOnlyList<RequisitoTecDto>> RequisitosAsync(CancellationToken cancellationToken = default)
     {

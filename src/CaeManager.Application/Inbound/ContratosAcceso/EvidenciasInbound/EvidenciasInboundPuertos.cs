@@ -76,7 +76,11 @@ public static class OriginalesInbound
     }
 }
 
-/// <summary>Una evidencia Inbound, sin la referencia de su archivo: el binario se sirve aparte.</summary>
+/// <summary>
+/// Una evidencia Inbound, sin la referencia de su archivo: el binario se sirve aparte. <see cref="SujetoNombre"/> y
+/// <see cref="SujetoDocumentoIdentidad"/> van a null en una evidencia de Empresa cuya Empresa contratista queda fuera del
+/// ámbito de lectura de Empresas de quien lee (A-2).
+/// </summary>
 public record EvidenciaInboundDto(
     Guid Id,
     Guid ContratoAccesoId,
@@ -86,7 +90,7 @@ public record EvidenciaInboundDto(
     Guid TipoDocumentoId,
     string TipoDocumentoNombre,
     Guid? TrabajadorOrigenId,
-    string SujetoNombre,
+    string? SujetoNombre,
     string? SujetoDocumentoIdentidad,
     DateOnly FechaEmision,
     DateOnly? FechaVencimiento,
@@ -98,4 +102,5 @@ public record EvidenciaInboundDto(
     Domain.Documentos.CausaRechazoAcreditacion? CausaRechazo,
     string? MotivoRechazo,
     Guid ValidadaPorUsuarioId,
-    DateTime ValidadaEnUtc);
+    DateTime ValidadaEnUtc,
+    Guid Version);

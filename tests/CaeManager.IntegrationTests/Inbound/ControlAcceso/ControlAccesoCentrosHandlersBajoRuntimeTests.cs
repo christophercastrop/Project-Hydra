@@ -10,6 +10,7 @@ using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,7 +46,8 @@ public class ControlAccesoCentrosHandlersBajoRuntimeTests(DosTenantsTceFixture d
             await y.SaveChangesAsync();
         }
 
-        (await AsignarAsync(gestorCae, cartera, new(portero, [nuevo]))).EsExitoso.Should().BeTrue();
+        // La selección de partida es la que ve el Gestor CAE: solo «anterior» (de su cartera); «reservado» no lo ve ni lo retira.
+        (await AsignarAsync(gestorCae, cartera, new(portero, [nuevo], [anterior]))).EsExitoso.Should().BeTrue();
         (await MisCentrosAsync(datos.X, portero)).Should().BeEquivalentTo([nuevo, reservado]);
 
         await using (var x = datos.Runtime(datos.X, gestorCae))
@@ -58,9 +60,10 @@ public class ControlAccesoCentrosHandlersBajoRuntimeTests(DosTenantsTceFixture d
 
         // Sin recorte de cartera, solo la frontera de Tenant puede excluir la planta de Y.
         var administrador = datos.Administrador(datos.X);
-        var mezcla = await AsignarAsync(administrador, new(), new(portero, [anterior, ajeno]));
+        // El Administrador ve la selección vigente completa, así que el cotejo pasa y la que rechaza es la frontera de Tenant.
+        var mezcla = await AsignarAsync(administrador, new(), new(portero, [anterior, ajeno], [nuevo, reservado]));
         mezcla.Error.Should().Be(ControlAccesoErrores.CentroNoEncontrado);
-        var cuentaAjena = await AsignarAsync(administrador, new(), new(porteroY, [nuevo]));
+        var cuentaAjena = await AsignarAsync(administrador, new(), new(porteroY, [nuevo], []));
         cuentaAjena.Error.Should().Be(ControlAccesoErrores.UsuarioNoValido);
 
         (await MisCentrosAsync(datos.X, portero)).Should().BeEquivalentTo([nuevo, reservado]);
@@ -83,7 +86,8 @@ public class ControlAccesoCentrosHandlersBajoRuntimeTests(DosTenantsTceFixture d
         var directorio = new DirectorioUsuariosTenant(ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>(),
             contexto, tenant, new PuertaAccesoDatos(), contexto, usuario);
         return await new AsignarCentrosControlAccesoCommandHandler(new UsuarioControlAccesoCentroRepository(contexto),
-            directorio, contexto, cartera, tenant, contexto, new AutorizacionInbound(usuario)).Handle(comando, default);
+            directorio, contexto, cartera, tenant, contexto, new AutorizacionInbound(usuario), new TransaccionDeComando(contexto))
+            .Handle(comando, default);
     }
 
     private async Task<Guid[]> MisCentrosAsync(Tenant tenant, Guid portero)

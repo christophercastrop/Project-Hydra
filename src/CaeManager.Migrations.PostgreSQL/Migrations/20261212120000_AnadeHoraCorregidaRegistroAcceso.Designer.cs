@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     [DbContext(typeof(CaeManagerDbContext))]
-    [Migration("20261212120000_AcotaDecisionesYRequerimientosInbound")]
-    partial class AcotaDecisionesYRequerimientosInbound
+    [Migration("20261212120000_AnadeHoraCorregidaRegistroAcceso")]
+    partial class AnadeHoraCorregidaRegistroAcceso
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -8337,6 +8337,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<DateTime?>("FechaDatosInstantaneaUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("HoraCorregida")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Medio")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -9255,6 +9260,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.Property<Guid>("ClienteEmpresarialId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ContactoCorreo")
+                        .HasMaxLength(254)
+                        .HasColumnType("character varying(254)");
+
+                    b.Property<string>("ContactoNombre")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<DateTime>("CreadoEnUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -9336,6 +9349,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     b.ToTable("ContratosAcceso", null, t =>
                         {
                             t.HasCheckConstraint("CK_ContratosAcceso_CierreNoAnteriorAlInicio", "\"FechaCierreReal\" IS NULL OR \"FechaCierreReal\" >= \"FechaInicio\"");
+
+                            t.HasCheckConstraint("CK_ContratosAcceso_ContactoCompleto", "(\"ContactoNombre\" IS NULL) = (\"ContactoCorreo\" IS NULL) AND (\"ContactoNombre\" IS NULL OR \"ContactoNombre\" ~ '[^[:space:]]') AND (\"ContactoCorreo\" IS NULL OR \"ContactoCorreo\" ~ '[^[:space:]]')");
 
                             t.HasCheckConstraint("CK_ContratosAcceso_ContratistaDistintaDelCliente", "\"ClienteEmpresarialId\" <> \"EmpresaContratistaId\"");
 

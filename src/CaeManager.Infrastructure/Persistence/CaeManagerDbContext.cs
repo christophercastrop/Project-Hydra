@@ -299,6 +299,10 @@ public partial class CaeManagerDbContext(
     public DbSet<Documento> Documentos => Set<Documento>();
     public DbSet<CaeManager.Domain.Archivos.ArchivoPendienteDeReferencia> ArchivosPendientesDeReferencia => Set<CaeManager.Domain.Archivos.ArchivoPendienteDeReferencia>();
     IQueryable<Documento> IDocumentosQueryContext.Documentos => Documentos;
+    Task<bool> IDocumentosQueryContext.ExisteDocumentoReservadoAsync(Guid id, CancellationToken cancellationToken) =>
+        TenantPropietarioId is null
+            ? throw new InvalidOperationException("No se puede comprobar la subida sin el Tenant propietario.")
+            : new Repositories.DocumentoRepository(this).PodriaExistirAsync(id, cancellationToken);
     public DbSet<Asignacion> Asignaciones => Set<Asignacion>();
     IQueryable<Asignacion> IAsignacionesQueryContext.Asignaciones => Asignaciones;
     public DbSet<Visita> Visitas => Set<Visita>();
@@ -667,6 +671,14 @@ public partial class CaeManagerDbContext(
 
 
     internal Guid? TenantPropietarioId => tenantActual.TenantId;
+
+    // La subida necesita otra conexión de tráfico con el mismo Tenant, filtros e interceptores tras tomar el bloqueo.
+    private readonly DbContextOptions<CaeManagerDbContext> _opciones = options;
+    internal Guid? TransaccionConAsignacionBloqueada { get; set; }
+    internal CaeManagerDbContext? CrearLecturaDeSubida() =>
+        TransaccionConAsignacionBloqueada is { } id && Database.CurrentTransaction?.TransactionId == id
+            ? new(_opciones, dataProtectionProvider, tenantActual)
+            : null;
 
     // Z5-7: se sobrescribe la sobrecarga con acceptAllChangesOnSuccess porque es la que
     // invocan todas las demás (SaveChangesAsync(ct) incluida): así ningún camino de guardado
