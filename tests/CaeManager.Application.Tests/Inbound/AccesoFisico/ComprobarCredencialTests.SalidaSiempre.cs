@@ -318,11 +318,12 @@ public partial class ComprobarCredencialTests
         EnRegla();
         var entrada = await Entrar(Token());
         entrada.EsExitoso.Should().BeTrue();
-        var comando = new RegistrarSalidaCommand(
-            Token(), _centro, Guid.NewGuid(), MedioRegistroAcceso.SinConexion, Ahora.UtcDateTime.AddHours(-1));
+        var comando = new RegistrarSalidaCommand(Token(), _centro, Guid.NewGuid());
+        // El reloj del servidor retrocede un minuto entre la entrada y la salida.
+        var antes = Ahora.AddMinutes(-1);
 
-        var salida = await Registrar(comando, null, null, null);
-        var repetida = await Registrar(comando, null, null, null);
+        var salida = await Registrar(comando, null, null, null, antes);
+        var repetida = await Registrar(comando, null, null, null, antes);
 
         salida.EsExitoso.Should().BeTrue();
         (salida.Valor.HoraCorregida, salida.Valor.OcurridoEnUtc).Should().Be((true, entrada.Valor.OcurridoEnUtc));

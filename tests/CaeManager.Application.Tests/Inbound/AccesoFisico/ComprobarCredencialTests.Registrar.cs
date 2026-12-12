@@ -469,12 +469,12 @@ public partial class ComprobarCredencialTests
         Registrar(new RegistrarSalidaCommand(token, centro ?? _centro, clave ?? Guid.NewGuid()), null, null, null);
 
     private async Task<Result<RegistroAccesoDto>> Registrar(
-        object comando, Puerta? puerta, Guid? usuario, AlcanceDatosServiceFalso? alcance)
+        object comando, Puerta? puerta, Guid? usuario, AlcanceDatosServiceFalso? alcance, DateTimeOffset? ahora = null)
     {
         puerta ??= ConPuerta(CapacidadInbound.ControlarAcceso);
         alcance ??= puerta.Concede(CapacidadInbound.ValidarInbound) ? GestorConCartera() : new AlcanceDatosServiceFalso(tieneAccesoTotal: false);
         var actual = new UsuarioActual(usuario ?? _portero);
-        var reloj = new RelojFijo(Ahora);
+        var reloj = new RelojFijo(ahora ?? Ahora);
         using var relojDelFlujo = DiaDeNegocio.FijarRelojEnEsteFlujo(reloj);
         var plantillas = new PlantillasRequisitosQueryContextFalso(_plantillas);
         var evidencias = new EvidenciasFalsas(_evidencias);
