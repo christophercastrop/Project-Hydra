@@ -841,6 +841,40 @@ public partial class EvidenciasInboundTests
         detalle.Version.Should().Be(evidencia.Version);
     }
 
+    // A-2: la copia de una evidencia de Empresa lleva la razón social y el CIF de la Empresa contratista. Fuera del ámbito de
+    // lectura de Empresas salen a null por contrato y por identificador; la fila y la evidencia del Trabajador no cambian.
+    [Theory]
+    [InlineData(PapelActivo.TenantDeOrigen, false, false)]
+    [InlineData(PapelActivo.TenantDeOrigen, true, true)]
+    [InlineData(PapelActivo.Inbound, false, true)]
+    public async Task Las_consultas_de_evidencias_solo_nombran_a_la_Empresa_contratista_dentro_del_ambito_de_Empresas(
+        PapelActivo papel, bool empresaEnCartera, bool presentable)
+    {
+        var documentoEmpresa = Guid.NewGuid();
+        _lector.Documentos.Add(Documento(documentoEmpresa, soloConclusion: false, deTrabajador: false));
+        (await Registrar().Handle(Comando(), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        (await Registrar().Handle(Comando(_tipoEmpresa, documento: documentoEmpresa), CancellationToken.None)).EsExitoso.Should().BeTrue();
+        var deEmpresa = _repositorio.Agregadas.Single(e => e.TrabajadorOrigenId is null);
+        var contexto = new EvidenciasQueryContextFalso(_repositorio.Agregadas);
+        var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente],
+            empresaIdsVisibles: empresaEnCartera ? _empresas.ListaEmpresas.Select(e => e.Id).ToList() : []);
+        var usuario = new UsuarioLecturaInboundFalso(papel);
+
+        var lista = await new ObtenerEvidenciasInboundQueryHandler(contexto, _tipos, _contratos, alcance, usuario, new AutorizacionInboundQuePermite())
+            .Handle(new(_contrato.Id), CancellationToken.None);
+        var detalle = await new ObtenerEvidenciaInboundPorIdQueryHandler(contexto, _tipos, _contratos, alcance, usuario, new AutorizacionInboundQuePermite())
+            .Handle(new(deEmpresa.Id), CancellationToken.None);
+
+        var nombre = presentable ? "Contratista de prueba" : null;
+        var cif = presentable ? "B12345674" : null;
+        lista.Should().HaveCount(2);
+        lista!.Single(d => d.Id == deEmpresa.Id).Should().Match<EvidenciaInboundDto>(d => d.SujetoNombre == nombre && d.SujetoDocumentoIdentidad == cif);
+        lista!.Single(d => d.TrabajadorOrigenId != null).Should().Match<EvidenciaInboundDto>(
+            d => d.SujetoNombre == "Ana Pérez" && d.SujetoDocumentoIdentidad == "12345678Z");
+        detalle.Should().NotBeNull();
+        (detalle!.SujetoNombre, detalle.SujetoDocumentoIdentidad).Should().Be((nombre, cif));
+    }
+
     // --- Demo mínima (DECISION_LOG 2026-11-17, opción b): Rechazar con rechazo inicial y la cola de validación ---
 
     private RegistrarEvidenciaInboundCommand ComandoRechazo(string motivo = "La fecha de emisión no se lee.", Guid? documento = null) =>

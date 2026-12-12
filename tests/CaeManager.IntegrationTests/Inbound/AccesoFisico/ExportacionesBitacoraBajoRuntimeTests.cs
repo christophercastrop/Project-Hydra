@@ -48,6 +48,18 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
         await ExportarAsync(OtroTce, "Luis Sur", "Sur", "Norte", dia);
     }
 
+    // A-2: el contrato es visible, pero su Empresa contratista queda fuera del ámbito de lectura de Empresas (cartera sin
+    // Empresas). Las tres exportaciones conservan la fila y su recuento, con el rótulo «Empresa no disponible».
+    [Fact]
+    public async Task Las_tres_exportaciones_conservan_la_fila_sin_nombrar_a_la_Empresa_contratista_fuera_de_cartera()
+    {
+        await SembrarAccesoAsync(Tce, Tec, "Norte", "Ana");
+        var dia = BitacoraIngresosUi.Dia(Hoy.AddDays(-1));
+        GlobalFontSettings.FontResolver ??= new EmbeddedFontResolver();
+
+        await ExportarAsync(Tce, "Ana Norte", "Norte", "Sur", dia, empresasVisibles: []);
+    }
+
     // Esta entrada pasa la RLS del Tenant TCE Norte. Solo la visibilidad efectiva del Cliente empresarial la excluye.
     private async Task SembrarFueraDeVisibilidadAsync(Acceso norte)
     {
@@ -73,10 +85,10 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
     }
 
     private async Task ExportarAsync(Sesion sesion, string trabajador, string zona, string zonaAjena, string dia,
-        IReadOnlyList<Guid>? clientesEmpresarialesVisibles = null)
+        IReadOnlyList<Guid>? clientesEmpresarialesVisibles = null, IReadOnlyList<Guid>? empresasVisibles = null)
     {
         await using var contexto = Runtime(sesion);
-        var visibilidad = new AlcanceDatosServiceFalso(clienteIds: clientesEmpresarialesVisibles);
+        var visibilidad = new AlcanceDatosServiceFalso(clienteIds: clientesEmpresarialesVisibles, empresaIds: empresasVisibles);
         var capacidad = new AutorizacionInbound(sesion.UsuarioActual);
         var servicios = new ServiceCollection();
         servicios.AddLogging();
@@ -89,6 +101,8 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
         await using var proveedor = servicios.BuildServiceProvider();
         var mediador = proveedor.GetRequiredService<IMediator>();
         var textos = proveedor.GetRequiredService<IStringLocalizer<TextosBitacoraIngresos>>();
+        var empresaOculta = empresasVisibles is not null;
+        var empresa = empresaOculta ? textos["EmpresaNoDisponible"].Value : $"Montajes {zona}";
         var registro = new RegistroExportacionService(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(sesion.Usuario)),
             new RegistroAccesoDatoSensibleRepository(contexto, NullLogger<RegistroAccesoDatoSensibleRepository>.Instance));
 
@@ -96,7 +110,7 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
             mediador, registro, textos, TimeProvider.System, CancellationToken.None, desde: dia, hasta: dia);
         var lineas = Encoding.UTF8.GetString(csv.FileContents.Span).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         lineas.Should().HaveCount(2);
-        lineas[1].Split(';').Skip(3).Should().Equal("3 h 00", trabajador, $"Montajes {zona}", $"Nave {zona}");
+        lineas[1].Split(';').Skip(3).Should().Equal("3 h 00", trabajador, empresa, $"Nave {zona}");
 
         var excel = (FileStreamHttpResult)await BitacoraIngresosEndpoints.ExportarExcelAsync(
             mediador, registro, textos, TimeProvider.System, CancellationToken.None, desde: dia, hasta: dia);
@@ -105,7 +119,7 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
         var hoja = libro.Worksheets.Single();
         hoja.RowsUsed().Should().HaveCount(2);
         hoja.Row(2).CellsUsed().Select(c => c.GetString()).Skip(3)
-            .Should().Equal("3 h 00", trabajador, $"Montajes {zona}", $"Nave {zona}");
+            .Should().Equal("3 h 00", trabajador, empresa, $"Nave {zona}");
 
         var pdf = (FileContentHttpResult)await BitacoraIngresosEndpoints.ExportarResumenPdfAsync(
             mediador, registro, textos, CancellationToken.None, desde: dia, hasta: dia, agrupar: "trabajador");
@@ -114,6 +128,8 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
         var contenido = Regex.Replace(string.Concat(informe.GetPages().Select(p => p.Text)), @"\s+", "");
         contenido.Should().Contain(trabajador.Replace(" ", "")).And.NotContain(zonaAjena).And.NotContain("Oeste")
             .And.Contain("3h00");
+        if (empresaOculta)
+            contenido.Should().NotContain($"Montajes{zona}");
 
         await using var lectura = Runtime(sesion);
         var trazas = await lectura.RegistrosAuditoria.Where(r => r.Accion == RegistroAuditoria.AccionExportacion).ToListAsync();
