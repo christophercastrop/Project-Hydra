@@ -85,6 +85,61 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
 
+    // Mutación I02: volver a ejecutar la corrección sobre la línea vigente tras perder la respuesta.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_correccion_recupera_su_Id_aunque_otra_ya_la_haya_sustituido(bool intercalarCorreccion)
+    {
+        await ContratarAsync("cus_PagadorInicial");
+        Guid corregida = default, vigente = default;
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            corregida = (await FilasComoPropietarioAsync()).Single(p => p.Estado == EstadoProductoContratado.Vigente).Id;
+            vigente = intercalarCorreccion
+                ? (await EnviarAsync(_sesionDeAprovisionamiento, null, new CorregirLineaInboundCommand(
+                    "cus_PagadorPosterior", TramoTrabajadoresActivos.De41A80, ModalidadSuscripcionAlta.Mensual, true))).Valor
+                : corregida;
+        });
+
+        var resultado = await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("correccion"), perdida);
+
+        perdida.Provocada.Should().BeTrue();
+        resultado.Valor.Should().Be(corregida);
+        var filas = await FilasComoPropietarioAsync();
+        filas.Should().HaveCount(intercalarCorreccion ? 3 : 2);
+        filas.Single(p => p.Id == corregida).PagadorStripeCustomerId.Should().Be("cus_PagadorCorregido");
+        var actual = filas.Single(p => p.Estado == EstadoProductoContratado.Vigente);
+        actual.Id.Should().Be(vigente);
+        actual.TenantId.Should().Be(_tce.Id);
+        actual.PagadorStripeCustomerId.Should().Be(intercalarCorreccion ? "cus_PagadorPosterior" : "cus_PagadorCorregido");
+    }
+
+    // Mutación I03: seleccionar de nuevo la vigente y dar de baja la contratación posterior.
+    [Fact]
+    public async Task La_baja_recupera_el_Id_original_y_respeta_la_nueva_contratacion()
+    {
+        var original = await ContratarAsync("cus_PagadorInicial");
+        Guid nueva = default;
+        var perdida = new PerdidaDeRespuestaDelCommit(async () =>
+        {
+            nueva = await ContratarAsync("cus_PagadorPosterior");
+        });
+
+        var resultado = await EnviarAsync(_sesionDeAprovisionamiento, null, Comando("baja"), perdida);
+
+        perdida.Provocada.Should().BeTrue();
+        resultado.Valor.Should().Be(original);
+        var filas = await FilasComoPropietarioAsync();
+        filas.Should().HaveCount(2);
+        filas.Single(p => p.Id == original).Estado.Should().Be(EstadoProductoContratado.Finalizado);
+        var vigente = filas.Single(p => p.Id == nueva);
+        vigente.Estado.Should().Be(EstadoProductoContratado.Vigente);
+        vigente.TenantId.Should().Be(_tce.Id);
+        vigente.PagadorStripeCustomerId.Should().Be("cus_PagadorPosterior");
+        (await AuditoriaComoPropietarioAsync(nueva)).Should().ContainSingle().Which.Accion.Should().Be("Creado");
+    }
+
     [Fact]
     public async Task La_baja_por_el_pipeline_finaliza_la_vigente_una_vez_y_deja_su_auditoria()
     {
@@ -509,9 +564,10 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
         public override DateTimeOffset GetUtcNow() => TimeProvider.System.GetUtcNow() + desfase;
     }
 
-    private async Task<Result<Guid>> EnviarAsync(Guid? sesion, string? rol, IRequest<Result<Guid>> comando)
+    private async Task<Result<Guid>> EnviarAsync(Guid? sesion, string? rol, IRequest<Result<Guid>> comando,
+        PerdidaDeRespuestaDelCommit? perdida = null)
     {
-        await using var proveedor = ConstruirProveedor(sesion, rol);
+        await using var proveedor = ConstruirProveedor(sesion, rol, perdida);
         return await proveedor.GetRequiredService<IMediator>().Send(comando);
     }
 
@@ -655,7 +711,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
         return transaccion;
     }
 
-    private ServiceProvider ConstruirProveedor(Guid? sesionSeleccionada, string? rol)
+    private ServiceProvider ConstruirProveedor(Guid? sesionSeleccionada, string? rol, PerdidaDeRespuestaDelCommit? perdida = null)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = _tce.Id };
         var currentUser = sesionSeleccionada is null
@@ -663,7 +719,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
             : new CurrentUserServiceFalso(_actorPlataforma, rol: rol, tenantOrigenId: _plataforma.Id);
         var seleccion = new Seleccion(_tce.Id, sesionSeleccionada);
         var actorAuditoria = new ActorAuditoriaDesdeSesion(currentUser, seleccion, currentUser);
-        var dbContext = CrearContexto(_tce.Id, seleccion, currentUser, actorAuditoria);
+        var dbContext = CrearContexto(_tce.Id, seleccion, currentUser, actorAuditoria, perdida);
 
         var servicios = new ServiceCollection();
         servicios.AddLogging();
@@ -694,7 +750,7 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
 
     private CaeManagerDbContext CrearContexto(
         Guid tenantId, IClienteActivoSeleccionado seleccion, ICurrentUserService? currentUserService = null,
-        IActorAuditoria? actorAuditoria = null)
+        IActorAuditoria? actorAuditoria = null, PerdidaDeRespuestaDelCommit? perdida = null)
     {
         var tenantActual = new TenantActualAmbiental { TenantId = tenantId };
         var rls = new TenantRlsConnectionInterceptor(
@@ -702,7 +758,12 @@ public class BajaYCorreccionLineaInboundPorAprovisionamientoTests : IAsyncLifeti
             currentUserService ?? new CurrentUserServiceFalso(_actorPlataforma, rol: null, tenantOrigenId: tenantId),
             BaseDatosPostgresDePruebas.FirmanteContextoRls);
         var constructor = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(_cadenaConexion, npgsql => npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+            .UseNpgsql(_cadenaConexion, npgsql =>
+            {
+                npgsql.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (perdida is not null) npgsql.EnableRetryOnFailure();
+            });
+        if (perdida is not null) constructor.AddInterceptors(perdida);
         if (actorAuditoria is null)
             constructor.AddInterceptors(new TenantSelladoInterceptor(tenantActual), rls);
         else
