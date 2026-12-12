@@ -1,4 +1,4 @@
-using CaeManager.Application.Common;
+﻿using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
 using CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
@@ -95,6 +95,45 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         (await handler.Handle(consulta, CancellationToken.None)).Should().BeNull();
         (await handler.Handle(consulta with { Fecha = inicio.AddDays(3) }, CancellationToken.None)).Should()
             .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.Vencido, null));
+    }
+
+    [Fact]
+    public async Task Una_retirada_observada_tarde_no_alarga_el_estado_mas_alla_de_la_retirada_de_la_Participacion()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var ayer = hoy.AddDays(-1);
+        var inicio = ayer.AddDays(-1);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
+        var participacion = contrato.AnadirParticipacion(Guid.NewGuid(), inicio);
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, Guid.NewGuid());
+        var alta = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, inicio)!;
+        contrato.RetirarParticipacionPorId(participacion.Id, ayer, Guid.NewGuid(), DiaDeNegocio.InicioEnUtc(hoy));
+        var retirada = estado.Aplicar(null, null, null, hoy)!;
+        var handler = Handler(contrato, estado, hoy, alta, retirada);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, inicio);
+
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, null));
+        (await handler.Handle(consulta with { Fecha = ayer }, CancellationToken.None)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Una_retirada_observada_tarde_no_alarga_el_estado_mas_alla_del_fin_pactado()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var fin = hoy.AddDays(-3);
+        var inicio = fin.AddDays(-2);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, fin, null);
+        var participacion = contrato.Participaciones.Single();
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, Guid.NewGuid());
+        var alta = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, inicio)!;
+        var retirada = estado.Aplicar(null, null, null, hoy.AddDays(-1))!;
+        var handler = Handler(contrato, estado, hoy, alta, retirada);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, fin);
+
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, null));
+        (await handler.Handle(consulta with { Fecha = fin.AddDays(1) }, CancellationToken.None)).Should().BeNull();
     }
 
     private static ObtenerCumplimientoInboundAFechaQueryHandler Handler(

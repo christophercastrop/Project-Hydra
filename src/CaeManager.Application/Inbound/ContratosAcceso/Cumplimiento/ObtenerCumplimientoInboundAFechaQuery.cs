@@ -41,12 +41,16 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
         contratos = await ContratoAccesoAutorizacion.VisiblesAsync(contratos, alcanceDatos, cancellationToken);
 
         var trabajador = request.TrabajadorOrigenId ?? Guid.Empty;
-        // La retirada escribe su propia transición sin estado (B-3), así que desde su fecha de efecto la consulta no devuelve
-        // el estado anterior.
+        // La retirada escribe su propia transición sin estado (B-3), fechada el día en que se observa. Ese día puede ser
+        // posterior al último día de derecho, así que además no hay estado fuera del fin pactado, del cierre real ni desde
+        // el día de la retirada de la Participación (los mismos criterios que VigenteEn).
         var estados = from contrato in contratos
                       join estado in contexto.EstadosCumplimientoInbound on contrato.Id equals estado.ContratoAccesoId
                       where estado.ParticipacionId == request.ParticipacionId && estado.TrabajadorOrigenId == trabajador
                           && estado.TipoDocumentoId == request.TipoDocumentoId
+                          && (contrato.FechaFin == null || request.Fecha <= contrato.FechaFin)
+                          && (contrato.FechaCierreReal == null || request.Fecha <= contrato.FechaCierreReal)
+                          && !contrato.Participaciones.Any(p => p.Id == estado.ParticipacionId && p.FechaRetirada <= request.Fecha)
                       select estado;
         var historial = from estado in estados
                         join cambio in contexto.CambiosCumplimientoInbound on estado.Id equals cambio.EstadoCumplimientoId
