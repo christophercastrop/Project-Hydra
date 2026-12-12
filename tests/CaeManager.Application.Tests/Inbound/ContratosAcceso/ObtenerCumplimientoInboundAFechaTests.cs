@@ -84,7 +84,11 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         var ayer = hoy.AddDays(-1);
         var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), ayer, null, null);
         var primera = contrato.Participaciones.Single();
+        contrato.VincularTenantContratista(Guid.NewGuid());
         var segunda = contrato.AnadirParticipacion(Guid.NewGuid(), ayer);
+        // El contrato solo vincula a la primera Empresa contratista. Simulamos el vínculo de la segunda.
+        typeof(ParticipacionContratoAcceso).GetProperty(nameof(ParticipacionContratoAcceso.TenantContratistaId))!
+            .SetValue(segunda, Guid.NewGuid());
         var tipoDocumentoId = Guid.NewGuid();
         var apto = new EstadoCumplimientoInbound(contrato.Id, primera.Id, primera.EmpresaContratistaId, Guid.Empty, tipoDocumentoId);
         var noApto = new EstadoCumplimientoInbound(contrato.Id, segunda.Id, segunda.EmpresaContratistaId, Guid.Empty, tipoDocumentoId);
