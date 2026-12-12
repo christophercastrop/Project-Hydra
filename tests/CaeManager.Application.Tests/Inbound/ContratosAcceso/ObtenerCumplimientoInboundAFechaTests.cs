@@ -136,6 +136,26 @@ public sealed class ObtenerCumplimientoInboundAFechaTests
         (await handler.Handle(consulta with { Fecha = fin.AddDays(1) }, CancellationToken.None)).Should().BeNull();
     }
 
+    [Fact]
+    public async Task Una_retirada_observada_tarde_no_alarga_el_estado_mas_alla_del_cierre_real()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var inicio = hoy.AddDays(-5);
+        var cierre = hoy.AddDays(-3);
+        var contrato = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), inicio, null, null);
+        var participacion = contrato.Participaciones.Single();
+        var estado = new EstadoCumplimientoInbound(contrato.Id, participacion.Id, participacion.EmpresaContratistaId,
+            Guid.Empty, Guid.NewGuid());
+        var alta = estado.Aplicar(nameof(EstadoAptitudInbound.Apto), null, null, inicio)!;
+        contrato.Finalizar(cierre, hoy);
+        var retirada = estado.Aplicar(null, null, null, hoy)!;
+        var handler = Handler(contrato, estado, hoy, alta, retirada);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(contrato.Id, participacion.Id, null, estado.TipoDocumentoId, cierre);
+
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, null));
+        (await handler.Handle(consulta with { Fecha = cierre.AddDays(1) }, CancellationToken.None)).Should().BeNull();
+    }
+
     private static ObtenerCumplimientoInboundAFechaQueryHandler Handler(
         ContratoAcceso contrato, EstadoCumplimientoInbound estado, DateOnly hoy, params CambioCumplimientoInbound[] cambios)
     {

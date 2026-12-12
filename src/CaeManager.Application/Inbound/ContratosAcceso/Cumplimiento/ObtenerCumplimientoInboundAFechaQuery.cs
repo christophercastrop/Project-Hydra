@@ -43,7 +43,7 @@ public sealed class ObtenerCumplimientoInboundAFechaQueryHandler(IEstadoCumplimi
         var trabajador = request.TrabajadorOrigenId ?? Guid.Empty;
         // La retirada escribe su propia transición sin estado (B-3), fechada el día en que se observa. Ese día puede ser
         // posterior al último día de derecho, así que además no hay estado fuera del fin pactado, del cierre real ni desde
-        // el día de la retirada de la Participación (los mismos criterios que VigenteEn).
+        // el día de la retirada de la Participación (las cotas superiores de VigenteEn; las inferiores no se aplican aquí).
         var estados = from contrato in contratos
                       join estado in contexto.EstadosCumplimientoInbound on contrato.Id equals estado.ContratoAccesoId
                       where estado.ParticipacionId == request.ParticipacionId && estado.TrabajadorOrigenId == trabajador
