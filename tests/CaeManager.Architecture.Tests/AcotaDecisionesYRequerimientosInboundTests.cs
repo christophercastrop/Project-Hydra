@@ -4,10 +4,14 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Xunit;
 
-namespace CaeManager.IntegrationTests.Inbound;
+namespace CaeManager.Architecture.Tests;
 
-/// <summary>Contrato de las funciones de la migración, sin abrir una conexión.</summary>
-public class AcotaDecisionesYRequerimientosInboundEsquemaTests
+/// <summary>
+/// El texto de la migración <see cref="AcotaDecisionesYRequerimientosInbound"/> (A-6 y C-1, 2026-12-12) sin base de datos.
+/// Lo que hacen las funciones bajo <c>cae_app_runtime</c> lo miden <c>DecisionAsignacionesTceBajoRuntimeTests</c> y
+/// <c>RequerimientosTecPorCapasBajoRuntimeTests</c>, solo en CI.
+/// </summary>
+public class AcotaDecisionesYRequerimientosInboundTests
 {
     private readonly AcotaDecisionesYRequerimientosInbound _migracion = new();
 
