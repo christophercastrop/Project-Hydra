@@ -40,7 +40,10 @@ public class InformacionCentroHandlersTests : IDisposable
     private readonly Guid _usuario = Guid.NewGuid();
     private readonly CentrosQueryContextFalso _centros = new();
     private readonly AlmacenQueAnotaLaVia _almacen = new();
-    private readonly ReservaMemoriaDocumentos _reserva = new(null, FlujoConReservaDeGuardado.Pico(Pdf.Length));
+    // Lo que retiene el formulario: una reserva real del PDF, que el handler hace crecer al guardar y reduce al terminar.
+    private readonly PresupuestoMemoriaDocumentos _presupuesto = new(
+        Microsoft.Extensions.Options.Options.Create(new OpcionesPresupuestoMemoriaDocumentos()), TimeProvider.System);
+    private readonly ReservaMemoriaDocumentos _reserva;
     private readonly RepositorioFalso _repositorio = new();
     private readonly UnitOfWorkFalso _unidad = new();
     private readonly Centro _centro;
@@ -48,6 +51,8 @@ public class InformacionCentroHandlersTests : IDisposable
     public InformacionCentroHandlersTests()
     {
         _almacen.TenantId = _tce;
+        _presupuesto.TryReservar(Pdf.Length, out _reserva).Should().BeTrue();
+        _almacen.Reservado = () => _presupuesto.Reservado;
         var cliente = Empresa.CrearComoCliente("Cliente empresarial", "B10380186", false, null, null);
         _centro = TenantDeEntidad.Fijar(new Centro(cliente.Id, cliente.Id, "Nave norte"), _tce);
         _centros.ListaCentros.Add(_centro);
@@ -277,18 +282,24 @@ public class InformacionCentroHandlersTests : IDisposable
             (await Publicar().Handle(Comando(pdf), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         _almacen.ContenidosReservados.Should().ContainSingle().Which.Should().BeSameAs(pdf);
-        _reserva.Bytes.Should().Be(FlujoConReservaDeGuardado.Pico(pdf.Length), "el formulario conserva la reserva");
+        _almacen.ReservadoAlGuardar.Should().Equal([FlujoConReservaDeGuardado.Pico(pdf.Length)],
+            "durante la escritura, la misma reserva cubre el cifrado; no hay otra");
+        _reserva.Bytes.Should().Be(pdf.Length, "terminada la escritura, el suplemento del cifrado se devuelve (Codex, #534)");
+        _presupuesto.Reservado.Should().Be(pdf.Length, "el formulario conserva la reserva del PDF");
         pdf.Should().Equal(original, "el PDF sigue siendo de quien publica, que lo recupera si la publicación se rechaza");
     }
 
     private sealed class AlmacenQueAnotaLaVia : FileStorageServiceFalso, IFileStorageService
     {
         public List<byte[]> ContenidosReservados { get; } = [];
+        public List<long> ReservadoAlGuardar { get; } = [];
+        public Func<long>? Reservado { get; set; }
 
         Task<string> IFileStorageService.GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken)
         {
             if (contenido is FlujoConReservaDeGuardado reservado)
             {
+                ReservadoAlGuardar.Add(Reservado?.Invoke() ?? -1);
                 ContenidosReservados.Add(reservado.TomarContenido());
                 reservado.Position = 0;
             }

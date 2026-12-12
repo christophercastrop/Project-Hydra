@@ -114,6 +114,75 @@ public class PresupuestoMemoriaDocumentosTests
         presupuesto.Reservado.Should().Be(500);
     }
 
+    /// <summary>Se desecha entre tomar el incremento y confirmarlo: la ampliación devuelve lo tomado y no crece.</summary>
+    [Fact]
+    public async Task TryAmpliarA_que_pierde_la_carrera_con_Dispose_devuelve_lo_tomado()
+    {
+        var presupuesto = Crear(TimeSpan.FromMinutes(1));
+        var reserva = await presupuesto.ReservarAsync(100);
+        reserva.TrasTomarAmpliacion = () =>
+        {
+            presupuesto.Reservado.Should().Be(400, "control: el incremento ya estaba tomado");
+            reserva.Dispose();
+        };
+
+        reserva.TryAmpliarA(400).Should().BeFalse();
+
+        reserva.Bytes.Should().Be(0);
+        presupuesto.Reservado.Should().Be(0, "lo tomado para crecer se devuelve; lo de la reserva, al desecharla");
+    }
+
+    /// <summary>Se reduce entre tomar el incremento y confirmarlo: la ampliación devuelve lo tomado y vuelve a crecer desde lo reducido.</summary>
+    [Fact]
+    public async Task TryAmpliarA_que_pierde_la_carrera_con_ReducirA_vuelve_a_intentarlo_sin_contar_dos_veces()
+    {
+        var presupuesto = Crear(TimeSpan.FromMinutes(1));
+        var reserva = await presupuesto.ReservarAsync(300);
+        var vueltas = 0;
+        reserva.TrasTomarAmpliacion = () =>
+        {
+            if (vueltas++ == 0)
+                reserva.ReducirA(100);
+        };
+
+        reserva.TryAmpliarA(400).Should().BeTrue();
+
+        vueltas.Should().Be(2, "la primera confirmación falla y se vuelve a tomar desde 100");
+        reserva.Bytes.Should().Be(400);
+        presupuesto.Reservado.Should().Be(400);
+        reserva.Dispose();
+        presupuesto.Reservado.Should().Be(0);
+    }
+
+    /// <summary>
+    /// Dos ampliaciones de la misma reserva a la vez, con hueco para un solo incremento: la segunda espera a la primera, ve la
+    /// reserva ya crecida y no toma nada. Sin serializar, la segunda tomaría el incremento otra vez (o recibiría «ocupado»).
+    /// </summary>
+    [Fact]
+    public async Task Dos_TryAmpliarA_concurrentes_no_descuentan_el_incremento_dos_veces()
+    {
+        var presupuesto = Crear(TimeSpan.FromMinutes(1));
+        var reserva = await presupuesto.ReservarAsync(100);
+        using var ocupado = await presupuesto.ReservarAsync(500);
+        Task<bool>? segunda = null;
+        reserva.TrasTomarAmpliacion = () =>
+        {
+            reserva.TrasTomarAmpliacion = null;
+            segunda = Task.Run(() => reserva.TryAmpliarA(400));
+            // Tiempo para que la segunda llegue a tomar si nada la detuviera.
+            Thread.Sleep(200);
+            presupuesto.Reservado.Should().Be(900, "la segunda no ha tomado nada mientras la primera confirma");
+        };
+
+        reserva.TryAmpliarA(400).Should().BeTrue();
+        (await segunda!.WaitAsync(GuardaDeVida)).Should().BeTrue("ve la reserva ya crecida");
+
+        reserva.Bytes.Should().Be(400);
+        presupuesto.Reservado.Should().Be(900);
+        reserva.Dispose();
+        presupuesto.Reservado.Should().Be(500);
+    }
+
     [Fact]
     public async Task TryReservar_no_recorta_una_peticion_mayor_que_el_presupuesto_y_no_se_adelanta_a_quien_espera()
     {

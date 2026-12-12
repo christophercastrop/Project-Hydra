@@ -359,8 +359,8 @@ public partial class InformacionDelCentroPagina : IDisposable
 
     // Durante la publicación el formulario solo conserva el nombre. Los bytes salen del formulario
     // junto con la reserva y solo vuelven juntos si se puede reintentar la misma selección. Al publicar,
-    // el handler hace crecer esa reserva hasta cubrir el cifrado; si vuelve al formulario, se reduce
-    // otra vez al PDF: mientras espera no se retiene el triple (decisión de la coordinadora, 2026-12-12).
+    // el handler hace crecer esa reserva hasta cubrir el cifrado y la reduce otra vez al PDF al terminar
+    // la escritura: mientras espera no se retiene el triple (decisión de la coordinadora, 2026-12-12).
     private async Task<ResultadoPublicacion> PublicarConReservaAsync(
         ArchivoInformacion archivo, Func<ArchivoInformacion, Task<ResultadoPublicacion>> publicar)
     {
@@ -377,7 +377,6 @@ public partial class InformacionDelCentroPagina : IDisposable
         {
             if (reintentar && !_desechado && seleccion == _seleccionArchivo)
             {
-                archivo.ReservaGuardado.ReducirA(archivo.Contenido.LongLength);
                 _archivo = archivo;
             }
             else

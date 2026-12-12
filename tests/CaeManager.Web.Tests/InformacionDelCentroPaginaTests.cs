@@ -179,13 +179,19 @@ public class InformacionDelCentroPaginaTests : BunitContext
             return Respuesta;
         }
 
-        // Lo que hace el handler antes de guardar (ArchivosInformacionCentro.GuardarSiEsValidoAsync): la misma reserva del PDF
-        // crece hasta el cifrado, sin esperar; sin hueco, el adaptador lo convierte en el aviso de «vuelve a intentarlo».
-        private static bool CreceComoElHandler(ArchivoInformacion archivo)
+        /// <summary>La reserva del PDF durante la escritura cifrada que imita <see cref="CreceComoElHandler"/>.</summary>
+        public List<long> ReservaAlCifrar { get; } = [];
+
+        // Lo que hace el handler al guardar (ArchivosInformacionCentro.GuardarSiEsValidoAsync): la misma reserva del PDF crece
+        // hasta el cifrado, sin esperar, y al terminar la escritura vuelve a cubrir solo el PDF; sin hueco, el adaptador lo
+        // convierte en el aviso de «vuelve a intentarlo».
+        private bool CreceComoElHandler(ArchivoInformacion archivo)
         {
             try
             {
-                using var _ = CaeManager.Application.Common.FlujoConReservaDeGuardado.Prestar(archivo.Contenido, archivo.ReservaGuardado);
+                using (CaeManager.Application.Common.FlujoConReservaDeGuardado.Prestar(archivo.Contenido, archivo.ReservaGuardado))
+                    ReservaAlCifrar.Add(archivo.ReservaGuardado.Bytes);
+                archivo.ReservaGuardado.ReducirA(archivo.Contenido.LongLength);
                 return true;
             }
             catch (CaeManager.Application.Common.PresupuestoMemoriaAgotadoException)
@@ -558,7 +564,6 @@ public class InformacionDelCentroPaginaTests : BunitContext
     {
         _servicio.Documentos = [Documento("Normas de seguridad del Centro", alDia: true)];
         _servicio.Respuesta = new ResultadoPublicacion("Otra persona ha publicado una versión: recarga el documento.");
-        _servicio.AlPublicar = () => _presupuesto.SinHueco = true;
         var cut = await CargadaAsync();
         await cut.Find("[data-accion=editar-documento]").ClickAsync(new MouseEventArgs());
         await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Qué cambia en la versión v6"), Plazo);
@@ -568,18 +573,31 @@ public class InformacionDelCentroPaginaTests : BunitContext
         await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Publicar la v6"), Plazo);
 
         await PulsarAsync(cut, "Publicar versión nueva").WaitAsync(Plazo);
-
         await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("Otra persona ha publicado una versión"), Plazo);
+
+        // El presupuesto REAL se llena tras el rechazo (otros formularios, otros Tenants): no queda ni un byte libre.
+        var real = _presupuesto.Real;
+        var lleno = await real.ReservarAsync(real.Maximo - real.Reservado);
+        real.Reservado.Should().Be(real.Maximo, "control: el presupuesto real está lleno");
+
         cut.Markup.Should().Contain("Publicar la v6", "el modal sigue abierto");
         cut.Markup.Should().NotContain("Vuelve a elegir el documento PDF", "la reserva nunca se soltó: no hace falta hueco nuevo");
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Publicar versión nueva").HasAttribute("disabled")
             .Should().BeFalse("el PDF sigue elegido y se puede volver a publicar");
         _presupuesto.Retenido.Should().Be(RetenidoEnEspera, "el PDF retenido tiene su reserva");
 
+        // Lleno, la reserva no puede crecer para cifrar: aviso de «vuelve a intentarlo» y el PDF sigue elegido.
+        await PulsarAsync(cut, "Publicar versión nueva").WaitAsync(Plazo);
+        await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain(
+            CaeManager.Application.Common.PresupuestoMemoriaAgotadoException.MensajeUsuario), Plazo);
+        _servicio.ReservaAlCifrar.Should().HaveCount(1, "el segundo intento no llega a cifrar");
+        _presupuesto.Retenido.Should().Be(RetenidoEnEspera);
+
+        lleno.Dispose();
         _servicio.Respuesta = ResultadoPublicacion.Publicada(Guid.NewGuid());
         await PulsarAsync(cut, "Publicar versión nueva").WaitAsync(Plazo);
-        _servicio.Versiones.Should().HaveCount(2);
-        _servicio.Versiones[1].Archivo.Should().BeSameAs(_servicio.Versiones[0].Archivo);
+        _servicio.Versiones.Should().HaveCount(3);
+        _servicio.Versiones[2].Archivo.Should().BeSameAs(_servicio.Versiones[0].Archivo);
         _presupuesto.Reservas.Should().Be(1);
         _presupuesto.Retenido.Should().Be(0);
     }
@@ -596,7 +614,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         _servicio.Puerta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var guardado = cut.InvokeAsync(() => cut.FindComponent<DrawerFormulario>().Instance.OnGuardar.InvokeAsync());
         await cut.WaitForAssertionAsync(() => _servicio.Altas.Should().ContainSingle(), Plazo);
-        _presupuesto.Retenido.Should().Be(PicoGuardado);
+        _presupuesto.Retenido.Should().Be(RetenidoEnEspera, "terminada la escritura, el Command en curso retiene solo el PDF");
 
         if (cancelar)
         {
@@ -620,7 +638,8 @@ public class InformacionDelCentroPaginaTests : BunitContext
 
     /// <summary>
     /// Decisión de la coordinadora (2026-12-12): mientras el PDF espera en el formulario solo se retiene el PDF; la misma
-    /// reserva crece hasta el pico del guardado durante la publicación y, si el PDF vuelve al formulario, se reduce otra vez.
+    /// reserva crece hasta el pico del guardado durante la escritura cifrada y, al terminarla, vuelve a cubrir solo el PDF,
+    /// también mientras el Command confirma y cuando el PDF vuelve al formulario (Codex, #534 ronda 1).
     /// </summary>
     [Fact]
     public async Task Mientras_el_PDF_espera_en_el_formulario_solo_se_retiene_el_PDF()
@@ -636,13 +655,14 @@ public class InformacionDelCentroPaginaTests : BunitContext
 
         var guardado = GuardarDrawerAsync(cut);
         await cut.WaitForAssertionAsync(() => _servicio.Altas.Should().ContainSingle(), Plazo);
-        _presupuesto.Retenido.Should().Be(PicoGuardado, "al publicar, la misma reserva crece hasta el cifrado");
+        _servicio.ReservaAlCifrar.Should().Equal([PicoGuardado], "al cifrar, la misma reserva crece hasta el pico");
+        _presupuesto.Retenido.Should().Be(RetenidoEnEspera, "terminada la escritura, el Command en curso retiene solo el PDF");
         _presupuesto.Reservas.Should().Be(1, "crece la reserva de la lectura; no se pide otra");
 
         _servicio.Puerta.SetResult();
         await guardado.WaitAsync(Plazo);
         await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("El archivo no es un PDF válido."), Plazo);
-        _presupuesto.Retenido.Should().Be(RetenidoEnEspera, "rechazada, el PDF vuelve al formulario y su reserva se reduce");
+        _presupuesto.Retenido.Should().Be(RetenidoEnEspera, "rechazada, el PDF vuelve al formulario con su reserva del PDF");
     }
 
     /// <summary>
@@ -696,9 +716,9 @@ public class InformacionDelCentroPaginaTests : BunitContext
         var campo = typeof(InformacionDelCentroPagina).GetField("_archivo",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         campo.GetValue(cut.Instance).Should().BeNull("antes de devolver la reserva, el formulario ya debe haber soltado el PDF");
-        _servicio.Altas.Single().Archivo.ReservaGuardado.Bytes.Should().Be(PicoGuardado);
+        _servicio.Altas.Single().Archivo.ReservaGuardado.Bytes.Should().Be(RetenidoEnEspera);
         await cut.InvokeAsync(() => cut.Instance.Dispose());
-        _presupuesto.Retenido.Should().Be(PicoGuardado, "desmontar no suelta la reserva mientras el Command retiene el PDF (Codex, ronda 3)");
+        _presupuesto.Retenido.Should().Be(RetenidoEnEspera, "desmontar no suelta la reserva mientras el Command retiene el PDF (Codex, ronda 3)");
         _servicio.Puerta.SetResult();
 
         await guardado.WaitAsync(Plazo);
@@ -725,7 +745,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         var rechazado = _servicio.Altas.Single().Archivo;
 
         await SubirAsync(cut);
-        _presupuesto.Retenido.Should().Be(PicoGuardado + RetenidoEnEspera, "la publicación conserva la suya y el PDF nuevo tiene otra");
+        _presupuesto.Retenido.Should().Be(2L * RetenidoEnEspera, "la publicación conserva la suya y el PDF nuevo tiene otra");
         _servicio.Puerta.SetResult();
         await guardado.WaitAsync(Plazo);
 
@@ -757,7 +777,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         await cut.Find("[data-accion=anadir-documento]").ClickAsync(new MouseEventArgs());
         await cut.WaitForAssertionAsync(() => cut.Markup.Should().Contain("se publica como v1"), Plazo);
         await SubirAsync(cut);
-        _presupuesto.Retenido.Should().Be(PicoGuardado + RetenidoEnEspera,
+        _presupuesto.Retenido.Should().Be(2L * RetenidoEnEspera,
             "el alta en curso conserva la reserva de su PDF hasta que vuelve el Command, y el cajón nuevo tiene la suya (Codex, ronda 3)");
 
         _servicio.Puerta.SetResult();

@@ -146,28 +146,40 @@ public sealed class ReservaMemoriaDocumentos : IDisposable
     /// Hace crecer esta misma reserva hasta <paramref name="bytes"/> sin esperar: si el presupuesto no tiene ahora el hueco
     /// que falta (o hay alguien en la cola), no cambia nada y devuelve false. Sobre una reserva desechada o sin presupuesto
     /// no crece. Es una sola reserva, no dos: lo que suma lo devuelve su <see cref="Dispose"/> o su <see cref="ReducirA"/>.
+    /// Dos ampliaciones de la misma reserva se serializan: la segunda ve la reserva ya crecida y no toma nada, así que el
+    /// incremento no se descuenta dos veces ni siquiera un instante (Codex, #534 ronda 1).
     /// </summary>
     internal bool TryAmpliarA(long bytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
-        while (true)
+        lock (_ampliando)
         {
-            var actual = Interlocked.Read(ref _bytes);
-            if (bytes <= actual)
-                return true;
-            if (actual == 0 || _presupuesto is null)
-                return false;
+            while (true)
+            {
+                var actual = Interlocked.Read(ref _bytes);
+                if (bytes <= actual)
+                    return true;
+                if (actual == 0 || _presupuesto is null)
+                    return false;
 
-            var falta = bytes - actual;
-            if (!_presupuesto.TryTomar(falta))
-                return false;
-            if (Interlocked.CompareExchange(ref _bytes, bytes, actual) == actual)
-                return true;
+                var falta = bytes - actual;
+                if (!_presupuesto.TryTomar(falta))
+                    return false;
+                TrasTomarAmpliacion?.Invoke();
+                if (Interlocked.CompareExchange(ref _bytes, bytes, actual) == actual)
+                    return true;
 
-            // Entretanto se redujo o se desechó: lo tomado se devuelve y se vuelve a mirar.
-            _presupuesto.Devolver(falta);
+                // Entretanto se redujo o se desechó (ReducirA y Dispose no toman el cerrojo): lo tomado se devuelve y se
+                // vuelve a mirar.
+                _presupuesto.Devolver(falta);
+            }
         }
     }
+
+    private readonly object _ampliando = new();
+
+    /// <summary>Solo para pruebas: corre entre tomar el incremento y confirmarlo, para forzar la carrera con Dispose o ReducirA.</summary>
+    internal Action? TrasTomarAmpliacion { get; set; }
 
     public void Dispose()
     {

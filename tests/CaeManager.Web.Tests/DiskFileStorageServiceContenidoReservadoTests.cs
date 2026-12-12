@@ -84,8 +84,11 @@ public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
             FicherosEnDisco().Should().ContainSingle();
             presupuesto.ConEspera.Should().Be(1, "solo se pide la reserva de la lectura");
             presupuesto.SinEspera.Should().BeEmpty("el cifrado lo cubre la misma reserva, que crece; no se pide otra");
-            lectura.Reserva.Bytes.Should().Be(pico);
-            presupuesto.Interno.Reservado.Should().Be(presupuesto.Maximo, "el almacén no devuelve la reserva prestada");
+            // Creció justo hasta el pico (con un byte menos falla: ver Sin_hueco_para_crecer_…) y, terminada la escritura
+            // cifrada, el suplemento se devuelve: no se retiene mientras el Command confirma (Codex, #534 ronda 1).
+            lectura.Reserva.Bytes.Should().Be(pdf.Length, "tras GuardarAsync la reserva vuelve a cubrir solo el PDF");
+            presupuesto.Interno.Reservado.Should().Be(presupuesto.Maximo - pico + pdf.Length,
+                "el almacén no devuelve la reserva prestada: el PDF sigue siendo de quien lo subió");
             lectura.Contenido.AsSpan().SequenceEqual(pdf).Should().BeTrue();
         }
         presupuesto.Interno.Reservado.Should().Be(0);
@@ -114,7 +117,7 @@ public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
 
             presupuesto.ConEspera.Should().Be(1);
             presupuesto.SinEspera.Should().BeEmpty();
-            lectura.Reserva.Bytes.Should().Be(3L * pdf.Length + 4096, "también un PDF pequeño necesita el margen");
+            lectura.Reserva.Bytes.Should().Be(pdf.Length, "también si la escritura falla, el suplemento del cifrado se devuelve");
             lectura.Contenido.Should().Equal(pdf);
         }
         presupuesto.Interno.Reservado.Should().Be(0);
