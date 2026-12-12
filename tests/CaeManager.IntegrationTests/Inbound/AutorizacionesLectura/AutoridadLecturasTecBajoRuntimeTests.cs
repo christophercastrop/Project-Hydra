@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.IngresosTec;
+using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Application.Inbound.CredencialesAcceso;
@@ -113,6 +114,47 @@ public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
 
             await ComprobarIngresosAsync(mediador, db, acceso, porMediador, porSql);
         }
+    }
+
+    // E08, A-1. Con el mismo contexto firmado, SQL comprueba la versión y el Tenant TEC.
+    // La autoridad personal la exige Application. El papel y el rol efectivo se dan ya resueltos.
+    [Theory]
+    [InlineData(Roles.Administrador, PapelActivo.TenantDeOrigen, true)]
+    [InlineData(Roles.Administrador, PapelActivo.Outbound, true)]
+    [InlineData(Roles.Administrador, PapelActivo.Inbound, false)]
+    [InlineData(Roles.Consulta, PapelActivo.TenantDeOrigen, false)]
+    public async Task El_acuse_SQL_admite_a_quien_el_Command_deniega_por_falta_de_ParticipanteTec(
+        string rol, PapelActivo papel, bool autorizado)
+    {
+        var acceso = await SembrarAccesoAsync(Tce, Tec, "Norte", "Ana");
+        var (_, version, _) = await PrepararLecturasAsync(acceso);
+        var externo = papel != PapelActivo.TenantDeOrigen;
+        var cuenta = externo ? OtroTec : rol == Roles.Consulta ? await CrearCuentaConsultaAsync() : Tec;
+        var sesion = new CurrentUserServiceFalso(cuenta.Usuario, cuenta.Rol, cuenta.Id, porOperacion: externo, papel: papel);
+        await using var proveedor = AplicacionLecturasInbound.Crear(Cadena, Tec.Id, cuenta.Usuario, sesion,
+            new AlcanceDatosServiceFalso(), _ => { });
+        await using var peticion = proveedor.CreateAsyncScope();
+        var db = await AplicacionLecturasInbound.ComprobarContextoAsync(peticion.ServiceProvider, Tec.Id, cuenta.Id, cuenta.Usuario);
+        var lector = new LectorInformacionCentroTecEnBase(db);
+        var handler = new AcusarInformacionCentroCommandHandler(new AutorizacionInbound(sesion), sesion, lector);
+        var resultado = await handler.Handle(new AcusarInformacionCentroCommand(version, null, null), CancellationToken.None);
+        resultado.EsExitoso.Should().Be(autorizado);
+        if (!autorizado)
+            resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+
+        // El acuse es idempotente. Observamos la escritura antes de repetirla por la función SQL.
+        await using var tce = Runtime(Tce);
+        var acuses = tce.AcusesInformacionCentro.AsNoTracking().Where(a => a.VersionId == version);
+        (await acuses.CountAsync()).Should().Be(autorizado ? 1 : 0);
+        var directo = await lector.AcusarAsync(version, null, null);
+        directo.EsExitoso.Should().BeTrue();
+        var guardado = await acuses.SingleAsync();
+        guardado.Id.Should().Be(directo.Valor);
+        if (autorizado)
+            guardado.Id.Should().Be(resultado.Valor);
+        guardado.TenantContratistaId.Should().Be(Tec.Id);
+        guardado.UsuarioId.Should().Be(cuenta.Usuario);
+        guardado.TenantOrigenId.Should().Be(externo ? cuenta.Id : null);
     }
 
     private async Task ComprobarIngresosAsync(ISender mediador, CaeManagerDbContext db, Acceso acceso, bool porMediador, bool porSql)
