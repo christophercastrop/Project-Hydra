@@ -95,14 +95,17 @@ public class ObtenerBitacoraIngresosQueryHandler(
         var universo = await UniversoVisibleAsync(bitacora, contratos, centros, empresas, alcanceDatos, request, cancellationToken);
         if (request.SoloOpciones)
         {
-            // Distinct sobre un tipo anónimo, que EF traduce a SELECT DISTINCT; el record se construye ya en memoria. Solo se
-            // proyectan el identificador y el nombre: la salida emparejada del universo no entra en la consulta.
-            var centrosVisibles = await universo.Where(i => i.Centro != null)
-                .Select(i => new { Id = i.CentroId, Nombre = i.Centro! })
-                .Distinct().ToListAsync(cancellationToken);
-            var empresasVisibles = await universo.Where(i => i.EmpresaContratista != null)
-                .Select(i => new { Id = i.EmpresaContratistaId, Nombre = i.EmpresaContratista! })
-                .Distinct().ToListAsync(cancellationToken);
+            // Primero los Id distintos del universo (solo la columna de la entrada: ni la salida emparejada ni los nombres
+            // entran en el DISTINCT) y después el nombre de ese conjunto pequeño, de las mismas tablas que el universo. Un Id
+            // sin nombre visible no da opción, igual que la fila de la tabla sale sin nombre.
+            var centroIds = universo.Select(i => i.CentroId).Distinct();
+            var empresaIds = universo.Select(i => i.EmpresaContratistaId).Distinct();
+            var centrosVisibles = await centros.Centros.Where(c => centroIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.Nombre })
+                .ToListAsync(cancellationToken);
+            var empresasVisibles = await empresas.Empresas.Where(e => empresaIds.Contains(e.Id))
+                .Select(e => new { e.Id, Nombre = e.RazonSocial })
+                .ToListAsync(cancellationToken);
             return new BitacoraIngresosDto(new ResultadoPaginado<IngresoBitacoraDto>([], 0, pagina, tamano), 0)
             {
                 Centros = centrosVisibles.Select(o => new OpcionFiltroBitacoraDto(o.Id, o.Nombre)).ToList(),

@@ -128,7 +128,7 @@
     else if (_errorCarga)
     {
         <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDetalle"]">
-            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["BotonReintentar"]</Boton></Accion>
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarAsync">@Textos["BotonReintentar"]</Boton></Accion>
         </EstadoVacio>
     }
     else if (SinConsulta)

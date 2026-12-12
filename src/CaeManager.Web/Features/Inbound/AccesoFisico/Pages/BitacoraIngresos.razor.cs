@@ -23,6 +23,7 @@ public partial class BitacoraIngresos
 
     private IReadOnlyList<IngresoBitacoraDto> _ingresos = [];
     private IReadOnlyList<OpcionEstado> _opcionesCentro = [];
+    private bool _opcionesFallaron;
     private IReadOnlyList<OpcionEstado> _opcionesEmpresa = [];
 
     private bool _cargando = true;
@@ -120,6 +121,14 @@ public partial class BitacoraIngresos
         await CargarAsync();
     }
 
+    // Las opciones salen de la misma lectura que la página: si fallaron al abrir, el reintento las vuelve a pedir.
+    private async Task ReintentarAsync()
+    {
+        if (_opcionesFallaron)
+            await CargarOpcionesAsync();
+        await CargarAsync();
+    }
+
     // Si la lectura falla, los filtros de Centro y Empresa quedan vacíos y el resto de la pantalla sigue funcionando.
     private async Task CargarOpcionesAsync()
     {
@@ -128,11 +137,13 @@ public partial class BitacoraIngresos
             var opciones = await Mediator.Send(new ObtenerBitacoraIngresosQuery { SoloOpciones = true });
             _opcionesCentro = Opciones(opciones.Centros);
             _opcionesEmpresa = Opciones(opciones.EmpresasContratistas);
+            _opcionesFallaron = false;
         }
         catch (Exception)
         {
             _opcionesCentro = [];
             _opcionesEmpresa = [];
+            _opcionesFallaron = true;
         }
     }
 

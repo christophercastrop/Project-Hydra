@@ -211,6 +211,19 @@ public class ObtenerBitacoraIngresosQueryTests
     }
 
     [Fact]
+    public async Task Sin_LeerInbound_las_opciones_de_los_filtros_salen_vacias()
+    {
+        Entrar(_contratoA, _ana, A(Dia, 8));
+
+        var opciones = await new ObtenerBitacoraIngresosQueryHandler(
+                _bitacora, _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+            .Handle(new ObtenerBitacoraIngresosQuery { SoloOpciones = true }, CancellationToken.None);
+
+        opciones.Centros.Should().BeEmpty("el rol de control de acceso no tiene LeerInbound");
+        opciones.EmpresasContratistas.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Los_filtros_de_Centro_Empresa_contratista_y_Trabajador_acotan_y_se_combinan()
     {
         var anaA = Entrar(_contratoA, _ana, A(Dia, 8));
