@@ -587,8 +587,24 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         var migracion = new AlineaCierreRealLecturasInboundConAptitud();
         await using var runtime = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
         await runtime.OpenAsync();
-        await using var lectura = await runtime.BeginTransactionAsync();
-        var hoy = await DiaDeLecturaAsync(lectura);
+        DateOnly hoy;
+        await using (var inicial = await runtime.BeginTransactionAsync())
+            hoy = await DiaDeLecturaAsync(inicial);
+
+        // Cada fase lee en una transacción nueva de la sesión runtime. Dentro de una transacción abierta, la sesión no
+        // procesa las invalidaciones de catálogo de otra sesión mientras no tome un bloqueo nuevo: tras el Down seguiría
+        // ejecutando la definición que ya tenía en caché (la alineada) y la fase Down no observaría nada. El inicio de
+        // transacción sí las procesa. El día de negocio se comprueba en cada fase porque now() es el de cada transacción.
+        async Task<(IReadOnlyList<AsignacionIndividualConfirmada> Asignaciones, List<Guid> Carne)> LeerFaseAsync(string fase)
+        {
+            await using var lectura = await runtime.BeginTransactionAsync();
+            (await DiaDeLecturaAsync(lectura)).Should().Be(hoy, $"{fase}: la prueba no debe cruzar la medianoche de Madrid");
+            var asignaciones = await LeerAsignaciones(lectura, _tce.Id);
+            var carne = await CentrosDelCarneAsync(lectura);
+            await lectura.RollbackAsync();
+            return (asignaciones, carne);
+        }
+
         await using (var tce = Contexto(_tce.Id))
         {
             (await tce.ContratosAcceso.SingleAsync(c => c.Id == _contratoConFin)).Finalizar(hoy);
@@ -613,8 +629,9 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
 
         var qrAlineado = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
         var tceAlineada = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, FuncionAsignacionesTce));
-        (await LeerAsignaciones(lectura, _tce.Id)).Should().Equal([asignacionSinFin], "Up: el Finalizado no cuenta el día de su cierre");
-        (await CentrosDelCarneAsync(lectura)).Should().Equal([_centroSinFin], "Up: el Activo con cierre real de hoy sale en el carné");
+        var alineada = await LeerFaseAsync("Up");
+        alineada.Asignaciones.Should().Equal([asignacionSinFin], "Up: el Finalizado no cuenta el día de su cierre");
+        alineada.Carne.Should().Equal([_centroSinFin], "Up: el Activo con cierre real de hoy sale en el carné");
 
         await EjecutarAsync(migracion.DownOperations.OfType<SqlOperation>());
         var qrAnterior = Assert.IsType<FuncionEnCatalogo>(await FuncionEnCatalogoAsync(conexion, null, Funcion));
@@ -623,9 +640,10 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         tceAnterior.Definicion.Should().NotBe(tceAlineada.Definicion);
         (qrAnterior with { Definicion = "" }).Should().Be(qrAlineado with { Definicion = "" }, "el Down no toca propietario ni privilegios");
         (tceAnterior with { Definicion = "" }).Should().Be(tceAlineada with { Definicion = "" }, "el Down no toca propietario ni privilegios");
-        (await LeerAsignaciones(lectura, _tce.Id)).Should().BeEquivalentTo([asignacionSinFin, asignacionFinalizada],
+        var anterior = await LeerFaseAsync("Down");
+        anterior.Asignaciones.Should().BeEquivalentTo([asignacionSinFin, asignacionFinalizada],
             "Down: la lectura del Tenant TCE vuelve a dar el Finalizado el día de su cierre real");
-        (await CentrosDelCarneAsync(lectura)).Should().BeEmpty("Down: el carné vuelve a excluir el Activo con cierre real");
+        anterior.Carne.Should().BeEmpty("Down: el carné vuelve a excluir el Activo con cierre real");
 
         await EjecutarAsync(migracion.UpOperations.OfType<SqlOperation>());
         (await FuncionEnCatalogoAsync(conexion, null, Funcion)).Should().Be(qrAlineado);
@@ -634,8 +652,9 @@ public class CredencialesTecBajoRuntimeTests : IAsyncLifetime
         {
             definicion.Should().Contain("SECURITY DEFINER").And.Contain("SET search_path TO 'pg_catalog', 'pg_temp'");
         }
-        (await LeerAsignaciones(lectura, _tce.Id)).Should().Equal([asignacionSinFin]);
-        (await CentrosDelCarneAsync(lectura)).Should().Equal([_centroSinFin]);
+        var realineada = await LeerFaseAsync("Up de nuevo");
+        realineada.Asignaciones.Should().Equal([asignacionSinFin]);
+        realineada.Carne.Should().Equal([_centroSinFin]);
     }
 
     private static async Task<FuncionEnCatalogo?> FuncionEnCatalogoAsync(
