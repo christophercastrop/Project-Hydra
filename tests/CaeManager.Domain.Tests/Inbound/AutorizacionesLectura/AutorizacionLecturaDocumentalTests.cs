@@ -108,6 +108,22 @@ public class AutorizacionLecturaDocumentalTests
     }
 
     [Fact]
+    public void Revocar_antes_de_conceder_no_deja_autor_ni_fecha_ni_cambia_la_version()
+    {
+        var autorizacion = Autorizacion();
+        var version = autorizacion.Version;
+
+        FluentActions.Invoking(() => autorizacion.Revocar(Guid.NewGuid(), Ahora.AddTicks(-1)))
+            .Should().Throw<ArgumentException>();
+        autorizacion.RevocadaPorUsuarioId.Should().BeNull();
+        autorizacion.RevocadaEnUtc.Should().BeNull();
+        autorizacion.Version.Should().Be(version);
+
+        autorizacion.Revocar(Guid.NewGuid(), Ahora.AddTicks(1));
+        autorizacion.RevocadaEnUtc.Should().Be(Ahora.AddTicks(1));
+    }
+
+    [Fact]
     public void Revocar_exige_autor()
     {
         FluentActions.Invoking(() => Autorizacion().Revocar(Guid.Empty, Ahora))

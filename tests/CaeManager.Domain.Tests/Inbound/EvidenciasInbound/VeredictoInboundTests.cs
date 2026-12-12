@@ -20,6 +20,16 @@ public class VeredictoInboundTests
         VeredictoInbound.Validar(Objeto(), ViaVeredictoInbound.Manual, Gestor, Ahora);
 
     [Fact]
+    public void La_auditoria_protege_el_motivo_literal_del_rechazo()
+    {
+        var auditoria = Assert.IsAssignableFrom<CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria>(Validado());
+
+        auditoria.PropiedadesSensiblesAuditoria.Should().BeEquivalentTo(["MotivoRechazo"]);
+        typeof(VeredictoInbound).GetProperty(nameof(CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria))
+            .Should().BeNull("implementación explícita: EF no la toma por una columna");
+    }
+
+    [Fact]
     public void Nace_en_ventana_y_sus_efectos_esperan_diez_segundos()
     {
         var veredicto = Validado();

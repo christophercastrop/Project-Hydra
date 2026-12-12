@@ -95,6 +95,28 @@ public class ConfiguracionInboundTenantTests
     }
 
     [Fact]
+    public void La_version_maxima_admite_repetir_el_valor_pero_no_cambia_ajustes_ni_historial()
+    {
+        var configuracion = ConfiguracionInboundTenant.PorOmision();
+        typeof(ConfiguracionInboundTenant).GetProperty(nameof(ConfiguracionInboundTenant.NumeroVersion))!
+            .SetValue(configuracion, int.MaxValue - 1);
+        configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.SoloProponer, Usuario, Ahora);
+        var ultimo = configuracion.Historial.Single();
+
+        configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.SoloProponer, Usuario, Ahora).Should().BeFalse();
+        configuracion.CambiarAltaPorCif(ModoAltaPorCif.ConAceptacion, Usuario, Ahora).Should().BeFalse();
+        FluentActions.Invoking(() => configuracion.CambiarModo(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, Usuario, Ahora))
+            .Should().Throw<OverflowException>();
+        FluentActions.Invoking(() => configuracion.CambiarAltaPorCif(ModoAltaPorCif.Automatica, Usuario, Ahora))
+            .Should().Throw<OverflowException>();
+
+        configuracion.ModoDocumentoCaducado.Should().Be(ModoCadena.SoloProponer);
+        configuracion.AltaPorCif.Should().Be(ModoAltaPorCif.ConAceptacion);
+        configuracion.NumeroVersion.Should().Be(int.MaxValue);
+        configuracion.Historial.Should().Equal(ultimo);
+    }
+
+    [Fact]
     public void Sin_usuario_no_cambia_nada()
     {
         var configuracion = ConfiguracionInboundTenant.PorOmision();

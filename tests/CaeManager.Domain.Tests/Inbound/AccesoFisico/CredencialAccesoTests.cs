@@ -23,6 +23,14 @@ public class CredencialAccesoTests
         ((CaeManager.Domain.Auditoria.IAccionAuditoriaPropia)credencial).ConsumirAccionAuditoria();
 
     [Fact]
+    public void La_auditoria_protege_el_nombre_y_el_documento_de_identidad()
+    {
+        var auditoria = Assert.IsAssignableFrom<CaeManager.Domain.Auditoria.IPropiedadesSensiblesAuditoria>(Emitida());
+
+        auditoria.PropiedadesSensiblesAuditoria.Should().BeEquivalentTo(["SujetoNombre", "SujetoDocumentoIdentidad"]);
+    }
+
+    [Fact]
     public void Emitir_lleva_su_accion_de_alta_y_ninguna_marca_de_modificacion()
     {
         var credencial = Emitida();
@@ -140,6 +148,86 @@ public class CredencialAccesoTests
         nombreLargo.Should().Throw<ArgumentException>();
         documentoLargo.Should().Throw<ArgumentException>();
     }
+
+    [Fact]
+    public void Regenerar_la_serie_maxima_no_cambia_la_instantanea_ni_marca_la_auditoria()
+    {
+        var credencial = CredencialAcceso.Emitir(Sujeto(), Usuario, Ahora, serieAnterior: int.MaxValue - 1);
+        var antes = Instantanea(credencial);
+
+        credencial.Invoking(c => c.Regenerar("Otro nombre", null, Guid.NewGuid(), Ahora.AddHours(1)))
+            .Should().Throw<InvalidOperationException>();
+
+        credencial.Serie.Should().Be(int.MaxValue);
+        Instantanea(credencial).Should().Be(antes);
+        Consumir(credencial).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ninguna_transicion_puede_preceder_a_la_serie_vigente(bool regenerada)
+    {
+        var credencial = Emitida();
+        if (regenerada)
+            credencial.Regenerar("Ana María", null, Usuario, Ahora.AddHours(1));
+        var antes = Instantanea(credencial);
+        var anterior = (credencial.RegeneradaEnUtc ?? credencial.EmitidaEnUtc).AddTicks(-1);
+
+        credencial.Invoking(c => c.Regenerar("Otro nombre", "87654321X", Guid.NewGuid(), anterior))
+            .Should().Throw<ArgumentException>();
+        credencial.Invoking(c => c.Caducar(anterior)).Should().Throw<ArgumentException>();
+
+        Instantanea(credencial).Should().Be(antes);
+        Consumir(credencial).Should().Be(regenerada ? CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRegenerada : null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Revocar_con_el_reloj_atrasado_no_falla_y_se_fecha_en_la_serie_vigente(bool regenerada)
+    {
+        var credencial = Emitida();
+        if (regenerada)
+            credencial.Regenerar("Ana María", null, Usuario, Ahora.AddHours(1));
+        var serieVigenteDesde = credencial.RegeneradaEnUtc ?? credencial.EmitidaEnUtc;
+
+        credencial.Revocar(MotivoRevocacionCredencial.PerdidaOExtravio, Usuario, serieVigenteDesde.AddMinutes(-5));
+
+        credencial.Estado.Should().Be(EstadoCredencialAcceso.Revocada, "una credencial perdida se revoca siempre");
+        credencial.RevocadaEnUtc.Should().Be(serieVigenteDesde);
+        credencial.MotivoRevocacion.Should().Be(MotivoRevocacionCredencial.PerdidaOExtravio);
+    }
+
+    [Fact]
+    public void Las_transiciones_admiten_el_mismo_instante_de_la_serie_vigente()
+    {
+        var revocada = Emitida();
+        revocada.Regenerar("Ana", null, Usuario, Ahora);
+        revocada.Revocar(MotivoRevocacionCredencial.Otro, Usuario, Ahora);
+        revocada.RevocadaEnUtc.Should().Be(Ahora);
+
+        var caducada = Emitida();
+        caducada.Regenerar("Ana", null, Usuario, Ahora);
+        caducada.Caducar(Ahora);
+        caducada.CaducadaEnUtc.Should().Be(Ahora);
+    }
+
+    private static object Instantanea(CredencialAcceso credencial) => new
+    {
+        credencial.Estado,
+        credencial.Serie,
+        credencial.SujetoNombre,
+        credencial.SujetoDocumentoIdentidad,
+        credencial.EmitidaEnUtc,
+        credencial.EmitidaPorUsuarioId,
+        credencial.RegeneradaEnUtc,
+        credencial.RegeneradaPorUsuarioId,
+        credencial.MotivoRevocacion,
+        credencial.RevocadaEnUtc,
+        credencial.RevocadaPorUsuarioId,
+        credencial.CaducadaEnUtc,
+    };
 
     [Fact]
     public void Regenerar_sube_la_serie_y_trae_la_instantanea_al_dia_sin_cambiar_el_estado()
