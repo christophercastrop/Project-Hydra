@@ -81,21 +81,20 @@ public class ObtenerAsignacionesContratoAccesoQueryTests
     [Fact]
     public async Task En_cartera_devuelve_los_tres_estados_y_el_DNI_solo_de_la_Confirmada()
     {
-        var porConfirmar = Fila("PendienteDeConfirmar");
+        var porConfirmar = Fila("PendienteDeConfirmar", "23456789D") with { Nombre = "Eva", Apellidos = "Ruiz" };
         var confirmada = Fila("Confirmada");
-        var rechazada = Fila("Rechazada");
+        var rechazada = Fila("Rechazada", "34567890V") with { Nombre = "Luis", Apellidos = "García" };
         _lector.Filas.AddRange([porConfirmar, confirmada, rechazada]);
 
         var dto = await Consultar();
 
         _lector.Llamadas.Should().Equal(_contrato.Id);
         dto.Should().NotBeNull();
-        dto!.Select(a => (a.AsignacionId, a.Estado, a.Dni)).Should().Equal(
-            (porConfirmar.AsignacionId, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, (string?)null),
-            (confirmada.AsignacionId, EstadoAsignacionTrabajadorContrato.Confirmada, "12345678Z"),
-            (rechazada.AsignacionId, EstadoAsignacionTrabajadorContrato.Rechazada, (string?)null));
-        dto.Should().OnlyContain(a => a.Nombre == "Ana" && a.Apellidos == "Pérez" && a.CentroId == _centro,
-            "D7: nombre y apellidos en los tres estados");
+        dto!.Select(a => (a.AsignacionId, a.TrabajadorId, a.Nombre, a.Apellidos, a.Estado, a.Dni)).Should().Equal(
+            (porConfirmar.AsignacionId, porConfirmar.TrabajadorId, "Eva", "Ruiz", EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, (string?)null),
+            (confirmada.AsignacionId, confirmada.TrabajadorId, "Ana", "Pérez", EstadoAsignacionTrabajadorContrato.Confirmada, "12345678Z"),
+            (rechazada.AsignacionId, rechazada.TrabajadorId, "Luis", "García", EstadoAsignacionTrabajadorContrato.Rechazada, (string?)null));
+        dto.Should().OnlyContain(a => a.CentroId == _centro);
         dto[1].DecididaEnUtc.Should().Be(confirmada.DecididaEnUtc);
         dto[0].AsignadaEnUtc.Should().Be(porConfirmar.AsignadaEnUtc);
     }
@@ -107,12 +106,15 @@ public class ObtenerAsignacionesContratoAccesoQueryTests
         _lector.Llamadas.Should().Equal(_contrato.Id);
     }
 
-    [Fact]
-    public async Task Un_estado_que_la_aplicacion_no_conoce_falla_en_vez_de_inventar_uno()
+    [Theory]
+    [InlineData("Retirada")]
+    [InlineData("999")]
+    public async Task Un_estado_que_la_aplicacion_no_conoce_falla_en_vez_de_inventar_uno(string estado)
     {
-        _lector.Filas.Add(Fila("Retirada"));
+        _lector.Filas.Add(Fila(estado));
 
-        await FluentActions.Awaiting(() => Consultar()).Should().ThrowAsync<InvalidOperationException>();
+        await FluentActions.Awaiting(() => Consultar()).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"*estado inesperado: {estado}.");
     }
 
     private sealed class LectorFalso : ILectorAsignacionesContratoTce
