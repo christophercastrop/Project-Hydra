@@ -1,0 +1,15 @@
+.asignaciones { display: grid; gap: var(--space-3); min-width: 0; margin-bottom: var(--space-5); }
+.asig-barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.asig-barra h2 { margin: 0 auto 0 0; font: var(--font-heading-md); }
+.asig-barra ::deep [aria-pressed="true"] { background: var(--color-primary-50); color: var(--color-primary-700); }
+.asig-seleccion { padding: var(--space-3); background: var(--color-surface-subtle); border-radius: var(--radius-md); }
+.asig-seleccion div { margin-right: auto; }
+.asig-tabla { overflow-x: auto; }
+.asig-tabla:focus-visible, .asig-tabla input:focus-visible { outline: 2px solid var(--color-primary-500); outline-offset: 2px; }
+.asig-tabla input { accent-color: var(--color-primary-700); margin-right: var(--space-2); }
+.asig-tabla td { white-space: normal; }
+.asig-tabla td:first-child { font-weight: 600; }
+.inbound-secundario { display: block; }
+.asig-confirmada { display: inline-flex; gap: var(--space-2); align-items: center; }
+.asig-confirmada::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: var(--color-success-700); }
+.asig-alerta { background: var(--color-warning-50); color: var(--color-warning-700); padding: var(--space-3); border-radius: var(--radius-md); }

@@ -3,6 +3,9 @@ using Bunit;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
+using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
@@ -42,7 +45,7 @@ namespace CaeManager.Web.Tests;
 /// como «Próximamente» sin backend. Los datos de aquí son de prueba: en runtime la pantalla solo enseña lo que devuelven las
 /// Queries (o «—» donde aún no hay backend), nunca cifras inventadas.
 /// </summary>
-public class ContratosAccesoPantallasTests : BunitContext
+public partial class ContratosAccesoPantallasTests : BunitContext
 {
     private static readonly Guid ContratoId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid CentroId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001");
@@ -68,6 +71,10 @@ public class ContratosAccesoPantallasTests : BunitContext
         public IReadOnlyList<ContratoAccesoDto> Contratos { get; set; } = [];
         public IReadOnlyList<ContratoAccesoDto> ContratosProximosAVencer { get; init; } = [];
         public Func<Guid, Task<ContratoAccesoDto?>>? LeerContratoAsync { get; init; }
+        public IReadOnlyList<AsignacionContratoAccesoDto>? Asignaciones { get; set; } = [];
+        public Func<Task<IReadOnlyList<AsignacionContratoAccesoDto>?>>? LeerAsignacionesAsync { get; set; }
+        public CredencialesContratoDto Credenciales { get; set; } = new(true, DateTime.UnixEpoch, []);
+        public Func<DecidirAsignacionTrabajadorCommand, Task<Result<ResultadoDecisionAsignacionTrabajador>>>? DecidirAsync { get; set; }
 
         public bool FallaLaLista { get; init; }
         public bool NucleoSinAmbitoInbound { get; init; }
@@ -126,6 +133,10 @@ public class ContratosAccesoPantallasTests : BunitContext
                 ObtenerContratosAccesoQuery => (object)Contratos,
                 ObtenerContratoAccesoPorIdQuery q when LeerContratoAsync is { } leer => (await leer(q.Id))!,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
+                ObtenerAsignacionesContratoAccesoQuery when LeerAsignacionesAsync is { } cargar => (await cargar())!,
+                ObtenerAsignacionesContratoAccesoQuery => Asignaciones!,
+                ObtenerCredencialesContratoAccesoQuery => Credenciales,
+                DecidirAsignacionTrabajadorCommand c when DecidirAsync is { } decidir => await decidir(c),
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
                     id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
                 ObtenerCentrosParaSelectorQuery when NucleoSinAmbitoInbound => Array.Empty<CentroSelectorDto>(),
