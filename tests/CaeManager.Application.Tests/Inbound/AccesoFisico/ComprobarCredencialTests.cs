@@ -10,7 +10,6 @@ using CaeManager.Application.Tests.Documentos;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.Inbound.Requisitos;
 using CaeManager.Application.Tests.Integraciones;
-using CaeManager.Application.Tests.Plantillas;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
@@ -54,7 +53,6 @@ public partial class ComprobarCredencialTests
     private readonly AsignacionesFalsas _asignaciones = new();
     private readonly FirmanteFalso _firmante = new();
     private readonly TrazasFalsas _trazas = new();
-    private readonly CentrosQueryContextFalso _centros = new();
     private readonly ContratoAcceso _contrato;
     private readonly PlantillaRequisitos _delCentro;
     private readonly TipoDocumento _formacion;
@@ -83,7 +81,6 @@ public partial class ComprobarCredencialTests
             Ahora.UtcDateTime.AddDays(-1), serieAnterior: null);
         _credenciales.Filas.Add(_credencial);
         _asignaciones.Filas.Add(new UsuarioControlAccesoCentro(_portero, _centro));
-        _centros.ListaCentros.Add(CentroActivo(_centro));
     }
 
     // ---------------------------------------------------------------- Proyección de portería
@@ -440,7 +437,7 @@ public partial class ComprobarCredencialTests
             [
                 "IFirmanteCredencialAcceso", "ICredencialAccesoRepository", "IUsuarioControlAccesoCentroRepository",
                 "IContratosAccesoQueryContext", "IEvidenciasInboundQueryContext", "IPlantillasRequisitosQueryContext",
-                "ITiposDocumentoQueryContext", "ICentrosQueryContext", "IEmpresasQueryContext", "IAlcanceDatosService",
+                "ITiposDocumentoQueryContext", "IEmpresasQueryContext", "IAlcanceDatosService",
                 "ICurrentUserService", "IAutorizacionInbound", "IActorAuditoria", nameof(IRegistroAccesoDatoSensibleRepository),
                 nameof(ILectorUltimoRegistroAcceso),
             ],
@@ -629,7 +626,7 @@ public partial class ComprobarCredencialTests
         var quien = usuario == Guid.Empty ? (Guid?)null : usuario ?? _portero;
         var handler = new ComprobarCredencialQueryHandler(
             _firmante, _credenciales, _asignaciones, _contratos, new EvidenciasFalsas(_evidencias),
-            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _centros, _empresas, alcance,
+            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, alcance,
             new UsuarioActual(quien), puerta,
             new ActorAuditoriaFijoFalso(actor ?? (quien is { } id ? ActorAuditoria.Normal(id) : null)), _trazas, _registros);
         return await handler.Handle(new ComprobarCredencialQuery(token, centro ?? _centro), CancellationToken.None);
