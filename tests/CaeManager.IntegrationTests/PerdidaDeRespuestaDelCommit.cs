@@ -1,5 +1,7 @@
 using System.Data;
 using System.Data.Common;
+using System.Net;
+using System.Net.Sockets;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -55,5 +57,104 @@ internal sealed class PerdidaDeRespuestaDelCommit(
             }
         }
         throw new TimeoutException("Respuesta del COMMIT perdida después de confirmar.");
+    }
+}
+
+/// <summary>Deja pasar el COMMIT y corta la primera respuesta del servidor antes de entregarla a Npgsql.</summary>
+internal sealed class CorteDeRespuestaDelCommit : DbTransactionInterceptor, IAsyncDisposable
+{
+    private readonly TcpListener _escucha = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _fin = new();
+    private readonly Task _reenvio;
+    private volatile bool _cortarRespuesta;
+
+    public string Cadena { get; }
+    public bool RespuestaDescartada { get; private set; }
+    public bool FalloDeTransporte { get; private set; }
+    public bool CommitObservado { get; private set; }
+    public int IntentosDeConfirmacion { get; private set; }
+
+    public CorteDeRespuestaDelCommit(string cadenaRuntime)
+    {
+        var destino = new NpgsqlConnectionStringBuilder(cadenaRuntime);
+        _escucha.Start();
+        _reenvio = ReenviarAsync(destino.Host!, destino.Port, _fin.Token);
+        destino.Host = IPAddress.Loopback.ToString();
+        destino.Port = ((IPEndPoint)_escucha.LocalEndpoint).Port;
+        destino.Pooling = false;
+        Cadena = destino.ConnectionString;
+    }
+
+    public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+        DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+        CancellationToken cancellationToken = default)
+    {
+        // EF todavía no ha enviado el COMMIT. La verificación posterior necesita el canal de vuelta intacto.
+        _cortarRespuesta = ++IntentosDeConfirmacion == 1;
+        return ValueTask.FromResult(result);
+    }
+
+    public override Task TransactionFailedAsync(
+        DbTransaction transaction, TransactionErrorEventData eventData, CancellationToken cancellationToken = default)
+    {
+        FalloDeTransporte = eventData.Exception is NpgsqlException
+            && eventData.Context!.Database.GetDbConnection() is NpgsqlConnection { FullState: ConnectionState.Broken };
+        return Task.CompletedTask;
+    }
+
+    public override Task TransactionCommittedAsync(
+        DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        CommitObservado = true;
+        return Task.CompletedTask;
+    }
+
+    private async Task ReenviarAsync(string host, int puerto, CancellationToken ct)
+    {
+        // Un solo DbContext abre sus conexiones en serie, incluida la que consulta el XID tras el corte.
+        while (!ct.IsCancellationRequested)
+        {
+            using var origen = await _escucha.AcceptTcpClientAsync(ct);
+            using var servidor = new TcpClient { NoDelay = true };
+            await servidor.ConnectAsync(host, puerto, ct);
+            using var sesion = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var ida = origen.GetStream().CopyToAsync(servidor.GetStream(), sesion.Token);
+            var vuelta = DevolverAsync(servidor.GetStream(), origen.GetStream(), sesion.Token);
+            await Task.WhenAny(ida, vuelta);
+            await sesion.CancelAsync();
+            try
+            {
+                await Task.WhenAll(ida, vuelta);
+            }
+            catch (OperationCanceledException) when (sesion.IsCancellationRequested) { }
+        }
+    }
+
+    private async Task DevolverAsync(NetworkStream servidor, NetworkStream origen, CancellationToken ct)
+    {
+        var bloque = new byte[8192];
+        int leidos;
+        while ((leidos = await servidor.ReadAsync(bloque, ct)) > 0)
+        {
+            if (_cortarRespuesta)
+            {
+                _cortarRespuesta = false;
+                RespuestaDescartada = true;
+                return;
+            }
+            await origen.WriteAsync(bloque.AsMemory(0, leidos), ct);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _fin.CancelAsync();
+        try { await _reenvio; }
+        catch (OperationCanceledException) when (_fin.IsCancellationRequested) { }
+        finally
+        {
+            _escucha.Stop();
+            _fin.Dispose();
+        }
     }
 }

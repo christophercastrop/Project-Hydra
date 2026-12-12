@@ -436,6 +436,26 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Si_Npgsql_no_recibe_la_respuesta_del_COMMIT_EF_recupera_la_aceptacion_sin_repetirla()
+    {
+        await using var corte = new CorteDeRespuestaDelCommit(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, p =>
+        {
+            p.C.Database.SetConnectionString(corte.Cadena);
+            return p.Decidir().Handle(new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar), default);
+        }, interceptor: corte);
+
+        corte.RespuestaDescartada.Should().BeTrue();
+        corte.FalloDeTransporte.Should().BeTrue();
+        corte.CommitObservado.Should().BeFalse();
+        corte.IntentosDeConfirmacion.Should().Be(1);
+        resultado.EsExitoso.Should().BeTrue("la aceptación ya quedó confirmada en PostgreSQL");
+        resultado.Valor.Should().Be(ResultadoDecisionContratoTec.Aceptado);
+        (await EstadoAsync(_pendiente)).Should().Be("Activo");
+        (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(1);
+    }
+
+    [Fact]
     public async Task Si_se_agota_el_reintento_consultando_el_XID_solo_se_repite_la_lectura()
     {
         var perdida = new PerdidaDeRespuestaDelCommit();

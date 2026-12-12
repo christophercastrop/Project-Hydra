@@ -216,8 +216,34 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         {
             cut.Find("[role=alert]").TextContent.Should().Contain("No se han podido cargar los contratos de acceso")
                 .And.NotContain("Vuelve a intentarlo");
-            cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Volver a cargar contratos");
+            doble.FallaAlCargar = false;
+            cut.FindAll("button").Single(b => b.TextContent.Trim() == "Volver a cargar contratos").Click();
+            doble.VecesObtenido.Should().Be(3);
         }
+
+        var fila = Fila(cut, "Centro Logístico Alcalá");
+        fila.GetAttribute("data-contrato").Should().Be(AlcalaId.ToString());
+        fila.GetAttribute("data-estado").Should().Be(nameof(EstadoContratoTec.PendienteDeAceptar));
+        fila.QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        fila.QuerySelector("[role=status]")!.TextContent.Should().Be("Pendiente de confirmar");
+        Fila(cut, "Fábrica Vigo Bouzas").QuerySelector("button")!.HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Fact]
+    public void Una_segunda_aceptacion_incierta_conserva_la_primera_y_bloquea_la_confirmacion_conjunta_que_la_repetiria()
+    {
+        var cut = Pintar(new ContratosDoble(Datos()) { AceptacionIncierta = true });
+        foreach (var centro in new[] { "Centro Logístico Alcalá", "Fábrica Vigo Bouzas" })
+        {
+            Fila(cut, centro).QuerySelector("button")!.Click();
+            cut.Find("[role=dialog], [role=alertdialog]").QuerySelectorAll("button")
+                .Single(b => b.TextContent.Trim() == "Aceptar contrato").Click();
+        }
+
+        Fila(cut, "Centro Logístico Alcalá").QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        Fila(cut, "Fábrica Vigo Bouzas").QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        Grupo(cut, ConservasId).QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        Fila(cut, "Almacén Marín").QuerySelector("button")!.HasAttribute("disabled").Should().BeFalse();
     }
 
     [Fact]
