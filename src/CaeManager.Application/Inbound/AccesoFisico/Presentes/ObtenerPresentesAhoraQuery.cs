@@ -135,7 +135,11 @@ public record ObtenerPresentesAhoraEnPorteriaQuery(Guid CentroId) : IRequest<Pre
 /// (<c>ComprobadorCredencialEnCentro.PuedeOperarElCentroAsync</c>): sin <see cref="CapacidadInbound.ValidarInbound"/>, el Centro
 /// que el Gestor CAE le asignó (<c>UsuarioControlAccesoCentro</c>), porque ese rol no tiene Asignación de Cartera; con ella (un
 /// rol con escritura), el Centro dentro de su Asignación de Cartera. El usuario es el actual, nunca un parámetro. Sin capacidad,
-/// sin usuario o con un Centro fuera de ese criterio, el resultado es vacío, sin decir cuál falla. La proyección es la misma que la del Gestor CAE (nombre, Empresa contratista y hora de entrada).
+/// sin usuario o con un Centro fuera de ese criterio, el resultado es vacío, sin decir cuál falla. Proyecta nombre, Empresa
+/// contratista y hora de entrada, como la del Gestor CAE, con una diferencia autorizada: aquí la razón social sale siempre, sin
+/// el ámbito de lectura de Empresas que <see cref="ObtenerPresentesAhoraDelCentroQueryHandler"/> aplica por la decisión A-2
+/// (la portería identifica a quien entra). La excepción es de esta consulta, no del rol: la usa la pantalla de portería, que
+/// solo admite el rol Control de acceso.
 /// </summary>
 public class ObtenerPresentesAhoraEnPorteriaQueryHandler(
     IBitacoraAccesoQueryContext bitacora,

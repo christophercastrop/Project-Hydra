@@ -281,6 +281,18 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     [Fact]
+    public async Task Con_papel_Inbound_basta_el_contrato_visible_para_ver_la_razon_social_Q25()
+    {
+        Entrada(_contratoA, _ana, A(8));
+        var sinEmpresas = new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, centroIdsVisibles: [_centroA.Id], empresaIdsVisibles: []);
+
+        var presentes = await Gestor(alcance: sinEmpresas, papel: PapelActivo.Inbound).Handle(new(_centroA.Id), CancellationToken.None);
+
+        presentes.Presentes.Select(p => (p.Trabajador, p.EmpresaContratista)).Should().Equal(("Ana Pérez", "Montajes Moncayo S.L."));
+    }
+
+    [Fact]
     public async Task La_porteria_ve_los_presentes_de_su_Centro_asignado_y_nada_de_otro_Centro_del_Tenant()
     {
         Entrada(_contratoA, _ana, A(8));
@@ -326,8 +338,9 @@ public class ObtenerPresentesAhoraQueryTests
     }
 
     private ObtenerPresentesAhoraDelCentroQueryHandler Gestor(
-        CapacidadInbound capacidad = CapacidadInbound.LeerInbound, AlcanceDatosServiceFalso? alcance = null) =>
-        new(Bitacora(), _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new Puerta(capacidad), new UsuarioLecturaInboundFalso());
+        CapacidadInbound capacidad = CapacidadInbound.LeerInbound, AlcanceDatosServiceFalso? alcance = null,
+        PapelActivo papel = PapelActivo.TenantDeOrigen) =>
+        new(Bitacora(), _centros, _empresas, alcance ?? new AlcanceDatosServiceFalso(), new Puerta(capacidad), new UsuarioLecturaInboundFalso(papel));
 
     private ObtenerPresentesAhoraEnPorteriaQueryHandler Porteria(
         Guid? usuario, CapacidadInbound capacidad = CapacidadInbound.ControlarAcceso, AlcanceDatosServiceFalso? alcance = null) =>
