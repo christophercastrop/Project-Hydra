@@ -187,9 +187,9 @@
                     <p class="asig-alerta">@Textos[_caben == 1 ? "AsigPlaza" : "AsigPlazas", _caben, _propuesta.Length, Total(Confirmadas)]</p>
                 }
                 <ul>
-                    @foreach (var i in Enumerable.Range(0, _propuesta.Length))
+                    @for (var i = 0; i < _propuesta.Length; i++)
                     {
-                        <li>@Nombre(_propuesta[i]) · @(completa ? Textos["AsigFecha", Fecha(_propuesta[i].AsignadaEnUtc)] : Textos[i < _caben ? "AsigSeConfirma" : "AsigQueda"])</li>
+                        <li>@Nombre(_propuesta[i]) · @(completa ? Textos["AsigFecha", Fecha(_propuesta[i].AsignadaEnUtc)] : Destino(i))</li>
                     }
                 </ul>
                 <p>@Textos[completa ? "AsigDespues" : "AsigUnaAUna", Total(Confirmadas + _caben)]</p>

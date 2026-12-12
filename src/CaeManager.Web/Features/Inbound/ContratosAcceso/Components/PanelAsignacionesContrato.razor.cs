@@ -73,6 +73,9 @@ public partial class PanelAsignacionesContrato
         ? Textos["AsigDe", cantidad, maximo].Value : cantidad.ToString();
     private string Confirmar(int cantidad) => Textos[cantidad == 1 ? "AsigConfirmarUna" : "AsigConfirmarVarias", cantidad].Value;
 
+    /// <summary>Qué pasará con la fila propuesta <paramref name="posicion"/>: se confirma si cabe en el cupo.</summary>
+    private LocalizedString Destino(int posicion) => Textos[posicion < _caben ? "AsigSeConfirma" : "AsigQueda"];
+
     private string Documento(AsignacionContratoAccesoDto fila) => fila.Estado switch
     {
         EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar => Textos["AsigAlConfirmar"],
