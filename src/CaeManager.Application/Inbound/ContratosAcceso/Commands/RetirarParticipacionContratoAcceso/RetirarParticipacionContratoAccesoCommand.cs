@@ -10,7 +10,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarPartici
 
 [AreaDelEncargo("ContratosAcceso")]
 public record RetirarParticipacionContratoAccesoCommand(
-    Guid ContratoAccesoId, Guid ParticipacionId, DateOnly FechaRetirada, Guid Version = default)
+    Guid ContratoAccesoId, Guid ParticipacionId, DateOnly FechaRetirada, Guid Version)
     : ICommand, IComandoInbound;
 
 public class RetirarParticipacionContratoAccesoCommandValidator : AbstractValidator<RetirarParticipacionContratoAccesoCommand>
@@ -37,6 +37,9 @@ public class RetirarParticipacionContratoAccesoCommandHandler(
         if (contrato is null || tenantActual.TenantId is not { } tenantId || contrato.TenantId != tenantId
             || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);
