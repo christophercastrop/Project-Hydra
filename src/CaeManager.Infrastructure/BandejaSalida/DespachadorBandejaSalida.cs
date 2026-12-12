@@ -276,7 +276,7 @@ public sealed class DespachadorBandejaSalida(
 
                 var procesadoEnUtc = await suscriptor.ProcesarAsync(evento, ct);
                 dbContext.ProcesamientosEventoBandejaSalida.Add(
-                    ProcesamientoEventoBandejaSalida.Registrar(evento.Id, nombreSuscriptor, procesadoEnUtc));
+                    ProcesamientoEventoBandejaSalida.Registrar(evento.Id, nombreSuscriptor, procesadoEnUtc == default ? procesadoEnUtc : Ahora()));
                 await dbContext.SaveChangesAsync(ct);
                 return Result.Exito();
             }, cancellationToken);
