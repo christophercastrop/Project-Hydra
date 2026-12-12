@@ -6,6 +6,8 @@
 #       las dos GeneracionDe(...) de TiposDocumento (un select/checkbox por celda) y Bandeja _intentosCambioEstado (el selector «Cambiar estado…» de la Conversación abierta: se remonta tras cada intento para volver a «Cambiar estado…» aunque el cambio falle). Desde 2026-10-10, también las rejillas de
 #       Vehículos, Gestiones, Trabajadores, Clientes y Documentos (_orden.Version): QuickGrid no ofrece volver a «sin orden», así que al cambiar el orden que
 #       trae la URL la rejilla se remonta ya ordenada (OrdenDeRejilla). Una rejilla por página, sin hermanos.
+#       RetirarAsignacionDialogo.Version (2026-12-12): el botón que confirma la retirada. Boton consulta su OnClick al procesar el clic, así que un clic
+#       en cola confirmaría una versión que la persona no ha visto; recrearlo deja ese clic atado a la versión anterior, que se rechaza. Un solo hijo con clave.
 src/CaeManager.Web/Components/DesignSystem/CampoFecha.razor :: _generacion = 1
 src/CaeManager.Web/Features/Auditoria/Pages/Auditoria.razor :: @($"desde-{_generacionFiltros}") = 1
 src/CaeManager.Web/Features/Auditoria/Pages/Auditoria.razor :: @($"hasta-{_generacionFiltros}") = 1
@@ -15,6 +17,7 @@ src/CaeManager.Web/Features/Comunicaciones/Components/CabeceraConversacion.razor
 src/CaeManager.Web/Features/Documentos/Components/DocumentoWorkspacePanel.razor :: titular = 1
 src/CaeManager.Web/Features/Documentos/Pages/Documentos.razor :: _orden.Version = 1
 src/CaeManager.Web/Features/Gestiones/Pages/Gestiones.razor :: _orden.Version = 1
+src/CaeManager.Web/Features/Inbound/TenantTec/Components/RetirarAsignacionDialogo.razor :: Version = 1
 src/CaeManager.Web/Features/Proyectos/Pages/Proyectos.razor :: _versionSelectorCliente = 1
 src/CaeManager.Web/Features/TiposDocumento/Pages/TiposDocumento.razor :: GeneracionDe(clave) = 1
 src/CaeManager.Web/Features/TiposDocumento/Pages/TiposDocumento.razor :: GeneracionDe(claveOficial) = 1
