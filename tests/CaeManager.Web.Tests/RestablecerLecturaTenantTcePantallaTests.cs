@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Inbound.TenantTec.Pages;
@@ -112,5 +113,48 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
         var fila = cut.Find($"tr[data-cliente='{elegido}']");
         fila.TextContent.Should().Contain("Almacenes Sur S.A.");
         fila.QuerySelector(".req-accion button")!.TextContent.Trim().Should().Be("Autorizar");
+    }
+
+    [Fact]
+    public void Revocar_denegado_con_la_recarga_caida_cierra_el_dialogo_y_no_deja_reintentar()
+    {
+        // Codex 6.3 sobre 5f5469029 (P2): si el Command deniega y la recarga falla, el panorama anterior (cuenta propia) y
+        // el diálogo abierto no pueden sobrevivir; se dice el motivo de la denegación y no queda ningún «Revocar» activo.
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Services.AddLocalization();
+        Services.AddLogging();
+        var clienteEmpresarialId = Guid.NewGuid();
+        var lecturas = 0;
+        var mediador = new MediadorPorFuncion(peticion =>
+        {
+            if (peticion is ObtenerQuienLeeQuery)
+            {
+                if (++lecturas > 1)
+                    throw new InvalidOperationException("La recarga del panorama falla.");
+                return new QuienLeeDto(
+                    new ConsentimientoVigenteDto(Guid.NewGuid(), new DateTime(2026, 11, 9, 8, 0, 0, DateTimeKind.Utc), "v1", null),
+                    [
+                        new TenantTceQuienLeeDto(clienteEmpresarialId, "Planta Norte", null, EstadoConfirmacionPar.Confirmado,
+                            0, null, [], EstadoLecturaTenantTce.Lee),
+                    ], TieneCuentaPropiaAdministradora: true);
+            }
+
+            return Result.Fallo(AutorizacionLecturaAutoridad.SoloAdministrador);
+        });
+        Services.AddScoped<IMediator>(_ => mediador);
+        Services.AddScoped<IQuienLeeTenantTec, QuienLeeTenantTecConBackend>();
+
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.FindAll("tbody .req-accion button").Single(b => b.TextContent.Trim() == "Revocar").Click();
+        cut.Find("[role=dialog] .boton-destructivo, [role=alertdialog] .boton-destructivo").Click();
+
+        mediador.Enviadas.Should().SatisfyRespectively(
+            p => p.Should().BeOfType<ObtenerQuienLeeQuery>(),
+            p => p.Should().Be(new RevocarLecturaTenantTceCommand(clienteEmpresarialId)),
+            p => p.Should().BeOfType<ObtenerQuienLeeQuery>());
+        cut.FindAll("[role=dialog], [role=alertdialog]").Should().BeEmpty();
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Revocar");
+        cut.FindAll("[role=alert]").Should().ContainSingle()
+            .Which.TextContent.Should().Contain("Solo el Administrador de tu organización");
     }
 }

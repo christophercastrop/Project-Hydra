@@ -267,6 +267,11 @@
         {
             Registro.LogError(excepcion, "No se ha podido cargar quién lee los documentos del Tenant TEC.");
             _errorCarga = true;
+            // Sin panorama nuevo no se conserva el anterior: tras una acción denegada, la cuenta propia que decía y el
+            // diálogo abierto dejarían reintentar lo que el Command acaba de rechazar.
+            _panorama = null;
+            _aRevocar = null;
+            _dialogoAutorizacion = false;
         }
         finally
         {
