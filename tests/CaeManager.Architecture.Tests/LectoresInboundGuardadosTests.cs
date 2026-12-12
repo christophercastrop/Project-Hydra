@@ -255,6 +255,47 @@ public class LectoresInboundGuardadosTests
     };
 
     /// <summary>
+    /// A-5, ronda 2 del revisor-puente: la excepción de la operación que VincularAsync pasa a ExecuteInTransactionAsync no
+    /// cubre otra lambda del mismo método ni la misma forma en otro método guardado. Cada mutante da rojo solo por la regla de
+    /// la lambda, también cuando la lambda toca la base por una consulta IQueryable ya construida.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(MutacionesDeLaExcepcionDelVinculo))]
+    public void Control_la_excepcion_del_vinculo_no_cubre_otra_lambda_ni_otro_metodo(string original, string mutado, string metodo)
+    {
+        var fuente = Fuente(typeof(VinculoContratoPorCifEnBase));
+        fuente.Should().Contain(original, "control: la mutación parte del fuente real");
+
+        Analizar(fuente.Replace(original, mutado, StringComparison.Ordinal), nameof(VinculoContratoPorCifEnBase)).Fallos
+            .Should().NotBeEmpty().And.OnlyContain(f => f.EndsWith(
+                $"{nameof(VinculoContratoPorCifEnBase)}.{metodo} toca la base dentro de una lambda o una función local",
+                StringComparison.Ordinal));
+    }
+
+    public static TheoryData<string, string, string> MutacionesDeLaExcepcionDelVinculo() => new()
+    {
+        {
+            "                .TagWith(\"Vínculo por CIF bajo bloqueo del contrato\");\n",
+            "                .TagWith(\"Vínculo por CIF bajo bloqueo del contrato\");\n" +
+            "            Func<Task<string>> diferida = () => consulta.SingleAsync();\n",
+            nameof(VinculoContratoPorCifEnBase.VincularAsync)
+        },
+        {
+            "    private async Task AuditarAsync",
+            "    public async Task<string> OtraAsync(Guid contratoAccesoId)\n    {\n" +
+            "        if (dbContext.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)\n" +
+            "            throw new InvalidOperationException(\"Sin transacción del llamante.\");\n" +
+            "        var consulta = dbContext.Database\n" +
+            "            .SqlQuery<string>($\"SELECT app_inbound_vincular_contrato_por_cif({contratoAccesoId}, {contratoAccesoId}) AS \\\"Value\\\"\");\n" +
+            "        return await dbContext.Database.CreateExecutionStrategy().ExecuteInTransactionAsync(\n" +
+            "            async ct => await consulta.SingleAsync(ct), verifySucceeded: _ => Task.FromResult(false), cancellationToken: default);\n" +
+            "    }\n\n" +
+            "    private async Task AuditarAsync",
+            "OtraAsync"
+        },
+    };
+
+    /// <summary>
     /// La excepción sin guarda descansa en que la función no deje traza: la última migración que la define (en su Up y en su
     /// Down) no puede escribir en <c>AccesosLecturaInbound</c>. Si una migración nueva le añade la traza, esto da rojo y el
     /// método tiene que pasar a la guarda.
