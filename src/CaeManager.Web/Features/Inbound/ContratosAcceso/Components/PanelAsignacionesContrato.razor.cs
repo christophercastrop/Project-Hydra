@@ -223,6 +223,9 @@ public partial class PanelAsignacionesContrato
 
     private static string Singular(int n, string una, string varias) => n == 1 ? una : varias;
 
+    /// <summary>En el diálogo del bloque entran, por orden, las primeras <paramref name="caben"/> asignaciones.</summary>
+    private static bool EntraEnElBloque(int posicion, int caben) => posicion < caben;
+
     private string TextoError(Error error) => error.Codigo switch
     {
         var c when c == DecisionAsignacionTrabajadorErrores.Retirada.Codigo => $"{Textos["AsigErrRetiradaTitulo"]} {Textos["AsigErrRetiradaTexto"]}",
