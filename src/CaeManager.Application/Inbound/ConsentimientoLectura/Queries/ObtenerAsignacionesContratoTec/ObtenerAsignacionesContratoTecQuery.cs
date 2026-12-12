@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 
 /// <summary>
-/// Una asignación vigente (sin retirar y no Rechazada) de un Trabajador propio al contrato. <paramref name="Documento"/> es el
+/// Una asignación sin retirar, Pendiente de confirmar o Confirmada, de un Trabajador propio al contrato. <paramref name="Documento"/> es el
 /// documento de identidad enmascarado con <see cref="DniParcialAptosHoy"/>; vacío si el Trabajador no lo tiene. <paramref name="EsNie"/>:
 /// el documento empieza por X, Y o Z (la letra que el enmascarado ya no deja ver).
 /// </summary>
@@ -95,7 +95,8 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
 
         var vigentes = await consentimientoContext.AsignacionesTrabajadorContratoAcceso
             .Where(a => a.ContratoAccesoId == request.ContratoAccesoId && a.TenantId == tenantPropio && a.RetiradaEnUtc == null
-                        && a.Estado != EstadoAsignacionTrabajadorContrato.Rechazada)
+                        && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
+                            || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
             .Select(a => new { a.Id, a.TrabajadorId, a.Estado })
             .ToListAsync(cancellationToken);
 

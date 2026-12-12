@@ -39,7 +39,7 @@ public class QuienLeeTenantTecConBackendTests
                 EstadoLecturaTenantTce.Lee),
             new TenantTceQuienLeeDto(SinNombre, null, new DateTime(2026, 10, 1, 10, 0, 0, DateTimeKind.Utc), EstadoConfirmacionPar.SinDecidir,
                 0, null, [], EstadoLecturaTenantTce.RevocadaPorTi, Revocacion),
-        ]);
+        ], TieneCuentaPropiaAdministradora: true);
 
     [Fact]
     public async Task Traduce_el_panorama_sin_inventar_nombres_y_con_el_Tenant_TCE_como_identificador()
@@ -78,7 +78,8 @@ public class QuienLeeTenantTecConBackendTests
     {
         var mediador = new MediatorFalso
         {
-            Panorama = new QuienLeeDto(null, [new TenantTceQuienLeeDto(Tce, "X", null, EstadoConfirmacionPar.Confirmado, 0, null, [], estado)]),
+            Panorama = new QuienLeeDto(null, [new TenantTceQuienLeeDto(Tce, "X", null, EstadoConfirmacionPar.Confirmado, 0, null, [], estado)],
+                TieneCuentaPropiaAdministradora: true),
         };
 
         var panorama = await new QuienLeeTenantTecConBackend(mediador, new TextosFalsos()).ObtenerAsync();

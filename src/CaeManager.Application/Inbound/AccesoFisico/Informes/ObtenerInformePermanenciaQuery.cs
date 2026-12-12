@@ -102,7 +102,8 @@ public class ObtenerInformePermanenciaQueryHandler(
     ICentrosQueryContext centros,
     IEmpresasQueryContext empresas,
     IAlcanceDatosService alcanceDatos,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ICurrentUserService usuario)
     : IRequestHandler<ObtenerInformePermanenciaQuery, InformePermanenciaDto>
 {
     /// <summary>
@@ -131,8 +132,8 @@ public class ObtenerInformePermanenciaQueryHandler(
         (alcanceDatos as IInvalidadorAlcance)?.Invalidar();
         var consulta = new ObtenerBitacoraIngresosQuery(
             request.CentroId, request.EmpresaContratistaId, Desde: desde, Hasta: hasta, ConRecuentos: false);
-        var universo = await ObtenerBitacoraIngresosQueryHandler.UniversoVisibleAsync(
-            bitacora, contratos, centros, empresas, alcanceDatos, consulta, cancellationToken);
+        var (universo, _) = await ObtenerBitacoraIngresosQueryHandler.UniversoVisibleAsync(
+            bitacora, contratos, centros, empresas, alcanceDatos, usuario, consulta, cancellationToken);
         var trabajadores = new Dictionary<(Guid Tenant, Guid Trabajador), Grupo>();
         var empresasContratistas = new Dictionary<Guid, Grupo>();
         var porCentro = new Dictionary<Guid, Grupo>();

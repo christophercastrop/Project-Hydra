@@ -273,7 +273,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         var seleccion = new ObtenerContratosAccesoQuery { IdsPagina = [_contratoCaducado, _contratoAjeno] };
         var pagina = await handler.Handle(seleccion, default);
         // Mutación: aplicar los identificadores después de materializar el listado completo.
-        observador.Ids.Should().ContainSingle();
+        pagina.Single().ParticipacionesCargadas.Should().BeTrue();
+        observador.Ids.Should().Equal(pagina.Single().Participaciones.Single().Id);
         var sinCartera = new ObtenerContratosAccesoQueryHandler(contexto, new AlcanceDatosServiceFalso([]),
             politica, new AutorizacionInboundQuePermite());
         (await sinCartera.Handle(seleccion, default)).Should().BeEmpty();

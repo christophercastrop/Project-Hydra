@@ -103,7 +103,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_tceX.Id, _usuarioX);
         var repositorio = new RegistroAccesoRepository(contexto);
         var consulta = new ObtenerPresentesAhoraDelCentroQueryHandler(
-            contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+            contexto, contexto, contexto, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuarioX, papel: PapelActivo.TenantDeOrigen));
 
         foreach (var (lugar, ganaEntrada) in new[] { (_a, false), (_b, true) })
         {
@@ -218,11 +219,14 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         var observador = new LecturasDeIngresos();
         await using var contexto = Contexto(_tceX.Id, _usuarioX, observador);
         var informe = await new ObtenerInformePermanenciaQueryHandler(contexto, contexto, contexto, contexto,
-            new AlcanceDatosServiceFalso([_a.ClienteEmpresarialId]), new AutorizacionInboundQuePermite())
+            new AlcanceDatosServiceFalso([_a.ClienteEmpresarialId], empresaIds: []),
+            new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(_usuarioX, papel: PapelActivo.TenantDeOrigen))
             .Handle(new(Dia, Dia), default);
 
         // Mutaciones: materializar todo de una vez o avanzar solo por la fecha sin desempatar por Id.
         informe.Totales.Should().Be(new TotalesPermanenciaDto(1, 1, 1, 0, 1025, TimeSpan.Zero));
+        informe.PorEmpresaContratista.Single().Nombre.Should().BeNull(
+            "la Asignación de Cartera permite contar los ingresos, pero no leer la razón social de esta Empresa");
         observador.Lecturas.Should().HaveCount(3);
         observador.Lecturas.Should().OnlyContain(n => n <= 513, "cada lote admite 512 filas y la lectura de fin");
     }
@@ -245,7 +249,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(tce.Id, usuario);
         return await new ObtenerInformePermanenciaQueryHandler(
-                contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(clienteIds: cartera), new AutorizacionInboundQuePermite())
+                contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(clienteIds: cartera),
+                new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(usuario, papel: PapelActivo.TenantDeOrigen))
             .Handle(consulta, CancellationToken.None);
     }
 
@@ -254,7 +259,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     {
         await using var contexto = Contexto(tce.Id, usuario);
         return await new ObtenerBitacoraIngresosQueryHandler(
-                contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(clienteIds: cartera), new AutorizacionInboundQuePermite())
+                contexto, contexto, contexto, contexto, new AlcanceDatosServiceFalso(clienteIds: cartera),
+                new AutorizacionInboundQuePermite(), new CurrentUserServiceFalso(usuario, papel: PapelActivo.TenantDeOrigen))
             .Handle(consulta, CancellationToken.None);
     }
 

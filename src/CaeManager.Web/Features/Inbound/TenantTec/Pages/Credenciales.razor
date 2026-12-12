@@ -98,6 +98,7 @@
 @code {
     private IReadOnlyList<CarneTecDto>? _carnes;
     private bool _cargando = true;
+    private bool _desechado;
     private bool _descargando;
     private bool _errorDescarga;
     private IJSObjectReference? _modulo;
@@ -108,7 +109,11 @@
         {
             _carnes = await Carnes.ListarAsync();
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (OperationCanceledException) when (_desechado)
+        {
+            return;
+        }
+        catch (Exception excepcion)
         {
             Registro.LogError(excepcion, "No se han podido cargar los carnés de los Trabajadores del Tenant TEC.");
             _carnes = null;
@@ -161,7 +166,11 @@
             using var referencia = new DotNetStreamReference(new MemoryStream(pdf, writable: false));
             await _modulo.InvokeVoidAsync("descargarPdf", Textos["CrNombreArchivo"].Value, referencia);
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (OperationCanceledException) when (_desechado)
+        {
+            return;
+        }
+        catch (Exception excepcion)
         {
             Registro.LogWarning(excepcion, "No se ha podido descargar el carné {CredencialId}.", credencialId);
             _errorDescarga = true;
@@ -174,6 +183,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _desechado = true;
         if (_modulo is not null)
         {
             try

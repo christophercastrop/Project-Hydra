@@ -1,4 +1,7 @@
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using FluentAssertions;
 using Xunit;
 
@@ -84,11 +87,31 @@ public class ReglaNoAplicaRequisitoTests
     }
 
     [Theory]
-    [InlineData(OrigenRequisito.LegalN1, false)]
-    [InlineData(OrigenRequisito.Convenio, true)]
-    [InlineData(OrigenRequisito.Actividad, true)]
-    [InlineData(OrigenRequisito.ExigenciaN3, true)]
-    [InlineData(OrigenRequisito.PropioTenant, true)]
-    public void Un_requisito_de_nivel_N1_nunca_admite_no_aplica(OrigenRequisito origen, bool admite) =>
-        ReglaNoAplicaRequisito.AdmiteNoAplica(origen).Should().Be(admite);
+    [InlineData(OrigenRequisito.LegalN1, NivelExigencia.N1, false)]
+    [InlineData(OrigenRequisito.Convenio, NivelExigencia.N1, false)]
+    [InlineData(OrigenRequisito.Actividad, NivelExigencia.N1, false)]
+    [InlineData(OrigenRequisito.ExigenciaN3, NivelExigencia.N1, false)]
+    [InlineData(OrigenRequisito.Convenio, NivelExigencia.N2, true)]
+    [InlineData(OrigenRequisito.Actividad, NivelExigencia.N3, true)]
+    [InlineData(OrigenRequisito.ExigenciaN3, null, true)]
+    [InlineData(OrigenRequisito.PropioTenant, null, true)]
+    public void El_No_aplica_depende_del_nivel_efectivo_incluida_la_base_adoptada(
+        OrigenRequisito origen, NivelExigencia? nivelBase, bool admite)
+    {
+        var plantilla = PlantillaRequisitos.ParaCentro(Guid.NewGuid());
+        var tipo = new TipoDocumento("Tipo de prueba", null, false, 0, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        var requisitoBase = nivelBase is { } nivel ? new RequisitoBase("base", "Requisito de base", "Fundamento", nivel) : null;
+        var requisito = plantilla.AnadirRequisito(tipo, requisitoBase, new AtributosRequisito(
+            origen, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true, null,
+            DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+
+        ReglaNoAplicaRequisito.AdmiteNoAplica(requisito).Should().Be(admite);
+        var marcar = FluentActions.Invoking(() => ExcepcionRequisito.Marcar(Guid.NewGuid(), requisito, null,
+            "Trabajo puntual sin exposición", "Ana Ruiz", "Directora de PRL", Guid.NewGuid(), Guid.NewGuid(), Hoy, null, Hoy));
+        if (admite)
+            marcar.Should().NotThrow();
+        else
+            marcar.Should().Throw<InvalidOperationException>().WithMessage("*N1*");
+    }
 }

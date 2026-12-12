@@ -1,5 +1,9 @@
 using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using System.Reflection;
 using CaeManager.Application.Alertas;
 using CaeManager.Application.Centros;
@@ -223,6 +227,12 @@ public static class ApplicationServiceCollectionExtensions
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(RestauracionCambiosDeComandoBehavior<,>));
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(CaeManager.Application.Empresas.DuplicadosEmpresaBehavior<,>));
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(ConcurrenciaBehavior<,>));
+        services.AddTransient<MediatR.IPipelineBehavior<AnularParticipacionContratoAccesoCommand, Domain.Common.Result>,
+            RechazoTemporalContratoBehavior<AnularParticipacionContratoAccesoCommand>>();
+        services.AddTransient<MediatR.IPipelineBehavior<RetirarParticipacionContratoAccesoCommand, Domain.Common.Result>,
+            RechazoTemporalContratoBehavior<RetirarParticipacionContratoAccesoCommand>>();
+        services.AddTransient<MediatR.IPipelineBehavior<QuitarActividadContratoCommand, Domain.Common.Result>,
+            RechazoTemporalContratoBehavior<QuitarActividadContratoCommand>>();
         // Guarda de pestaña obsoleta (D-6 b, R-2) antes de autorizar: un comando de una pestaña cuya selección ya no
         // es la vigente no llega a tocar datos.
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(GuardaPestanaObsoletaBehavior<,>));

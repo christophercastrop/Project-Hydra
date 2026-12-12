@@ -105,6 +105,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Reactivar una delegación bloquea su fila con FOR UPDATE antes de decidir por su estado (issue #2232): EF no
         // expresa el bloqueo. Solo por Id, devuelve el Id; la tabla no lleva filtro global de EF y RLS sigue aplicando.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/DelegacionTenantRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+        // B-22: la materialización del veredicto previo bloquea su fila con FOR UPDATE antes de decidir por su estado. Solo
+        // por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando, y la relectura de la entidad pasa por EF con su filtro.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/VeredictoInboundRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // Emitir una cartera y su fila heredada bloquea con FOR SHARE las DelegacionesTenant del par antes de decidir por
         // el amparo de origen (ronda 2 de Codex en la PR #2253): EF no expresa el bloqueo. Solo por el par y el propósito;
         // la tabla no lleva filtro global de EF y RLS sigue aplicando.
@@ -425,6 +428,15 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // leer ninguna tabla.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/ProductoContratadoRepository.cs",
             """await dbContext.Database.SqlQuery<DateTime>($"SELECT now() AS \"Value\"").SingleAsync(cancellationToken),""")] = 1,
+
+        // Hallazgos I02-I05 (auditoría de infraestructura, 2026-12-12): si se pierde la respuesta del COMMIT, la
+        // transacción del Command recupera su resultado consultando el estado de su propia transacción en vez de repetir
+        // la escritura. Solo funciones de pg_catalog sobre el identificador de la transacción propia, sin leer tablas; el
+        // xid va parametrizado por EF.
+        [("src/CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs",
+            """.SqlQuery<string>($"SELECT pg_catalog.pg_xact_status({anterior.Xid}::xid8) AS \"Value\"")""")] = 1,
+        [("src/CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs",
+            """? await dbContext.Database.SqlQuery<string>($"SELECT pg_catalog.pg_current_xact_id()::text AS \"Value\"").SingleAsync(ct)""")] = 1,
 
         // ADR-011 § 8.7, punto 3: Soporte TALVEG restablece la 2FA del Administrador único
         // desde una Sesión Privilegiada. Esa conexión lleva cae_app_soporte (solo
@@ -770,6 +782,12 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Trabajadores pedidos dentro de la transacción del guardado, frente a su baja o anonimización. Mismas razones:
         // parametrizado (el array de Ids), bajo la RLS de cae_app_runtime y solo sobre filas del Tenant activo.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoTrabajadoresAsignablesEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        // Subida del Tenant TEC a un requerimiento (revisión Codex de la PR #568, hallazgo 1): FOR SHARE de la asignación sin
+        // retirar de la pareja contrato y Trabajador antes de comprobarla, frente a la retirada y al rechazo del Tenant TCE; y un
+        // SELECT 1 tras la operación, que falla (25P02) si una sentencia tragada dejó la transacción abortada y el COMMIT sería un
+        // ROLLBACK silencioso. Parametrizado, bajo la RLS de cae_app_runtime y solo sobre filas del Tenant activo.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoAsignacionTrabajadorContratoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoAsignacionTrabajadorContratoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync($\"SELECT 1\", cancellationToken);")] = 1,
         // FOR SHARE del contrato de acceso antes de leerlo en los escritores que lo exigen abierto
         // («No aplica», ajustes de requisito y Actividades), frente al UPDATE del cierre. Mismas
         // razones: parametrizado, bajo la RLS de cae_app_runtime y solo sobre una fila del Tenant activo.
@@ -798,6 +816,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // para que dos solicitudes concurrentes no pasen las dos la comprobación del límite. Solo toma
         // pg_advisory_xact_lock con la clave interpolada como parámetro; no toca filas.
         [("src/CaeManager.Infrastructure/Exportacion/CandadoExportacionCompleta.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+
+        // AF-01, hallazgo 6 de la auditoría Inbound: candado por Tenant propietario y cuenta para que guardar una selección
+        // antigua de Centros de Control de acceso no retire lo que otra persona acaba de asignar. Solo toma
+        // pg_advisory_xact_lock con la clave interpolada como parámetro; no toca filas.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/UsuarioControlAccesoCentroRepository.cs", "return dbContext.Database.ExecuteSqlAsync(")] = 1,
 
         // #2008: el servicio de fondo reclama la solicitud pendiente del Tenant en curso con FOR UPDATE SKIP LOCKED,
         // como TrabajoAnalisisDocumentoRepository, para que dos réplicas no generen la misma exportación si la

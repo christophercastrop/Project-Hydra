@@ -29,6 +29,8 @@ public sealed record ContratoAccesoTec(Guid ContratoAccesoId, string Centro, Est
 /// <summary>Un Cliente con sus contratos de acceso. <paramref name="TenantTceId"/> es lo que identifica al Cliente en los Commands.</summary>
 public sealed record ClienteContratosTec(Guid TenantTceId, string Cliente, ConfirmacionClienteTec Confirmacion, IReadOnlyList<ContratoAccesoTec> Contratos);
 
+public sealed record PanoramaContratosTec(IReadOnlyList<ClienteContratosTec> Clientes, bool TieneCuentaPropiaAdministradora);
+
 /// <summary>
 /// Lo que respondió una decisión sobre los contratos de acceso. <paramref name="Mensaje"/> es el motivo, ya traducido, de un
 /// fallo de negocio. <paramref name="ContratosAceptados"/>: los pendientes que se aceptaron al confirmar al Cliente.
@@ -46,7 +48,7 @@ public sealed record RespuestaDecisionTec(
 public interface IContratosAccesoTenantTec
 {
     /// <summary>Los Clientes con contratos de acceso; null si quien lo pide no puede verlos.</summary>
-    Task<IReadOnlyList<ClienteContratosTec>?> ObtenerAsync(CancellationToken ct = default);
+    Task<PanoramaContratosTec?> ObtenerAsync(CancellationToken ct = default);
 
     /// <summary>Confirma al Cliente; acepta a la vez todos sus contratos pendientes.</summary>
     Task<RespuestaDecisionTec> ConfirmarClienteAsync(Guid tenantTceId, CancellationToken ct = default);

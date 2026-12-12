@@ -35,7 +35,8 @@ public partial class ContratosAccesoLista
     private IReadOnlyList<OpcionFranjaEstado> _opcionesEstado = [];
     private DateOnly _hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
 
-    private bool _cargando = true;
+    private TaskCompletionSource? _actualizacion;
+    private bool _cargando => _actualizacion is not null;
     private bool _errorCarga;
     private string _busqueda = string.Empty;
     private string _centro = string.Empty;
@@ -57,6 +58,7 @@ public partial class ContratosAccesoLista
 
     private IReadOnlyList<ContratoAccesoFila> Pagina { get; set; } = [];
     private bool _paginaPendiente;
+    private bool _indicePendiente;
 
     protected override async Task OnInitializedAsync()
     {
@@ -71,21 +73,27 @@ public partial class ContratosAccesoLista
 
     private async Task ActualizarAsync(bool recargarIndice = false)
     {
-        // Un filtro puede cambiar durante una lectura del mismo circuito. Evita solapar consultas del contexto.
-        if (_cargando && !recargarIndice)
+        // Una recarga tras guardar también debe esperar si el circuito está leyendo otra página.
+        _indicePendiente |= recargarIndice;
+        if (_actualizacion is { } enCurso)
         {
             _paginaPendiente = true;
+            await enCurso.Task;
             return;
         }
-        _cargando = true;
+        var actualizacion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _actualizacion = actualizacion;
         _errorCarga = false;
         try
         {
-            if (recargarIndice)
-                await CargarIndiceAsync();
             do
             {
                 _paginaPendiente = false;
+                if (_indicePendiente)
+                {
+                    _indicePendiente = false;
+                    await CargarIndiceAsync();
+                }
                 if (_pendiente == PendienteVence && _proximosAVencer is null && _todas.Count > 0)
                     _proximosAVencer = (await Mediator.Send(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true)
                         { SoloIndice = true })).Select(c => c.Id).ToHashSet();
@@ -101,7 +109,8 @@ public partial class ContratosAccesoLista
         }
         finally
         {
-            _cargando = false;
+            _actualizacion = null;
+            actualizacion.SetResult();
         }
     }
 

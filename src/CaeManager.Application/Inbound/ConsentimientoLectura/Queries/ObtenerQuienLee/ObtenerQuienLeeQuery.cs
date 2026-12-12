@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.Trabajadores;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
@@ -83,15 +84,17 @@ public sealed record TenantTceQuienLeeDto(
     Guid? RevocacionId = null);
 
 /// <param name="Consentimiento">El consentimiento sin revocar; null si no hay ninguno.</param>
-public sealed record QuienLeeDto(ConsentimientoVigenteDto? Consentimiento, IReadOnlyList<TenantTceQuienLeeDto> TenantsTce);
+/// <param name="TieneCuentaPropiaAdministradora">Cuenta activa con rol Administrador del propio Tenant TEC (B9-2).</param>
+public sealed record QuienLeeDto(
+    ConsentimientoVigenteDto? Consentimiento, IReadOnlyList<TenantTceQuienLeeDto> TenantsTce, bool TieneCuentaPropiaAdministradora);
 
 /// <summary>
 /// Panorama de «Quién lee mis documentos» del Tenant TEC (B-09b): su consentimiento único y, por cada Tenant TCE con un
 /// contrato de acceso vinculado (o con una revocación vigente, para poder restablecerla aunque ya no tenga contratos),
 /// su nombre, su estado de lectura efectivo, su revocación, la confirmación del par, sus contratos, sus Trabajadores
 /// asignados y su última lectura. Solo filas del Tenant activo (filtro de Tenant y RLS) más lo que da
-/// <see cref="ILectorContratosVinculadosTec"/>. Solo el Administrador del Tenant TEC, el mismo criterio que escribirlo
-/// (<see cref="AutorizacionLecturaAutoridad"/>); para el resto, null, sin leer nada.
+/// <see cref="ILectorContratosVinculadosTec"/>. Con ParticipanteTec y rol efectivo Administrador se puede leer el
+/// panorama. La cuenta propia solo condiciona las acciones que se ofrecen. Los comandos comprueban su propia autoridad.
 /// </summary>
 [AreaDelEncargo("AutorizacionesLectura")]
 public record ObtenerQuienLeeQuery : IRequest<QuienLeeDto?>;
@@ -102,7 +105,9 @@ public class ObtenerQuienLeeQueryHandler(
     ITrabajadoresQueryContext trabajadores,
     IDirectorioUsuariosService directorioUsuarios,
     ICurrentUserService currentUserService,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    ITenantActual tenantActual,
+    IAdministradorDelTenantPropietario administradorDelTenant)
     : IRequestHandler<ObtenerQuienLeeQuery, QuienLeeDto?>
 {
     private const string EstadoActivo = "Activo";
@@ -207,9 +212,13 @@ public class ObtenerQuienLeeQueryHandler(
             .OrderBy(t => t.Nombre is null).ThenBy(t => t.Nombre, StringComparer.CurrentCulture).ThenBy(t => t.TenantTceId)
             .ToList();
 
+        // Proyección de B9-2 para las dos pantallas. El rol efectivo también puede venir de un Operador CAE externo.
+        var tieneCuentaPropiaAdministradora = await AutorizacionLecturaAutoridad.EsAdministradorConCuentaPropiaAsync(
+            currentUserService, tenantActual, administradorDelTenant, cancellationToken);
+
         return new QuienLeeDto(
             consentimiento is null ? null : new ConsentimientoVigenteDto(consentimiento.Id, consentimiento.OtorgadoEnUtc, consentimiento.VersionTexto, otorgadoPor),
-            tenantsTce);
+            tenantsTce, tieneCuentaPropiaAdministradora);
     }
 
     /// <summary>

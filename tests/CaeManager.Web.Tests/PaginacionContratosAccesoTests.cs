@@ -5,6 +5,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilas
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using FluentAssertions;
@@ -32,8 +33,9 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
         var actividad = new ActividadObservada();
         var mediador = new MediadorPorFuncion(peticion => peticion switch
         {
+            ObtenerContratosAccesoQuery { SoloIndice: true } =>
+                contratos.Select(c => c with { ParticipacionesCargadas = false }).ToList(),
             ObtenerContratosAccesoQuery { IdsPagina: { } ids } => contratos.Where(c => ids.Contains(c.Id)).ToList(),
-            ObtenerContratosAccesoQuery => contratos,
             ObtenerDatosDeFilasContratoAccesoQuery => nombres,
             _ => throw new NotSupportedException(peticion.GetType().Name),
         });
@@ -48,7 +50,19 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
         mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Should().NotContain(q => q.SoloProximosAVencer);
         var paginador = pantalla.FindComponent<PaginadorSimple>().Instance;
         paginador.TotalElementos.Should().Be(2000);
-        await pantalla.InvokeAsync(() => paginador.PaginaActualChanged.InvokeAsync(2));
+        // Una recarga del índice que llega a mitad del cambio de página debe esperar al mismo contexto.
+        var pausa = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        actividad.Pausa = pausa.Task;
+        var cambio = pantalla.InvokeAsync(() => paginador.PaginaActualChanged.InvokeAsync(2));
+        pantalla.WaitForState(() => actividad.Paginas.Count == 2);
+        var dialogo = pantalla.FindComponent<DialogoRenovarContrato>().Instance;
+        var recarga = pantalla.InvokeAsync(() => dialogo.OnFallo.InvokeAsync());
+        var lecturasDuranteLaPausa = await pantalla.InvokeAsync(() =>
+            mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Count(q => q.SoloIndice));
+        pausa.SetResult();
+        await Task.WhenAll(cambio, recarga);
+        lecturasDuranteLaPausa.Should().Be(1);
+        mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Count(q => q.SoloIndice).Should().Be(2);
         ComprobarPagina(ordenados.Skip(20).Take(20));
 
         var franja = pantalla.FindComponent<FranjaEstado>().Instance;
@@ -65,6 +79,7 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
             // Mutaciones: recuperar todos los contratos completos o calcular la actividad antes de paginar.
             var lecturas = mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().ToList();
             lecturas.Where(q => q.IdsPagina is null).Should().OnlyContain(q => q.SoloIndice);
+            lecturas.Last().SoloIndice.Should().BeFalse();
             lecturas.Last().IdsPagina.Should().Equal(ids);
             actividad.Paginas.Last().Should().Equal(ids);
             actividad.Paginas.Should().OnlyContain(p => p.Count == 20);
@@ -74,12 +89,14 @@ public sealed class PaginacionContratosAccesoTests : BunitContext
     private sealed class ActividadObservada : IActividadDeContratoAcceso
     {
         public List<IReadOnlyCollection<Guid>> Paginas { get; } = [];
+        public Task Pausa { get; set; } = Task.CompletedTask;
 
-        public Task<IReadOnlyDictionary<Guid, ActividadDeContrato>> ObtenerAsync(
+        public async Task<IReadOnlyDictionary<Guid, ActividadDeContrato>> ObtenerAsync(
             IReadOnlyCollection<Guid> contratoIds, CancellationToken cancellationToken = default)
         {
             Paginas.Add(contratoIds);
-            return Task.FromResult<IReadOnlyDictionary<Guid, ActividadDeContrato>>(new Dictionary<Guid, ActividadDeContrato>());
+            await Pausa;
+            return new Dictionary<Guid, ActividadDeContrato>();
         }
     }
 }
