@@ -447,7 +447,7 @@ jobs:
               .addTable([[{ data: 'Objetivo', header: true }, { data: 'Estado', header: true }], ...filasObjetivos])
               .addTable([[{ data: 'Imagen', header: true }, { data: 'CVE', header: true }, { data: 'CRITICAL', header: true }], ...filasImagenes]);
             await core.summary.write();
-            for (const g of grupos) core.info(`${g.grupo}: ${g.cves.length} CVE ${g.cves.map((c) => c.id).join(' ')}`);
+            for (const g of grupos) core.info(`${g.clave}: ${g.cves.length} CVE ${g.cves.map((c) => c.clave).join(' ')}`);
             core.info(`CVE alertables distintos: ${unicos.size}; CRITICAL: ${numCriticas}; completo: ${completo}`);
             for (const o of ausentes) core.warning(`Sin artefacto que escanear: ${o.nombre}. No se cierra la issue de esa imagen.`);
             for (const mensaje of errores) core.error(mensaje);

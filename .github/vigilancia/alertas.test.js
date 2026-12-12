@@ -111,16 +111,18 @@ test('una issue por imagen, con todos sus CVE en la tabla y las CRITICAL primero
   assert.deepEqual(porImagen([abierta(1, grupos[0])], grupos).actualizar, []);
 });
 
-test('un CVE que desaparece quita la fila sin avisar; uno nuevo se comenta', () => {
+test('un CVE que desaparece quita la fila sin avisar; uno nuevo se comenta', async () => {
   const [antes] = unaImagen([vuln('CVE-2026-0001', 'HIGH'), vuln('CVE-2026-0002', 'HIGH')]);
-  const quitado = porImagen([abierta(4, antes)], unaImagen([vuln('CVE-2026-0001', 'HIGH')]));
-  assert.equal(quitado.actualizar[0].number, 4);
-  assert.equal(quitado.actualizar[0].comentario, '');
-  assert.ok(!quitado.actualizar[0].alerta.cuerpo.includes('CVE-2026-0002'));
-  const nuevo = porImagen([abierta(4, antes)], unaImagen([vuln('CVE-2026-0001', 'HIGH'), vuln('CVE-2026-0009', 'CRITICAL')]));
-  assert.match(nuevo.actualizar[0].comentario, /CVE nuevos.*\(1\): CVE-2026-0009 \(CRITICAL\)\.$/);
-  const sube = porImagen([abierta(4, antes)], unaImagen([vuln('CVE-2026-0001', 'CRITICAL'), vuln('CVE-2026-0002', 'HIGH')]));
-  assert.match(sube.actualizar[0].comentario, /\(1\): CVE-2026-0001 \(CRITICAL\)\.$/);
+  const issues = [abierta(4, antes)];
+  const quitado = await ejecutar(issues, unaImagen([alta('CVE-2026-0001')]));
+  assert.deepEqual(pasos(quitado), ['etiqueta', 'editar']);
+  assert.equal(quitado[1].issue_number, 4);
+  assert.ok(!issues[0].body.includes('CVE-2026-0002'));
+  const nueva = vuln('CVE-2026-0009', 'CRITICAL');
+  const nuevo = await ejecutar(issues, unaImagen([alta('CVE-2026-0001'), nueva]));
+  assert.match(comentarios(nuevo)[0], /CVE nuevos.*\(1\): CVE-2026-0009 \(CRITICAL\)\.$/);
+  const sube = await ejecutar(issues, unaImagen([vuln('CVE-2026-0001', 'CRITICAL'), nueva]));
+  assert.match(comentarios(sube)[0], /\(1\): CVE-2026-0001 \(CRITICAL\)\.$/);
 });
 
 test('sin CVE se cierra la issue de la imagen; si no se ha podido mirar, se conserva', () => {
@@ -179,7 +181,7 @@ test('la severidad del entorno no mirado se conserva y al volver no se anuncia u
   assert.deepEqual([vuelve.actualizar, vuelve.cerrar, vuelve.crear], [[], [], []]);
 });
 
-test('una imagen de terceros con dos versiones y una sin mirar no toca su issue', () => {
+test('una imagen con una versión sin mirar y sin novedades conserva su issue', () => {
   const dos = (estado) =>
     v.agruparPorImagen([
       { nombre: 'postgres:18.7', estado: 'ok', informe: informe([alta('CVE-2026-0002')]) },
@@ -204,37 +206,195 @@ test('la issue de una imagen cerrada a mano se reabre aunque sea «no planificad
   assert.deepEqual(plan.reabrir.map((x) => x.number), [3]);
 });
 
-test('aplicar anuncia los CVE nuevos antes de reescribir el cuerpo', async () => {
-  const hechas = [];
-  const github = {
-    rest: {
-      issues: {
-        getLabel: async () => ({}),
-        update: async () => hechas.push('update'),
-        createComment: async ({ body }) => hechas.push(body),
-      },
-    },
+// Octokit en memoria: solo persisten las escrituras que han terminado con éxito.
+async function ejecutar(existentes, grupos, fallo = 0) {
+  const plan = porImagen(existentes, grupos, grupos.every((g) => g.completo));
+  const llamadas = [];
+  const registrar = (paso, accion) => async (datos) => {
+    llamadas.push({ paso, ...datos });
+    if (llamadas.length === fallo) throw new Error(`fallo en ${paso}`);
+    return accion?.(datos);
   };
-  const [antes] = unaImagen([vuln('CVE-2026-0001', 'HIGH')]);
-  const plan = porImagen([abierta(4, antes)], unaImagen([vuln('CVE-2026-0001', 'HIGH'), vuln('CVE-2026-0002', 'HIGH')]));
-  assert.deepEqual(await v.aplicar({ github, owner: 'o', repo: 'r', plan, motivoCierre: 'm', simular: false }), []);
-  assert.match(hechas[0], /CVE-2026-0002/);
-  assert.equal(hechas[1], 'update');
+  const issues = {
+    getLabel: registrar('etiqueta'),
+    createComment: registrar('comentar'),
+    create: registrar('crear', ({ title, body }) => {
+      const data = { number: existentes.length + 1, title, body, state: 'open' };
+      existentes.push(data);
+      return { data };
+    }),
+    update: registrar('editar', ({ issue_number, owner, repo, ...cambios }) => {
+      Object.assign(existentes.find((i) => i.number === issue_number), cambios);
+    }),
+  };
+  const errores = await v.aplicar({ github: { rest: { issues } }, owner: 'o', repo: 'r', plan, motivoCierre: 'sin CVE' });
+  if (fallo) assert.match(errores.join(), /fallo en/);
+  else assert.deepEqual(errores, []);
+  return llamadas;
+}
+
+const comentarios = (llamadas) => llamadas.filter((l) => l.paso === 'comentar').map((l) => l.body);
+const pasos = (llamadas) => llamadas.map((l) => l.paso);
+const marca = (issue) => /<!-- vigilancia-cves: ([^ ]*) -->/.exec(issue.body)?.[1].split(',').filter(Boolean) || [];
+const muchasAltas = (cantidad) => Array.from({ length: cantidad }, (_, i) => alta(`CVE-2026-${1000 + i}`));
+const dosVersiones = (primera, segunda) => v.agruparPorImagen([
+  { nombre: 'redis:7', estado: 'ok', informe: informe(primera) },
+  { nombre: 'redis:8', estado: segunda ? 'ok' : 'fallo', informe: informe(segunda) },
+]);
+
+test('un cambio fuera de las filas visibles y sin cambio de recuento se anuncia una vez', async () => {
+  const comunes = muchasAltas(800);
+  const issues = trasCrear(unaImagen([...comunes, alta('CVE-2026-9000')]));
+  const hoy = unaImagen([...comunes, alta('CVE-2026-9001')]);
+  const llamadas = await ejecutar(issues, hoy);
+  assert.deepEqual(pasos(llamadas), ['etiqueta', 'comentar', 'editar']);
+  const avisos = comentarios(llamadas);
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0], /\(1\): CVE-2026-9001/);
+  assert.equal(fila(issues[0].body, 'CVE-2026-9001'), null);
+  assert.equal(marca(issues[0]).length, 801);
+  assert.ok(!marca(issues[0]).includes('CVE-2026-9000'));
+  assert.deepEqual(await ejecutar(issues, hoy), []);
+  assert.match(comentarios(await ejecutar(issues, unaImagen([...comunes, alta('CVE-2026-9000')])))[0], /CVE-2026-9000/);
 });
 
-test('centenares de CVE caben en una issue y el recorte deja las CRITICAL', () => {
+test('con una versión sin escanear se anuncian la crítica nueva y la subida sin olvidar las anteriores', async () => {
+  const issues = trasCrear(dosVersiones([alta('CVE-A')], [vuln('CVE-B', 'CRITICAL')]));
+  const parcial = dosVersiones([vuln('CVE-A', 'CRITICAL'), alta('CVE-B'), vuln('CVE-C', 'CRITICAL')]);
+  const avisos = comentarios(await ejecutar(issues, parcial));
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0], /CVE-A \(CRITICAL\).*CVE-C \(CRITICAL\)/);
+  assert.doesNotMatch(avisos[0], /CVE-B/);
+  assert.deepEqual(marca(issues[0]).sort(), ['CVE-A:C', 'CVE-B:C', 'CVE-C:C']);
+  assert.deepEqual(await ejecutar(issues, parcial), []);
+});
+
+test('la reapertura nombra solo las novedades y sin ellas no comenta', async () => {
+  const issues = trasCrear(unaImagen([alta('CVE-A')]));
+  issues[0].state = 'closed';
+  const hoy = unaImagen([alta('CVE-A'), alta('CVE-B')]);
+  const avisos = comentarios(await ejecutar(issues, hoy));
+  assert.match(avisos.join(), /CVE-B/);
+  assert.doesNotMatch(avisos.join(), /CVE-A/);
+  assert.equal(issues[0].state, 'open');
+  issues[0].state = 'closed';
+  assert.deepEqual(comentarios(await ejecutar(issues, hoy)), []);
+  assert.equal(issues[0].state, 'open');
+});
+
+test('la reapertura parcial preserva las filas y deja abiertas las duplicadas', async () => {
+  const issues = trasCrear(dosVersiones(muchasAltas(800), [vuln('CVE-B', 'CRITICAL')]));
+  const tabla = () => issues[0].body.match(/^\|.*$/gm);
+  const anterior = tabla();
+  assert.ok(anterior.length > 100 && anterior.length < 800);
+  assert.ok(fila(issues[0].body, 'CVE-B'));
+  issues[0].state = 'closed';
+  await ejecutar(issues, dosVersiones([alta('CVE-C')]));
+  assert.equal(issues[0].state, 'open');
+  assert.deepEqual(tabla(), anterior);
+  assert.match(issues[0].body, /Escaneo incompleto/);
+  assert.equal(marca(issues[0]).length, 802);
+  assert.ok(marca(issues[0]).includes('CVE-B:C'));
+  issues.push(abierta(2, dosVersiones([], [alta('CVE-D')])[0]));
+  await ejecutar(issues, dosVersiones([alta('CVE-E')]));
+  assert.deepEqual(tabla(), anterior);
+  assert.equal(issues[1].state, 'open');
+  assert.ok(fila(issues[1].body, 'CVE-D'));
+  assert.deepEqual(comentarios(await ejecutar(issues, dosVersiones([]))), []);
+  await ejecutar(issues, dosVersiones([alta('CVE-E')], []));
+  assert.equal(issues[1].state, 'closed');
+  assert.deepEqual(marca(issues[0]), ['CVE-E']);
+});
+
+test('los comentarios se parten entre CVE y un fallo intermedio deja todos pendientes', async () => {
+  const inicial = unaImagen([alta('CVE-A')]);
+  const hoy = unaImagen(muchasAltas(3000));
+  const issues = trasCrear(inicial);
+  const avisos = comentarios(await ejecutar(issues, hoy));
+  assert.ok(avisos.length > 1);
+  assert.ok(avisos.every((c) => c.length <= 60000));
+  assert.deepEqual(avisos.flatMap((c) => c.match(/CVE-2026-\d+ \(HIGH\)/g)), hoy[0].cves.map((c) => `${c.id} (HIGH)`));
+  assert.equal(marca(issues[0]).length, 3000);
+  assert.deepEqual(await ejecutar(issues, hoy), []);
+  const pendientes = trasCrear(inicial);
+  assert.deepEqual(pasos(await ejecutar(pendientes, hoy, 3)), ['etiqueta', 'comentar', 'comentar']);
+  assert.deepEqual(marca(pendientes[0]), ['CVE-A']);
+  assert.deepEqual(comentarios(await ejecutar(pendientes, hoy)), avisos);
+});
+
+test('los identificadores ajenos se neutralizan en el registro, el cuerpo y el comentario', async () => {
+  const issues = trasCrear(unaImagen([alta('CVE-A')]));
+  const hoy = unaImagen([vuln('CVE-X\r\n::warning::@equipo', 'HIGH', {
+    PkgName: 'pkg::error::@equipo', PrimaryURL: 'https://x.test/::error::@equipo',
+  })]);
+  const avisos = comentarios(await ejecutar(issues, hoy));
+  const yaml = require('node:fs').readFileSync(require.resolve('../workflows/vigilancia-imagenes.yml'), 'utf8');
+  const linea = yaml.split('\n').find((l) => l.includes('core.info') && l.includes('g.cves.map'));
+  const registro = [];
+  require('node:vm').runInNewContext(linea, { grupos: hoy, v, core: { info: (s) => registro.push(s) } });
+  for (const texto of [registro[0], avisos[0], issues[0].body]) {
+    assert.match(texto, /CVE-X/);
+    assert.doesNotMatch(texto, /::|@equipo|\r|CVE-X\n/);
+  }
+  assert.doesNotMatch(registro[0], /\n/);
+});
+
+test('la reapertura comenta antes de editar y reintenta tras fallar en cada paso', async () => {
+  const cerrada = abierta(4, unaImagen([alta('CVE-A')])[0], { state: 'closed' });
+  const hoy = unaImagen([alta('CVE-B')]);
+  const orden = ['etiqueta', 'comentar', 'editar'];
+  for (let fallo = 1; fallo <= orden.length; fallo++) {
+    const issues = [{ ...cerrada }];
+    assert.deepEqual(pasos(await ejecutar(issues, hoy, fallo)), orden.slice(0, fallo));
+    assert.deepEqual(issues[0], cerrada);
+    const llamadas = await ejecutar(issues, hoy);
+    assert.deepEqual(pasos(llamadas), orden);
+    assert.ok(llamadas.slice(1).every((l) => l.issue_number === 4));
+    assert.equal(llamadas[2].state, 'open');
+    assert.deepEqual(marca(issues[0]), ['CVE-B']);
+  }
+});
+
+test('crear y migrar una issue sin marcador solo confirman los CVE tras comentar', async () => {
+  const hoy = unaImagen([alta('CVE-A')]);
+  const orden = ['etiqueta', 'crear', 'comentar', 'editar'];
+  for (let fallo = 1; fallo <= orden.length; fallo++) {
+    const issues = [];
+    assert.deepEqual(pasos(await ejecutar(issues, hoy, fallo)), orden.slice(0, fallo));
+    if (fallo < 3) assert.equal(issues.length, 0);
+    else assert.doesNotMatch(issues[0].body, /vigilancia-cves/);
+    const llamadas = await ejecutar(issues, hoy);
+    assert.match(comentarios(llamadas)[0], /CVE-A/);
+    assert.equal(issues.length, 1);
+    assert.deepEqual(marca(issues[0]), ['CVE-A']);
+    assert.deepEqual(await ejecutar(issues, hoy), []);
+  }
+});
+
+test('al desaparecer el último CVE se vacía el marcador y al volver se anuncia', async () => {
+  const hoy = unaImagen([alta('CVE-A')]);
+  const issues = trasCrear(hoy);
+  await ejecutar(issues, unaImagen([]));
+  assert.equal(issues[0].state, 'closed');
+  assert.deepEqual(marca(issues[0]), []);
+  assert.match(comentarios(await ejecutar(issues, hoy))[0], /CVE-A/);
+});
+
+test('si ni el marcador completo cabe se falla visiblemente antes de escribir', async () => {
+  const issues = [];
+  await assert.rejects(ejecutar(issues, unaImagen(muchasAltas(5000))), /marcador/i);
+  assert.deepEqual(issues, []);
+});
+
+test('el marcador completo tiene prioridad y la tabla recortada deja las CRITICAL', () => {
   const muchas = Array.from({ length: 2000 }, (_, i) => vuln(`CVE-2026-${1000 + i}`, i === 1999 ? 'CRITICAL' : 'HIGH'));
   const a = v.alertaDeImagen(unaImagen(muchas)[0]);
   assert.ok(a.cuerpo.length < 65536, String(a.cuerpo.length));
   assert.match(a.cuerpo, /y \d+ CVE más que no caben/);
   assert.ok(a.cuerpo.includes('[CVE-2026-2999]'));
-  // Lo que no cabe no se apunta como anunciado; lo nuevo se nombra entero en el comentario.
-  const marcados = /vigilancia-cves: ([^ ]*) -->/.exec(a.cuerpo)[1].split(',');
-  assert.equal(marcados.length, (a.cuerpo.match(/^\| \[CVE-/gm) || []).length);
-  const [antes] = unaImagen([vuln('CVE-2026-0001', 'HIGH')]);
-  const [{ comentario }] = porImagen([abierta(2, antes)], unaImagen(muchas)).actualizar;
-  assert.equal((comentario.match(/CVE-2026-\d+/g) || []).length, 2000);
-  assert.ok(comentario.length < 65536);
+  const marcados = marca({ body: a.cuerpo });
+  assert.equal(marcados.length, 2000);
+  assert.ok(marcados.includes('CVE-2026-2999:C'));
 });
 const alerta = (clave, cuerpo = `${v.marcador('imagenes', clave)}\ncuerpo`) => ({ clave, titulo: `t ${clave}`, cuerpo, critica: false });
 const issue = (number, state, clave, extra = {}) => ({
