@@ -92,6 +92,9 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
 
         await PulsarAsync("Dar de alta", "button");
         await CambiarAsync(cut.Find("[role=dialog] select"), empresaContratista.ToString());
+        // B-06: el contacto de la Empresa contratista es obligatorio en el alta; elegir la Empresa lo vacía, así que va después.
+        await EscribirAsync(cut.FindAll("[data-pieza=contacto-contratista] input")[0], " Javier Lacasa Pérez ");
+        await EscribirAsync(cut.FindAll("[data-pieza=contacto-contratista] input")[1], " administracion@montajessur.example ");
         await PulsarAsync("Continuar");
         await CambiarAsync(cut.FindAll("[role=dialog] select")[0], centro.ToString());
         await CambiarAsync(cut.FindAll("input[name=alta-tipo]").Single(r => r.ParentElement!.TextContent.Trim() == "Recurrente"), true);
@@ -110,7 +113,8 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
         var condiciones = new CondicionesContratoAccesoDatos(TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si,
             NivelMaxSubcontrata: 2, CupoTrabajadores: 12, CupoSubcontratas: 4, MotivoCupo: "Aforo");
         mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().Equal(
-            new CrearContratoAccesoCommand(clienteEmpresarial, centro, empresaContratista, inicio, fin, "Turno de tarde", condiciones));
+            new CrearContratoAccesoCommand(clienteEmpresarial, centro, empresaContratista, inicio, fin, "Turno de tarde", condiciones,
+                ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@montajessur.example"));
 
         await PulsarAsync("Renovar", "tbody button");
         await cut.Find("[role=dialog] .campo-fecha input").InputAsync(new ChangeEventArgs { Value = Fecha(nuevoFin) });
