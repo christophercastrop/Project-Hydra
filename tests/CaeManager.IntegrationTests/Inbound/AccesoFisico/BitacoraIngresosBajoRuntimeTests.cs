@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
@@ -18,6 +19,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AccesoFisico;
@@ -200,6 +202,44 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         sinCartera.PorTrabajador.Should().BeEmpty("cartera vacía");
     }
 
+    [Fact]
+    public async Task La_permanencia_limita_cada_lectura_y_no_pierde_entradas_del_mismo_instante_entre_lotes()
+    {
+        await using (var altas = Contexto(_tceX.Id, _usuarioX))
+        {
+            for (var i = 0; i < 1025; i++)
+                altas.RegistrosAcceso.Add(RegistroAcceso.Registrar(
+                    TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, _a.Sitio,
+                    new RegistroAcceso.Sujeto(_a.Credencial, _tecT.Id, _trabajador, "Ana Pérez"),
+                    VeredictoRegistroAcceso.Autorizado, A(8), DateTime.UtcNow, _usuarioX, null, Guid.NewGuid()));
+            await altas.SaveChangesAsync();
+        }
+
+        var observador = new LecturasDeIngresos();
+        await using var contexto = Contexto(_tceX.Id, _usuarioX, observador);
+        var informe = await new ObtenerInformePermanenciaQueryHandler(contexto, contexto, contexto, contexto,
+            new AlcanceDatosServiceFalso([_a.ClienteEmpresarialId]), new AutorizacionInboundQuePermite())
+            .Handle(new(Dia, Dia), default);
+
+        // Mutaciones: materializar todo de una vez o avanzar solo por la fecha sin desempatar por Id.
+        informe.Totales.Should().Be(new TotalesPermanenciaDto(1, 1, 1, 0, 1025, TimeSpan.Zero));
+        observador.Lecturas.Should().HaveCount(3);
+        observador.Lecturas.Should().OnlyContain(n => n <= 513, "cada lote admite 512 filas y la lectura de fin");
+    }
+
+    private sealed class LecturasDeIngresos : DbCommandInterceptor
+    {
+        public List<int> Lecturas { get; } = [];
+
+        public override InterceptionResult DataReaderDisposing(
+            DbCommand command, DataReaderDisposingEventData eventData, InterceptionResult result)
+        {
+            if (command.CommandText.Contains("RegistrosAcceso", StringComparison.Ordinal))
+                Lecturas.Add(eventData.ReadCount);
+            return base.DataReaderDisposing(command, eventData, result);
+        }
+    }
+
     private async Task<InformePermanenciaDto> InformarAsync(
         Tenant tce, Guid usuario, ObtenerInformePermanenciaQuery consulta, IReadOnlyList<Guid>? cartera = null)
     {
@@ -288,7 +328,7 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, DbCommandInterceptor? observador = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? new CurrentUserServiceFalso(id, Roles.GestorCae, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
@@ -296,6 +336,8 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
+        if (observador is not null)
+            opciones.AddInterceptors(observador);
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
                 usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),

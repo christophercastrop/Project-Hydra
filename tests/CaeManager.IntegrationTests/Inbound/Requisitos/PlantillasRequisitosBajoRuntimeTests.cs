@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Commands.RetirarPlantillaRequisitos;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
@@ -14,6 +15,7 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Repositories;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -86,6 +88,39 @@ public class PlantillasRequisitosBajoRuntimeTests : IAsyncLifetime
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
+
+    [Fact]
+    public async Task Tras_una_retirada_en_otro_circuito_se_puede_volver_a_pedir_el_tipo_solo_con_la_version_vigente()
+    {
+        await using var primero = Contexto(_propietario.Id, _administrador);
+        var repositorio = new PlantillaRequisitosRepository(primero);
+        var inicial = (await repositorio.ObtenerPorIdAsync(_plantilla))!;
+        var anterior = inicial.Version;
+        var tipo = inicial.Requisitos.Single().TipoDocumentoId;
+
+        await using var segundo = Contexto(_propietario.Id, _administrador);
+        var editada = await segundo.PlantillasRequisitos.Include(p => p.Requisitos).SingleAsync(p => p.Id == _plantilla);
+        editada.RetirarRequisito(_requisito);
+        await segundo.SaveChangesAsync();
+        var vigente = await primero.PlantillasRequisitos.AsNoTracking().Where(p => p.Id == _plantilla)
+            .Select(p => p.Version).SingleAsync();
+        vigente.Should().NotBe(anterior);
+
+        var handler = new AnadirRequisitoAPlantillaCommandHandler(repositorio, new TipoDocumentoRepository(primero),
+            primero, new AlcanceDatosServiceFalso(), primero, new AutorizacionInboundQuePermite());
+        var alta = new AnadirRequisitoAPlantillaCommand(_plantilla, tipo, null, Basicos, vigente);
+        // Mutaciones: reutilizar la versión rastreada o recargar solo la raíz y ver aún el requisito activo.
+        var obsoleta = await handler.Handle(alta with { Version = anterior }, default);
+        obsoleta.EsExitoso.Should().BeFalse();
+        obsoleta.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
+        var resultado = await handler.Handle(alta, default);
+        resultado.EsExitoso.Should().BeTrue();
+
+        var requisitos = await segundo.RequisitosPlantilla.AsNoTracking().Where(r => r.PlantillaId == _plantilla).ToListAsync();
+        requisitos.Should().HaveCount(2);
+        requisitos.Single(r => r.Id == _requisito).Activo.Should().BeFalse();
+        requisitos.Single(r => r.Id == resultado.Valor).Activo.Should().BeTrue();
+    }
 
     [Fact]
     public async Task Las_plantillas_y_los_requisitos_de_otro_Tenant_son_invisibles_aunque_se_quite_el_filtro_de_EF()

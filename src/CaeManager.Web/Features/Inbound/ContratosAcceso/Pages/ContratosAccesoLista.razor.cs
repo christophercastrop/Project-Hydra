@@ -11,8 +11,8 @@ using Microsoft.Extensions.Localization;
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 
 /// <summary>
-/// Listado de contratos de acceso (tarjeta 13 de Inbound). La <see cref="ObtenerContratosAccesoQuery"/> da el listado completo
-/// y el subconjunto próximo a vencer. La pantalla resuelve los nombres, combina los filtros y calcula los recuentos y la paginación.
+/// Los nombres y el índice sin participaciones permiten filtrar y ordenar con la cultura de la pantalla.
+/// Solo se piden los contratos completos y la actividad de la página resultante.
 /// </summary>
 public partial class ContratosAccesoLista
 {
@@ -25,7 +25,7 @@ public partial class ContratosAccesoLista
     [Inject] private ToastService ToastService { get; set; } = default!;
 
     private IReadOnlyList<ContratoAccesoFila> _todas = [];
-    private HashSet<Guid> _proximosAVencer = [];
+    private HashSet<Guid>? _proximosAVencer;
     private IReadOnlyDictionary<Guid, ActividadDeContrato> _actividad = new Dictionary<Guid, ActividadDeContrato>();
     private IReadOnlyList<ContratoAccesoFila> _visibles = [];
     private IReadOnlyDictionary<string, int> _recuentos = new Dictionary<string, int>();
@@ -55,8 +55,8 @@ public partial class ContratosAccesoLista
 
     private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_visibles.Count / (double)_tamanoPagina));
 
-    private IReadOnlyList<ContratoAccesoFila> Pagina =>
-        _visibles.Skip((Math.Min(_numeroPagina, TotalPaginas) - 1) * _tamanoPagina).Take(_tamanoPagina).ToList();
+    private IReadOnlyList<ContratoAccesoFila> Pagina { get; set; } = [];
+    private bool _paginaPendiente;
 
     protected override async Task OnInitializedAsync()
     {
@@ -67,25 +67,33 @@ public partial class ContratosAccesoLista
         await CargarAsync();
     }
 
-    private async Task CargarAsync()
+    private Task CargarAsync() => ActualizarAsync(recargarIndice: true);
+
+    private async Task ActualizarAsync(bool recargarIndice = false)
     {
+        // Un filtro puede cambiar durante una lectura del mismo circuito. Evita solapar consultas del contexto.
+        if (_cargando && !recargarIndice)
+        {
+            _paginaPendiente = true;
+            return;
+        }
         _cargando = true;
         _errorCarga = false;
         try
         {
-            _hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
-            var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery());
-            _proximosAVencer = contratos.Count == 0 ? []
-                : (await Mediator.Send(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true))).Select(c => c.Id).ToHashSet();
-            _todas = await Resolutor.ResolverAsync(contratos);
-            _actividad = await Actividad.ObtenerAsync(_todas.Select(f => f.Contrato.Id).ToList());
-            _opcionesCentro = _todas
-                .Where(f => f.CentroNombre is not null)
-                .GroupBy(f => f.Contrato.CentroId)
-                .Select(g => new OpcionEstado(g.Key.ToString(), g.First().CentroNombre!))
-                .OrderBy(o => o.Texto, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
-            Recalcular();
+            if (recargarIndice)
+                await CargarIndiceAsync();
+            do
+            {
+                _paginaPendiente = false;
+                if (_pendiente == PendienteVence && _proximosAVencer is null && _todas.Count > 0)
+                    _proximosAVencer = (await Mediator.Send(new ObtenerContratosAccesoQuery(SoloProximosAVencer: true)
+                        { SoloIndice = true })).Select(c => c.Id).ToHashSet();
+                Recalcular();
+                var filas = _visibles.Skip((_numeroPagina - 1) * _tamanoPagina).Take(_tamanoPagina).ToList();
+                Pagina = await Resolutor.CompletarPaginaAsync(filas);
+                _actividad = await Actividad.ObtenerAsync(Pagina.Select(f => f.Contrato.Id).ToList());
+            } while (_paginaPendiente);
         }
         catch (Exception)
         {
@@ -95,6 +103,20 @@ public partial class ContratosAccesoLista
         {
             _cargando = false;
         }
+    }
+
+    private async Task CargarIndiceAsync()
+    {
+        _hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+        var contratos = await Mediator.Send(new ObtenerContratosAccesoQuery { SoloIndice = true });
+        _proximosAVencer = null;
+        _todas = await Resolutor.ResolverAsync(contratos);
+        _opcionesCentro = _todas
+            .Where(f => f.CentroNombre is not null)
+            .GroupBy(f => f.Contrato.CentroId)
+            .Select(g => new OpcionEstado(g.Key.ToString(), g.First().CentroNombre!))
+            .OrderBy(o => o.Texto, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
     }
 
     // Filtros, orden y recuentos. Los recuentos de la franja no aplican el filtro de estado: cada cifra dice cuántos
@@ -126,33 +148,27 @@ public partial class ContratosAccesoLista
     private bool CumpleTipo(ContratoAccesoFila f) => _tipo.Length == 0 || f.Contrato.Tipo?.ToString() == _tipo;
 
     private bool CumplePendiente(ContratoAccesoFila f) =>
-        _pendiente != PendienteVence || _proximosAVencer.Contains(f.Contrato.Id);
+        _pendiente != PendienteVence || _proximosAVencer?.Contains(f.Contrato.Id) == true;
 
     private static ContratoAccesoVista Vista(ContratoAccesoDto c) => new(c.Estado, c.FechaInicio, c.FechaFin, c.FechaCierreReal);
 
     private string VigenciaDe(ContratoAccesoDto c) => ContratoAccesoUi.Vigencia(Vista(c), _hoy, Textos);
 
-    private Task BuscarAsync(string texto)
-    {
-        _busqueda = texto ?? string.Empty;
-        _numeroPagina = 1;
-        Recalcular();
-        return Task.CompletedTask;
-    }
+    private Task BuscarAsync(string texto) => Cambiar(() => _busqueda = texto ?? string.Empty);
 
-    private void CambiarCentro(string valor) => Cambiar(() => _centro = valor);
+    private Task CambiarCentro(string valor) => Cambiar(() => _centro = valor);
 
-    private void CambiarTipo(string valor) => Cambiar(() => _tipo = valor);
+    private Task CambiarTipo(string valor) => Cambiar(() => _tipo = valor);
 
-    private void CambiarPendiente(string valor) => Cambiar(() => _pendiente = valor);
+    private Task CambiarPendiente(string valor) => Cambiar(() => _pendiente = valor);
 
-    private void CambiarEstado(string? valor) => Cambiar(() => _estado = valor);
+    private Task CambiarEstado(string? valor) => Cambiar(() => _estado = valor);
 
-    private void Cambiar(Action cambio)
+    private Task Cambiar(Action cambio)
     {
         cambio();
         _numeroPagina = 1;
-        Recalcular();
+        return ActualizarAsync();
     }
 
     private Task LimpiarFiltrosAsync()
@@ -161,17 +177,16 @@ public partial class ContratosAccesoLista
         _centro = _tipo = _pendiente = string.Empty;
         _estado = null;
         _numeroPagina = 1;
-        Recalcular();
-        return Task.CompletedTask;
+        return ActualizarAsync();
     }
 
-    private void CambiarPagina(int pagina) => _numeroPagina = pagina;
-
-    private void CambiarTamanoPagina(int tamano)
+    private Task CambiarPagina(int pagina)
     {
-        _tamanoPagina = tamano;
-        _numeroPagina = 1;
+        _numeroPagina = pagina;
+        return ActualizarAsync();
     }
+
+    private Task CambiarTamanoPagina(int tamano) => Cambiar(() => _tamanoPagina = tamano);
 
     private void AbrirRenovar(ContratoAccesoFila fila) => _renovando = fila;
 
