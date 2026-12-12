@@ -1,0 +1,162 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography.X509Certificates;
+using System.Xml;
+using System.Xml.Linq;
+using Microsoft.Extensions.Logging;
+
+namespace CaeManager.Infrastructure.Integraciones.VerificacionOficial;
+
+/// <summary>El elemento que traía el <c>Body</c>, o por qué no lo hay.</summary>
+internal readonly record struct RespuestaSoap(XElement? Contenido, DesenlaceVerificacionOficial Fallo);
+
+/// <summary>
+/// Envío SOAP 1.1 con certificado de cliente y lectura defensiva de la respuesta: sin redirecciones, con límite de tiempo y
+/// de tamaño, sin DTD ni resolución externa. El log solo lleva la operación, el código HTTP y el tipo de error: nunca el
+/// código del documento, su contenido ni el cuerpo de la respuesta.
+/// </summary>
+internal sealed class TransporteSoapPruebas : IDisposable
+{
+    public static readonly XNamespace Soap = "http://schemas.xmlsoap.org/soap/envelope/";
+
+    // shortcut: ninguna de las dos guías publica tiempos de respuesta; medirlo con la primera prueba real.
+    public static readonly TimeSpan LimiteDeTiempo = TimeSpan.FromSeconds(60);
+
+    private readonly HttpClient _http;
+    private readonly ILogger _logger;
+    private readonly long _tamanoMaximo;
+
+    public TransporteSoapPruebas(HttpMessageHandler manejador, long tamanoMaximo, TimeSpan limite, ILogger logger)
+    {
+        _http = new HttpClient(manejador, disposeHandler: true) { Timeout = limite, MaxResponseContentBufferSize = tamanoMaximo };
+        _logger = logger;
+        _tamanoMaximo = tamanoMaximo;
+    }
+
+    /// <summary>
+    /// Un 3xx no se sigue: llevaría el documento y el certificado a un destino que no es el entorno de pruebas. El
+    /// certificado se presenta siempre, aunque no case con los emisores que anuncie el servidor: si se omitiera en
+    /// silencio, un rechazo no diría por qué.
+    /// </summary>
+    public static SocketsHttpHandler CrearManejador(X509Certificate2 certificado)
+    {
+        ArgumentNullException.ThrowIfNull(certificado);
+        if (!certificado.HasPrivateKey)
+            throw new ArgumentException("El certificado de cliente no trae clave privada.", nameof(certificado));
+
+        return new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            SslOptions =
+            {
+                ClientCertificates = [certificado],
+                LocalCertificateSelectionCallback = (_, _, _, _, _) => certificado,
+            },
+        };
+    }
+
+    public async Task<RespuestaSoap> EnviarAsync(Uri destino, byte[] sobre, string operacion, CancellationToken cancellationToken)
+    {
+        using var peticion = new HttpRequestMessage(HttpMethod.Post, destino) { Content = new ByteArrayContent(sobre) };
+        peticion.Content.Headers.ContentType = new MediaTypeHeaderValue("text/xml") { CharSet = "utf-8" };
+        peticion.Headers.TryAddWithoutValidation("SOAPAction", "\"\"");
+
+        HttpResponseMessage respuesta;
+        try
+        {
+            respuesta = await _http.SendAsync(peticion, HttpCompletionOption.ResponseContentRead, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogWarning("El entorno de pruebas no respondió a tiempo en {Operacion}.", operacion);
+            return Falla(DesenlaceVerificacionOficial.ServicioNoDisponible);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            _logger.LogWarning("El entorno de pruebas devolvió una respuesta más grande que el tope en {Operacion}.", operacion);
+            return Falla(DesenlaceVerificacionOficial.RespuestaNoInterpretable);
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning("El entorno de pruebas no está disponible en {Operacion} ({TipoError}).", operacion, ex.HttpRequestError);
+            return Falla(DesenlaceVerificacionOficial.ServicioNoDisponible);
+        }
+
+        using (respuesta)
+        {
+            var leida = await InterpretarAsync(respuesta, cancellationToken);
+            if (leida.Contenido is null)
+                _logger.LogWarning("El entorno de pruebas respondió {CodigoHttp} en {Operacion}; se trata como {Desenlace}.", (int)respuesta.StatusCode, operacion, leida.Fallo);
+            return leida;
+        }
+    }
+
+    public void Dispose() => _http.Dispose();
+
+    /// <summary>El texto del único hijo con ese nombre; nulo si falta, se repite o no es un elemento de texto.</summary>
+    public static string? TextoUnico(XElement? padre, XName nombre) =>
+        ElementoUnico(padre, nombre) is { HasElements: false } elemento ? elemento.Value.Trim() : null;
+
+    public static XElement? ElementoUnico(XElement? padre, XName nombre) =>
+        padre?.Elements(nombre).Take(2).ToArray() is [var unico] ? unico : null;
+
+    private static RespuestaSoap Falla(DesenlaceVerificacionOficial motivo) => new(null, motivo);
+
+    private async Task<RespuestaSoap> InterpretarAsync(HttpResponseMessage respuesta, CancellationToken cancellationToken)
+    {
+        switch (respuesta.StatusCode)
+        {
+            case HttpStatusCode.OK:
+                return await LeerContenidoAsync(respuesta, cancellationToken) is { } contenido
+                    ? new RespuestaSoap(contenido, default)
+                    : Falla(DesenlaceVerificacionOficial.RespuestaNoInterpretable);
+
+            // SOAP 1.1 envía sus Fault con 500: solo ahí el cuerpo de un error dice algo. Un 500 con un resultado dentro se
+            // contradice, y uno sin sobre SOAP es una avería corriente.
+            case HttpStatusCode.InternalServerError:
+                return await LeerContenidoAsync(respuesta, cancellationToken) switch
+                {
+                    null => Falla(DesenlaceVerificacionOficial.ServicioNoDisponible),
+                    var fault when fault.Name == Soap + "Fault" => new RespuestaSoap(fault, default),
+                    _ => Falla(DesenlaceVerificacionOficial.RespuestaNoInterpretable),
+                };
+
+            case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests:
+            case > HttpStatusCode.InternalServerError:
+                return Falla(DesenlaceVerificacionOficial.ServicioNoDisponible);
+
+            default:
+                return Falla(DesenlaceVerificacionOficial.RespuestaNoInterpretable);
+        }
+    }
+
+    // shortcut: una respuesta MTOM (multipart/related) sale como no interpretable. La política del WSDL de la TGSS la marca
+    // opcional y aquí se envía en línea; leerla solo hace falta si la prueba real demuestra que contesta así.
+    private async Task<XElement?> LeerContenidoAsync(HttpResponseMessage respuesta, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var flujo = await respuesta.Content.ReadAsStreamAsync(cancellationToken);
+            using var lector = XmlReader.Create(flujo, new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+                MaxCharactersInDocument = _tamanoMaximo,
+            });
+
+            var sobre = XDocument.Load(lector).Root;
+            return sobre?.Name == Soap + "Envelope" && ElementoUnico(sobre, Soap + "Body")?.Elements().Take(2).ToArray() is [var unico]
+                ? unico
+                : null;
+        }
+        catch (XmlException)
+        {
+            return null;
+        }
+    }
+}
