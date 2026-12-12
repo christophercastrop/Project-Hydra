@@ -39,6 +39,54 @@ public class EstadoCumplimientoInboundTests
         segundo.Vencimiento.Should().Be(Hoy.AddDays(30));
     }
 
+    [Theory]
+    [InlineData(nameof(EstadoCumplimientoInbound.ContratoAccesoId))]
+    [InlineData(nameof(EstadoCumplimientoInbound.ParticipacionId))]
+    [InlineData(nameof(EstadoCumplimientoInbound.EmpresaContratistaId))]
+    [InlineData(nameof(EstadoCumplimientoInbound.TipoDocumentoId))]
+    public void Aplicar_rechaza_cada_identificador_obligatorio_vacio(string vacio)
+    {
+        Guid Id(string campo) => campo == vacio ? Guid.Empty : Guid.NewGuid();
+        var actual = new EstadoCumplimientoInbound(Id(nameof(EstadoCumplimientoInbound.ContratoAccesoId)),
+            Id(nameof(EstadoCumplimientoInbound.ParticipacionId)), Id(nameof(EstadoCumplimientoInbound.EmpresaContratistaId)),
+            Guid.NewGuid(), Id(nameof(EstadoCumplimientoInbound.TipoDocumentoId)));
+
+        var aplicar = () => actual.Aplicar("Apto", null, null, Hoy);
+
+        aplicar.Should().Throw<InvalidOperationException>();
+        actual.Estado.Should().BeNull();
+        actual.Revision.Should().Be(0);
+    }
+
+    [Fact]
+    public void El_identificador_de_Trabajador_vacio_representa_a_la_Empresa_contratista()
+    {
+        var actual = new EstadoCumplimientoInbound(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.Empty, Guid.NewGuid());
+
+        actual.Aplicar("Apto", null, null, Hoy).Should().NotBeNull();
+        actual.Estado.Should().Be("Apto");
+    }
+
+    [Theory]
+    [InlineData("Vencido", false, false)]
+    [InlineData(null, true, false)]
+    [InlineData("Vencido", true, true)]
+    public void Retirar_con_causa_o_vencimiento_falla_antes_de_modificar_la_proyeccion(
+        string? causa, bool conVencimiento, bool revelaSalud)
+    {
+        var actual = Nuevo();
+        actual.Aplicar("Apto", null, Hoy, Hoy);
+
+        var retirar = () => actual.Aplicar(null, causa, conVencimiento ? Hoy : null, Hoy, revelaSalud);
+
+        retirar.Should().Throw<ArgumentException>();
+        actual.Estado.Should().Be("Apto");
+        actual.Causa.Should().BeNull();
+        actual.Vencimiento.Should().Be(Hoy);
+        actual.SoloEstadoActual.Should().BeFalse();
+        actual.Revision.Should().Be(1);
+    }
+
     [Fact]
     public void Retirar_el_requisito_registra_una_sola_transicion_sin_estado_causa_ni_vencimiento()
     {
