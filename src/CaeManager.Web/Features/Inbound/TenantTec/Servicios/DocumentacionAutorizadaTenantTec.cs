@@ -19,7 +19,9 @@ public sealed record RespuestaAccionTec(ResultadoAccionTec Resultado, string? Me
 }
 
 /// <summary>La autorización única de reutilización de la Empresa (consentimiento único, CA-22).</summary>
-public sealed record AutorizacionUnicaTec(bool Concedida, DateOnly? Fecha, string? Por);
+/// <param name="ConsentimientoId">El consentimiento que se muestra, para que retirarlo (revocación global, B-09c) envíe
+/// exactamente este y no «el vigente» (E13); null si no hay ninguno concedido.</param>
+public sealed record AutorizacionUnicaTec(bool Concedida, DateOnly? Fecha, string? Por, Guid? ConsentimientoId = null);
 
 /// <summary>
 /// Si un Cliente empresarial lee hoy los documentos y, si no, el primer motivo (el mismo orden que

@@ -4,8 +4,11 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerL
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
@@ -70,6 +73,93 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
         (await ConsentimientoVigenteAsync()).Should().Be(nuevo, "C2 debe seguir vigente");
         await LeeAsync("la petición sobre C1 no revoca C2");
         resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.DecisionCambiada.Codigo);
+    }
+
+    /// <summary>
+    /// Carrera real bajo <c>cae_app_runtime</c>: la primera Administradora lee la revocación vista; antes de que guarde, la
+    /// segunda la restablece y confirma. El UPDATE de la primera choca con la fila ya cerrada (el disparador
+    /// <c>revocacion_lectura_tce_inmutable</c> o, si la política la excluye, cero filas) y responde
+    /// <see cref="ConsentimientoLecturaErrores.DecisionCambiada"/>, no una excepción ni «sin revocación».
+    /// </summary>
+    [Fact]
+    public async Task La_carrera_entre_leer_y_guardar_un_restablecimiento_acaba_en_decision_cambiada()
+    {
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarTce(c, u, t).Handle(new RevocarLecturaTenantTceCommand(_tce.Id), default)))
+            .EsExitoso.Should().BeTrue();
+        var vista = await RestablecimientoVistoAsync(_usuarioTec);
+
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Restablecer(c, u, t,
+            new RepositorioQueCierraEntreLecturaYGuardado(new ConsentimientoLecturaRepository(c), async () =>
+                (await EjecutarAsync(_tec.Id, _segundaAdministradoraTec, (c2, u2, t2) => Restablecer(c2, u2, t2).Handle(vista, default)))
+                    .EsExitoso.Should().BeTrue("la segunda Administradora gana la carrera")))
+            .Handle(vista, default));
+
+        resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.DecisionCambiada.Codigo);
+        (await CerradaPorAsync("RevocacionesLecturaTenantTce", "RestablecidaPorUsuarioId", vista.RevocacionId))
+            .Should().Be(_segundaAdministradoraTec, "la fila se cerró una sola vez, por quien ganó");
+        await LeeAsync("el restablecimiento de la segunda Administradora sigue en pie");
+    }
+
+    [Fact]
+    public async Task La_carrera_entre_leer_y_guardar_una_revocacion_global_acaba_en_decision_cambiada()
+    {
+        var vista = new RevocarConsentimientoLecturaCommand(await ConsentimientoVigenteAsync());
+
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarGlobal(c, u, t,
+            new RepositorioQueCierraEntreLecturaYGuardado(new ConsentimientoLecturaRepository(c), async () =>
+                (await EjecutarAsync(_tec.Id, _segundaAdministradoraTec, (c2, u2, t2) => RevocarGlobal(c2, u2, t2).Handle(vista, default)))
+                    .EsExitoso.Should().BeTrue("la segunda Administradora gana la carrera")))
+            .Handle(vista, default));
+
+        resultado.Error.Codigo.Should().Be(ConsentimientoLecturaErrores.DecisionCambiada.Codigo);
+        (await CerradaPorAsync("ConsentimientosLecturaDocumental", "RevocadoPorUsuarioId", vista.ConsentimientoId))
+            .Should().Be(_segundaAdministradoraTec, "la fila se cerró una sola vez, por quien ganó");
+        await NoLeeAsync("la revocación de la segunda Administradora sigue en pie");
+    }
+
+    /// <summary>Quién cerró la fila, leído como propietario y sin RLS: el resultado no depende del contexto firmado.</summary>
+    private async Task<Guid?> CerradaPorAsync(string tabla, string columna, Guid id)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using var comando = new NpgsqlCommand($"""SELECT "{columna}" FROM public."{tabla}" WHERE "Id" = @id""", conexion);
+        comando.Parameters.AddWithValue("id", id);
+        return await comando.ExecuteScalarAsync() as Guid?;
+    }
+
+    /// <summary>
+    /// El repositorio real, pero entre la lectura de la fila vista y la vuelta al handler deja pasar otra petición completa
+    /// (otro contexto, otra conexión, ya confirmada): así la carrera es determinista.
+    /// </summary>
+    private sealed class RepositorioQueCierraEntreLecturaYGuardado(IConsentimientoLecturaRepository real, Func<Task> otraPeticion)
+        : IConsentimientoLecturaRepository
+    {
+        public async Task<ConsentimientoLecturaDocumental?> ObtenerConsentimientoAsync(Guid consentimientoId, CancellationToken cancellationToken = default)
+        {
+            var fila = await real.ObtenerConsentimientoAsync(consentimientoId, cancellationToken);
+            await otraPeticion();
+            return fila;
+        }
+
+        public async Task<RevocacionLecturaTenantTce?> ObtenerRevocacionAsync(Guid revocacionId, CancellationToken cancellationToken = default)
+        {
+            var fila = await real.ObtenerRevocacionAsync(revocacionId, cancellationToken);
+            await otraPeticion();
+            return fila;
+        }
+
+        public Task<ConsentimientoLecturaDocumental?> ObtenerConsentimientoSinRevocarAsync(CancellationToken cancellationToken = default) =>
+            real.ObtenerConsentimientoSinRevocarAsync(cancellationToken);
+
+        public void AgregarConsentimiento(ConsentimientoLecturaDocumental consentimiento) => real.AgregarConsentimiento(consentimiento);
+
+        public Task<RevocacionLecturaTenantTce?> ObtenerRevocacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>
+            real.ObtenerRevocacionVigenteAsync(tenantTceId, cancellationToken);
+
+        public void AgregarRevocacion(RevocacionLecturaTenantTce revocacion) => real.AgregarRevocacion(revocacion);
+
+        public Task<bool> TieneRelacionPropiaConTenantTceAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>
+            real.TieneRelacionPropiaConTenantTceAsync(tenantTceId, cancellationToken);
     }
 
     private async Task<RestablecerLecturaTenantTceCommand> RestablecimientoVistoAsync(Guid usuario)

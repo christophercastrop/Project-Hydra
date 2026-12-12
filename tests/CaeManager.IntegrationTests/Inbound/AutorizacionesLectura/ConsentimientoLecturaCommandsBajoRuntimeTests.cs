@@ -309,16 +309,18 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
             new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant));
 
-    private static RevocarConsentimientoLecturaCommandHandler RevocarGlobal(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
-        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
+    private static RevocarConsentimientoLecturaCommandHandler RevocarGlobal(
+        CaeManagerDbContext c, ICurrentUserService u, Guid tenant, IConsentimientoLecturaRepository? repositorio = null) =>
+        new(repositorio ?? new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
             new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant));
 
     private static RevocarLecturaTenantTceCommandHandler RevocarTce(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
         new(new ConsentimientoLecturaRepository(c), new LectorContratosVinculadosTecEnBase(c), u, TimeProvider.System, c,
             new PuertaQuePermite(), new TenantActualAmbiental { TenantId = tenant }, c, Cuentas(c, tenant));
 
-    private static RestablecerLecturaTenantTceCommandHandler Restablecer(CaeManagerDbContext c, ICurrentUserService u, Guid tenant) =>
-        new(new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
+    private static RestablecerLecturaTenantTceCommandHandler Restablecer(
+        CaeManagerDbContext c, ICurrentUserService u, Guid tenant, IConsentimientoLecturaRepository? repositorio = null) =>
+        new(repositorio ?? new ConsentimientoLecturaRepository(c), u, TimeProvider.System, c, new PuertaQuePermite(), c,
             new TenantActualAmbiental { TenantId = tenant }, Cuentas(c, tenant));
 
     private static ObtenerQuienLeeQueryHandler Quien(CaeManagerDbContext c, ICurrentUserService u) =>
@@ -404,13 +406,15 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests : IAsyncLifet
         contexto.UserRoles.Add(new IdentityUserRole<Guid> { UserId = id, RoleId = rolId });
     }
 
-    // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, Guid? tenantDeLaSesion = null)
+    // Sin usuario: identidad propietaria (siembra). Con usuario: cae_app_runtime con contexto firmado. Con
+    // propietarioFirmado: identidad propietaria con el contexto firmado del usuario, para llamar a funciones de lectura
+    // Inbound sobre las que el runtime aún no tiene EXECUTE (como LecturaInboundBajoRuntimeTests).
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, Guid? tenantDeLaSesion = null, bool propietarioFirmado = false)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? Usuario(tenantDeLaSesion ?? tenantId, id) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
-            usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
+            usuarioActual is null || propietarioFirmado ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)

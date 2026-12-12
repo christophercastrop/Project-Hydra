@@ -52,7 +52,8 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
         var autorizacion = new AutorizacionUnicaTec(
             consentimiento is not null,
             consentimiento is null ? null : DateOnly.FromDateTime(APeninsular(consentimiento.OtorgadoEnUtc)),
-            consentimiento?.OtorgadoPor);
+            consentimiento?.OtorgadoPor,
+            consentimiento?.ConsentimientoId);
 
         var clientes = panorama.TenantsTce
             .Select(t => new LecturaClienteTec(

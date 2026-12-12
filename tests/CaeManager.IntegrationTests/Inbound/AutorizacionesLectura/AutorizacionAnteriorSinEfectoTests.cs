@@ -11,7 +11,6 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Inbound.Senales;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using Xunit;
 
 namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
@@ -21,10 +20,10 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
     [Fact]
     public async Task La_autorizacion_anterior_por_contrato_no_habilita_documentos_asignaciones_ni_la_senal_del_perfil()
     {
-        // El Perfil del Trabajador se prueba de forma indirecta: el runtime todavía no tiene EXECUTE sobre
-        // app_inbound_perfiles_del_contrato (la lectura directa falla siempre con 42501), así que la propiedad la fija la
-        // señal PerfilTrabajadorCambiado, que comparte su predicado de lectura. Cuando el runtime reciba EXECUTE, esta
-        // prueba debe leer el perfil directamente.
+        // E14. El Perfil del Trabajador se lee directamente con app_inbound_perfiles_del_contrato, bajo la identidad
+        // propietaria con el contexto firmado del Tenant TCE (como LecturaInboundBajoRuntimeTests.Perfiles): el runtime
+        // todavía no tiene EXECUTE sobre ella, pero la función es SECURITY DEFINER y toma Tenant y usuario del contexto
+        // firmado, así que decide igual. La señal PerfilTrabajadorCambiado, que comparte el predicado, se comprueba además.
         // El segundo Tenant TEC aún no ha consentido ni confirmado a ningún Tenant TCE.
         ContratoAcceso contrato;
         await using (var tce = Contexto(_tce.Id))
@@ -102,6 +101,14 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
             (await tce.SenalesInbound.AnyAsync(s => s.Tipo == TipoSenalInbound.PerfilTrabajadorCambiado && s.ObjetoId == trabajadorId
                 && s.ContratoAccesoId == contrato.Id)).Should().BeTrue();
         }
+        (await PerfilesLegiblesAsync()).Should().ContainSingle("con la asignación confirmada el perfil sí se lee: el control es sensible")
+            .Which.Should().Be(trabajadorId);
+
+        async Task<List<Guid>> PerfilesLegiblesAsync()
+        {
+            await using var tce = Contexto(_tce.Id, _usuarioTce, propietarioFirmado: true);
+            return (await new LectorPerfilesInboundEnBase(tce).PerfilesDelContratoAsync(contrato.Id)).Select(p => p.TrabajadorId).ToList();
+        }
 
         async Task ComprobarSinAsignacionAsync(bool soloAutorizacionAnterior)
         {
@@ -118,13 +125,11 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
             (await lector.DocumentosAutorizadosAsync(contrato.Id)).Should().BeEmpty();
             (await lector.ArchivoAutorizadoAsync(contrato.Id, documentoId)).Should().BeNull();
             (await new LectorAsignacionesContratoTceEnBase(tce).AsignacionesDelContratoAsync(contrato.Id)).Should().BeEmpty();
-            // El runtime aún carece de EXECUTE sobre perfiles. La señal ejercita el predicado de lectura compartido.
             (await tce.SenalesInbound.AnyAsync(s => s.Tipo == TipoSenalInbound.PerfilTrabajadorCambiado && s.ObjetoId == trabajadorId))
                 .Should().BeFalse();
-            var leer = () => new LectorPerfilesInboundEnBase(tce).PerfilesDelContratoAsync(contrato.Id);
-            var error = (await leer.Should().ThrowAsync<PostgresException>()).Which;
-            error.SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
-            error.MessageText.Should().Contain("app_inbound_perfiles_del_contrato");
+            (await PerfilesLegiblesAsync()).Should().BeEmpty(soloAutorizacionAnterior
+                ? "la autorización anterior por contrato no da lectura del Perfil del Trabajador"
+                : "sin asignación confirmada, ni la autorización anterior ni el consentimiento dan lectura del perfil");
         }
     }
 }

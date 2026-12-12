@@ -23,9 +23,10 @@ public class QuienLeeTenantTecConBackendTests
     private static readonly Guid Tce = Guid.NewGuid();
     private static readonly Guid SinNombre = Guid.NewGuid();
     private static readonly Guid Revocacion = Guid.NewGuid();
+    private static readonly Guid Consentimiento = Guid.NewGuid();
 
     private static QuienLeeDto Panorama() => new(
-        new ConsentimientoVigenteDto(Guid.NewGuid(), new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc), "v1", "Javier Lacasa"),
+        new ConsentimientoVigenteDto(Consentimiento, new DateTime(2026, 11, 10, 8, 0, 0, DateTimeKind.Utc), "v1", "Javier Lacasa"),
         [
             new TenantTceQuienLeeDto(Tce, "Logística Delta Sur S.A.", null, EstadoConfirmacionPar.Confirmado, 4,
                 new DateTime(2026, 11, 12, 9, 30, 0, DateTimeKind.Utc),
@@ -48,7 +49,8 @@ public class QuienLeeTenantTecConBackendTests
         var panorama = await new QuienLeeTenantTecConBackend(mediador, new TextosFalsos()).ObtenerAsync();
 
         panorama.Should().NotBeNull();
-        panorama!.Autorizacion.Should().Be(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), "Javier Lacasa"));
+        // El consentimiento visto viaja con su id: la revocación global (B-09c) enviará este, no «el vigente» (E13).
+        panorama!.Autorizacion.Should().Be(new AutorizacionUnicaTec(true, new DateOnly(2026, 11, 10), "Javier Lacasa", Consentimiento));
         var lee = panorama.Clientes.Single(c => c.ClienteEmpresarialId == Tce);
         lee.Cliente.Should().Be("Logística Delta Sur S.A.");
         lee.ContratosActivos.Should().Be(2, "ni el pendiente de confirmar ni el vencido están en vigor");
