@@ -1,17 +1,23 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.DependencyInjection;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
-using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AccesoFisico.PlantillasCredencial;
+using CaeManager.Application.Inbound.AccesoFisico.Registrar;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.AsignarTrabajadoresAutorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.ConcederAutorizacionLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.RetirarTrabajadorAutorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.RevocarAutorizacionLectura;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDocumentoRequerimientoTec;
 using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
-using CaeManager.Application.Inbound.Comercial;
+using CaeManager.Application.Inbound.Comercial.Commands.ContratarLineaInbound;
+using CaeManager.Application.Inbound.Comercial.Commands.CorregirLineaInbound;
+using CaeManager.Application.Inbound.Comercial.Commands.DarDeBajaLineaInbound;
+using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
@@ -26,10 +32,12 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacio
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CancelarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.ImportarEmpresasContratistas;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
@@ -37,8 +45,10 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantCont
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ControlAcceso.Commands.AsignarCentrosControlAcceso;
 using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Inbound.CredencialesAcceso.Commands.RotarClaveFirmaCredenciales;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
+using CaeManager.Application.Inbound.Requisitos;
 using CaeManager.Application.Inbound.Requisitos.Commands.AjustesContrato;
 using CaeManager.Application.Inbound.Requisitos.Commands.AnadirRequisitoAPlantilla;
 using CaeManager.Application.Inbound.Requisitos.Commands.CrearEquivalenciaDocumental;
@@ -53,6 +63,7 @@ using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.CatalogoBase;
@@ -60,6 +71,7 @@ using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.InformacionCentro;
+using CaeManager.Domain.Inbound.PerfilesTrabajador;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.DependencyInjection;
@@ -73,6 +85,7 @@ using FluentAssertions.Execution;
 using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -90,6 +103,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
     private EscenarioInbound _escenario = null!;
     private Guid _activo, _usuario, _otroTenant, _administradorTce;
+    private readonly Guid _porteroTce = Guid.NewGuid();
+    private Guid _contratoPendiente, _usuarioRibera, _empresaContratistaLocal, _tipoSubida;
     private ContratoAcceso _contrato = null!;
     private AsignacionTrabajadorContratoAcceso _asignacion = null!;
     private Guid _consentimientoAjeno;
@@ -129,6 +144,10 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         _otroTenant = await control.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantRibera).Select(t => t.Id).SingleAsync();
         _contrato = await control.ContratosAcceso.IgnoreQueryFilters().Include(c => c.Participaciones)
             .SingleAsync(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo);
+        _contratoPendiente = await control.ContratosAcceso.IgnoreQueryFilters()
+            .Where(c => c.Notas == InboundDemoSeeder.Contratos.RiberaPendiente && c.TenantContratistaId == _otroTenant
+                && c.Estado == EstadoContratoAcceso.PendienteDeConfirmar && !c.EstaEliminado)
+            .Select(c => c.Id).SingleAsync();
         _asignacion = await control.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters()
             .FirstAsync(a => a.ContratoAccesoId == _contrato.Id && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada);
         // Moncayo ya tiene consentimiento y asignaciones confirmadas. Los comandos de la autorización
@@ -141,6 +160,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
                 _hoy, null, _asignacion.AsignadaPorUsuarioId, DateTime.UtcNow);
             moncayo.AutorizacionesLecturaDocumental.Add(anterior);
             moncayo.AutorizacionesLecturaTrabajadores.Add(anterior.AsignarTrabajador(_asignacion.TrabajadorId));
+            // Solo Moncayo ha confirmado a Ribera como Tenant TCE. Somontano no puede decidir ni revocar por esa relación.
+            moncayo.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(
+                _otroTenant, _asignacion.AsignadaPorUsuarioId, DateTime.UtcNow));
             await moncayo.SaveChangesAsync();
         }
         _autorizacion = await control.AutorizacionesLecturaDocumental.IgnoreQueryFilters().SingleAsync(a => a.ContratoAccesoId == _contrato.Id);
@@ -151,6 +173,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         // a los handlers del Tenant TCE sin que los rechace la puerta comercial.
         var ahora = DateTime.UtcNow;
         await using var activo = _escenario.Propietario(_activo);
+        var contraparte = Empresa.CrearComoContraparte("Empresa contratista local", "B10380194");
+        activo.Empresas.Add(contraparte);
+        _empresaContratistaLocal = contraparte.Id;
         activo.ProductosContratados.Add(ProductoContratado.Contratar(LineaProductoContratado.Inbound, "cus_SomontanoPrueba",
             TramoTrabajadoresActivos.De1A10, ModalidadSuscripcionAlta.Anual, ahora.AddDays(-10), ahora));
         await activo.SaveChangesAsync();
@@ -158,16 +183,26 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await using var db = _escenario.Propietario(_contrato.TenantId);
         var autor = _administradorTce = await db.Users.Where(u => u.Email == InboundDemoSeeder.EmailAdministradorTce)
             .Select(u => u.Id).SingleAsync();
+        var rol = await db.Roles.Where(r => r.Name == Roles.ControlAcceso).Select(r => r.Id).SingleAsync();
+        db.Users.Add(new ApplicationUser
+        {
+            Id = _porteroTce, TenantId = _contrato.TenantId, NombreCompleto = "Cuenta de portería",
+            UserName = "porteria@caemanager.local", NormalizedUserName = "PORTERIA@CAEMANAGER.LOCAL",
+        });
+        db.UserRoles.Add(new IdentityUserRole<Guid> { UserId = _porteroTce, RoleId = rol });
         var actividad = new ActividadCatalogo("prueba-equivalencia", "Mantenimiento de equipos");
         var tipo = new TipoDocumento("Formación de mantenimiento", null, false, 1, AmbitoAplicacion.Trabajador);
         var certificado = new TipoDocumento("Certificado de mantenimiento", null, false, 2, AmbitoAplicacion.Trabajador);
         var respaldo = new TipoDocumento("Respaldo de la excepción", null, false, 3, AmbitoAplicacion.Empresa);
+        var subida = new TipoDocumento("Formación de montaje", null, false, 4, AmbitoAplicacion.Trabajador);
         db.CatalogoActividades.Add(actividad);
-        db.TiposDocumento.AddRange(tipo, certificado, respaldo);
+        db.TiposDocumento.AddRange(tipo, certificado, respaldo, subida);
         await db.SaveChangesAsync();
 
         _plantilla = PlantillaRequisitos.ParaActividad(actividad);
         _requisito = _plantilla.AnadirRequisito(tipo, null, Atributos);
+        // El requisito anterior queda excluido para todos los sujetos por el «No aplica».
+        _tipoSubida = _plantilla.AnadirRequisito(subida, null, Atributos).TipoDocumentoId;
         db.PlantillasRequisitos.Add(_plantilla);
         var documentoRespaldo = Documento.DeEmpresa(_contrato.ClienteEmpresarialId, respaldo.Id, _hoy, VigenciaDocumento.NoCaduca, "respaldo.pdf");
         db.Documentos.Add(documentoRespaldo);
@@ -200,9 +235,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         // Una revocación vigente de otro Tenant TEC (Ribera) para el mismo Tenant TCE: el identificador ajeno de
         // RestablecerLecturaTenantTce. No toca el gate de lectura de Moncayo, que solo mira las revocaciones de Moncayo.
         await using var ribera = _escenario.Propietario(_otroTenant);
-        var usuarioRibera = await ribera.Users.IgnoreQueryFilters().Where(u => u.Email == InboundDemoSeeder.EmailUsuarioRibera)
+        _usuarioRibera = await ribera.Users.IgnoreQueryFilters().Where(u => u.Email == InboundDemoSeeder.EmailUsuarioRibera)
             .Select(u => u.Id).SingleAsync();
-        _revocacionAjena = RevocacionLecturaTenantTce.Revocar(_contrato.TenantId, usuarioRibera, ahora);
+        _revocacionAjena = RevocacionLecturaTenantTce.Revocar(_contrato.TenantId, _usuarioRibera, ahora);
         ribera.RevocacionesLecturaTenantTce.Add(_revocacionAjena);
         await ribera.SaveChangesAsync();
 
@@ -215,12 +250,13 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         return _datos.DisposeAsync();
     }
 
-    private CurrentUserServiceFalso Administrador() => new(_usuario, Roles.Administrador, _activo, papel: PapelActivo.TenantDeOrigen);
+    private static CurrentUserServiceFalso Administrador(Guid tenantId, Guid usuarioId) =>
+        new(usuarioId, Roles.Administrador, tenantId, papel: PapelActivo.TenantDeOrigen);
 
     [Fact]
     public async Task Las_funciones_ordinarias_no_distinguen_el_identificador_ajeno_del_inexistente()
     {
-        await using var db = _escenario.Runtime(new TenantActualAmbiental { TenantId = _activo }, Administrador());
+        await using var db = RuntimeComoAdministrador(_activo, _usuario);
         await db.Database.OpenConnectionAsync();
         var conexion = (NpgsqlConnection)db.Database.GetDbConnection();
         await using var identidad = new NpgsqlCommand(
@@ -238,9 +274,10 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         var antes = await ContarAsync(recuentos);
         antes.Should().NotBeEmpty("control positivo: el recuento ve las filas sembradas");
 
-        async Task ComprobarAsync(Guid ajeno, string sql, object? esperado = null)
+        async Task ComprobarAsync(Guid ajeno, string sql, object? esperado = null, string? estadoSql = null)
         {
             using var comprobaciones = new AssertionScope(sql);
+            string? mensaje = null;
             foreach (var id in new[] { ajeno, Guid.NewGuid() })
             {
                 await using var comando = new NpgsqlCommand(sql, conexion);
@@ -254,8 +291,18 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
                 comando.Parameters.AddWithValue("desde", _hoy.AddDays(-1));
                 comando.Parameters.AddWithValue("hasta", _hoy.AddDays(1));
                 comando.Parameters.AddWithValue("testigo", testigo);
-                // ExecuteScalar distingue cero filas (null) de una fila con NULL (DBNull).
-                (await comando.ExecuteScalarAsync()).Should().Be(esperado, "identificador {0}", id);
+                if (estadoSql is null)
+                {
+                    // ExecuteScalar distingue cero filas (null) de una fila con NULL (DBNull).
+                    (await comando.ExecuteScalarAsync()).Should().Be(esperado, "identificador {0}", id);
+                }
+                else
+                {
+                    var error = await Assert.ThrowsAsync<PostgresException>(() => comando.ExecuteScalarAsync());
+                    error.SqlState.Should().Be(estadoSql, "identificador {0}", id);
+                    mensaje ??= error.MessageText;
+                    error.MessageText.Should().Be(mensaje, "identificador {0}", id);
+                }
                 (await ContarAsync(recuentos)).Should().Equal(antes, "identificador {0}", id);
             }
         }
@@ -274,6 +321,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             "control: con el Tenant TCE que lo reservó, el testigo todavía da filas");
         antes = await ContarAsync(recuentos);
 
+        await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_reservar_lectura('Asignaciones', @id, NULL)", DBNull.Value);
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_autorizacion_del_contrato(@id)");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_documentos_autorizados(@id)");
         await ComprobarAsync(_contrato.Id, "SELECT 1 FROM public.app_inbound_archivo_autorizado(@id, @documento)");
@@ -283,6 +331,10 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         // app_operacion_inbound_amparada no va aquí: con una Asignación de Operación interna devuelve false para cualquier
         // llamante, así que el caso no podría fallar. Su frontera de Tenant la prueba FuncionAmparoInboundBajoRuntimeTests.
         await ComprobarAsync(_informacion.VersionVigente.Id, "SELECT 1 FROM public.app_inbound_tec_archivo_informacion_centro(@id)");
+        const string acuse = "SELECT public.app_inbound_tec_acusar_informacion_centro(@id, NULL, NULL)";
+        const string asignable = "SELECT 1 FROM public.app_inbound_tec_participacion_asignable(@id)";
+        await ComprobarAsync(_informacion.VersionVigente.Id, acuse, estadoSql: "P0002");
+        await ComprobarAsync(_contrato.Id, asignable);
 
         // Los listados no reciben un identificador. Se comprueba su resultado por la clave que exponen.
         await ComprobarAsync(_contrato.Id, """SELECT 1 FROM public.app_inbound_tec_contratos_vinculados() WHERE "ContratoAccesoId" = @id""");
@@ -294,15 +346,38 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         await ComprobarAsync(_informacion.VersionVigente.Id, """SELECT 1 FROM public.app_inbound_tec_informacion_centro() WHERE "VersionId" = @id""");
 
         // También se llama directamente a las funciones de decisión que el handler puede descartar antes de llegar al SQL.
-        await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tec_decidir_contrato(@id, true)", DBNull.Value);
+        const string decision = "SELECT public.app_inbound_tec_decidir_contrato(@id, true)";
+        await ComprobarAsync(_contratoPendiente, decision, DBNull.Value);
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_tce_decidir_asignacion(@id, @asignacion, true, false)", "NoEncontrada");
         await ComprobarAsync(_contrato.Id, "SELECT public.app_inbound_vincular_contrato_por_cif(@id, @version)", "SinCoincidencia");
         await ComprobarAsync(_documento.Id, "SELECT 1 FROM public.app_inbound_senalar('DocumentoSubido', @id)", 1);
+
+        // Los mismos identificadores sí sirven al Tenant TEC vinculado. Se revierten el acuse y la decisión.
+        await using var moncayo = RuntimeComoAdministrador(_asignacion.TenantId, _asignacion.AsignadaPorUsuarioId);
+        await using var ribera = RuntimeComoAdministrador(_otroTenant, _usuarioRibera);
+        (await LeerComoTecAsync(moncayo, asignable, _contrato.Id)).Should().Be(1);
+        (await LeerComoTecAsync(moncayo,
+            """SELECT 1 FROM public.app_inbound_tec_requerimientos() WHERE "ContratoAccesoId" = @id AND "TipoDocumentoId" = @tipo""",
+            _contrato.Id)).Should().Be(1);
+        (await LeerComoTecAsync(moncayo, acuse, _informacion.VersionVigente.Id)).Should().BeOfType<Guid>();
+        (await LeerComoTecAsync(ribera, decision, _contratoPendiente)).Should().Be("Activo");
     }
 
-    private CaeManagerDbContext RuntimeComoAdministradorTce() =>
-        _escenario.Runtime(new TenantActualAmbiental { TenantId = _contrato.TenantId },
-            new CurrentUserServiceFalso(_administradorTce, Roles.Administrador, _contrato.TenantId));
+    private CaeManagerDbContext RuntimeComoAdministrador(Guid tenantId, Guid usuarioId) =>
+        _escenario.Runtime(new TenantActualAmbiental { TenantId = tenantId }, Administrador(tenantId, usuarioId));
+
+    private async Task<object?> LeerComoTecAsync(CaeManagerDbContext db, string sql, Guid id)
+    {
+        await using var transaccion = await db.Database.BeginTransactionAsync();
+        await using var comando = new NpgsqlCommand(sql, (NpgsqlConnection)db.Database.GetDbConnection());
+        comando.Parameters.AddWithValue("id", id);
+        comando.Parameters.AddWithValue("tipo", _tipoSubida);
+        var resultado = await comando.ExecuteScalarAsync();
+        await transaccion.RollbackAsync();
+        return resultado;
+    }
+
+    private CaeManagerDbContext RuntimeComoAdministradorTce() => RuntimeComoAdministrador(_contrato.TenantId, _administradorTce);
 
     private async Task<int> LeerAsignacionesComoTceAsync(Guid testigo)
     {
@@ -323,20 +398,45 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         return Guid.Parse(testigo!);
     }
 
-    private sealed record Caso(Guid Ajeno, Func<Guid, object> Crear);
+    private sealed record Caso(Guid Ajeno, Error Esperado, Func<Guid, object> Crear);
+
+    private static readonly Dictionary<Type, string> Exclusiones = new()
+    {
+        [typeof(CambiarInterruptorCadenaInboundCommand)] = "Configura una cadena del Tenant actual por enumeración.",
+        [typeof(CrearOActualizarPlantillaCredencialCommand)] = "Plantilla única por Tenant. El Guid es de concurrencia.",
+        [typeof(RotarClaveFirmaCredencialesCommand)] = "Rota la clave vigente sin seleccionar una clave por identificador.",
+        [typeof(ContratarLineaInboundCommand)] = "Aprovisionamiento por Pagador TALVEG en Stripe, sin identificador de fila Inbound.",
+        [typeof(CorregirLineaInboundCommand)] = "Corrige la línea del Tenant de aprovisionamiento por Pagador TALVEG en Stripe.",
+        [typeof(DarDeBajaLineaInboundCommand)] = "Da de baja la línea del Tenant de aprovisionamiento sin parámetros.",
+        [typeof(MaterializarVeredictosInboundCommand)] = "Procesa los veredictos vencidos sin recibir identificadores.",
+        [typeof(DarConsentimientoLecturaCommand)] = "Recibe la versión del texto del consentimiento.",
+        [typeof(DarDeAltaEmpresaContratistaCommand)] = "Alta por CIF y razón social.",
+        [typeof(ImportarEmpresasContratistasCommand)] = "Importa filas de Empresas por CIF.",
+        [typeof(RegistrarEntradaCommand)] = "Sin capacidad de control en el Centro se rechaza antes de la búsqueda.",
+        [typeof(RegistrarSalidaCommand)] = "Sin capacidad de control en el Centro se rechaza antes de la búsqueda.",
+    };
 
     [Fact]
     public async Task Los_comandos_por_identificador_devuelven_el_mismo_error_sin_escribir()
     {
         var veredictoAjeno = await SembrarVeredictoAjenoAsync();
-        await using var servicios = ComponerAplicacion();
+        await using var tce = ComponerAplicacion(_contrato.TenantId, _administradorTce);
+        await using var servicios = ComponerAplicacion(_activo, _usuario);
+        await ComprobarLecturasAsync(tce, veredictoAjeno, esTce: true);
+        await ComprobarLecturasAsync(servicios, veredictoAjeno, esTce: false);
         await using var propietario = new NpgsqlConnection(_escenario.Cadena);
         await propietario.OpenAsync();
         await using var recuentos = PrepararRecuentos(propietario);
         var antes = await ContarAsync(recuentos);
         antes.Should().NotBeEmpty("control positivo: el recuento ve las filas sembradas");
         var casos = Casos(veredictoAjeno).ToArray();
-        casos.Select(c => c.Crear(c.Ajeno).GetType()).Should().OnlyHaveUniqueItems().And.HaveCount(55);
+        const string raiz = "CaeManager.Application.Inbound";
+        var comandos = typeof(CrearContratoAccesoCommand).Assembly.GetTypes()
+            .Where(t => t.Name.EndsWith("Command", StringComparison.Ordinal)
+                && (t.Namespace == raiz || t.Namespace?.StartsWith(raiz + ".", StringComparison.Ordinal) == true));
+        var cubiertos = casos.Select(c => c.Crear(c.Ajeno).GetType()).Concat(Exclusiones.Keys);
+        cubiertos.Should().OnlyHaveUniqueItems().And.BeEquivalentTo(comandos);
+        Exclusiones.Values.Should().OnlyContain(motivo => !string.IsNullOrWhiteSpace(motivo));
 
         async Task<(string Codigo, string Mensaje, TimeSpan? ReintentarTras)> EjecutarAsync(object comando)
         {
@@ -354,13 +454,49 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             using var comprobaciones = new AssertionScope(ajeno.GetType().Name);
             var error = await EjecutarAsync(ajeno);
             error.Should().Be(await EjecutarAsync(caso.Crear(Guid.NewGuid())));
-            // Un rechazo previo a la búsqueda que no depende del identificador también daría la misma respuesta a los
-            // dos: la puerta de línea, la capacidad, el papel y la concurrencia optimista se excluyen por su código. Un
-            // validador no llega aquí, porque ValidationBehavior lanza en vez de devolver un Result.
-            error.Codigo.Should().NotBe(ErroresPuertaLineaInbound.SinLineaInbound.Codigo)
-                .And.NotBe(AutorizacionInboundErrores.SinCapacidad.Codigo).And.NotContain("SoloAdministrador")
-                .And.NotContain("Concurren");
+            error.Codigo.Should().Be(caso.Esperado.Codigo);
         }
+    }
+
+    // Un segundo filtro puede ocultar la lectura de la primera fila: en DeshacerVeredicto, por ejemplo,
+    // otro autor también da NoEncontrado. La misma consulta debe ver la fila solo desde el Tenant TCE propietario.
+    private async Task ComprobarLecturasAsync(ServiceProvider servicios, Guid veredictoAjeno, bool esTce)
+    {
+        await using var ambito = servicios.CreateAsyncScope();
+        T Servicio<T>() where T : notnull => ambito.ServiceProvider.GetRequiredService<T>();
+        void Comprobar<T>(T? fila, Guid id) where T : EntidadConTenant =>
+            (fila?.Id).Should().Be(esTce ? id : null, "lectura de {0} desde {1}", typeof(T).Name, esTce ? "el Tenant TCE" : "Somontano");
+
+        Comprobar(await Servicio<IContratoAccesoRepository>().ObtenerPorIdAsync(_contrato.Id), _contrato.Id);
+        Comprobar(await Servicio<IActividadContratoRepository>().ObtenerPorIdAsync(_actividad.Id), _actividad.Id);
+        Comprobar(await Servicio<IExcepcionRequisitoRepository>().ObtenerPorIdAsync(_excepcion.Id), _excepcion.Id);
+        Comprobar(await Servicio<IEvidenciaInboundRepository>().ObtenerVigentePorIdAsync(_evidencia.Id, CancellationToken.None), _evidencia.Id);
+        Comprobar(await Servicio<IVeredictoInboundRepository>().ObtenerPorIdAsync(veredictoAjeno, CancellationToken.None), veredictoAjeno);
+        Comprobar(await Servicio<IPlantillaRequisitosRepository>().ObtenerPorIdAsync(_plantilla.Id), _plantilla.Id);
+        Comprobar(await Servicio<IEquivalenciaDocumentalRepository>().ObtenerPorIdAsync(_equivalencia.Id), _equivalencia.Id);
+        Comprobar(await Servicio<IAjusteRequisitoContratoRepository>().ObtenerPorIdAsync(_ajuste.Id), _ajuste.Id);
+        Comprobar(await Servicio<IDocumentoInformacionCentroRepository>().ObtenerConVersionesAsync(_informacion.Id), _informacion.Id);
+        Comprobar(await Servicio<ICredencialAccesoRepository>().ObtenerPorIdAsync(_credencial.Id), _credencial.Id);
+        // Emitir y regenerar exigen también una asignación confirmada en el contrato de la evidencia.
+        var asignaciones = await Servicio<IContratosAccesoQueryContext>().ListarAsignacionesConfirmadasAsync(
+            _asignacion.TenantId, null, _asignacion.TrabajadorId, CancellationToken.None);
+        asignaciones.Contains(new AsignacionIndividualConfirmada(_asignacion.TrabajadorId, _contrato.Id, _contrato.CentroId))
+            .Should().Be(esTce);
+        if (!esTce)
+        {
+            // DeclararPerfilTrabajador vuelve a comprobar la pertenencia al bloquear al Trabajador.
+            (await Servicio<IPerfilTrabajadorRepository>().ExisteTrabajadorDelTenantAsync(
+                _asignacion.TrabajadorId, CancellationToken.None)).Should().BeFalse();
+            (await ContratoAccesoAutorizacion.VisibleAsync(
+                _contrato.ClienteEmpresarialId, Servicio<IAlcanceDatosService>(), CancellationToken.None))
+                .Should().BeTrue("el ámbito efectivo del usuario debe permitir llegar a la búsqueda del Centro");
+            return;
+        }
+
+        // Con la cuenta visible bajo RLS, solo cambia el Tenant que se pide al directorio.
+        var directorio = Servicio<IDirectorioUsuariosService>();
+        (await directorio.EsCuentaActivaConRolAsync(_porteroTce, _contrato.TenantId, Roles.ControlAcceso)).Should().BeTrue();
+        (await directorio.EsCuentaActivaConRolAsync(_porteroTce, _activo, Roles.ControlAcceso)).Should().BeFalse();
     }
 
     private async Task<Guid> SembrarVeredictoAjenoAsync()
@@ -389,71 +525,123 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         var respaldo = _excepcion.DocumentoRespaldoId;
         var version = _plantilla.Version;
 
-        yield return new(c.CentroId, id => new CrearContratoAccesoCommand(c.ClienteEmpresarialId, id, c.EmpresaContratistaId, _hoy, null, null));
-        yield return new(c.Id, id => new ActualizarContratoAccesoCommand(id, null, "Revisión", c.Version));
-        yield return new(c.Id, id => new CancelarContratoAccesoCommand(id, c.Version));
-        yield return new(c.Id, id => new CerrarContratoAccesoCommand(id, _hoy, c.Version));
-        yield return new(c.Id, id => new EliminarContratoAccesoCommand(id, c.Version));
-        yield return new(c.Id, id => new RenovarContratoAccesoCommand(id, _hoy.AddYears(1), c.Version));
-        yield return new(c.Id, id => new FijarCondicionesContratoAccesoCommand(id, new(TipoContratoAcceso.Obra), c.Version));
-        yield return new(c.Id, id => new VincularComoEnContratoCommand(id, c.Version));
-        yield return new(c.Id, id => new VincularTenantContratistaCommand(id, c.Version));
-        yield return new(c.Id, id => new AnadirParticipacionContratoAccesoCommand(id, c.EmpresaContratistaId, _hoy, c.Version));
-        yield return new(c.Id, id => new AnularParticipacionContratoAccesoCommand(id, participacion, c.Version));
-        yield return new(c.Id, id => new RetirarParticipacionContratoAccesoCommand(id, participacion, _hoy, c.Version));
-        yield return new(c.Id, id => new AnadirActividadContratoCommand(id, _actividad.ActividadId));
-        yield return new(_actividad.Id, id => new QuitarActividadContratoCommand(id, _hoy, "Fin de trabajos", _actividad.Version));
-        yield return new(c.Id, id => new DecidirAsignacionTrabajadorCommand(id, _asignacion.Id, DecisionAsignacionTrabajador.Rechazar));
-        yield return new(c.Id, id => new MarcarNoAplicaRequisitoCommand(id, _requisito.Id, null, "Visita", "Ana Ruiz", "Directora", respaldo));
-        yield return new(_excepcion.Id, id => new EditarNoAplicaRequisitoCommand(id, _excepcion.Version, "Visita", "Ana Ruiz", "Directora", respaldo));
-        yield return new(c.Id, id => new RegistrarEvidenciaInboundCommand(id, _documento.Id, tipo, null, fechas));
-        yield return new(c.Id, id => new RegistrarVeredictoInboundCommand(id, _documento.Id, tipo, fechas));
-        yield return new(veredictoAjeno, id => new DeshacerVeredictoInboundCommand(id));
-        yield return new(_evidencia.Id, id => new RechazarEvidenciaInboundCommand(id,
-            CausaRechazoAcreditacion.DatosErroneos, "Datos incorrectos", _evidencia.Version));
-        yield return new(_evidencia.Id, id => new ValidarEvidenciaInboundCommand(id, fechas, _evidencia.Version));
+        yield return new(c.CentroId, ContratoAccesoErrores.CentroNoEncontrado,
+            id => new CrearContratoAccesoCommand(c.ClienteEmpresarialId, id, _empresaContratistaLocal, _hoy, null, null));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new ActualizarContratoAccesoCommand(id, null, "Revisión", c.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new CancelarContratoAccesoCommand(id, c.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new CerrarContratoAccesoCommand(id, _hoy, c.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new EliminarContratoAccesoCommand(id, c.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new RenovarContratoAccesoCommand(id, _hoy.AddYears(1), c.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new FijarCondicionesContratoAccesoCommand(id, new(TipoContratoAcceso.Obra), c.Version));
+        yield return new(c.Id, VinculoTenantContratistaErrores.NoEncontrado,
+            id => new VincularComoEnContratoCommand(id, c.Version));
+        yield return new(c.Id, VinculoTenantContratistaErrores.NoEncontrado,
+            id => new VincularTenantContratistaCommand(id, c.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new AnadirParticipacionContratoAccesoCommand(id, _empresaContratistaLocal, _hoy, c.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new AnularParticipacionContratoAccesoCommand(id, participacion, c.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new RetirarParticipacionContratoAccesoCommand(id, participacion, _hoy, c.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new AnadirActividadContratoCommand(id, _actividad.ActividadId));
+        yield return new(_actividad.Id, ActividadContratoErrores.NoEncontrada,
+            id => new QuitarActividadContratoCommand(id, _hoy, "Fin de trabajos", _actividad.Version));
+        yield return new(c.Id, DecisionAsignacionTrabajadorErrores.NoEncontrada,
+            id => new DecidirAsignacionTrabajadorCommand(id, _asignacion.Id, DecisionAsignacionTrabajador.Rechazar));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new MarcarNoAplicaRequisitoCommand(id, _requisito.Id, null, "Visita", "Ana Ruiz", "Directora", respaldo));
+        yield return new(_excepcion.Id, NoAplicaRequisitoErrores.NoEncontrado,
+            id => new EditarNoAplicaRequisitoCommand(id, _excepcion.Version, "Visita", "Ana Ruiz", "Directora", respaldo));
+        yield return new(c.Id, EvidenciaInboundErrores.NoEncontrada,
+            id => new RegistrarEvidenciaInboundCommand(id, _documento.Id, tipo, null, fechas));
+        yield return new(c.Id, EvidenciaInboundErrores.NoEncontrada,
+            id => new RegistrarVeredictoInboundCommand(id, _documento.Id, tipo, fechas));
+        yield return new(veredictoAjeno, VeredictoInboundErrores.NoEncontrado,
+            id => new DeshacerVeredictoInboundCommand(id));
+        yield return new(_evidencia.Id, EvidenciaInboundErrores.NoEncontrada,
+            id => new RechazarEvidenciaInboundCommand(id,
+                CausaRechazoAcreditacion.DatosErroneos, "Datos incorrectos", _evidencia.Version));
+        yield return new(_evidencia.Id, EvidenciaInboundErrores.NoEncontrada,
+            id => new ValidarEvidenciaInboundCommand(id, fechas, _evidencia.Version));
 
-        yield return new(c.CentroId, id => new CrearPlantillaRequisitosCommand(TipoPlantillaRequisitos.DeCentro, id));
-        yield return new(_plantilla.Id, id => new RetirarPlantillaRequisitosCommand(id, version));
-        yield return new(_plantilla.Id, id => new AnadirRequisitoAPlantillaCommand(id, tipo, null, Atributos, version));
-        yield return new(_plantilla.Id, id => new CrearRequisitoPropioCommand(id, "Certificado", AmbitoAplicacion.Trabajador, null, null, Atributos, version));
-        yield return new(_plantilla.Id, id => new EditarRequisitoPlantillaCommand(id, _requisito.Id, Atributos, version));
-        yield return new(_plantilla.Id, id => new RetirarRequisitoPlantillaCommand(id, _requisito.Id, version));
-        yield return new(_requisito.Id, id => new CrearEquivalenciaDocumentalCommand(tipo, id));
-        yield return new(_equivalencia.Id, id => new RetirarEquivalenciaDocumentalCommand(id, _equivalencia.Version));
-        yield return new(c.Id, id => new CrearAjusteRequisitoContratoCommand(id, _requisito.Id, Cambio, null, null, "Visita", _hoy, null));
-        yield return new(_ajuste.Id, id => new CambiarAjusteRequisitoContratoCommand(id, Cambio, null, "Visita", _hoy, null, _ajuste.Version));
-        yield return new(_ajuste.Id, id => new AcabarAjusteRequisitoContratoCommand(id, _hoy, _ajuste.Version));
-        yield return new(_ajuste.Id, id => new AnularAjusteRequisitoContratoCommand(id, "Duplicado", _ajuste.Version));
+        yield return new(c.CentroId, PlantillaRequisitosErrores.ReferenciaNoEncontrada,
+            id => new CrearPlantillaRequisitosCommand(TipoPlantillaRequisitos.DeCentro, id));
+        yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
+            id => new RetirarPlantillaRequisitosCommand(id, version));
+        yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
+            id => new AnadirRequisitoAPlantillaCommand(id, tipo, null, Atributos, version));
+        yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
+            id => new CrearRequisitoPropioCommand(id, "Certificado", AmbitoAplicacion.Trabajador, null, null, Atributos, version));
+        yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
+            id => new EditarRequisitoPlantillaCommand(id, _requisito.Id, Atributos, version));
+        yield return new(_plantilla.Id, PlantillaRequisitosErrores.NoEncontrada,
+            id => new RetirarRequisitoPlantillaCommand(id, _requisito.Id, version));
+        yield return new(_requisito.Id, EquivalenciaDocumentalErrores.RequisitoNoEncontrado,
+            id => new CrearEquivalenciaDocumentalCommand(tipo, id));
+        yield return new(_equivalencia.Id, EquivalenciaDocumentalErrores.NoEncontrada,
+            id => new RetirarEquivalenciaDocumentalCommand(id, _equivalencia.Version));
+        yield return new(c.Id, ContratoAccesoErrores.NoEncontrado,
+            id => new CrearAjusteRequisitoContratoCommand(id, _requisito.Id, Cambio, null, null, "Visita", _hoy, null));
+        yield return new(_ajuste.Id, AjusteRequisitoContratoErrores.NoEncontrado,
+            id => new CambiarAjusteRequisitoContratoCommand(id, Cambio, null, "Visita", _hoy, null, _ajuste.Version));
+        yield return new(_ajuste.Id, AjusteRequisitoContratoErrores.NoEncontrado,
+            id => new AcabarAjusteRequisitoContratoCommand(id, _hoy, _ajuste.Version));
+        yield return new(_ajuste.Id, AjusteRequisitoContratoErrores.NoEncontrado,
+            id => new AnularAjusteRequisitoContratoCommand(id, "Duplicado", _ajuste.Version));
 
-        yield return new(_autorizacion.Id, id => new AsignarTrabajadoresAutorizacionCommand(id, [trabajador], _autorizacion.Version));
-        yield return new(_autorizacion.Id, id => new RetirarTrabajadorAutorizacionCommand(id, trabajador, _autorizacion.Version));
-        yield return new(_autorizacion.Id, id => new RevocarAutorizacionLecturaCommand(id, _autorizacion.Version));
-        yield return new(trabajador, id => new ConcederAutorizacionLecturaCommand(c.TenantId, c.Id, true, _hoy, null, [id]));
-        yield return new(c.Id, id => new SubirDocumentoRequerimientoTecCommand(id, tipo, SujetoRequerimientoTec.Trabajador,
-            trabajador, _hoy, null, $"{_activo:N}/prueba.pdf", null));
-        yield return new(c.Id, id => new AsignarTrabajadorContratoAccesoCommand(id, c.CentroId, trabajador));
-        yield return new(c.Id, id => new AsignarTrabajadoresContratoAccesoCommand(id, c.CentroId, [trabajador]));
-        yield return new(_consentimientoAjeno, id => new RevocarConsentimientoLecturaCommand(id));
-        yield return new(_asignacion.Id, id => new RetirarTrabajadorContratoAccesoCommand(id));
-        yield return new(c.Id, id => new DecidirContratoAccesoTecCommand(id, DecisionContratoTec.Aceptar));
-        yield return new(_otroTenant, id => new DecidirTenantTceCommand(id, true));
-        yield return new(_revocacionAjena.Id, id => new RestablecerLecturaTenantTceCommand(c.TenantId, id));
-        yield return new(_otroTenant, id => new RevocarLecturaTenantTceCommand(id));
-        yield return new(trabajador, id => new DeclararPerfilTrabajadorCommand(id, "montador", [], [], "metal"));
+        yield return new(_autorizacion.Id, AutorizacionLecturaAutoridad.NoEncontrada,
+            id => new AsignarTrabajadoresAutorizacionCommand(id, [trabajador], _autorizacion.Version));
+        yield return new(_autorizacion.Id, AutorizacionLecturaAutoridad.NoEncontrada,
+            id => new RetirarTrabajadorAutorizacionCommand(id, trabajador, _autorizacion.Version));
+        yield return new(_autorizacion.Id, AutorizacionLecturaAutoridad.NoEncontrada,
+            id => new RevocarAutorizacionLecturaCommand(id, _autorizacion.Version));
+        yield return new(trabajador, AutorizacionLecturaAutoridad.TrabajadorNoEncontrado,
+            id => new ConcederAutorizacionLecturaCommand(c.TenantId, c.Id, true, _hoy, null, [id]));
+        yield return new(c.Id, SubirDocumentoRequerimientoTecErrores.RequisitoNoEncontrado,
+            id => new SubirDocumentoRequerimientoTecCommand(id, _tipoSubida, SujetoRequerimientoTec.Trabajador,
+                trabajador, _hoy, null, $"{_activo:N}/prueba.pdf", null));
+        yield return new(c.Id, DecisionesTenantTecErrores.ContratoNoEncontrado,
+            id => new AsignarTrabajadorContratoAccesoCommand(id, c.CentroId, trabajador));
+        yield return new(c.Id, DecisionesTenantTecErrores.ContratoNoEncontrado,
+            id => new AsignarTrabajadoresContratoAccesoCommand(id, c.CentroId, [trabajador]));
+        yield return new(_consentimientoAjeno, ConsentimientoLecturaErrores.SinConsentimiento,
+            id => new RevocarConsentimientoLecturaCommand(id));
+        yield return new(_asignacion.Id, DecisionesTenantTecErrores.AsignacionNoEncontrada,
+            id => new RetirarTrabajadorContratoAccesoCommand(id));
+        yield return new(_contratoPendiente, DecisionesTenantTecErrores.ContratoNoEncontrado,
+            id => new DecidirContratoAccesoTecCommand(id, DecisionContratoTec.Aceptar));
+        yield return new(_otroTenant, ConsentimientoLecturaErrores.SinContratoVinculado,
+            id => new DecidirTenantTceCommand(id, true));
+        yield return new(_revocacionAjena.Id, ConsentimientoLecturaErrores.SinRevocacion,
+            id => new RestablecerLecturaTenantTceCommand(c.TenantId, id));
+        yield return new(_otroTenant, ConsentimientoLecturaErrores.SinContratoVinculado,
+            id => new RevocarLecturaTenantTceCommand(id));
+        yield return new(trabajador, DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado,
+            id => new DeclararPerfilTrabajadorCommand(id, "montador", [], [], "metal"));
 
-        yield return new(_informacion.VersionVigente.Id, id => new AcusarInformacionCentroCommand(id, null, null));
-        yield return new(c.CentroId, id => new PublicarInformacionCentroCommand(id, "Normas", TipoInformacionCentro.InformacionRiesgos,
-            ModalidadAcuseInformacion.Leido, Pdf, "normas.pdf", _reservaGuardado));
-        yield return new(_informacion.Id, id => new PublicarVersionInformacionCentroCommand(id, Pdf, "normas.pdf", "Revisión",
-            _informacion.Version, _reservaGuardado));
-        yield return new(_asignacion.AsignadaPorUsuarioId, id => new AsignarCentrosControlAccesoCommand(id, [c.CentroId], []));
-        yield return new(trabajador, id => new EmitirCredencialCommand(_asignacion.TenantId, id));
-        yield return new(_credencial.Id, id => new RegenerarCredencialCommand(id, _credencial.Version));
-        yield return new(_credencial.Id, id => new RevocarCredencialCommand(id, MotivoRevocacionCredencial.PerdidaOExtravio, _credencial.Version));
-        // RegistrarEntradaCommand y RegistrarSalidaCommand no van aquí: sin la capacidad de controlar el acceso en ese Centro
-        // responden SinCapacidad antes de buscar nada, con el Centro ajeno y con el inexistente, y el caso no mediría la
-        // búsqueda por identificador.
+        yield return new(_informacion.VersionVigente.Id, InformacionCentroErrores.VersionNoEncontrada,
+            id => new AcusarInformacionCentroCommand(id, null, null));
+        yield return new(c.CentroId, InformacionCentroErrores.CentroNoEncontrado,
+            id => new PublicarInformacionCentroCommand(id, "Normas", TipoInformacionCentro.InformacionRiesgos,
+                ModalidadAcuseInformacion.Leido, Pdf, "normas.pdf", _reservaGuardado));
+        yield return new(_informacion.Id, InformacionCentroErrores.DocumentoNoEncontrado,
+            id => new PublicarVersionInformacionCentroCommand(id, Pdf, "normas.pdf", "Revisión",
+                _informacion.Version, _reservaGuardado));
+        yield return new(_porteroTce, ControlAccesoErrores.UsuarioNoValido,
+            id => new AsignarCentrosControlAccesoCommand(id, [c.CentroId], []));
+        yield return new(trabajador, CredencialAccesoErrores.NoEncontrada,
+            id => new EmitirCredencialCommand(_asignacion.TenantId, id));
+        yield return new(_credencial.Id, CredencialAccesoErrores.NoEncontrada,
+            id => new RegenerarCredencialCommand(id, _credencial.Version));
+        yield return new(_credencial.Id, CredencialAccesoErrores.NoEncontrada,
+            id => new RevocarCredencialCommand(id, MotivoRevocacionCredencial.PerdidaOExtravio, _credencial.Version));
     }
 
     // Desde la identidad propietaria también se ven inserciones y modificaciones en otros Tenants.
@@ -484,7 +672,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         return resultado;
     }
 
-    private ServiceProvider ComponerAplicacion()
+    private ServiceProvider ComponerAplicacion(Guid tenantId, Guid usuarioId)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -501,9 +689,9 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         builder.Services.AddSingleton(BaseDatosPostgresDePruebas.FirmanteContextoRls);
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddScoped<IClienteActivoSeleccionado, EscenarioInbound.SinSeleccion>();
-        builder.Services.AddSingleton<ICurrentUserService>(Administrador());
-        builder.Services.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = _activo });
-        builder.Services.AddSingleton<IActorAuditoria>(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuario)));
+        builder.Services.AddSingleton<ICurrentUserService>(Administrador(tenantId, usuarioId));
+        builder.Services.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = tenantId });
+        builder.Services.AddSingleton<IActorAuditoria>(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(usuarioId)));
         builder.Services.AddSingleton<IFirmanteCredencialAcceso>(new FirmanteDePrueba(_credencial, _contrato.CentroId));
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IEmailService>(new ArnesPilotoOutbound.EspiaDeCorreo());
