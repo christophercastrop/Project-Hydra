@@ -110,6 +110,14 @@ public class RotarClaveFirmaCredencialesCommandHandler(
         "La clave de firma de credenciales se rotó (actor {ActorId}, acción {Accion}, kid {Kid}) y la transacción no " +
         "guardó su fila de auditoría de plataforma. Registra la rotación a mano en la auditoría. ";
 
+    // Con una excepción no se sabe si el COMMIT llegó a confirmarse: la recuperación de la transacción puede agotar los
+    // reintentos con la confirmación aún en curso, o no poder determinar su estado. Registrarla a mano sin mirar antes
+    // podría duplicar la fila que la transacción sí guardó.
+    private const string TextoRotacionConAuditoriaIncierta =
+        "La clave de firma de credenciales se rotó (actor {ActorId}, acción {Accion}, kid {Kid}) y la transacción terminó " +
+        "con una excepción, así que no se sabe si guardó su fila de auditoría de plataforma. Comprueba en " +
+        "RegistrosAuditoriaPlataforma si existe la fila de ese kid antes de registrar la rotación a mano. ";
+
     public async Task<Result> Handle(RotarClaveFirmaCredencialesCommand request, CancellationToken cancellationToken)
     {
         // El validador ya lo exige en el pipeline; se repite porque el handler no debe depender de él para no rotar.
@@ -177,7 +185,7 @@ public class RotarClaveFirmaCredencialesCommandHandler(
         }
         catch (Exception ex) when (rotado)
         {
-            logger.LogCritical(TextoRotacionSinAuditoria + "{Diagnostico}",
+            logger.LogCritical(TextoRotacionConAuditoriaIncierta + "{Diagnostico}",
                 actorId, accion, kidNuevo, DiagnosticoExcepcion.Describir(ex));
             throw;
         }
