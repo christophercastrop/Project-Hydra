@@ -1009,6 +1009,42 @@ public class ContratoAccesoTests
         contrato.ContactoNombre.Should().HaveLength(ContratoAcceso.LongitudMaximaContactoNombre);
     }
 
+    // Revisión Codex 6.3, ronda 1: la misma regla de correo (CorreoDeContacto) que el validador y el handler del alta, con las
+    // mismas entradas que ContratoAccesoAutorizacionTests.CorreosNoValidos.
+    [Theory]
+    [InlineData("ana maria@empresa.example")]
+    [InlineData("ana@empresa .example")]
+    [InlineData("ana\tmaria@empresa.example")]
+    [InlineData("sin-arroba")]
+    [InlineData("@empresa.example")]
+    [InlineData("ana@")]
+    [InlineData("ana@@empresa.example")]
+    [InlineData("ana@empresa@example")]
+    public void EstablecerContacto_rechaza_un_correo_no_valido_sin_dejar_nada_a_medias(string correo)
+    {
+        var contrato = Contrato();
+
+        FluentActions.Invoking(() => contrato.EstablecerContacto("Javier", correo))
+            .Should().Throw<ArgumentException>().Which.ParamName.Should().Be("correo");
+        contrato.ContactoNombre.Should().BeNull("un correo no válido no deja el nombre escrito");
+        contrato.ContactoCorreo.Should().BeNull();
+    }
+
+    [Fact]
+    public void EstablecerContacto_mide_la_longitud_despues_de_recortar()
+    {
+        const string dominio = "@contratista.example";
+        var correoMaximo = new string('a', ContratoAcceso.LongitudMaximaContactoCorreo - dominio.Length) + dominio;
+        var contrato = Contrato();
+
+        contrato.EstablecerContacto("  " + new string('a', ContratoAcceso.LongitudMaximaContactoNombre) + " ", " " + correoMaximo + "  ");
+
+        contrato.ContactoNombre.Should().HaveLength(ContratoAcceso.LongitudMaximaContactoNombre);
+        contrato.ContactoCorreo.Should().Be(correoMaximo);
+        FluentActions.Invoking(() => Contrato().EstablecerContacto("Javier", " a" + correoMaximo + " "))
+            .Should().Throw<ArgumentException>("recortado, el correo no cabe en la columna");
+    }
+
     [Theory]
     [InlineData(EstadoContratoAcceso.Finalizado)]
     [InlineData(EstadoContratoAcceso.Cancelado)]

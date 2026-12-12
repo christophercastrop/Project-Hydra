@@ -195,6 +195,110 @@ public class ContratoAccesoAutorizacionTests
             .IsValid.Should().BeTrue();
     }
 
+    // Revisión Codex 6.3, ronda 1: validador, handler y dominio aplican la misma regla de correo (CorreoDeContacto) y miden
+    // las longitudes después de recortar. Cada entrada se prueba en las tres capas (la del dominio, en ContratoAccesoTests).
+    public static TheoryData<string> CorreosNoValidos => new()
+    {
+        "ana maria@empresa.example",
+        "ana@empresa .example",
+        "ana\tmaria@empresa.example",
+        "sin-arroba",
+        "@empresa.example",
+        "ana@",
+        "ana@@empresa.example",
+        "ana@empresa@example",
+    };
+
+    /// <summary>Un correo válido de exactamente <see cref="ContratoAcceso.LongitudMaximaContactoCorreo"/> caracteres.</summary>
+    private static string CorreoDeLongitudMaxima(int extra = 0) =>
+        new string('a', ContratoAcceso.LongitudMaximaContactoCorreo + extra - "@contratista.example".Length) + "@contratista.example";
+
+    [Theory]
+    [MemberData(nameof(CorreosNoValidos))]
+    public async Task Crear_con_un_correo_del_contacto_no_valido_falla_sin_guardar(string correo)
+    {
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: ContactoNombre, ContactoCorreo: correo), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.ContactoCorreoNoValido");
+        _repositorio.Contratos.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(CorreosNoValidos))]
+    public void El_validador_rechaza_un_correo_del_contacto_no_valido(string correo)
+    {
+        var errores = new CrearContratoAccesoCommandValidator()
+            .Validate(new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: ContactoNombre, ContactoCorreo: correo))
+            .Errors;
+
+        var error = errores.Should().ContainSingle().Subject;
+        error.PropertyName.Should().Be(nameof(CrearContratoAccesoCommand.ContactoCorreo));
+        error.ErrorMessage.Should().Be(ContratoAccesoErrores.ContactoCorreoNoValido.Mensaje);
+    }
+
+    [Fact]
+    public async Task Crear_mide_la_longitud_del_contacto_despues_de_recortar()
+    {
+        var nombre = "  " + new string('a', ContratoAcceso.LongitudMaximaContactoNombre) + " ";
+        var correo = " " + CorreoDeLongitudMaxima() + "  ";
+
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: nombre, ContactoCorreo: correo), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue("recortados, nombre y correo caben justo en sus columnas");
+        var guardado = _repositorio.Contratos.Should().ContainSingle().Subject;
+        guardado.ContactoNombre.Should().HaveLength(ContratoAcceso.LongitudMaximaContactoNombre);
+        guardado.ContactoCorreo.Should().HaveLength(ContratoAcceso.LongitudMaximaContactoCorreo);
+    }
+
+    [Fact]
+    public async Task Crear_con_un_correo_valido_que_recortado_no_cabe_falla_por_longitud()
+    {
+        var resultado = await Crear(AlcanceSinAcceso(_cliente.Id)).Handle(
+            new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: ContactoNombre, ContactoCorreo: " " + CorreoDeLongitudMaxima(extra: 1) + " "), CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.ContactoCorreoDemasiadoLargo");
+        _unitOfWork.VecesGuardado.Should().Be(0);
+    }
+
+    [Fact]
+    public void El_validador_mide_la_longitud_del_contacto_despues_de_recortar()
+    {
+        var nombre = "  " + new string('a', ContratoAcceso.LongitudMaximaContactoNombre) + " ";
+        var correo = " " + CorreoDeLongitudMaxima() + "  ";
+
+        new CrearContratoAccesoCommandValidator()
+            .Validate(new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: nombre, ContactoCorreo: correo))
+            .IsValid.Should().BeTrue("los espacios de los extremos no cuentan: el dominio guarda el valor recortado");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void El_validador_rechaza_un_contacto_que_recortado_no_cabe(bool nombreLargo)
+    {
+        var nombre = nombreLargo ? " " + new string('a', ContratoAcceso.LongitudMaximaContactoNombre + 1) + " " : ContactoNombre;
+        var correo = nombreLargo ? ContactoCorreo : " " + CorreoDeLongitudMaxima(extra: 1) + " ";
+
+        var error = new CrearContratoAccesoCommandValidator()
+            .Validate(new CrearContratoAccesoCommand(_cliente.Id, _centro.Id, _contratista.Id, Inicio, null, null,
+                ContactoNombre: nombre, ContactoCorreo: correo))
+            .Errors.Should().ContainSingle().Subject;
+
+        error.PropertyName.Should().Be(nombreLargo
+            ? nameof(CrearContratoAccesoCommand.ContactoNombre) : nameof(CrearContratoAccesoCommand.ContactoCorreo));
+        error.ErrorMessage.Should().Be(nombreLargo
+            ? ContratoAccesoErrores.ContactoNombreDemasiadoLargo.Mensaje : ContratoAccesoErrores.ContactoCorreoDemasiadoLargo.Mensaje);
+    }
+
     [Fact]
     public async Task Crear_con_un_Cliente_empresarial_fuera_de_alcance_responde_no_encontrado_sin_guardar()
     {

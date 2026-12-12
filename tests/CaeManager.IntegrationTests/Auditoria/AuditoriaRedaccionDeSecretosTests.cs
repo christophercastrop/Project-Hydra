@@ -8,6 +8,7 @@ using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.DocumentosIa;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Integraciones;
 using CaeManager.Domain.Plantillas;
 using CaeManager.Domain.Trabajadores;
@@ -1113,6 +1114,59 @@ public class AuditoriaRedaccionDeSecretosTests : IAsyncLifetime
             cambio.DatosDespues.Should().NotContain(dato);
         }
         cambio.DatosDespues.Should().Contain("\"ContactoCorreo\":\"***\"");
+    }
+
+    /// <summary>
+    /// B-06: el contacto de la Empresa contratista del contrato de acceso (nombre y correo) es un dato personal de un tercero
+    /// y se enmascara en la fila de auditoría persistida, en el alta y en un cambio posterior (revisión Codex 6.3 de la PR #528:
+    /// la prueba de dominio solo mira la declaración de <see cref="IPropiedadesSensiblesAuditoria"/>). Señuelos en ASCII sin
+    /// caracteres que System.Text.Json escape, para que el NotContain observe de verdad.
+    /// </summary>
+    [Fact]
+    public async Task El_contacto_del_contrato_de_acceso_no_aparece_en_claro_ni_al_darlo_de_alta_ni_al_cambiarlo()
+    {
+        const string nombre = "CONTACTO-CONTRATISTA-no-debe-aparecer";
+        const string correo = "contacto.contratista@no-debe-aparecer.example";
+        const string nuevoNombre = "CONTACTO-CONTRATISTA-NUEVO-no-debe-aparecer";
+        const string nuevoCorreo = "contacto.nuevo@no-debe-aparecer.example";
+        string[] personales = [nombre, correo, nuevoNombre, nuevoCorreo];
+        Guid contratoId;
+        await using (var contexto = CrearContexto())
+        {
+            var cliente = Empresa.CrearComoCliente("Cliente del contrato de acceso", "B12345674", false, null, null);
+            var contratista = new Empresa("Empresa contratista del contrato", "B10380186");
+            contexto.Empresas.AddRange(cliente, contratista);
+            await contexto.SaveChangesAsync();
+            var centro = new Centro(cliente.Id, cliente.Id, "Centro del contrato de acceso");
+            contexto.Centros.Add(centro);
+            await contexto.SaveChangesAsync();
+
+            var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, new DateOnly(2026, 12, 1), null, null);
+            contrato.EstablecerContacto(nombre, correo);
+            contratoId = contrato.Id;
+            contexto.ContratosAcceso.Add(contrato);
+            await contexto.SaveChangesAsync();
+        }
+
+        var alta = await ObtenerRegistroAsync(nameof(ContratoAcceso));
+        foreach (var dato in personales) alta.DatosDespues.Should().NotContain(dato);
+        alta.DatosDespues.Should().Contain("\"ContactoNombre\":\"***\"").And.Contain("\"ContactoCorreo\":\"***\"");
+        alta.DatosDespues.Should().Contain(contratoId.ToString(), "la fila es la del contrato, no otra sin el contacto");
+
+        await using (var contexto = CrearContexto())
+        {
+            var contrato = await contexto.ContratosAcceso.SingleAsync(c => c.Id == contratoId);
+            contrato.EstablecerContacto(nuevoNombre, nuevoCorreo);
+            await contexto.SaveChangesAsync();
+        }
+
+        var cambio = await ObtenerRegistroDeModificacionAsync(nameof(ContratoAcceso));
+        foreach (var dato in personales)
+        {
+            cambio.DatosAntes.Should().NotContain(dato);
+            cambio.DatosDespues.Should().NotContain(dato);
+        }
+        cambio.DatosDespues.Should().Contain("\"ContactoNombre\":\"***\"").And.Contain("\"ContactoCorreo\":\"***\"");
     }
 
     /// <summary>

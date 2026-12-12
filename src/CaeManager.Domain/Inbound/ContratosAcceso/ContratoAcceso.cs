@@ -413,8 +413,9 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
 
     /// <summary>
     /// Fija el contacto de la Empresa contratista del alta (<see cref="ContactoNombre"/> y <see cref="ContactoCorreo"/>), los
-    /// dos a la vez y recortados. Solo en un contrato abierto, como <see cref="FijarPaisEmpresaContratista"/>. No valida el
-    /// formato del correo más allá de que no esté en blanco: lo hace el validador del comando, en la frontera.
+    /// dos a la vez y recortados. Solo en un contrato abierto, como <see cref="FijarPaisEmpresaContratista"/>. El correo ha de
+    /// cumplir <see cref="CorreoDeContacto.TieneFormatoValido"/>, la misma regla que aplican el validador y el handler del
+    /// comando; las longitudes se miden, como allí, sobre el valor recortado.
     /// </summary>
     public void EstablecerContacto(string nombre, string correo)
     {
@@ -423,6 +424,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
         // Se normalizan los dos antes de asignar: si uno no vale, el contrato no queda con el contacto a medias.
         var nombreNormalizado = NormalizarContacto(nombre, LongitudMaximaContactoNombre, nameof(nombre));
         var correoNormalizado = NormalizarContacto(correo, LongitudMaximaContactoCorreo, nameof(correo));
+        if (!CorreoDeContacto.TieneFormatoValido(correoNormalizado))
+            throw new ArgumentException("El correo del contacto de la Empresa contratista no es una dirección válida.", nameof(correo));
         ContactoNombre = nombreNormalizado;
         ContactoCorreo = correoNormalizado;
     }

@@ -39,7 +39,7 @@
         else
         {
             <div>
-                <CampoSelect Etiqueta="@Textos["AltaEmpresaEtiqueta"]" Valor="@_empresaId" ValorChanged="v => { _empresaId = v; _errores.Remove(nameof(CrearContratoAccesoCommand.EmpresaContratistaId)); }">
+                <CampoSelect Etiqueta="@Textos["AltaEmpresaEtiqueta"]" Valor="@_empresaId" ValorChanged="v => { ElegirEmpresa(v); _errores.Remove(nameof(CrearContratoAccesoCommand.EmpresaContratistaId)); }">
                     <option value="">@Textos["AltaEmpresaElegir"]</option>
                     @foreach (var empresa in _empresas)
                     {
@@ -355,6 +355,21 @@
         return !_avisoAltaEmpresaSinTerminar;
     }
 
+    // El contacto es de la Empresa contratista elegida: si se cambia una Empresa contratista ya elegida por otra (en el selector,
+    // o al dar de alta o reutilizar otra por su CIF), el nombre y el correo escritos para la anterior se vacían, para que el
+    // contrato de la nueva no se guarde con la persona de contacto de la anterior. Lo escrito antes de elegir ninguna se conserva.
+    private void ElegirEmpresa(string empresaId)
+    {
+        if (EmpresaElegida && empresaId != _empresaId)
+        {
+            _contactoNombre = _contactoCorreo = string.Empty;
+            _errores.Remove(nameof(CrearContratoAccesoCommand.ContactoNombre));
+            _errores.Remove(nameof(CrearContratoAccesoCommand.ContactoCorreo));
+        }
+
+        _empresaId = empresaId;
+    }
+
     // La Empresa contratista dada de alta (o la que ya tenía ese CIF) entra en la lista, queda elegida y se continúa al paso 2.
     private async Task EmpresaDadaDeAltaAsync(EmpresaContratistaDadaDeAlta empresa)
     {
@@ -362,7 +377,7 @@
             _empresas = [.. _empresas.Append(new EmpresaContratistaOpcionDto(empresa.Id, empresa.RazonSocial, empresa.Cif))
                 .OrderBy(e => e.RazonSocial, StringComparer.CurrentCulture).ThenBy(e => e.Id)];
 
-        _empresaId = empresa.Id.ToString();
+        ElegirEmpresa(empresa.Id.ToString());
         _avisoAltaEmpresaSinTerminar = false;
         _errores.Remove(nameof(CrearContratoAccesoCommand.EmpresaContratistaId));
         Toasts.Mostrar(Textos[empresa.Reutilizada ? "AltaEmpresaReutilizada" : "AltaEmpresaCreada", empresa.RazonSocial], TonoToast.Exito);

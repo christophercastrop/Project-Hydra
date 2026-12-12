@@ -1232,6 +1232,105 @@ public class ContratosAccesoPantallasTests : BunitContext
         comando.EmpresaContratistaId.Should().Be(EmpresaId);
     }
 
+    // Revisión Codex 6.3 de la PR #528: el contacto es de la Empresa contratista elegida. Si se cambia por otra, el nombre y el
+    // correo escritos para la anterior se vacían, también cuando la nueva se da de alta o se reutiliza por su CIF y el cajón
+    // continúa solo al paso 2; si no, el contrato de la nueva se guardaría con la persona de contacto de la anterior.
+    // CampoTexto no repinta el atributo value con lo tecleado (solo cuando el padre cambia el valor por su cuenta), así que el
+    // marcado no dice qué contacto tiene el cajón: lo dicen «Dar de alta contrato de acceso», que se desactiva sin el contacto
+    // completo, y el comando que se envía.
+    // Del paso en que esté al paso 2 con Centro y fecha de inicio: todo lo obligatorio del alta, salvo quizá el contacto.
+    private static async Task CompletarPaso2Async(IRenderedComponent<ContratosAccesoLista> cut)
+    {
+        if (!cut.Markup.Contains("Tipo de contrato", StringComparison.Ordinal))
+        {
+            await BotonPie(cut, "Continuar").ClickAsync(new MouseEventArgs());
+            cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato"), TimeSpan.FromSeconds(5));
+        }
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = CentroId.ToString() });
+        await cut.FindAll("input[data-campo-fecha]")[0].InputAsync(new ChangeEventArgs { Value = "01/12/2026" });
+    }
+
+    [Fact]
+    public async Task Cambiar_de_Empresa_contratista_en_el_selector_vacia_el_contacto_de_la_anterior()
+    {
+        var mediador = new MediadorDePrueba
+        {
+            EmpresasContratistas =
+            [
+                new EmpresaContratistaOpcionDto(EmpresaId, "Montajes Moncayo S.L.", "B12345674"),
+                new EmpresaContratistaOpcionDto(EmpresaNuevaId, "Andamios Aragón S.L.", "B10380186"),
+            ],
+        };
+        var cut = await AbrirAltaAsync(mediador);
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await EscribirContactoAsync(cut, 0, "Javier Lacasa Pérez");
+        await EscribirContactoAsync(cut, 1, "administracion@montajesmoncayo.example");
+
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaNuevaId.ToString() });
+        await CompletarPaso2Async(cut);
+
+        BotonPie(cut, "Dar de alta contrato de acceso").HasAttribute("disabled").Should().BeTrue(
+            "el contacto de Montajes Moncayo no pasa a Andamios Aragón: falta el de la Empresa contratista elegida");
+
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Atrás").ClickAsync(new MouseEventArgs());
+        await EscribirContactoAsync(cut, 0, "Lucía Andrés Gil");
+        await EscribirContactoAsync(cut, 1, "lucia@andamiosaragon.example");
+        await BotonPie(cut, "Dar de alta contrato de acceso").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        var comando = mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Single();
+        comando.EmpresaContratistaId.Should().Be(EmpresaNuevaId);
+        comando.ContactoNombre.Should().Be("Lucía Andrés Gil");
+        comando.ContactoCorreo.Should().Be("lucia@andamiosaragon.example");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dar_de_alta_o_reutilizar_otra_Empresa_contratista_por_su_CIF_vacia_el_contacto_de_la_anterior(bool reutilizada)
+    {
+        var mediador = new MediadorDePrueba
+        {
+            RespuestaAltaEmpresa = Result.Exito(
+                new EmpresaContratistaDadaDeAlta(EmpresaNuevaId, "Andamios Aragón S.L.", "B10380186", Reutilizada: reutilizada)),
+        };
+        var cut = await AbrirAltaAsync(mediador);
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await EscribirContactoAsync(cut, 0, "Javier Lacasa Pérez");
+        await EscribirContactoAsync(cut, 1, "administracion@montajesmoncayo.example");
+
+        await EscribirEnAltaEmpresaAsync(cut, 0, "B10380186");
+        await EscribirEnAltaEmpresaAsync(cut, 1, "Andamios Aragón S.L.");
+        cut.WaitForAssertion(() => BotonAltaEmpresa(cut).HasAttribute("disabled").Should().BeFalse(), TimeSpan.FromSeconds(5));
+        await BotonAltaEmpresa(cut).ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Tipo de contrato", "continúa solo al paso 2"), TimeSpan.FromSeconds(5));
+        await CompletarPaso2Async(cut);
+
+        BotonPie(cut, "Dar de alta contrato de acceso").HasAttribute("disabled").Should().BeTrue(
+            "el contacto de Montajes Moncayo no pasa a Andamios Aragón: falta el de la Empresa contratista elegida");
+        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Atrás").ClickAsync(new MouseEventArgs());
+        cut.Find("select").GetAttribute("value").Should().Be(EmpresaNuevaId.ToString());
+    }
+
+    [Fact]
+    public async Task El_contacto_escrito_antes_de_elegir_la_Empresa_contratista_se_conserva_al_elegirla()
+    {
+        var mediador = new MediadorDePrueba();
+        var cut = await AbrirAltaAsync(mediador);
+        await EscribirContactoAsync(cut, 0, "Javier Lacasa Pérez");
+        await EscribirContactoAsync(cut, 1, "administracion@montajesmoncayo.example");
+
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = EmpresaId.ToString() });
+        await CompletarPaso2Async(cut);
+        await BotonPie(cut, "Dar de alta contrato de acceso").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        var comando = mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Single();
+        comando.EmpresaContratistaId.Should().Be(EmpresaId);
+        comando.ContactoNombre.Should().Be("Javier Lacasa Pérez", "no había otra Empresa contratista elegida de la que fuera");
+        comando.ContactoCorreo.Should().Be("administracion@montajesmoncayo.example");
+    }
+
     [Fact]
     public void Los_textos_del_contacto_estan_en_es_y_ca_sin_jerga_interna()
     {
@@ -1248,6 +1347,33 @@ public class ContratosAccesoPantallasTests : BunitContext
         }
 
         recursos.GetString("AltaContactoNombre", System.Globalization.CultureInfo.GetCultureInfo("ca-ES")).Should().Be("Nom i cognoms");
+    }
+
+    // Revisión Codex 6.3 de la PR #528: GetString(clave, ca-ES) cae al recurso neutro si falta la clave catalana. Aquí se lee
+    // solo el conjunto ca-ES (tryParents: false), y cada clave nueva o cambiada ha de estar en él, con su texto catalán y
+    // distinto del castellano.
+    [Fact]
+    public void Cada_texto_del_contacto_tiene_su_traduccion_catalana_propia()
+    {
+        var recursos = new System.Resources.ResourceManager(typeof(TextosContratosAcceso));
+        var catalan = recursos.GetResourceSet(System.Globalization.CultureInfo.GetCultureInfo("ca-ES"), createIfNotExists: true, tryParents: false);
+        var neutro = recursos.GetResourceSet(System.Globalization.CultureInfo.InvariantCulture, createIfNotExists: true, tryParents: false);
+        catalan.Should().NotBeNull("el ensamblado satélite ca-ES existe");
+        neutro.Should().NotBeNull();
+
+        var esperados = new Dictionary<string, string>
+        {
+            ["AltaContactoTitulo"] = "Contacte de l'Empresa contractista",
+            ["AltaContactoNombre"] = "Nom i cognoms",
+            ["AltaContactoCorreo"] = "Correu",
+            ["AltaContactoAyuda"] = "Obligatori sempre.",
+            ["AltaMotivoGuardar"] = "Per donar d'alta calen una Empresa contractista amb el seu contacte, un Centre i la data d'inici.",
+        };
+        foreach (var (clave, texto) in esperados)
+        {
+            catalan!.GetString(clave).Should().Be(texto, $"{clave} está traducida en el recurso ca-ES, sin caer al neutro");
+            catalan.GetString(clave).Should().NotBe(neutro!.GetString(clave), $"{clave} en catalán no es el texto castellano");
+        }
     }
 
     [Fact]
