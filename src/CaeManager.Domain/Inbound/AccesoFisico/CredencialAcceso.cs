@@ -130,6 +130,10 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
         if (Estado != EstadoCredencialAcceso.Emitida)
             throw new InvalidOperationException("Solo una credencial emitida se regenera.");
 
+        ExigirOrdenTemporal(momentoUtc);
+        if (Serie == int.MaxValue)
+            throw new InvalidOperationException("La serie de la credencial no admite una siguiente.");
+
         Serie++;
         SujetoNombre = nombre.Trim();
         SujetoDocumentoIdentidad = LimpiarDocumento(documentoIdentidad);
@@ -146,9 +150,12 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
         if (Estado != EstadoCredencialAcceso.Emitida)
             throw new InvalidOperationException("Solo una credencial emitida se revoca.");
 
+        // Una credencial perdida se revoca siempre (DECISION_LOG): si el reloj retrocedió tras emitir o regenerar la serie
+        // vigente, la revocación no falla y se fecha en el instante de esa serie, nunca antes.
+        var serieVigenteDesde = RegeneradaEnUtc ?? EmitidaEnUtc;
         Estado = EstadoCredencialAcceso.Revocada;
         MotivoRevocacion = motivo;
-        RevocadaEnUtc = momentoUtc;
+        RevocadaEnUtc = momentoUtc < serieVigenteDesde ? serieVigenteDesde : momentoUtc;
         RevocadaPorUsuarioId = usuarioId;
         _accionesAuditoria.Enqueue(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada);
     }
@@ -158,9 +165,16 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
     {
         if (Estado != EstadoCredencialAcceso.Emitida)
             throw new InvalidOperationException("Solo una credencial emitida caduca.");
+        ExigirOrdenTemporal(momentoUtc);
 
         Estado = EstadoCredencialAcceso.Caducada;
         CaducadaEnUtc = momentoUtc;
+    }
+
+    private void ExigirOrdenTemporal(DateTime momentoUtc)
+    {
+        if (momentoUtc < (RegeneradaEnUtc ?? EmitidaEnUtc))
+            throw new ArgumentException("El cambio no puede ser anterior a la emisión de la serie vigente.", nameof(momentoUtc));
     }
 
     private static void ValidarSujeto(string nombre, string? documentoIdentidad)
