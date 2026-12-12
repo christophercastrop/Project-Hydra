@@ -1,5 +1,4 @@
 using CaeManager.Application.Inbound.ConsentimientoLectura;
-using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
@@ -64,7 +63,7 @@ public partial class ConsentimientoLecturaCommandsBajoRuntimeTests
         (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => RevocarGlobal(c, u, t).Handle(antigua, default)))
             .EsExitoso.Should().BeTrue();
         await NoLeeAsync("C1 se revocó");
-        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(new DarConsentimientoLecturaCommand("v1"), default)))
+        (await EjecutarAsync(_tec.Id, _usuarioTec, (c, u, t) => Dar(c, u, t).Handle(Solicitud(), default)))
             .EsExitoso.Should().BeTrue();
         var nuevo = await ConsentimientoVigenteAsync();
         nuevo.Should().NotBe(antigua.ConsentimientoId);
