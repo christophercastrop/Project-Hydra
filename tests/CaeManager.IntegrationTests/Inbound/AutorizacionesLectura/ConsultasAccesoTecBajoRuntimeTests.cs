@@ -119,10 +119,16 @@ public abstract class EscenarioAccesoInbound : IAsyncLifetime
             var correo = $"{sesion.Usuario:N}@caemanager.local";
             db.Users.Add(new ApplicationUser
             {
-                Id = sesion.Usuario, TenantId = sesion.Id, NombreCompleto = "Usuario de prueba",
-                UserName = correo, NormalizedUserName = correo.ToUpperInvariant(),
-                Email = correo, NormalizedEmail = correo.ToUpperInvariant(), EmailConfirmed = true,
-                SecurityStamp = Guid.NewGuid().ToString(), ConcurrencyStamp = Guid.NewGuid().ToString()
+                Id = sesion.Usuario,
+                TenantId = sesion.Id,
+                NombreCompleto = "Usuario de prueba",
+                UserName = correo,
+                NormalizedUserName = correo.ToUpperInvariant(),
+                Email = correo,
+                NormalizedEmail = correo.ToUpperInvariant(),
+                EmailConfirmed = true,
+                SecurityStamp = Guid.NewGuid().ToString(),
+                ConcurrencyStamp = Guid.NewGuid().ToString()
             });
             db.UserRoles.Add(new IdentityUserRole<Guid> { UserId = sesion.Usuario, RoleId = roles[sesion.Rol] });
         }
