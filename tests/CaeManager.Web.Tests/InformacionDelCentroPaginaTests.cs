@@ -282,6 +282,17 @@ public class InformacionDelCentroPaginaTests : BunitContext
     }
 
     [Fact]
+    public async Task Sin_documentos_publicados_muestra_el_estado_vacio_sin_aviso_de_vista_previa()
+    {
+        _servicio.Documentos = [];
+
+        var cut = await CargadaAsync();
+
+        cut.Markup.Should().Contain("Ningún Centro ha publicado información");
+        cut.FindAll("[data-pieza=aviso-vista-previa]").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Si_la_lectura_falla_lo_dice_y_ofrece_reintentar()
     {
         _servicio.Documentos = null;
@@ -289,6 +300,7 @@ public class InformacionDelCentroPaginaTests : BunitContext
         var cut = await CargadaAsync();
 
         cut.Markup.Should().Contain("No se pudo cargar la información del Centro");
+        cut.FindAll("[data-pieza=aviso-vista-previa]").Should().BeEmpty();
         cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Reintentar");
         cut.FindAll("table").Should().BeEmpty();
     }

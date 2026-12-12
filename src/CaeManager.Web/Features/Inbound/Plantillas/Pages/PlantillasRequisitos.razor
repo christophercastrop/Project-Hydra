@@ -179,7 +179,7 @@
                                                 <Badge Tono="PlantillaRequisitosUi.TonoOrigen(r.Origen)" Tamano="TamanoBadge.Pequeno">@Textos[PlantillaRequisitosUi.ClaveOrigen(r.Origen)]</Badge>
                                                 @if (legal)
                                                 {
-                                                    @* shortcut: sin backend, cablear cuando entre B-16 («No aplica» con respaldo y vencimiento; nunca sobre un requisito legal N1). *@
+                                                    @* shortcut: esta pantalla no marca «No aplica», solo avisa de que un requisito legal N1 no lo admite. El «No aplica» con respaldo y vencimiento (B-16, ya en main) se marca por contrato de acceso, en PanelRequerimientosContrato. *@
                                                     <span class="pl-cand">@Textos["LegalNoAdmiteNoAplica"]</span>
                                                 }
                                             </td>
