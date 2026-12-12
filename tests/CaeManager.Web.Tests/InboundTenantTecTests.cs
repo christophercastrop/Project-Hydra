@@ -112,6 +112,50 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task Requerimientos_ofrece_el_enlace_a_firmar_la_informacion_del_Centro_y_lleva_a_su_pantalla()
+    {
+        UsarSinBackend();
+
+        var cut = Render<Requerimientos>();
+        var enlace = cut.Find("[data-accion=firmar-informacion-centro]");
+
+        enlace.TextContent.Trim().Should().Be("Firmar información del Centro");
+        await enlace.ClickAsync(new MouseEventArgs());
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith("/inbound/informacion-centro-tec");
+    }
+
+    [Fact]
+    public void Requerimientos_no_ofrece_la_entrada_a_la_informacion_del_Centro_con_encargo_de_administracion_no_pleno()
+    {
+        UsarSinBackend();
+        var porEncargo = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim(CaeManager.Web.Services.RolEfectivoDelWorkspaceMiddleware.TipoClaimEncargoAdministracion, "1")],
+            "prueba"));
+
+        var cut = Render<Requerimientos>(p => p.AddCascadingValue(
+            Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(porEncargo))));
+
+        cut.FindAll("[data-accion=firmar-informacion-centro]").Should().BeEmpty("el área entera queda fuera del encargo no pleno");
+        cut.Find("h1").TextContent.Should().Contain("Requerimientos");
+    }
+
+    [Fact]
+    public void Requerimientos_ofrece_la_entrada_a_la_informacion_del_Centro_con_encargo_pleno()
+    {
+        UsarSinBackend();
+        var pleno = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [
+                new System.Security.Claims.Claim(CaeManager.Web.Services.RolEfectivoDelWorkspaceMiddleware.TipoClaimEncargoAdministracion, "1"),
+                new System.Security.Claims.Claim(CaeManager.Web.Services.RolEfectivoDelWorkspaceMiddleware.TipoClaimEncargoPleno, "1"),
+            ],
+            "prueba"));
+
+        var cut = Render<Requerimientos>(p => p.AddCascadingValue(
+            Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(pleno))));
+
+        cut.FindAll("[data-accion=firmar-informacion-centro]").Should().ContainSingle();
+    }
+    [Fact]
     public void Requerimientos_pinta_pestañas_por_Cliente_empresarial_franja_de_estados_y_las_acciones_de_cada_fila()
     {
         Services.AddScoped<IRequerimientosTenantTec>(_ => new RequerimientosDoble(true, Datos()));
