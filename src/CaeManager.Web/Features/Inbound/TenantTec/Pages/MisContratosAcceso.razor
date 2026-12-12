@@ -96,7 +96,8 @@
                             @foreach (var c in contratos)
                             {
                                 <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado">
-                                    <td class="mc-celda-principal">@c.Centro</td>
+                                    @* Tablero 2.1: el Centro abre el contrato de acceso, donde se asignan Trabajadores. *@
+                                    <td class="mc-celda-principal"><a href="@($"/inbound/mis-contratos-acceso/{c.ContratoAccesoId}")" data-enlace-contrato>@c.Centro</a></td>
                                     <td class="mc-cifras">@Vigencia(c)</td>
                                     <td><Badge Tono="TonoBadge.Neutro">@TextoEstado(c.Estado)</Badge></td>
                                     @if (!_soloLectura)
