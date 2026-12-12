@@ -67,21 +67,112 @@ test('agrupa por CVE entre imágenes, toma la severidad mayor y descarta lo no a
   assert.deepEqual(cve.afectados.map((a) => a.imagen), ['aspnet', 'caddy']);
 });
 
+const unaImagen = (vulns, nombre = 'datalust/seq:2026.2') => v.agruparPorImagen([{ nombre, estado: 'ok', informe: informe(vulns) }]);
+
 test('el cuerpo es determinista, escapa texto ajeno y la CRITICAL se marca', () => {
-  const porCve = v.agruparTrivy([
-    { imagen: 'seq', informe: informe([vuln('CVE-2026-0003', 'CRITICAL', { Title: 'a | b <script>', PrimaryURL: 'javascript:alert(1)' })]) },
-  ]);
-  const a1 = v.alertaDeImagenes(porCve.get('CVE-2026-0003'));
-  const a2 = v.alertaDeImagenes(porCve.get('CVE-2026-0003'));
-  assert.equal(a1.cuerpo, a2.cuerpo);
+  const [g] = unaImagen([vuln('CVE-2026-0003', 'CRITICAL', { PkgName: 'a | b <script>', PrimaryURL: 'javascript:alert(1)' })]);
+  const a1 = v.alertaDeImagen(g);
+  assert.equal(a1.cuerpo, v.alertaDeImagen(g).cuerpo);
   assert.equal(a1.critica, true);
-  assert.equal(v.claveDe(a1.cuerpo, 'imagenes'), 'CVE-2026-0003');
+  assert.equal(v.claveDe(a1.cuerpo, 'imagen'), 'datalust_seq');
   assert.ok(!a1.cuerpo.includes('<script>'));
   assert.ok(!a1.cuerpo.includes('javascript:'));
   assert.ok(a1.cuerpo.includes('a &#124; b &lt;script&gt;'));
-  assert.match(a1.titulo, /^\[Vigilancia imágenes\] CVE-2026-0003 \(CRITICAL\) en seq$/);
+  assert.equal(a1.titulo, '[Vigilancia imágenes] datalust/seq:2026.2: 1 CVE (1 CRITICAL)');
 });
 
+test('la clave de la imagen no cambia al subir de versión y la aplicación es un solo grupo', () => {
+  assert.equal(v.grupoDeImagen('datalust/seq:2026.1.17114'), v.grupoDeImagen('datalust/seq:2026.2.17886'));
+  assert.equal(v.grupoDeImagen('mcr.microsoft.com/dotnet/aspnet:10.0.16'), 'mcr.microsoft.com/dotnet/aspnet');
+  assert.equal(v.grupoDeImagen('registro:5000/x/y'), 'registro:5000/x/y');
+  assert.equal(v.grupoDeImagen('caemanager producción (abc1234)'), 'caemanager');
+  assert.equal(v.grupoDeImagen('caemanager producción y staging (abc1234)'), 'caemanager');
+});
+
+const abierta = (number, grupo, extra = {}) => {
+  const a = v.alertaDeImagen(grupo);
+  return { number, state: 'open', title: a.titulo, body: a.cuerpo, ...extra };
+};
+const porImagen = (existentes, grupos, completo = true) => v.planificarImagenes({ existentes, grupos, completo });
+
+test('una issue por imagen, con todos sus CVE en la tabla y las CRITICAL primero', () => {
+  const grupos = unaImagen([vuln('CVE-2026-0001', 'HIGH'), vuln('CVE-2026-0002', 'CRITICAL')]);
+  const plan = porImagen([], grupos);
+  assert.equal(plan.crear.length, 1);
+  const { cuerpo } = plan.crear[0].alerta;
+  assert.ok(cuerpo.indexOf('[CVE-2026-0002]') < cuerpo.indexOf('[CVE-2026-0001]'));
+  assert.deepEqual(porImagen([abierta(1, grupos[0])], grupos).actualizar, []);
+});
+
+test('un CVE que desaparece quita la fila sin avisar; uno nuevo se comenta', () => {
+  const [antes] = unaImagen([vuln('CVE-2026-0001', 'HIGH'), vuln('CVE-2026-0002', 'HIGH')]);
+  const quitado = porImagen([abierta(4, antes)], unaImagen([vuln('CVE-2026-0001', 'HIGH')]));
+  assert.equal(quitado.actualizar[0].number, 4);
+  assert.equal(quitado.actualizar[0].comentario, '');
+  assert.ok(!quitado.actualizar[0].alerta.cuerpo.includes('CVE-2026-0002'));
+  const nuevo = porImagen([abierta(4, antes)], unaImagen([vuln('CVE-2026-0001', 'HIGH'), vuln('CVE-2026-0009', 'CRITICAL')]));
+  assert.match(nuevo.actualizar[0].comentario, /CVE nuevos.*\(1\): CVE-2026-0009 \(CRITICAL\)\.$/);
+});
+
+test('sin CVE se cierra la issue de la imagen; si no se ha podido mirar, se conserva', () => {
+  const [con] = unaImagen([vuln('CVE-2026-0001', 'HIGH')]);
+  assert.deepEqual(porImagen([abierta(5, con)], unaImagen([])).cerrar.map((x) => x.number), [5]);
+  const fallo = v.agruparPorImagen([{ nombre: 'datalust/seq:2026.2', estado: 'fallo' }]);
+  const plan = porImagen([abierta(5, con)], fallo, false);
+  assert.deepEqual([plan.cerrar, plan.actualizar], [[], []]);
+  assert.deepEqual(plan.conservadas.map((x) => x.number), [5]);
+});
+
+test('con la aplicación a medio mirar no se cierra y el cuerpo lo dice', () => {
+  const objetivos = (vulns) => [
+    { nombre: 'caemanager producción (abc1234)', estado: 'ok', informe: informe(vulns) },
+    { nombre: 'caemanager staging', estado: 'ausente' },
+  ];
+  const [conCve] = v.agruparPorImagen(objetivos([vuln('CVE-2026-0001', 'HIGH')]));
+  assert.match(v.alertaDeImagen(conCve).cuerpo, /Escaneo incompleto.*caemanager staging/);
+  const plan = porImagen([abierta(6, conCve)], v.agruparPorImagen(objetivos([])), false);
+  assert.deepEqual(plan.cerrar, []);
+  assert.deepEqual(plan.conservadas.map((x) => x.number), [6]);
+});
+
+test('una imagen fuera del inventario se cierra solo con el escaneo completo; las issues por CVE antiguas no se tocan', () => {
+  const [g] = unaImagen([vuln('CVE-2026-0001', 'HIGH')], 'redis:7');
+  const antigua = { number: 9, state: 'open', title: 'x', body: v.marcador('imagenes', 'CVE-2026-0001') };
+  assert.deepEqual(porImagen([abierta(8, g), antigua], unaImagen([]), true).cerrar.map((x) => x.number), [8]);
+  assert.deepEqual(porImagen([abierta(8, g), antigua], unaImagen([]), false).cerrar, []);
+});
+
+test('la issue de una imagen cerrada a mano se reabre aunque sea «no planificada»', () => {
+  const [g] = unaImagen([vuln('CVE-2026-0001', 'HIGH')]);
+  const plan = porImagen([abierta(3, g, { state: 'closed', state_reason: 'not_planned' })], [g]);
+  assert.deepEqual(plan.reabrir.map((x) => x.number), [3]);
+});
+
+test('aplicar anuncia los CVE nuevos antes de reescribir el cuerpo', async () => {
+  const hechas = [];
+  const github = {
+    rest: {
+      issues: {
+        getLabel: async () => ({}),
+        update: async () => hechas.push('update'),
+        createComment: async ({ body }) => hechas.push(body),
+      },
+    },
+  };
+  const [antes] = unaImagen([vuln('CVE-2026-0001', 'HIGH')]);
+  const plan = porImagen([abierta(4, antes)], unaImagen([vuln('CVE-2026-0001', 'HIGH'), vuln('CVE-2026-0002', 'HIGH')]));
+  assert.deepEqual(await v.aplicar({ github, owner: 'o', repo: 'r', plan, motivoCierre: 'm', simular: false }), []);
+  assert.match(hechas[0], /CVE-2026-0002/);
+  assert.equal(hechas[1], 'update');
+});
+
+test('centenares de CVE caben en una issue y el recorte deja las CRITICAL', () => {
+  const muchas = Array.from({ length: 2000 }, (_, i) => vuln(`CVE-2026-${1000 + i}`, i === 1999 ? 'CRITICAL' : 'HIGH'));
+  const a = v.alertaDeImagen(unaImagen(muchas)[0]);
+  assert.ok(a.cuerpo.length < 65536, String(a.cuerpo.length));
+  assert.match(a.cuerpo, /y \d+ CVE más que no caben/);
+  assert.ok(a.cuerpo.includes('[CVE-2026-2999]'));
+});
 const alerta = (clave, cuerpo = `${v.marcador('imagenes', clave)}\ncuerpo`) => ({ clave, titulo: `t ${clave}`, cuerpo, critica: false });
 const issue = (number, state, clave, extra = {}) => ({
   number,
@@ -186,19 +277,13 @@ test('un identificador con caracteres raros no tumba el resto y conserva su text
     { imagen: 'aspnet', informe: informe([vuln('RHSA-2024:1234', 'HIGH'), vuln('CVE-2026-0005', 'HIGH')]) },
   ]);
   assert.deepEqual([...porCve.keys()].sort(), ['CVE-2026-0005', 'RHSA-2024_1234']);
-  const a = v.alertaDeImagenes(porCve.get('RHSA-2024_1234'));
-  assert.equal(v.claveDe(a.cuerpo, 'imagenes'), 'RHSA-2024_1234');
-  assert.match(a.titulo, /RHSA-2024:1234/);
+  const [g] = v.agruparPorImagen([{ nombre: 'aspnet:10', estado: 'ok', informe: informe([vuln('RHSA-2024:1234', 'HIGH')]) }]);
+  assert.match(v.alertaDeImagen(g).cuerpo, /\[RHSA-2024:1234\]/);
 });
 
-test('el texto ajeno no menciona usuarios ni arma enlaces, y el cuerpo tiene tope', () => {
+test('el texto ajeno no menciona usuarios ni arma enlaces', () => {
   assert.equal(v.escaparCelda('@types/node [x](https://e.vil)'), '&#64;types/node &#91;x&#93;(https://e.vil)');
-  const muchas = Array.from({ length: 400 }, (_, i) => vuln('CVE-2026-0100', 'HIGH', { PkgName: `paquete-${i}` }));
-  const a = v.alertaDeImagenes(v.agruparTrivy([{ imagen: 'app', informe: informe(muchas) }]).get('CVE-2026-0100'));
-  assert.ok(a.cuerpo.length < 65536);
-  assert.match(a.cuerpo, /y 250 filas más/);
 });
-
 test('una issue cerrada a mano como «no planificada» no se reabre', () => {
   const plan = v.planificar({
     capa: 'imagenes',

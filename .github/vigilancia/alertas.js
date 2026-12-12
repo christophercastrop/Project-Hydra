@@ -4,7 +4,8 @@
 //
 // La usan los workflows de vigilancia (vigilancia-imagenes.yml). Cada capa de
 // vigilancia entrega una lista de alertas { clave, titulo, cuerpo, critica } y esta
-// conciliación deja en el repositorio exactamente una issue abierta por alerta:
+// conciliación deja en el repositorio exactamente una issue abierta por alerta (en las imágenes,
+// una por imagen con la tabla de sus CVE: ver planificarImagenes):
 //
 //   - la identidad de una issue es un marcador HTML invisible en su cuerpo,
 //     `<!-- vigilancia:<capa>:<clave> -->`, no su título (que cambia con las imágenes
@@ -160,49 +161,161 @@ function resumirObjetivos(objetivos) {
   };
 }
 
-const MAX_FILAS = 150;
+// Una issue por IMAGEN (no por CVE: 212 issues abiertas el 2026-12-12 no se leían). GitHub
+// rechaza cuerpos de más de 65 536 caracteres; se deja margen.
+const MAX_CUERPO = 60000;
+const MAX_PAQUETES = 5;
+const CAPA_IMAGEN = 'imagen';
 
-// Cuerpo determinista (sin fechas): solo cambia cuando cambia lo afectado, así la
-// issue no se reescribe cada día. Con un tope de filas: GitHub rechaza cuerpos de más
-// de 65 536 caracteres y el job quedaría en rojo cada día.
-function alertaDeImagenes(cve) {
-  const imagenes = [...new Set(cve.afectados.map((a) => a.imagen))].sort();
-  const sobrantes = Math.max(0, cve.afectados.length - MAX_FILAS);
-  const filas = cve.afectados.slice(0, MAX_FILAS).map(
-    (a) =>
-      `| ${escaparCelda(a.imagen)} | ${escaparCelda(a.paquete)} | ${escaparCelda(a.instalada)} | ${escaparCelda(a.corregida)} | ${escaparCelda(a.objetivo)} |`,
-  );
+// Identidad estable de la imagen de un objetivo: sin la etiqueta de versión (subir de versión
+// no cambia de issue) y, para la aplicación, un solo grupo aunque producción y staging lleven
+// revisiones distintas.
+function grupoDeImagen(nombre) {
+  const n = String(nombre).replace(/\s*\([0-9a-f]{7}\)\s*$/, '').trim();
+  if (n.startsWith('caemanager ')) return 'caemanager';
+  return n.replace(/:[^:/]+$/, '');
+}
+
+// objetivos: [{ nombre, estado, informe }]. Devuelve un grupo por imagen, también los que no
+// tienen ningún CVE (son los que permiten cerrar su issue). `completo` es por grupo: todos sus
+// objetivos escaneados.
+function agruparPorImagen(objetivos) {
+  const grupos = new Map();
+  for (const o of objetivos) {
+    const grupo = grupoDeImagen(o.nombre);
+    if (!grupos.has(grupo)) grupos.set(grupo, []);
+    grupos.get(grupo).push(o);
+  }
+  return [...grupos].map(([grupo, miembros]) => {
+    const escaneados = miembros.filter((o) => o.estado === 'ok');
+    const porCve = agruparTrivy(escaneados.map((o) => ({ imagen: o.nombre, informe: o.informe })));
+    return {
+      clave: claveSegura(grupo),
+      grupo,
+      nombres: miembros.map((o) => o.nombre),
+      escaneados: escaneados.map((o) => o.nombre),
+      sinEscanear: miembros.filter((o) => o.estado !== 'ok').map((o) => o.nombre),
+      completo: escaneados.length === miembros.length,
+      cves: ordenarCves(porCve.values()),
+    };
+  });
+}
+
+const MARCADOR_CVES = /<!-- vigilancia-cves: ([A-Za-z0-9._,-]*) -->/;
+
+function filaDeCve(cve, conEntorno) {
   const id = escaparCelda(cve.id, 100);
   const enlace = cve.url ? `[${id}](${cve.url})` : id;
-  const cuerpo = [
-    marcador('imagenes', cve.clave),
-    `## ${id} (${cve.severidad}) con corrección disponible`,
+  const paquetes = [...new Set(cve.afectados.map((a) => `${escaparCelda(a.paquete, 60)} ${escaparCelda(a.instalada, 40)} → ${escaparCelda(a.corregida, 60)}`))];
+  const resto = paquetes.length - MAX_PAQUETES;
+  const celdas = [enlace, cve.severidad, paquetes.slice(0, MAX_PAQUETES).join('; ') + (resto > 0 ? `; +${resto}` : '')];
+  if (conEntorno) celdas.push([...new Set(cve.afectados.map((a) => escaparCelda(a.imagen)))].join(', '));
+  return `| ${celdas.join(' | ')} |`;
+}
+
+// Cuerpo determinista (sin fechas): solo cambia cuando cambia lo afectado, así la issue no se
+// reescribe cada día. Las CRITICAL van primero, así el recorte por tamaño nunca las deja fuera
+// antes que a una HIGH.
+function alertaDeImagen(grupo) {
+  const conEntorno = grupo.nombres.length > 1;
+  const nombre = grupo.grupo === 'caemanager' ? grupo.nombres.join(', ') : grupo.nombres[0];
+  const criticas = grupo.cves.filter((c) => c.severidad === 'CRITICAL').length;
+  const cabecera = [
+    marcador(CAPA_IMAGEN, grupo.clave),
+    `<!-- vigilancia-cves: ${grupo.cves.map((c) => c.clave).join(',')} -->`,
+    `## ${escaparCelda(nombre, 250)}: ${grupo.cves.length} CVE con corrección disponible (${criticas} CRITICAL)`,
     '',
-    `**Aviso:** ${enlace}${cve.titulo ? ` — ${escaparCelda(cve.titulo, 300)}` : ''}`,
+    'Escaneo diario de las imágenes desplegadas (`vigilancia-imagenes.yml`), con la base de CVE del día y sin reconstruir nada.',
+    ...(grupo.completo
+      ? []
+      : ['', `> **Escaneo incompleto:** no se pudo mirar ${grupo.sinEscanear.map((n) => escaparCelda(n)).join(', ')}. Sus filas pueden faltar; no significa que estén corregidas.`]),
     '',
-    'Detectada por el escaneo diario de las imágenes desplegadas (`vigilancia-imagenes.yml`), con la base de CVE del día y sin reconstruir nada.',
-    '',
-    '| Imagen | Paquete | Versión instalada | Versión corregida | Dónde |',
-    '|---|---|---|---|---|',
-    ...filas,
-    ...(sobrantes > 0 ? ['', `… y ${sobrantes} filas más (ver el resumen del run).`] : []),
+    `| CVE | Severidad | Paquete: instalada → corregida |${conEntorno ? ' Dónde |' : ''}`,
+    `|---|---|---|${conEntorno ? '---|' : ''}`,
+  ];
+  const pie = [
     '',
     '### Qué hacer',
     '',
     '- Imagen de terceros (compose de producción, base del `Dockerfile`): subir el digest fijado a una versión que traiga la corrección (Dependabot de `docker` suele proponerlo).',
     '- Paquete instalado por el `Dockerfile` o dependencia NuGet en la imagen de la aplicación: reconstruir y desplegar, o subir la versión del paquete.',
-    '- Si se acepta el riesgo (falso positivo, no aplicable), anotarlo en `.trivyignore` en dos líneas, `# motivo: <por qué>` y debajo `<CVE> exp:AAAA-MM-DD` (caducidad obligatoria, a 90 días como mucho; lo comprueba `.github/vigilancia/trivyignore.js`): la issue se cerrará sola en el siguiente escaneo completo.',
+    '- Si se acepta el riesgo (falso positivo, no aplicable), anotarlo en `.trivyignore` en dos líneas, `# motivo: <por qué>` y debajo `<CVE> exp:AAAA-MM-DD` (caducidad obligatoria, a 90 días como mucho; lo comprueba `.github/vigilancia/trivyignore.js`): la fila desaparece en el siguiente escaneo.',
     '',
-    'Esta issue la mantiene el workflow: se actualiza si cambia lo afectado y se cierra sola cuando el CVE deja de aparecer. Cerrarla a mano como «completada» sin corregir nada la reabre en el siguiente escaneo; cerrarla como «no planificada» la deja cerrada.',
-  ].join('\n');
+    'Esta issue la mantiene el workflow: la tabla se reescribe cuando cambia lo afectado, un CVE nuevo se anuncia con un comentario y la issue se cierra sola cuando no queda ninguno. Cerrarla a mano no sirve: se reabre en el siguiente escaneo; el riesgo se acepta CVE a CVE en `.trivyignore`.',
+  ];
+  let libre = MAX_CUERPO - [...cabecera, ...pie].join('\n').length - 200;
+  const filas = [];
+  for (const cve of grupo.cves) {
+    const fila = filaDeCve(cve, conEntorno);
+    if (fila.length + 1 > libre) break;
+    libre -= fila.length + 1;
+    filas.push(fila);
+  }
+  const sobrantes = grupo.cves.length - filas.length;
   return {
-    clave: cve.clave,
-    titulo: `[Vigilancia imágenes] ${String(cve.id).replace(/[\r\n]+/g, ' ')} (${cve.severidad}) en ${imagenes.join(', ')}`.slice(0, 250),
-    cuerpo,
-    critica: cve.severidad === 'CRITICAL',
+    clave: grupo.clave,
+    titulo: `[Vigilancia imágenes] ${String(nombre).replace(/[\r\n]+/g, ' ')}: ${grupo.cves.length} CVE (${criticas} CRITICAL)`.slice(0, 250),
+    cuerpo: [...cabecera, ...filas, ...(sobrantes > 0 ? ['', `… y ${sobrantes} CVE más que no caben (ver el resumen del run).`] : []), ...pie].join('\n'),
+    critica: criticas > 0,
+    cves: grupo.cves.map((c) => ({ clave: c.clave, id: c.id, severidad: c.severidad })),
   };
 }
 
+// Plan de las issues por imagen, con la misma forma que planificar() para aplicar(). Se decide
+// imagen a imagen: una imagen que no se ha podido mirar no cierra ni vacía su issue. Una issue
+// cerrada a mano se reabre siempre (cerrar la de la imagen silenciaría también los CVE futuros).
+function planificarImagenes({ existentes, grupos, completo }) {
+  const porClave = new Map();
+  for (const issue of existentes) {
+    const clave = claveDe(issue.body, CAPA_IMAGEN);
+    if (!clave) continue;
+    if (!porClave.has(clave)) porClave.set(clave, []);
+    porClave.get(clave).push(issue);
+  }
+
+  const plan = { crear: [], actualizar: [], reabrir: [], cerrar: [], duplicadas: [], aplazadas: [], conservadas: [], silenciadas: [] };
+  for (const grupo of grupos) {
+    const issues = porClave.get(grupo.clave) || [];
+    const abiertas = issues.filter((i) => i.state === 'open').sort((a, b) => a.number - b.number);
+    const cerradas = issues.filter((i) => i.state !== 'open').sort((a, b) => b.number - a.number);
+    const [principal, ...sobrantes] = abiertas;
+    for (const d of sobrantes) plan.duplicadas.push({ number: d.number, de: principal.number });
+    if (grupo.cves.length === 0) {
+      if (!principal) continue;
+      if (grupo.completo) plan.cerrar.push({ number: principal.number, clave: grupo.clave });
+      else plan.conservadas.push({ number: principal.number, clave: grupo.clave });
+      continue;
+    }
+    const alerta = alertaDeImagen(grupo);
+    if (principal) {
+      if (principal.title === alerta.titulo && principal.body === alerta.cuerpo) continue;
+      // Editar el cuerpo no notifica a nadie: un CVE nuevo en una issue ya abierta se comenta.
+      const marca = MARCADOR_CVES.exec(principal.body);
+      const antes = new Set(marca ? marca[1].split(',') : []);
+      const nuevos = alerta.cves.filter((c) => !antes.has(c.clave));
+      const comentario =
+        nuevos.length === 0
+          ? ''
+          : `CVE nuevos desde la última actualización (${nuevos.length}): ${nuevos.slice(0, 50).map((c) => `${escaparCelda(c.id, 100)} (${c.severidad})`).join(', ')}${nuevos.length > 50 ? '…' : ''}.`;
+      plan.actualizar.push({ number: principal.number, alerta, comentario });
+    } else if (cerradas.length > 0) {
+      plan.reabrir.push({ number: cerradas[0].number, alerta });
+    } else {
+      plan.crear.push({ alerta });
+    }
+  }
+
+  // Imágenes que ya no están en el inventario: solo se cierra con el escaneo completo.
+  const vistas = new Set(grupos.map((g) => g.clave));
+  for (const [clave, issues] of porClave) {
+    if (vistas.has(clave)) continue;
+    for (const issue of issues.filter((i) => i.state === 'open')) {
+      if (completo) plan.cerrar.push({ number: issue.number, clave });
+      else plan.conservadas.push({ number: issue.number, clave });
+    }
+  }
+  return plan;
+}
 // Plan puro: qué crear, actualizar, reabrir y cerrar. `existentes` son issues con la
 // etiqueta (abiertas y cerradas): { number, state, title, body }.
 // reabrirCerradas=false (capa KEV): una alerta que es un suceso y no un estado no se
@@ -303,10 +416,12 @@ async function aplicar({ github, owner, repo, plan, motivoCierre, simular }) {
       github.rest.issues.create({ owner, repo, title: alerta.titulo, body: alerta.cuerpo, labels: [ETIQUETA] }),
     );
   }
-  for (const { number, alerta } of plan.actualizar) {
-    await intentar(`actualizar #${number}`, () =>
-      github.rest.issues.update({ owner, repo, issue_number: number, title: alerta.titulo, body: alerta.cuerpo }),
-    );
+  for (const { number, alerta, comentario } of plan.actualizar) {
+    await intentar(`actualizar #${number}`, async () => {
+      // El comentario va antes: si falla, el cuerpo no cambia y mañana se vuelve a anunciar.
+      if (comentario) await github.rest.issues.createComment({ owner, repo, issue_number: number, body: comentario });
+      await github.rest.issues.update({ owner, repo, issue_number: number, title: alerta.titulo, body: alerta.cuerpo });
+    });
   }
   for (const { number, alerta } of plan.reabrir) {
     await intentar(`reabrir #${number}`, async () => {
@@ -342,8 +457,11 @@ module.exports = {
   agruparTrivy,
   ordenarCves,
   resumirObjetivos,
-  alertaDeImagenes,
+  grupoDeImagen,
+  agruparPorImagen,
+  alertaDeImagen,
   planificar,
+  planificarImagenes,
   listarExistentes,
   aplicar,
 };

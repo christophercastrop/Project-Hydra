@@ -7,7 +7,7 @@ name: Vigilancia de imágenes desplegadas
 # subidas. Nadie volvía a mirar, con la base de CVE del día, las imágenes que
 # siguen corriendo semanas después ni las de terceros (base de datos, proxy,
 # logs), que no se reconstruyen nunca. Este workflow las escanea cada día sin
-# reconstruir nada y convierte cada hallazgo en una issue.
+# reconstruir nada y deja los hallazgos en una issue por imagen.
 #
 # Qué escanea (el inventario se lee de los ficheros, no se copia aquí):
 #   - cada `image: <ref>@sha256:<digest>` de deploy/local/docker-compose.produccion.yml
@@ -35,7 +35,7 @@ name: Vigilancia de imágenes desplegadas
 # repositorio (deploy.yml queda apagado sin la variable DESPLIEGUE_DESDE_GITHUB),
 # así que no hay ningún run con «Desplegar a producción». Mientras esa variable
 # no valga `true`, la falta de imagen de producción es un AVISO y no un rojo
-# diario. Sigue sin cerrarse ninguna issue (el escaneo no es completo), y la
+# diario. La issue de la aplicación no se cierra (no se ha mirado), y la
 # imagen de la aplicación desplegada queda SIN VIGILAR aquí: lo que corre en
 # producción lo vigila quien la despliega a mano.
 #
@@ -46,25 +46,24 @@ name: Vigilancia de imágenes desplegadas
 # severidades, sin `--ignore-unfixed` ni `.trivyignore`) solo para informar: resumen
 # del run y artefacto `vigilancia-sin-filtro`, sin issues (mejora 1.6, 2026-11-05).
 #
-# Alarma: una issue por CVE (agrupando todas las imágenes afectadas), con la
-# etiqueta `Seguridad: alerta` (se crea si falta) y un marcador invisible en el
-# cuerpo que la deduplica: se actualiza en vez de duplicarse, se reabre si vuelve
-# y se cierra sola cuando deja de aparecer. La lógica está en
+# Alarma: UNA issue por imagen (sin su versión; producción y staging de la
+# aplicación comparten una) con la tabla de sus CVE, la etiqueta `Seguridad:
+# alerta` (se crea si falta) y un marcador invisible en el cuerpo que la
+# deduplica. Se reescribe cuando cambia lo afectado; un CVE que no estaba se
+# anuncia además con un comentario (editar el cuerpo no notifica), y la issue se
+# cierra sola cuando no queda ninguno. Se decide imagen a imagen: la que no se ha
+# podido escanear no cierra ni vacía su issue. Cerrarla a mano no la silencia (se
+# reabre): el riesgo se acepta CVE a CVE en `.trivyignore`. La lógica está en
 # .github/vigilancia/alertas.js, con pruebas en alertas.test.js (las corre ci.yml).
 #
 # Un fallo del escáner no es «sin hallazgos»: si la base de CVE no se descarga (o
 # tiene más de 36 h), si el inventario sale recortado, si una imagen no se puede
 # escanear tras tres intentos o si no hay imagen de producción que escanear (con
-# DESPLIEGUE_DESDE_GITHUB=true; ver arriba), el job
-# termina en rojo y no se cierra ninguna issue (no haber mirado no es haber
-# comprobado que ya no está). Si solo falta la de staging es un aviso, pero tampoco
-# se cierra nada. Sin el latido de Better Stack, el rojo de un run programado lo
-# notifica GitHub a quien editó por última vez el cron (y queda en Actions).
-#
-# Una issue cerrada a mano como «no planificada» se respeta (riesgo aceptado) y no
-# se reabre; cerrada como «completada» sin corregir nada, se reabre al día siguiente.
-#
-# Ping a Better Stack: paso opcional, DESACTIVADO mientras no exista el secreto
+# DESPLIEGUE_DESDE_GITHUB=true; ver arriba), el job termina en rojo. Si solo falta
+# la de staging es un aviso. Sin el latido de Better Stack, el rojo de un run
+# programado lo notifica GitHub a quien editó por última vez el cron (y queda en
+# Actions).
+## Ping a Better Stack: paso opcional, DESACTIVADO mientras no exista el secreto
 # BETTERSTACK_LATIDO_VIGILANCIA_IMAGENES (URL de un latido dedicado). Con él, cada
 # ejecución hace ping a <url> si todo está bien y a <url>/fail si hay alguna CRITICAL
 # o el escaneo ha fallado; un latido que deja de llegar también alarma.
@@ -262,7 +261,7 @@ jobs:
 
           # Sin imagen que escanear: para producción es un rojo (la imagen que más importa
           # quedaría sin vigilar en silencio); para staging, un aviso. En los dos casos el
-          # escaneo deja de ser completo y no se cierra ninguna issue. Excepción: si
+          # escaneo deja de ser completo y no se cierra la issue de la aplicación. Excepción: si
           # deploy.yml no despliega desde este repositorio (DESPLIEGUE_DESDE_GITHUB
           # distinto de `true`), la falta de producción es esperada y es un aviso.
           sin_imagen() {
@@ -375,7 +374,6 @@ jobs:
             const v = require(path.join(process.env.GITHUB_WORKSPACE, '.github/vigilancia/alertas.js'));
             const { owner, repo } = context.repo;
             const simular = String(process.env.SIMULAR).toLowerCase() === 'true';
-            const MAX_NUEVAS = 30;
 
             const objetivos = fs
               .readFileSync(process.env.OBJETIVOS, 'utf8')
@@ -391,28 +389,28 @@ jobs:
             }
 
             const { fallidos, ausentes, completo } = v.resumirObjetivos(objetivos);
-            const resultados = [];
-            for (const o of objetivos.filter((x) => x.estado === 'ok')) {
-              let informe = null;
-              try {
-                informe = JSON.parse(fs.readFileSync(o.informe, 'utf8'));
-              } catch (e) {
-                informe = null;
-              }
-              resultados.push({ imagen: o.nombre, informe });
-            }
 
-            let porCve;
+            let grupos;
             try {
-              porCve = v.agruparTrivy(resultados);
+              grupos = v.agruparPorImagen(
+                objetivos.map((o) => {
+                  if (o.estado !== 'ok') return o;
+                  let informe = null;
+                  try {
+                    informe = JSON.parse(fs.readFileSync(o.informe, 'utf8'));
+                  } catch (e) {
+                    informe = null;
+                  }
+                  return { nombre: o.nombre, estado: o.estado, informe };
+                }),
+              );
             } catch (e) {
               core.setFailed(`Informe de Trivy ilegible: ${e.message}`);
               return;
             }
-            const alertas = v.ordenarCves(porCve.values()).map(v.alertaDeImagenes);
 
             const existentes = await v.listarExistentes({ github, owner, repo });
-            const plan = v.planificar({ capa: 'imagenes', existentes, alertas, completo, maxNuevas: MAX_NUEVAS });
+            const plan = v.planificarImagenes({ existentes, grupos, completo });
             const fecha = new Date().toISOString().slice(0, 10);
             const errores = await v.aplicar({
               github,
@@ -420,35 +418,38 @@ jobs:
               repo,
               plan,
               simular,
-              motivoCierre: `El escaneo completo del ${fecha} ya no lo encuentra en ninguna imagen desplegada: se cierra.`,
+              motivoCierre: `El escaneo del ${fecha} ya no encuentra ningún CVE alertable en esta imagen: se cierra.`,
             });
 
-            const criticas = alertas.filter((a) => a.critica).length;
-            core.setOutput('criticas', String(criticas));
+            const unicos = new Map(grupos.flatMap((g) => g.cves).map((c) => [c.clave, c]));
+            const criticas = grupos.flatMap((g) => g.cves).filter((c) => c.severidad === 'CRITICAL');
+            const numCriticas = new Set(criticas.map((c) => c.clave)).size;
+            core.setOutput('criticas', String(numCriticas));
             core.setOutput('completo', String(completo));
 
             const filasObjetivos = objetivos.map((o) => [v.escaparCelda(o.nombre), o.estado]);
-            const filasAlertas = alertas.map((a) => [v.escaparCelda(a.titulo, 250)]);
+            const filasImagenes = grupos.map((g) => [
+              v.escaparCelda(g.nombres.join(', '), 250),
+              g.escaneados.length > 0 ? String(g.cves.length) : 'sin mirar',
+              g.escaneados.length > 0 ? String(g.cves.filter((c) => c.severidad === 'CRITICAL').length) : 'sin mirar',
+            ]);
             core.summary
               .addHeading('Vigilancia de imágenes desplegadas', 2)
               .addRaw(
                 `Objetivos: ${objetivos.length} (fallidos: ${fallidos.length}, sin artefacto: ${ausentes.length}). ` +
-                  `CVE alertables: ${alertas.length} (CRITICAL: ${criticas}). ` +
-                  `Issues: ${plan.crear.length} nuevas, ${plan.actualizar.length} actualizadas, ${plan.reabrir.length} reabiertas, ` +
-                  `${plan.cerrar.length} cerradas, ${plan.silenciadas.length} silenciadas (cerradas a mano como no planificadas), ` +
-                  `${plan.aplazadas.length} aplazadas por el tope de ${MAX_NUEVAS}` +
-                  `${completo ? '' : `, ${plan.conservadas.length} conservadas porque el escaneo no fue completo`}` +
+                  `CVE alertables distintos: ${unicos.size} (CRITICAL: ${numCriticas}). ` +
+                  `Issues por imagen: ${plan.crear.length} nuevas, ${plan.actualizar.length} actualizadas, ${plan.reabrir.length} reabiertas, ` +
+                  `${plan.cerrar.length} cerradas, ${plan.conservadas.length} conservadas por no haber podido mirar` +
                   `${simular ? ' (modo simular: no se ha cambiado nada)' : ''}.`,
                 true,
               )
               .addTable([[{ data: 'Objetivo', header: true }, { data: 'Estado', header: true }], ...filasObjetivos])
-              .addTable([[{ data: 'Alerta', header: true }], ...filasAlertas]);
+              .addTable([[{ data: 'Imagen', header: true }, { data: 'CVE', header: true }, { data: 'CRITICAL', header: true }], ...filasImagenes]);
             await core.summary.write();
-
-            core.info(`CVE alertables: ${alertas.length}; CRITICAL: ${criticas}; completo: ${completo}`);
-            for (const o of ausentes) core.warning(`Sin artefacto que escanear: ${o.nombre}. No se cierra ninguna issue.`);
+            for (const g of grupos) core.info(`${g.grupo}: ${g.cves.length} CVE`);
+            core.info(`CVE alertables distintos: ${unicos.size}; CRITICAL: ${numCriticas}; completo: ${completo}`);
+            for (const o of ausentes) core.warning(`Sin artefacto que escanear: ${o.nombre}. No se cierra la issue de esa imagen.`);
             for (const mensaje of errores) core.error(mensaje);
-            if (plan.aplazadas.length > 0) core.warning(`${plan.aplazadas.length} alertas nuevas aplazadas a la siguiente ejecución por el tope.`);
             if (fallidos.length > 0) core.setFailed(`${fallidos.length} objetivo(s) sin escanear: el resultado no es «sin hallazgos».`);
             else if (errores.length > 0) core.setFailed(`${errores.length} operación(es) sobre issues fallaron.`);
 
