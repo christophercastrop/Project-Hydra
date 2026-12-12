@@ -5,9 +5,11 @@ namespace CaeManager.Domain.Inbound.AccesoFisico;
 public interface ICredencialAccesoRepository
 {
     /// <summary>
-    /// Bloquea el contrato y la asignación del Trabajador hasta confirmar la escritura. Comunica a la operación
-    /// el Id del Cliente empresarial si ambos siguen vigentes tras la espera, o null en caso contrario.
-    /// También entrega los demás contratos de acceso con asignación confirmada del Trabajador tras la espera.
+    /// Bloquea el contrato y la asignación del Trabajador hasta confirmar la escritura, junto con los demás contratos del
+    /// Tenant TCE en los que el Trabajador tiene una evidencia y los Centros de todos ellos. Comunica a la operación el Id del
+    /// Cliente empresarial si el contrato, su Centro (sin baja lógica, A-4) y la asignación siguen vigentes tras la espera, o
+    /// null en caso contrario. También entrega los demás contratos de acceso con asignación confirmada del Trabajador tras la
+    /// espera, ya bloqueados (A-3).
     /// </summary>
     Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
         Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,

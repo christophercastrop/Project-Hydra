@@ -14,25 +14,25 @@ namespace CaeManager.Application.Inbound.Requisitos.Queries;
 [AreaDelEncargo("TiposDocumento")]
 public record ObtenerPlantillasRequisitosQuery(
     TipoPlantillaRequisitos? Tipo = null, bool IncluirRetiradas = false, int Pagina = 1, int TamanoPagina = 25)
-    : IRequest<ResultadoPaginado<PlantillaRequisitosResumenDto>>;
+    : IRequest<PaginaPlantillasRequisitos>;
 
 public class ObtenerPlantillasRequisitosQueryHandler(IPlantillasRequisitosQueryContext contexto, IAlcanceDatosService alcanceDatos, IAutorizacionInbound autorizacionInbound)
-    : IRequestHandler<ObtenerPlantillasRequisitosQuery, ResultadoPaginado<PlantillaRequisitosResumenDto>>
+    : IRequestHandler<ObtenerPlantillasRequisitosQuery, PaginaPlantillasRequisitos>
 {
     public const int TamanoPaginaMaximo = 100;
 
-    public async Task<ResultadoPaginado<PlantillaRequisitosResumenDto>> Handle(
+    public async Task<PaginaPlantillasRequisitos> Handle(
         ObtenerPlantillasRequisitosQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.LeerInbound, cancellationToken))
-            return new ResultadoPaginado<PlantillaRequisitosResumenDto>([], 0, Math.Max(1, request.Pagina), request.TamanoPagina);
+            return new PaginaPlantillasRequisitos([], 0, Math.Max(1, request.Pagina), request.TamanoPagina);
 
         var pagina = Math.Max(1, request.Pagina);
         var tamano = Math.Clamp(request.TamanoPagina, 1, TamanoPaginaMaximo);
 
         var filtro = await PlantillaRequisitosAutorizacion.FiltroDeLecturaAsync(alcanceDatos, cancellationToken);
         if (filtro is null)
-            return new ResultadoPaginado<PlantillaRequisitosResumenDto>([], 0, pagina, tamano);
+            return new PaginaPlantillasRequisitos([], 0, pagina, tamano);
 
         var consulta = PlantillaRequisitosAutorizacion.AplicarA(contexto.PlantillasRequisitos, filtro);
         if (request.Tipo is { } tipo)
@@ -53,6 +53,20 @@ public class ObtenerPlantillasRequisitosQueryHandler(IPlantillasRequisitosQueryC
                 p.Version))
             .ToListAsync(cancellationToken);
 
-        return new ResultadoPaginado<PlantillaRequisitosResumenDto>(elementos, total, pagina, tamano);
+        // El alta también se ofrece sin filas. El filtro de lectura ya exige el lado de gestión
+        // y delimita los Clientes empresariales. Para Centros, verlos no implica poder gestionarlos.
+        AltasPlantillasRequisitos? altas = null;
+        if (await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
+        {
+            var centros = await alcanceDatos.ObtenerCentroIdsParaGestionAsync(cancellationToken);
+            var gestionables = centros?.ToHashSet();
+            if (filtro.CentroIds is { } visibles)
+                gestionables?.IntersectWith(visibles);
+            altas = new AltasPlantillasRequisitos(
+                await alcanceDatos.AlcanzaElTenantEnteroAsync(cancellationToken),
+                gestionables, filtro.ClienteEmpresarialIds?.ToHashSet());
+        }
+
+        return new PaginaPlantillasRequisitos(elementos, total, pagina, tamano, altas);
     }
 }

@@ -597,6 +597,51 @@ public class CredencialesAccesoTests
         resultado.Valor.Should().Be(2);
     }
 
+    /// <summary>
+    /// A-4 (DECISION_LOG 2026-12-12), Centro dado de baja antes de la operación: su contrato ya no permite emitir ni regenerar,
+    /// y no se escribe nada. Revocar no cambia: el contrato sigue contando como el que sostiene la credencial.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_Centro_dado_de_baja_no_se_emite_ni_se_regenera_y_revocar_sigue_disponible()
+    {
+        _contratos.CentrosDeBaja.Add(_contrato.CentroId);
+        (await Emitir().Handle(ComandoEmitir(), CancellationToken.None)).Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (_repositorio.Credenciales.Count, _unidad.Guardados).Should().Be((0, 0));
+
+        _contratos.CentrosDeBaja.Clear();
+        var credencial = await EmitidaAsync();
+        _contratos.CentrosDeBaja.Add(_contrato.CentroId);
+        var regenerar = await Regenerar().Handle(new(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
+
+        regenerar.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        (credencial.Serie, _unidad.Guardados).Should().Be((1, 1));
+        (await Revocar().Handle(new(credencial.Id, MotivoRevocacionCredencial.FinDeLaRelacion, VersionDe(credencial.Id)), CancellationToken.None))
+            .EsExitoso.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// A-4 con dos contratos: si el Centro del contrato de otra cartera se da de baja, ese contrato sigue exigiendo alcance para
+    /// regenerar (todos los que la sostienen), aunque ya no baste por sí solo para emitir. Control: con los dos visibles, sí.
+    /// </summary>
+    [Fact]
+    public async Task Un_contrato_de_otra_cartera_con_el_Centro_de_baja_sigue_exigiendo_alcance_para_regenerar()
+    {
+        var credencial = await EmitidaAsync();
+        var clienteY = Guid.NewGuid();
+        var c2 = ContratoDe(clienteY);
+        _contratos.SembrarAsignacion(c2, _tenantContratista, _trabajador);
+        _evidencias.Add(Evidencia(c2.Id, _trabajador, "Ana Pérez", "12345678Z"));
+        _contratos.CentrosDeBaja.Add(c2.CentroId);
+
+        var sinAlcance = await Regenerar().Handle(new(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
+        sinAlcance.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        credencial.Serie.Should().Be(1);
+
+        _repositorio.OtrosContratosAsignados = [c2.Id];
+        var control = await Regenerar(Alcance(_cliente, clienteY)).Handle(new(credencial.Id, VersionDe(credencial.Id)), CancellationToken.None);
+        control.Valor.Should().Be(2, "control: con los dos contratos visibles se regenera desde el del Centro vigente");
+    }
+
     [Fact]
     public async Task Si_durante_la_espera_otro_contrato_no_visible_empieza_a_sostener_la_credencial_no_se_regenera()
     {

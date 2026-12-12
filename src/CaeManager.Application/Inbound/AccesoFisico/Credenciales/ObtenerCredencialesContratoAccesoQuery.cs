@@ -26,7 +26,7 @@ public record CredencialResumenDto(
 
 /// <param name="TenantOrigenId">El Tenant TEC del Trabajador (procedencia, sin FK), el que piden los comandos de la credencial.</param>
 /// <param name="TieneDocumentoValidado">Tiene alguna evidencia Aceptada en este contrato.</param>
-/// <param name="PuedeEmitir">Sin credencial Emitida, con GestionarInbound, una evidencia Aceptada en este contrato (de ella salen el nombre y el documento que enseña el diálogo) y un contrato que la sostiene en la Asignación de Cartera.</param>
+/// <param name="PuedeEmitir">Sin credencial Emitida, con GestionarInbound, una evidencia Aceptada en este contrato (de ella salen el nombre y el documento que enseña el diálogo) y un contrato que la sostiene en la Asignación de Cartera con su Centro sin baja lógica (A-4).</param>
 /// <param name="AccesoHoy">
 /// Su estado de «Aptos hoy» en el Centro del contrato, con la misma evaluación (<c>EvaluadorAptitudInbound</c>); nulo si hoy
 /// no cuenta en este contrato. Sin <see cref="CapacidadInbound.ValidarInbound"/>, «en tolerancia» sale como apto, igual
@@ -34,7 +34,7 @@ public record CredencialResumenDto(
 /// </param>
 /// <param name="PuedeRegenerar">
 /// La credencial está Emitida, el actor tiene <see cref="CapacidadInbound.GestionarInbound"/> y todos los contratos
-/// de acceso que la sostienen (al menos uno) están en su Asignación de Cartera.
+/// de acceso que la sostienen están en su Asignación de Cartera, con al menos uno de ellos con su Centro sin baja lógica (A-4).
 /// </param>
 /// <param name="PuedeRevocar">Como <paramref name="PuedeRegenerar"/>, con la regla de revocar de <c>SujetoAcreditable.AccionesAsync</c>.</param>
 public record TrabajadorCredencialDto(

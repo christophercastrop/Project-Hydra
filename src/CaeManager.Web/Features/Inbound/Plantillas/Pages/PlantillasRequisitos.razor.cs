@@ -48,7 +48,9 @@ public partial class PlantillasRequisitos
     private bool _cargandoDetalle;
     private bool _errorDetalle;
 
+    private readonly Dictionary<TipoPlantillaRequisitos, IReadOnlyDictionary<Guid, string>> _opcionesAlta = [];
     private bool _altaVisible;
+    private bool PuedeCrear => !_cargando && !_errorCarga && _opcionesAlta.Count > 0;
     private bool _retirando;
     private bool _enProgreso;
     private string? _errorRetirar;
@@ -78,15 +80,18 @@ public partial class PlantillasRequisitos
             using (await _serie.TomarAsync(CancellationToken.None))
             {
                 var resumenes = new List<PlantillaRequisitosResumenDto>();
+                AltasPlantillasRequisitos? altas = null;
                 for (var pagina = 1; ; pagina++)
                 {
                     var resultado = await Mediator.Send(new ObtenerPlantillasRequisitosQuery(Pagina: pagina, TamanoPagina: 100));
+                    if (pagina == 1) altas = resultado.Altas;
                     resumenes.AddRange(resultado.Elementos);
                     if (resultado.Elementos.Count == 0 || resumenes.Count >= resultado.TotalElementos)
                         break;
                 }
 
                 _refs = await Resolutor.CargarAsync();
+                PrepararAlta(altas);
                 _todas = resumenes.Select(p => new FilaPlantilla(p, _refs.NombreDe(p.Tipo, p.ReferenciaId)))
                     .OrderBy(f => f.Plantilla.Tipo)
                     .ThenBy(f => NombreDe(f), StringComparer.CurrentCultureIgnoreCase)
@@ -191,6 +196,26 @@ public partial class PlantillasRequisitos
         }
     }
 
+    private void PrepararAlta(AltasPlantillasRequisitos? altas)
+    {
+        _opcionesAlta.Clear();
+        if (altas is null) return;
+        if (altas.PorActividadORiesgo)
+        {
+            _opcionesAlta[TipoPlantillaRequisitos.PorActividad] = _refs.Actividades;
+            _opcionesAlta[TipoPlantillaRequisitos.PorRiesgo] = _refs.Riesgos;
+        }
+        AgregarVisibles(TipoPlantillaRequisitos.DeCentro, altas.Centros);
+        AgregarVisibles(TipoPlantillaRequisitos.ExigenciasClienteEmpresarial, altas.ClientesEmpresariales);
+
+        void AgregarVisibles(TipoPlantillaRequisitos nivel, IReadOnlySet<Guid>? permitidos)
+        {
+            var opciones = _refs.OpcionesDe(nivel).Where(o => permitidos is null || permitidos.Contains(o.Key))
+                .ToDictionary(o => o.Key, o => o.Value);
+            if (opciones.Count > 0) _opcionesAlta[nivel] = opciones;
+        }
+    }
+
     private void CerrarAlta(bool visible)
     {
         if (!visible)
@@ -216,7 +241,7 @@ public partial class PlantillasRequisitos
 
     private async Task RetirarAsync()
     {
-        if (_detalle is null || _detalle.Id != SeleccionVisible?.Plantilla.Id)
+        if (_detalle is not { Activa: true, PuedeEditar: true } || _detalle.Id != SeleccionVisible?.Plantilla.Id)
         {
             _errorRetirar = Textos["ErrorDetalleDetalle"];
             return;

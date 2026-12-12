@@ -4,7 +4,6 @@
 @using CaeManager.Application.Inbound.Requisitos.Queries
 @using CaeManager.Domain.Inbound.Requisitos
 @using CaeManager.Web.Features.Inbound.Plantillas.Recursos
-@using CaeManager.Web.Features.Inbound.Plantillas.Servicios
 @using FluentValidation
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
@@ -16,7 +15,7 @@
     <div class="campo">
         <label>@Textos["AltaNivel"]</label>
         <div class="lista-seleccion-multiple">
-            @foreach (var nivel in PlantillaRequisitosUi.Niveles)
+            @foreach (var nivel in Referencias.Keys)
             {
                 <label class="campo-checkbox">
                     <input type="radio" name="alta-nivel" checked="@(_nivel == nivel)" @onchange="() => CambiarNivel(nivel)" />
@@ -41,7 +40,7 @@
 @code {
     [Parameter] public bool Visible { get; set; }
     [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
-    [Parameter, EditorRequired] public ReferenciasPlantillas Referencias { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyDictionary<TipoPlantillaRequisitos, IReadOnlyDictionary<Guid, string>> Referencias { get; set; } = default!;
     [Parameter, EditorRequired] public IReadOnlyList<PlantillaRequisitosResumenDto> Existentes { get; set; } = [];
 
     /// <summary>Se invoca con el Id de la plantilla creada; el padre recarga y avisa.</summary>
@@ -62,16 +61,16 @@
     };
 
     private IReadOnlyList<KeyValuePair<Guid, string>> Opciones =>
-        Referencias.OpcionesDe(_nivel)
+        Referencias[_nivel]
             .Where(o => !Existentes.Any(p => p.Tipo == _nivel && p.ReferenciaId == o.Key))
             .OrderBy(o => o.Value, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
     protected override void OnParametersSet()
     {
-        if (Visible && !_eraVisible)
+        if ((Visible && !_eraVisible) || !Referencias.ContainsKey(_nivel))
         {
-            _nivel = TipoPlantillaRequisitos.PorActividad;
+            _nivel = Referencias.Keys.First();
             _referencia = string.Empty;
             _mensajeError = null;
         }
@@ -88,7 +87,7 @@
     private async Task GuardarAsync()
     {
         _mensajeError = null;
-        if (!Guid.TryParse(_referencia, out var referenciaId))
+        if (!Guid.TryParse(_referencia, out var referenciaId) || !Opciones.Any(o => o.Key == referenciaId))
         {
             _mensajeError = Textos["AltaFaltaReferencia"];
             return;

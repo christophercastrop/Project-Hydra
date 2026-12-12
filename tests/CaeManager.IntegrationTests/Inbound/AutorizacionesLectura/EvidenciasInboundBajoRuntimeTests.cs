@@ -61,7 +61,7 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 /// traza) sigue en LecturaInboundBajoRuntimeTests, y las cuatro condiciones de B-09a2 en
 /// AsignacionYCorteLecturaInboundBajoRuntimeTests.
 /// </summary>
-public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
+public partial class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 {
     private static readonly byte[] ContenidoOriginal = "%PDF formación PRL de Ana"u8.ToArray();
 
@@ -470,13 +470,13 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Registrar_y_revalidar_deniegan_el_veredicto_si_la_cartera_se_revoca_durante_la_espera(bool revalidar)
     {
-        var evidenciaId = revalidar ? await RegistrarRechazadaAsync() : (Guid?)null;
+        var vista = revalidar ? await RegistrarRechazadaAsync() : null;
         var listadosPrevios = (await AccesosEnElTenantPropietarioAsync()).Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado);
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var alcance = new CarteraMemoizada(_cliente);
         var resultado = await CambiarMientrasEsperaElBloqueoAsync<Result>(
-            async () => evidenciaId is { } id
-                ? await CrearRevalidacion(contexto, contexto, alcance, alcance).Handle(new(id, Vistas(_formacion)), CancellationToken.None)
+            async () => vista is not null
+                ? await CrearRevalidacion(contexto, contexto, alcance, alcance).Handle(new(vista.Id, Vistas(_formacion), vista.Version), CancellationToken.None)
                 : await CrearRegistro(contexto, contexto, alcance, alcance)
                     .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None),
             _ =>
@@ -499,16 +499,16 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     [Fact]
     public async Task Revalidar_usa_el_estado_confirmado_mientras_esperaba_y_no_intenta_guardar()
     {
-        var evidenciaId = await RegistrarRechazadaAsync();
+        var vista = await RegistrarRechazadaAsync();
         var unidad = new UnidadDeTrabajoDePrueba(_ => throw new InvalidOperationException("No se debe intentar guardar."));
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
 
         var resultado = await CambiarMientrasEsperaElBloqueoAsync(
-            () => CrearRevalidacion(contexto, unidad).Handle(new(evidenciaId, Vistas(_formacion)), CancellationToken.None),
+            () => CrearRevalidacion(contexto, unidad).Handle(new(vista.Id, Vistas(_formacion), vista.Version), CancellationToken.None),
             async _ =>
             {
                 await using var otroContexto = Contexto(_lector.Id, _usuarioLector);
-                var vigente = await otroContexto.EvidenciasInbound.SingleAsync(e => e.Id == evidenciaId);
+                var vigente = await otroContexto.EvidenciasInbound.SingleAsync(e => e.Id == vista.Id);
                 vigente.Validar(_usuarioLector, DateTime.UtcNow);
                 await otroContexto.SaveChangesAsync();
             });
@@ -521,7 +521,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Una_correccion_sin_confirmar_hace_esperar_al_veredicto_y_este_responde_conflicto(bool revalidar)
     {
-        var evidenciaId = revalidar ? await RegistrarRechazadaAsync() : (Guid?)null;
+        var vista = revalidar ? await RegistrarRechazadaAsync() : null;
         var listadosPrevios = (await AccesosEnElTenantPropietarioAsync()).Count(a => a.Tipo == TipoAccesoLecturaInbound.Listado);
         await using var correccion = Contexto(_contratista.Id, _usuarioContratista);
         await using var transaccion = await correccion.Database.BeginTransactionAsync();
@@ -560,8 +560,8 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         Directory.GetFiles(Path.Combine(_rutaArchivos, _lector.Id.ToString("N")))
             .Should().HaveCount(revalidar ? 1 : 0, "solo queda la copia de la evidencia rechazada que ya exist?a");
 
-        async Task<Result> DarVeredictoAsync() => evidenciaId is { } id
-            ? await CrearRevalidacion(contexto, unidad).Handle(new(id, Vistas(_formacion)), CancellationToken.None)
+        async Task<Result> DarVeredictoAsync() => vista is not null
+            ? await CrearRevalidacion(contexto, unidad).Handle(new(vista.Id, Vistas(_formacion), vista.Version), CancellationToken.None)
             : await CrearRegistro(contexto, unidad)
                 .Handle(new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion)), CancellationToken.None);
     }
@@ -574,7 +574,7 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     {
         var documentoId = soloConclusion ? _aptitudMarcada : _formacion;
         var fechasVistas = Vistas(documentoId);
-        var evidenciaId = revalidar ? await RegistrarRechazadaAsync() : (Guid?)null;
+        var vista = revalidar ? await RegistrarRechazadaAsync() : null;
         var pausa = new PausaAntesDelCommit();
         await using var contexto = Contexto(_lector.Id, _usuarioLector, extra: pausa);
         await using var correccion = Contexto(_contratista.Id, _usuarioContratista);
@@ -611,8 +611,8 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         }
         (await correccion.Documentos.AsNoTracking().SingleAsync(d => d.Id == documentoId)).FechaVencimiento.Should().Be(vencimientoNuevo);
 
-        async Task<Result> DarVeredictoAsync() => evidenciaId is { } id
-            ? await CrearRevalidacion(contexto, contexto).Handle(new(id, fechasVistas), CancellationToken.None)
+        async Task<Result> DarVeredictoAsync() => vista is not null
+            ? await CrearRevalidacion(contexto, contexto).Handle(new(vista.Id, fechasVistas, vista.Version), CancellationToken.None)
             : await CrearRegistro(contexto, contexto).Handle(new(_contrato.Id, documentoId,
                 soloConclusion ? _tipoAptitudX : _tipoFormacionX, soloConclusion ? ConclusionAptitud.Apto : null, fechasVistas),
                 CancellationToken.None);
@@ -914,28 +914,37 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
     public async Task Rechazar_y_validar_funcionan_bajo_runtime_con_los_privilegios_por_columna()
     {
         var evidencia = await RegistrarAsync(_formacion, _tipoFormacionX);
+        var vista = await LeerEvidenciaAsync(evidencia);
+        var rechazo = new RechazarEvidenciaInboundCommand(evidencia, CausaRechazoAcreditacion.DatosErroneos,
+            "El nombre no coincide", vista.Version);
 
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
         {
-            var (repositorio, contratos, alcance, usuario) = (new EvidenciaInboundRepository(contexto), contexto, Alcance(), Usuario());
-            (await new RechazarEvidenciaInboundCommandHandler(repositorio, contratos, alcance, usuario, contexto, TimeProvider.System, new AutorizacionInboundQuePermite())
-                    .Handle(new(evidencia, CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide"), CancellationToken.None))
-                .EsExitoso.Should().BeTrue();
+            (await CrearRechazo(contexto).Handle(rechazo, CancellationToken.None)).EsExitoso.Should().BeTrue();
         }
 
+        Guid versionRechazada;
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
         {
             var guardada = await contexto.EvidenciasInbound.SingleAsync(e => e.Id == evidencia);
+            versionRechazada = guardada.Version;
+            versionRechazada.Should().NotBe(vista.Version);
             (guardada.Estado, guardada.CausaRechazo, guardada.MotivoRechazo, guardada.RechazadaPorUsuarioId)
                 .Should().Be((EstadoAcreditacion.Rechazada, CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide", _usuarioLector));
             (await new ValidarEvidenciaInboundCommandHandler(new EvidenciaInboundRepository(contexto), contexto, Alcance(), Usuario(), contexto, TimeProvider.System, new AutorizacionInboundQuePermite(),
                     SerializarFechas(contexto), new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)))
-                    .Handle(new(evidencia, Vistas(_formacion)), CancellationToken.None))
+                    .Handle(new(evidencia, Vistas(_formacion), versionRechazada), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
 
         await using (var contexto = Contexto(_lector.Id, _usuarioLector))
-            (await contexto.EvidenciasInbound.SingleAsync(e => e.Id == evidencia)).Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        {
+            var actual = await contexto.EvidenciasInbound.SingleAsync(e => e.Id == evidencia);
+            actual.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+            actual.Version.Should().NotBe(versionRechazada).And.NotBe(vista.Version);
+            (await CrearRechazo(contexto).Handle(rechazo, CancellationToken.None)).Error.Codigo.Should()
+                .Be(ConcurrenciaOptimista.CodigoConflicto);
+        }
     }
 
     // AF-05b (ronda 2 del revisor-puente, hallazgo 1): el DbContext de la portería es el del circuito y vive mucho. El evaluador
@@ -973,8 +982,9 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         await using (var gestion = Contexto(_lector.Id, _usuarioLector))
         {
-            (await new RechazarEvidenciaInboundCommandHandler(new EvidenciaInboundRepository(gestion), gestion, Alcance(), Usuario(), gestion, TimeProvider.System, new AutorizacionInboundQuePermite())
-                    .Handle(new(evidencia, CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide"), CancellationToken.None))
+            var vista = await LeerEvidenciaAsync(evidencia);
+            (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoAcreditacion.DatosErroneos,
+                    "El nombre no coincide", vista.Version), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
 
@@ -1025,9 +1035,9 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
 
         await using (var gestion = Contexto(_lector.Id, _usuarioLector))
         {
-            (await new RechazarEvidenciaInboundCommandHandler(new EvidenciaInboundRepository(gestion), gestion, Alcance(), Usuario(),
-                    gestion, TimeProvider.System, new AutorizacionInboundQuePermite())
-                .Handle(new(evidencia, CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide"), CancellationToken.None))
+            var vista = await LeerEvidenciaAsync(evidencia);
+            (await CrearRechazo(gestion).Handle(new(vista.Id, CausaRechazoAcreditacion.DatosErroneos,
+                    "El nombre no coincide", vista.Version), CancellationToken.None))
                 .EsExitoso.Should().BeTrue();
         }
 
@@ -1229,14 +1239,24 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
         return resultado.Valor;
     }
 
-    private async Task<Guid> RegistrarRechazadaAsync()
+    private async Task<EvidenciaInboundDto> LeerEvidenciaAsync(Guid id)
+    {
+        await using var contexto = Contexto(_lector.Id, _usuarioLector);
+        var vista = await new ObtenerEvidenciaInboundPorIdQueryHandler(
+            contexto, contexto, contexto, Alcance(), Usuario(), new AutorizacionInboundQuePermite())
+            .Handle(new(id), CancellationToken.None);
+        vista.Should().NotBeNull();
+        return vista!;
+    }
+
+    private async Task<EvidenciaInboundDto> RegistrarRechazadaAsync()
     {
         await using var contexto = Contexto(_lector.Id, _usuarioLector);
         var resultado = await CrearRegistro(contexto, contexto).Handle(
             new(_contrato.Id, _formacion, _tipoFormacionX, null, Vistas(_formacion),
                 new(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos")), CancellationToken.None);
         resultado.EsExitoso.Should().BeTrue();
-        return resultado.Valor;
+        return await LeerEvidenciaAsync(resultado.Valor);
     }
 
     private RegistrarEvidenciaInboundCommandHandler CrearRegistro(CaeManagerDbContext contexto, IUnitOfWork unidad,
@@ -1250,6 +1270,10 @@ public class EvidenciasInboundBajoRuntimeTests : IAsyncLifetime
             NullLogger<RegistrarEvidenciaInboundCommandHandler>.Instance, new AutorizacionInboundQuePermite(),
             new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioLector)), SerializarFechas(contexto, invalidador), contexto, new VeredictoInboundRepository(contexto));
     }
+
+    private RechazarEvidenciaInboundCommandHandler CrearRechazo(CaeManagerDbContext contexto) =>
+        new(new EvidenciaInboundRepository(contexto), contexto, Alcance(), Usuario(),
+            contexto, TimeProvider.System, new AutorizacionInboundQuePermite());
 
     private ValidarEvidenciaInboundCommandHandler CrearRevalidacion(CaeManagerDbContext contexto, IUnitOfWork unidad,
         IAlcanceDatosService? alcance = null, IInvalidadorAlcance? invalidador = null) =>

@@ -86,6 +86,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
     private sealed class ContratosDeLaMuestra(IContratosAccesoQueryContext contexto, Guid[] ids) : IContratosAccesoQueryContext
     {
         public IQueryable<ContratoAcceso> ContratosAcceso => contexto.ContratosAcceso.Where(c => ids.Contains(c.Id));
+        public IQueryable<Guid> CentrosVigentes => contexto.CentrosVigentes;
         public IQueryable<ActividadContrato> ActividadesContrato => contexto.ActividadesContrato;
         public IQueryable<RiesgoContrato> RiesgosContrato => contexto.RiesgosContrato;
         public Task<IReadOnlyList<AsignacionIndividualConfirmada>> ListarAsignacionesConfirmadasAsync(

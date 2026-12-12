@@ -7,8 +7,10 @@ using Microsoft.EntityFrameworkCore;
 namespace CaeManager.Application.Inbound.ContratosAcceso;
 
 /// <summary>
-/// Qué Empresas puede elegir o reutilizar como Empresa contratista un Gestor CAE en el alta de un contrato de acceso (B-06,
-/// decisiones de la subcoordinadora de Inbound del 2026-11-24, pendientes de que Chris las confirme). Siempre entran las
+/// Qué Empresas puede usar como Empresa contratista un Gestor CAE al guardar un contrato de acceso (B-06).
+/// A-2 (DECISION_LOG, 2026-12-12, #567) permite mostrar en el selector de alta, con Asignación de Cartera de tipo lista,
+/// solo la razón social, el CIF y el Id de selección de las Empresas contraparte libres y las de contratos visibles.
+/// La consulta del selector aplica esa excepción de lectura sin ampliar la autorización de los comandos. Siempre entran las
 /// Empresas contraparte libres: las que da de alta Inbound (<see cref="Empresa.CrearComoContraparte"/>), sin rol de Outbound en
 /// la fila (ni Cliente empresarial ni Subcontrata) y sin ninguna Relación Empresarial, ni como proveedora ni como cliente,
 /// vigente o cerrada. Además, según el papel y el alcance de quien mira:
@@ -82,9 +84,7 @@ internal static class AlcanceEmpresasContratistas
 
     /// <summary>
     /// El universo entre el que se elige la Empresa contratista de un alta: las Empresas contraparte (<c>EsPropia = false</c>)
-    /// sin baja que deja <see cref="Acotar"/>. Lo comparten el selector (<c>ObtenerEmpresasContratistasQuery</c>) y el alta del
-    /// contrato de acceso (<c>CrearContratoAccesoCommand</c>), para que el servidor no acepte una Empresa que el selector no
-    /// ofrecería.
+    /// sin baja que deja <see cref="Acotar"/>. Solo el selector añade a los Ids de B-06 los permitidos por A-2.
     /// </summary>
     internal static IQueryable<Empresa> Elegibles(
         IQueryable<Empresa> empresas, IQueryable<RelacionEmpresarial> relaciones, IReadOnlyList<Guid>? idsElegibles) =>

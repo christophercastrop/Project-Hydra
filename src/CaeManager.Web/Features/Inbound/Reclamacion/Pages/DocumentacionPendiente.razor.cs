@@ -31,7 +31,10 @@ public partial class DocumentacionPendiente
     private bool HayDatos => !_cargando && !_error && _empresas.Count > 0;
 
     private IReadOnlyList<ReclamacionEmpresaContratistaDto> Visibles =>
-        [.. _empresas.Where(e => LogicaDocumentacionPendiente.Coincide(e.EmpresaContratista, _busqueda))];
+        [.. _empresas.Where(e => LogicaDocumentacionPendiente.Coincide(NombreEmpresa(e), _busqueda))];
+
+    private string NombreEmpresa(ReclamacionEmpresaContratistaDto empresa) =>
+        empresa.EmpresaContratista ?? TextosContrato["EmpresaNoDisponible"].Value;
 
     // Los totales son los de todas las Empresas contratistas, no los del filtro: el filtro solo encuentra una fila.
     private int TotalPendientes => _empresas.Sum(e => e.Pendientes.Count);
