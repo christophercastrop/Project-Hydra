@@ -335,6 +335,11 @@ public class ObtenerCredencialesContratoAccesoQueryTests
 
     private sealed class CredencialesFalsas(List<CredencialAcceso> filas) : ICredencialAccesoRepository
     {
+        public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
+            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+            Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<CredencialAcceso>> ListarDeLosTrabajadoresAsync(
             IReadOnlyCollection<Guid> trabajadorOrigenIds, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<CredencialAcceso>>(filas.Where(c => trabajadorOrigenIds.Contains(c.TrabajadorOrigenId)).ToList());

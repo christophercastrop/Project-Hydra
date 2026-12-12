@@ -277,6 +277,16 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
             """return await Database.SqlQuery<AsignacionIndividualConfirmada>(""")] = 1,
 
+        // Cerrojo de la pareja contrato de acceso y Trabajador: exclusivo en la retirada de la asignación (Tenant TEC) y
+        // compartido en la emisión y la regeneración de la credencial de acceso (Tenant TCE), que no puede bloquear con
+        // FOR SHARE una fila que la RLS le oculta. Mismo régimen que el candado de cartera y el de Empresa propia: solo toma
+        // pg_advisory_xact_lock o su variante compartida, no lee ni escribe filas, la clave va interpolada como parámetro y
+        // los dos llamadores exigen una transacción abierta antes de tomarlo.
+        [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
+            """? Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({clave}, 0))", cancellationToken)""")] = 1,
+        [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
+            """: Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);""")] = 1,
+
         // Carné del Trabajador (AF-04): app_inbound_tec_credenciales() de la migración AnadeLecturaCredencialesTec. Las
         // credenciales son del Tenant TCE y RLS las oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del
         // contexto firmado, exige el gate D10 y no devuelve ninguna identidad de persona del Tenant TCE ni el motivo de la revocación. Sin
