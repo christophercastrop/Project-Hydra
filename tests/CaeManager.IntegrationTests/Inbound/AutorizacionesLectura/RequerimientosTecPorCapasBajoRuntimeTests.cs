@@ -229,7 +229,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         RequisitoPlantilla Requisito(string clave) => requisitos[_requisitos[clave]];
         ExcepcionRequisito NoAplica(string clave, Guid? sujeto, DateOnly desde) => ExcepcionRequisito.Marcar(
             espana.Id, Requisito(clave), sujeto, "Visita sin trabajos", "Ana Ruiz", "Directora de PRL", respaldo.Id, _usuarioTce,
-            desde, null, _hoy);
+            desde, null, desde);
         contexto.ExcepcionesRequisito.AddRange(
             NoAplica("no aplica todos", null, _hoy.AddDays(-2)),
             NoAplica("no aplica sujeto", _pilar, _hoy.AddDays(-2)),

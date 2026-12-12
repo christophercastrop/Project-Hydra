@@ -34,7 +34,7 @@ public class ResolucionRequisitosPorCapasTests
 
     private static ExcepcionRequisito NoAplica(RequisitoPlantilla requisito, Guid? sujeto = null, Guid? contrato = null, DateOnly? desde = null) =>
         ExcepcionRequisito.Marcar(contrato ?? Contrato, requisito, sujeto, "Trabajo puntual sin exposición", "Ana Ruiz",
-            "Directora de PRL", Guid.NewGuid(), Guid.NewGuid(), desde ?? Hoy, null, Hoy);
+            "Directora de PRL", Guid.NewGuid(), Guid.NewGuid(), desde ?? Hoy, null, desde ?? Hoy);
 
     private static IReadOnlyList<RequisitoEfectivo> Resolver(
         IEnumerable<RequisitoEnCapa> capas, IEnumerable<ExcepcionRequisito>? excepciones = null,
