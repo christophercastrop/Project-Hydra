@@ -282,8 +282,9 @@ public class MaterializarVeredictosInboundCommandHandler(
 
     public async Task<Result<int>> Handle(MaterializarVeredictosInboundCommand request, CancellationToken cancellationToken)
     {
-        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken)
-            || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
+            return Result.Fallo<int>(AutorizacionInboundErrores.SinCapacidad);
+        if (await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId
             || await GuardaD12.HayImpersonacionAsync(actorAuditoria))
             return Result.Exito(0);
 

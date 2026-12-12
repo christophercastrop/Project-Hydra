@@ -247,16 +247,14 @@ public partial class EvidenciasInboundTests
     public async Task La_consulta_no_toma_los_veredictos_de_un_contrato_fuera_de_la_cartera()
     {
         // Mata quitar el filtro de cartera de la consulta: el registro lo rechazaría igual, pero ocuparía las plazas del tope.
-        var fuera = VeredictoInbound.Validar(new VeredictoInbound.Objeto(Guid.NewGuid(), _tenantContratista, Guid.NewGuid(),
-            HuellaDelContenido, _tipoFormacion.Id, FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento),
-            ViaVeredictoInbound.Manual, Guid.NewGuid(), Ahora.AddSeconds(-60).UtcDateTime);
-        _veredictos.Lista.Add(fuera);
-        var propio = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        // El espía no comprueba la cartera: si la consulta le pasa el veredicto, lo anota.
+        VeredictoEnVentana(Ahora.AddSeconds(-11));
         var espia = new RegistroEspia();
 
-        await Materializar(Ahora, registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        await Materializar(Ahora, usuario: Guid.NewGuid(), clienteVisible: Guid.NewGuid(), registrar: espia)
+            .Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
 
-        espia.Veredictos.Should().Equal(propio.Id);
+        espia.Veredictos.Should().BeEmpty();
     }
 
     [Fact]
@@ -285,15 +283,23 @@ public partial class EvidenciasInboundTests
                 _tipoFormacion.Id, FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento);
             _veredictos.Lista.Add(VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _gestor, Ahora.AddSeconds(-60 - i).UtcDateTime));
         }
+        var ordenados = _veredictos.Lista.OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id).Select(v => v.Id).ToList();
+        // La primera lectura empieza en el último candidato (segundos del reloj % total == total - 1) y da la vuelta al principio.
+        var desfase = (total - 1 - (int)(Ahora.UtcTicks / TimeSpan.TicksPerSecond % total) + total) % total;
+        var ahora = Ahora.AddSeconds(desfase);
         var espia = new RegistroEspia();
 
-        await Materializar(Ahora, registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        await Materializar(ahora, registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
         var primera = espia.Veredictos.ToList();
-        await Materializar(Ahora.AddSeconds(1), registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        await Materializar(ahora.AddSeconds(1), registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        var segunda = espia.Veredictos.Skip(primera.Count).ToList();
 
-        primera.Should().HaveCount(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada).And.OnlyHaveUniqueItems();
-        espia.Veredictos.Distinct().Count().Should().BeGreaterThan(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada,
-            "la lectura siguiente empieza en otro punto y prueba alguno que la anterior no tomó");
+        primera.Should().Equal(ordenados.TakeLast(1).Concat(ordenados.Take(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada - 1)),
+            "empieza en el último y sigue por el principio");
+        segunda.Should().Equal(ordenados.Take(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada),
+            "la lectura siguiente empieza en otro punto");
+        primera.Concat(segunda).Distinct().Should().HaveCount(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada + 1,
+            "entre las dos prueban alguno que la otra no tomó");
         _veredictos.Lista.Should().OnlyContain(v => v.Estado == EstadoVeredictoInbound.EnVentana, "«no encontrado» no descarta");
     }
 
