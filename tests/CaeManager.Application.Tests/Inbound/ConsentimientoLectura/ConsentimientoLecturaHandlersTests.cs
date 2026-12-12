@@ -137,7 +137,7 @@ public class ConsentimientoLecturaHandlersTests
         // Mutante: cambiar solo aprobado a true mientras el texto promete funciones pendientes.
         var texto = TextoAutorizacionUnica.Vigente;
         (texto.Aprobado && !texto.PendientesParaAprobar.IsEmpty).Should().BeFalse(
-            "antes de aprobar {0} deben resolverse estos pendientes: {1}", texto.Version, texto.PendientesParaAprobar);
+            "antes de aprobar {0} deben resolverse estos pendientes: {1}", texto.Version, string.Join("; ", texto.PendientesParaAprobar));
     }
 
     [Fact]
@@ -206,7 +206,9 @@ public class ConsentimientoLecturaHandlersTests
         _repositorio.Propias.Clear();
         _repositorio.Propias.Add(new EmpresaAutorizanteTec("Primera", "B10380186"));
         _repositorio.Propias.Add(new EmpresaAutorizanteTec("Segunda", "B10380194"));
-        (await consulta.Handle(new ObtenerQuienLeeQuery(), default))!.Autorizante.Should().BeNull();
+        var dosEmpresas = await consulta.Handle(new ObtenerQuienLeeQuery(), default);
+        dosEmpresas!.Autorizante.Should().BeNull();
+        dosEmpresas.DatosEmpresaIncompletos.Should().BeTrue();
     }
 
     [Fact]

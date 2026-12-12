@@ -391,7 +391,7 @@
     <value>La autorización única todavía no está disponible.</value>
   </data>
   <data name="QlDatosEmpresaIncompletos" xml:space="preserve">
-    <value>Los datos de tu empresa están incompletos. Revisa la razón social y el CIF antes de autorizar.</value>
+    <value>No podemos identificar una única empresa con razón social y CIF. Revisa los datos de tu empresa antes de autorizar.</value>
   </data>
   <data name="QlConcesionRechazada" xml:space="preserve">
     <value>No se ha guardado la autorización. Recarga la página antes de volver a intentarlo.</value>

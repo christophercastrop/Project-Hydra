@@ -14,6 +14,7 @@ public sealed class TextoAutorizacionUnica
         "Excluir a un Trabajador de la aportación automática por oposición y avisar a su Empresa.",
         "Mostrar al Tenant TCE el aviso de falta de autorización de reutilización.",
         "Enlazar la plantilla de información a los Trabajadores.",
+        "Pedir una nueva aceptación si el texto cambia lo que se autoriza y mantener hasta entonces la versión aceptada.",
     ];
 
     private TextoAutorizacionUnica(string version, bool aprobado)

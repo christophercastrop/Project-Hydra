@@ -156,7 +156,7 @@
 
 @if (_dialogoAutorizacion is { } dialogo && _panorama is not null)
 {
-    <AutorizacionUnicaDialogo Texto="dialogo.Texto" Empresa="dialogo.Empresa" VisibleChanged="v => { if (!v) _dialogoAutorizacion = null; }"
+    <AutorizacionUnicaDialogo Texto="@dialogo.Texto" Empresa="dialogo.Empresa" VisibleChanged="v => { if (!v) _dialogoAutorizacion = null; }"
                               Clientes="@_panorama.Clientes.Where(LeeraAlAutorizar).ToList()" Enviando="_enviando"
                               OnAutorizar="ConcederAsync" />
 }

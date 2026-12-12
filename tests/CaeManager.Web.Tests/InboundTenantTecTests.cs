@@ -781,8 +781,8 @@ public sealed class InboundTenantTecTests : BunitContext
         var doble = new QuienLeeDoble(Panorama(false) with { Autorizante = null, DatosEmpresaIncompletos = true });
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
-        cut.Find(".ql-autorizacion").TextContent.Should().Contain("Los datos de tu empresa están incompletos.")
-            .And.Contain("la razón social y el CIF").And.NotContain("todavía no está disponible");
+        cut.Find(".ql-autorizacion").TextContent.Should().Contain("No podemos identificar una única empresa con razón social y CIF.")
+            .And.Contain("Revisa los datos de tu empresa antes de autorizar.").And.NotContain("todavía no está disponible");
         cut.FindAll(".ql-autorizacion button").Should().BeEmpty();
     }
 
