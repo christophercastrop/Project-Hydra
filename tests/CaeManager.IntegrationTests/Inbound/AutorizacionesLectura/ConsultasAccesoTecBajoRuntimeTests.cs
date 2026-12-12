@@ -31,14 +31,20 @@ namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
 public class ConsultasAccesoTecBajoRuntimeTests : EscenarioAccesoInbound
 {
     [Fact]
-    public async Task Otro_Tenant_TEC_no_recibe_filas_ni_genera_un_QR_ajeno()
+    public async Task Cada_Tenant_TEC_recibe_solo_su_carne_e_ingresos_y_no_genera_un_QR_ajeno()
     {
-        var acceso = await SembrarAccesoAsync(Tce, Tec, "Norte", "Ana");
-        var firmante = new Firmante();
+        var norte = await SembrarAccesoAsync(Tce, Tec, "Norte", "Ana");
+        var sur = await SembrarAccesoAsync(OtroTce, OtroTec, "Sur", "Luis");
         var dia = Hoy.AddDays(-1);
 
-        foreach (var origen in new[] { OtroTec, Tec })
+        // Los dos Tenants TEC tienen datos propios en el mismo esquema: una fuga en cualquiera de las dos direcciones se ve.
+        foreach (var (origen, tce, acceso, zona, nombre) in new[]
+                 {
+                     (Tec, Tce, norte, "Norte", "Ana"),
+                     (OtroTec, OtroTce, sur, "Sur", "Luis")
+                 })
         {
+            var firmante = new Firmante();
             await using var contexto = Runtime(origen);
             var usuario = origen.UsuarioActual;
             var capacidad = new AutorizacionInbound(usuario);
@@ -49,28 +55,21 @@ public class ConsultasAccesoTecBajoRuntimeTests : EscenarioAccesoInbound
             var ingresos = await new ObtenerIngresosTecQueryHandler(entradas, contexto, usuario, capacidad)
                 .Handle(new(dia, dia), CancellationToken.None);
 
-            if (origen == OtroTec)
-            {
-                carnes.Should().BeEmpty();
-                ingresos.Should().BeEmpty();
-                firmante.Firmadas.Should().BeEmpty();
-                // El filtro de nombres del handler no debe enmascarar una fuga de las funciones de lectura.
-                (await credenciales.CredencialesAsync()).Should().BeEmpty();
-                (await entradas.IngresosAsync(dia, dia)).Should().BeEmpty();
-                continue;
-            }
+            // El filtro de nombres del handler no debe enmascarar una fuga de las funciones de lectura: una fila cada una.
+            (await credenciales.CredencialesAsync()).Should().ContainSingle();
+            (await entradas.IngresosAsync(dia, dia)).Should().ContainSingle();
 
             var carne = carnes.Should().ContainSingle().Which;
-            (carne.TenantTceId, carne.CredencialId, carne.TrabajadorId).Should().Be((Tce.Id, acceso.Credencial.Id, acceso.Trabajador));
-            (carne.ClienteNombre, carne.TrabajadorNombre, carne.EmpresaNombre).Should().Be((Tce.Tenant.Nombre, "Ana Vidal", "Montajes Norte"));
-            carne.Centros.Should().ContainSingle().Which.Nombre.Should().Be("Nave Norte");
+            (carne.TenantTceId, carne.CredencialId, carne.TrabajadorId).Should().Be((tce.Id, acceso.Credencial.Id, acceso.Trabajador));
+            (carne.ClienteNombre, carne.TrabajadorNombre, carne.EmpresaNombre).Should().Be((tce.Tenant.Nombre, $"{nombre} Vidal", $"Montajes {zona}"));
+            carne.Centros.Should().ContainSingle().Which.Nombre.Should().Be($"Nave {zona}");
             carne.Tokens.Should().Equal("QR propio");
             firmante.Firmadas.Should().ContainSingle().Which.Should().BeEquivalentTo(new CredencialParaFirmar(
                 acceso.Credencial.Id, acceso.Credencial.Serie, [new CentroConFechaMaxima(acceso.Contrato.CentroId, Hoy.AddDays(1))]));
 
             var ingreso = ingresos.Should().ContainSingle().Which;
-            (ingreso.TenantTceId, ingreso.CentroId, ingreso.TrabajadorId).Should().Be((Tce.Id, acceso.Contrato.CentroId, acceso.Trabajador));
-            (ingreso.TenantTceNombre, ingreso.CentroNombre, ingreso.TrabajadorNombre).Should().Be((Tce.Tenant.Nombre, "Nave Norte", "Ana Vidal"));
+            (ingreso.TenantTceId, ingreso.CentroId, ingreso.TrabajadorId).Should().Be((tce.Id, acceso.Contrato.CentroId, acceso.Trabajador));
+            (ingreso.TenantTceNombre, ingreso.CentroNombre, ingreso.TrabajadorNombre).Should().Be((tce.Tenant.Nombre, $"Nave {zona}", $"{nombre} Vidal"));
         }
     }
 

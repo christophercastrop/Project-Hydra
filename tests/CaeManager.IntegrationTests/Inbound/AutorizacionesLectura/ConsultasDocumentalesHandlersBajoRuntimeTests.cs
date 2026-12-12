@@ -55,7 +55,8 @@ public partial class LecturaInboundBajoRuntimeTests
         (await permiso.Handle(autorizacion, CancellationToken.None)).Should().BeNull();
         (await listado.Handle(documentos, CancellationToken.None)).Should().BeNull();
         (await apertura.Handle(archivo, CancellationToken.None)).Should().BeNull();
-        originales.Aperturas.Should().Equal(referencia, "la revocación impide una segunda apertura");
+        // Una lista de un elemento: con un solo texto más, Equal lo leería como un segundo elemento esperado y no como motivo.
+        originales.Aperturas.Should().Equal(new[] { referencia }, "la revocación impide una segunda apertura");
     }
 
     private sealed class OriginalesDePrueba : IAlmacenOriginalesInbound
