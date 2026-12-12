@@ -11,10 +11,12 @@ using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequer
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadorContratoAcceso;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.AsignarTrabajadoresContratoAcceso;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RetirarTrabajadorContratoAcceso;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
 using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
@@ -90,6 +92,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     private Guid _activo, _usuario, _otroTenant, _administradorTce;
     private ContratoAcceso _contrato = null!;
     private AsignacionTrabajadorContratoAcceso _asignacion = null!;
+    private Guid _consentimientoAjeno;
     private AutorizacionLecturaDocumental _autorizacion = null!;
     private Documento _documento = null!;
     private DocumentoInformacionCentro _informacion = null!;
@@ -128,6 +131,18 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             .SingleAsync(c => c.Notas == InboundDemoSeeder.Contratos.MoncayoActivo);
         _asignacion = await control.AsignacionesTrabajadorContratoAcceso.IgnoreQueryFilters()
             .FirstAsync(a => a.ContratoAccesoId == _contrato.Id && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada);
+        // Moncayo ya tiene consentimiento y asignaciones confirmadas. Los comandos de la autorización
+        // anterior (M1) necesitan además una fila real del Tenant TEC, ajena a Somontano.
+        await using (var moncayo = _escenario.Propietario(_asignacion.TenantId))
+        {
+            _consentimientoAjeno = await moncayo.ConsentimientosLecturaDocumental
+                .Where(c => c.RevocadoEnUtc == null).Select(c => c.Id).SingleAsync();
+            var anterior = AutorizacionLecturaDocumental.Conceder(_contrato.TenantId, _contrato.Id, true,
+                _hoy, null, _asignacion.AsignadaPorUsuarioId, DateTime.UtcNow);
+            moncayo.AutorizacionesLecturaDocumental.Add(anterior);
+            moncayo.AutorizacionesLecturaTrabajadores.Add(anterior.AsignarTrabajador(_asignacion.TrabajadorId));
+            await moncayo.SaveChangesAsync();
+        }
         _autorizacion = await control.AutorizacionesLecturaDocumental.IgnoreQueryFilters().SingleAsync(a => a.ContratoAccesoId == _contrato.Id);
         _documento = await control.Documentos.IgnoreQueryFilters()
             .FirstAsync(d => d.TenantId == _asignacion.TenantId && d.TrabajadorId == _asignacion.TrabajadorId && d.ArchivoUrl != null);
@@ -172,8 +187,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         db.ExcepcionesRequisito.Add(_excepcion);
         _ajuste = AjusteRequisitoContrato.Modificar(_contrato.Id, _requisito, tipo, Cambio, "Visita puntual", autor, _hoy, null, _hoy);
         db.AjustesRequisitoContrato.Add(_ajuste);
-        _evidencia = EvidenciaInbound.Registrar(new(_contrato.Id, _asignacion.TenantId, _documento.Id, _autorizacion.Id), tipo.Id,
-            new(_asignacion.TrabajadorId, "Ana Pérez", "12345678Z"), _documento.FechaEmision, null, false, null,
+        _evidencia = EvidenciaInbound.Registrar(new(_contrato.Id, _asignacion.TenantId, _documento.Id, _contrato.Id), tipo.Id,
+            new(_asignacion.TrabajadorId, "Ana Pérez", "12345678Z"), _documento.FechaEmision, _documento.FechaVencimiento, false, null,
             new($"{_contrato.TenantId:N}/copia.pdf", new string('b', 64)), autor, ahora);
         db.EvidenciasInbound.Add(_evidencia);
         db.RegistrosAcceso.Add(RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
@@ -313,14 +328,15 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
     [Fact]
     public async Task Los_comandos_por_identificador_devuelven_el_mismo_error_sin_escribir()
     {
+        var veredictoAjeno = await SembrarVeredictoAjenoAsync();
         await using var servicios = ComponerAplicacion();
         await using var propietario = new NpgsqlConnection(_escenario.Cadena);
         await propietario.OpenAsync();
         await using var recuentos = PrepararRecuentos(propietario);
         var antes = await ContarAsync(recuentos);
         antes.Should().NotBeEmpty("control positivo: el recuento ve las filas sembradas");
-        var casos = Casos().ToArray();
-        casos.Select(c => c.Crear(c.Ajeno).GetType()).Should().OnlyHaveUniqueItems().And.HaveCount(51);
+        var casos = Casos(veredictoAjeno).ToArray();
+        casos.Select(c => c.Crear(c.Ajeno).GetType()).Should().OnlyHaveUniqueItems().And.HaveCount(55);
 
         async Task<(string Codigo, string Mensaje, TimeSpan? ReintentarTras)> EjecutarAsync(object comando)
         {
@@ -347,13 +363,29 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         }
     }
 
-    private IEnumerable<Caso> Casos()
+    private async Task<Guid> SembrarVeredictoAjenoAsync()
+    {
+        // Otro original para no duplicar el par de la evidencia. El disparador comprueba al autor del contexto firmado.
+        await using var moncayo = _escenario.Propietario(_asignacion.TenantId);
+        var otro = await moncayo.Documentos.FirstAsync(d =>
+            d.TrabajadorId == _asignacion.TrabajadorId && d.Id != _documento.Id && d.ArchivoUrl != null);
+        await using var tce = RuntimeComoAdministradorTce();
+        await tce.Database.OpenConnectionAsync();
+        var veredicto = VeredictoInbound.Validar(new(_contrato.Id, _asignacion.TenantId, otro.Id, new string('c', 64),
+            _requisito.TipoDocumentoId, otro.FechaEmision, otro.FechaVencimiento),
+            ViaVeredictoInbound.Manual, _administradorTce, DateTime.UtcNow);
+        tce.VeredictosInbound.Add(veredicto);
+        await tce.SaveChangesAsync();
+        return veredicto.Id;
+    }
+
+    private IEnumerable<Caso> Casos(Guid veredictoAjeno)
     {
         var c = _contrato;
         var participacion = c.Participaciones.Single().Id;
         var trabajador = _asignacion.TrabajadorId;
         var tipo = _requisito.TipoDocumentoId;
-        var fechas = new FechasDocumentoVistas(_documento.FechaEmision, null);
+        var fechas = new FechasDocumentoVistas(_documento.FechaEmision, _documento.FechaVencimiento);
         var respaldo = _excepcion.DocumentoRespaldoId;
         var version = _plantilla.Version;
 
@@ -375,8 +407,11 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(c.Id, id => new MarcarNoAplicaRequisitoCommand(id, _requisito.Id, null, "Visita", "Ana Ruiz", "Directora", respaldo));
         yield return new(_excepcion.Id, id => new EditarNoAplicaRequisitoCommand(id, _excepcion.Version, "Visita", "Ana Ruiz", "Directora", respaldo));
         yield return new(c.Id, id => new RegistrarEvidenciaInboundCommand(id, _documento.Id, tipo, null, fechas));
-        yield return new(_evidencia.Id, id => new RechazarEvidenciaInboundCommand(id, CausaRechazoAcreditacion.DatosErroneos, "Datos incorrectos"));
-        yield return new(_evidencia.Id, id => new ValidarEvidenciaInboundCommand(id, fechas));
+        yield return new(c.Id, id => new RegistrarVeredictoInboundCommand(id, _documento.Id, tipo, fechas));
+        yield return new(veredictoAjeno, id => new DeshacerVeredictoInboundCommand(id));
+        yield return new(_evidencia.Id, id => new RechazarEvidenciaInboundCommand(id,
+            CausaRechazoAcreditacion.DatosErroneos, "Datos incorrectos", _evidencia.Version));
+        yield return new(_evidencia.Id, id => new ValidarEvidenciaInboundCommand(id, fechas, _evidencia.Version));
 
         yield return new(c.CentroId, id => new CrearPlantillaRequisitosCommand(TipoPlantillaRequisitos.DeCentro, id));
         yield return new(_plantilla.Id, id => new RetirarPlantillaRequisitosCommand(id, version));
@@ -398,6 +433,8 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         yield return new(c.Id, id => new SubirDocumentoRequerimientoTecCommand(id, tipo, SujetoRequerimientoTec.Trabajador,
             trabajador, _hoy, null, $"{_activo:N}/prueba.pdf", null));
         yield return new(c.Id, id => new AsignarTrabajadorContratoAccesoCommand(id, c.CentroId, trabajador));
+        yield return new(c.Id, id => new AsignarTrabajadoresContratoAccesoCommand(id, c.CentroId, [trabajador]));
+        yield return new(_consentimientoAjeno, id => new RevocarConsentimientoLecturaCommand(id));
         yield return new(_asignacion.Id, id => new RetirarTrabajadorContratoAccesoCommand(id));
         yield return new(c.Id, id => new DecidirContratoAccesoTecCommand(id, DecisionContratoTec.Aceptar));
         yield return new(_otroTenant, id => new DecidirTenantTceCommand(id, true));
@@ -410,7 +447,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             ModalidadAcuseInformacion.Leido, Pdf, "normas.pdf", _reservaGuardado));
         yield return new(_informacion.Id, id => new PublicarVersionInformacionCentroCommand(id, Pdf, "normas.pdf", "Revisión",
             _informacion.Version, _reservaGuardado));
-        yield return new(_asignacion.AsignadaPorUsuarioId, id => new AsignarCentrosControlAccesoCommand(id, [c.CentroId]));
+        yield return new(_asignacion.AsignadaPorUsuarioId, id => new AsignarCentrosControlAccesoCommand(id, [c.CentroId], []));
         yield return new(trabajador, id => new EmitirCredencialCommand(_asignacion.TenantId, id));
         yield return new(_credencial.Id, id => new RegenerarCredencialCommand(id, _credencial.Version));
         yield return new(_credencial.Id, id => new RevocarCredencialCommand(id, MotivoRevocacionCredencial.PerdidaOExtravio, _credencial.Version));
@@ -461,6 +498,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddSingleton(BaseDatosPostgresDePruebas.FirmanteContextoRls);
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddScoped<IClienteActivoSeleccionado, EscenarioInbound.SinSeleccion>();
         builder.Services.AddSingleton<ICurrentUserService>(Administrador());
