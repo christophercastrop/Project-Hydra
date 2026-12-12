@@ -40,6 +40,28 @@ $fallos = 0
 $pruebas = 0
 $utf8 = New-Object Text.UTF8Encoding($false)
 
+# Cargar solo las funciones de preflight.ps1, sin ejecutar su preflight, en un ambito desechable.
+$pruebas++
+$pisadas = @(& {
+    $ruta = Join-Path $PSScriptRoot 'preflight.ps1'
+    $ast = [Management.Automation.Language.Parser]::ParseFile($ruta, [ref]$null, [ref]$null)
+    $antes = @{}
+    foreach ($f in $ast.EndBlock.Statements) {
+        if ($f -is [Management.Automation.Language.FunctionDefinitionAst]) {
+            . ([scriptblock]::Create($f.Extent.Text))
+            $antes[$f.Name] = (Get-Item "Function:$($f.Name)").ScriptBlock
+        }
+    }
+    if (-not $antes.ContainsKey('Add-Omitido')) { throw 'No se cargo Add-Omitido de preflight.ps1' }
+    . (Join-Path $PSScriptRoot 'preflight-pr.ps1')
+    $antes.Keys | Where-Object { (Get-Item "Function:$_").ScriptBlock -ne $antes[$_] }
+})
+if ($pisadas.Count) {
+    Write-Host "FALLO: preflight-pr.ps1 sobrescribe funciones de preflight.ps1: $pisadas" -ForegroundColor Red
+    $fallos++
+}
+else { Write-Host 'OK: cargar preflight-pr.ps1 conserva las funciones de preflight.ps1' }
+
 function Convert-AEtiquetas([string[]]$Lineas) {
     $etiquetas = New-Object System.Collections.Generic.List[string]
     foreach ($l in $Lineas) {
@@ -445,18 +467,25 @@ function Test-PreflightDell([string]$Descripcion, [string]$Caso, [string]$Espera
     function git {
         Set-Variable LASTEXITCODE 0 -Scope 1
         if ($args[0] -eq 'rev-parse') {
-            if ($Caso -eq 'headDell' -and -not $proc.Cerrado) { return 'b' * 40 }
+            if (-not $proc.Cerrado) {
+                if ($Caso -in @('headDell', 'rojoHeadDell')) { return 'b' * 40 }
+                if ($Caso -eq 'rojoRevParseDell') { Set-Variable LASTEXITCODE 1 -Scope 1 }
+            }
             if ($Caso -eq 'cambio' -and $proc.Cerrado) { return 'b' * 40 }
             return $sha
         }
-        if ($args[0] -eq 'status' -and $Caso -eq 'sucioDell' -and -not $proc.Cerrado) { return ' M seguido.txt' }
+        if ($args[0] -eq 'status' -and -not $proc.Cerrado) {
+            if ($Caso -in @('sucioDell', 'rojoSucioDell')) { return ' M seguido.txt' }
+            if ($Caso -eq 'rojoStatusDell') { Set-Variable LASTEXITCODE 1 -Scope 1 }
+            if ($Caso -eq 'rojoExcepcionDell') { throw 'git status interrumpido' }
+        }
         if ($Caso -eq 'sucio' -and $proc.Cerrado) { return ' M seguido.txt' }
     }
     function Invoke-ComandoSimulado {
         $comando = $args[2] -replace ' 2>&1$', ''
         [void]$ordenes.Add($comando)
         Set-Variable LASTEXITCODE 0 -Scope 1
-        if ($comando -like 'dotnet build *' -and $Caso -in @('disco', 'compilacion')) {
+        if ($comando -like 'dotnet build *' -and ($Caso -in @('disco', 'compilacion') -or $Caso -like 'rojo*')) {
             Set-Variable LASTEXITCODE 1 -Scope 1
             if ($Caso -eq 'disco') { return 'error CS2012' }
             return 'error CS1002'
@@ -483,8 +512,16 @@ function Test-PreflightDell([string]$Descripcion, [string]$Caso, [string]$Espera
     function Start-CompilacionEnDell($Pasos) {
         $orden = New-OrdenDell $Pasos
         # Ejecutar la secuencia generada sustituyendo el lanzador antes de interpretarla.
-        $salida = . ([scriptblock]::Create($orden.Replace('cmd.exe', 'Invoke-ComandoSimulado')))
-        $codigo = $LASTEXITCODE
+        $remota = [scriptblock]::Create($orden.Replace('cmd.exe', 'Invoke-ComandoSimulado'))
+        # La Dell conserva lo ya impreso y devuelve 1 al lanzar. El padre solo recibe el log y PF-FIN.
+        $salida = try {
+            . $remota
+            $codigo = $LASTEXITCODE
+        }
+        catch {
+            "Excepcion remota: $($_.Exception.Message)"
+            $codigo = 1
+        }
         if ($Caso -eq 'cierre') { $codigo = 0 }
         if ($Caso -eq 'extra') { $salida += 'PF-PASO 7 0 1' }
         if ($Caso -eq 'bldError') { $salida += 'BLD-ERROR: fallo tras Web' }
@@ -521,11 +558,15 @@ function Test-PreflightDell([string]$Descripcion, [string]$Caso, [string]$Espera
         $ok = $ok -and $ordenes.Count -eq 0 -and $sondeos.Count -eq $cantidad
     }
     else {
-        if ($Caso -in @('headDell', 'sucioDell')) {
-            # La orden generada debe lanzar antes de que el doble entregue el log al padre.
-            $ok = $ok -and -not $destino.Remoto -and $ordenes.Count -eq $pasos.Count
+        $ok = $ok -and $proc.Cerrado -and $proc.HasExited -and $proc.Limite -eq 7200000
+        if ($Caso -like '*Dell' -and $destino.Remoto) {
+            $log = [IO.File]::ReadAllText($destino.Remoto.Log)
+            $ok = $ok -and $log -match '(?m)^BLD-ERROR:' -and $log -match "PF-FIN dell $sha 1\s*\z"
+            if ($Caso -like 'rojo*') {
+                $ok = $ok -and $ordenes.Count -eq 2 -and $log -match 'error CS1002' -and $log -match '(?m)^PF-PASO 1 1 '
+            }
+            else { $ok = $ok -and $ordenes.Count -eq $pasos.Count }
         }
-        else { $ok = $ok -and $proc.Cerrado -and $proc.HasExited -and $proc.Limite -eq 7200000 }
         if ($Esperado -eq 'invalido') {
             $ok = $ok -and $destino.Plaza -eq 'local' -and ($sondeos -join ',') -eq 'True,False'
         }
@@ -566,8 +607,13 @@ Test-PreflightDell 'cero pruebas en Web aunque hayan corrido en los otros tres p
 Test-PreflightDell 'sin resumen de Architecture se repite en local' 'sinTotal' 'invalido' 'sin pruebas acreditadas'
 Test-PreflightDell 'HEAD cambio durante la espera' 'cambio' 'invalido' 'HEAD o el arbol'
 Test-PreflightDell 'un fichero seguido cambio durante la espera' 'sucio' 'invalido' 'HEAD o el arbol'
-Test-PreflightDell 'HEAD cambia en la Dell durante la orden' 'headDell' 'invalido' 'Arbol modificado'
-Test-PreflightDell 'git status detecta un cambio en la Dell durante la orden' 'sucioDell' 'invalido' 'Arbol modificado'
+Test-PreflightDell 'HEAD cambia en la Dell durante la orden' 'headDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'git status detecta un cambio en la Dell durante la orden' 'sucioDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'CS1002 con arbol modificado en la Dell se repite en local' 'rojoSucioDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'CS1002 con otro HEAD en la Dell se repite en local' 'rojoHeadDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'CS1002 con error de rev-parse en la Dell se repite en local' 'rojoRevParseDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'CS1002 con error de status en la Dell se repite en local' 'rojoStatusDell' 'invalido' 'sin confirmacion del SHA'
+Test-PreflightDell 'CS1002 con excepcion de Git en la Dell se repite en local' 'rojoExcepcionDell' 'invalido' 'sin confirmacion del SHA'
 Test-PreflightDell 'el limite total corta el arbol del propietario del mutex y vuelve a local' 'tiempo' 'invalido' 'tiempo agotado'
 Test-PreflightDell 'con plaza local libre no se intenta el salto' 'libre' ''
 Test-PreflightDell 'sin modulo o en CI no se pide plaza' 'sinModulo' ''

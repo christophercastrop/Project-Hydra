@@ -335,7 +335,9 @@ function New-OrdenDell($Pasos) {
     }
     # cmd redirige stderr antes de que PowerShell 5.1 lo convierta en excepcion con ErrorActionPreference=Stop.
     # El auxiliar recoge LASTEXITCODE al volver y libera el cerrojo del worktree en su finally.
+    # Un throw en la Dell devuelve 1, igual que un build rojo. Invalidar por stdout antes de relanzar.
     $orden = @'
+try{{
 $i=0
 foreach($p in '{0}'){{
 if($p -notlike 'dotnet *'){{$p="{1}"}}
@@ -348,6 +350,7 @@ $i++
 }}
 if((git rev-parse HEAD) -ne $sha -or $LASTEXITCODE -or (git status --porcelain --untracked-files=no) -or $LASTEXITCODE){{throw 'Arbol modificado'}}
 $LASTEXITCODE=$c
+}}catch{{"BLD-ERROR: $_";throw}}
 '@
     return $orden -f ($ordenes -join "','"), $plantilla
 }
@@ -508,7 +511,7 @@ function Get-DestinoPreflight($Pasos, [bool]$ModoPlaza, [bool]$AplicarFormato) {
     return $destino
 }
 
-function Add-Omitido([string]$Nombre) {
+function Add-OmitidoPr([string]$Nombre) {
     [void]$resultados.Add([pscustomobject]@{ Paso = $Nombre; Estado = 'OMITIDO'; Segundos = 0 })
 }
 
@@ -519,7 +522,7 @@ function Invoke-PasosPreflight($Destino, $Pasos, [bool]$Corregir, [scriptblock]$
         if ($Destino.Veredicto -eq 'falla') {
             $ultimo = $resultados[$resultados.Count - 1]
             for ($i = $resultados.Count; $i -lt $Pasos.Count; $i++) {
-                Add-Omitido "$($Pasos[$i].Nombre) [Dell]"
+                Add-OmitidoPr "$($Pasos[$i].Nombre) [Dell]"
             }
             Get-Content -LiteralPath $remoto.Log -Encoding UTF8 | Select-String -Pattern 'error|Failed|Con error' |
                 ForEach-Object { $_.Line.Trim() } | Select-Object -Unique -First 25 | ForEach-Object { Write-Host "    $_" }
@@ -717,7 +720,7 @@ if ($CuerpoPr -ne '') {
     [void]$resultados.Add([pscustomobject]@{ Paso = $nombre; Estado = 'PASA'; Segundos = $seg })
 }
 else {
-    Add-Omitido 'Gobernanza del cuerpo de la PR'
+    Add-OmitidoPr 'Gobernanza del cuerpo de la PR'
     Write-Host 'Sin -CuerpoPr: la gobernanza del cuerpo no se ha comprobado.' -ForegroundColor Yellow
 }
 
