@@ -71,7 +71,8 @@ public static class ConfirmacionAsignacionesDemoSeeder
     /// activa); uno que exista sin el marcador de datos de demo no es de la siembra (podría ser real) y hace fallar la llamada
     /// antes de escribir nada, como en <see cref="ParticipanteTecDemoSeeder"/>. Solo se confirman las asignaciones a un contrato
     /// cuyo Tenant TCE es el de una de las dos siembras, localizado igual. Devuelve cuántas asignaciones ha confirmado esta
-    /// ejecución, para que la vía administrativa lo cuente como escritura.
+    /// ejecución, para que la vía administrativa lo cuente como escritura. Si una fila ya no está pendiente o se retiró,
+    /// la selección de ese Tenant TEC se deshace por conflicto de concurrencia.
     /// </summary>
     internal static async Task<int> ConfirmarAsignacionesSembradasAsync(
         CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
@@ -107,12 +108,25 @@ public static class ConfirmacionAsignacionesDemoSeeder
                 if (sembradas.Count == 0)
                     continue;
 
-                // Una retirada o decisión entre la selección y el UPDATE deja la fila fuera también al escribir.
-                confirmadas += await pendientes
-                    .Where(a => sembradas.Contains(a.Id))
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(a => a.Estado, EstadoAsignacionTrabajadorContrato.Confirmada)
-                        .SetProperty(a => a.DecididaEnUtc, a => (DateTime?)a.AsignadaEnUtc), cancellationToken);
+                // Todas se seleccionaron pendientes y sin retirar. Repetir ambas condiciones en el UPDATE protege cada
+                // fila. ExecuteUpdateAsync no avisa si faltó alguna, así que se comprueba antes de confirmar el lote.
+                confirmadas += await dbContextBootstrap.Database.CreateExecutionStrategy().ExecuteAsync(async ct =>
+                {
+                    await using var transaccion = await dbContextBootstrap.Database.BeginTransactionAsync(ct);
+                    var actualizadas = await pendientes
+                        .Where(a => sembradas.Contains(a.Id))
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(a => a.Estado, EstadoAsignacionTrabajadorContrato.Confirmada)
+                            .SetProperty(a => a.DecididaEnUtc, a => (DateTime?)a.AsignadaEnUtc), ct);
+                    if (actualizadas != sembradas.Count)
+                    {
+                        var conflicto = ConcurrenciaOptimista.Conflicto("la asignación");
+                        throw new DbUpdateConcurrencyException($"{conflicto.Codigo}: {conflicto.Mensaje}");
+                    }
+
+                    await transaccion.CommitAsync(ct);
+                    return actualizadas;
+                }, cancellationToken);
             }
         }
 

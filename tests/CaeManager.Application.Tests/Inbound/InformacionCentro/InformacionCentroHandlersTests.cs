@@ -473,6 +473,38 @@ public class InformacionCentroHandlersTests : IDisposable
         _almacen.ArchivosGuardados.Should().Be(0);
     }
     [Fact]
+    public async Task El_listado_lee_juntos_el_token_y_el_historial_y_al_recargar_ve_la_publicacion_de_otro_circuito()
+    {
+        var escenario = EscenarioListadoTce();
+        var leido = escenario.Informacion.Documentos.Single();
+        var actualizado = (DocumentoInformacionCentro)typeof(object)
+            .GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(leido, null)!;
+        var alcance = new AlcanceDatosServiceFalso();
+        // Otra publicación se confirma justo después de materializar la fila del documento. Si el historial se
+        // consulta aparte, ya devuelve la segunda versión aunque el token leído corresponda a la primera.
+        escenario.Informacion.AlLeerDocumento = () =>
+        {
+            escenario.Informacion.AlLeerDocumento = null;
+            escenario.Informacion.Versiones.Add(actualizado.PublicarVersion(
+                new VersionInformacionCentro.ArchivoPublicado($"{_tce:N}/v2.pdf", "v2.pdf", new string('b', 64)),
+                "Nuevo punto de reunión", _usuario, DateTime.UtcNow, DiaDeNegocio.Hoy()));
+        };
+
+        var inicial = (await ListarTceAsync(escenario, alcance, PapelActivo.Inbound)).Single();
+        inicial.Version.Should().Be(leido.Version);
+        inicial.Vigente.Id.Should().Be(escenario.VersionId);
+        inicial.Versiones.Should().ContainSingle();
+
+        escenario.Informacion.Documentos[0] = actualizado;
+        var fila = (await ListarTceAsync(escenario, alcance, PapelActivo.Inbound)).Single();
+        fila.Version.Should().Be(actualizado.Version).And.NotBe(leido.Version);
+        fila.Vigente.Id.Should().Be(actualizado.VersionVigente.Id);
+        fila.Versiones.Select(v => v.Id).Should().Equal(fila.Vigente.Id, escenario.VersionId);
+        fila.Versiones[1].SustituidaEnUtc.Should().NotBeNull();
+    }
+
+    [Fact]
     public async Task El_listado_del_Tenant_TCE_espera_el_acuse_de_las_Empresas_contratistas_con_Participacion_vigente()
     {
         var hoy = DiaDeNegocio.Hoy();
@@ -943,7 +975,13 @@ public class InformacionCentroHandlersTests : IDisposable
         public List<VersionInformacionCentro> Versiones { get; } = [];
         public List<AcuseInformacionCentro> Acuses { get; } = [];
 
-        public IQueryable<DocumentoInformacionCentro> DocumentosInformacionCentro => new TestAsyncQueryable<DocumentoInformacionCentro>(Documentos.AsQueryable());
+        public Action? AlLeerDocumento { get; set; }
+        public IQueryable<DocumentoInformacionCentro> DocumentosInformacionCentro =>
+            new ConsultaConIdentidad<DocumentoInformacionCentro>(Documentos.AsQueryable(), fila =>
+            {
+                AlLeerDocumento?.Invoke();
+                return fila;
+            });
         public IQueryable<VersionInformacionCentro> VersionesInformacionCentro => new TestAsyncQueryable<VersionInformacionCentro>(Versiones.AsQueryable());
         public IQueryable<AcuseInformacionCentro> AcusesInformacionCentro => new TestAsyncQueryable<AcuseInformacionCentro>(Acuses.AsQueryable());
     }

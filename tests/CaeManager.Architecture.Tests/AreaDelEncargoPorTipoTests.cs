@@ -111,13 +111,11 @@ namespace CaeManager.Architecture.Tests
             "AsignarTrabajadorContratoAccesoCommand",
             // Partida 1 de Inbound: la asignación en lote del drawer «Asignar Trabajadores», el área del singular.
             "AsignarTrabajadoresContratoAccesoCommand",
-            "AsignarTrabajadoresAutorizacionCommand",
             // B-29: el acuse de la Información del Centro del Tenant TEC es AutorizacionesLectura, como su lista.
             "AcusarInformacionCentroCommand",
             "BuscarDatosPurgablesCommand",
             "CancelarPurgaCommand",
             "ComprobarAccesoBuzonQuery",
-            "ConcederAutorizacionLecturaCommand",
             "ConcederCapacidadTenantCommand",
             "ConectarBuzonMicrosoft365Command",
             "ConfirmarYEnviarPrimerAvisoCommand",
@@ -197,9 +195,7 @@ namespace CaeManager.Architecture.Tests
             "ResolverSolicitudDerechoCommand",
             "RestablecerLecturaTenantTceCommand",
             "RetirarConexionPlataformaCaeCommand",
-            "RetirarTrabajadorAutorizacionCommand",
             "RetirarTrabajadorContratoAccesoCommand",
-            "RevocarAutorizacionLecturaCommand",
             "RevocarCapacidadTenantCommand",
             "RevocarClaveApiCommand",
             "RevocarClaveApiDeMiOrganizacionCommand",

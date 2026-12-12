@@ -55,9 +55,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// </para>
 ///
 /// <para>
-/// Lado del Tenant TEC (DN-2). A diferencia de Conceder, Asignar, Retirar y Revocar autorización de lectura, que exigen
-/// una cuenta Administrador del propio Tenant TEC (B9-2, Chris, 2026-12-03), subir el Documento lo hace su Administrador
-/// propio o el Administrador del Operador CAE externo que lo opera en Outbound. Por eso no lleva <see cref="IComandoInbound"/>
+/// Lado del Tenant TEC (DN-2). Puede subir el Documento el Administrador del propio Tenant TEC o el Administrador
+/// del Operador CAE externo que lo opera en Outbound. Por eso no lleva <see cref="IComandoInbound"/>
 /// (con el marcador, la guarda de servicio lo negaba con papel Outbound; decisión del 2026-11-17, opción b) y lo
 /// autoriza <see cref="CapacidadInbound.ParticipanteTec"/>, que niega el papel Inbound. Nada del resultado identifica a un
 /// Gestor CAE del Tenant TCE (P-4).

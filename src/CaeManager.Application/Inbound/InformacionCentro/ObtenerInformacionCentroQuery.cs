@@ -98,23 +98,29 @@ public class ObtenerInformacionCentroQueryHandler(
         if (request.CentroId is { } pedido && visibles is not null && !visibles.Contains(pedido))
             return [];
 
+        // El token que enviará el formulario y el historial deben salir de la misma lectura sin seguimiento.
+        // Una publicación entre dos consultas dejaría el token anterior junto a la versión nueva.
         var documentos = await informacionContext.DocumentosInformacionCentro
             .Where(d => !d.EstaEliminado)
             .Where(d => request.CentroId == null || d.CentroId == request.CentroId)
             .Where(d => visibles == null || visibles.Contains(d.CentroId))
+            .Select(d => new
+            {
+                d.Id, d.TenantId, d.CentroId, d.Nombre, d.Tipo, d.Modalidad, d.Version,
+                Versiones = d.Versiones.OrderByDescending(v => v.Numero).Select(v => new
+                {
+                    v.Estado,
+                    Dto = new VersionInformacionCentroDto(v.Id, v.Numero, v.NombreArchivo, v.HuellaSha256,
+                        v.Cambio, v.PublicadaEnUtc, v.PlazoAcuseHasta, v.SustituidaEnUtc),
+                }).ToList(),
+            })
             .ToListAsync(cancellationToken);
         if (documentos.Count == 0)
             return [];
 
-        var documentoIds = documentos.Select(d => d.Id).ToList();
         var centroIds = documentos.Select(d => d.CentroId).Distinct().ToList();
-
-        var versiones = (await informacionContext.VersionesInformacionCentro
-                .Where(v => documentoIds.Contains(v.DocumentoId))
-                .ToListAsync(cancellationToken))
-            .ToLookup(v => v.DocumentoId);
-        var vigenteIds = versiones.SelectMany(g => g).Where(v => v.Estado == EstadoVersionInformacionCentro.Publicada)
-            .Select(v => v.Id).ToList();
+        var vigenteIds = documentos.SelectMany(d => d.Versiones).Where(v => v.Estado == EstadoVersionInformacionCentro.Publicada)
+            .Select(v => v.Dto.Id).ToList();
         var acuses = (await informacionContext.AcusesInformacionCentro
                 .Where(a => vigenteIds.Contains(a.VersionId))
                 .ToListAsync(cancellationToken))
@@ -188,8 +194,7 @@ public class ObtenerInformacionCentroQueryHandler(
         return documentos
             .Select(d =>
             {
-                var suyas = versiones[d.Id].OrderByDescending(v => v.Numero).ToList();
-                var vigente = suyas.Single(v => v.Estado == EstadoVersionInformacionCentro.Publicada);
+                var vigente = d.Versiones.Single(v => v.Estado == EstadoVersionInformacionCentro.Publicada).Dto;
                 var delCentro = participaciones.Where(p => p.CentroId == d.CentroId).ToList();
                 var acusesVigente = acuses[vigente.Id].ToDictionary(a => a.TenantContratistaId);
                 var tenants = delCentro.Where(p => p.Vigente).Select(p => p.TenantContratistaId)
@@ -217,14 +222,11 @@ public class ObtenerInformacionCentroQueryHandler(
 
                 return new InformacionCentroDto(
                     d.Id, d.CentroId, centros.GetValueOrDefault(d.CentroId, string.Empty), d.Nombre, d.Tipo, d.Modalidad, d.Version,
-                    Dto(vigente), suyas.Select(Dto).ToList(), filas);
+                    vigente, d.Versiones.Select(v => v.Dto).ToList(), filas);
             })
             .OrderBy(d => d.Centro, StringComparer.CurrentCulture)
             .ThenBy(d => d.Nombre, StringComparer.CurrentCulture)
             .ThenBy(d => d.DocumentoId)
             .ToList();
     }
-
-    private static VersionInformacionCentroDto Dto(VersionInformacionCentro v) =>
-        new(v.Id, v.Numero, v.NombreArchivo, v.HuellaSha256, v.Cambio, v.PublicadaEnUtc, v.PlazoAcuseHasta, v.SustituidaEnUtc);
 }

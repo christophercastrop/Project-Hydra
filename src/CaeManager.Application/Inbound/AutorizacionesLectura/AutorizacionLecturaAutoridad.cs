@@ -5,7 +5,7 @@ using CaeManager.Domain.Common;
 namespace CaeManager.Application.Inbound.AutorizacionesLectura;
 
 /// <summary>
-/// Quién concede, cambia, revoca y lee las autorizaciones de lectura documental del Tenant de la Empresa contratista, y
+/// Quién consulta las autorizaciones de lectura documental del Tenant de la Empresa contratista y
 /// quién da, revoca y restablece el consentimiento único de lectura (B-09b).
 ///
 /// <para>
@@ -23,8 +23,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura;
 /// <b>Dar, revocar o restablecer la lectura: además, una cuenta Administrador del propio Tenant TEC</b>
 /// (<see cref="EsAdministradorConCuentaPropiaAsync"/>; decisión de Chris del 2026-12-03, B9-2). Ni el Administrador de un
 /// Operador CAE externo que opera el Tenant por Asignación de Operación, ni quien lo administra por encargo, ni con
-/// encargo pleno: su rol efectivo es Administrador, pero su cuenta es de otro Tenant. Vale para los cuatro Commands del
-/// consentimiento y para las escrituras M1 (conceder, asignar y retirar Trabajadores, revocar). Es el mismo predicado
+/// encargo pleno: su rol efectivo es Administrador, pero su cuenta es de otro Tenant. Vale para los cuatro comandos del
+/// consentimiento. Es el mismo predicado
 /// que la base aplica a <c>app_inbound_tec_decidir_contrato</c> con <c>app_es_administrador_del_tenant</c>: pertenencia
 /// de la cuenta al Tenant y rol Administrador, leídos en la base, con la cuenta activa.
 /// </para>
@@ -44,16 +44,9 @@ public static class AutorizacionLecturaAutoridad
         "AutorizacionLectura.SoloAdministrador",
         "Solo el Administrador de la organización puede autorizar la lectura de sus documentos.");
 
-    /// <summary>Un único error para «no existe» y «no es de este Tenant»: la respuesta no sirve de oráculo.</summary>
-    public static readonly Error NoEncontrada = Error.Crear(
-        "AutorizacionLectura.NoEncontrada", "La autorización de lectura no existe o no tienes acceso.");
-
     /// <summary>Un único error aunque falte más de un Trabajador: no dice cuál ni cuántos existen.</summary>
     public static readonly Error TrabajadorNoEncontrado = Error.Crear(
         "AutorizacionLectura.TrabajadorNoEncontrado", "No encontramos alguno de los Trabajadores seleccionados.");
-
-    public static readonly Error Revocada = Error.Crear(
-        "AutorizacionLectura.Revocada", "Esta autorización de lectura está revocada: ya no se puede cambiar.");
 
     /// <summary>
     /// Rol efectivo Administrador, pero la cuenta no es Administrador del propio Tenant TEC: el Administrador de un Operador

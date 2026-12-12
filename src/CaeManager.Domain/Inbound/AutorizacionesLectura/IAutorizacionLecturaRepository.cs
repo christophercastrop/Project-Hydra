@@ -1,10 +1,8 @@
 namespace CaeManager.Domain.Inbound.AutorizacionesLectura;
 
-/// <summary>Sin borrado de la autorización: se revoca. Las filas de Trabajadores sí se borran mientras no esté revocada.</summary>
+/// <summary>Autorizaciones de lectura del modelo anterior por contrato de acceso.</summary>
 public interface IAutorizacionLecturaRepository
 {
-    Task<AutorizacionLecturaDocumental?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
-
     Task<IReadOnlyList<AutorizacionLecturaTrabajador>> ObtenerTrabajadoresAsync(
         Guid autorizacionId, CancellationToken cancellationToken = default);
 
@@ -14,6 +12,4 @@ public interface IAutorizacionLecturaRepository
     void Agregar(AutorizacionLecturaDocumental autorizacion);
 
     void AgregarTrabajador(AutorizacionLecturaTrabajador trabajador);
-
-    void RetirarTrabajador(AutorizacionLecturaTrabajador trabajador);
 }
