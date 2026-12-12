@@ -46,6 +46,9 @@ public class RevocacionLecturaTenantTce : EntidadConTenant
         if (revocadaPorUsuarioId == Guid.Empty)
             throw new ArgumentException("La revocación debe tener un autor.", nameof(revocadaPorUsuarioId));
 
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
+
         return new RevocacionLecturaTenantTce
         {
             TenantTceId = tenantTceId,
@@ -61,6 +64,8 @@ public class RevocacionLecturaTenantTce : EntidadConTenant
             throw new ArgumentException("El restablecimiento debe tener un autor.", nameof(restablecidaPorUsuarioId));
         if (!EstaVigente)
             throw new InvalidOperationException("La revocación de lectura ya estaba restablecida.");
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
         if (ahoraUtc < RevocadaEnUtc)
             throw new ArgumentException("El restablecimiento no puede ser anterior a la revocación.", nameof(ahoraUtc));
 
