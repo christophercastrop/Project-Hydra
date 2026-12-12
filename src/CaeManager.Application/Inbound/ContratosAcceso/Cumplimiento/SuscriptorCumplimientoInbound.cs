@@ -45,7 +45,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Cumplimiento;
 /// Todos los avisos de veredicto la llaman: el v2, y el v1 que se identifica con certeza, sobre todas las filas de su sujeto
 /// desde el día del veredicto (no solo las cuyo requisito admite hoy el tipo de la evidencia: una equivalencia quitada después
 /// no puede ocultar la fila que esa evidencia cubría); el v1 incierto, sobre todas las filas del contrato desde el día del
-/// aviso y, para cada sujeto con rechazos anteriores, desde su primer rechazo candidato. Un v2 ajeno al contrato (el reparto a
+/// aviso y, para cada sujeto con un rechazo del día anterior, desde ese día (el guardado del veredicto puede cruzar
+/// medianoche; un rechazo más antiguo no cuenta). Un v2 ajeno al contrato (el reparto a
 /// los demás contratos del Centro de un veredicto de Trabajador) no reconcilia el pasado: la valoración de un día pasado solo
 /// lee las evidencias del contrato, así que ese aviso no le aporta nada, y la observación de hoy ya lo incorpora. Recorre las
 /// filas del historial que existen, no la proyección de hoy: también las de un contrato que ya no está Activo y las de
@@ -80,28 +81,29 @@ public sealed class SuscriptorCumplimientoInbound(
             throw new InvalidOperationException("Versión de evento de cumplimiento Inbound desconocida.");
 
         await escritura.SerializarRecalculoAsync(evento.AgregadoId);
-        // Tanto la espera del cerrojo como el guardado pueden cruzar medianoche. La marca y «hoy» comparten esta lectura.
-        var procesadoEnUtc = reloj.GetUtcNow().UtcDateTime;
-        var hoy = DiaDeNegocio.De(procesadoEnUtc);
         var estados = lectura.EstadosCumplimientoInbound.Where(e => e.ContratoAccesoId == evento.AgregadoId);
         var actuales = await estados.AsTracking()
             .ToDictionaryAsync(e => (e.ParticipacionId, e.TrabajadorOrigenId, e.TipoDocumentoId), cancellationToken);
         // Las filas del historial que existen, también las que la observación de hoy ya no incluye.
         var filasDelHistorial = actuales.Values.ToList();
-        var ultimos = await UltimosCambiosAsync(hoy);
         // Los cambios grabados en este proceso: el contexto falso de los tests ya los devuelve en sus consultas.
         var propios = new HashSet<CambioCumplimientoInbound>(ReferenceEqualityComparer.Instance);
         var contrato = await contratos.ContratosAcceso.AsNoTracking().Include(c => c.Participaciones).Include(c => c.HistorialVigencia)
             .SingleOrDefaultAsync(c => c.Id == evento.AgregadoId, cancellationToken);
+        List<EvidenciaInbound> evidenciasDelContrato = contrato is null ? [] : await evidencias.EvidenciasInbound.AsNoTracking()
+            .Where(e => e.ContratoAccesoId == contrato.Id).ToListAsync(cancellationToken);
+        // Una sola lectura del reloj, dentro del cerrojo y después de cargar el contrato y sus evidencias: de ella salen «hoy»
+        // y la marca de proceso que guarda el despachador. La espera del cerrojo o el guardado pueden cruzar medianoche, y un
+        // veredicto visible en la carga se confirmó antes de esta lectura, así que su día nunca es posterior a «hoy».
+        var procesadoEnUtc = reloj.GetUtcNow().UtcDateTime;
+        var hoy = DiaDeNegocio.De(procesadoEnUtc);
+        var ultimos = await UltimosCambiosAsync(hoy);
         var exigenciasPorDia = new Dictionary<DateOnly, ExigenciasDelCentro>();
         HashSet<DateOnly>? fechasDeCambioDeExigencias = null;
-        List<EvidenciaInbound> evidenciasDelContrato = [];
         Alcance? alcance = null;
 
         if (contrato is not null)
         {
-            evidenciasDelContrato = await evidencias.EvidenciasInbound.AsNoTracking()
-                .Where(e => e.ContratoAccesoId == contrato.Id).ToListAsync(cancellationToken);
             if (porVeredicto)
                 alcance = AlcanceDelVeredicto(contrato);
 
@@ -517,18 +519,21 @@ public sealed class SuscriptorCumplimientoInbound(
     private static (Alcance Revision, int Candidatos) AlcanceV1(
         DateTime ocurridoEnUtc, IReadOnlyList<EvidenciaInbound> evidenciasDelContrato)
     {
-        // El aviso v1 no identifica la evidencia y se puede publicar después de medianoche. Para degradar cuentan también
-        // los rechazos conservados de días anteriores. Una validación anterior no adelanta el inicio de la revisión.
+        // El aviso v1 no identifica la evidencia. Se registra en el mismo comando que su veredicto, pero ese guardado puede
+        // cruzar medianoche: por eso cuentan también los rechazos del día anterior, y solo los de ese día. Un rechazo más
+        // antiguo no es el de este aviso (EvidenciaInbound conserva el último rechazo aunque se revalide), y contarlo haría
+        // revisar meses de historial con cualquier aviso v1 ajeno. Una validación anterior no adelanta el inicio.
         var ocurrencia = APrecisionDePostgres(ocurridoEnUtc);
         var fecha = DiaDeNegocio.De(ocurrencia);
         var inicio = DiaDeNegocio.InicioEnUtc(fecha);
+        var inicioDeRechazos = DiaDeNegocio.InicioEnUtc(fecha.AddDays(-1));
         var veredictos = evidenciasDelContrato.SelectMany(e => new[]
             {
                 (Evidencia: e, Instante: (DateTime?)e.ValidadaEnUtc, Aceptada: true),
                 (Evidencia: e, Instante: e.RechazadaEnUtc, Aceptada: false)
             })
             .Where(v => v.Instante.HasValue).ToList();
-        var candidatos = veredictos.Where(v => (!v.Aceptada || v.Instante >= inicio)
+        var candidatos = veredictos.Where(v => v.Instante >= (v.Aceptada ? inicio : inicioDeRechazos)
             && APrecisionDePostgres(v.Instante!.Value) <= ocurrencia).ToList();
         // Solo se conserva la última validación y el último rechazo. Un veredicto posterior puede haber sustituido al del aviso.
         var sobrescrito = veredictos.Any(v => APrecisionDePostgres(v.Instante!.Value) > ocurrencia);

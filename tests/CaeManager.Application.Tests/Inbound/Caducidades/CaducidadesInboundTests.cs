@@ -1659,15 +1659,18 @@ public class CaducidadesInboundTests
         var nueveDelLunes = DiaDeNegocio.InicioEnUtc(lunes).AddHours(9);
         await CrearSuscriptor(contexto, nueveDelLunes).ProcesarAsync(new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable,
             1, _contrato.Id, "{}", nueveDelLunes), CancellationToken.None);
-        dePilar.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario, DiaDeNegocio.InicioEnUtc(lunes).AddHours(10));
+        // Con el v1, el rechazo es de las 23:59 del lunes y su guardado cruza medianoche: el aviso nace el martes a las 00:01.
+        var medianoche = DiaDeNegocio.InicioEnUtc(martes);
+        dePilar.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario,
+            avisoV1TrasMedianoche ? medianoche.AddMinutes(-1) : DiaDeNegocio.InicioEnUtc(lunes).AddHours(10));
 
-        var despacho = DiaDeNegocio.InicioEnUtc(miercoles).AddHours(9);
+        var despacho = avisoV1TrasMedianoche ? medianoche.AddHours(9) : DiaDeNegocio.InicioEnUtc(miercoles).AddHours(9);
         EventoBandejaSalidaLeido aviso;
         if (avisoV1TrasMedianoche)
         {
-            // Otro veredicto el día de publicación no identifica el aviso. El rechazo anterior solo afecta a Pilar.
-            Dar(_seguro, venc: miercoles.AddDays(10), validadaEnUtc: despacho.AddMinutes(-2));
-            aviso = new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoPorVeredicto, 1, _contrato.Id, "{}", despacho.AddMinutes(-1));
+            // Otro veredicto del día de publicación impide identificar el aviso. El rechazo del día anterior solo afecta a Pilar.
+            Dar(_seguro, venc: miercoles.AddDays(10), validadaEnUtc: medianoche.AddSeconds(30));
+            aviso = new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoPorVeredicto, 1, _contrato.Id, "{}", medianoche.AddMinutes(1));
         }
         else
             aviso = Aviso(contexto, dePilar, aceptada: false);
@@ -1682,6 +1685,34 @@ public class CaducidadesInboundTests
             CambioDeLaFila(contexto, filaDeJorge, dia)!.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto), $"el {dia}");
         }
         contexto.Historial.Where(c => c.EstadoCumplimientoId == filaDeJorge.Id).Should().ContainSingle("Jorge no cambia");
+    }
+
+    [Fact]
+    public async Task Un_aviso_v1_ajeno_no_revisa_el_historial_desde_un_rechazo_antiguo_conservado()
+    {
+        // EvidenciaInbound conserva su último rechazo aunque se revalide. Si un aviso v1 ajeno (el reparto de un veredicto de
+        // salud del Centro) contara ese rechazo antiguo, revisaría desde él, y la otra evidencia, rechazada y revalidada después,
+        // solo cuenta desde su revalidación: los días intermedios bajarían sin que ningún veredicto de entonces lo pida.
+        var dia1 = Hoy.AddDays(1);
+        var dia5 = Hoy.AddDays(5);
+        var dia6 = Hoy.AddDays(6);
+        var dia8 = Hoy.AddDays(8);
+        Dar(_seguro, venc: dia8.AddDays(30));
+        Dar(_seguro, venc: dia8.AddDays(30));
+        var contexto = new CumplimientoFalso();
+        await CrearSuscriptor(contexto).ProcesarAsync(new(Guid.NewGuid(), RecalcularCumplimientoInbound.TipoEstable, 1, _contrato.Id,
+            "{}", AhoraUtc), CancellationToken.None);
+        _evidencias[0].Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario, DiaDeNegocio.InicioEnUtc(dia1).AddHours(10));
+        _evidencias[1].Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Motivo de prueba", _usuario, DiaDeNegocio.InicioEnUtc(dia5).AddHours(10));
+        _evidencias[1].Validar(_usuario, DiaDeNegocio.InicioEnUtc(dia6).AddHours(10));
+        var publicacion = DiaDeNegocio.InicioEnUtc(dia8).AddHours(9);
+
+        await CrearSuscriptor(contexto, publicacion.AddMinutes(5)).ProcesarAsync(new(Guid.NewGuid(),
+            RecalcularCumplimientoInbound.TipoPorVeredicto, 1, _contrato.Id, "{}", publicacion), CancellationToken.None);
+
+        for (var dia = dia1; dia < dia8; dia = dia.AddDays(1))
+            contexto.CambioAFecha(_seguro.Id, dia)!.Estado.Should().Be(nameof(EstadoAptitudInbound.Apto),
+                $"el {dia}: un aviso v1 del {dia8} solo cuenta los rechazos de su día y de la víspera");
     }
 
     [Fact]
