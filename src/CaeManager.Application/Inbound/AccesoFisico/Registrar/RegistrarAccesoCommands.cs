@@ -174,7 +174,8 @@ internal sealed class RegistradorAcceso(
     internal async Task<Result<RegistroAccesoDto>> RegistrarAsync(
         ISolicitudRegistroAcceso solicitud, TipoRegistroAcceso tipo, CancellationToken cancellationToken)
     {
-        if (await comprobador.PuedeOperarAsync(solicitud.CentroId, cancellationToken) is not { } completa
+        if (await comprobador.PuedeOperarAsync(solicitud.CentroId, cancellationToken,
+                registrarSalida: tipo == TipoRegistroAcceso.Salida) is not { } completa
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
 

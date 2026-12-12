@@ -90,7 +90,41 @@ public sealed class UsoCifEmpresaContratistaEnBase(
 
 internal static class BloqueoContratosAcceso
 {
-    // El cambio de CIF protege todos los contratos de la Empresa. El carné solo necesita el que acredita al Trabajador.
+    /// <summary>
+    /// El carné (<c>CredencialAccesoRepository.ConVigenciaBloqueadaAsync</c>): FOR SHARE del contrato de la instantánea y de
+    /// todos los del Tenant TCE en los que el Trabajador tiene una evidencia en cualquier estado (A-3): confirmar una
+    /// asignación en cualquiera de ellos toma FOR NO KEY UPDATE del contrato y espera al COMMIT. Después, FOR SHARE de los
+    /// Centros de esos contratos, que espera a la baja lógica (un UPDATE) y la hace esperar (A-4). Siempre en ese orden,
+    /// contratos y luego Centros, y por Id. Residuo declarado: un contrato puede empezar a sostener la credencial durante la
+    /// espera sin un bloqueo que choque con FOR SHARE si se valida una evidencia suya que estaba Rechazada (solo bloquea el
+    /// Documento), si se registra y acepta en él una evidencia nueva o si se da de alta una Participación (el INSERT solo
+    /// toma FOR KEY SHARE del contrato). Equivale al orden «regenerar y después validar», no a una anomalía de serialización.
+    /// </summary>
+    internal static async Task TomarDelCarneAsync(
+        CaeManagerDbContext dbContext, Guid contratoId, Guid tenantOrigenId, Guid trabajadorId, CancellationToken cancellationToken)
+    {
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            SELECT 1 FROM "ContratosAcceso" c
+             WHERE c."Id" = {contratoId}
+                OR c."Id" IN (SELECT e."ContratoAccesoId" FROM "EvidenciasInbound" e
+                               WHERE e."TenantOrigenId" = {tenantOrigenId} AND e."TrabajadorOrigenId" = {trabajadorId})
+             ORDER BY c."Id"
+               FOR SHARE OF c
+            """, cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            SELECT 1 FROM "Centros" ce
+             WHERE ce."Id" IN (SELECT c."CentroId" FROM "ContratosAcceso" c
+                                WHERE c."Id" = {contratoId}
+                                   OR c."Id" IN (SELECT e."ContratoAccesoId" FROM "EvidenciasInbound" e
+                                                  WHERE e."TenantOrigenId" = {tenantOrigenId} AND e."TrabajadorOrigenId" = {trabajadorId}))
+             ORDER BY ce."Id"
+               FOR SHARE OF ce
+            """, cancellationToken);
+    }
+
+    // El cambio de CIF protege todos los contratos de la Empresa.
     internal static async Task TomarAsync(
         CaeManagerDbContext dbContext, Guid? empresaId, Guid? contratoId, CancellationToken cancellationToken)
     {

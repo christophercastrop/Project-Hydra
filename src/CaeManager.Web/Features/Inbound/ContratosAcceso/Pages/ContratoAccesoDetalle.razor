@@ -1,6 +1,7 @@
 @page "/inbound/contratos/{Id:guid}"
 @* Tarjeta 11 · Detalle del contrato de acceso (Inbound). Conectado a ObtenerContratoAccesoPorIdQuery y a las acciones de B-05
-   (condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). *@
+   (condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Requerimientos muestra los requisitos con
+   sus excepciones, y Trabajadores, las asignaciones por decidir y las credenciales. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -157,19 +158,19 @@
                 </div>
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["KpiSubcontratas"]</span>
-                    @* shortcut: sin backend, cablear cuando entre B-19 (Empresas subcontratadas). El nivel sí viene del contrato. *@
+                    @* // shortcut: solo se conoce el nivel máximo, mostrar el recuento de Empresas subcontratadas cuando llegue B-19 *@
                     <span class="inbound-kpi-valor">@(_actividad is { } a2 ? a2.Subcontratas.ToString() : Textos["SinDato"].Value)</span>
                     <span class="inbound-secundario">@(contrato.NivelMaxSubcontrata is { } nivel ? Textos["KpiHastaNiveles", nivel] : Textos["KpiNivelSinFijar"])</span>
                 </div>
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["KpiRequerimientos"]</span>
-                    @* shortcut: sin backend, cablear cuando entre B-11 (Requerimientos de Empresa). *@
+                    @* // shortcut: sin recuento de pendientes, conectarlo cuando B-11 dé el estado de los requerimientos de Empresa contratista *@
                     <span class="inbound-kpi-valor">@(_actividad is { } a3 ? a3.RequerimientosPendientes.ToString() : Textos["SinDato"].Value)</span>
                     <span class="inbound-secundario">@Textos["KpiRequerimientosPendientes"]</span>
                 </div>
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["KpiEntra"]</span>
-                    @* shortcut: sin backend, cablear cuando entre B-15 (resolución por capas de lo que entra en el Centro). *@
+                    @* // shortcut: sin selección de sujetos, mostrarla cuando el alta guarde qué entra en el Centro *@
                     <span class="inbound-kpi-valor">@Textos["SinDato"]</span>
                     <span class="inbound-secundario">@Textos["KpiEntraAviso"]</span>
                 </div>
@@ -197,6 +198,7 @@
             }
             else
             {
+                @* // shortcut: sin solicitudes ni Empresas subcontratadas, conectar cuando estén disponibles las lecturas B-17 y B-19 *@
                 <EstadoVacio NombreIcono="@IconoPestana" Titulo="@TituloVacioPestana" Descripcion="@DescripcionVacioPestana" />
             }
         </Pestanas>
