@@ -594,8 +594,11 @@ public static class InboundVolumenSeeder
                 }
 
                 foreach (var trabajador in contrato.Trabajadores)
+                {
+                    await db.BloquearAsignacionAsync(sembrado.Id, trabajadores[trabajador].Id, compartido: false, cancellationToken);
                     db.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
                         tceId, sembrado.Id, sembrado.CentroId, trabajadores[trabajador].Id, tec.UsuarioUnicoId, desdeUtc));
+                }
             }
 
             if (sinContrato > 0)

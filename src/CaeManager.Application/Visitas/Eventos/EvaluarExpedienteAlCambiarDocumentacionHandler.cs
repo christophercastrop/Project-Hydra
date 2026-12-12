@@ -10,6 +10,10 @@ namespace CaeManager.Application.Visitas.Eventos;
 /// Puente entre "ha cambiado documentación" y "el expediente de esta visita ya
 /// está completo". Traga sus propios errores: el alta de un Documento no debe
 /// fallar porque el sellado de una Visita no pudiera calcularse.
+/// <para>
+/// La subida del Tenant TEC publica el evento después de confirmar. Si dos subidas completan
+/// juntas una Visita, la evaluación de la última en confirmar puede leer ambos Documentos.
+/// </para>
 /// </summary>
 public class EvaluarExpedienteAlCambiarDocumentacionHandler(
     IEvaluadorExpedienteVisitaService evaluador,
