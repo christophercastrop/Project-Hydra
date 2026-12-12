@@ -19,6 +19,9 @@ public sealed record CentroInboundDetalleDto(Guid Id, string Nombre, string? Dir
 /// Los Centros entre los que se elige al dar de alta un contrato de acceso. Es una consulta de Inbound, y no
 /// <c>ObtenerCentrosParaSelectorQuery</c> del Núcleo, para que corra dentro de <see cref="AmbitoPeticionInbound"/>: con papel
 /// Inbound, el alcance de datos solo se abre dentro de una petición de Inbound, y fuera de ella el selector salía vacío.
+/// También sin papel Inbound, el alta y la ficha excluyen los Centros cuyo Cliente empresarial tiene
+/// <c>EsCritico</c> nulo cuando la Asignación de Cartera cubre el Tenant propietario entero.
+/// Esa cartera solo incluye Empresas con <c>EsCritico</c> informado y el comando de alta ya rechazaba esos Centros.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerCentrosParaAltaContratoAccesoQuery : IRequest<IReadOnlyList<CentroParaAltaContratoAccesoDto>>;
@@ -26,6 +29,7 @@ public sealed record ObtenerCentrosParaAltaContratoAccesoQuery : IRequest<IReadO
 /// <summary>
 /// La cabecera de la ficha de Centro de Inbound. Consulta de Inbound por el mismo motivo que
 /// <see cref="ObtenerCentrosParaAltaContratoAccesoQuery"/>; <c>null</c> si el Centro no existe, está de baja o no es visible.
+/// Comparte la exclusión por cartera del alta también sin papel Inbound.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public sealed record ObtenerCentroInboundPorIdQuery(Guid Id) : IRequest<CentroInboundDetalleDto?>;
@@ -63,9 +67,9 @@ public sealed class ObtenerCentrosParaAltaContratoAccesoQueryHandler(
         if (cartera is not null)
             clientes = clientes.Where(empresa => cartera.Contains(empresa.Id));
 
-        var pares = await centros.ConSuClienteEmpresarial(clientes).ToListAsync(cancellationToken);
+        var pares = await centros.ConSuClienteEmpresarial(clientes, ordenarPorClienteEmpresarialYCentro: true)
+            .ToListAsync(cancellationToken);
         return pares
-            .OrderBy(par => par.RazonSocialClienteEmpresarial).ThenBy(par => par.NombreCentro).ThenBy(par => par.CentroId)
             .Select(par => new CentroParaAltaContratoAccesoDto(
                 par.CentroId, par.NombreCentro, par.ClienteEmpresarialId, par.RazonSocialClienteEmpresarial))
             .ToList();

@@ -1,4 +1,3 @@
-using CaeManager.Application.Centros;
 using CaeManager.Application.Centros.Queries.ObtenerCentrosParaSelector;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -34,7 +33,8 @@ public class CentrosInboundQueriesTests
 
     public CentrosInboundQueriesTests()
     {
-        _titular = TenantDeEntidad.Fijar(new Empresa("Logística Delta Sur S.A.", "B10380202"), _tenantPropietario);
+        _titular = TenantDeEntidad.Fijar(
+            Empresa.CrearComoCliente("Logística Delta Sur S.A.", "B10380202", false, null, null), _tenantPropietario);
         var otroTitular = TenantDeEntidad.Fijar(new Empresa("Montajes Moncayo S.L.", "B10380228"), _tenantOperador);
         _empresas.ListaEmpresas.AddRange([_titular, otroTitular]);
 
@@ -44,13 +44,14 @@ public class CentrosInboundQueriesTests
         _eliminado = TenantDeEntidad.Fijar(new Centro(_titular.Id, _titular.Id, "Planta de baja"), _tenantPropietario);
         _eliminado.MarcarComoEliminado(Guid.NewGuid());
         _ajeno = TenantDeEntidad.Fijar(new Centro(otroTitular.Id, otroTitular.Id, "Planta del Operador CAE"), _tenantOperador);
-        _otroCliente = TenantDeEntidad.Fijar(new Empresa("Talleres Ebro S.L.", "B10380236"), _tenantPropietario);
+        _otroCliente = TenantDeEntidad.Fijar(
+            Empresa.CrearComoCliente("Talleres Ebro S.L.", "B10380236", true, null, null), _tenantPropietario);
         var clienteDeBaja = TenantDeEntidad.Fijar(new Empresa("Conservas Jalón S.A.", "B10380244"), _tenantPropietario);
         clienteDeBaja.MarcarComoEliminado(Guid.NewGuid());
         _empresas.ListaEmpresas.AddRange([_otroCliente, clienteDeBaja]);
 
         // Mismo EmpresaId, distinto Cliente empresarial para la decisión del alta.
-        _centroDeOtroCliente = TenantDeEntidad.Fijar(new Centro(_otroCliente.Id, _titular.Id, "Taller Ebro"), _tenantPropietario);
+        _centroDeOtroCliente = TenantDeEntidad.Fijar(new Centro(_otroCliente.Id, _titular.Id, "Almacén Ebro"), _tenantPropietario);
         _centroDeClienteDeBaja = TenantDeEntidad.Fijar(
             new Centro(clienteDeBaja.Id, _titular.Id, "Planta de un Cliente empresarial de baja"), _tenantPropietario);
         // Centro del Tenant propietario cuyo Cliente empresarial apunta a una Empresa de otro Tenant: el emparejamiento
@@ -83,7 +84,9 @@ public class CentrosInboundQueriesTests
     public async Task En_el_Tenant_de_origen_plantillas_y_porteria_conservan_los_Centros_el_orden_y_los_rotulos_del_Nucleo()
     {
         var usuario = new UsuarioInbound("Administrador", _tenantPropietario, PapelActivo.TenantDeOrigen);
-        var almacen = TenantDeEntidad.Fijar(new Centro(_otroCliente.Id, _titular.Id, "Almacén"), _tenantPropietario);
+        var empresa = TenantDeEntidad.Fijar(Empresa.CrearComoContraparte("Montajes Sur", "B10380194"), _tenantPropietario);
+        _empresas.ListaEmpresas.Add(empresa);
+        var almacen = TenantDeEntidad.Fijar(new Centro(empresa.Id, _titular.Id, "Almacén"), _tenantPropietario);
         _centros.ListaCentros.Add(almacen);
         var alcance = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, centroIdsVisibles: [_visible.Id, almacen.Id]);
         var anteriores = await new ObtenerCentrosParaSelectorQueryHandler(_centros, _empresas, alcance)
@@ -91,7 +94,7 @@ public class CentrosInboundQueriesTests
         anteriores.Select(c => c.Id).Should().Equal([_visible.Id, almacen.Id]);
         var mediador = new MediatorFalso { Respuesta = anteriores };
         var handler = new ObtenerCentrosParaGestionInboundQueryHandler(
-            new AutorizacionInbound(usuario), usuario, mediador, new Rotulos(_centros, _empresas), alcance);
+            new AutorizacionInbound(usuario), usuario, mediador, _centros, _empresas, alcance);
 
         var resultado = await EnviarAsync(new ObtenerCentrosParaGestionInboundQuery(), handler);
 
@@ -113,7 +116,7 @@ public class CentrosInboundQueriesTests
             }
         };
         var handler = new ObtenerCentrosParaGestionInboundQueryHandler(
-            new AutorizacionInbound(usuario), usuario, mediador, new Rotulos(_centros, _empresas), alcance);
+            new AutorizacionInbound(usuario), usuario, mediador, _centros, _empresas, alcance);
 
         (await SelectorAsync(alcance)).Should().ContainSingle().Which.Id.Should().Be(_visible.Id);
         var resultado = await EnviarAsync(new ObtenerCentrosParaGestionInboundQuery(), handler);
@@ -123,6 +126,34 @@ public class CentrosInboundQueriesTests
         {
             new CentroSelectorDto(_visible.Id, _visible.Nombre, _titular.RazonSocial, string.Empty, _titular.Id),
             new CentroSelectorDto(_centroDeOtroCliente.Id, _centroDeOtroCliente.Nombre, string.Empty, string.Empty)
+        });
+    }
+
+    [Fact]
+    public async Task Sin_recorte_de_cartera_Inbound_conserva_el_Centro_pero_no_ofrece_la_Empresa_sin_EsCritico()
+    {
+        var empresa = TenantDeEntidad.Fijar(Empresa.CrearComoContraparte("Montajes Sur", "B10380194"), _tenantPropietario);
+        var centro = TenantDeEntidad.Fijar(new Centro(empresa.Id, _titular.Id, "Nave"), _tenantPropietario);
+        _empresas.ListaEmpresas.Add(empresa);
+        _centros.ListaCentros.Add(centro);
+        var usuario = new UsuarioInbound("GestorCae", _tenantOperador);
+        var mediador = new MediatorFalso
+        {
+            Respuesta = new CentroParaPublicarInformacionDto[]
+            {
+                new(centro.Id, centro.Nombre),
+                new(_visible.Id, _visible.Nombre)
+            }
+        };
+        var handler = new ObtenerCentrosParaGestionInboundQueryHandler(
+            new AutorizacionInbound(usuario), usuario, mediador, _centros, _empresas, new AlcanceConPapelInbound(null));
+
+        var resultado = await EnviarAsync(new ObtenerCentrosParaGestionInboundQuery(), handler);
+
+        resultado.Should().BeEquivalentTo(new[]
+        {
+            new CentroSelectorDto(centro.Id, centro.Nombre, string.Empty, string.Empty),
+            new CentroSelectorDto(_visible.Id, _visible.Nombre, _titular.RazonSocial, string.Empty, _titular.Id)
         });
     }
 
@@ -244,14 +275,6 @@ public class CentrosInboundQueriesTests
         TPeticion peticion, IRequestHandler<TPeticion, TRespuesta> handler) where TPeticion : IRequest<TRespuesta> =>
         new AmbitoInboundBehavior<TPeticion, TRespuesta>().Handle(
             peticion, ct => handler.Handle(peticion, ct), CancellationToken.None);
-
-    private sealed class Rotulos(CentrosQueryContextFalso centros, EmpresasQueryContextFalso empresas) : IRotulosCentrosQueryContext
-    {
-        public IQueryable<CentroConClienteEmpresarial> ConClienteEmpresarial(
-            IReadOnlyList<Guid> ids, IReadOnlyList<Guid>? cartera) =>
-            centros.Centros.Where(c => ids.Contains(c.Id)).ConSuClienteEmpresarial(
-                empresas.Empresas.Where(e => cartera == null || cartera.Contains(e.Id)));
-    }
 
     private sealed class UsuarioInbound(string rol, Guid tenantOrigenId, PapelActivo papel = PapelActivo.Inbound)
         : CurrentUserServiceFalso(Guid.NewGuid(), rol, tenantOrigenId), ICurrentUserService

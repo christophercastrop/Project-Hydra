@@ -40,7 +40,6 @@ public partial class ContratosAccesoBajoRuntimeTests
         servicios.AddTransient(typeof(IPipelineBehavior<,>), typeof(AmbitoInboundBehavior<,>));
         servicios.AddSingleton<ICentrosQueryContext>(contexto);
         servicios.AddSingleton<IEmpresasQueryContext>(contexto);
-        servicios.AddSingleton<IRotulosCentrosQueryContext>(contexto);
         servicios.AddSingleton<ICurrentUserService>(usuario);
         servicios.AddSingleton<ITenantActual>(tenant);
         servicios.AddSingleton<IAutorizacionInbound>(new AutorizacionInbound(usuario));

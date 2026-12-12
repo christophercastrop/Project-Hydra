@@ -43,7 +43,9 @@ public class PeticionesDePantallasInboundTests
             || t.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IStreamRequest<>)))
         .ToLookup(t => t.Name.Split('`')[0], StringComparer.Ordinal);
 
-    // Identificadores completos, también fuera de Send (alias, tipos de parámetros y nombres cualificados).
+    // Se buscan identificadores completos en cada fichero, incluso en un alias local, un parámetro o un nombre
+    // cualificado. No se resuelven alias heredados de _Imports.razor o de global usings ni se rastrean
+    // peticiones enviadas desde fuera de Features/Inbound.
     private static IEnumerable<Type> Prohibidas(string fichero, AnalisisDeFichero analisis) =>
         analisis.Palabras.Keys.SelectMany(nombre => Externas[nombre])
             .Where(tipo => !Excepciones.TryGetValue(tipo, out var permiso) || fichero != Carpeta + permiso.Fichero);
@@ -62,6 +64,19 @@ public class PeticionesDePantallasInboundTests
 
         ficheros.SelectMany(f => Prohibidas(f, FuentesDeSrc.Analisis[f]).Select(t => $"{f} → {t.FullName}"))
             .Should().BeEmpty("fuera de una petición Inbound el papel Inbound pierde el ámbito de datos");
+    }
+
+    [Fact]
+    public void Detecta_una_peticion_externa_aunque_Send_use_un_alias_local()
+    {
+        var peticion = typeof(ObtenerCentrosParaSelectorQuery);
+        var codigo = $"""
+            using Selector = {peticion.FullName};
+            await Mediator.Send(new Selector());
+            """;
+
+        Prohibidas(Carpeta + "Plantillas/Servicios/ResolutorPlantillasRequisitos.cs", FuentesDeSrc.AnalizarCSharp(codigo))
+            .Should().Equal([peticion]);
     }
 
     [Theory]

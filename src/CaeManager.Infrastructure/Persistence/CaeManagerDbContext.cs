@@ -92,7 +92,6 @@ public partial class CaeManagerDbContext(
         CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IEvidenciasInboundQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound.IVeredictosInboundQueryContext,
         CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext,
-        CaeManager.Application.Inbound.InformacionCentro.IRotulosCentrosQueryContext,
         CaeManager.Application.Inbound.ContratosAcceso.PendientesValidacion.IPendientesValidacionInboundQueryContext,
         CaeManager.Application.Inbound.AutorizacionesLectura.IAutorizacionesLecturaQueryContext,
         CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext,
@@ -372,11 +371,6 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro> DocumentosInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro>();
     public DbSet<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro> VersionesInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro>();
     public DbSet<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro> AcusesInformacionCentro => Set<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro>();
-    IQueryable<CentroConClienteEmpresarial> CaeManager.Application.Inbound.InformacionCentro.IRotulosCentrosQueryContext.ConClienteEmpresarial(
-        IReadOnlyList<Guid> centros, IReadOnlyList<Guid>? clientesEmpresariales) =>
-        Centros.Where(c => centros.Contains(c.Id)).ConSuClienteEmpresarial(
-            Empresas.Where(e => clientesEmpresariales == null || clientesEmpresariales.Contains(e.Id)));
-
     IQueryable<CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.DocumentosInformacionCentro => DocumentosInformacionCentro.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.VersionesInformacionCentro => VersionesInformacionCentro.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.InformacionCentro.AcuseInformacionCentro> CaeManager.Application.Inbound.InformacionCentro.IInformacionCentroQueryContext.AcusesInformacionCentro => AcusesInformacionCentro.AsNoTracking();
