@@ -30,7 +30,7 @@
     else if (_errorCarga)
     {
         <div class="mc-error">
-            <AvisoFormulario EnPanel="true" Mensaje="@($"{Textos["McErrorCargaTitulo"]}. {Textos["McErrorCargaTexto"]}")" />
+            <AvisoFormulario EnPanel="true" Mensaje="@MensajeErrorCarga" />
             <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["McRecargar"]</Boton>
         </div>
     }
@@ -153,6 +153,7 @@
     private IReadOnlyList<ClienteContratosTec>? _clientes;
     private bool _cargando = true;
     private bool _errorCarga;
+    private bool _confirmacionIncierta;
     private bool _enviando;
     private bool _soloLectura;
     private DateTime? _cargadoA;
@@ -160,6 +161,10 @@
     private string? _estado;
     private (ClienteContratosTec Cliente, ContratoAccesoTec Contrato)? _aAceptar;
     private IReadOnlyList<OpcionFranjaEstado> _opciones = [];
+
+    private string MensajeErrorCarga => _confirmacionIncierta
+        ? Textos["McErrorCargaTitulo"].Value
+        : $"{Textos["McErrorCargaTitulo"]}. {Textos["McErrorCargaTexto"]}";
 
     protected override async Task OnInitializedAsync()
     {
@@ -180,6 +185,7 @@
         try
         {
             var panorama = await Contratos.ObtenerAsync();
+            _confirmacionIncierta = false;
             _clientes = panorama?.Clientes;
             _soloLectura |= panorama is not { TieneCuentaPropiaAdministradora: true };
             var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
@@ -302,6 +308,14 @@
                 Toasts.Mostrar(respuesta.Mensaje ?? Textos[claveError], TonoToast.Error);
             }
 
+            await CargarAsync();
+        }
+        catch (ConfirmacionDeComandoInciertaException excepcion)
+        {
+            // Puede haberse confirmado. Solo recargamos la lista, sin invitar a repetir la decisión.
+            Registro.LogWarning(excepcion, "No se conoce el resultado de la decisión sobre un contrato de acceso del Tenant TEC.");
+            _aAceptar = null;
+            _confirmacionIncierta = true;
             await CargarAsync();
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)

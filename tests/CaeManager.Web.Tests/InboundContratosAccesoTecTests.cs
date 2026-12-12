@@ -1,5 +1,6 @@
 using AngleSharp.Dom;
 using Bunit;
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DecidirContratoAccesoTec;
@@ -73,6 +74,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         public Task<RespuestaDecisionTec>? ConfirmacionRetenida { get; set; }
 
         public bool FallaAlConfirmar { get; set; }
+        public bool AceptacionIncierta { get; set; }
 
         public Task<PanoramaContratosTec?> ObtenerAsync(CancellationToken ct = default)
         {
@@ -95,6 +97,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         public Task<RespuestaDecisionTec> AceptarContratoAsync(Guid contratoAccesoId, CancellationToken ct = default)
         {
             Aceptado = contratoAccesoId;
+            if (AceptacionIncierta)
+                throw new ConfirmacionDeComandoInciertaException(new TimeoutException());
             return Task.FromResult(Respuesta);
         }
     }
@@ -188,7 +192,32 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
         dialogo.QuerySelectorAll("button").Single(b => b.TextContent.Trim() == "Aceptar contrato").Click();
 
         doble.Aceptado.Should().Be(AlcalaId);
-        _toasts.Mensajes.Should().ContainSingle(m => m.Mensaje == "Has aceptado el contrato de Centro Logístico Alcalá.");
+        _toasts.Mensajes.Should().ContainSingle(m => m.Tono == TonoToast.Exito
+            && m.Mensaje == "Has aceptado el contrato de Centro Logístico Alcalá.");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Si_la_aceptacion_es_incierta_solo_recarga_los_contratos(bool fallaLaRecarga)
+    {
+        var doble = new ContratosDoble(Datos()) { AceptacionIncierta = true };
+        var cut = Pintar(doble);
+        doble.FallaAlCargar = fallaLaRecarga;
+        Fila(cut, "Centro Logístico Alcalá").QuerySelector("button")!.Click();
+        cut.Find("[role=dialog], [role=alertdialog]").QuerySelectorAll("button")
+            .Single(b => b.TextContent.Trim() == "Aceptar contrato").Click();
+
+        doble.Aceptado.Should().Be(AlcalaId);
+        doble.VecesObtenido.Should().Be(2);
+        cut.FindAll("[role=dialog], [role=alertdialog]").Should().BeEmpty();
+        _toasts.Mensajes.Should().BeEmpty();
+        if (fallaLaRecarga)
+        {
+            cut.Find("[role=alert]").TextContent.Should().Contain("No se han podido cargar los contratos de acceso")
+                .And.NotContain("Vuelve a intentarlo");
+            cut.FindAll("button").Should().Contain(b => b.TextContent.Trim() == "Volver a cargar contratos");
+        }
     }
 
     [Fact]
