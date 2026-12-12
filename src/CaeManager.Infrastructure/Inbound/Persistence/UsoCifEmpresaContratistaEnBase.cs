@@ -77,13 +77,7 @@ public sealed class UsoCifEmpresaContratistaEnBase(
     {
         await dbContext.Database.ExecuteSqlAsync(
             $"""SELECT 1 FROM "Empresas" WHERE "Id" = {empresaId} FOR UPDATE""", cancellationToken);
-        await dbContext.Database.ExecuteSqlAsync(
-            $"""
-            SELECT 1 FROM "ContratosAcceso" c
-             WHERE c."EmpresaContratistaId" = {empresaId}
-                OR c."Id" IN (SELECT p."ContratoAccesoId" FROM "ParticipacionesContratoAcceso" p WHERE p."EmpresaContratistaId" = {empresaId})
-               FOR SHARE OF c
-            """, cancellationToken);
+        await BloqueoContratosAcceso.TomarAsync(dbContext, empresaId, null, cancellationToken);
 
         // Lo que la operación decida con la Asignación de Cartera, sin lo memoizado antes de la espera (issue #2118).
         invalidadorAlcance?.Invalidar();
@@ -91,5 +85,22 @@ public sealed class UsoCifEmpresaContratistaEnBase(
         // Después de los bloqueos: en READ COMMITTED esta lectura toma una instantánea nueva y ve el vínculo que confirmó mientras esperaba.
         var bloqueado = await CifBloqueadoPorContratoVinculadoAsync(empresaId, cancellationToken);
         return await operacion(bloqueado, cancellationToken);
+    }
+}
+
+internal static class BloqueoContratosAcceso
+{
+    // El cambio de CIF protege todos los contratos de la Empresa. El carné solo necesita el que acredita al Trabajador.
+    internal static async Task TomarAsync(
+        CaeManagerDbContext dbContext, Guid? empresaId, Guid? contratoId, CancellationToken cancellationToken)
+    {
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            SELECT 1 FROM "ContratosAcceso" c
+             WHERE c."Id" = {contratoId}
+                OR c."EmpresaContratistaId" = {empresaId}
+                OR c."Id" IN (SELECT p."ContratoAccesoId" FROM "ParticipacionesContratoAcceso" p WHERE p."EmpresaContratistaId" = {empresaId})
+               FOR SHARE OF c
+            """, cancellationToken);
     }
 }

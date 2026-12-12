@@ -116,10 +116,8 @@
         }
     </div>
 
-    @* «Se pide a» (todos, nacionales o extranjeros) solo se ofrece para la Empresa contratista: desde el 2026-11-17 al
-       Trabajador extranjero se le pide un requisito con el modelo de contratación Extranjero, y la máscara es su único criterio.
-       shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa se sigue leyendo porque la decisión del Extranjero solo
-       trata del Trabajador y la del 2026-11-14 (el país de la Empresa contratista) sigue vigente (decisión 2026-11-17). *@
+    @* «Se pide a» filtra por país a la Empresa contratista. Para el Trabajador decide la modalidad
+       de contratación, incluida la de Extranjero (decisión del 2026-11-17). *@
     @if (EntidadActual == EntidadRequisito.Empresa)
     {
         <div class="campo">
@@ -274,7 +272,6 @@
     // Sin vencimiento no hay tolerancia, y un requisito propio nace sin grupo de documento, que R-6 trata como «sin tolerancia».
     private int ToleranciaElegida => _modo == ModoVigenciaRequisito.SinVencimiento || _propio ? 0 : _tolerancia;
 
-    // shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista sigue vigente (decisión 2026-11-17)
     // En la Empresa contratista se elige y se lee como antes. En el Trabajador, el Command todavía lo recibe: un requisito
     // nuevo lo envía en Todos y uno editado devuelve el que tenía, sin enseñarlo ni decidir nada con él, para no reescribir
     // un dato que la migración dejó intacto. Un vehículo o máquina no es nacional ni extranjero: siempre Todos.
@@ -468,7 +465,6 @@
         var equivalencias = AdmiteEquivalencias
             ? _equivalencias.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
             : [];
-        // shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista sigue vigente (decisión 2026-11-17)
         // Un «Nacionales» guardado no admite equivalencias en el dominio: si ahora las lleva (la máscara incluye Extranjero),
         // se envía Todos, que es lo que la máscara dice ya.
         var sePideA = EntidadActual == EntidadRequisito.Trabajador && equivalencias.Count > 0 && DestinatarioEnviado == DestinatarioRequisito.Nacionales

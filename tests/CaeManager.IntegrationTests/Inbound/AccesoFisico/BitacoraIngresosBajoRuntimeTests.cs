@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -9,6 +10,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -93,6 +95,37 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Con_ambas_horas_empatadas_los_presentes_coinciden_con_el_ultimo_movimiento_de_PostgreSQL()
+    {
+        var hora = DiaDeNegocio.InicioEnUtc(DiaDeNegocio.Hoy());
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        var repositorio = new RegistroAccesoRepository(contexto);
+        var consulta = new ObtenerPresentesAhoraDelCentroQueryHandler(
+            contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+
+        foreach (var (lugar, ganaEntrada) in new[] { (_a, false), (_b, true) })
+        {
+            var sujeto = new RegistroAcceso.Sujeto(lugar.Credencial, _tecT.Id, _trabajador, "Ana Pérez");
+            var entrada = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+                lugar.Sitio, sujeto, VeredictoRegistroAcceso.Autorizado, hora, hora, _usuarioX, null, Guid.NewGuid());
+            var salida = RegistroAcceso.RegistrarSalida(entrada, MedioRegistroAcceso.PorteriaWeb, sujeto,
+                VeredictoRegistroAcceso.Autorizado, hora, hora, _usuarioX, null, Guid.NewGuid());
+            var menor = Guid.CreateVersion7(new DateTimeOffset(hora));
+            var mayor = Guid.CreateVersion7(new DateTimeOffset(hora.AddSeconds(1)));
+            contexto.Entry(entrada).Property(r => r.Id).CurrentValue = ganaEntrada ? mayor : menor;
+            contexto.Entry(salida).Property(r => r.Id).CurrentValue = ganaEntrada ? menor : mayor;
+            contexto.RegistrosAcceso.AddRange(entrada, salida);
+            await contexto.SaveChangesAsync();
+
+            var ultimo = await repositorio.UltimoDelTrabajadorEnCentroAsync(lugar.Sitio.CentroId, _tecT.Id, _trabajador);
+            var resultado = await consulta.Handle(new(lugar.Sitio.CentroId), CancellationToken.None);
+
+            ultimo!.Id.Should().Be(mayor);
+            resultado.Total.Should().Be(ultimo.Tipo == TipoRegistroAcceso.Entrada ? 1 : 0);
+        }
+    }
+
+    [Fact]
     public async Task La_cartera_por_contrato_y_los_filtros_se_traducen_a_SQL()
     {
         var entradaA = (await EntrarAsync(_tceX, _usuarioX, _a, A(8))).Id;
@@ -120,6 +153,28 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
         var pagina = await ConsultarAsync(_tceX, _usuarioX, new ObtenerBitacoraIngresosQuery(Pagina: 2, TamanoPagina: 2));
         pagina.Ingresos.TotalElementos.Should().Be(3);
         pagina.Ingresos.Elementos.Select(i => i.EntradaId).Should().Equal([entradaA], "orden por entrada descendente");
+    }
+
+    [Fact]
+    public async Task Las_opciones_de_los_filtros_se_traducen_a_SQL_sin_repetir_y_con_la_cartera()
+    {
+        await EntrarAsync(_tceX, _usuarioX, _a, A(8));
+        await EntrarAsync(_tceX, _usuarioX, _a, A(10));
+        await EntrarAsync(_tceX, _usuarioX, _b, A(9));
+        // Y tiene una Empresa contratista con la misma razón social: si cruzara a X, saldría un tercer nombre.
+        await EntrarAsync(_tceY, _usuarioY, _y, A(7));
+        var soloOpciones = new ObtenerBitacoraIngresosQuery(TamanoPagina: 1) { SoloOpciones = true };
+
+        var todo = await ConsultarAsync(_tceX, _usuarioX, soloOpciones);
+        var conCarteraA = await ConsultarAsync(_tceX, _usuarioX, soloOpciones, [_a.ClienteEmpresarialId]);
+
+        todo.Centros.Should().BeEquivalentTo(
+            [new OpcionFiltroBitacoraDto(_a.Sitio.CentroId, "Nave logística norte"), new OpcionFiltroBitacoraDto(_b.Sitio.CentroId, "Planta sur")],
+            "las opciones salen de todos los ingresos visibles, no de la página de tamaño 1");
+        todo.EmpresasContratistas.Select(e => e.Nombre).Should().BeEquivalentTo("Montajes Moncayo S.L.", "Otra contratista S.L.");
+        conCarteraA.Centros.Should().ContainSingle().Which.Nombre.Should().Be("Nave logística norte");
+        conCarteraA.EmpresasContratistas.Should().ContainSingle()
+            .Which.Should().Be(new OpcionFiltroBitacoraDto(_a.Sitio.EmpresaContratistaId, "Montajes Moncayo S.L."));
     }
 
     [Fact]

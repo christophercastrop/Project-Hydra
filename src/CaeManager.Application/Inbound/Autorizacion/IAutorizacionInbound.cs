@@ -63,9 +63,12 @@ public static class AutorizacionInboundErrores
 /// <list type="bullet">
 /// <item><b>Lado del Tenant TCE</b> (Leer, Gestionar, Validar): en su propio Tenant (papel de origen) o con papel Inbound.
 /// El Administrador del Tenant TCE conserva Gestionar y Validar en su propio Tenant, además de gobernar. Los perfiles de
-/// organización de un Operador CAE externo con papel Inbound entran sin Asignación de Cartera, como en Outbound (la
-/// vía de Operación Inbound ya exige para ellos una operación del Tenant entero); el Gestor CAE, con su cartera Inbound,
-/// que acota <see cref="IAlcanceDatosService"/>. Consulta solo lee. <see cref="CapacidadInbound.ControlarAcceso"/> la tienen además el rol de Control de
+/// organización de un Operador CAE externo con papel Inbound entran sin Asignación de Cartera. En una petición Inbound
+/// (Q25, opción B), el Gestor CAE y el Coordinador CAE externos alcanzan el Tenant TCE entero por la Asignación de
+/// Operación Inbound de su Operador CAE mientras siga autorizando, incluso sin Asignación de Cartera. La cartera
+/// Inbound determina la cola por defecto, sin limitar el ámbito efectivo que resuelve <see cref="IAlcanceDatosService"/>.
+/// Consulta solo lee.
+/// <see cref="CapacidadInbound.ControlarAcceso"/> la tienen además el rol de Control de
 /// acceso (portería) y los roles con escritura, y solo ella: el rol de Control de acceso no lee ni valida.</item>
 /// <item><b>Gobierno</b>: solo el Administrador, en su propio Tenant.</item>
 /// <item><b>Lado del Tenant TEC</b> (ParticipanteTec): el rol efectivo Administrador, en su propio Tenant o con papel

@@ -14,6 +14,33 @@ public class ContratoAccesoRepositorioFalso : IContratoAccesoRepository
     public Task<ContratoAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         Task.FromResult(Contratos.FirstOrDefault(c => c.Id == id && !c.EstaEliminado));
 
+    /// <summary>Contratos leídos con <see cref="ObtenerBloqueandoCierreAsync"/>, en orden.</summary>
+    public List<Guid> Bloqueados { get; } = [];
+
+    /// <summary>
+    /// Un cierre que confirma mientras el escritor espera el bloqueo. Como la base tras la espera, el fake devuelve una copia
+    /// nueva con el cierre aplicado y la pone en <see cref="Contratos"/>: una referencia obtenida antes con
+    /// <see cref="ObtenerPorIdAsync"/> sigue viendo el contrato abierto, como la instancia vieja que EF habría soltado.
+    /// </summary>
+    public Action<ContratoAcceso>? CierreMientrasEspera { get; set; }
+
+    private static readonly System.Reflection.MethodInfo CopiaSuperficial =
+        typeof(object).GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+    public async Task<ContratoAcceso?> ObtenerBloqueandoCierreAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        Bloqueados.Add(id);
+        var contrato = await ObtenerPorIdAsync(id, cancellationToken);
+        if (contrato is null || CierreMientrasEspera is not { } cierre)
+            return contrato;
+
+        CierreMientrasEspera = null; // un cierre ocurre una vez
+        var cerrado = (ContratoAcceso)CopiaSuperficial.Invoke(contrato, null)!;
+        cierre(cerrado);
+        Contratos[Contratos.IndexOf(contrato)] = cerrado;
+        return cerrado;
+    }
+
     public Task<ContratoAcceso?> ObtenerConParticipacionesPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         ObtenerPorIdAsync(id, cancellationToken);
 

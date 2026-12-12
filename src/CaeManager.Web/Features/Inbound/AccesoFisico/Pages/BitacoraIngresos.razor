@@ -67,6 +67,10 @@
                                 ValorChanged="CambiarCentroAsync" Opciones="_opcionesCentro" />
                 <PastillaFiltro Etiqueta="@Textos["FiltroEmpresa"]" TextoTodos="@Textos["FiltroTodas"]" Valor="@_empresa"
                                 ValorChanged="CambiarEmpresaAsync" Opciones="_opcionesEmpresa" />
+                @if (_opcionesFallaron && !_cargando)
+                {
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="CargarOpcionesAsync">@Textos["BotonReintentar"]</Boton>
+                }
                 @{ var claves = new ClavesDeHermanos(); }
                 @* @key: «Limpiar todo» recrea los dos campos. Un texto a medias ya llegó aquí como «», y vaciarlo otra vez
                    sería el mismo valor: sin recrearlos, lo escrito seguiría en pantalla mientras la página consulta sin fecha. *@
@@ -128,7 +132,7 @@
     else if (_errorCarga)
     {
         <EstadoVacio Titulo="@Textos["ErrorCargaTitulo"]" Descripcion="@Textos["ErrorCargaDetalle"]">
-            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["BotonReintentar"]</Boton></Accion>
+            <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="ReintentarAsync">@Textos["BotonReintentar"]</Boton></Accion>
         </EstadoVacio>
     }
     else if (SinConsulta)

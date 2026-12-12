@@ -96,7 +96,8 @@
                             @foreach (var c in contratos)
                             {
                                 <tr @key="c.ContratoAccesoId" data-contrato="@c.ContratoAccesoId" data-estado="@c.Estado">
-                                    <td class="mc-celda-principal">@c.Centro</td>
+                                    @* Tablero 2.1: el Centro abre el contrato de acceso, donde se asignan Trabajadores. *@
+                                    <td class="mc-celda-principal"><a href="@($"/inbound/mis-contratos-acceso/{c.ContratoAccesoId}")" data-enlace-contrato>@c.Centro</a></td>
                                     <td class="mc-cifras">@Vigencia(c)</td>
                                     <td><Badge Tono="TonoBadge.Neutro">@TextoEstado(c.Estado)</Badge></td>
                                     @if (!_soloLectura)
@@ -104,7 +105,7 @@
                                         <td class="mc-acciones">
                                             @if (c.Estado == EstadoContratoTec.PendienteDeAceptar)
                                             {
-                                                @* n.º 2: con el Cliente declinado no se acepta un contrato suelto; antes se confirma al Cliente. *@
+                                                @* n.º 2: con el Cliente declinado no se acepta un contrato suelto; antes se confirma al Cliente. Es regla de negocio (R1-05, par Tenant TEC–Tenant TCE rechazado): la repiten DecidirContratoAccesoTecCommand y la función de la base; aquí solo se deshabilita el botón. *@
                                                 var declinado = cliente.Confirmacion == ConfirmacionClienteTec.Declinado;
                                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(declinado || _enviando)"
                                                        OnClick="() => _aAceptar = (cliente, c)">@Textos["McAceptarContrato"]</Boton>
@@ -178,7 +179,9 @@
         _errorCarga = false;
         try
         {
-            _clientes = await Contratos.ObtenerAsync();
+            var panorama = await Contratos.ObtenerAsync();
+            _clientes = panorama?.Clientes;
+            _soloLectura |= panorama is not { TieneCuentaPropiaAdministradora: true };
             var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
             _cargadoA = reloj.GetUtcNow().UtcDateTime.EnHoraPeninsular();
         }
@@ -231,7 +234,7 @@
     {
         var n = cliente.Contratos.Count;
         var texto = n == 1 ? Textos["McNumContratos1"].Value : Textos["McNumContratos", n].Value;
-        return cliente.Confirmacion == ConfirmacionClienteTec.Declinado ? $"{texto} · {Textos["McPuedesCambiar"]}" : texto;
+        return !_soloLectura && cliente.Confirmacion == ConfirmacionClienteTec.Declinado ? $"{texto} · {Textos["McPuedesCambiar"]}" : texto;
     }
 
     private string TextoConfirmacion(ConfirmacionClienteTec confirmacion) => confirmacion switch
@@ -277,7 +280,7 @@
 
     private async Task DecidirAsync(Func<Task<RespuestaDecisionTec>> accion, string claveError, Func<RespuestaDecisionTec, string> textoExito)
     {
-        if (_enviando)
+        if (_soloLectura || _enviando)
         {
             return;
         }

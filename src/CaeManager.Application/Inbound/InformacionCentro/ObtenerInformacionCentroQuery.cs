@@ -28,8 +28,11 @@ public sealed record VersionInformacionCentroDto(
 /// El acuse de la versión vigente por una Empresa contratista. <see cref="Esperada"/>: tiene hoy una Participación vigente
 /// en un contrato de acceso vigente del Centro, así que se le pide el acuse. Una que acusó y ya no participa sale igual, con
 /// <see cref="Esperada"/> a false. <see cref="EmpresaContratista"/> es el nombre de la Empresa contraparte del Tenant TCE
-/// con que la representa en sus contratos, o null si no la encuentra. <see cref="PorOperadorCaeExterno"/>: acusó una
-/// persona de un Operador CAE externo que opera el Tenant TEC.
+/// con que la representa en sus contratos, o null si no la encuentra o si el actor no puede verla (R1-06, ver
+/// <see cref="ObtenerInformacionCentroQuery"/>); <see cref="FirmanteNombre"/> y <see cref="FirmanteCargo"/> siguen la misma
+/// regla de autoridad: solo salen con una Participación legible del Tenant TEC, también con acceso total; sin ella, el acuse
+/// se conserva con los dos a null. <see cref="PorOperadorCaeExterno"/>: acusó una persona de un Operador CAE externo que opera
+/// el Tenant TEC.
 /// </summary>
 public sealed record AcuseEmpresaContratistaDto(
     Guid TenantContratistaId,
@@ -58,6 +61,18 @@ public sealed record InformacionCentroDto(
 /// ve, con la versión vigente, el historial (de la más nueva a la más antigua) y quién ha acusado la vigente. Solo con la
 /// capacidad Leer del lado del Tenant TCE; sin ella, lista vacía. Los Centros los acota la Asignación de Cartera
 /// (<see cref="IAlcanceDatosService.ObtenerCentroIdsVisiblesAsync"/>).
+///
+/// <para>
+/// R1-06 (DECISION_LOG, 2026-12-10, punto 4): la razón social de cada Empresa contratista y el firmante de su acuse siguen la
+/// autoridad por Cliente empresarial, con la misma regla de presentación que
+/// <see cref="ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso.ObtenerDatosDeFilasContratoAccesoQuery"/>: se toman
+/// de una Participación del Tenant TEC en un contrato de acceso visible (<see cref="ContratoAccesoAutorizacion"/>) y, con un
+/// papel distinto de Inbound, de una Empresa contratista dentro del ámbito de lectura de Empresas
+/// (<see cref="IAlcanceDatosService.ObtenerEmpresaIdsVisiblesAsync"/>). La fila se conserva siempre (el Tenant TEC, si se
+/// espera su acuse, cuándo acusó y si lo hizo un Operador CAE externo). Si ninguna Participación del Tenant TEC cumple esa
+/// regla, la razón social y el firmante van a null, también con acceso total y también cuando el contrato ya no se lee: una
+/// sola regla, sin excepción para el acceso total. No se descartan contratos ni acuses.
+/// </para>
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerInformacionCentroQuery(Guid? CentroId = null) : IRequest<IReadOnlyList<InformacionCentroDto>>;
@@ -70,6 +85,7 @@ public class ObtenerInformacionCentroQueryHandler(
     IContratosAccesoQueryContext contratosContext,
     IEmpresasQueryContext empresasContext,
     ILineaInboundQueryContext lineaContext,
+    ICurrentUserService usuario,
     TimeProvider reloj)
     : IRequestHandler<ObtenerInformacionCentroQuery, IReadOnlyList<InformacionCentroDto>>
 {
@@ -139,6 +155,17 @@ public class ObtenerInformacionCentroQueryHandler(
             .Where(c => c.Tenants.Count == 1)
             .Select(c => (c.CentroId, Tenant: c.Tenants[0]))
             .ToHashSet();
+
+        // R1-06: qué Participaciones pueden dar nombre y firmante a la fila. Solo cambia la presentación: Esperada y las filas
+        // siguen saliendo de todos los contratos del Centro, visibles o no.
+        var contratosVisibles = (await ContratoAccesoAutorizacion.VisiblesAsync(contratos.AsQueryable(), alcanceDatos, cancellationToken))
+            .Select(c => c.Id)
+            .ToHashSet();
+        // Con papel Inbound basta el contrato visible (Q25). En el Tenant de origen rige el ámbito de lectura de Empresas.
+        var empresasVisibles = await usuario.ObtenerPapelActivoAsync() != PapelActivo.Inbound
+            ? await alcanceDatos.ObtenerEmpresaIdsVisiblesAsync(cancellationToken)
+            : null;
+
         var participaciones = contratos
             .SelectMany(c => c.Participaciones
                 .Where(p => p.TenantContratistaId is not null && !p.EstaEliminado)
@@ -148,9 +175,11 @@ public class ObtenerInformacionCentroQueryHandler(
                     TenantContratistaId = p.TenantContratistaId!.Value,
                     p.EmpresaContratistaId,
                     Vigente = p.VigenteEn(hoy) && esperados.Contains((c.CentroId, p.TenantContratistaId!.Value)),
+                    Presentable = contratosVisibles.Contains(c.Id)
+                        && (empresasVisibles is null || empresasVisibles.Contains(p.EmpresaContratistaId)),
                 }))
             .ToList();
-        var empresaIds = participaciones.Select(p => p.EmpresaContratistaId).Distinct().ToList();
+        var empresaIds = participaciones.Where(p => p.Presentable).Select(p => p.EmpresaContratistaId).Distinct().ToList();
         var empresas = await empresasContext.Empresas
             .Where(e => empresaIds.Contains(e.Id))
             .Select(e => new { e.Id, e.RazonSocial })
@@ -170,14 +199,17 @@ public class ObtenerInformacionCentroQueryHandler(
                 var filas = tenants
                     .Select(tenant =>
                     {
-                        var participacion = delCentro.Where(p => p.TenantContratistaId == tenant)
+                        var participacion = delCentro.Where(p => p.TenantContratistaId == tenant && p.Presentable)
                             .OrderByDescending(p => p.Vigente).FirstOrDefault();
                         var nombre = participacion is not null && empresas.TryGetValue(participacion.EmpresaContratistaId, out var razon)
                             ? razon : null;
                         acusesVigente.TryGetValue(tenant, out var acuse);
+                        // El firmante sigue la regla de la razón social: sin una Participación presentable no se nombra, tampoco
+                        // con acceso total ni si el contrato que lo justificaba ya no se lee (dado de baja). El acuse se conserva.
+                        var firmante = participacion is null ? null : acuse;
                         return new AcuseEmpresaContratistaDto(
                             tenant, nombre, delCentro.Any(p => p.TenantContratistaId == tenant && p.Vigente),
-                            acuse?.AcusadoEnUtc, acuse?.FirmanteNombre, acuse?.FirmanteCargo, acuse?.TenantOrigenId is not null);
+                            acuse?.AcusadoEnUtc, firmante?.FirmanteNombre, firmante?.FirmanteCargo, acuse?.TenantOrigenId is not null);
                     })
                     .OrderBy(f => f.EmpresaContratista ?? string.Empty, StringComparer.CurrentCulture)
                     .ThenBy(f => f.TenantContratistaId)

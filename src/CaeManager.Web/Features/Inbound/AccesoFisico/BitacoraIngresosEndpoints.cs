@@ -126,27 +126,16 @@ public static class BitacoraIngresosEndpoints
     /// <summary>Una fila del PDF: el valor de cada celda, en el orden de las cabeceras. Pública para probar las celdas sin abrir el binario.</summary>
     public static string[] FilaResumen(ResumenPermanenciaDto r, BitacoraIngresosUi.Agrupacion agrupacion, IStringLocalizer<TextosBitacoraIngresos> textos) =>
     [
-        Recortar(r.Nombre ?? agrupacion switch
+        r.Nombre ?? agrupacion switch
         {
             BitacoraIngresosUi.Agrupacion.Empresa => textos["EmpresaNoDisponible"].Value,
             BitacoraIngresosUi.Agrupacion.Centro => textos["CentroNoDisponible"].Value,
             _ => "—",
-        }, 22),
+        },
         r.Dias.ToString(System.Globalization.CultureInfo.InvariantCulture), BitacoraIngresosUi.Frecuencia(r.Frecuencia),
         BitacoraIngresosUi.HorasTotales(r), BitacoraIngresosUi.MediaPorDia(r, agrupacion),
         r.IngresosSinSalida > 0 ? r.IngresosSinSalida.ToString(System.Globalization.CultureInfo.InvariantCulture) : "—",
     ];
-
-    // shortcut: el generador de tablas de PDF no recorta ni ajusta el texto de una celda; se corta el nombre a 22 caracteres, pensando en
-    // la columna de 125 pt. Mejorar con un generador que parta líneas cuando haya más de un informe con nombres largos.
-    // Si el corte cae entre las dos mitades de un par sustituto (un carácter fuera del plano básico), se corta un carácter antes.
-    private static string Recortar(string texto, int maximo)
-    {
-        if (texto.Length <= maximo)
-            return texto;
-        var corte = char.IsHighSurrogate(texto[maximo - 2]) ? maximo - 2 : maximo - 1;
-        return texto[..corte] + "…";
-    }
 
     public static async Task<IResult> ExportarCsvAsync(
         IMediator mediator, IRegistroExportacionService registroExportacion, IStringLocalizer<TextosBitacoraIngresos> textos,

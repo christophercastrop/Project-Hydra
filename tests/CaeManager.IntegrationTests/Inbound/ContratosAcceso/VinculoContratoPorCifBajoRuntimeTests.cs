@@ -108,6 +108,112 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         (await VincularComoRuntimeAsync(_otroTce.Id, _contratoAjeno, await VersionAsync(_contratoAjeno))).Valor.Should().Be("Vinculado");
     }
 
+    /// <summary>
+    /// R3-02 con un cierre concurrente del contrato DESTINO (ronda 1 de Codex). El vínculo lee el contrato con
+    /// <c>FOR UPDATE</c> y comprueba que está abierto antes de tomar los candados del cotejo. Con el candado del usuario
+    /// retenido por otra transacción, el vínculo queda parado justo después de esa lectura, y un cierre del mismo contrato
+    /// tiene que esperar a la fila: con <c>lock_timeout</c> recibe 55P03. Sin <c>FOR UPDATE</c> el cierre pasaría, y el
+    /// vínculo ya habría dado el contrato por abierto. Al soltar el candado, el vínculo termina y el contrato queda abierto.
+    /// </summary>
+    [Fact]
+    public async Task El_vinculo_bloquea_el_contrato_destino_antes_del_cotejo_y_un_cierre_concurrente_espera()
+    {
+        var version = await VersionAsync(_contrato);
+        await using var candado = new NpgsqlConnection(_cadena);
+        await candado.OpenAsync();
+        await using var retencion = await candado.BeginTransactionAsync();
+        await using (var tomar = new NpgsqlCommand(
+                         "SELECT pg_advisory_xact_lock(hashtextextended('app_inbound_empresa_por_cif:usuario:' || @usuario::text, 0));",
+                         candado, retencion))
+        {
+            tomar.Parameters.AddWithValue("usuario", _gestora);
+            await tomar.ExecuteNonQueryAsync();
+        }
+
+        var vinculo = VincularComoRuntimeAsync(_tce.Id, _contrato, version);
+        await EsperarABloqueoAsync("advisory", vinculo);
+
+        await using (var cierre = new NpgsqlConnection(_cadena))
+        {
+            await cierre.OpenAsync();
+            await using var cerrar = new NpgsqlCommand(
+                """SET lock_timeout = '1s'; UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = @hoy WHERE "Id" = @id""",
+                cierre);
+            cerrar.Parameters.AddWithValue("id", _contrato);
+            cerrar.Parameters.AddWithValue("hoy", DiaDeNegocio.Hoy());
+            var ejecutar = () => cerrar.ExecuteNonQueryAsync();
+            (await ejecutar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable,
+                "el vínculo retiene la fila del contrato desde su lectura (FOR UPDATE)");
+        }
+
+        await retencion.CommitAsync();
+        (await vinculo).Valor.Should().Be("Vinculado");
+        (await EscalarAsync($"""SELECT "Estado" || '/' || coalesce("FechaCierreReal"::text, '-') FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'"""))
+            .Should().Be("Activo/-", "el cierre que esperaba no se aplicó");
+    }
+
+    /// <summary>
+    /// El caso inverso: el cierre del contrato DESTINO está en curso cuando llega el vínculo, que espera a la fila en su
+    /// <c>FOR UPDATE</c>. Al confirmarse el cierre, el vínculo relee la fila cerrada y responde <c>SinCoincidencia</c>, sin
+    /// vincular ni dejar traza. El cierre no renueva la Version, para que lo decida la comprobación de contrato abierto y no
+    /// la de la Version. Sin <c>FOR UPDATE</c> el vínculo leería el contrato abierto, cotejaría y acabaría en el error del
+    /// disparador <c>TR_ContratosAcceso_VinculoSoloAbierto</c>, no en <c>SinCoincidencia</c>.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_cierre_del_destino_confirmado_mientras_esperaba_el_vinculo_no_vincula()
+    {
+        var version = await VersionAsync(_contrato);
+        await using var cierre = new NpgsqlConnection(_cadena);
+        await cierre.OpenAsync();
+        await using var transaccion = await cierre.BeginTransactionAsync();
+        await using (var cerrar = new NpgsqlCommand(
+                         """UPDATE public."ContratosAcceso" SET "Estado" = 'Finalizado', "FechaCierreReal" = @hoy WHERE "Id" = @id""",
+                         cierre, transaccion))
+        {
+            cerrar.Parameters.AddWithValue("id", _contrato);
+            cerrar.Parameters.AddWithValue("hoy", DiaDeNegocio.Hoy());
+            (await cerrar.ExecuteNonQueryAsync()).Should().Be(1);
+        }
+
+        var vinculo = VincularComoRuntimeAsync(_tce.Id, _contrato, version);
+        await EsperarABloqueoAsync("transactionid", vinculo);
+        await transaccion.CommitAsync();
+
+        (await vinculo).Valor.Should().Be("SinCoincidencia");
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
+        (await ContarTrazaAsync(_tce.Id)).Should().Be(0, "el contrato cerrado no coteja ni cuenta para los límites");
+    }
+
+    /// <summary>
+    /// Espera, sondeando el catálogo, a que una conexión de esta base esté esperando un bloqueo del tipo dado. Si la tarea
+    /// termina antes, no esperaba a nadie, y el test falla.
+    /// </summary>
+    private async Task EsperarABloqueoAsync(string tipo, Task esperando)
+    {
+        await using var observadora = new NpgsqlConnection(_cadena);
+        await observadora.OpenAsync();
+        var limite = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            if (esperando.IsCompleted)
+            {
+                await esperando;
+                throw new InvalidOperationException($"Terminó sin esperar un bloqueo {tipo}: nada lo retenía.");
+            }
+            await using (var espera = new NpgsqlCommand(
+                             // De esta base solamente: el clúster de pruebas es compartido y pg_locks no da la base de un transactionid.
+                             "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND wait_event = @tipo",
+                             observadora))
+            {
+                espera.Parameters.AddWithValue("tipo", tipo);
+                if ((long)(await espera.ExecuteScalarAsync())! >= 1)
+                    return;
+            }
+            DateTime.UtcNow.Should().BeBefore(limite, $"la conexión no llegó a esperar un bloqueo {tipo}");
+            await Task.Delay(20);
+        }
+    }
+
     [Fact]
     public async Task Sin_coincidencia_cuenta_y_deja_traza_y_otra_Version_no_escribe()
     {
@@ -116,6 +222,54 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
 
         (await VincularComoRuntimeAsync(_tce.Id, _contrato, Guid.NewGuid())).Valor.Should().Be("ConflictoVersion");
         (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{_contrato}'""")).Should().BeNull();
+    }
+
+    /// <summary>
+    /// R3-02 (Chris, 2026-12-10) bajo <c>cae_app_runtime</c>: un contrato Cancelado o Finalizado del propio Tenant TCE, con la
+    /// Version correcta y una Empresa contratista cuyo CIF sí es de un Tenant TEC elegible, no se vincula: «sin coincidencia»
+    /// sin cotejar, sin contar para los límites y sin escribir. Control: el contrato abierto con el mismo CIF sí se vincula.
+    /// </summary>
+    [Theory]
+    [InlineData("Finalizado", "Finalizado")]
+    [InlineData("Cancelado", "Cancelado")]
+    // Solo lo decide el cierre real: la columna se queda en Suspendido y su estado efectivo es Finalizado.
+    [InlineData("SuspendidoFinalizado", "Suspendido")]
+    public async Task Un_contrato_cerrado_no_se_vincula_por_CIF_ni_gasta_cotejo(string caso, string columnaEstado)
+    {
+        // Un Tenant TCE propio, con la línea Inbound: el CIF de la Empresa contratista es único por Tenant, y _tce ya lo usa.
+        var tceCerrado = new Tenant($"Tenant TCE con un contrato {caso}");
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            contexto.Tenants.Add(tceCerrado);
+            await contexto.SaveChangesAsync();
+        }
+        var hoy = DiaDeNegocio.Hoy();
+        var cerrado = caso switch
+        {
+            "Finalizado" => await ContratoAsync(tceCerrado.Id, "B10380186", CifTec, conLineaInbound: true, cerrar: c => c.Finalizar(hoy, hoy)),
+            "Cancelado" => await ContratoAsync(tceCerrado.Id, "B10380186", CifTec, conLineaInbound: true, diasHastaElInicio: 10,
+                cerrar: c => c.Cancelar(hoy, tieneActividad: false)),
+            _ => await ContratoAsync(tceCerrado.Id, "B10380186", CifTec, conLineaInbound: true, cerrar: c =>
+            {
+                c.Suspender();
+                c.Finalizar(hoy, hoy);
+            }),
+        };
+        // Control de la siembra: el estado guardado y que la Empresa contratista del contrato tiene el CIF del Tenant TEC
+        // elegible, así que sin la regla el contrato se vincularía.
+        (await EscalarAsync($"""SELECT "Estado"::text FROM "ContratosAcceso" WHERE "Id" = '{cerrado}'""")).Should().Be(columnaEstado);
+        (await EscalarAsync($"""
+            SELECT e."Cif"::text FROM "ContratosAcceso" c JOIN "Empresas" e ON e."Id" = c."EmpresaContratistaId" AND e."TenantId" = c."TenantId"
+             WHERE c."Id" = '{cerrado}' AND NOT e."EstaEliminado"
+            """)).Should().Be(CifTec);
+
+        (await VincularComoRuntimeAsync(tceCerrado.Id, cerrado, await VersionAsync(cerrado))).Valor.Should().Be("SinCoincidencia");
+
+        (await EscalarAsync($"""SELECT "TenantContratistaId"::text FROM "ContratosAcceso" WHERE "Id" = '{cerrado}'""")).Should().BeNull();
+        (await ContarTrazaAsync(tceCerrado.Id)).Should().Be(0, "un contrato cerrado no coteja ni cuenta para los límites");
+
+        (await VincularComoRuntimeAsync(_tce.Id, _contrato, await VersionAsync(_contrato))).Valor.Should().Be("Vinculado",
+            "control positivo: el contrato abierto con la misma Empresa contratista sí se vincula");
     }
 
     [Fact]
@@ -394,7 +548,10 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         return (columnas, valor);
     }
 
-    private async Task<Guid> ContratoAsync(Guid tenant, string cifCliente, string cifContratista, bool conLineaInbound)
+    /// <param name="cerrar">Si tiene valor, cierra el contrato en dominio antes de guardarlo (R3-02).</param>
+    private async Task<Guid> ContratoAsync(
+        Guid tenant, string cifCliente, string cifContratista, bool conLineaInbound, int diasHastaElInicio = -10,
+        Action<ContratoAcceso>? cerrar = null)
     {
         await using var contexto = Contexto(tenant);
         if (conLineaInbound)
@@ -409,7 +566,8 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
         var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
         contexto.Centros.Add(centro);
         await contexto.SaveChangesAsync();
-        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(-10), null, null);
+        var contrato = ContratoAcceso.Crear(cliente.Id, centro.Id, contratista.Id, DiaDeNegocio.Hoy().AddDays(diasHastaElInicio), null, null);
+        cerrar?.Invoke(contrato);
         contexto.ContratosAcceso.Add(contrato);
         await contexto.SaveChangesAsync();
         return contrato.Id;

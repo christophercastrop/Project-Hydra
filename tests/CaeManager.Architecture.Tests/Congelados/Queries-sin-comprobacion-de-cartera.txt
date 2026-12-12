@@ -55,6 +55,11 @@ Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec :: ObtenerRequeri
 # (solo el Administrador en su propio Tenant, que no tiene Asignacion de Cartera) mas la linea Inbound vigente. Si la lectura se
 # abre a un rol con cartera, sigue sin haber fila que recortar: la linea solo sale si la Query empieza a leer datos de una cartera.
 Inbound.ConfiguracionTenant :: ObtenerConfiguracionInboundQueryHandler[Inbound.ConfiguracionTenant.ObtenerConfiguracionInboundQuery] = 1
+# Detalle de un contrato de acceso del Tenant TEC para asignarle Trabajadores (partida 1 de Inbound): el contrato sale de
+# ILectorContratosVinculadosTec (DEFINER) y las asignaciones y los Trabajadores son filas del propio Tenant TEC. Solo para la capacidad
+# ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), como ObtenerQuienLeeQuery, cuyo alcance de datos es el Tenant
+# entero. Si la autoridad se abre a otro rol, esta linea sale.
+Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec :: ObtenerAsignacionesContratoTecQueryHandler[Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec.ObtenerAsignacionesContratoTecQuery] = 1
 # Aviso de contrato nuevo del Tenant TEC (B-09b): lee los contratos vinculados por ILectorContratosVinculadosTec (DEFINER) y las
 # confirmaciones del par del propio Tenant TEC. Misma autoridad que DecidirTenantTceCommand (AutoridadDecisionTenantTec: ParticipanteTec,
 # sin Sesion Privilegiada ni impersonacion, rol Administrador con cuenta del propio Tenant TEC), cuyo alcance de datos es el Tenant entero.

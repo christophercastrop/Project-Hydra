@@ -24,11 +24,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// tiene ninguno de los dos.
     /// </para>
     /// <para>
-    /// Deuda declarada, fuera de esta migración: <c>ContratoAcceso.VigenteEn</c> y <c>EstaVigenteEn</c>, y los comentarios
-    /// de <c>Finalizar</c> y <c>EstadoEfectivo</c>, siguen diciendo que un <c>Finalizado</c> da acceso hasta su cierre real;
-    /// la auxiliar <c>app_inbound_tenant_contratista_del_contrato</c> sigue dando lectura documental a un <c>Finalizado</c>
-    /// hasta su cierre real. Si se decidiera que el día del cierre siga dando acceso, habría que cambiar a la vez la
-    /// aptitud, <c>LocalizarAsync</c> y estas dos lecturas.
+    /// Fuera de esta migración, y decidido (Chris, 2026-12-10, R1-01): la auxiliar
+    /// <c>app_inbound_tenant_contratista_del_contrato</c> da lectura documental a un <c>Finalizado</c> hasta su cierre real,
+    /// inclusive, y con ella la Información del Centro; <c>ContratoAcceso.VigenteEn</c> y <c>EstaVigenteEn</c> son ese
+    /// periodo de lectura, no el de acceso físico. Si se decidiera que el día del cierre siga dando acceso, habría que
+    /// cambiar a la vez la aptitud, <c>LocalizarAsync</c> y estas dos lecturas.
     /// </para>
     /// <para>
     /// Divergencia declarada: el gate D10 de <c>app_inbound_tec_requerimientos()</c>, <c>app_inbound_tec_veredictos()</c> y

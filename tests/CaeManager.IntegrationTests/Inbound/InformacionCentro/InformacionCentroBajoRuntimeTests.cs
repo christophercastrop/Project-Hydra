@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
@@ -10,6 +11,7 @@ using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.FileStorage;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -171,6 +173,96 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// La ruta del visor bajo runtime: el manejador real del endpoint y el handler real de la query, con RLS, función de la base y
+    /// almacén reales. El Tenant TEC del contrato recibe el PDF en línea, incrustable solo en el mismo origen; otro Tenant TEC, con
+    /// la misma versión, recibe lo mismo que con una versión que no existe: 404, sin un byte ni cabecera de descarga. Es la
+    /// prueba entre Tenants que pide <c>EndpointsQueSirvenBinariosEstanCatalogadosTests</c> para esta ruta.
+    /// </summary>
+    [Fact]
+    public async Task La_ruta_del_visor_sirve_el_PDF_al_Tenant_TEC_del_contrato_y_no_distingue_a_otro_Tenant_TEC_de_una_version_inexistente()
+    {
+        CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.Plantilla
+            .Should().Be("/inbound/informacion-centro-tec/versiones/{versionId:guid}/archivo");
+        var (version, contenido) = await PublicarPdfRealAsync();
+
+        var propia = await ServirLaRutaAsync(_tec.Id, _usuarioTec, version);
+        propia.Estado.Should().Be(200, "control positivo: el Tenant TEC del contrato abre el PDF");
+        propia.Cuerpo.Should().Equal(contenido);
+        propia.Cabeceras["Content-Disposition"].Should().StartWith("inline");
+        propia.Cabeceras["X-Content-Type-Options"].Should().Be("nosniff");
+        propia.Cabeceras["X-Frame-Options"].Should().Be("SAMEORIGIN");
+
+        var ajena = await ServirLaRutaAsync(_otroTec.Id, _usuarioOtroTec, version);
+        var inexistente = await ServirLaRutaAsync(_otroTec.Id, _usuarioOtroTec, Guid.NewGuid());
+
+        ajena.Estado.Should().Be(404, "el otro Tenant TEC no tiene contrato de acceso en el Centro norte");
+        ajena.Cuerpo.Should().BeEmpty("no sale ningún byte del PDF");
+        ajena.Cabeceras.Should().NotContainKey("Content-Disposition");
+        ajena.Estado.Should().Be(inexistente.Estado, "una versión ajena no se distingue de una que no existe");
+        ajena.Cabeceras.Should().Equal(inexistente.Cabeceras, "ni por las cabeceras");
+    }
+
+    private async Task<(int Estado, byte[] Cuerpo, Dictionary<string, string> Cabeceras)> ServirLaRutaAsync(
+        Guid tenant, Guid usuario, Guid version)
+    {
+        // El endpoint tal como lo mapea la aplicación: su plantilla, el enlace del Guid de la ruta y el delegado de la petición, con el
+        // handler real detrás y el Tenant de la sesión (la autenticación y la autorización de la ruta las pone el host de Program.cs).
+        var mediador = new DespachoALaDescarga(consulta => DescargarAsync(tenant, usuario, consulta.VersionId));
+        var colecion = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(colecion);
+        Microsoft.Extensions.DependencyInjection.RoutingServiceCollectionExtensions.AddRouting(colecion);
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<MediatR.ISender>(colecion, mediador);
+        var servicios = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(colecion);
+
+        var rutas = new RutasDelEndpoint(servicios);
+        CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.MapInformacionCentroTecEndpoints(rutas);
+        var endpoint = rutas.DataSources.SelectMany(d => d.Endpoints).OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Single();
+        endpoint.RoutePattern.RawText.Should().Be(CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.Plantilla);
+        endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()!.Roles.Should().Be("Administrador");
+
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = servicios };
+        http.Request.Method = "GET";
+        http.Request.Path = CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.Ruta(version);
+        http.Request.RouteValues["versionId"] = version.ToString();
+        http.Response.Body = new MemoryStream();
+        await endpoint.RequestDelegate!(http);
+
+        return (http.Response.StatusCode, ((MemoryStream)http.Response.Body).ToArray(),
+            http.Response.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase));
+    }
+
+    private sealed class RutasDelEndpoint(IServiceProvider servicios) : Microsoft.AspNetCore.Routing.IEndpointRouteBuilder
+    {
+        public IServiceProvider ServiceProvider => servicios;
+        public ICollection<Microsoft.AspNetCore.Routing.EndpointDataSource> DataSources { get; } = [];
+        public Microsoft.AspNetCore.Builder.IApplicationBuilder CreateApplicationBuilder() =>
+            new Microsoft.AspNetCore.Builder.ApplicationBuilder(servicios);
+    }
+
+    /// <summary>Lleva la query del endpoint al handler real; cualquier otra petición es un error del test.</summary>
+    private sealed class DespachoALaDescarga(
+        Func<DescargarInformacionCentroTecQuery, Task<ArchivoInformacionCentroDescargado?>> despachar) : MediatR.ISender
+    {
+        public async Task<TResponse> Send<TResponse>(MediatR.IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            if (request is not DescargarInformacionCentroTecQuery consulta)
+                throw new InvalidOperationException($"Petición inesperada: {request.GetType().Name}.");
+            return (TResponse)(object)(await despachar(consulta))!;
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : MediatR.IRequest =>
+            throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(MediatR.IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    /// <summary>
     /// Participación vencida: el contrato de acceso sigue vigente, pero la Participación del Tenant TEC se retiró hoy (el día de
     /// la retirada ya no cuenta) y otra Empresa contratista sigue en el contrato. Sin lectura efectiva hoy, no descarga, no lista
     /// y no acusa.
@@ -280,6 +372,61 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         (await ContarAcusesComoRuntimeAsync(_tce.Id, _usuarioTce)).Should().Be(1, "el Tenant TCE ve los acuses de su información");
         (await ContarAcusesComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().Be(0, "la fila no es del Tenant TEC: solo la ve por la función");
         (await ContarAcusesComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec)).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Dos conexiones acusan a la vez la misma versión: la segunda llega con la primera sin confirmar y espera al índice único
+    /// (<c>ON CONFLICT DO NOTHING</c>); al confirmar la primera, ambas devuelven el mismo identificador y queda una sola fila.
+    /// </summary>
+    [Fact]
+    public async Task Dos_acuses_simultaneos_de_la_misma_version_dejan_una_sola_fila_y_el_mismo_identificador()
+    {
+        var primero = Guid.Empty;
+        var segundo = Guid.Empty;
+        Task? segundaConexion = null;
+
+        await ComoRuntimeAsync(_tec.Id, _usuarioTec, async (conexion, transaccion) =>
+        {
+            await using var comando = new NpgsqlCommand(
+                "SELECT public.app_inbound_tec_acusar_informacion_centro(@version, 'Ana Pérez', 'Gerente');", conexion, transaccion);
+            comando.Parameters.AddWithValue("version", _versionNorte);
+            primero = (Guid)(await comando.ExecuteScalarAsync())!;
+
+            segundaConexion = Task.Run(async () => segundo = await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Otra persona", "Otro cargo"));
+            // Se observa la espera efectiva antes de confirmar: una tercera conexión ve a la segunda bloqueada en un Lock.
+            await EsperarUnaConexionBloqueadaAsync();
+            segundaConexion.IsCompleted.Should().BeFalse("la segunda conexión espera a que la primera confirme su acuse");
+        });
+        await segundaConexion!;
+
+        primero.Should().NotBeEmpty();
+        segundo.Should().Be(primero, "el acuse es idempotente también con dos conexiones a la vez");
+        await using var contexto = Contexto(_tce.Id);
+        var guardados = await contexto.AcusesInformacionCentro.IgnoreQueryFilters().ToListAsync();
+        guardados.Should().ContainSingle().Which.Id.Should().Be(primero);
+        guardados.Single().FirmanteNombre.Should().Be("Ana Pérez", "conserva el primer acuse");
+    }
+
+    /// <summary>Espera, con tope, a que alguna conexión de la base de pruebas esté bloqueada esperando un bloqueo (<c>wait_event_type = 'Lock'</c>).</summary>
+    private async Task EsperarUnaConexionBloqueadaAsync()
+    {
+        await using var observadora = new NpgsqlConnection(_cadena);
+        await observadora.OpenAsync();
+        var limite = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < limite)
+        {
+            await using var comando = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock';",
+                observadora);
+            if ((long)(await comando.ExecuteScalarAsync())! > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException("Ninguna conexión llegó a esperar un bloqueo en 20 s: la segunda no llegó al índice único.");
     }
 
     [Fact]
@@ -494,6 +641,237 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
 
         var error = await Assert.ThrowsAsync<PostgresException>(reactivar);
         (error.SqlState, error.ConstraintName).Should().Be(("23514", "TR_VersionesInformacionCentro_SustitucionIrreversible"));
+        // El rechazo real lleva lo que el contexto exige para leer su versión: la restricción y el texto propio del RAISE.
+        CaeManagerDbContext.VersionDelRechazoDeSustitucion(new DbUpdateException("Fallo al guardar", error))
+            .Should().Be(_versionNorte, error.MessageText);
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #543 (P2): el disparador rechaza con el mismo código, restricción y texto reactivar una versión
+    /// sustituida o cambiar su fecha. Por el contexto, esas dos infracciones no son la carrera de dos publicaciones (el lote leyó
+    /// la versión ya sustituida) y salen como el error de la base, no como conflicto de concurrencia.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reactivar_o_cambiar_la_fecha_de_una_version_sustituida_por_el_contexto_no_es_un_conflicto(bool reactivar)
+    {
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var documento = await contexto.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            documento.PublicarVersion(Archivo('c'), "Nuevo punto de reunión", _usuarioTce, DateTime.UtcNow, _hoy);
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var circuito = Contexto(_tce.Id);
+        var sustituida = await circuito.VersionesInformacionCentro.SingleAsync(v => v.Id == _versionNorte);
+        var entrada = circuito.Entry(sustituida);
+        if (reactivar)
+        {
+            entrada.Property(v => v.Estado).CurrentValue = EstadoVersionInformacionCentro.Publicada;
+            entrada.Property(v => v.SustituidaEnUtc).CurrentValue = null;
+        }
+        else
+            entrada.Property(v => v.SustituidaEnUtc).CurrentValue = DateTime.UtcNow.AddDays(-1);
+
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => circuito.SaveChangesAsync());
+
+        error.InnerException.Should().BeOfType<PostgresException>()
+            .Which.ConstraintName.Should().Be(CaeManagerDbContext.DisparadorSustitucionIrreversibleInformacionCentro);
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #543 (P1, E10 de la auditoría de escritores): el circuito publicó una versión, que sigue rastreada,
+    /// y otra publicación la sustituyó después. El repositorio relee el agregado: la vigente es la de la otra publicación, no
+    /// dos publicadas, y el token es el de la base.
+    /// </summary>
+    [Fact]
+    public async Task El_repositorio_relee_el_agregado_que_el_circuito_ya_tenia_rastreado()
+    {
+        await using var circuito = Contexto(_tce.Id);
+        var repositorio = new DocumentoInformacionCentroRepository(circuito);
+        var propia = await repositorio.ObtenerConVersionesAsync(_documentoNorte);
+        var suya = propia!.PublicarVersion(Archivo('a'), "Del circuito", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+        await circuito.SaveChangesAsync();
+
+        Guid ganadora;
+        await using (var otra = Contexto(_tce.Id))
+        {
+            var documento = await otra.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            ganadora = documento.PublicarVersion(Archivo('b'), "De otra persona", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+            await otra.SaveChangesAsync();
+        }
+
+        var releido = await repositorio.ObtenerConVersionesAsync(_documentoNorte);
+
+        releido.Should().BeSameAs(propia, "es la instancia que el circuito ya rastreaba");
+        releido!.VersionVigente.Id.Should().Be(ganadora);
+        releido.Versiones.Single(v => v.Id == suya).Estado.Should().Be(EstadoVersionInformacionCentro.Sustituida);
+        await using var comprobacion = Contexto(_tce.Id);
+        releido.Version.Should().Be((await comprobacion.DocumentosInformacionCentro.SingleAsync(d => d.Id == _documentoNorte)).Version);
+    }
+
+    /// <summary>
+    /// Revisión Codex de la #543 (P1): con <c>EnableRetryOnFailure</c>, un COMMIT confirmado cuya respuesta se perdió se
+    /// reintenta y el reintento falla. Sin la estrategia de reintentos, se simula con un alta ya confirmada y un fallo del
+    /// guardado: la compensación pregunta a la base, como el runtime con contexto firmado, y la versión guardada conserva su
+    /// PDF; la que la base no tiene, no.
+    /// </summary>
+    [Fact]
+    public async Task La_compensacion_no_borra_el_PDF_de_una_version_que_la_base_ya_tiene()
+    {
+        Guid guardada;
+        var archivo = Archivo('d');
+        await using (var contexto = Contexto(_tce.Id))
+        {
+            var documento = await contexto.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            guardada = documento.PublicarVersion(archivo, "Confirmada", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+            await contexto.SaveChangesAsync();
+        }
+
+        await using var reintento = ContextoComoRuntime(_tce.Id, firmado: true);
+        var repositorio = new DocumentoInformacionCentroRepository(reintento);
+        var almacen = new AlmacenQueAnotaBorrados();
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
+            new GuardadoQueFalla(), repositorio, guardada, _centroNorte, almacen, archivo, NullLogger.Instance, CancellationToken.None));
+        almacen.Borrados.Should().BeEmpty("la versión guardada referencia el PDF");
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
+            new GuardadoQueFalla(), repositorio, Guid.NewGuid(), _centroNorte, almacen, archivo, NullLogger.Instance, CancellationToken.None));
+        almacen.Borrados.Should().Equal([archivo.ArchivoUrl], "una versión que la base no tiene no referencia nada");
+    }
+
+    /// <summary>
+    /// Revisión puente de la ronda 1 (MEDIA): bajo RLS, una conexión sin contexto firmado no ve ninguna fila. La comprobación
+    /// no confunde «no la veo» con «no está»: sin ver el Centro responde null y la compensación conserva el PDF.
+    /// </summary>
+    [Fact]
+    public async Task Sin_contexto_firmado_la_comprobacion_no_sabe_y_el_PDF_se_conserva()
+    {
+        await using var sinFirma = ContextoComoRuntime(_tce.Id, firmado: false);
+        var repositorio = new DocumentoInformacionCentroRepository(sinFirma);
+        var almacen = new AlmacenQueAnotaBorrados();
+
+        (await repositorio.VersionGuardadaAsync(_versionNorte, _centroNorte)).Should().BeNull();
+        (await repositorio.VersionGuardadaAsync(Guid.NewGuid(), _centroNorte)).Should().BeNull();
+        await Assert.ThrowsAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
+            new GuardadoQueFalla(), repositorio, Guid.NewGuid(), _centroNorte, almacen, Archivo('e'), NullLogger.Instance, CancellationToken.None));
+        almacen.Borrados.Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// La carrera de punta a punta en el runtime con contexto firmado: el circuito lee el documento, otra publicación gana, y
+    /// el guardado real de la perdedora sale del contexto como conflicto de concurrencia. La compensación pregunta en ese
+    /// mismo contexto, después del guardado fallido: su versión no está y su PDF se borra; la de la ganadora sí se ve.
+    /// </summary>
+    [Fact]
+    public async Task Tras_el_guardado_fallido_real_la_compensacion_pregunta_en_el_mismo_contexto_del_runtime()
+    {
+        await using var circuito = ContextoComoRuntime(_tce.Id, firmado: true);
+        var repositorio = new DocumentoInformacionCentroRepository(circuito);
+        var leido = await repositorio.ObtenerConVersionesAsync(_documentoNorte);
+
+        Guid ganadora;
+        await using (var otra = Contexto(_tce.Id))
+        {
+            var documento = await otra.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            ganadora = documento.PublicarVersion(Archivo('a'), "Gana", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+            await otra.SaveChangesAsync();
+        }
+
+        var archivo = Archivo('b');
+        var perdedora = leido!.PublicarVersion(archivo, "Pierde", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+        var almacen = new AlmacenQueAnotaBorrados();
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
+            circuito, repositorio, perdedora, _centroNorte, almacen, archivo, NullLogger.Instance, CancellationToken.None));
+
+        almacen.Borrados.Should().Equal([archivo.ArchivoUrl]);
+        (await repositorio.VersionGuardadaAsync(ganadora, _centroNorte)).Should().BeTrue();
+        (await repositorio.VersionGuardadaAsync(perdedora, _centroNorte)).Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Como el runtime de la aplicación: <c>cae_app_runtime</c>, con el contexto firmado del Tenant fijado en cada apertura de
+    /// conexión, o sin él.
+    /// </summary>
+    private CaeManagerDbContext ContextoComoRuntime(Guid tenantId, bool firmado)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena), n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .AddInterceptors(new TenantSelladoInterceptor(tenant));
+        if (firmado)
+            opciones.AddInterceptors(new ContextoFirmadoEnLaSesion(tenantId, _usuarioTce));
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
+    }
+
+    private sealed class ContextoFirmadoEnLaSesion(Guid tenant, Guid usuario) : Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
+    {
+        public override async Task ConnectionOpenedAsync(System.Data.Common.DbConnection connection,
+            Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData eventData, CancellationToken cancellationToken = default) =>
+            await ContextoRlsDePruebas.FijarAsync((NpgsqlConnection)connection, tenantId: tenant, tenantOrigenId: tenant, usuarioId: usuario);
+    }
+
+    private sealed class GuardadoQueFalla : IUnitOfWork
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromException<int>(new DbUpdateException("el reintento choca con lo que el COMMIT perdido ya guardó"));
+    }
+
+    private sealed class AlmacenQueAnotaBorrados : IFileStorageService
+    {
+        public List<string> Borrados { get; } = [];
+
+        public Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Stream> AbrirAsync(string identificador, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task EliminarAsync(string identificador, CancellationToken cancellationToken = default)
+        {
+            Borrados.Add(identificador);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>
+    /// La perdedora de dos publicaciones que leyeron el mismo token, sin barrera: en su lote, el UPDATE del documento con el
+    /// token viejo no afecta a ninguna fila y el disparador rechaza el UPDATE de la versión ya sustituida antes de que EF lo
+    /// compruebe. El contexto lo traduce al conflicto de concurrencia (no al nativo del token, que nunca llega a salir) y
+    /// descarta el lote fallido; la ganadora queda como única versión nueva.
+    /// </summary>
+    [Fact]
+    public async Task Publicar_una_version_sobre_otra_ya_publicada_con_el_mismo_token_es_un_conflicto_de_concurrencia()
+    {
+        await using var perdedora = Contexto(_tce.Id);
+        var leido = await perdedora.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+
+        Guid ganadora;
+        await using (var otra = Contexto(_tce.Id))
+        {
+            var documento = await otra.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+            ganadora = documento.PublicarVersion(Archivo('a'), "Gana", _usuarioTce, DateTime.UtcNow, _hoy).Id;
+            await otra.SaveChangesAsync();
+        }
+
+        leido.PublicarVersion(Archivo('b'), "Pierde", _usuarioTce, DateTime.UtcNow, _hoy);
+        var error = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => perdedora.SaveChangesAsync());
+
+        error.InnerException.Should().BeOfType<DbUpdateException>()
+            .Which.InnerException.Should().BeOfType<PostgresException>()
+            .Which.ConstraintName.Should().Be(CaeManagerDbContext.DisparadorSustitucionIrreversibleInformacionCentro);
+        perdedora.ChangeTracker.Entries()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Should().BeEmpty("el lote rechazado no se reintenta en un guardado posterior del mismo contexto");
+
+        await using var comprobacion = Contexto(_tce.Id);
+        var guardado = await comprobacion.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
+        guardado.Versiones.Should().HaveCount(2);
+        guardado.VersionVigente.Id.Should().Be(ganadora);
+        guardado.VersionVigente.Cambio.Should().Be("Gana");
     }
 
     [Fact]

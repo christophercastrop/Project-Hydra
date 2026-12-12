@@ -40,6 +40,8 @@ public class CredencialesAccesoTests
     public CredencialesAccesoTests()
     {
         _unidad = new UnidadDeTrabajoFalsa(_repositorio);
+        _repositorio.ClienteEmpresarialVigente = (contratoId, _, _) =>
+            _contratos.ListaContratos.Single(c => c.Id == contratoId).ClienteEmpresarialId;
         _contrato = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
         _contrato.VincularTenantContratista(_tenantContratista);
         _contratos.ListaContratos.Add(_contrato);
@@ -205,6 +207,55 @@ public class CredencialesAccesoTests
         sinOtra.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
         conOtra.EsExitoso.Should().BeTrue();
         _repositorio.Credenciales.Single().SujetoNombre.Should().Be("Ana Pérez Correcta");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Si_pierde_vigencia_entre_la_foto_y_el_bloqueo_no_se_emite_ni_se_regenera(bool regenerar, bool cerrar)
+    {
+        var credencial = regenerar ? await EmitidaAsync() : null;
+        var guardados = _unidad.Guardados;
+        _repositorio.ClienteEmpresarialVigente = (contrato, tenant, trabajador) =>
+        {
+            (contrato, tenant, trabajador).Should().Be((_contrato.Id, _tenantContratista, _trabajador));
+            var asignacion = _contratos.AsignacionesIndividuales.Single();
+            if (cerrar)
+                _contrato.Finalizar(new DateOnly(2026, 11, 1));
+            else
+                asignacion.Retirar(_usuario, Ahora.UtcDateTime);
+            return _contrato.FechaCierreReal is null && asignacion.EstaVigente ? _cliente : null;
+        };
+
+        Result resultado = credencial is null
+            ? await Emitir().Handle(ComandoEmitir(), CancellationToken.None)
+            : await Regenerar().Handle(new(credencial.Id, credencial.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _unidad.Guardados.Should().Be(guardados);
+        if (credencial is null)
+            _repositorio.Credenciales.Should().BeEmpty();
+        else
+            credencial.Serie.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Si_se_cierra_la_cartera_durante_la_espera_no_se_emite_con_la_cartera_memoizada()
+    {
+        var alcance = new AlcanceMemoizadoRevocableFalso(Alcance(_cliente));
+        _repositorio.ClienteEmpresarialVigente = (_, _, _) =>
+        {
+            alcance.Revocar();
+            return _cliente;
+        };
+
+        var resultado = await Emitir(alcance).Handle(ComandoEmitir(), CancellationToken.None);
+
+        resultado.Error.Should().Be(CredencialAccesoErrores.NoEncontrada);
+        _repositorio.Credenciales.Should().BeEmpty();
+        _unidad.Guardados.Should().Be(0);
     }
 
     [Fact]
@@ -808,6 +859,13 @@ public class CredencialesAccesoTests
 
     private sealed class RepositorioFalso : ICredencialAccesoRepository
     {
+        public Func<Guid, Guid, Guid, Guid?> ClienteEmpresarialVigente { get; set; } = (_, _, _) => null;
+
+        public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
+            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+            Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
+            operacion(ClienteEmpresarialVigente(contratoId, tenantOrigenId, trabajadorId), cancellationToken);
+
         public List<CredencialAcceso> Credenciales { get; } = [];
 
         public Task<CredencialAcceso?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>

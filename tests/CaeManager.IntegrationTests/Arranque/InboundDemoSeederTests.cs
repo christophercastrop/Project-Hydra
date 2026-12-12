@@ -1,16 +1,21 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.TieneContratoAccesoVinculado;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Operaciones;
-using CaeManager.Domain.Inbound.AutorizacionesLectura;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
+using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.Infrastructure.Persistence.Seed;
 using System.Text;
 using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -290,9 +295,7 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
     /// <summary>
     /// La lectura de B-09a2 que la cola de validación del Tenant TCE exige y la siembra deja en Montajes Moncayo: su
     /// consentimiento único sin revocar, la confirmación vigente del Tenant TCE y la asignación de sus Trabajadores al contrato
-    /// y a su Centro (dos vigentes al Activo y una retirada al Finalizado). Concede además, solo para el menú y Requerimientos
-    /// del Tenant TEC hasta B-09b, la autorización M1 de cada contrato (vigente la del Activo, revocada la del Finalizado),
-    /// que ya no da lectura entre Tenants; ningún otro Tenant TEC concede ninguna.
+    /// y a su Centro (dos vigentes al Activo y una retirada al Finalizado), sin autorizaciones de lectura M1.
     /// </summary>
     [Fact]
     public async Task Montajes_Moncayo_consiente_la_lectura_asigna_dos_Trabajadores_al_contrato_activo_y_retiro_el_del_finalizado()
@@ -305,7 +308,7 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
         var activo = contratos[InboundDemoSeeder.Contratos.MoncayoActivo];
         var finalizado = contratos[InboundDemoSeeder.Contratos.MoncayoFinalizado];
 
-        await EnTenantAsync(InboundDemoSeeder.NombreTenantMoncayo, async db =>
+        var trabajadoresActivos = await EnTenantAsync(InboundDemoSeeder.NombreTenantMoncayo, async db =>
         {
             var consentimiento = await db.ConsentimientosLecturaDocumental.SingleAsync();
             consentimiento.EstaRevocado.Should().BeFalse();
@@ -321,7 +324,8 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
             asignaciones.Should().HaveCount(3).And.OnlyContain(a => a.TenantTceId == tceId && a.AsignadaPorUsuarioId == usuarioId);
 
             var alActivo = asignaciones.Where(a => a.ContratoAccesoId == activo.Id).ToList();
-            alActivo.Should().HaveCount(2).And.OnlyContain(a => a.EstaVigente && a.CentroId == activo.CentroId);
+            alActivo.Should().HaveCount(2).And.OnlyContain(a => a.EstaVigente && a.CentroId == activo.CentroId
+                && a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada);
             alActivo.Select(a => a.TrabajadorId).Should().OnlyHaveUniqueItems();
 
             var alFinalizado = asignaciones.Single(a => a.ContratoAccesoId == finalizado.Id);
@@ -329,26 +333,45 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
             alFinalizado.CentroId.Should().Be(finalizado.CentroId);
             alActivo.Select(a => a.TrabajadorId).Should().NotContain(alFinalizado.TrabajadorId);
 
-            // La M1 de la presentación del Tenant TEC (shortcut hasta B-09b): la del Activo vigente hoy, con los Documentos de
-            // Empresa y los mismos dos Trabajadores; la del Finalizado revocada, con el Trabajador retirado.
-            var autorizaciones = await db.AutorizacionesLecturaDocumental.ToListAsync();
-            autorizaciones.Should().HaveCount(2).And.OnlyContain(a => a.TenantDestinatarioId == tceId);
-            var m1Activo = autorizaciones.Single(a => a.ContratoAccesoId == activo.Id);
-            m1Activo.EstaRevocada.Should().BeFalse();
-            m1Activo.IncluyeDocumentosEmpresa.Should().BeTrue();
-            (await db.AutorizacionesLecturaDocumental.Where(a => a.Id == m1Activo.Id)
-                .AnyAsync(AutorizacionLecturaDocumental.EstaVigenteEn(DiaDeNegocio.Hoy())))
-                .Should().BeTrue("el menú «Mis Clientes» y Requerimientos del Tenant TEC la exigen vigente hoy");
-            var m1Finalizado = autorizaciones.Single(a => a.ContratoAccesoId == finalizado.Id);
-            m1Finalizado.EstaRevocada.Should().BeTrue();
-
-            var trabajadoresM1 = await db.AutorizacionesLecturaTrabajadores.ToListAsync();
-            trabajadoresM1.Where(t => t.AutorizacionId == m1Activo.Id).Select(t => t.TrabajadorId)
-                .Should().BeEquivalentTo(alActivo.Select(a => a.TrabajadorId));
-            trabajadoresM1.Where(t => t.AutorizacionId == m1Finalizado.Id).Select(t => t.TrabajadorId)
-                .Should().BeEquivalentTo([alFinalizado.TrabajadorId]);
-            return 0;
+            (await db.AutorizacionesLecturaDocumental.AnyAsync()).Should().BeFalse();
+            (await db.AutorizacionesLecturaTrabajadores.AnyAsync()).Should().BeFalse();
+            return alActivo.Select(a => a.TrabajadorId).ToArray();
         });
+
+        var tecId = (await IdsAsync(InboundDemoSeeder.NombreTenantMoncayo)).Single();
+        var administrador = new CurrentUserServiceFalso(usuarioId, Roles.Administrador, tecId, papel: PapelActivo.TenantDeOrigen);
+        await using (var tec = ContextoConUsuario(tecId, administrador))
+        {
+            var autorizacion = new AutorizacionInbound(administrador);
+            var menu = new TieneContratoAccesoVinculadoQueryHandler(new LectorContratosVinculadosTecEnBase(tec), autorizacion);
+            (await menu.Handle(new TieneContratoAccesoVinculadoQuery(), CancellationToken.None)).Should().BeTrue();
+
+            var consulta = new ObtenerRequerimientosTecQueryHandler(
+                new LectorRequerimientosTecEnBase(tec), tec, tec, tec, tec, tec, tec, administrador,
+                autorizacion, new LectorVeredictosTecEnBase(tec));
+            var requerimientos = await consulta.Handle(new ObtenerRequerimientosTecQuery(), CancellationToken.None);
+            requerimientos.Should().OnlyContain(r => r.ContratoAccesoId == activo.Id);
+            requerimientos.Should().Contain(r => r.Sujeto == SujetoRequerimientoTec.Empresa);
+            requerimientos.Where(r => r.Sujeto == SujetoRequerimientoTec.Trabajador).Select(r => r.SujetoId).Distinct()
+                .Should().BeEquivalentTo(trabajadoresActivos);
+        }
+
+        var gestora = new CurrentUserServiceFalso(await UsuarioIdAsync(InboundDemoSeeder.EmailGestoraTce),
+            Roles.GestorCae, tceId, papel: PapelActivo.TenantDeOrigen);
+        await using (var tce = ContextoConUsuario(tceId, gestora))
+        {
+            var lector = new LectorDocumentosInboundEnBase(tce);
+            var documentos = await lector.DocumentosAutorizadosAsync(activo.Id);
+            // De los cinco documentos de los dos Trabajadores confirmados, la lectura excluye las dos aptitudes médicas
+            // (categoría especial de salud sin «solo conclusión de aptitud»): quedan dos Formaciones PRL y una Entrega de EPI.
+            documentos.Should().HaveCount(6, "se leen tres documentos de la Empresa propia y tres de los dos Trabajadores confirmados");
+            documentos.Count(d => d.TrabajadorId == null).Should().Be(3);
+            documentos.Should().NotContain(d => d.TipoDocumentoNombre == "Certificado de aptitud médica",
+                "un documento de salud sin «solo conclusión de aptitud» no se lee entre Tenants");
+            documentos.Where(d => d.TrabajadorId != null).Select(d => d.TrabajadorId!.Value).Distinct()
+                .Should().BeEquivalentTo(trabajadoresActivos);
+            (await lector.DocumentosAutorizadosAsync(finalizado.Id)).Should().BeEmpty();
+        }
 
         foreach (var otro in new[] { InboundDemoSeeder.NombreTenantRibera, InboundDemoSeeder.NombreTenantSomontano })
             (await EnTenantAsync(otro, async db => new[]
@@ -381,6 +404,8 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
     public async Task Una_segunda_siembra_no_escribe_nada()
     {
         var antes = await ContarAsync();
+        antes["Autorizaciones"].Should().Be(0);
+        antes["AutorizacionesTrabajador"].Should().Be(0);
         var sellosAntes = await SellosAsync();
         await fixture.SembrarAsync();
         (await ContarAsync()).Should().BeEquivalentTo(antes);
@@ -513,6 +538,21 @@ public class InboundDemoSeederTests(InboundDemoSeederFixture fixture) : IClassFi
     {
         await using var bootstrap = fixture.Arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
         return await bootstrap.Users.IgnoreQueryFilters().Where(u => u.Email == email).Select(u => u.Id).SingleAsync();
+    }
+
+    // Las funciones de lectura requieren una sesión firmada con usuario. El arranque ordinario carece de ella.
+    private CaeManagerDbContext ContextoConUsuario(Guid tenantId, CurrentUserServiceFalso usuario)
+    {
+        var tenant = new TenantActualAmbiental { TenantId = tenantId };
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
+            BaseDatosPostgresDePruebas.CadenaComoRuntime(fixture.Arnes.CadenaPropietario),
+            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+        opciones.AddInterceptors(
+            new TenantSelladoInterceptor(tenant),
+            new TenantRlsConnectionInterceptor(tenant, fixture.Arnes.Servicios.GetRequiredService<IClienteActivoSeleccionado>(),
+                usuario, BaseDatosPostgresDePruebas.FirmanteContextoRls),
+            new ConcurrenciaOptimistaInterceptor());
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
     /// <summary>Lee como cae_app_runtime dentro del ámbito del Tenant: lo que no sea de ese Tenant no se ve.</summary>

@@ -95,6 +95,13 @@ public class EmitirCredencialCommandHandler(
         if (sujeto is null)
             return Result.Fallo<Guid>(CredencialAccesoErrores.NoEncontrada);
 
+        return await sujeto.ConVigenciaBloqueadaAsync(repositorio, alcanceDatos, invalidadorAlcance,
+            ct => EmitirAsync(request, sujeto.Datos, usuarioId, ct), cancellationToken);
+    }
+
+    private async Task<Result<Guid>> EmitirAsync(
+        EmitirCredencialCommand request, CredencialAcceso.Sujeto sujeto, Guid usuarioId, CancellationToken cancellationToken)
+    {
         if (await repositorio.ObtenerEmitidaDelTrabajadorAsync(request.TenantOrigenId, request.TrabajadorOrigenId, cancellationToken) is not null)
             return Result.Fallo<Guid>(CredencialAccesoErrores.YaEmitida);
 
@@ -149,6 +156,18 @@ public class RegenerarCredencialCommandHandler(
         var sujeto = await SujetoAcreditable.LocalizarAsync(
             credencial.TenantOrigenId, credencial.TrabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken);
         if (sujeto is null)
+            return Result.Fallo<int>(CredencialAccesoErrores.NoEncontrada);
+
+        return await sujeto.ConVigenciaBloqueadaAsync(repositorio, alcanceDatos, invalidadorAlcance,
+            ct => RegenerarAsync(request, sujeto.Datos, usuarioId, ct), cancellationToken);
+    }
+
+    private async Task<Result<int>> RegenerarAsync(
+        RegenerarCredencialCommand request, CredencialAcceso.Sujeto sujeto, Guid usuarioId, CancellationToken cancellationToken)
+    {
+        // Tras la espera y en cada reintento, con seguimiento en la transacción que guarda.
+        var credencial = await repositorio.ObtenerPorIdAsync(request.CredencialId, cancellationToken);
+        if (credencial is null)
             return Result.Fallo<int>(CredencialAccesoErrores.NoEncontrada);
         if (SujetoAcreditable.VersionDistinta(credencial, request.VersionEsperada))
             return Result.Fallo<int>(CredencialAccesoErrores.Conflicto);
@@ -234,14 +253,30 @@ internal static class SujetoAcreditable
     /// confirmada y vigente para el Trabajador y el Tenant TEC indicados. Todo en una misma instantánea de lectura (ver la
     /// sobrecarga por lotes de <c>AccionesAsync</c>).
     /// </summary>
-    public static Task<CredencialAcceso.Sujeto?> LocalizarAsync(
+    internal sealed record Acreditacion(Guid ContratoId, CredencialAcceso.Sujeto Datos)
+    {
+        public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
+            ICredencialAccesoRepository repositorio, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance,
+            Func<CancellationToken, Task<Result<T>>> guardar, CancellationToken cancellationToken) =>
+            repositorio.ConVigenciaBloqueadaAsync<T>(ContratoId, Datos.TenantOrigenId, Datos.TrabajadorOrigenId,
+                async (clienteEmpresarialId, ct) =>
+                {
+                    invalidadorAlcance.Invalidar();
+                    if (clienteEmpresarialId is not { } id || !await ContratoAccesoAutorizacion.VisibleAsync(id, alcanceDatos, ct))
+                        return Result.Fallo<T>(CredencialAccesoErrores.NoEncontrada);
+
+                    return await guardar(ct);
+                }, cancellationToken);
+    }
+
+    public static Task<Acreditacion?> LocalizarAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance, CancellationToken cancellationToken) =>
         contratosContext.EnInstantaneaDeLecturaAsync(
             ct => LocalizarEnLaFotoAsync(tenantOrigenId, trabajadorOrigenId, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, ct),
             cancellationToken);
 
-    private static async Task<CredencialAcceso.Sujeto?> LocalizarEnLaFotoAsync(
+    private static async Task<Acreditacion?> LocalizarEnLaFotoAsync(
         Guid tenantOrigenId, Guid trabajadorOrigenId, IContratosAccesoQueryContext contratosContext,
         IEvidenciasInboundQueryContext evidenciasContext, IAlcanceDatosService alcanceDatos, IInvalidadorAlcance invalidadorAlcance, CancellationToken cancellationToken)
     {
@@ -257,12 +292,13 @@ internal static class SujetoAcreditable
             .Where(e => e.TenantOrigenId == tenantOrigenId && e.TrabajadorOrigenId == trabajadorOrigenId
                         && contratoIds.Contains(e.ContratoAccesoId))
             .OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id)
-            .Select(e => new { e.SujetoNombre, e.SujetoDocumentoIdentidad })
+            .Select(e => new { e.ContratoAccesoId, e.SujetoNombre, e.SujetoDocumentoIdentidad })
             .FirstOrDefaultAsync(cancellationToken);
 
         return evidencia is null
             ? null
-            : new CredencialAcceso.Sujeto(tenantOrigenId, trabajadorOrigenId, evidencia.SujetoNombre, evidencia.SujetoDocumentoIdentidad);
+            : new Acreditacion(evidencia.ContratoAccesoId,
+                new CredencialAcceso.Sujeto(tenantOrigenId, trabajadorOrigenId, evidencia.SujetoNombre, evidencia.SujetoDocumentoIdentidad));
     }
 
     /// <summary>
@@ -308,8 +344,11 @@ internal static class SujetoAcreditable
     /// (REPEATABLE READ de solo lectura; las evidencias comparten el mismo <c>DbContext</c>). Sin ella, durante un relevo entre
     /// contratos de otra cartera (se retira la asignación de uno y se confirma la de otro), la lectura de asignaciones podría ver
     /// el estado anterior y la de contratos o evidencias el posterior, concluir que ningún contrato sostiene la credencial y
-    /// habilitar la revocación subsidiaria (revisión de Codex de la #447). Lo que se confirme después de la foto y antes de que
-    /// el Command guarde no se ve: es la misma carrera de cualquier comprobación previa a una escritura.
+    /// habilitar la revocación subsidiaria (revisión de Codex de la #447). Al emitir y regenerar se vuelve a comprobar bajo
+    /// bloqueo la vigencia del contrato y de la asignación que dieron la instantánea del carné. Esa relectura no cubre la
+    /// evidencia Aceptada de la que salen el nombre y el documento ni la baja o la anonimización del Trabajador en el Tenant
+    /// TEC: un rechazo de la evidencia confirmado entre la foto y el COMMIT, o una baja confirmada después de la relectura
+    /// y antes del COMMIT, no impiden emitir (residuo conocido, sin serializar).
     /// </para>
     ///
     /// <para>

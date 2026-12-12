@@ -159,14 +159,14 @@ public class LectoresInboundGuardadosTests
         },
         {
             nameof(LectorAsignacionesContratoTceEnBase),
-            "        ExigirFueraDeTransaccion();\n        var filas",
-            "        var filas",
+            "        ExigirFueraDeTransaccion();\n        var testigo",
+            "        var testigo",
             "la lectura de asignaciones del Tenant TCE sin la llamada a la guarda"
         },
         {
             nameof(LectorAsignacionesContratoTceEnBase),
-            "        ExigirFueraDeTransaccion();\n        var filas",
-            "        if (contratoAccesoId == Guid.Empty) return [];\n        ExigirFueraDeTransaccion();\n        var filas",
+            "        ExigirFueraDeTransaccion();\n        var testigo",
+            "        if (contratoAccesoId == Guid.Empty) return [];\n        ExigirFueraDeTransaccion();\n        var testigo",
             "un return anticipado antes de la guarda en la lectura de asignaciones"
         },
         {

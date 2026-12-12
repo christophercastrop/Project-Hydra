@@ -43,13 +43,16 @@ public interface IContratosAccesoQueryContext
     /// Actividades del catálogo base de cada contrato (Q-5), todas, también las cerradas y las anuladas, sin tracking. Las leen
     /// la aptitud Inbound, el informe de cumplimiento y «qué se le pedirá» de un contrato guardado, los tres vía
     /// <c>ValoradorRequisitoInbound.ExigidosAsync</c> (B-15b), que solo se queda con las que cuentan en la fecha de valoración
-    /// (B15b-5).
+    /// (B15b-5). También las leen los ajustes de requisito y el «No aplica» (<c>PlantillasQueAlcanzanContrato.FiltrarAsync</c>) y
+    /// el recuento de contratos por plantilla (<c>PlantillasQueAlcanzanContrato.PorContratoAsync</c>), que descartan solo la
+    /// anulada y cuentan las demás en cualquier fecha.
     /// </summary>
     IQueryable<ActividadContrato> ActividadesContrato { get; }
 
     /// <summary>
     /// Riesgos del catálogo base de cada contrato (CA-4), sin tracking. La aptitud Inbound y el informe de cumplimiento, los dos
-    /// vía <c>ValoradorRequisitoInbound.ExigidosAsync</c>, solo leen los Validados (B-15b).
+    /// vía <c>ValoradorRequisitoInbound.ExigidosAsync</c>, solo leen los Validados (B-15b); también
+    /// <c>PlantillasQueAlcanzanContrato.FiltrarAsync</c> y <c>PlantillasQueAlcanzanContrato.PorContratoAsync</c>.
     /// </summary>
     IQueryable<RiesgoContrato> RiesgosContrato { get; }
 }

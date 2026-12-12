@@ -11,13 +11,16 @@ public interface IFileStorageService
     /// <summary>
     /// Guarda el contenido y devuelve una clave opaca única por llamada para recuperarlo después.
     /// La clave nunca se reutiliza, aunque se vuelva a guardar el mismo nombre o contenido.
+    /// Un <see cref="FlujoConReservaDeGuardado"/> (el PDF de un formulario de Información del Centro que se publica) trae ya
+    /// la reserva de todo el guardado, cifrado incluido: la implementación real lo cifra sin copiarlo ni reservar más.
     /// </summary>
     Task<string> GuardarAsync(Stream contenido, string nombreArchivoOriginal, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Como <see cref="GuardarAsync"/>, para un contenido que quien llama ya tiene entero en memoria y cubierto por su propia
-    /// reserva del presupuesto (<see cref="IPresupuestoMemoriaDocumentos"/>), que conserva durante toda la llamada: el PDF de
-    /// un formulario que se publica y que se vuelve a usar si la publicación se rechaza. La implementación real cifra el propio
+    /// reserva del presupuesto (<see cref="IPresupuestoMemoriaDocumentos"/>) solo para el claro, que conserva durante toda la
+    /// llamada. Hoy no tiene llamadores de producción: Información del Centro, que la usaba, presta la reserva completa con
+    /// <see cref="FlujoConReservaDeGuardado"/>. La implementación real cifra el propio
     /// <paramref name="contenido"/>, sin copiarlo ni ponerlo a cero (sigue siendo de quien llama, que lo retiene con su
     /// reserva), así que solo reserva lo que añade el cifrado. Y no espera hueco: esperar con la reserva de quien llama
     /// retenida haría que varias operaciones se esperasen entre sí hasta agotar el plazo. Esta implementación por defecto, que

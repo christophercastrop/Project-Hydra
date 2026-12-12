@@ -1,4 +1,6 @@
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Application.Common;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -23,6 +25,9 @@ public record ObtenerContratosAccesoQuery(
     : IRequest<IReadOnlyList<ContratoAccesoDto>>
 {
     public const int DiasDeAvisoDeVencimiento = 30;
+
+    /// <summary>Plantillas visibles del listado de requisitos para las que se consulta el uso.</summary>
+    public IReadOnlyCollection<PlantillaRequisitosResumenDto>? Plantillas { get; init; }
 }
 
 /// <summary>
@@ -71,9 +76,15 @@ public class ObtenerContratosAccesoQueryHandler(
             .ToListAsync(cancellationToken);
 
         var conNotaInterna = await politicaNotaInterna.PuedeLeerAsync(cancellationToken);
+        var usos = request.Plantillas is { Count: > 0 } plantillas && contratos.Count > 0
+            && await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken)
+            ? await PlantillasQueAlcanzanContrato.PorContratoAsync(contratosContext, contratos, plantillas, cancellationToken)
+            : null;
 
-        return contratos
-            .Select(c => ContratoAccesoDto.Desde(c, hoy, conNotaInterna))
-            .ToList();
+        return contratos.Select(c =>
+        {
+            var dto = ContratoAccesoDto.Desde(c, hoy, conNotaInterna);
+            return usos is null ? dto : dto with { PlantillaIds = usos[c.Id] };
+        }).ToList();
     }
 }

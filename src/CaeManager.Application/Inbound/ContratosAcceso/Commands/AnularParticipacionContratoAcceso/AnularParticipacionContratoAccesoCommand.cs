@@ -9,7 +9,7 @@ using MediatR;
 namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
 
 [AreaDelEncargo("ContratosAcceso")]
-public record AnularParticipacionContratoAccesoCommand(Guid ContratoAccesoId, Guid ParticipacionId, Guid Version = default)
+public record AnularParticipacionContratoAccesoCommand(Guid ContratoAccesoId, Guid ParticipacionId, Guid Version)
     : ICommand, IComandoInbound;
 
 public class AnularParticipacionContratoAccesoCommandValidator : AbstractValidator<AnularParticipacionContratoAccesoCommand>
@@ -35,6 +35,9 @@ public class AnularParticipacionContratoAccesoCommandHandler(
         if (contrato is null || tenantActual.TenantId is not { } tenantId || contrato.TenantId != tenantId
             || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
+
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);

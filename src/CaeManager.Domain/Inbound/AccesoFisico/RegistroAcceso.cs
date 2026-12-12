@@ -226,7 +226,9 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
         if (registradoPorUsuarioId.HasValue == puntoDeAccesoId.HasValue)
             throw new ArgumentException("El registro lo hace una persona o un punto de acceso: exactamente uno de los dos.");
 
-        // shortcut: la coherencia Medio/PuntoDeAcceso/FechaDatos solo se valida en dominio, CHECK en la base con AF-13a
+        // La base exige un único autor y, sin conexión, la fecha de los datos de la instantánea.
+        // Solo el dominio exige un punto de acceso al lector de tercero y prohíbe la fecha de la instantánea con conexión.
+        // shortcut: faltan los CHECK de estas dos reglas, añadirlos con AF-13a
         if (medio == MedioRegistroAcceso.LectorTercero && puntoDeAccesoId is null)
             throw new ArgumentException("Un lector de tercero registra con su punto de acceso.", nameof(puntoDeAccesoId));
         if (medio == MedioRegistroAcceso.SinConexion && fechaDatosInstantaneaUtc is null)

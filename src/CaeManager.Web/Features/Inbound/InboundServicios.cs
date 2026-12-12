@@ -26,7 +26,7 @@ public static class InboundServicios
         servicios.AddScoped<IAptosHoyDelCentro, AptosHoyDelCentroConBackend>();
         servicios.AddScoped<IInformacionDelCentro, InformacionDelCentroConBackend>();
         servicios.AddScoped<ResolutorContratosAcceso>();
-        servicios.AddScoped<IUsoDePlantillasRequisitos, UsoDePlantillasRequisitosNoDisponible>();
+        servicios.AddScoped<IUsoDePlantillasRequisitos, UsoDePlantillasRequisitos>();
         servicios.AddScoped<ResolutorPlantillasRequisitos>();
         servicios.AddScoped<IServicioReglasAviso, ServicioReglasAvisoSinBackend>();
         servicios.AddScoped<IServicioGobiernoInbound, ServicioGobiernoInboundSinBackend>();

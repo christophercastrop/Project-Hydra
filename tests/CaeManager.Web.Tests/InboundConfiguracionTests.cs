@@ -63,7 +63,7 @@ public class InboundConfiguracionTests : BunitContext
         var cut = Render<ReglasAvisoInbound>();
 
         cut.Markup.Should().Contain("Reglas de aviso").And.Contain("Las reglas de aviso no están disponibles");
-        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be(AvisoVista);
+        cut.FindAll("[data-pieza=aviso-vista-previa]").Should().ContainSingle().Which.TextContent.Should().Be(AvisoVista);
         cut.FindAll("table").Should().BeEmpty("sin backend no se inventa ninguna regla");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir").HasAttribute("disabled").Should().BeTrue();
     }
@@ -171,7 +171,7 @@ public class InboundConfiguracionTests : BunitContext
         var cut = Render<GobiernoDeInbound>();
 
         cut.Markup.Should().Contain("Reglas de validación").And.Contain("Las reglas de validación no están disponibles");
-        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be(AvisoVista);
+        cut.FindAll("[data-pieza=aviso-vista-previa]").Should().ContainSingle().Which.TextContent.Should().Be(AvisoVista);
         cut.Markup.Should().NotContain("Gobierno de Inbound").And.NotContain("gobierno de Inbound");
         cut.FindAll("[role=switch]").Should().BeEmpty("sin backend no se enseña ningún ajuste");
     }

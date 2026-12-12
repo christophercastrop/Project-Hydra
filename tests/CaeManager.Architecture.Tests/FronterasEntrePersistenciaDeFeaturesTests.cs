@@ -864,6 +864,12 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // TEC y no está eliminado ni anonimizado, solo por su Id, como AsignarTrabajadoresAutorizacion. No escribe en
         // Trabajadores.
         ("ConsentimientoLectura.AsignarTrabajadorContratoAccesoCommandHandler", "ITrabajadoresQueryContext"),
+        // Partida 1 de Inbound: la asignación en lote (lo mismo para varios Ids) y el detalle del contrato del Tenant TEC, que
+        // lista sus Trabajadores vivos para elegir y nombrar los asignados. Solo lectura, del propio Tenant TEC.
+        ("ConsentimientoLectura.AsignarTrabajadoresContratoAccesoCommandHandler", "ITrabajadoresQueryContext"),
+        ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "ITrabajadoresQueryContext"),
+        // Su Empresa propia única (EP-6), solo la razón social, como ObtenerRequerimientosTecQuery.
+        ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "IEmpresasQueryContext"),
         // Aceptar o rechazar un contrato de acceso (B-09b, PR 2): la base no audita la transición de
         // app_inbound_tec_decidir_contrato, así que el handler escribe la fila de RegistroAuditoria (ContratoAceptado o
         // ContratoRechazado) en el Tenant TEC, dentro de la misma ITransaccionDeComando: sin fila no hay transición. Solo
@@ -972,6 +978,14 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEmpresasQueryContext"),
+        // B-22: el veredicto previo valida el tipo del catálogo propio, como el registro de la evidencia.
+        ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "ITiposDocumentoQueryContext"),
+        // B-22: el veredicto previo vive junto a la evidencia (Domain.Inbound.EvidenciasInbound), como IEvidenciaInboundRepository.
+        // Lo escriben su alta, su Deshacer, su descarte y la materialización, que lo relee con su fila bloqueada.
+        ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.DeshacerVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.MaterializarVeredictosInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IVeredictoInboundRepository"),
         ("ContratosAcceso.RechazarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.ValidarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.ObtenerEvidenciasInboundQueryHandler", "ITiposDocumentoQueryContext"),

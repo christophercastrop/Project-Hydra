@@ -96,17 +96,19 @@ public static class ConfirmacionAsignacionesDemoSeeder
         {
             using (AmbitoTenantExplicito.Establecer(tenantId))
             {
-                var candidatas = await dbContextBootstrap.AsignacionesTrabajadorContratoAcceso
+                var pendientes = dbContextBootstrap.AsignacionesTrabajadorContratoAcceso
                     .Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
                                 && a.RetiradaEnUtc == null && a.AsignadaEnUtc < hoy
-                                && tenantsTce.Contains(a.TenantTceId))
+                                && tenantsTce.Contains(a.TenantTceId));
+                var candidatas = await pendientes
                     .Select(a => new { a.Id, a.AsignadaEnUtc })
                     .ToListAsync(cancellationToken);
                 var sembradas = candidatas.Where(a => a.AsignadaEnUtc.TimeOfDay == TimeSpan.Zero).Select(a => a.Id).ToList();
                 if (sembradas.Count == 0)
                     continue;
 
-                confirmadas += await dbContextBootstrap.AsignacionesTrabajadorContratoAcceso
+                // Una retirada o decisión entre la selección y el UPDATE deja la fila fuera también al escribir.
+                confirmadas += await pendientes
                     .Where(a => sembradas.Contains(a.Id))
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(a => a.Estado, EstadoAsignacionTrabajadorContrato.Confirmada)

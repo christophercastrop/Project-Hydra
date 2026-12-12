@@ -43,9 +43,42 @@ public partial class LecturaInboundBajoRuntimeTests
         var luis = await contexto.Trabajadores.Where(t => t.Id != _ana && t.Id != _eva && t.Id != _iker).Select(t => t.Id).SingleAsync();
         foreach (var trabajador in new[] { _ana, _eva, luis })
             contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
-                trabajador, Puesto, ["trabajos-en-altura"], ["caida-a-distinto-nivel", "riesgo-electrico"], "12345678901234"));
+                trabajador, Puesto, ["trabajos-en-altura"], ["caida-a-distinto-nivel", "riesgo-electrico"], "12345678901234",
+                CaeManager.Domain.Common.DiaDeNegocio.Hoy()));
         await contexto.SaveChangesAsync();
         return luis;
+    }
+
+    [Fact]
+    public async Task La_lectura_de_perfiles_devuelve_la_version_vigente_hoy_y_no_la_de_ayer_ni_la_de_manana()
+    {
+        // P-6: con versiones de ayer, hoy y mañana, el Tenant TCE lee la de hoy, una sola fila por Trabajador.
+        var hoy = CaeManager.Domain.Common.DiaDeNegocio.Hoy();
+        await using (var contexto = Contexto(_contratista.Id))
+        {
+            // Reconstruye un historial que ya existía al empezar el día. El disparador queda activo al confirmar la siembra.
+            await using var siembra = await contexto.Database.BeginTransactionAsync();
+            await contexto.Database.ExecuteSqlRawAsync(
+                """ALTER TABLE public."PerfilesTrabajador" DISABLE TRIGGER "TR_PerfilesTrabajador_VersionEmpezadaNoCambia" """);
+            var ayer = PerfilTrabajador.Declarar(_ana, "puesto-de-ayer", [], [], "12345678901234", hoy.AddDays(-1));
+            var deHoy = ayer.Cambiar(Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234", hoy.AddDays(-1))!;
+            var manana = deHoy.Cambiar("puesto-de-manana", [], [], "12345678901234", hoy)!;
+            contexto.PerfilesTrabajador.AddRange(ayer, deHoy, manana);
+            await contexto.SaveChangesAsync();
+            await contexto.Database.ExecuteSqlRawAsync(
+                """ALTER TABLE public."PerfilesTrabajador" ENABLE TRIGGER "TR_PerfilesTrabajador_VersionEmpezadaNoCambia" """);
+            await siembra.CommitAsync();
+        }
+
+        var filas = await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id);
+
+        filas.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new FilaPerfil(_ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"]));
+        (await TrazasDePerfilesAsync()).Should().ContainSingle();
+
+        await using var lectorRuntime = Contexto(_lector.Id, _usuarioLector);
+        (await lectorRuntime.PerfilesTrabajador.IgnoreQueryFilters().CountAsync())
+            .Should().Be(0, "la RLS oculta al Tenant TCE todas las versiones, también la de mañana");
     }
 
     // Identidad propietaria con el contexto firmado del Tenant lector, por SQL directo: así se ven los nombres de las columnas
@@ -183,6 +216,43 @@ public partial class LecturaInboundBajoRuntimeTests
         (await otro.SenalesInbound.CountAsync()).Should().Be(0, "Z no leería el perfil de Ana");
     }
 
+    [Fact]
+    public async Task Con_una_sola_version_que_empieza_manana_ni_se_lee_ni_se_senala()
+    {
+        // Revisión Codex de la #383, baja 5: la señal usa el mismo corte por día que la lectura. Mata: quitar el corte de
+        // app_inbound_trabajadores_con_perfil_del_contrato (avisaría de un perfil que la lectura no da).
+        await using (var contexto = Contexto(_contratista.Id))
+        {
+            contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
+                _ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234",
+                CaeManager.Domain.Common.DiaDeNegocio.Hoy().AddDays(1)));
+            await contexto.SaveChangesAsync();
+        }
+
+        (await PerfilesAsync(_lector.Id, _usuarioLector, _vigente.Id)).Should().BeEmpty("la única versión aún no ha empezado");
+        await SenalarPerfilAsync(_ana);
+        (await SenalesDePerfilDelLectorAsync()).Should().BeEmpty("no se avisa de un perfil que la lectura no daría");
+
+        // El disparador rechaza una versión desde hoy si ya hay una sucesora futura: el control parte sin ella.
+        await using (var propietario = new NpgsqlConnection(_cadena))
+        {
+            await propietario.OpenAsync();
+            await using var borrar = new NpgsqlCommand("""DELETE FROM public."PerfilesTrabajador" WHERE "TrabajadorId" = @t""", propietario);
+            borrar.Parameters.AddWithValue("t", _ana);
+            (await borrar.ExecuteNonQueryAsync()).Should().Be(1, "solo existía la versión futura");
+        }
+
+        await using (var contexto = Contexto(_contratista.Id))
+        {
+            contexto.PerfilesTrabajador.Add(PerfilTrabajador.Declarar(
+                _ana, Puesto, ["trabajos-en-altura"], ["riesgo-electrico"], "12345678901234", CaeManager.Domain.Common.DiaDeNegocio.Hoy()));
+            await contexto.SaveChangesAsync();
+        }
+
+        await SenalarPerfilAsync(_ana);
+        (await SenalesDePerfilDelLectorAsync()).Should().Equal([_ana], "control: con una versión vigente hoy, sí");
+    }
+
     private async Task SenalarPerfilAsync(Guid trabajador)
     {
         await using var tec = Contexto(_contratista.Id, _usuarioContratista);
@@ -228,6 +298,8 @@ public partial class LecturaInboundBajoRuntimeTests
         servicios.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = _contratista.Id });
         servicios.AddSingleton(tec);
         servicios.AddSingleton<IUnitOfWork>(tec);
+        // P-6 (#383): el comando declara dentro de su transacción, con el cerrojo por Tenant propietario y Trabajador.
+        servicios.AddSingleton<ITransaccionDeComando>(new TransaccionDeComando(tec));
         servicios.AddSingleton<ITenantsQueryContext>(tec);
         servicios.AddScoped<IAlcanceDatosService, AlcanceDatosServiceFalso>();
         servicios.AddScoped<IPerfilTrabajadorRepository, PerfilTrabajadorRepository>();

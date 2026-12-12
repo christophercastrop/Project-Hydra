@@ -1,0 +1,66 @@
+.atd-fila {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+}
+
+.atd-seleccion {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    margin-bottom: var(--space-3);
+}
+
+.atd-seleccion-cab {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.atd-der {
+    margin-left: auto;
+}
+
+.atd-sel-fila {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    cursor: pointer;
+}
+
+.atd-sel-fila + .atd-sel-fila {
+    border-top: 1px solid var(--color-border);
+}
+
+.atd-sel-fila.bloqueada {
+    cursor: default;
+    color: var(--color-text-muted);
+}
+
+.atd-sel-txt {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+}
+
+.atd-meta {
+    font: var(--font-caption);
+    color: var(--color-text-muted);
+}
+
+/* Aviso informativo (tableros 2.2 y 2.4): azul de información, como el de MisContratosAcceso. */
+.atd-aviso-info {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--color-info-500);
+    border-radius: var(--radius-md);
+    background: var(--color-info-50);
+    color: var(--color-text);
+}

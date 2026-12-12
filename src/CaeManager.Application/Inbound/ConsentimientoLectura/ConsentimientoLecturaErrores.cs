@@ -22,6 +22,9 @@ public static class ConsentimientoLecturaErrores
     public static readonly Error SinConsentimiento = Error.Crear(
         "ConsentimientoLectura.SinConsentimiento", "No hay ninguna autorización de lectura de tus documentos que retirar.");
 
+    public static readonly Error DecisionCambiada = Error.Crear(
+        "ConsentimientoLectura.DecisionCambiada", "La decisión de lectura ha cambiado. Revisa la decisión vigente antes de continuar.");
+
     public static readonly Error LecturaYaRevocada = Error.Crear(
         "ConsentimientoLectura.LecturaYaRevocada", "Ya has revocado la lectura de tus documentos a este cliente.");
 
@@ -41,18 +44,39 @@ public static class ConsentimientoLecturaErrores
     private const string ViolacionDeCheck = "23514";
 
     /// <summary>
-    /// Dos peticiones a la vez sobre la misma fila: la segunda choca con el índice único filtrado
+    /// Dos peticiones a la vez sobre la misma fila, en los Commands de B-09b que no son los dos cierres de abajo (dar el
+    /// consentimiento, revocar a un Tenant TCE, decidir el par, asignar y retirar Trabajadores): la segunda choca con el
+    /// índice único filtrado
     /// (<c>IX_ConsentimientosLectura_UnoSinRevocarPorTenant</c>, <c>IX_RevocacionesLecturaTce_UnaVigentePorPar</c>), con
-    /// el disparador que no deja cerrar dos veces (<c>check_violation</c>) o con el token de concurrencia. Mismo criterio
-    /// que <c>GenerarRespuestaSugeridaCommandHandler.EsConflictoConOtraGeneracion</c>; quien lo atrapa descarta los
-    /// cambios pendientes y responde el error de negocio que habría dado la comprobación previa.
+    /// un disparador (<c>check_violation</c>) o con el token de concurrencia. Mismo criterio que
+    /// <c>GenerarRespuestaSugeridaCommandHandler.EsConflictoConOtraGeneracion</c>; quien lo atrapa descarta los cambios
+    /// pendientes y responde el error de negocio que habría dado la comprobación previa. Los cierres usan
+    /// <see cref="EsCierreYaHecho"/>.
     /// </summary>
     /// <remarks>
     /// Límite conocido: cualquier 23514 cuenta como carrera, también el de un CHECK con nombre. Hoy ninguno se alcanza,
-    /// porque las comprobaciones previas de los cuatro Commands los evitan; distinguirlos pide el nombre de la restricción,
-    /// que Application no ve (no depende de Npgsql). Quien reutilice esto con otra tabla debe comprobarlo antes.
+    /// porque las comprobaciones previas de los Commands que lo usan los evitan; distinguirlos pide el nombre de la
+    /// restricción, que Application no ve (no depende de Npgsql). Quien reutilice esto con otra tabla debe comprobarlo antes.
     /// </remarks>
     public static bool EsCarrera(DbUpdateException excepcion) =>
         excepcion is DbUpdateConcurrencyException
         || excepcion.InnerException is DbException { SqlState: ViolacionDeUnicidad or ViolacionDeCheck };
+
+    /// <summary>
+    /// Otra petición cerró la fila vista entre la lectura y el guardado de este cierre (revocar el consentimiento o
+    /// restablecer una revocación; E03, E13). Solo dos formas: el UPDATE no encuentra la fila
+    /// (<see cref="DbUpdateConcurrencyException"/>) o la encuentra ya cerrada y los disparadores
+    /// <c>consentimiento_lectura_inmutable</c> y <c>revocacion_lectura_tce_inmutable</c> la paran con
+    /// <c>check_violation</c> (23514). Quien lo atrapa responde <see cref="DecisionCambiada"/>.
+    /// </summary>
+    /// <remarks>
+    /// Sin 23505: cerrar una fila solo la saca de su índice único filtrado, así que una violación de unicidad aquí no es
+    /// esta carrera y se propaga. El 23514 no distingue el disparador de los CHECK con nombre de esas tablas, porque
+    /// Application no ve el nombre de la restricción (no depende de Npgsql); ninguno de esos CHECK se alcanza desde el
+    /// dominio (el cierre pone autor y fecha juntos y rechaza antes una fecha anterior al alta), y la otra rama del
+    /// disparador (cambiar lo que se aceptó o revocó) no la escribe ningún método del dominio.
+    /// </remarks>
+    public static bool EsCierreYaHecho(DbUpdateException excepcion) =>
+        excepcion is DbUpdateConcurrencyException
+        || excepcion.InnerException is DbException { SqlState: ViolacionDeCheck };
 }

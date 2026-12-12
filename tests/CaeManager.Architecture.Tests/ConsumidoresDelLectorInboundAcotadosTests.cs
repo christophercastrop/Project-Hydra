@@ -37,6 +37,9 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         // Inbound M1, PR 4: registrar la copia de evidencia validada lee la autorización, el Documento y su archivo. Decide
         // antes la autoridad con LecturaInboundAutoridad, como los tres de arriba.
         typeof(RegistrarEvidenciaInboundCommandHandler),
+        // B-22: el veredicto previo lee la autorización, el Documento y su archivo (para su huella) tras decidir la autoridad
+        // con LecturaInboundAutoridad, como el registro de la evidencia.
+        typeof(RegistrarVeredictoInboundCommandHandler),
         // Demo mínima (DECISION_LOG 2026-11-17, opción b): la cola de validación lista los Documentos autorizados de cada
         // contrato legible según LecturaInboundAutoridad.LegiblesAsync (la regla de PuedeLeerAsync en la consulta), igual
         // que ObtenerDocumentosInboundQueryHandler.
@@ -57,6 +60,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         typeof(ObtenerArchivoInboundQueryHandler),
         typeof(ObtenerArchivoParaValidarInboundQueryHandler),
         typeof(RegistrarEvidenciaInboundCommandHandler),
+        typeof(RegistrarVeredictoInboundCommandHandler),
         typeof(OriginalesInbound),
     ];
 
@@ -145,7 +149,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     [Fact]
     public void Solo_los_handlers_de_veredicto_piden_el_bloqueo_del_Documento_original()
     {
-        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler)];
+        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler), typeof(RegistrarVeredictoInboundCommandHandler)];
         var registroDi = typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions);
         NombranEnIl(typeof(ISerializacionFechasDocumentoOriginal)).Select(Exterior).Distinct().Should().BeEquivalentTo(
             [

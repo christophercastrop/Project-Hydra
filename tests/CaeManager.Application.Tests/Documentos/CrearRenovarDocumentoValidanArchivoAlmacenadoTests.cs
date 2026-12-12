@@ -134,41 +134,57 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         resultado.Valor.Should().Be(documento.Id, "corregir fechas no cambia el Id");
     }
 
-    // U+00A0, U+2007, U+202F y U+3000 son espacios para string.IsNullOrWhiteSpace de .NET pero no para el btrim de
-    // Npgsql (solo ASCII): una clave así no puede guardarse como Documento «con archivo».
     [Theory]
-    [InlineData(" ")]
-    [InlineData(" ")]
-    [InlineData(" ")]
-    [InlineData("　")]
-    [InlineData("   　\t ")]
-    [InlineData("   ")]
-    public async Task Crear_con_una_clave_de_solo_espacios_deja_el_Documento_sin_archivo_y_no_lo_verifica(string claveSoloEspacios)
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task Crear_con_clave_nula_o_vacia_crea_el_Documento_sin_archivo(string? clave)
     {
-        var (handler, documentos, almacen, trabajador, tipo) = PrepararCrear();
+        var (handler, documentos, _, trabajador, tipo) = PrepararCrear();
 
-        var resultado = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, claveSoloEspacios), CancellationToken.None);
+        var resultado = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, clave), CancellationToken.None);
 
-        resultado.EsExitoso.Should().BeTrue("sin archivo no hay contenido que verificar: el Documento nace sin archivo");
-        documentos.Documentos.Should().ContainSingle().Which.ArchivoUrl.Should().BeNull(
-            "una clave de solo espacios no se guarda como archivo, tampoco los Unicode que btrim no recorta");
-        almacen.ArchivosGuardados.Should().Be(0);
+        resultado.EsExitoso.Should().BeTrue();
+        var documento = documentos.Documentos.Should().ContainSingle().Which;
+        documento.Id.Should().Be(resultado.Valor);
+        documento.ArchivoUrl.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("\t\r\n")]
+    [InlineData("\u00A0")]
+    [InlineData("\u2007")]
+    [InlineData("\u202F")]
+    [InlineData("\u3000")]
+    [InlineData("\uFEFF")]
+    [InlineData(" \u00A0\uFEFF\u2007\t\u202F\u3000")]
+    public async Task Crear_rechaza_una_clave_de_solo_espacios_sin_crear_documento(string clave)
+    {
+        // El rechazo debe venir del comando incluso si el verificador de contenido acepta cualquier clave.
+        var (handler, documentos, _, trabajador, tipo) = PrepararCrear(verificador: new VerificadorArchivoAlmacenadoPermisivo());
+
+        var resultado = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, clave), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be("Documento.ArchivoNoValido");
+        resultado.Error.Mensaje.Should().Be(ValidadorFirmaArchivo.MensajeDocumentoNoValido);
+        documentos.Documentos.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task Crear_con_una_clave_normal_y_otra_de_solo_espacios_distingue_cual_es_archivo()
+    public async Task Crear_acepta_la_clave_valida_y_rechaza_la_de_solo_espacios_sin_alterar_el_primer_documento()
     {
         var (handler, documentos, almacen, trabajador, tipo) = PrepararCrear();
         var clave = await almacen.GuardarAsync(new MemoryStream(PdfValido), "documento.pdf");
 
         var conArchivo = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, clave), CancellationToken.None);
-        var sinArchivo = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, "   "), CancellationToken.None);
+        var soloEspacios = await handler.Handle(NuevoCrear(trabajador.Id, tipo.Id, "\u00A0 \u00A0"), CancellationToken.None);
 
         conArchivo.EsExitoso.Should().BeTrue();
-        sinArchivo.EsExitoso.Should().BeTrue();
-        documentos.Documentos.Should().HaveCount(2);
-        documentos.Documentos.Single(d => d.Id == conArchivo.Valor).ArchivoUrl.Should().Be(clave);
-        documentos.Documentos.Single(d => d.Id == sinArchivo.Valor).ArchivoUrl.Should().BeNull();
+        soloEspacios.Error.Codigo.Should().Be("Documento.ArchivoNoValido");
+        var documento = documentos.Documentos.Should().ContainSingle().Which;
+        documento.Id.Should().Be(conArchivo.Valor);
+        documento.ArchivoUrl.Should().Be(clave);
     }
 
     [Fact]
@@ -265,14 +281,15 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
         documento.Id.Should().Be(idOriginal);
     }
 
-    internal static CrearDocumentoCommand NuevoCrear(Guid trabajadorId, Guid tipoId, string clave) =>
+    internal static CrearDocumentoCommand NuevoCrear(Guid trabajadorId, Guid tipoId, string? clave) =>
         new(trabajadorId, null, null, null, null, tipoId, Hoy, null, clave, null);
 
     internal static RenovarDocumentoCommand NuevoRenovar(Guid documentoId, string? clave) =>
         new(documentoId, Hoy, null, clave, null, NoCaduca: true);
 
     internal static (CrearDocumentoCommandHandler Handler, DocumentoRepositorioFalso Documentos, FileStorageServiceFalso Almacen,
-        Domain.Trabajadores.Trabajador Trabajador, TipoDocumento Tipo) PrepararCrear(ActorAuditoria? actor = null)
+        Domain.Trabajadores.Trabajador Trabajador, TipoDocumento Tipo) PrepararCrear(
+            ActorAuditoria? actor = null, IVerificadorArchivoAlmacenado? verificador = null)
     {
         var mundo = new MundoAcreditaciones();
         var trabajador = mundo.Trabajador();
@@ -283,7 +300,7 @@ public class CrearRenovarDocumentoValidanArchivoAlmacenadoTests
             documentos, mundo.TiposDocumentoContexto, mundo.TrabajadoresContexto, new VehiculosVacios(),
             new ProyectosQueryContextFalso(), new EmpresasQueryContextFalso(), new UnitOfWorkFalso(),
             new CaminosDeAltaAcreditacionesTests.ColaAnalisisSinUso(), new CurrentUserServiceFalso(), mundo.Servicio(),
-            new PublisherFalso(), new AlcanceDatosServiceFalso(), new VerificadorArchivoAlmacenado(almacen), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(),
+            new PublisherFalso(), new AlcanceDatosServiceFalso(), verificador ?? new VerificadorArchivoAlmacenado(almacen), new CaeManager.Application.Tests.Documentos.SerializacionAltasAcreditacionEmpresaFalsa(),
             mundo.GestionAutomatica(), new ActorAuditoriaFijoFalso(actor));
         return (handler, documentos, almacen, trabajador, tipo);
     }
