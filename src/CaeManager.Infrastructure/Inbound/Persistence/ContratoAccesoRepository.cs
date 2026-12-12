@@ -32,8 +32,17 @@ public class ContratoAccesoRepository(CaeManagerDbContext dbContext) : IContrato
             seguido.State = EntityState.Detached;
         }
 
-        await dbContext.Database.ExecuteSqlAsync(
-            $"""SELECT 1 FROM "ContratosAcceso" WHERE "Id" = {id} FOR SHARE""", cancellationToken);
+        var bloqueadas = await dbContext.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM "ContratosAcceso"
+            WHERE "Id" = {id}
+            FOR SHARE
+            """).ToListAsync(cancellationToken);
+
+        // Sin la fila bloqueada no hay serialización que dar, aunque una lectura posterior la viera (la fila aparece entre
+        // las dos sentencias): se responde como si no existiera y quien llama falla cerrado con «no encontrado» (Codex
+        // sobre 5213cca8f, hallazgo P2). Mismo patrón que DocumentoRepository.
+        if (bloqueadas.Count != 1)
+            return null;
 
         // Después del bloqueo: en READ COMMITTED la lectura toma una instantánea posterior a la espera.
         return await ObtenerPorIdAsync(id, cancellationToken);

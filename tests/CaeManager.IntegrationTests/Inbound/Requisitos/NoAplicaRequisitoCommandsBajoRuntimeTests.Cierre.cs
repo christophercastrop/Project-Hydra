@@ -69,6 +69,24 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
         (await lectura.AjustesRequisitoContrato.AnyAsync(a => a.ContratoAccesoId == _contrato)).Should().BeFalse();
     }
 
+    /// <summary>
+    /// El escritor reutiliza un contexto que ya sigue el contrato, leído abierto antes de que se confirmara el cierre. EF
+    /// resolvería la relectura posterior al bloqueo a esa instancia con los valores viejos; el repositorio la suelta antes
+    /// de releer, así que el comando ve el contrato cerrado y no escribe (Codex sobre 5213cca8f, hallazgo P2).
+    /// </summary>
+    [Fact]
+    public async Task El_cierre_se_relee_bajo_el_bloqueo_aunque_el_escritor_ya_siguiera_el_contrato()
+    {
+        await ExigirRechazoPorCierreAsync(async c => await CrearAjusteAsync(c, Hoy), antesDeEscribir: async c =>
+        {
+            var seguido = await c.ContratosAcceso.SingleAsync(x => x.Id == _contrato);
+            seguido.EstaAbierto.Should().BeTrue("el cierre aún no se ha confirmado cuando el escritor lee el contrato");
+        });
+
+        await using var lectura = Contexto(_tceX.Id, _usuarioX);
+        (await lectura.AjustesRequisitoContrato.AnyAsync(a => a.ContratoAccesoId == _contrato)).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(2)]
@@ -200,7 +218,8 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
         return await contexto.AjustesRequisitoContrato.AsNoTracking().SingleAsync(a => a.Id == alta.Valor);
     }
 
-    private async Task ExigirRechazoPorCierreAsync(Func<CaeManagerDbContext, Task<Result>> escribir, string codigo = ContratoNoAjustable)
+    private async Task ExigirRechazoPorCierreAsync(Func<CaeManagerDbContext, Task<Result>> escribir, string codigo = ContratoNoAjustable,
+        Func<CaeManagerDbContext, Task>? antesDeEscribir = null)
     {
         // El cierre, ya escrito y sin confirmar, retiene la fila del contrato. La escritura, en otra conexión de
         // cae_app_runtime, espera al pedir FOR SHARE; solo entonces se confirma el cierre.
@@ -213,6 +232,8 @@ public partial class NoAplicaRequisitoCommandsBajoRuntimeTests
         await using var escritor = Contexto(_tceX.Id, _usuarioX);
         await escritor.Database.OpenConnectionAsync();
         var pid = ((NpgsqlConnection)escritor.Database.GetDbConnection()).ProcessID;
+        if (antesDeEscribir is not null)
+            await antesDeEscribir(escritor);
         var pendiente = escribir(escritor);
         await EsperarAQueEspereAOtraTransaccionAsync((NpgsqlConnection)cierre.Database.GetDbConnection(), pid, pendiente);
         await transaccion.CommitAsync();
