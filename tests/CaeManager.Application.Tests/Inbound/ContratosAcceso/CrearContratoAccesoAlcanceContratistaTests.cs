@@ -81,7 +81,8 @@ public class CrearContratoAccesoAlcanceContratistaTests
         new CrearContratoAccesoCommandHandler(
                 _repositorio, _centros, _empresas, _contratos, alcance, new Usuario(papel),
                 new TenantActualFijo(sinTenant ? null : tenantSesion ?? _tenant), _unitOfWork, new AutorizacionInboundQuePermite())
-            .Handle(new CrearContratoAccesoCommand(_clienteA.Id, _centroDeA.Id, contratista.Id, Inicio, null, null), CancellationToken.None);
+            .Handle(new CrearContratoAccesoCommand(_clienteA.Id, _centroDeA.Id, contratista.Id, Inicio, null, null,
+                ContactoNombre: "Javier Lacasa Pérez", ContactoCorreo: "administracion@contratista.example"), CancellationToken.None);
 
     private void DebeRechazarseSinNombrarla(Result<Guid> resultado, Empresa contratista)
     {
