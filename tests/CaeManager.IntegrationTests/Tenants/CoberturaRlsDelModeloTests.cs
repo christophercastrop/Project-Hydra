@@ -153,7 +153,7 @@ public class CoberturaRlsDelModeloTests : IAsyncLifetime
     /// comprueba en la base que cada una sigue siendo así: sin RLS, sin <c>TenantId</c> y con <c>cae_app_runtime</c>
     /// solo con SELECT. Una tabla nueva del catálogo base entra aquí en el mismo commit que la crea.
     /// </summary>
-    private static readonly Dictionary<string, string> CatalogoBaseDePlataformaSinRls = new()
+    internal static readonly Dictionary<string, string> CatalogoBaseDePlataformaSinRls = new()
     {
         ["CatalogoActividades"] =
             "Actividades del catálogo base (CA-2), las mismas para todos los Tenants; cada Tenant TCE las adopta en su plantilla, que es dato suyo",

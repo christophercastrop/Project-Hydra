@@ -677,7 +677,10 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             "app_inbound_trabajadores_con_perfil_del_contrato",
         };
         funciones.Keys.Should().BeEquivalentTo(
-            publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares));
+            publicas.Keys.Concat(sinConsumidor.Keys).Concat(publicasSinGrantTodavia.Keys).Concat(auxiliares),
+            "toda función app_inbound_* se clasifica aquí, en publicas, sinConsumidor, publicasSinGrantTodavia o auxiliares, " +
+            "en el mismo commit que la migración que la crea, la renombra o la borra: es la matriz de EXECUTE por rol de Inbound " +
+            "(los invariantes sin lista de las SECURITY DEFINER están en PrivilegiosFuncionesInboundTests)");
         funciones["app_inbound_bloquear_fechas_documento"].Propietario
             .Should().Be(funciones["app_inbound_documentos_autorizados"].Propietario);
 
