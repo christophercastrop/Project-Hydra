@@ -287,6 +287,8 @@ public class AvisoCambiosSinGuardarSalidaDelNavegadorTests : BunitContext
         await descartando;
 
         RecorridosReanudados.Should().Be(1, "el recorrido confirmado se repite aunque el aviso se haya desmontado");
+        (await ConsultarDetalladoAsync(cut, esRecorrido: true, destino: "http://localhost/centros"))
+            .Should().Be(ResultadoConsultaSalida.Sigue, "terminado el descarte el contador vuelve a cero aunque el aviso ya no esté montado");
     }
 
     [Fact]
