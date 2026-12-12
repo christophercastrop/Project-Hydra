@@ -1,5 +1,8 @@
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.Requisitos;
+using CaeManager.Application.Inbound.Requisitos.Queries;
+using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
 using CaeManager.Application.Tests.TiposDocumento;
 using CaeManager.Domain.Documentos;
@@ -14,9 +17,9 @@ namespace CaeManager.Application.Tests.Inbound.Requisitos;
 
 /// <summary>
 /// Qué plantillas alcanzan a un contrato de acceso tiene una sola definición (<see cref="PlantillasQueAlcanzanContrato"/>), y la
-/// comparten sus dos consumidores: los ajustes de requisito y el «No aplica» (<see cref="PlantillasQueAlcanzanContrato.FiltrarAsync"/>)
+/// comparten el recuento de usos, los ajustes de requisito y el «No aplica» (<see cref="PlantillasQueAlcanzanContrato.FiltrarAsync"/>)
 /// y la resolución por capas de la aptitud (<see cref="ValoradorRequisitoInbound.ExigidosAsync"/>). Cada caso de borde comprueba
-/// que los dos dan el resultado esperado, y no solo que coinciden: un cambio en el criterio compartido los movería a la vez. Las
+/// el resultado esperado de cada lectura, porque un cambio en el criterio compartido las movería a la vez. Las
 /// Actividades de los casos compartidos cuentan hoy. El caso de la Actividad cerrada comprueba la diferencia entre ambos
 /// consumidores cuando ya pasó su último día. Los datos son ficticios.
 /// </summary>
@@ -165,6 +168,45 @@ public class PlantillasQueAlcanzanContratoTests
 
         ajustes.Should().BeTrue("los ajustes y el «No aplica» siguen viendo la plantilla");
         aptitud.Should().BeFalse("el requisito solo se pide hasta el último día de la Actividad");
+    }
+
+    [Fact]
+    public async Task El_uso_por_contrato_respeta_la_cartera_y_Q25_y_solo_cuenta_una_vez_cada_plantilla_aplicable()
+    {
+        var otro = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), Hoy, null, null);
+        var ajeno = ContratoAcceso.Crear(Guid.NewGuid(), _centro, _contrato.EmpresaContratistaId, Hoy, null, null);
+        _contratos.ListaContratos.AddRange([otro, ajeno]);
+        var actividad = ConActividad(_contrato, PlantillaRequisitos.ParaActividad(_soldadura));
+        _contratos.ListaActividades.Single().Cerrar(_contrato, Hoy.AddDays(-1), "Fin del tramo", _usuario, Ahora.AddDays(-1).UtcDateTime);
+        _contratos.ListaActividades.Add(ActividadContrato.Anadir(_contrato, _soldadura, _usuario, Hoy, Hoy));
+        var anulada = ActividadContrato.Anadir(otro, _soldadura, _usuario, Hoy.AddDays(1), Hoy);
+        anulada.Anular(otro, "Error de alta", _usuario, Ahora.UtcDateTime);
+        _contratos.ListaActividades.Add(anulada);
+        var riesgo = ConRiesgo(_contrato, PlantillaRequisitos.ParaRiesgo(_altura), validado: true);
+        ConRiesgo(otro, riesgo, validado: false);
+        ConRiesgo(ajeno, riesgo, validado: true);
+        var centro = PlantillaRequisitos.ParaCentro(_centro);
+        var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
+        var consulta = new ObtenerContratosAccesoQuery
+        {
+            Plantillas = new[] { centro, exigencias, actividad, riesgo }.Select(p => new PlantillaRequisitosResumenDto(
+                p.Id, p.Tipo, PlantillaRequisitosAutorizacion.ReferenciaDe(p), p.Activa, 0, p.Version)).ToList(),
+        };
+        ObtenerContratosAccesoQueryHandler Handler(AlcanceDatosServiceFalso alcance) => new(
+            _contratos, alcance, new PoliticaNotaInternaFalsa(false), new AutorizacionInboundQuePermite());
+
+        var visibles = await Handler(new AlcanceDatosServiceFalso(
+            tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], empresaIdsVisibles: [])).Handle(consulta, CancellationToken.None);
+        // Q25, opción B: la Asignación de Operación Inbound del Tenant entero, sin Asignación de Cartera, ve todos los contratos.
+        var todoElTenant = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: true)).Handle(consulta, CancellationToken.None);
+        var portal = await Handler(new AlcanceDatosServiceFalso(ladoDeGestion: false)).Handle(consulta, CancellationToken.None);
+
+        visibles.Select(c => c.Id).Should().BeEquivalentTo(new[] { _contrato.Id, otro.Id });
+        visibles.Single(c => c.Id == _contrato.Id).PlantillaIds.Should().BeEquivalentTo(
+            new[] { centro.Id, exigencias.Id, actividad.Id, riesgo.Id });
+        visibles.Single(c => c.Id == otro.Id).PlantillaIds.Should().Equal(exigencias.Id);
+        todoElTenant.Single(c => c.Id == ajeno.Id).PlantillaIds.Should().BeEquivalentTo(new[] { centro.Id, riesgo.Id });
+        portal.Should().NotBeEmpty().And.OnlyContain(c => c.PlantillaIds == null, "fuera del lado de gestión el uso es «sin dato», no cero");
     }
 
     // ── Apoyo ────────────────────────────────────────────────────────────────────────

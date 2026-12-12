@@ -3,10 +3,12 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
+using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
@@ -270,6 +272,13 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
                 p.EmpresaContratistaId == _contratista && p.Estado == EstadoParticipacionContrato.Activa);
         (await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None))
             .Select(c => c.Id).Should().NotContain(_contratoAjeno);
+
+        // El uso de plantillas: las lecturas en lote de Actividades no anuladas y de riesgos Validados de los contratos
+        // visibles (Contains sobre la lista de Id y Distinct) van a PostgreSQL bajo el runtime.
+        var deCentro = new PlantillaRequisitosResumenDto(Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, _centro, true, 0, Guid.NewGuid());
+        var conUso = await handler.Handle(new ObtenerContratosAccesoQuery(CentroId: _centro) { Plantillas = [deCentro] }, CancellationToken.None);
+        conUso.Select(c => c.Id).Should().BeEquivalentTo([_contratoVigente, _contratoCaducado]);
+        conUso.Should().OnlyContain(c => c.PlantillaIds != null && c.PlantillaIds.SequenceEqual(new[] { deCentro.Id }));
 
         var porId = await new ObtenerContratoAccesoPorIdQueryHandler(contexto, alcance, new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerContratoAccesoPorIdQuery(_contratoVigente), CancellationToken.None);

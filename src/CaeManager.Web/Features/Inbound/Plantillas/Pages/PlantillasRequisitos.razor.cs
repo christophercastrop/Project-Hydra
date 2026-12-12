@@ -91,7 +91,7 @@ public partial class PlantillasRequisitos
                     .OrderBy(f => f.Plantilla.Tipo)
                     .ThenBy(f => NombreDe(f), StringComparer.CurrentCultureIgnoreCase)
                     .ToList();
-                _usos = await Uso.ContratosPorPlantillaAsync(_todas.Select(f => f.Plantilla.Id).ToList());
+                _usos = await Uso.ContratosPorPlantillaAsync(resumenes);
             }
 
             Recalcular();

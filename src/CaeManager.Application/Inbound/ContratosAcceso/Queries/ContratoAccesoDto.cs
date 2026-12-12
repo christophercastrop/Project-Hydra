@@ -31,6 +31,9 @@ public record ContratoAccesoDto(
     IReadOnlyList<ParticipacionContratoAccesoDto> Participaciones,
     bool Vinculado = false)
 {
+    /// <summary>Plantillas consultadas que alcanzan al contrato. Nulo si no se ha consultado su uso.</summary>
+    public IReadOnlyList<Guid>? PlantillaIds { get; init; }
+
     /// <summary>
     /// <paramref name="c"/> tiene que traer cargadas sus <see cref="ContratoAcceso.Participaciones"/> (<c>Include</c>): sin
     /// ellas la lista saldría vacía, como si el contrato no tuviera ninguna Empresa contratista.
