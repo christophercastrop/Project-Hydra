@@ -106,7 +106,13 @@ public class ObtenerInformacionCentroQueryHandler(
             .Where(d => visibles == null || visibles.Contains(d.CentroId))
             .Select(d => new
             {
-                d.Id, d.TenantId, d.CentroId, d.Nombre, d.Tipo, d.Modalidad, d.Version,
+                d.Id,
+                d.TenantId,
+                d.CentroId,
+                d.Nombre,
+                d.Tipo,
+                d.Modalidad,
+                d.Version,
                 Versiones = d.Versiones.OrderByDescending(v => v.Numero).Select(v => new
                 {
                     v.Estado,
