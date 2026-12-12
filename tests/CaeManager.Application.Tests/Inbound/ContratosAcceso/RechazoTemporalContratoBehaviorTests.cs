@@ -31,11 +31,11 @@ public class RechazoTemporalContratoBehaviorTests
 
     public static TheoryData<ICommand, RechazoTemporalDeLaBase, string, string> Traducidos => new()
     {
-        { new AnularParticipacionContratoAccesoCommand(Guid.NewGuid(), Fila), RechazoTemporalDeLaBase.ParticipacionYaEmpezada,
+        { new AnularParticipacionContratoAccesoCommand(Guid.NewGuid(), Fila, Guid.NewGuid()), RechazoTemporalDeLaBase.ParticipacionYaEmpezada,
             "ContratoAcceso.TransicionNoPermitida", RechazoTemporalContratoBehavior<ICommand>.MensajeParticipacionYaEmpezada },
-        { new RetirarParticipacionContratoAccesoCommand(Guid.NewGuid(), Fila, new DateOnly(2026, 12, 11)), RechazoTemporalDeLaBase.ParticipacionYaEmpezada,
+        { new RetirarParticipacionContratoAccesoCommand(Guid.NewGuid(), Fila, new DateOnly(2026, 12, 11), Guid.NewGuid()), RechazoTemporalDeLaBase.ParticipacionYaEmpezada,
             "ContratoAcceso.TransicionNoPermitida", RechazoTemporalContratoBehavior<ICommand>.MensajeParticipacionYaEmpezada },
-        { new QuitarActividadContratoCommand(Fila, null, "Fin de los trabajos"), RechazoTemporalDeLaBase.CierreDeActividadFueraDeHora,
+        { new QuitarActividadContratoCommand(Fila, null, "Fin de los trabajos", Guid.NewGuid()), RechazoTemporalDeLaBase.CierreDeActividadFueraDeHora,
             "ActividadContrato.Invalida", "No se pudo completar la acción. Inténtalo de nuevo." },
     };
 
@@ -53,9 +53,9 @@ public class RechazoTemporalContratoBehaviorTests
 
     public static TheoryData<ICommand, RechazoTemporalDeLaBase> Comandos => new()
     {
-        { new AnularParticipacionContratoAccesoCommand(Guid.NewGuid(), Fila), RechazoTemporalDeLaBase.ParticipacionYaEmpezada },
-        { new RetirarParticipacionContratoAccesoCommand(Guid.NewGuid(), Fila, new DateOnly(2026, 12, 11)), RechazoTemporalDeLaBase.ParticipacionYaEmpezada },
-        { new QuitarActividadContratoCommand(Fila, null, "Fin de los trabajos"), RechazoTemporalDeLaBase.CierreDeActividadFueraDeHora },
+        { new AnularParticipacionContratoAccesoCommand(Guid.NewGuid(), Fila, Guid.NewGuid()), RechazoTemporalDeLaBase.ParticipacionYaEmpezada },
+        { new RetirarParticipacionContratoAccesoCommand(Guid.NewGuid(), Fila, new DateOnly(2026, 12, 11), Guid.NewGuid()), RechazoTemporalDeLaBase.ParticipacionYaEmpezada },
+        { new QuitarActividadContratoCommand(Fila, null, "Fin de los trabajos", Guid.NewGuid()), RechazoTemporalDeLaBase.CierreDeActividadFueraDeHora },
     };
 
     [Theory]
