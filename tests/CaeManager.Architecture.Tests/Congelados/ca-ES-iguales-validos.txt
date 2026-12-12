@@ -80,3 +80,7 @@ Credencial revocada
 # 2026-12-03 (Auditoria, control de acceso fisico O0-1): Entrada registrada se escribe igual en catalan
 # (entrada y registrada son formas catalanas identicas a las castellanas); no hay nada que traducir.
 Entrada registrada
+#
+# 2026-12-12 (Inbound, el Gestor CAE confirma o rechaza la asignación): «Confirmada el» se escribe igual en catalán
+# (confirmada y el son formas catalanas idénticas a las castellanas); no hay nada que traducir.
+Confirmada el

@@ -1,7 +1,8 @@
 @page "/inbound/contratos/{Id:guid}"
 @* Tarjeta 11 · Detalle del contrato de acceso (Inbound). Conectado a ObtenerContratoAccesoPorIdQuery y a las acciones de B-05
    (condiciones, renovar, finalizar, eliminar y vincular con la Empresa contratista). Las pestañas dependen de B-17, B-19 y B-11 y van como «Próximamente», salvo
-   Trabajadores, que lista sus credenciales (PanelCredencialesContrato, tablero 3.1). *@
+   Trabajadores, que lista las asignaciones por confirmar o rechazar (PanelAsignacionesContrato) y las credenciales
+   (PanelCredencialesContrato, tablero 3.1). *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
@@ -164,8 +165,13 @@
             }
             else if (_pestanaActiva == PestanaTrabajadores)
             {
-                @* Tablero 3.1 de la maqueta «Acceso a Centros · confirmar, asignar y emitir»: Trabajadores y sus credenciales. *@
-                <PanelCredencialesContrato ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre" />
+                @* Tableros 1 a 3 de la maqueta «El Gestor CAE confirma o rechaza la asignación» (2026-12-11): las asignaciones que hizo
+                   la Empresa contratista, para confirmarlas o rechazarlas. La Gestora CAE no asigna (n.º 11 del 2026-12-05). *@
+                <PanelAsignacionesContrato ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre" Contrato="@_fila.CentroNombre"
+                                           Cupo="@contrato.CupoTrabajadores" OnDecidido="AsignacionesDecididas" />
+                @* Tablero 3.1 de la maqueta «Acceso a Centros · confirmar, asignar y emitir»: Trabajadores y sus credenciales. Vuelve a
+                   leer tras cada decisión sobre una asignación, porque cambia a quién se puede emitir. *@
+                <PanelCredencialesContrato ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre" Relectura="@_lecturaCredenciales" />
             }
             else
             {

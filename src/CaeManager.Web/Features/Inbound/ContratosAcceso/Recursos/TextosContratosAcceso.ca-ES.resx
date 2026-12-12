@@ -927,4 +927,289 @@
   <data name="CredErrorSinPermiso" xml:space="preserve">
     <value>No tens permís per a aquesta acció de Valida en aquesta organització.</value>
   </data>
+  <data name="AsigErrorCargaTitulo" xml:space="preserve">
+    <value>No hem pogut carregar les assignacions</value>
+  </data>
+  <data name="AsigVacioTitulo" xml:space="preserve">
+    <value>{0} encara no ha assignat Treballadors</value>
+  </data>
+  <data name="AsigVacioTexto" xml:space="preserve">
+    <value>Quan ho faci, apareixeran aquÃ­ perquÃ¨ les confirmis o les rebutgis. Fins aleshores no veus cap Treballador d&apos;aquest contracte.</value>
+  </data>
+  <data name="AsigSoloLectura" xml:space="preserve">
+    <value>Aquesta decisiÃ³ nomÃ©s la pot prendre una persona amb el seu propi compte i permÃ­s de gestiÃ³, no en nom d&apos;una altra ni des d&apos;un accÃ©s de suport. Pots veure les assignacions, perÃ² no decidir-les.</value>
+  </data>
+  <data name="AsigAvisoPorDecidirUna" xml:space="preserve">
+    <value>Tens 1 assignaciÃ³ per decidir.</value>
+  </data>
+  <data name="AsigAvisoPorDecidir" xml:space="preserve">
+    <value>Tens {0} assignacions per decidir.</value>
+  </data>
+  <data name="AsigAvisoPorDecidirTexto" xml:space="preserve">
+    <value>Fins que les confirmis nomÃ©s veus el nom d&apos;aquests Treballadors, no el seu DNI ni els seus documents. Una assignaciÃ³ pendent no ocupa el mÃ xim del contracte.</value>
+  </data>
+  <data name="AsigTodasDecididas" xml:space="preserve">
+    <value>No tens assignacions per decidir en aquest contracte.</value>
+  </data>
+  <data name="AsigMetricaConfirmadas" xml:space="preserve">
+    <value>Assignacions confirmades</value>
+  </data>
+  <data name="AsigDeMaximo" xml:space="preserve">
+    <value>{0} de {1}</value>
+  </data>
+  <data name="AsigMetricaMaximo" xml:space="preserve">
+    <value>MÃ xim del contracte</value>
+  </data>
+  <data name="AsigMetricaPorDecidir" xml:space="preserve">
+    <value>Per decidir</value>
+  </data>
+  <data name="AsigMetricaPorDecidirPista" xml:space="preserve">
+    <value>Assignades per {0}</value>
+  </data>
+  <data name="AsigMetricaRechazadas" xml:space="preserve">
+    <value>Rebutjades</value>
+  </data>
+  <data name="AsigMetricaRechazadasPista" xml:space="preserve">
+    <value>{0} la veu com a rebutjada, sense motiu</value>
+  </data>
+  <data name="AsigTablaEtiqueta" xml:space="preserve">
+    <value>Assignacions de Treballadors al contracte</value>
+  </data>
+  <data name="AsigFiltroEtiqueta" xml:space="preserve">
+    <value>Estat de l&apos;assignaciÃ³</value>
+  </data>
+  <data name="AsigFiltroTodas" xml:space="preserve">
+    <value>Totes</value>
+  </data>
+  <data name="AsigFiltroPorDecidir" xml:space="preserve">
+    <value>Per decidir</value>
+  </data>
+  <data name="AsigFiltroConfirmadas" xml:space="preserve">
+    <value>Confirmades</value>
+  </data>
+  <data name="AsigFiltroRechazadas" xml:space="preserve">
+    <value>Rebutjades</value>
+  </data>
+  <data name="AsigLoteSeleccionadaUna" xml:space="preserve">
+    <value>1 assignaciÃ³ seleccionada</value>
+  </data>
+  <data name="AsigLoteSeleccionadas" xml:space="preserve">
+    <value>{0} assignacions seleccionades</value>
+  </data>
+  <data name="AsigLoteAyuda" xml:space="preserve">
+    <value>NomÃ©s es poden seleccionar les que estan per decidir.</value>
+  </data>
+  <data name="AsigLoteConfirmarUna" xml:space="preserve">
+    <value>Confirmar 1 assignaciÃ³</value>
+  </data>
+  <data name="AsigLoteConfirmar" xml:space="preserve">
+    <value>Confirmar {0} assignacions</value>
+  </data>
+  <data name="AsigLoteQuitar" xml:space="preserve">
+    <value>Treure la selecciÃ³</value>
+  </data>
+  <data name="AsigSeleccionarTodas" xml:space="preserve">
+    <value>Seleccionar totes les assignacions per decidir</value>
+  </data>
+  <data name="AsigSeleccionarFila" xml:space="preserve">
+    <value>Seleccionar l&apos;assignaciÃ³ de {0}</value>
+  </data>
+  <data name="AsigColDocumento" xml:space="preserve">
+    <value>Document</value>
+  </data>
+  <data name="AsigColAsignacion" xml:space="preserve">
+    <value>AssignaciÃ³</value>
+  </data>
+  <data name="AsigColFechas" xml:space="preserve">
+    <value>Dates</value>
+  </data>
+  <data name="AsigDni" xml:space="preserve">
+    <value>DNI {0}</value>
+  </data>
+  <data name="AsigDocumentoAlConfirmar" xml:space="preserve">
+    <value>Es mostra en confirmar</value>
+  </data>
+  <data name="AsigDocumentoNoSeMuestra" xml:space="preserve">
+    <value>No es mostra</value>
+  </data>
+  <data name="AsigEstadoPendiente" xml:space="preserve">
+    <value>Pendent de confirmar</value>
+  </data>
+  <data name="AsigEstadoConfirmada" xml:space="preserve">
+    <value>Confirmada</value>
+  </data>
+  <data name="AsigEstadoRechazada" xml:space="preserve">
+    <value>Rebutjada</value>
+  </data>
+  <data name="AsigAsignadaEl" xml:space="preserve">
+    <value>Assignada el {0}</value>
+  </data>
+  <data name="AsigConfirmadaEl" xml:space="preserve">
+    <value>Confirmada el {0}</value>
+  </data>
+  <data name="AsigRechazadaEl" xml:space="preserve">
+    <value>Rebutjada el {0}</value>
+  </data>
+  <data name="AsigConfirmar" xml:space="preserve">
+    <value>Confirmar assignaciÃ³</value>
+  </data>
+  <data name="AsigRechazar" xml:space="preserve">
+    <value>Rebutjar assignaciÃ³</value>
+  </data>
+  <data name="AsigMasAcciones" xml:space="preserve">
+    <value>MÃ©s accions de l&apos;assignaciÃ³ de {0}</value>
+  </data>
+  <data name="AsigMenuTitulo" xml:space="preserve">
+    <value>AssignaciÃ³ confirmada</value>
+  </data>
+  <data name="AsigRechazadaReasignar" xml:space="preserve">
+    <value>{0} l&apos;ha de tornar a assignar</value>
+  </data>
+  <data name="AsigPieTotal" xml:space="preserve">
+    <value>{0} de {1} Treballadors</value>
+  </data>
+  <data name="AsigMaxSobretitulo" xml:space="preserve">
+    <value>Supera el mÃ xim del contracte</value>
+  </data>
+  <data name="AsigMaxTitulo" xml:space="preserve">
+    <value>Vols confirmar l&apos;assignaciÃ³ de {0}?</value>
+  </data>
+  <data name="AsigMaxAvisoTitulo" xml:space="preserve">
+    <value>Confirmar-la supera el mÃ xim de Treballadors del contracte.</value>
+  </data>
+  <data name="AsigMaxAvisoTexto" xml:space="preserve">
+    <value>Avui hi ha {0} de {1} assignacions confirmades; amb aquesta en serien {2} de {1}.</value>
+  </data>
+  <data name="AsigDatoContrato" xml:space="preserve">
+    <value>Contracte</value>
+  </data>
+  <data name="AsigDatoEmpresa" xml:space="preserve">
+    <value>Empresa contractista</value>
+  </data>
+  <data name="AsigDatoConfirmadas" xml:space="preserve">
+    <value>Confirmades</value>
+  </data>
+  <data name="AsigMaxPasaria" xml:space="preserve">
+    <value>Passaria de {0} de {1} a {2} de {1}</value>
+  </data>
+  <data name="AsigMaxAyuda" xml:space="preserve">
+    <value>Pots confirmar-la igualment. Si no, deixa-la pendent i amplia abans el mÃ xim del contracte.</value>
+  </data>
+  <data name="AsigMaxBoton" xml:space="preserve">
+    <value>Confirmar i superar el mÃ xim</value>
+  </data>
+  <data name="AsigRechSobretitulo" xml:space="preserve">
+    <value>No es pot confirmar desprÃ©s</value>
+  </data>
+  <data name="AsigRechTitulo" xml:space="preserve">
+    <value>Vols rebutjar l&apos;assignaciÃ³ de {0}?</value>
+  </data>
+  <data name="AsigRechAvisoTitulo" xml:space="preserve">
+    <value>L&apos;assignaciÃ³ no es podrÃ  tornar a confirmar.</value>
+  </data>
+  <data name="AsigRechAvisoTexto" xml:space="preserve">
+    <value>Si canvies d&apos;opiniÃ³, {0} haurÃ  d&apos;assignar de nou el Treballador.</value>
+  </data>
+  <data name="AsigRechNotaFecha" xml:space="preserve">
+    <value>{0} veurÃ  l&apos;assignaciÃ³ com a rebutjada i la data.</value>
+  </data>
+  <data name="AsigRechNotaMotivo" xml:space="preserve">
+    <value>No se li indica cap motiu.</value>
+  </data>
+  <data name="AsigRechNotaDemas" xml:space="preserve">
+    <value>No canvien les altres assignacions del contracte.</value>
+  </data>
+  <data name="AsigRechConfAvisoTitulo" xml:space="preserve">
+    <value>DeixarÃ s de veure els seus documents per aquest contracte.</value>
+  </data>
+  <data name="AsigRechConfAvisoTexto" xml:space="preserve">
+    <value>I no es podrÃ  tornar a confirmar: {0} l&apos;haurÃ  d&apos;assignar de nou.</value>
+  </data>
+  <data name="AsigDatoConfirmadaEl" xml:space="preserve">
+    <value>Confirmada el</value>
+  </data>
+  <data name="AsigRechConfPasarian" xml:space="preserve">
+    <value>Passarien de {0} de {1} a {2} de {1}</value>
+  </data>
+  <data name="AsigRechConfNota" xml:space="preserve">
+    <value>{0} veurÃ  l&apos;assignaciÃ³ com a rebutjada i la data, sense motiu.</value>
+  </data>
+  <data name="AsigBloqueTituloUna" xml:space="preserve">
+    <value>Vols confirmar nomÃ©s l&apos;assignaciÃ³ que hi cap?</value>
+  </data>
+  <data name="AsigBloqueTitulo" xml:space="preserve">
+    <value>Vols confirmar nomÃ©s les {0} assignacions que hi caben?</value>
+  </data>
+  <data name="AsigBloqueAvisoUna" xml:space="preserve">
+    <value>NomÃ©s n&apos;hi cap 1 de les {0} seleccionades.</value>
+  </data>
+  <data name="AsigBloqueAviso" xml:space="preserve">
+    <value>NomÃ©s n&apos;hi caben {0} de les {1} seleccionades.</value>
+  </data>
+  <data name="AsigBloqueAvisoTexto" xml:space="preserve">
+    <value>Hi ha {0} de {1} assignacions confirmades.</value>
+  </data>
+  <data name="AsigBloqueSeConfirma" xml:space="preserve">
+    <value>Es confirma</value>
+  </data>
+  <data name="AsigBloqueQuedaPendiente" xml:space="preserve">
+    <value>Queda pendent</value>
+  </data>
+  <data name="AsigBloqueAyuda" xml:space="preserve">
+    <value>Per confirmar les altres {0} superant el mÃ xim, fes-ho una a una des de la llista, amb confirmaciÃ³ expressa.</value>
+  </data>
+  <data name="AsigErrRetiradaTitulo" xml:space="preserve">
+    <value>L&apos;Empresa contractista ja ha retirat aquesta assignaciÃ³.</value>
+  </data>
+  <data name="AsigErrRetiradaTexto" xml:space="preserve">
+    <value>Ja no apareix a la llista: no cal decidir res.</value>
+  </data>
+  <data name="AsigErrYaRechazadaTitulo" xml:space="preserve">
+    <value>Aquesta assignaciÃ³ ja estÃ  rebutjada i no es pot confirmar.</value>
+  </data>
+  <data name="AsigErrYaRechazadaTexto" xml:space="preserve">
+    <value>L&apos;Empresa contractista ha de tornar a assignar el Treballador.</value>
+  </data>
+  <data name="AsigErrNoEncontradaTitulo" xml:space="preserve">
+    <value>No trobem aquesta assignaciÃ³ entre les dels teus contractes d&apos;accÃ©s.</value>
+  </data>
+  <data name="AsigErrNoEncontradaTexto" xml:space="preserve">
+    <value>Actualitza la llista.</value>
+  </data>
+  <data name="AsigErrGenericoTitulo" xml:space="preserve">
+    <value>No hem pogut desar la decisiÃ³.</value>
+  </data>
+  <data name="AsigErrGenericoTexto" xml:space="preserve">
+    <value>No s&apos;ha canviat res. Torna-ho a provar.</value>
+  </data>
+  <data name="AsigToastConfirmada" xml:space="preserve">
+    <value>Has confirmat l&apos;assignaciÃ³ de {0}. Ja veus el seu DNI i els seus documents.</value>
+  </data>
+  <data name="AsigToastRechazada" xml:space="preserve">
+    <value>Has rebutjat l&apos;assignaciÃ³ de {0}.</value>
+  </data>
+  <data name="AsigToastSinCambiosConfirmada" xml:space="preserve">
+    <value>L&apos;assignaciÃ³ de {0} ja estava confirmada. No s&apos;ha canviat res.</value>
+  </data>
+  <data name="AsigToastSinCambiosRechazada" xml:space="preserve">
+    <value>L&apos;assignaciÃ³ de {0} ja estava rebutjada. No s&apos;ha canviat res.</value>
+  </data>
+  <data name="AsigToastLote" xml:space="preserve">
+    <value>Has confirmat {0} assignacions. En queden {1} de {2} confirmades.</value>
+  </data>
+  <data name="AsigToastLoteSinMaximo" xml:space="preserve">
+    <value>Has confirmat {0} assignacions.</value>
+  </data>
+  <data name="AsigToastLoteParcial" xml:space="preserve">
+    <value>Has confirmat {0} de {1} assignacions.</value>
+  </data>
+  <data name="AsigToastLoteRetirada" xml:space="preserve">
+    <value>La de {0} ja l&apos;havia retirada l&apos;Empresa contractista.</value>
+  </data>
+  <data name="AsigToastLotePendiente" xml:space="preserve">
+    <value>La de {0} queda pendent: no cap en el mÃ xim del contracte.</value>
+  </data>
+  <data name="AsigToastLoteNoConfirmada" xml:space="preserve">
+    <value>La de {0} no s&apos;ha pogut confirmar.</value>
+  </data>
 </root>

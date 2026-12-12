@@ -610,6 +610,25 @@ public class PanelCredencialesContratoTests : BunitContext
         }
     }
 
+    /// <summary>
+    /// La ficha cambia <c>Relectura</c> tras una decisión sobre una asignación: el panel vuelve a leer a quién se emite, sin
+    /// esqueleto. Con el mismo valor no relee.
+    /// </summary>
+    [Fact]
+    public void Un_cambio_de_Relectura_vuelve_a_leer_y_el_mismo_valor_no()
+    {
+        _mediador.Lectura = Ficha();
+        var cut = Panel();
+        _mediador.Lectura = new CredencialesContratoDto(true, Leido, [Fila(Ivan, "Iván Sanz Lacasa", EstadoAptitudInbound.Apto, null)]);
+
+        cut.Render(p => p.Add(c => c.Relectura, 0));
+        _mediador.Enviadas.OfType<ObtenerCredencialesContratoAccesoQuery>().Should().ContainSingle();
+
+        cut.Render(p => p.Add(c => c.Relectura, 1));
+        cut.WaitForAssertion(() => cut.FindAll("tr[data-trabajador]").Should().ContainSingle(), TimeSpan.FromSeconds(5));
+        _mediador.Enviadas.OfType<ObtenerCredencialesContratoAccesoQuery>().Should().HaveCount(2);
+    }
+
     private sealed class MediadorDePrueba : IMediator
     {
         public CredencialesContratoDto? Lectura { get; set; }

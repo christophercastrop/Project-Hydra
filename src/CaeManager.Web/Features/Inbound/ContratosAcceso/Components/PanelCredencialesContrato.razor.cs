@@ -65,6 +65,12 @@ public partial class PanelCredencialesContrato
     /// <summary>La razón social de la Empresa contratista del contrato, para los textos que la nombran.</summary>
     [Parameter] public string? Empresa { get; set; }
 
+    /// <summary>
+    /// La ficha la cambia tras cada decisión sobre una asignación (PanelAsignacionesContrato): una confirmación o un rechazo
+    /// cambian a quién se puede emitir, así que el panel vuelve a leer sin pasar por el esqueleto.
+    /// </summary>
+    [Parameter] public int Relectura { get; set; }
+
     [CascadingParameter] private Task<AuthenticationState>? EstadoAutenticacion { get; set; }
 
     [Inject] private IMediator Mediator { get; set; } = default!;
@@ -109,10 +115,18 @@ public partial class PanelCredencialesContrato
         if (_contratoCargado != ContratoId)
         {
             _contratoCargado = ContratoId;
+            _relecturaHecha = Relectura;
             _puedeIrAPorValidar = await TieneAlgunRolAsync(ArchivoValidacionInboundEndpoints.RolesQueValidan);
             await CargarAsync();
         }
+        else if (_relecturaHecha != Relectura)
+        {
+            _relecturaHecha = Relectura;
+            await LeerAsync();
+        }
     }
+
+    private int _relecturaHecha;
 
     /// <summary>
     /// El mismo criterio que <c>[Authorize(Roles = …)]</c>: basta uno de los roles del ClaimsPrincipal del circuito. Sin estado

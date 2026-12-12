@@ -160,7 +160,8 @@ public partial class ContratoAccesoDetalle
             _pestanas =
             [
                 new PestanaDefinicion(PestanaSolicitudes, Textos["PestanaSolicitudes"]) { Proximamente = true },
-                // Trabajadores con su credencial (tablero 3.1): lee ObtenerCredencialesContratoAccesoQuery.
+                // Trabajadores: las asignaciones por confirmar o rechazar (ObtenerAsignacionesContratoAccesoQuery) y su credencial
+                // (tablero 3.1, ObtenerCredencialesContratoAccesoQuery).
                 new PestanaDefinicion(PestanaTrabajadores, Textos["PestanaTrabajadores"]),
                 new PestanaDefinicion(PestanaEmpresas, Textos["PestanaEmpresas"]) { Proximamente = true },
                 new PestanaDefinicion(PestanaRequerimientos, Textos["PestanaRequerimientos"]),
@@ -242,6 +243,11 @@ public partial class ContratoAccesoDetalle
     }
 
     private void CambiarPestana(string id) => _pestanaActiva = id;
+
+    // Cambia tras cada decisión sobre una asignación: PanelCredencialesContrato vuelve a leer a quién se emite.
+    private int _lecturaCredenciales;
+
+    private void AsignacionesDecididas() => _lecturaCredenciales++;
 
     private void IrABreadcrumb(int indice)
     {

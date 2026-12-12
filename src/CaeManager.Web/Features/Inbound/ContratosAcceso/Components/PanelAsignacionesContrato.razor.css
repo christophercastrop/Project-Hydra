@@ -1,0 +1,58 @@
+/* Asignaciones del contrato (maqueta «El Gestor CAE confirma o rechaza la asignación», tablero 1). */
+.asignaciones {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.asignaciones-metricas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: var(--space-3);
+}
+
+/* Barra de selección: solo confirma, y solo las que están por decidir. */
+.asignaciones-lote {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+}
+
+.asignaciones-lote-acciones {
+    display: flex;
+    gap: var(--space-2);
+    margin-left: auto;
+}
+
+.asignaciones-nombre {
+    font-weight: 500;
+}
+
+/* Asignada el …, y debajo Confirmada el … o Rechazada el … */
+.asignaciones-fecha {
+    display: block;
+    color: var(--color-text-muted);
+}
+
+.asignaciones-col-seleccion {
+    width: 2.5rem;
+}
+
+.asignaciones-acciones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.asignaciones-bloque {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    padding-left: var(--space-4);
+}
+
+.asignaciones-bloque li[data-entra="no"] {
+    color: var(--color-text-muted);
+}
