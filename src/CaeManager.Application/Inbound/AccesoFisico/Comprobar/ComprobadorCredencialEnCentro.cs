@@ -51,6 +51,9 @@ internal sealed class ComprobadorCredencialEnCentro(
         return completa;
     }
 
+    internal Task BloquearAsignacionesAsync(Guid tenantId, Guid usuarioId, CancellationToken cancellationToken) =>
+        centrosAsignados.BloquearDeUsuarioAsync(tenantId, usuarioId, cancellationToken);
+
     internal async Task<bool?> PuedeOperarAsync(Guid centroId, CancellationToken cancellationToken, bool registrarSalida = false)
     {
         if (await ProyeccionAutorizadaAsync(centroId, cancellationToken) is not { } completa)
@@ -73,38 +76,54 @@ internal sealed class ComprobadorCredencialEnCentro(
     private CredencialVerificada? Verificar(string? token) =>
         token is { Length: > 0 and <= LongitudMaximaToken } t ? firmante.Verificar(t) : null;
 
-    /// <summary><c>null</c> si la credencial no vale en el Centro hoy; si vale, la credencial y su aptitud evaluada.</summary>
-    internal Task<CredencialComprobada?> ComprobarAsync(
-        string? token, Guid centroId, bool completa, CancellationToken cancellationToken) =>
-        ComprobarAsync(token, centroId, completa, paraSalida: false, cancellationToken);
+    /// <summary>
+    /// La credencial que firma el token, leída del Tenant TCE activo (RLS y filtro de Tenant), sin mirar su estado, la fecha ni
+    /// el Centro; <c>null</c> si el token no está firmado o la credencial no está en este Tenant. El registro la usa solo para
+    /// saber a quién serializa (<see cref="IRegistroAccesoRepository.BloquearDelTrabajadorEnCentroAsync"/>); la comprobación
+    /// se hace después, dentro del cerrojo.
+    /// </summary>
+    internal async Task<CredencialAcceso?> CredencialDelTenantAsync(string? token, CancellationToken cancellationToken) =>
+        Verificar(token) is { } verificada
+            ? await credenciales.ObtenerParaComprobarAsync(verificada.CredencialId, cancellationToken)
+            : null;
 
     /// <summary>
-    /// Como <see cref="ComprobarAsync(string?, Guid, bool, CancellationToken)"/>, pero admite además la credencial que no vale
+    /// <c>null</c> si la credencial no vale en el Centro el día <paramref name="hoy"/>; si vale, la credencial y su aptitud
+    /// evaluada. Todos los predicados de vigencia (fecha máxima del token, contratos, participaciones y evidencias) se miran ese
+    /// mismo día: quien registra lo saca del instante con el que fecha el registro, para que no se crucen dos días.
+    /// </summary>
+    internal Task<CredencialComprobada?> ComprobarAsync(
+        string? token, Guid centroId, bool completa, DateOnly hoy, CancellationToken cancellationToken) =>
+        ComprobarAsync(token, centroId, completa, hoy, paraSalida: false, cancellationToken);
+
+    /// <summary>
+    /// Como <see cref="ComprobarAsync(string?, Guid, bool, DateOnly, CancellationToken)"/>, pero admite además la credencial que no vale
     /// para entrar (D-4, DI-4 y la decisión del 2026-11-25: quien tiene una entrada abierta siempre puede salir): firma válida
     /// con una clave vigente, la credencial en el Tenant TCE activo y el Centro en el token, aunque la credencial esté revocada o
     /// en estado Caducada, el token sea de una serie antigua o su fecha máxima haya vencido. Entonces devuelve la credencial con
     /// <see cref="CredencialComprobada.SoloSalida"/> y sin aptitud, y quien llama tiene que exigir la entrada abierta de esa
     /// misma credencial en el Centro. Nunca admite una firma alterada, un <c>kid</c> desconocido, otro Tenant TCE ni un Centro
-    /// que el token no cubre. Con el Centro de baja la comprobación solo usa esta vía, aunque la credencial esté vigente.
+    /// que el token no cubre. La consulta indica si el Centro está de baja para ofrecer únicamente la salida.
+    /// El comando comprueba la vigencia en su transacción y conserva la regla de entrada abierta.
     /// </summary>
     internal Task<CredencialComprobada?> ComprobarParaSalidaAsync(
-        string? token, Guid centroId, bool completa, CancellationToken cancellationToken, bool centroDeBaja = false) =>
-        ComprobarAsync(token, centroId, completa, paraSalida: true, cancellationToken, centroDeBaja);
+        string? token, Guid centroId, bool completa, DateOnly hoy, CancellationToken cancellationToken, bool? centroDeBaja = null) =>
+        ComprobarAsync(token, centroId, completa, hoy, paraSalida: true, cancellationToken, centroDeBaja);
 
     private async Task<CredencialComprobada?> ComprobarAsync(
-        string? token, Guid centroId, bool completa, bool paraSalida, CancellationToken cancellationToken, bool centroDeBaja = false)
+        string? token, Guid centroId, bool completa, DateOnly hoy, bool paraSalida, CancellationToken cancellationToken,
+        bool? centroDeBaja = null)
     {
         var verificada = Verificar(token);
         if (verificada is null)
             return null;
 
-        var hoy = DiaDeNegocio.Hoy();
         // RLS y filtro de Tenant: la credencial de otro Tenant TCE no se encuentra, tampoco para la salida.
         var credencial = await credenciales.ObtenerParaComprobarAsync(verificada.CredencialId, cancellationToken);
         if (credencial is null)
             return null;
 
-        if (centroDeBaja || credencial.Estado != EstadoCredencialAcceso.Emitida || !verificada.Admite(centroId, hoy, credencial.Serie))
+        if (centroDeBaja == true || credencial.Estado != EstadoCredencialAcceso.Emitida || !verificada.Admite(centroId, hoy, credencial.Serie))
         {
             // Sin evaluar la aptitud: la credencial no vale para entrar, y la salida queda No autorizado.
             return paraSalida && verificada.Cubre(centroId)
@@ -113,11 +132,15 @@ internal sealed class ComprobadorCredencialEnCentro(
         }
 
         var fechaMaxima = FechaMaximaEn(verificada, centroId);
+        // La salida sigue cerrando la entrada tras la baja, pero los contratos del Centro ya no acreditan aptitud.
+        if (paraSalida && centroDeBaja is null && !await centrosAsignados.CentroVigenteAsync(centroId, cancellationToken))
+            return new CredencialComprobada(credencial, fechaMaxima, null, null);
+
         var evaluador = new EvaluadorAptitudInbound(contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos);
         // La portería no tiene cartera (su alcance de datos es ninguno): la acota el Centro asignado, ya comprobado antes.
         var evaluacion = await evaluador.EvaluarAsync(
             centroId, credencial.TrabajadorOrigenId, cancellationToken,
-            completa ? AlcanceEvaluacionAptitud.CarteraDelActor : AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria);
+            completa ? AlcanceEvaluacionAptitud.CarteraDelActor : AlcanceEvaluacionAptitud.CentroAsignadoALaPorteria, hoy);
         // El Trabajador es el de la credencial solo si el estado lo da la participación vigente de su mismo Tenant TEC en ese
         // contrato (IN-44, parte 2c1): con la participación retirada, anulada o sin empezar no hay aptitud, aunque el contrato
         // siga vinculado con ese Tenant y otra de sus participaciones esté activa. El evaluador exige además la asignación

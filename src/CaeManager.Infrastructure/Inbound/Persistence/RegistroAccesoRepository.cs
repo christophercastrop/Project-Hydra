@@ -1,6 +1,7 @@
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
@@ -14,6 +15,8 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
     /// <summary>Nombre exacto del índice único de la clave de idempotencia por Tenant (RegistroAccesoConfiguration).</summary>
     internal const string IndiceUnicoClave = "IX_RegistrosAcceso_TenantId_ClaveIdempotencia";
 
+    private const string EspacioCerrojo = "app.registro_acceso_trabajador_centro:";
+
     public Task<RegistroAcceso?> ObtenerPorClaveAsync(Guid claveIdempotencia, CancellationToken cancellationToken = default) =>
         dbContext.RegistrosAcceso.AsNoTracking().FirstOrDefaultAsync(r => r.ClaveIdempotencia == claveIdempotencia, cancellationToken);
 
@@ -26,6 +29,23 @@ public class RegistroAccesoRepository(CaeManagerDbContext dbContext) : IRegistro
             .ThenByDescending(r => r.RegistradoEnUtc)
             .ThenByDescending(r => r.Id)
             .FirstOrDefaultAsync(cancellationToken);
+
+    /// <remarks>
+    /// Candado de asesoramiento de transacción con espacio propio, como <see cref="BloqueoCarteraUsuario"/>: no depende de que
+    /// exista una fila que bloquear (la primera entrada no tiene ninguna) ni pide privilegio de UPDATE sobre la bitácora, que el
+    /// runtime no tiene. Una colisión de hash solo serializa de más.
+    /// </remarks>
+    public Task BloquearDelTrabajadorEnCentroAsync(
+        Guid tenantTceId, Guid centroId, Guid tenantOrigenId, Guid trabajadorOrigenId, CancellationToken cancellationToken = default)
+    {
+        // Una instantánea anterior a la espera ocultaría la salida o la retirada que acaba de confirmarse.
+        if (dbContext.Database.CurrentTransaction?.GetDbTransaction().IsolationLevel != System.Data.IsolationLevel.ReadCommitted)
+            throw new InvalidOperationException("El registro de acceso exige una transacción READ COMMITTED.");
+
+        var clave = $"{EspacioCerrojo}{tenantTceId}:{centroId}:{tenantOrigenId}:{trabajadorOrigenId}";
+        return dbContext.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
+    }
 
     public void Agregar(RegistroAcceso registro) => dbContext.RegistrosAcceso.Add(registro);
 
