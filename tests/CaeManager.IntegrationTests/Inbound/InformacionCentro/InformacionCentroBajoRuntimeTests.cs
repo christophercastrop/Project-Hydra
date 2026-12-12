@@ -171,6 +171,96 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// La ruta del visor bajo runtime: el manejador real del endpoint y el handler real de la query, con RLS, función de la base y
+    /// almacén reales. El Tenant TEC del contrato recibe el PDF en línea, incrustable solo en el mismo origen; otro Tenant TEC, con
+    /// la misma versión, recibe lo mismo que con una versión que no existe: 404, sin un byte ni cabecera de descarga. Es la
+    /// prueba entre Tenants que pide <c>EndpointsQueSirvenBinariosEstanCatalogadosTests</c> para esta ruta.
+    /// </summary>
+    [Fact]
+    public async Task La_ruta_del_visor_sirve_el_PDF_al_Tenant_TEC_del_contrato_y_no_distingue_a_otro_Tenant_TEC_de_una_version_inexistente()
+    {
+        CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.Plantilla
+            .Should().Be("/inbound/informacion-centro-tec/versiones/{versionId:guid}/archivo");
+        var (version, contenido) = await PublicarPdfRealAsync();
+
+        var propia = await ServirLaRutaAsync(_tec.Id, _usuarioTec, version);
+        propia.Estado.Should().Be(200, "control positivo: el Tenant TEC del contrato abre el PDF");
+        propia.Cuerpo.Should().Equal(contenido);
+        propia.Cabeceras["Content-Disposition"].Should().StartWith("inline");
+        propia.Cabeceras["X-Content-Type-Options"].Should().Be("nosniff");
+        propia.Cabeceras["X-Frame-Options"].Should().Be("SAMEORIGIN");
+
+        var ajena = await ServirLaRutaAsync(_otroTec.Id, _usuarioOtroTec, version);
+        var inexistente = await ServirLaRutaAsync(_otroTec.Id, _usuarioOtroTec, Guid.NewGuid());
+
+        ajena.Estado.Should().Be(404, "el otro Tenant TEC no tiene contrato de acceso en el Centro norte");
+        ajena.Cuerpo.Should().BeEmpty("no sale ningún byte del PDF");
+        ajena.Cabeceras.Should().NotContainKey("Content-Disposition");
+        ajena.Estado.Should().Be(inexistente.Estado, "una versión ajena no se distingue de una que no existe");
+        ajena.Cabeceras.Should().Equal(inexistente.Cabeceras, "ni por las cabeceras");
+    }
+
+    private async Task<(int Estado, byte[] Cuerpo, Dictionary<string, string> Cabeceras)> ServirLaRutaAsync(
+        Guid tenant, Guid usuario, Guid version)
+    {
+        // El endpoint tal como lo mapea la aplicación: su plantilla, el enlace del Guid de la ruta y el delegado de la petición, con el
+        // handler real detrás y el Tenant de la sesión (la autenticación y la autorización de la ruta las pone el host de Program.cs).
+        var mediador = new DespachoALaDescarga(consulta => DescargarAsync(tenant, usuario, consulta.VersionId));
+        var colecion = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.LoggingServiceCollectionExtensions.AddLogging(colecion);
+        Microsoft.Extensions.DependencyInjection.RoutingServiceCollectionExtensions.AddRouting(colecion);
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<MediatR.ISender>(colecion, mediador);
+        var servicios = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(colecion);
+
+        var rutas = new RutasDelEndpoint(servicios);
+        CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.MapInformacionCentroTecEndpoints(rutas);
+        var endpoint = rutas.DataSources.SelectMany(d => d.Endpoints).OfType<Microsoft.AspNetCore.Routing.RouteEndpoint>().Single();
+        endpoint.RoutePattern.RawText.Should().Be(CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.Plantilla);
+        endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()!.Roles.Should().Be("Administrador");
+
+        var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = servicios };
+        http.Request.Method = "GET";
+        http.Request.Path = CaeManager.Web.Features.Inbound.TenantTec.InformacionCentroTecEndpoints.Ruta(version);
+        http.Request.RouteValues["versionId"] = version.ToString();
+        http.Response.Body = new MemoryStream();
+        await endpoint.RequestDelegate!(http);
+
+        return (http.Response.StatusCode, ((MemoryStream)http.Response.Body).ToArray(),
+            http.Response.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase));
+    }
+
+    private sealed class RutasDelEndpoint(IServiceProvider servicios) : Microsoft.AspNetCore.Routing.IEndpointRouteBuilder
+    {
+        public IServiceProvider ServiceProvider => servicios;
+        public ICollection<Microsoft.AspNetCore.Routing.EndpointDataSource> DataSources { get; } = [];
+        public Microsoft.AspNetCore.Builder.IApplicationBuilder CreateApplicationBuilder() =>
+            new Microsoft.AspNetCore.Builder.ApplicationBuilder(servicios);
+    }
+
+    /// <summary>Lleva la query del endpoint al handler real; cualquier otra petición es un error del test.</summary>
+    private sealed class DespachoALaDescarga(
+        Func<DescargarInformacionCentroTecQuery, Task<ArchivoInformacionCentroDescargado?>> despachar) : MediatR.ISender
+    {
+        public async Task<TResponse> Send<TResponse>(MediatR.IRequest<TResponse> request, CancellationToken cancellationToken = default)
+        {
+            if (request is not DescargarInformacionCentroTecQuery consulta)
+                throw new InvalidOperationException($"Petición inesperada: {request.GetType().Name}.");
+            return (TResponse)(object)(await despachar(consulta))!;
+        }
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : MediatR.IRequest =>
+            throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(MediatR.IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    /// <summary>
     /// Participación vencida: el contrato de acceso sigue vigente, pero la Participación del Tenant TEC se retiró hoy (el día de
     /// la retirada ya no cuenta) y otra Empresa contratista sigue en el contrato. Sin lectura efectiva hoy, no descarga, no lista
     /// y no acusa.
@@ -280,6 +370,61 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
         (await ContarAcusesComoRuntimeAsync(_tce.Id, _usuarioTce)).Should().Be(1, "el Tenant TCE ve los acuses de su información");
         (await ContarAcusesComoRuntimeAsync(_tec.Id, _usuarioTec)).Should().Be(0, "la fila no es del Tenant TEC: solo la ve por la función");
         (await ContarAcusesComoRuntimeAsync(_otroTec.Id, _usuarioOtroTec)).Should().Be(0);
+    }
+
+    /// <summary>
+    /// Dos conexiones acusan a la vez la misma versión: la segunda llega con la primera sin confirmar y espera al índice único
+    /// (<c>ON CONFLICT DO NOTHING</c>); al confirmar la primera, ambas devuelven el mismo identificador y queda una sola fila.
+    /// </summary>
+    [Fact]
+    public async Task Dos_acuses_simultaneos_de_la_misma_version_dejan_una_sola_fila_y_el_mismo_identificador()
+    {
+        var primero = Guid.Empty;
+        var segundo = Guid.Empty;
+        Task? segundaConexion = null;
+
+        await ComoRuntimeAsync(_tec.Id, _usuarioTec, async (conexion, transaccion) =>
+        {
+            await using var comando = new NpgsqlCommand(
+                "SELECT public.app_inbound_tec_acusar_informacion_centro(@version, 'Ana Pérez', 'Gerente');", conexion, transaccion);
+            comando.Parameters.AddWithValue("version", _versionNorte);
+            primero = (Guid)(await comando.ExecuteScalarAsync())!;
+
+            segundaConexion = Task.Run(async () => segundo = await AcusarAsync(_tec.Id, _usuarioTec, _versionNorte, "Otra persona", "Otro cargo"));
+            // Se observa la espera efectiva antes de confirmar: una tercera conexión ve a la segunda bloqueada en un Lock.
+            await EsperarUnaConexionBloqueadaAsync();
+            segundaConexion.IsCompleted.Should().BeFalse("la segunda conexión espera a que la primera confirme su acuse");
+        });
+        await segundaConexion!;
+
+        primero.Should().NotBeEmpty();
+        segundo.Should().Be(primero, "el acuse es idempotente también con dos conexiones a la vez");
+        await using var contexto = Contexto(_tce.Id);
+        var guardados = await contexto.AcusesInformacionCentro.IgnoreQueryFilters().ToListAsync();
+        guardados.Should().ContainSingle().Which.Id.Should().Be(primero);
+        guardados.Single().FirmanteNombre.Should().Be("Ana Pérez", "conserva el primer acuse");
+    }
+
+    /// <summary>Espera, con tope, a que alguna conexión de la base de pruebas esté bloqueada esperando un bloqueo (<c>wait_event_type = 'Lock'</c>).</summary>
+    private async Task EsperarUnaConexionBloqueadaAsync()
+    {
+        await using var observadora = new NpgsqlConnection(_cadena);
+        await observadora.OpenAsync();
+        var limite = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < limite)
+        {
+            await using var comando = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock';",
+                observadora);
+            if ((long)(await comando.ExecuteScalarAsync())! > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException("Ninguna conexión llegó a esperar un bloqueo en 20 s: la segunda no llegó al índice único.");
     }
 
     [Fact]
