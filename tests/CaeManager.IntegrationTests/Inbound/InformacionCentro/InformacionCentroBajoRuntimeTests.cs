@@ -1,4 +1,6 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
+using CaeManager.Application.EstadoMaterializado.Frescura;
 using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
@@ -8,6 +10,8 @@ using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.InformacionCentro;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Auditing;
+using CaeManager.Infrastructure.EstadoMaterializado;
 using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.FileStorage;
@@ -16,9 +20,12 @@ using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
 using CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
+using CaeManager.IntegrationTests.Tenants;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -712,13 +719,11 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Revisión Codex de la #543 (P1): con <c>EnableRetryOnFailure</c>, un COMMIT confirmado cuya respuesta se perdió se
-    /// reintenta y el reintento falla. Sin la estrategia de reintentos, se simula con un alta ya confirmada y un fallo del
-    /// guardado: la compensación pregunta a la base, como el runtime con contexto firmado, y la versión guardada conserva su
-    /// PDF; la que la base no tiene, no.
+    /// La referencia al PDF sobrevive a la sustitución. La compensación comprueba si la versión se guardó,
+    /// aunque otra publicación se haya adelantado a esa comprobación.
     /// </summary>
     [Fact]
-    public async Task La_compensacion_no_borra_el_PDF_de_una_version_que_la_base_ya_tiene()
+    public async Task La_compensacion_conserva_el_PDF_de_una_version_confirmada_que_otra_publicacion_ya_sustituyo()
     {
         Guid guardada;
         var archivo = Archivo('d');
@@ -727,19 +732,117 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
             var documento = await contexto.DocumentosInformacionCentro.Include(d => d.Versiones).SingleAsync(d => d.Id == _documentoNorte);
             guardada = documento.PublicarVersion(archivo, "Confirmada", _usuarioTce, DateTime.UtcNow, _hoy).Id;
             await contexto.SaveChangesAsync();
+            documento.PublicarVersion(Archivo('e'), "Siguiente", _usuarioTce, DateTime.UtcNow, _hoy);
+            await contexto.SaveChangesAsync();
         }
 
         await using var reintento = ContextoComoRuntime(_tce.Id, firmado: true);
         var repositorio = new DocumentoInformacionCentroRepository(reintento);
         var almacen = new AlmacenQueAnotaBorrados();
+        var historica = await reintento.VersionesInformacionCentro.AsNoTracking().SingleAsync(v => v.Id == guardada);
+        historica.Estado.Should().Be(EstadoVersionInformacionCentro.Sustituida);
+        historica.ArchivoUrl.Should().Be(archivo.ArchivoUrl);
 
         await Assert.ThrowsAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
             new GuardadoQueFalla(), repositorio, guardada, _centroNorte, almacen, archivo, NullLogger.Instance, CancellationToken.None));
         almacen.Borrados.Should().BeEmpty("la versión guardada referencia el PDF");
 
+        (await repositorio.VersionGuardadaAsync(guardada, _centroNorte)).Should().BeTrue();
+
+        var sinAlta = Archivo('f');
         await Assert.ThrowsAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
-            new GuardadoQueFalla(), repositorio, Guid.NewGuid(), _centroNorte, almacen, archivo, NullLogger.Instance, CancellationToken.None));
-        almacen.Borrados.Should().Equal([archivo.ArchivoUrl], "una versión que la base no tiene no referencia nada");
+            new GuardadoQueFalla(), repositorio, Guid.NewGuid(), _centroNorte, almacen, sinAlta, NullLogger.Instance, CancellationToken.None));
+        almacen.Borrados.Should().Equal([sinAlta.ArchivoUrl], "solo se borra el PDF sin versión guardada");
+    }
+
+    [Fact]
+    public async Task Tras_perder_la_respuesta_del_commit_el_reintento_recupera_la_identidad_del_circuito_y_se_conserva_el_PDF()
+    {
+        await using var servicios = ServiciosDelCircuito();
+        await using var ambito = servicios.CreateAsyncScope();
+        var sp = ambito.ServiceProvider;
+        var fallo = new PerdidaDeRespuestaDelCommit();
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>();
+        // Sin pool, la reapertura no puede heredar la sesión física del primer intento.
+        var cadena = new NpgsqlConnectionStringBuilder(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena)) { Pooling = false };
+        ConfiguracionDeContexto.Aplicar(opciones, sp, cadena.ConnectionString);
+        opciones.AddInterceptors(fallo);
+        await using var circuito = new CaeManagerDbContext(opciones.Options, _proteccion, sp.GetRequiredService<ITenantActual>());
+        var repositorio = new DocumentoInformacionCentroRepository(circuito);
+        var almacen = new AlmacenQueAnotaBorrados();
+        var registro = new LoggerQueCaptura();
+        var archivo = Archivo('d');
+        (Guid?, Guid?, Guid?, bool) identidadEsperada = (_tce.Id, _tce.Id, _usuarioTce, true);
+
+        var guardada = await sp.GetRequiredService<PuertaAccesoDatos>().EjecutarAsync(async () =>
+        {
+            var documento = await repositorio.ObtenerConVersionesAsync(_documentoNorte);
+            var nueva = documento!.PublicarVersion(archivo, "Confirmada", _usuarioTce, DateTime.UtcNow, _hoy);
+            // El reintento puede chocar con el token, con el disparador o con una clave ya insertada.
+            var error = await Assert.ThrowsAnyAsync<DbUpdateException>(() => ArchivosInformacionCentro.GuardarOBorrarAsync(
+                circuito, repositorio, nueva.Id, _centroNorte, almacen, archivo, registro, CancellationToken.None));
+            if (error is not DbUpdateConcurrencyException)
+                error.InnerException.Should().BeOfType<PostgresException>().Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
+
+            // La puerta todavía retiene la conexión que acaba de usar la compensación.
+            var conexion = (NpgsqlConnection)circuito.Database.GetDbConnection();
+            (await ContextoRlsFirmadoTests.ContextoValidadoAsync(conexion)).Should().Be(identidadEsperada);
+            return nueva.Id;
+        });
+
+        fallo.Confirmaciones.Should().Be(1);
+        fallo.Intentos.Should().HaveCount(2, "Npgsql debe repetir el guardado tras el fallo transitorio");
+        fallo.Intentos.Select(i => i.Proceso).Should().OnlyHaveUniqueItems();
+        foreach (var intento in fallo.Intentos)
+            intento.Identidad.Should().Be(identidadEsperada);
+
+        registro.Entradas.Should().Contain(e => e.Mensaje.Contains("la versión está guardada"),
+            "si la compensación no viera el Centro también conservaría el PDF");
+        almacen.Borrados.Should().BeEmpty();
+        await using var comprobacion = Contexto(_tce.Id);
+        (await comprobacion.VersionesInformacionCentro.SingleAsync(v => v.Id == guardada)).ArchivoUrl.Should().Be(archivo.ArchivoUrl);
+    }
+
+    private ServiceProvider ServiciosDelCircuito()
+    {
+        var servicios = new ServiceCollection();
+        servicios.AddSingleton<ITenantActual>(new TenantActualAmbiental { TenantId = _tce.Id });
+        servicios.AddSingleton<ICurrentUserService>(new CurrentUserServiceFalso(_usuarioTce, tenantOrigenId: _tce.Id));
+        servicios.AddSingleton<IClienteActivoSeleccionado>(new ConexionPorOperacionTests.SeleccionMutable());
+        servicios.AddSingleton<IActorAuditoria>(new ActorAuditoriaFijoFalso(ActorAuditoria.Normal(_usuarioTce)));
+        servicios.AddSingleton(BaseDatosPostgresDePruebas.FirmanteContextoRls);
+        servicios.AddScoped<PuertaAccesoDatos>();
+        servicios.AddScoped<AuditoriaInterceptor>();
+        servicios.AddScoped<TenantRlsConnectionInterceptor>();
+        servicios.AddScoped<TenantSelladoInterceptor>();
+        servicios.AddSingleton<ConcurrenciaOptimistaInterceptor>();
+        servicios.AddSingleton<INotificadorEstadoTenant, NotificadorEstadoTenant>();
+        servicios.AddScoped<AvisoEstadoTrasConfirmarInterceptor>();
+        servicios.AddScoped<DetectorCambiosEstadoInterceptor>();
+        return servicios.BuildServiceProvider();
+    }
+
+    private sealed class PerdidaDeRespuestaDelCommit : DbTransactionInterceptor
+    {
+        public List<(int Proceso, (Guid?, Guid?, Guid?, bool) Identidad)> Intentos { get; } = [];
+        public int Confirmaciones { get; private set; }
+
+        public override async ValueTask<DbTransaction> TransactionStartedAsync(DbConnection connection,
+            TransactionEndEventData eventData, DbTransaction result, CancellationToken cancellationToken = default)
+        {
+            var conexion = (NpgsqlConnection)connection;
+            Intentos.Add((conexion.ProcessID, await ContextoRlsFirmadoTests.ContextoValidadoAsync(conexion)));
+            return result;
+        }
+
+        public override async Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            if (++Confirmaciones != 1) return;
+            // shortcut: EF ya recibió la respuesta al COMMIT real, simular su pérdida en la red cuando el arnés tenga un proxy de PostgreSQL
+            await eventData.Context!.Database.GetDbConnection().CloseAsync();
+            throw new NpgsqlException("Respuesta del COMMIT perdida", new IOException("Corte simulado"));
+        }
     }
 
     /// <summary>
