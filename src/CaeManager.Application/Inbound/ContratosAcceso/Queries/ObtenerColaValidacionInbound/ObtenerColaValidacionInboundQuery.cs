@@ -119,7 +119,7 @@ public class ObtenerColaValidacionInboundQueryHandler(
         var empresaIds = contratos.Select(c => c.EmpresaContratistaId).Distinct().ToList();
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresasContext.Empresas, alcanceDatos, currentUser, cancellationToken);
-        var empresas = (await presentables
+        var empresas = (await empresasContext.Empresas
                 .Where(e => empresaIds.Contains(e.Id))
                 .Select(e => new { e.Id, e.RazonSocial, e.Cif })
                 .ToListAsync(cancellationToken))

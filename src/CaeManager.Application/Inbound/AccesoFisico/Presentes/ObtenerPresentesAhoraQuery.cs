@@ -121,7 +121,7 @@ public class ObtenerPresentesAhoraDelCentroQueryHandler(
 
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresas.Empresas, alcanceDatos, usuario, cancellationToken);
-        return await PresentesAhora.LeerAsync(bitacora, centros, presentables, request.CentroId, cancellationToken);
+        return await PresentesAhora.LeerAsync(bitacora, centros, empresas.Empresas, request.CentroId, cancellationToken);
     }
 }
 

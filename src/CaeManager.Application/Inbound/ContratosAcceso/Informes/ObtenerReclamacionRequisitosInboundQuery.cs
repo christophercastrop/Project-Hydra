@@ -248,7 +248,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
 
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
-        var nombres = await presentables
+        var nombres = await empresasContext.Empresas
             .Where(e => empresaIds.Contains(e.Id))
             .Select(e => new { e.Id, e.RazonSocial })
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);

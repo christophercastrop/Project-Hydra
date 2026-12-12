@@ -133,7 +133,7 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         var empresaIds = porCentro.SelectMany(c => c.PorEmpresa.Keys).Distinct().ToList();
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresasContext.Empresas, alcanceDatos, usuario, cancellationToken);
-        var empresas = await presentables
+        var empresas = await empresasContext.Empresas
             .Where(e => empresaIds.Contains(e.Id))
             .Select(e => new { e.Id, e.RazonSocial })
             .ToDictionaryAsync(e => e.Id, e => e.RazonSocial, cancellationToken);

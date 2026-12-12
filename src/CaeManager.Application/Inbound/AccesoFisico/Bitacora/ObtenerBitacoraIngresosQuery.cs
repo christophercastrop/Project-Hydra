@@ -141,7 +141,7 @@ public class ObtenerBitacoraIngresosQueryHandler(
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresas.Empresas, alcanceDatos, usuario, cancellationToken);
         var clientesEmpresariales = await alcanceDatos.ObtenerClienteIdsVisiblesAsync(cancellationToken);
-        return (Universo(bitacora, contratos, centros, presentables, request, clientesEmpresariales), presentables);
+        return (Universo(bitacora, contratos, centros, empresas.Empresas, request, clientesEmpresariales), presentables);
     }
 
     private static IQueryable<IngresoBitacoraDto> Universo(
