@@ -243,12 +243,18 @@ public class ResolucionRequisitosPorCapasTests
             .Should().HaveCount(3, "sin país también se exigen los requisitos por país (decisión 3 del 2026-12-03)");
     }
 
-    [Fact]
-    public void En_el_Trabajador_el_pais_de_la_Empresa_contratista_no_se_lee()
+    [Theory]
+    [InlineData("ES")]
+    [InlineData("PT")]
+    [InlineData(null)]
+    public void En_el_Trabajador_decide_la_modalidad_de_contratacion_con_independencia_del_pais_de_la_Empresa_contratista(string? pais)
     {
-        var soloNacionales = _centro.AnadirRequisito(Tipo(), null, Basicos with { SePideA = DestinatarioRequisito.Nacionales });
+        var requisito = _centro.AnadirRequisito(Tipo(), null,
+            Basicos with { SePideA = DestinatarioRequisito.Nacionales, TiposContratacion = TiposContratacion.CuentaAjena });
+        var capa = EnCapa(_centro, requisito);
 
-        Resolver([EnCapa(_centro, soloNacionales)], pais: "PT").Should().ContainSingle("en el Trabajador decide TiposContratacion");
+        Resolver([capa], pais: pais, tipoContratacion: TipoContratacion.CuentaAjena).Should().ContainSingle();
+        Resolver([capa], pais: pais, tipoContratacion: TipoContratacion.Extranjero).Should().BeEmpty();
     }
 
     [Fact]

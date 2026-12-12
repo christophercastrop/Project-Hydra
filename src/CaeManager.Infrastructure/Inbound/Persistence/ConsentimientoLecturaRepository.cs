@@ -15,12 +15,18 @@ public class ConsentimientoLecturaRepository(CaeManagerDbContext dbContext) : IC
     public Task<ConsentimientoLecturaDocumental?> ObtenerConsentimientoSinRevocarAsync(CancellationToken cancellationToken = default) =>
         dbContext.ConsentimientosLecturaDocumental.FirstOrDefaultAsync(c => c.RevocadoEnUtc == null, cancellationToken);
 
+    public Task<ConsentimientoLecturaDocumental?> ObtenerConsentimientoAsync(Guid consentimientoId, CancellationToken cancellationToken = default) =>
+        dbContext.ConsentimientosLecturaDocumental.FirstOrDefaultAsync(c => c.Id == consentimientoId, cancellationToken);
+
     public void AgregarConsentimiento(ConsentimientoLecturaDocumental consentimiento) =>
         dbContext.ConsentimientosLecturaDocumental.Add(consentimiento);
 
     public Task<RevocacionLecturaTenantTce?> ObtenerRevocacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default) =>
         dbContext.RevocacionesLecturaTenantTce.FirstOrDefaultAsync(
             r => r.TenantTceId == tenantTceId && r.RestablecidaEnUtc == null, cancellationToken);
+
+    public Task<RevocacionLecturaTenantTce?> ObtenerRevocacionAsync(Guid revocacionId, CancellationToken cancellationToken = default) =>
+        dbContext.RevocacionesLecturaTenantTce.FirstOrDefaultAsync(r => r.Id == revocacionId, cancellationToken);
 
     public void AgregarRevocacion(RevocacionLecturaTenantTce revocacion) => dbContext.RevocacionesLecturaTenantTce.Add(revocacion);
 

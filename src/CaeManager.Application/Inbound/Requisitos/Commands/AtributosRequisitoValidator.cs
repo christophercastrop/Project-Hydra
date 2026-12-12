@@ -18,7 +18,7 @@ public class AtributosRequisitoValidator : AbstractValidator<AtributosRequisito>
     {
         RuleFor(a => a.Origen).IsInEnum();
         RuleFor(a => a.ModoVigencia).IsInEnum();
-        // shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista sigue vigente (decisión 2026-11-17)
+        // SePideA se valida también para el Trabajador, aunque su modalidad de contratación determine los requisitos.
         RuleFor(a => a.SePideA).IsInEnum();
         RuleFor(a => a.AmbitoDocumento).IsInEnum();
         RuleFor(a => a.VigenciaMeses).InclusiveBetween(1, AtributosRequisito.VigenciaMaximaMeses).When(a => a.VigenciaMeses is not null);

@@ -11,10 +11,22 @@ public interface IConsentimientoLecturaRepository
     /// <summary>El consentimiento sin revocar del Tenant activo, o null. Hay como mucho uno (índice único filtrado).</summary>
     Task<ConsentimientoLecturaDocumental?> ObtenerConsentimientoSinRevocarAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// El consentimiento con ese id, revocado o no, o null si no existe en el Tenant activo. El de otro Tenant también da
+    /// null (filtro de Tenant y RLS): para quien pregunta es indistinguible de un id inventado.
+    /// </summary>
+    Task<ConsentimientoLecturaDocumental?> ObtenerConsentimientoAsync(Guid consentimientoId, CancellationToken cancellationToken = default);
+
     void AgregarConsentimiento(ConsentimientoLecturaDocumental consentimiento);
 
     /// <summary>La revocación vigente (sin restablecer) para ese Tenant TCE, o null. Hay como mucho una por par.</summary>
     Task<RevocacionLecturaTenantTce?> ObtenerRevocacionVigenteAsync(Guid tenantTceId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// La revocación con ese id, vigente o restablecida, o null si no existe en el Tenant activo. La de otro Tenant también
+    /// da null (filtro de Tenant y RLS).
+    /// </summary>
+    Task<RevocacionLecturaTenantTce?> ObtenerRevocacionAsync(Guid revocacionId, CancellationToken cancellationToken = default);
 
     void AgregarRevocacion(RevocacionLecturaTenantTce revocacion);
 

@@ -64,7 +64,8 @@ public class AnadirActividadContratoCommandHandler(
         // rechazada no queda pendiente para el siguiente guardado del circuito.
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
-            var contrato = await contratos.ObtenerPorIdAsync(request.ContratoAccesoId, ct);
+            // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
+            var contrato = await contratos.ObtenerBloqueandoCierreAsync(request.ContratoAccesoId, ct);
             if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
                 return Result.Fallo(ContratoAccesoErrores.NoEncontrado);
             if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)

@@ -169,8 +169,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         primera["Consentimientos sin revocar"].Should().Be(
             Enumerable.Range(0, PerfilVolumenInbound.TenantsTec).Count(PerfilVolumenInbound.ConsentimientoVigente));
         primera["Confirmaciones del Tenant TCE"].Should().Be(PerfilVolumenInbound.TenantsTec);
-        primera["Autorizaciones M1"].Should().Be(PerfilVolumenInbound.ContratosLeidos,
-            "una M1 por contrato de cada Tenant TEC con el consentimiento vigente: lo que el menú y Requerimientos del Tenant TEC leen hasta B-09b; no da lectura");
+        primera["Autorizaciones M1"].Should().Be(0);
+        primera["Trabajadores M1"].Should().Be(0);
         primera["Trabajadores de los Tenants TEC"].Should().Be(PerfilVolumenInbound.TenantsTec * PerfilVolumenInbound.TrabajadoresPorTec);
         var documentosDeLosTec = PerfilVolumenInbound.TenantsTec * (
             PerfilVolumenInbound.TrabajadoresPorTec * PerfilVolumenInbound.TiposDeTrabajador.Count + PerfilVolumenInbound.TiposDeEmpresa.Count);
@@ -190,67 +190,48 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
     }
 
     [Fact]
-    public async Task Cada_autorizacion_M1_va_al_Tenant_TCE_de_su_contrato_con_los_Trabajadores_que_el_plan_le_asigna()
+    public async Task Cada_contrato_conserva_las_asignaciones_del_plan_en_su_Centro_sin_autorizaciones_M1()
     {
         var tce = fixture.Siembra.TenantTceId;
         var contratos = await EnTenantAsync(tce, db => db.ContratosAcceso
             .Where(c => c.Notas != null && c.Notas.StartsWith(PerfilVolumenInbound.PrefijoDeNotas) && c.TenantContratistaId != null)
-            .Select(c => new { c.Id, Notas = c.Notas!, c.TenantId, c.TenantContratistaId })
+            .Select(c => new { c.Id, c.CentroId, Notas = c.Notas!, c.TenantId, c.TenantContratistaId })
             .ToListAsync());
         contratos.Should().HaveCount(PerfilVolumenInbound.Contratos.Count, "el plan siembra un contrato por entrada");
         contratos.Should().OnlyContain(c => c.TenantId == tce, "el contrato es del Tenant TCE, que es el destinatario de la lectura");
 
-        var autorizacionesTotales = 0;
         for (var indice = 0; indice < fixture.Siembra.TenantsTecIds.Count; indice++)
         {
             var tec = fixture.Siembra.TenantsTecIds[indice];
             var esperados = PerfilVolumenInbound.Contratos.Where(c => c.Tec == indice).ToList();
 
-            var (autorizaciones, asignados, dniPorTrabajador) = await EnTenantAsync(tec, async db => (
-                await db.AutorizacionesLecturaDocumental
-                    .Select(a => new { a.Id, a.TenantId, a.TenantDestinatarioId, a.ContratoAccesoId })
-                    .ToListAsync(),
-                await db.AutorizacionesLecturaTrabajadores
-                    .Select(t => new { t.AutorizacionId, t.TrabajadorId, t.TenantId })
-                    .ToListAsync(),
-                await db.Trabajadores.Where(t => t.Dni != null).ToDictionaryAsync(t => t.Id, t => t.Dni!)));
-
-            if (!PerfilVolumenInbound.ConsentimientoVigente(indice))
+            var (asignados, dniPorTrabajador) = await EnTenantAsync(tec, async db =>
             {
-                autorizaciones.Should().BeEmpty($"el Tenant TEC {indice} revocó su consentimiento y no conserva la M1 que lee el menú");
-                asignados.Should().BeEmpty();
-                continue;
-            }
-
-            autorizaciones.Should().HaveCount(esperados.Count, $"una M1 por contrato del Tenant TEC {indice}");
-            autorizaciones.Should().OnlyContain(a => a.TenantId == tec, "la M1 es del Tenant TEC que concede");
-            autorizaciones.Should().OnlyContain(a => a.TenantDestinatarioId == tce, "el destinatario de la lectura es el Tenant TCE");
-            asignados.Should().OnlyContain(a => a.TenantId == tec);
+                (await db.AutorizacionesLecturaDocumental.AnyAsync()).Should().BeFalse();
+                (await db.AutorizacionesLecturaTrabajadores.AnyAsync()).Should().BeFalse();
+                return (
+                    await db.AsignacionesTrabajadorContratoAcceso.Where(a => a.RetiradaEnUtc == null).ToListAsync(),
+                    await db.Trabajadores.Where(t => t.Dni != null).ToDictionaryAsync(t => t.Id, t => t.Dni!));
+            });
+            asignados.Should().OnlyContain(a => a.TenantId == tec && a.TenantTceId == tce);
 
             foreach (var esperado in esperados)
             {
                 var contrato = contratos.Single(c => c.Notas == PerfilVolumenInbound.NotasDelContrato(esperado.Indice));
                 contrato.TenantContratistaId.Should().Be(tec, "el contrato del plan es del Tenant TEC que lo cita");
 
-                var autorizacion = autorizaciones.Should().ContainSingle(a => a.ContratoAccesoId == contrato.Id,
-                    $"la M1 del contrato {esperado.Indice} apunta a su contrato del Tenant TCE").Subject;
-                autorizacion.TenantDestinatarioId.Should().Be(contrato.TenantId, "el destinatario es el Tenant TCE dueño del contrato");
-
                 var dniEsperados = esperado.Trabajadores
                     .Select(k => DatosPruebaSeeder.GenerarDniValido(PerfilVolumenInbound.SemillaDni(indice, k)))
                     .Order(StringComparer.Ordinal).ToList();
                 var dniAsignados = asignados
-                    .Where(a => a.AutorizacionId == autorizacion.Id)
+                    .Where(a => a.ContratoAccesoId == contrato.Id && a.CentroId == contrato.CentroId)
                     .Select(a => dniPorTrabajador[a.TrabajadorId])
                     .Order(StringComparer.Ordinal).ToList();
-                dniAsignados.Should().Equal(dniEsperados, $"la M1 del contrato {esperado.Indice} lleva exactamente los Trabajadores que el plan le asigna");
+                dniAsignados.Should().Equal(dniEsperados, $"el contrato {esperado.Indice} conserva los Trabajadores del plan en su Centro");
             }
 
             asignados.Should().HaveCount(esperados.Sum(c => c.Trabajadores.Count));
-            autorizacionesTotales += autorizaciones.Count;
         }
-
-        autorizacionesTotales.Should().Be(PerfilVolumenInbound.ContratosLeidos);
     }
 
     [Fact]
@@ -427,6 +408,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         recuentos["Confirmaciones del Tenant TCE"] = 0;
         recuentos["Asignaciones vigentes"] = 0;
         recuentos["Autorizaciones M1"] = 0;
+        recuentos["Trabajadores M1"] = 0;
         recuentos["Empresas de los Tenants TEC"] = 0;
         recuentos["Trabajadores de los Tenants TEC"] = 0;
         recuentos["Documentos de los Tenants TEC"] = 0;
@@ -442,6 +424,7 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
             recuentos["Asignaciones vigentes"] += await EnTenantAsync(
                 tec, db => db.AsignacionesTrabajadorContratoAcceso.CountAsync(a => a.TenantTceId == tce && a.RetiradaEnUtc == null));
             recuentos["Autorizaciones M1"] += await EnTenantAsync(tec, db => db.AutorizacionesLecturaDocumental.CountAsync());
+            recuentos["Trabajadores M1"] += await EnTenantAsync(tec, db => db.AutorizacionesLecturaTrabajadores.CountAsync());
             recuentos["Empresas de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Empresas.CountAsync());
             recuentos["Trabajadores de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Trabajadores.CountAsync());
             recuentos["Documentos de los Tenants TEC"] += await EnTenantAsync(tec, db => db.Documentos.CountAsync());

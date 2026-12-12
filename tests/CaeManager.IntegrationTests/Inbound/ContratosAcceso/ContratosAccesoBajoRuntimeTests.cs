@@ -3,10 +3,12 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
+using CaeManager.Application.Inbound.Requisitos.Queries;
 using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
@@ -60,7 +62,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
             var cliente = Empresa.CrearComoCliente("Cliente empresarial titular", "B10380186", false, null, null);
             var otroCliente = Empresa.CrearComoCliente("Otro Cliente empresarial", "B10380202", false, null, null);
             var contratista = new Empresa("Empresa contratista", "B10380194");
-            var segunda = new Empresa("Segunda Empresa contratista", "B10380210");
+            // Contraparte libre (EsPropia = false): una Empresa propia nunca es elegible como Empresa contratista.
+            var segunda = Empresa.CrearComoContraparte("Segunda Empresa contratista", "B10380210");
             contexto.Empresas.AddRange(cliente, otroCliente, contratista, segunda);
             _segundaContratista = segunda.Id;
             var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo del titular");
@@ -76,7 +79,8 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
         await using (var contexto = Contexto(_ajeno.Id))
         {
             var cliente = Empresa.CrearComoCliente("Cliente empresarial ajeno", "B10380186", false, null, null);
-            var contratista = new Empresa("Empresa contratista ajena", "B10380194");
+            // Contraparte libre: así la denegación entre Tenants la decide el Tenant, no la inelegibilidad de una Empresa propia.
+            var contratista = Empresa.CrearComoContraparte("Empresa contratista ajena", "B10380194");
             contexto.Empresas.AddRange(cliente, contratista);
             var centro = new Centro(cliente.Id, cliente.Id, "Centro de trabajo ajeno");
             contexto.Centros.Add(centro);
@@ -270,6 +274,13 @@ public partial class ContratosAccesoBajoRuntimeTests : IAsyncLifetime
                 p.EmpresaContratistaId == _contratista && p.Estado == EstadoParticipacionContrato.Activa);
         (await handler.Handle(new ObtenerContratosAccesoQuery(), CancellationToken.None))
             .Select(c => c.Id).Should().NotContain(_contratoAjeno);
+
+        // El uso de plantillas: las lecturas en lote de Actividades no anuladas y de riesgos Validados de los contratos
+        // visibles (Contains sobre la lista de Id y Distinct) van a PostgreSQL bajo el runtime.
+        var deCentro = new PlantillaRequisitosResumenDto(Guid.NewGuid(), TipoPlantillaRequisitos.DeCentro, _centro, true, 0, Guid.NewGuid());
+        var conUso = await handler.Handle(new ObtenerContratosAccesoQuery(CentroId: _centro) { Plantillas = [deCentro] }, CancellationToken.None);
+        conUso.Select(c => c.Id).Should().BeEquivalentTo([_contratoVigente, _contratoCaducado]);
+        conUso.Should().OnlyContain(c => c.PlantillaIds != null && c.PlantillaIds.SequenceEqual(new[] { deCentro.Id }));
 
         var porId = await new ObtenerContratoAccesoPorIdQueryHandler(contexto, alcance, new PoliticaNotaInterna(usuario, new SesionPrivilegiadaAusente(), tenant), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerContratoAccesoPorIdQuery(_contratoVigente), CancellationToken.None);

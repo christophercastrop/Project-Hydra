@@ -33,6 +33,12 @@ namespace CaeManager.Application.Common;
 public static class CriterioDePapel
 {
     /// <summary>
+    /// Texto del rechazo de un comando de Valida fuera de un contexto de Valida. Lo reutiliza la puerta por producto de
+    /// Inbound (<c>Inbound.Comercial.PuertaLineaInboundBehavior</c>) cuando el Tenant activo no tiene Valida contratado.
+    /// </summary>
+    public const string MensajeContextoNoEsDeValida = "Esta acción es de Valida y el contexto actual no es de Valida.";
+
+    /// <summary>
     /// Rechazo por papel activo o vigencia de la Asignación de Operación. Lo consultan la guarda del pipeline y el endpoint
     /// de importación de Empresas contratistas de Inbound antes de analizar el XLSX.
     /// </summary>
@@ -49,7 +55,7 @@ public static class CriterioDePapel
                 "Autorizacion.ComandoInboundFueraDePapel",
                 papel == PapelActivo.Outbound
                     ? "Esta acción es de Valida y estás trabajando en Acredita. Cambia a Valida en el selector."
-                    : "Esta acción es de Valida y el contexto actual no es de Valida.");
+                    : MensajeContextoNoEsDeValida);
 
         if (!esInbound && papel == PapelActivo.Inbound && !esAutoservicio)
             return Error.Crear(

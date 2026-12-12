@@ -81,7 +81,8 @@ public class MarcarNoAplicaRequisitoCommandHandler(
 
     private async Task<Result<Guid>> MarcarAsync(MarcarNoAplicaRequisitoCommand request, CancellationToken cancellationToken)
     {
-        var contrato = await contratos.ObtenerPorIdAsync(request.ContratoAccesoId, cancellationToken);
+        // Bloqueado frente al cierre hasta el COMMIT: un cierre en curso se espera y entonces el contrato se lee cerrado.
+        var contrato = await contratos.ObtenerBloqueandoCierreAsync(request.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo<Guid>(ContratoAccesoErrores.NoEncontrado);
         if (contrato.EstadoEfectivo is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado)

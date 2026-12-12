@@ -33,6 +33,12 @@ public class RetirarTrabajadorContratoAccesoCommandValidator : AbstractValidator
 /// (filtro de Tenant y RLS): la de otro Tenant no existe para él y responde lo mismo que una inexistente. Retirar no exige que
 /// el contrato siga vinculado ni vigente: quitar lectura siempre se puede. El disparador de inmutabilidad (una retirada, una
 /// vez) cierra la carrera entre dos retiradas.
+/// <para>
+/// La retirada toma, dentro de su transacción y antes de guardar, el cerrojo exclusivo de la pareja contrato y Trabajador
+/// (<see cref="IDecisionesTenantTecRepository.BloquearAsignacionParaRetirarAsync"/>). La emisión y la regeneración de la
+/// credencial de acceso del Tenant TCE toman el mismo cerrojo compartido y comprueban la asignación después: o la credencial
+/// espera a que la retirada se confirme y la ve, o la retirada espera a que la credencial se guarde.
+/// </para>
 /// </summary>
 public class RetirarTrabajadorContratoAccesoCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -42,6 +48,7 @@ public class RetirarTrabajadorContratoAccesoCommandHandler(
     ITenantActual tenantActual,
     IAdministradorDelTenantPropietario administradorDelTenant,
     IDecisionesTenantTecRepository repositorio,
+    ITransaccionDeComando transaccion,
     IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios,
     TimeProvider reloj)
@@ -54,32 +61,37 @@ public class RetirarTrabajadorContratoAccesoCommandHandler(
         if (autoridad.EsFallido)
             return Result.Fallo(autoridad.Error);
 
-        var asignacion = await repositorio.ObtenerAsignacionPorIdAsync(request.AsignacionId, cancellationToken);
-        if (asignacion is null)
-            return Result.Fallo(DecisionesTenantTecErrores.AsignacionNoEncontrada);
-        if (!asignacion.EstaVigente)
-            return Result.Fallo(DecisionesTenantTecErrores.YaRetirada);
+        // La asignación se lee dentro: ITransaccionDeComando puede repetir la operación, y Retirar cambia la fila leída.
+        return await transaccion.EjecutarAsync(async ct =>
+        {
+            var asignacion = await repositorio.ObtenerAsignacionPorIdAsync(request.AsignacionId, ct);
+            if (asignacion is null)
+                return Result.Fallo(DecisionesTenantTecErrores.AsignacionNoEncontrada);
+            if (!asignacion.EstaVigente)
+                return Result.Fallo(DecisionesTenantTecErrores.YaRetirada);
 
-        try
-        {
-            asignacion.Retirar(autoridad.Valor, reloj.GetUtcNow().UtcDateTime);
-        }
-        catch (ArgumentException ex)
-        {
-            return Result.Fallo(DecisionesTenantTecErrores.Invalido(ex.Message));
-        }
+            await repositorio.BloquearAsignacionParaRetirarAsync(asignacion.ContratoAccesoId, asignacion.TrabajadorId, ct);
+            try
+            {
+                asignacion.Retirar(autoridad.Valor, reloj.GetUtcNow().UtcDateTime);
+            }
+            catch (ArgumentException ex)
+            {
+                return Result.Fallo(DecisionesTenantTecErrores.Invalido(ex.Message));
+            }
 
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException excepcion) when (ConsentimientoLecturaErrores.EsCarrera(excepcion))
-        {
-            // Dos retiradas a la vez: el disparador asignacion_trabajador_contrato_inmutable deja pasar una.
-            descarteCambios.DescartarCambiosPendientes();
-            return Result.Fallo(DecisionesTenantTecErrores.YaRetirada);
-        }
+            try
+            {
+                await unitOfWork.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException excepcion) when (ConsentimientoLecturaErrores.EsCarrera(excepcion))
+            {
+                // Dos retiradas a la vez: el disparador asignacion_trabajador_contrato_inmutable deja pasar una.
+                descarteCambios.DescartarCambiosPendientes();
+                return Result.Fallo(DecisionesTenantTecErrores.YaRetirada);
+            }
 
-        return Result.Exito();
+            return Result.Exito();
+        }, cancellationToken);
     }
 }

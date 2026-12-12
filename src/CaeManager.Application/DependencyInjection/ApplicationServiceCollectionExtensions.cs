@@ -238,6 +238,9 @@ public static class ApplicationServiceCollectionExtensions
         // beneficiario marcado y sin línea Outbound vigente. Antes de la elevación a cae_app_aprovisionamiento, que no ve
         // la línea.
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(LimiteTenantTecBehavior<,>));
+        // La puerta por producto de Inbound (ADR-013 N-5, R2-02), por la misma razón que el límite de arriba: después del
+        // papel, un IComandoInbound sin línea Inbound vigente en el Tenant activo no llega al handler. Antes de la elevación.
+        services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(Inbound.Comercial.PuertaLineaInboundBehavior<,>));
         // El ámbito de petición de Inbound (B-03), dentro de la guarda: con papel Inbound, AlcanceDatosService solo da alcance
         // dentro de una petición de Inbound; los lectores de otros módulos siguen en alcance cero.
         services.AddTransient(typeof(MediatR.IPipelineBehavior<,>), typeof(AmbitoInboundBehavior<,>));

@@ -64,7 +64,7 @@ public static class ReferenciaVinculo
 /// Primero se averigua, sin rastrear, la Empresa contratista del contrato visible (no cambia nunca: solo la fija
 /// <see cref="ContratoAcceso.Crear"/>). Después, con esa Empresa bloqueada (<see cref="IBloqueoEmpresaContratistaDelAtajo"/>),
 /// se invalida el alcance memoizado y se vuelve a leer todo lo que decide: el contrato, su cartera, «ya vinculado», la
-/// Version y la referencia vigente. Si la referencia dejó de estar vigente mientras se esperaba el bloqueo, la respuesta es
+/// Version, que el contrato siga abierto (<see cref="ContratoAcceso.EstaAbierto"/>, R3-02) y la referencia vigente. Si la referencia dejó de estar vigente mientras se esperaba el bloqueo, la respuesta es
 /// <see cref="SinReferencia"/>, la misma que sin referencia: la pantalla la lleva a la búsqueda por CIF.
 /// </para>
 /// </summary>
@@ -112,6 +112,12 @@ public class VincularComoEnContratoCommandHandler(
             return Result.Fallo(VinculoTenantContratistaErrores.YaVinculado);
         if (ConcurrenciaOptimista.Verificar(contrato, request.Version, "este contrato de acceso") is { } conflicto)
             return Result.Fallo(conflicto);
+        // R3-02: Chris prohibió el 2026-12-10 vincular por CIF un contrato Cancelado o Finalizado, y la coordinación lo
+        // extendió al atajo el 2026-12-11 porque comparten causa (auditoría Inbound multi-Tenant, R3-02); la pantalla ya
+        // solo ofrece Vincular a un contrato abierto. Mismo predicado y mismo error que el vínculo por CIF; leído con la Empresa bloqueada, y un cierre concurrente renueva la Version, que el
+        // guardado de EF comprueba.
+        if (!contrato.EstaAbierto)
+            return Result.Fallo(VinculoTenantContratistaErrores.ContratoCerrado);
 
         // Leída después del bloqueo: una referencia que se finalizó y un CIF que se corrigió mientras se esperaba ya no valen.
         var referencia = await ReferenciaVinculo.MasRecienteAsync(

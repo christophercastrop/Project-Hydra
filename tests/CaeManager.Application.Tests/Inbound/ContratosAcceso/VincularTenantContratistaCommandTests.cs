@@ -133,6 +133,63 @@ public class VincularTenantContratistaCommandTests
         vinculo.Llamadas.Should().Equal((_contrato.Id, _contrato.Version));
     }
 
+    /// <summary>
+    /// R3-02 (Chris, 2026-12-10): un contrato Cancelado o Finalizado no se vincula por CIF, tampoco el Suspendido finalizado,
+    /// que se muestra Finalizado. Se responde antes de llamar a la función: ni coteja ni cuenta para los límites.
+    /// </summary>
+    [Theory]
+    [InlineData("Finalizado")]
+    [InlineData("Cancelado")]
+    [InlineData("SuspendidoFinalizado")]
+    public async Task Un_contrato_cerrado_no_se_vincula_ni_llama_a_la_funcion(string caso)
+    {
+        var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
+        var cierre = new DateOnly(2026, 6, 1);
+        switch (caso)
+        {
+            case "Finalizado":
+                _contrato.Finalizar(cierre, cierre);
+                break;
+            case "Cancelado":
+                _contrato.Cancelar(new DateOnly(2026, 2, 1), tieneActividad: false);
+                break;
+            default:
+                _contrato.Suspender();
+                _contrato.Finalizar(cierre, cierre);
+                break;
+        }
+
+        var resultado = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        resultado.Error.Should().Be(VinculoTenantContratistaErrores.ContratoCerrado);
+        resultado.Error.Codigo.Should().Be("ContratoAcceso.YaCerrado");
+        vinculo.Llamadas.Should().BeEmpty("un contrato cerrado no coteja ni gasta límites");
+    }
+
+    [Theory]
+    [InlineData("PendienteDeConfirmar")]
+    [InlineData("Activo")]
+    [InlineData("Suspendido")]
+    public async Task Un_contrato_abierto_sin_vincular_llega_a_la_funcion(string caso)
+    {
+        var vinculo = new VinculoFalso(ResultadoVinculoPorCif.Vinculado);
+        var contrato = _contrato;
+        if (caso == "PendienteDeConfirmar")
+        {
+            contrato = ContratoAcceso.Crear(_clienteEmpresarial, Guid.NewGuid(), _empresaContratista, new DateOnly(2026, 3, 1), null, null,
+                pendienteDeConfirmar: true);
+            _repositorio.Agregar(contrato);
+        }
+        else if (caso == "Suspendido")
+            contrato.Suspender();
+
+        var resultado = await PorCif(vinculo).Handle(new VincularTenantContratistaCommand(contrato.Id, contrato.Version), CancellationToken.None);
+
+        contrato.EstadoEfectivo.ToString().Should().Be(caso);
+        resultado.EsExitoso.Should().BeTrue();
+        vinculo.Llamadas.Should().Equal((contrato.Id, contrato.Version));
+    }
+
     [Fact]
     public async Task Ya_vinculado_con_otra_Version_es_ya_vinculado_y_no_conflicto()
     {
@@ -165,6 +222,53 @@ public class VincularTenantContratistaCommandTests
         _contrato.TenantContratistaId.Should().Be(reciente, "maqueta de Vincular, n.º 3: con varios contratos, el más reciente");
         _elegibilidad.Consultas.Should().Equal(referencia.Id);
         _unitOfWork.VecesGuardado.Should().Be(1);
+    }
+
+    /// <summary>
+    /// R3-02 en el atajo (extensión de la coordinación del 2026-12-11 de la decisión de Chris sobre el CIF): con una referencia vigente y elegible, el atajo tampoco vincula un
+    /// contrato Cancelado o Finalizado, ni el Suspendido finalizado; el mismo error que el vínculo por CIF, sin consultar la
+    /// elegibilidad ni guardar. Control: el Suspendido sin cierre se vincula.
+    /// </summary>
+    [Theory]
+    [InlineData("Finalizado", false)]
+    [InlineData("Cancelado", false)]
+    [InlineData("SuspendidoFinalizado", false)]
+    [InlineData("Suspendido", true)]
+    public async Task El_atajo_no_vincula_un_contrato_cerrado(string caso, bool abierto)
+    {
+        var tenantTec = Guid.NewGuid();
+        Contrato(_empresaContratista, tenantTec, new DateOnly(2026, 1, 1));
+        var cierre = new DateOnly(2026, 6, 1);
+        switch (caso)
+        {
+            case "Finalizado":
+                _contrato.Finalizar(cierre, cierre);
+                break;
+            case "Cancelado":
+                _contrato.Cancelar(new DateOnly(2026, 2, 1), tieneActividad: false);
+                break;
+            case "SuspendidoFinalizado":
+                _contrato.Suspender();
+                _contrato.Finalizar(cierre, cierre);
+                break;
+            default:
+                _contrato.Suspender();
+                break;
+        }
+
+        var resultado = await Atajo().Handle(new VincularComoEnContratoCommand(_contrato.Id, _contrato.Version), CancellationToken.None);
+
+        if (abierto)
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            _contrato.TenantContratistaId.Should().Be(tenantTec);
+            return;
+        }
+
+        resultado.Error.Should().Be(VinculoTenantContratistaErrores.ContratoCerrado);
+        _contrato.TenantContratistaId.Should().BeNull();
+        _elegibilidad.Consultas.Should().BeEmpty();
+        _unitOfWork.VecesGuardado.Should().Be(0);
     }
 
     [Fact]

@@ -1,6 +1,8 @@
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.InformacionCentro;
 using CaeManager.Infrastructure.FileStorage;
 using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Web.Documentos;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,11 +11,10 @@ using Microsoft.Extensions.Options;
 namespace CaeManager.Web.Tests;
 
 /// <summary>
-/// <see cref="DiskFileStorageService.GuardarContenidoReservadoAsync"/> con el presupuesto saturado (revisión Codex de la #439):
-/// varios formularios retienen su PDF con su reserva y uno de ellos lo publica conservando la suya. Por
-/// <see cref="DiskFileStorageService.GuardarAsync"/> el almacén copia el PDF y pide tres veces su tamaño, con espera; por la vía
-/// del contenido reservado lo cifra sin copiarlo, pide dos veces y no espera. En los dos casos el PDF de quien publica y su
-/// reserva quedan como estaban: el invariante de la #442 (nunca hay bytes retenidos sin reserva) no depende del almacén.
+/// Con el presupuesto saturado, Información del Centro hace crecer la reserva del PDF hasta el cifrado al publicar
+/// (<see cref="FlujoConReservaDeGuardado.Prestar"/>) y la presta al almacén con él. Si solo se reservó el claro, el guardado con
+/// <see cref="DiskFileStorageService.GuardarContenidoReservadoAsync"/> necesita cubrir además el cifrado.
+/// En ambos casos quien llama conserva el PDF y la reserva.
 /// </summary>
 public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
 {
@@ -59,6 +60,125 @@ public sealed class DiskFileStorageServiceContenidoReservadoTests : IDisposable
         var contenido = new byte[Pdf];
         Random.Shared.NextBytes(contenido);
         return contenido;
+    }
+
+    [Fact]
+    public async Task La_lectura_y_el_guardado_comparten_una_reserva_que_crece_al_publicar()
+    {
+        var presupuesto = new PresupuestoAnotado(PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200)));
+        var servicio = Servicio(presupuesto);
+        var pdf = PdfDelMaximo();
+        "%PDF-1.4"u8.CopyTo(pdf);
+        var archivo = new ArchivoNavegadorFalso("normas.pdf", pdf);
+        var pico = 3L * pdf.Length + 4096;
+        using (var lectura = await ArchivoSubidoReservado.LeerAsync(archivo, presupuesto))
+        {
+            lectura.Reserva.Bytes.Should().Be(pdf.Length, "mientras el PDF espera en el formulario solo se retiene el PDF");
+            // Otros formularios ocupan todo menos lo justo para que esta reserva crezca hasta el cifrado.
+            using var resto = await presupuesto.Interno.ReservarAsync(presupuesto.Maximo - pico);
+            var publicado = await ArchivosInformacionCentro.GuardarSiEsValidoAsync(
+                lectura.Contenido, archivo.Name, _tenant, servicio, lectura.Reserva, CancellationToken.None);
+
+            publicado.Should().NotBeNull();
+            publicado!.HuellaSha256.Should().Be(ArchivosInformacionCentro.Huella(pdf));
+            FicherosEnDisco().Should().ContainSingle();
+            presupuesto.ConEspera.Should().Be(1, "solo se pide la reserva de la lectura");
+            presupuesto.SinEspera.Should().BeEmpty("el cifrado lo cubre la misma reserva, que crece; no se pide otra");
+            // Creció justo hasta el pico (con un byte menos falla: ver Sin_hueco_para_crecer_…) y, terminada la escritura
+            // cifrada, el suplemento se devuelve: no se retiene mientras el Command confirma (Codex, #534 ronda 1).
+            lectura.Reserva.Bytes.Should().Be(pdf.Length, "tras GuardarAsync la reserva vuelve a cubrir solo el PDF");
+            presupuesto.Interno.Reservado.Should().Be(presupuesto.Maximo - pico + pdf.Length,
+                "el almacén no devuelve la reserva prestada: el PDF sigue siendo de quien lo subió");
+            lectura.Contenido.AsSpan().SequenceEqual(pdf).Should().BeTrue();
+        }
+        presupuesto.Interno.Reservado.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_cancelar_o_fallar_la_escritura_solo_quien_subio_el_PDF_devuelve_la_reserva(bool cancelar)
+    {
+        var presupuesto = new PresupuestoAnotado(PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200)));
+        var servicio = Servicio(presupuesto);
+        var pdf = "%PDF-1.4 contenido"u8.ToArray();
+        var archivo = new ArchivoNavegadorFalso("normas.pdf", pdf);
+        if (!cancelar)
+            await File.WriteAllBytesAsync(Path.Combine(_ruta, _tenant.ToString("N")), [0]);
+
+        using (var lectura = await ArchivoSubidoReservado.LeerAsync(archivo, presupuesto))
+        {
+            var guardar = FluentActions.Awaiting(() => ArchivosInformacionCentro.GuardarSiEsValidoAsync(
+                lectura.Contenido, archivo.Name, _tenant, servicio, lectura.Reserva, new CancellationToken(cancelar)));
+            if (cancelar)
+                await guardar.Should().ThrowAsync<OperationCanceledException>();
+            else
+                await guardar.Should().ThrowAsync<IOException>();
+
+            presupuesto.ConEspera.Should().Be(1);
+            presupuesto.SinEspera.Should().BeEmpty();
+            lectura.Reserva.Bytes.Should().Be(pdf.Length, "también si la escritura falla, el suplemento del cifrado se devuelve");
+            lectura.Contenido.Should().Equal(pdf);
+        }
+        presupuesto.Interno.Reservado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Una_reserva_que_solo_cubre_el_claro_no_autoriza_el_cifrado()
+    {
+        var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200));
+        var pdf = "%PDF-1.4 contenido"u8.ToArray();
+        using var reserva = await presupuesto.ReservarAsync(pdf.Length);
+        using var flujo = new FlujoConReservaDeGuardado(pdf, reserva);
+        await FluentActions.Awaiting(() => Servicio(presupuesto).GuardarAsync(flujo, "normas.pdf"))
+            .Should().ThrowAsync<InvalidOperationException>();
+        FicherosEnDisco().Should().BeEmpty();
+        presupuesto.Reservado.Should().Be(pdf.Length);
+    }
+
+    /// <summary>
+    /// Presupuesto justo: falta un byte para que la reserva del PDF crezca hasta el cifrado. La publicación falla en el acto
+    /// con <see cref="PresupuestoMemoriaAgotadoException"/> (el aviso de «vuelve a intentarlo»), no escribe nada y la reserva
+    /// queda en el PDF, como estaba (decisión de la coordinadora, 2026-12-12).
+    /// </summary>
+    [Fact]
+    public async Task Sin_hueco_para_crecer_la_publicacion_falla_y_la_reserva_sigue_cubriendo_solo_el_PDF()
+    {
+        var presupuesto = new PresupuestoAnotado(PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200)));
+        var servicio = Servicio(presupuesto);
+        var pdf = PdfDelMaximo();
+        "%PDF-1.4"u8.CopyTo(pdf);
+        var archivo = new ArchivoNavegadorFalso("normas.pdf", pdf);
+        var pico = 3L * pdf.Length + 4096;
+        using (var lectura = await ArchivoSubidoReservado.LeerAsync(archivo, presupuesto))
+        {
+            using var resto = await presupuesto.Interno.ReservarAsync(presupuesto.Maximo - pico + 1);
+
+            await FluentActions.Awaiting(() => ArchivosInformacionCentro.GuardarSiEsValidoAsync(
+                    lectura.Contenido, archivo.Name, _tenant, servicio, lectura.Reserva, CancellationToken.None))
+                .Should().ThrowAsync<PresupuestoMemoriaAgotadoException>();
+
+            FicherosEnDisco().Should().BeEmpty();
+            lectura.Reserva.Bytes.Should().Be(pdf.Length, "la reserva no crece a medias");
+            presupuesto.Interno.Reservado.Should().Be(pdf.Length + presupuesto.Maximo - pico + 1);
+            presupuesto.SinEspera.Should().BeEmpty();
+            presupuesto.ConEspera.Should().Be(1, "crecer no espera hueco");
+            lectura.Contenido.AsSpan().SequenceEqual(pdf).Should().BeTrue();
+        }
+        presupuesto.Interno.Reservado.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Un_flujo_ya_leido_en_parte_no_autoriza_el_cifrado()
+    {
+        var presupuesto = PresupuestoAlMinimo(TimeSpan.FromMilliseconds(200));
+        var pdf = "%PDF-1.4 contenido"u8.ToArray();
+        using var reserva = await presupuesto.ReservarAsync(FlujoConReservaDeGuardado.Pico(pdf.Length));
+        using var flujo = new FlujoConReservaDeGuardado(pdf, reserva) { Position = 1 };
+        await FluentActions.Awaiting(() => Servicio(presupuesto).GuardarAsync(flujo, "normas.pdf"))
+            .Should().ThrowAsync<InvalidOperationException>();
+        FicherosEnDisco().Should().BeEmpty();
+        presupuesto.Reservado.Should().Be(FlujoConReservaDeGuardado.Pico(pdf.Length));
     }
 
     [Fact]

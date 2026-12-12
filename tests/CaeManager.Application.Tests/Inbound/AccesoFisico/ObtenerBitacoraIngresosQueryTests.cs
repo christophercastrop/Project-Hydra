@@ -167,6 +167,35 @@ public class ObtenerBitacoraIngresosQueryTests
     }
 
     [Fact]
+    public async Task Las_opciones_incluyen_todas_las_entradas_visibles_sin_repetir_ni_usar_la_empresa_del_contrato()
+    {
+        var ajena = new Empresa("Montajes fuera de cartera", "B12345674");
+        var segunda = new Empresa("Montajes del Sur", "B10380228");
+        _empresas.ListaEmpresas.AddRange([segunda, ajena]);
+        _contratoA.AnadirParticipacion(segunda.Id, Dia);
+        _contratoB.AnadirParticipacion(ajena.Id, Dia);
+        // El contrato visible de _otraContratista no tiene ingresos.
+        Entrar(_contratoA, _ana, A(Dia, 10));
+        Entrar(_contratoA, _ana, A(Dia, 9));
+        Entrar(_contratoA, _luis, A(Dia, 8), empresaContratistaId: segunda.Id);
+        Entrar(_contratoB, _ana, A(Dia, 7), empresaContratistaId: ajena.Id);
+        var handler = Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteA.Id]));
+        var consulta = new ObtenerBitacoraIngresosQuery(TamanoPagina: 1);
+
+        var pagina = await handler.Handle(consulta, CancellationToken.None);
+        var opciones = await handler.Handle(consulta with { SoloOpciones = true }, CancellationToken.None);
+
+        pagina.Ingresos.Elementos.Should().ContainSingle().Which.EmpresaContratistaId.Should().Be(_contratista.Id);
+        opciones.EmpresasContratistas.Should().BeEquivalentTo(new[]
+        {
+            new OpcionFiltroBitacoraDto(_contratista.Id, _contratista.RazonSocial),
+            new OpcionFiltroBitacoraDto(segunda.Id, segunda.RazonSocial),
+        });
+        opciones.Centros.Should().ContainSingle().Which.Should().Be(new OpcionFiltroBitacoraDto(_centroA.Id, _centroA.Nombre));
+        opciones.Ingresos.Elementos.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Sin_LeerInbound_la_bitacora_sale_vacia()
     {
         Entrar(_contratoA, _ana, A(Dia, 8));
@@ -179,6 +208,19 @@ public class ObtenerBitacoraIngresosQueryTests
         bitacora.Ingresos.TotalElementos.Should().Be(0);
         bitacora.EntradasSinSalida.Should().Be(0);
         bitacora.Ingresos.Pagina.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Sin_LeerInbound_las_opciones_de_los_filtros_salen_vacias()
+    {
+        Entrar(_contratoA, _ana, A(Dia, 8));
+
+        var opciones = await new ObtenerBitacoraIngresosQueryHandler(
+                _bitacora, _contratos, _centros, _empresas, new AlcanceDatosServiceFalso(), new AutorizacionInboundSoloCon(CapacidadInbound.ControlarAcceso))
+            .Handle(new ObtenerBitacoraIngresosQuery { SoloOpciones = true }, CancellationToken.None);
+
+        opciones.Centros.Should().BeEmpty("el rol de control de acceso no tiene LeerInbound");
+        opciones.EmpresasContratistas.Should().BeEmpty();
     }
 
     [Fact]
@@ -301,15 +343,13 @@ public class ObtenerBitacoraIngresosQueryTests
     private static DateTime A(DateOnly dia, int hora, int minuto = 0) =>
         DiaDeNegocio.InicioEnUtc(dia).AddHours(hora).AddMinutes(minuto);
 
-    private static RegistroAcceso.LugarRegistroAcceso Lugar(ContratoAcceso contrato) =>
-        new(contrato.CentroId, contrato.Id, contrato.EmpresaContratistaId);
-
     private RegistroAcceso Entrar(
         ContratoAcceso contrato, Guid trabajador, DateTime ocurridoEnUtc, string nombre = "Ana Pérez",
-        DateTime? registradoEnUtc = null, Guid? tenantTec = null)
+        DateTime? registradoEnUtc = null, Guid? tenantTec = null, Guid? empresaContratistaId = null)
     {
         var registro = RegistroAcceso.Registrar(
-            TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb, Lugar(contrato),
+            TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+            new RegistroAcceso.LugarRegistroAcceso(contrato.CentroId, contrato.Id, empresaContratistaId ?? contrato.EmpresaContratistaId),
             new RegistroAcceso.Sujeto(Guid.NewGuid(), tenantTec ?? _tenantTec, trabajador, nombre),
             VeredictoRegistroAcceso.Autorizado, ocurridoEnUtc, registradoEnUtc ?? ocurridoEnUtc, Guid.NewGuid(), null, Guid.NewGuid());
         _bitacora.Lista.Add(registro);

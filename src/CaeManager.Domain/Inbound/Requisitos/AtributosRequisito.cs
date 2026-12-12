@@ -15,7 +15,7 @@ public sealed record AtributosRequisito(
     int? ToleranciaDias,
     bool BloqueaAcceso,
     string? Criterio,
-    // shortcut: SePideA queda sin leerse en el Trabajador; en la Empresa contratista sigue vigente (decisión 2026-11-17)
+    // SePideA filtra por país a la Empresa contratista. Para el Trabajador decide TiposContratacion.
     DestinatarioRequisito SePideA,
     TiposContratacion TiposContratacion,
     IReadOnlyList<string> Equivalencias,

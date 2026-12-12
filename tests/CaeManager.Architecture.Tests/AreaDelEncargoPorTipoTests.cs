@@ -109,6 +109,8 @@ namespace CaeManager.Architecture.Tests
             "AnalizarPlantillaDocumentosQuery",
             "AnalizarPlantillaMaestraQuery",
             "AsignarTrabajadorContratoAccesoCommand",
+            // Partida 1 de Inbound: la asignación en lote del drawer «Asignar Trabajadores», el área del singular.
+            "AsignarTrabajadoresContratoAccesoCommand",
             "AsignarTrabajadoresAutorizacionCommand",
             // B-29: el acuse de la Información del Centro del Tenant TEC es AutorizacionesLectura, como su lista.
             "AcusarInformacionCentroCommand",
@@ -151,6 +153,8 @@ namespace CaeManager.Architecture.Tests
             "MarcarCobroLiquidacionOperadorCaeCommand",
             "MarcarTenantAvisadoCommand",
             "ObtenerAccesosDocumentosSensiblesQuery",
+            // Partida 1 de Inbound: el detalle del contrato del Tenant TEC con sus asignaciones, el área de su Command.
+            "ObtenerAsignacionesContratoTecQuery",
             "ObtenerAuditoriaIaQuery",
             "ObtenerAuditoriaQuery",
             "ObtenerAutorizacionesLecturaQuery",

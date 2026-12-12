@@ -5,6 +5,7 @@ using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Auditoria;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using FluentValidation;
 using MediatR;
 
@@ -38,6 +39,16 @@ public class DecidirContratoAccesoTecCommandValidator : AbstractValidator<Decidi
 /// <see cref="IDecisorContratoAccesoTec"/>, y su fila de auditoría van en una sola transacción: si la auditoría no se
 /// guarda, el contrato no cambia. Si entre la lectura y la decisión otro lo decidió, la función devuelve NULL y se responde
 /// <see cref="DecisionesTenantTecErrores.ContratoNoPendiente"/> sin escribir nada.
+/// <para>
+/// <b>Regla n.º 2 (R1-05, decisión de Chris del 2026-12-10, regla de negocio):</b> con el par Tenant TEC–Tenant TCE
+/// rechazado (etiqueta heredada de la pantalla: «Cliente declinado»), el Administrador del Tenant TEC no acepta un contrato
+/// suelto: antes confirma el par Tenant TEC–Tenant TCE (<c>DecidirTenantTceCommand</c>, que al confirmar acepta los que
+/// esperan). Solo afecta a Aceptar; rechazar un contrato concreto sigue igual, y un par sin decidir no lo impide. Se
+/// comprueba aquí, dentro de la transacción y con <see cref="DecisionesTenantTecErrores.ConfirmaAntesAlCliente"/>, y la
+/// repite la función de la base (migración <c>ExigeParNoRechazadoYContratoAbiertoInbound</c>), que con el par rechazado no
+/// acepta y devuelve NULL. Si el par se rechaza entre esta lectura y la función, la función devuelve NULL y, al volver a
+/// leer el par, se responde también <see cref="DecisionesTenantTecErrores.ConfirmaAntesAlCliente"/>.
+/// </para>
 /// </summary>
 public class DecidirContratoAccesoTecCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -47,6 +58,7 @@ public class DecidirContratoAccesoTecCommandHandler(
     ITenantActual tenantActual,
     IAdministradorDelTenantPropietario administradorDelTenant,
     ILectorContratosVinculadosTec contratosVinculados,
+    IDecisionesTenantTecRepository confirmaciones,
     IDecisorContratoAccesoTec decisor,
     IRegistroAccesoDatoSensibleRepository auditoria,
     ITransaccionDeComando transaccion)
@@ -73,15 +85,23 @@ public class DecidirContratoAccesoTecCommandHandler(
             return Result.Fallo<ResultadoDecisionContratoTec>(DecisionesTenantTecErrores.ContratoNoPendiente);
 
         var decidido = ResultadoDecisionContratoTec.NadaQueDecidir;
+        var aceptar = request.Decision == DecisionContratoTec.Aceptar;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
-            decidido = await decisor.DecidirAsync(contrato.ContratoAccesoId, request.Decision == DecisionContratoTec.Aceptar, ct);
+            if (aceptar && await ParRechazadoAsync(contrato.TenantTceId, ct))
+                return Result.Fallo(DecisionesTenantTecErrores.ConfirmaAntesAlCliente);
+
+            decidido = await decisor.DecidirAsync(contrato.ContratoAccesoId, aceptar, ct);
             switch (decidido)
             {
                 case ResultadoDecisionContratoTec.DenegadoPorLaBase:
                     return Result.Fallo(DecisionesTenantTecErrores.SoloAdministradorConCuentaPropia);
                 case ResultadoDecisionContratoTec.NadaQueDecidir:
-                    return Result.Fallo(DecisionesTenantTecErrores.ContratoNoPendiente);
+                    // Si el par se rechazó entre la lectura de arriba y la función, el contrato sigue esperando: se dice el
+                    // motivo real y no «ya no espera tu respuesta».
+                    return Result.Fallo(aceptar && await ParRechazadoAsync(contrato.TenantTceId, ct)
+                        ? DecisionesTenantTecErrores.ConfirmaAntesAlCliente
+                        : DecisionesTenantTecErrores.ContratoNoPendiente);
                 default:
                     await AuditoriaDecisionContratoTec.RegistrarAsync(
                         auditoria, actorAuditoria, contrato.ContratoAccesoId, contrato.TenantTceId, decidido, ct);
@@ -93,4 +113,8 @@ public class DecidirContratoAccesoTecCommandHandler(
             ? Result.Fallo<ResultadoDecisionContratoTec>(resultado.Error)
             : Result.Exito(decidido);
     }
+
+    /// <summary>¿Tiene el Tenant TEC del contexto vigente un rechazo del par con <paramref name="tenantTceId"/>? (RLS por Tenant).</summary>
+    private async Task<bool> ParRechazadoAsync(Guid tenantTceId, CancellationToken ct) =>
+        (await confirmaciones.ObtenerConfirmacionVigenteAsync(tenantTceId, ct))?.Estado == EstadoConfirmacionTenantTce.Rechazado;
 }

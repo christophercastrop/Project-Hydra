@@ -284,6 +284,16 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
             """return await Database.SqlQuery<AsignacionIndividualConfirmada>(""")] = 1,
 
+        // Cerrojo de la pareja contrato de acceso y Trabajador: exclusivo en la retirada de la asignación (Tenant TEC) y
+        // compartido en la emisión y la regeneración de la credencial de acceso (Tenant TCE), que no puede bloquear con
+        // FOR SHARE una fila que la RLS le oculta. Mismo régimen que el candado de cartera y el de Empresa propia: solo toma
+        // pg_advisory_xact_lock o su variante compartida, no lee ni escribe filas, la clave va interpolada como parámetro y
+        // los dos llamadores exigen una transacción abierta antes de tomarlo.
+        [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
+            """? Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({clave}, 0))", cancellationToken)""")] = 1,
+        [("src/CaeManager.Infrastructure/Persistence/CaeManagerDbContext.AsignacionesConfirmadas.cs",
+            """: Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);""")] = 1,
+
         // Carné del Trabajador (AF-04): app_inbound_tec_credenciales() de la migración AnadeLecturaCredencialesTec. Las
         // credenciales son del Tenant TCE y RLS las oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del
         // contexto firmado, exige el gate D10 y no devuelve ninguna identidad de persona del Tenant TCE ni el motivo de la revocación. Sin
@@ -323,6 +333,14 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaParticipacionVigente>($"SELECT * FROM app_inbound_tec_participacion_vigente()").ToListAsync(cancellationToken);""")] = 1,
 
+        // Asignar Trabajadores del Tenant TEC (revisión Codex de la PR #483, hallazgo 1): app_inbound_tec_participacion_asignable(p_contrato)
+        // de la migración AnadeParticipacionAsignableContratosTec. Contratos y Participaciones son de los Tenants TCE y RLS los
+        // oculta a la conexión del Tenant TEC; la función toma el Tenant TEC del contexto firmado, exige la guardia de rol y de
+        // contexto y solo devuelve el id del contrato pedido si está vinculado y admite asignaciones. El id va parametrizado
+        // (interpolación de SqlQuery) y solo filtra.
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorContratosVinculadosTecEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<Guid>($"SELECT \"ContratoAccesoId\" AS \"Value\" FROM app_inbound_tec_participacion_asignable({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
+
         // Aceptar o rechazar un contrato de acceso Pendiente de confirmar (B-09b, PR 2): app_inbound_tec_decidir_contrato de
         // la misma migración. El contrato es del Tenant TCE y RLS lo oculta a la conexión del Tenant TEC; la función toma el
         // Tenant TEC y el usuario del contexto firmado, exige Administrador con cuenta del propio Tenant TEC (42501 si no) y
@@ -342,10 +360,14 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Leer las asignaciones de Trabajadores del Tenant TEC a un contrato del Tenant TCE (asignaciones confirmables, D2 y
         // D7): app_inbound_tce_asignaciones_del_contrato de AnadeAsignacionesDelContratoParaTce. Asignación y Trabajador son
         // del Tenant TEC y RLS los oculta a la conexión del Tenant TCE; la función toma el Tenant TCE del contexto firmado,
-        // exige el gate C1 a C3 del contrato y solo da el DNI de una asignación Confirmada. El contrato va interpolado como
-        // parámetro de la consulta, no como texto.
+        // exige el gate C1 a C3 del contrato y solo da el DNI de una asignación Confirmada. Desde la traza confirmada (PR 2,
+        // AnadeLecturaAsignacionesConTestigo) son dos llamadas: la reserva (app_inbound_reservar_lectura, que solo devuelve el
+        // testigo) y la v2, que solo entrega filas contra una reserva confirmada del mismo actor y contrato. El contrato y el
+        // testigo van interpolados como parámetros de la consulta, no como texto; el tipo es un literal.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs",
-            """var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
+            """var testigo = (await dbContext.Database.SqlQuery<Guid?>($"SELECT public.app_inbound_reservar_lectura('Asignaciones', {contratoAccesoId}, NULL) AS \"Value\"").ToListAsync(cancellationToken)).Single();""")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorAsignacionesContratoTceEnBase.cs",
+            """var filas = await dbContext.Database.SqlQuery<FilaAsignacion>($"SELECT * FROM public.app_inbound_tce_asignaciones_del_contrato_v2({contratoAccesoId}, {reserva})").ToListAsync(cancellationToken);""")] = 1,
 
         // Mismo patrón para las cuentas de Identity (P1-M1): con RLS en
         // AspNetUsers, el login, la 2FA, la recuperación de contraseña y la
@@ -744,6 +766,16 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // de CIF de arriba. Mismas razones: parametrizado, bajo la RLS de cae_app_runtime y
         // solo sobre una fila del Tenant activo.
         [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoEmpresaContratistaDelAtajoEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        // Asignar Trabajadores del Tenant TEC (revisión Codex de la PR #483, hallazgo 2): FOR SHARE de las filas de los
+        // Trabajadores pedidos dentro de la transacción del guardado, frente a su baja o anonimización. Mismas razones:
+        // parametrizado (el array de Ids), bajo la RLS de cae_app_runtime y solo sobre filas del Tenant activo.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/BloqueoTrabajadoresAsignablesEnBase.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        // FOR SHARE del contrato de acceso antes de leerlo en los escritores que lo exigen abierto
+        // («No aplica», ajustes de requisito y Actividades), frente al UPDATE del cierre. Mismas
+        // razones: parametrizado, bajo la RLS de cae_app_runtime y solo sobre una fila del Tenant activo.
+        // Devuelve el Id bloqueado para que, sin fila, el repositorio responda «no encontrado» en vez de
+        // devolver un contrato leído sin bloqueo.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/ContratoAccesoRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // Intento sin espera del webhook (pg_try_advisory_xact_lock): devuelve un booleano, sin filas.
         [("src/CaeManager.Infrastructure/Persistence/BloqueoSuscripcionStripe.cs", "return (await dbContext.Database.SqlQuery<bool>(")] = 1,
 
