@@ -810,11 +810,11 @@
   <data name="AsigCaben" xml:space="preserve">
     <value>Vols confirmar només les {0} assignacions que hi caben?</value>
   </data>
-  <data name="AsigFueraDeCurso" xml:space="preserve">
-    <value>Les assignacions només es mostren mentre el contracte està en curs.</value>
+  <data name="AsigFalloLecturaPrevia" xml:space="preserve">
+    <value>No hem pogut comprovar el contracte. No s’ha canviat res. Torna-ho a provar.</value>
   </data>
   <data name="AsigContextoObsoleto" xml:space="preserve">
-    <value>El context actiu ha canviat. No s’ha desat aquesta decisió. Torna a carregar la pàgina.</value>
+    <value>Has canviat d’organització o de paper. No s’ha desat aquesta decisió. Torna a carregar la pàgina.</value>
   </data>
   <data name="AsigNoGuardada" xml:space="preserve">
     <value>No hem pogut desar la decisió. No s’ha canviat res. {0}</value>
@@ -871,7 +871,10 @@
     <value>Supera el màxim del contracte</value>
   </data>
   <data name="AsigSoloLectura" xml:space="preserve">
-    <value>Només pot prendre aquesta decisió una persona amb el seu compte i permís de gestió, no en nom d’una altra ni des d’un accés de suport. Pots veure les assignacions, però no decidir-les.</value>
+    <value>Només pot prendre aquesta decisió una persona amb el seu compte i permís de gestió, no en nom d’una altra ni des d’un accés de suport.</value>
+  </data>
+  <data name="AsigPuedeVer" xml:space="preserve">
+    <value>Pots veure les assignacions, però no decidir-les.</value>
   </data>
   <data name="AsigActualizar" xml:space="preserve">
     <value>Actualitzar la llista</value>
@@ -883,10 +886,10 @@
     <value>No pots consultar les assignacions d’aquest contracte.</value>
   </data>
   <data name="AsigVacio" xml:space="preserve">
-    <value>{0} encara no ha assignat Treballadors</value>
+    <value>No hi ha assignacions per mostrar</value>
   </data>
   <data name="AsigVacioTexto" xml:space="preserve">
-    <value>Quan ho faci, apareixeran aquí perquè confirmis o rebutgis les assignacions. Fins aleshores no veus cap Treballador d’aquest contracte.</value>
+    <value>Quan hi hagi assignacions que puguis decidir, apareixeran aquí.</value>
   </data>
   <data name="AsigDecididas" xml:space="preserve">
     <value>No tens assignacions per decidir en aquest contracte.</value>

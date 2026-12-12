@@ -127,7 +127,7 @@
         {
             <p class="inbound-aviso" role="status">@Textos[Pendientes == 1 ? "AsigAvisoUna" : "AsigAviso", Pendientes] @Textos["AsigPrivacidad"]</p>
         }
-        @if (_pestanaActiva == PestanaTrabajadores && _asignaciones is not null && !VacioNoConcluyente)
+        @if (_pestanaActiva == PestanaTrabajadores && _asignaciones is { Count: > 0 })
         {
             <section class="inbound-kpis" aria-label="@Textos["AsigTitulo"]" data-pieza="kpis-contrato">
                 <div class="inbound-kpi">
@@ -191,7 +191,7 @@
             {
                 <PanelAsignacionesContrato @key="contrato.Id" Contrato="@contrato" Empresa="@EmpresaDelContrato" Centro="@_fila.CentroNombre"
                                            Filas="_asignaciones" PuedeEscribir="_puedeEscribir" ErrorCarga="_errorAsignaciones"
-                                           VacioNoConcluyente="VacioNoConcluyente" Resultado="_resultadoAsignaciones" AlDecidir="TrasDecidirAsync"
+                                           Resultado="ResultadoPanel" AlDecidir="TrasDecidirAsync"
                                            HoraLectura="@_horaAsignaciones" Actualizar="ActualizarTrabajadoresAsync" />
                 <PanelCredencialesContrato ContratoId="@contrato.Id" Empresa="@_fila.EmpresaNombre" Revision="_revisionTrabajadores" />
             }

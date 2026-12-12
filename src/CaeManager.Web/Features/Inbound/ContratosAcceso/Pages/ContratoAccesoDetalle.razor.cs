@@ -48,8 +48,11 @@ public partial class ContratoAccesoDetalle
     private IReadOnlyList<AsignacionContratoAccesoDto>? _asignaciones;
     private bool _errorAsignaciones;
     private ResultadoAsignaciones? _resultadoAsignaciones;
-    private bool VacioNoConcluyente => _asignaciones is { Count: 0 }
-        && _fila?.Contrato is not { Estado: EstadoContratoAcceso.Activo, VigenteHoy: true };
+    // El resultado de la decisión se conserva. El total solo describe la lectura visible.
+    private ResultadoAsignaciones? ResultadoPanel =>
+        _resultadoAsignaciones?.ConfirmadasEnBloque is { } cantidad && _asignaciones is { Count: > 0 }
+            ? _resultadoAsignaciones with { Avisos = [Textos["AsigBloqueConTotal", cantidad, TotalConfirmadas]] }
+            : _resultadoAsignaciones;
     private int _revisionTrabajadores;
     private int Pendientes => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar) ?? 0;
     private int Rechazadas => _asignaciones?.Count(a => a.Estado == EstadoAsignacionTrabajadorContrato.Rechazada) ?? 0;
@@ -238,6 +241,7 @@ public partial class ContratoAccesoDetalle
             var puedeEscribir = await PuedeEscribirAsync();
             IReadOnlyList<AsignacionContratoAccesoDto>? asignaciones = null;
             var errorAsignaciones = false;
+            // La consulta de asignaciones exige GestionarInbound, también para leer las filas.
             if (puedeEscribir && contrato.Vinculado)
             {
                 try
@@ -255,14 +259,6 @@ public partial class ContratoAccesoDetalle
             _actividad = actividades.TryGetValue(contrato.Id, out var actividad) ? actividad : null;
             _puedeEscribir = puedeEscribir;
             _asignaciones = asignaciones;
-            if (_resultadoAsignaciones?.ConfirmadasEnBloque is { } cantidad && asignaciones is not null && !VacioNoConcluyente)
-            {
-                _resultadoAsignaciones = _resultadoAsignaciones with
-                {
-                    Avisos = [Textos["AsigBloqueConTotal", cantidad, TotalConfirmadas]],
-                    ConfirmadasEnBloque = null,
-                };
-            }
             _errorAsignaciones = errorAsignaciones;
             _horaAsignaciones = DiaDeNegocio.AhoraEnHoraPeninsular().ToString("HH:mm");
             _revisionTrabajadores++;

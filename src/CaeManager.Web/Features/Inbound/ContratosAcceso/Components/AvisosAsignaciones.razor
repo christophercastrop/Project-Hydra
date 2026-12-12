@@ -1,3 +1,6 @@
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosContratosAcceso> Textos
+
 @if (Resultado is not null)
 {
     if (Resultado.Avisos.Count > 0)
@@ -13,8 +16,18 @@
     {
         <AvisoFormulario Mensaje="@error" EnPanel="true" />
     }
+    if (Resultado.Bloqueo == BloqueoDecision.RequiereCuentaPropia)
+    {
+        var motivo = Textos["AsigSoloLectura"].Value;
+        if (HayFilas)
+        {
+            motivo += " " + Textos["AsigPuedeVer"].Value;
+        }
+        <AvisoFormulario Mensaje="@motivo" EnPanel="true" />
+    }
 }
 
 @code {
     [Parameter] public ResultadoAsignaciones? Resultado { get; set; }
+    [Parameter] public bool HayFilas { get; set; }
 }

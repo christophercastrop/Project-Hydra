@@ -14,8 +14,10 @@ using Microsoft.JSInterop;
 
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components;
 
+public enum BloqueoDecision { Ninguno, RequiereCuentaPropia, Otro }
+
 public sealed record ResultadoAsignaciones(Guid ContratoId, IReadOnlyList<string> Avisos, IReadOnlyList<string> Errores,
-    bool SoloLectura, int? ConfirmadasEnBloque);
+    BloqueoDecision Bloqueo, int? ConfirmadasEnBloque);
 
 public partial class PanelAsignacionesContrato
 {
@@ -26,7 +28,6 @@ public partial class PanelAsignacionesContrato
     [Parameter] public IReadOnlyList<AsignacionContratoAccesoDto>? Filas { get; set; }
     [Parameter] public bool PuedeEscribir { get; set; }
     [Parameter] public bool ErrorCarga { get; set; }
-    [Parameter] public bool VacioNoConcluyente { get; set; }
     [Parameter] public ResultadoAsignaciones? Resultado { get; set; }
     [Parameter] public EventCallback<ResultadoAsignaciones> AlDecidir { get; set; }
     [Parameter] public EventCallback<Guid> Actualizar { get; set; }
@@ -54,7 +55,8 @@ public partial class PanelAsignacionesContrato
     private bool _ocupado;
     private int _caben;
 
-    private bool PuedeDecidir => PuedeEscribir && Resultado?.SoloLectura != true && Filas is not null && Contrato.Vinculado && !Cerrado(Contrato);
+    private bool PuedeDecidir => PuedeEscribir && (Resultado is null || Resultado.Bloqueo == BloqueoDecision.Ninguno)
+        && Filas is not null && Contrato.Vinculado && !Cerrado(Contrato);
     private static bool Cerrado(ContratoAccesoDto contrato) =>
         contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado;
 
@@ -109,7 +111,10 @@ public partial class PanelAsignacionesContrato
             await using var modulo = await JS.InvokeAsync<IJSObjectReference>("import", "./js/seleccion-asignaciones.js");
             if (modulo is not null) await modulo.InvokeVoidAsync("sincronizarCabecera", _cabecera);
         }
-        catch (JSDisconnectedException) { }
+        catch (Exception)
+        {
+            // La marca visual es opcional. La selección y aria-checked no dependen del módulo.
+        }
     }
 
     private void SeleccionarTodas(ChangeEventArgs cambio)
@@ -191,7 +196,7 @@ public partial class PanelAsignacionesContrato
         _ocupado = true;
         var avisos = new List<string>();
         var errores = new List<string>();
-        var soloLectura = false;
+        var bloqueo = BloqueoDecision.Ninguno;
         var contrato = Contrato;
         var rechazar = origen == Dialogo.Rechazo;
         var decision = rechazar ? DecisionAsignacionTrabajador.Rechazar : DecisionAsignacionTrabajador.Confirmar;
@@ -205,9 +210,19 @@ public partial class PanelAsignacionesContrato
             // una aceptación del máximo para otro cupo. La base vuelve a contar al decidir cada fila.
             foreach (var fila in filas)
             {
+                ContratoAccesoDto? actual;
                 try
                 {
-                    var actual = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(contrato.Id));
+                    actual = await Mediator.Send(new ObtenerContratoAccesoPorIdQuery(contrato.Id));
+                }
+                catch (Exception)
+                {
+                    errores.Add(Textos["AsigIncidencia", Nombre(fila), Textos["AsigFalloLecturaPrevia"].Value]);
+                    continue;
+                }
+
+                try
+                {
                     if (actual is null || !actual.Vinculado || Cerrado(actual) || actual.CentroId != contrato.CentroId)
                     {
                         errores.Add(Textos[actual is not null && Cerrado(actual) ? "AsigCerrado" : "AsigNoEncontrada"]);
@@ -224,18 +239,18 @@ public partial class PanelAsignacionesContrato
                     if (resultado.EsFallido)
                     {
                         var error = resultado.Error;
-                        if (error.Codigo == "Contexto.SeleccionObsoleta")
+                        if (RequiereCuentaPropia(error))
                         {
-                            soloLectura = true;
-                            errores.Add(Textos["AsigContextoObsoleto"]);
+                            bloqueo = BloqueoDecision.RequiereCuentaPropia;
                             break;
                         }
-                        if (error.Codigo.StartsWith("Autorizacion.", StringComparison.Ordinal) ||
-                            error.Equals(AutorizacionInboundErrores.SinCapacidad) ||
-                            error.Equals(DecisionAsignacionTrabajadorErrores.SinActuarEnNombreDeOtro))
+                        if (error.Codigo == "Contexto.SeleccionObsoleta" ||
+                            error.Codigo.StartsWith("Autorizacion.", StringComparison.Ordinal) ||
+                            error.Codigo.StartsWith("Tenant.", StringComparison.Ordinal) ||
+                            error.Codigo.StartsWith("Comercial.", StringComparison.Ordinal))
                         {
-                            soloLectura = true;
-                            errores.Add(Textos["AsigSoloLectura"]);
+                            bloqueo = BloqueoDecision.Otro;
+                            errores.Add(error.Codigo == "Contexto.SeleccionObsoleta" ? Textos["AsigContextoObsoleto"].Value : error.Mensaje);
                             break;
                         }
                         exceso = error.Equals(DecisionAsignacionTrabajadorErrores.SuperaCupo);
@@ -261,12 +276,12 @@ public partial class PanelAsignacionesContrato
             }
 
             var completo = total > 1 && exitos == total;
-            if (total > 1)
+            if (total > 1 && (bloqueo == BloqueoDecision.Ninguno || exitos > 0 || avisos.Count > 0 || inciertas))
                 avisos.Insert(0, Textos[completo ? "AsigBloqueConfirmado" : inciertas ? "AsigBalanceIncierto" : "AsigBalance", exitos, total]);
 
             Cerrar();
             Filtrar(null);
-            await AlDecidir.InvokeAsync(new ResultadoAsignaciones(contrato.Id, avisos, errores, soloLectura, completo ? exitos : null));
+            await AlDecidir.InvokeAsync(new ResultadoAsignaciones(contrato.Id, avisos, errores, bloqueo, completo ? exitos : null));
         }
         finally
         {
@@ -278,6 +293,14 @@ public partial class PanelAsignacionesContrato
             && Contrato.CupoTrabajadores is { } limite && Confirmadas >= limite)
             Abrir(Dialogo.Exceso, [pendiente]);
     }
+
+    private static bool RequiereCuentaPropia(Error error) =>
+        error.Equals(DecisionAsignacionTrabajadorErrores.SinActuarEnNombreDeOtro) ||
+        error.Equals(AutorizacionInboundErrores.SinCapacidad) ||
+        error.Codigo is "Autorizacion.SoloLectura" or "Autorizacion.SesionPrivilegiadaSoloLectura"
+            or "Autorizacion.BreakGlassSinCaminoDeEscritura" or "Autorizacion.ComandoFueraDelAprovisionamiento"
+            or "Autorizacion.ComandoFueraDelRestablecimiento" or "Autorizacion.ComandoFueraDeLaRevocacion"
+            or "Autorizacion.ComandoFueraDeLaConcesionAdministrador" or "Autorizacion.ComandoFueraDelAjusteSegundoFactor";
 
     private string Mensaje(Error error)
     {

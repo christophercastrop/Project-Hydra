@@ -810,11 +810,11 @@
   <data name="AsigCaben" xml:space="preserve">
     <value>¿Confirmar solo las {0} asignaciones que caben?</value>
   </data>
-  <data name="AsigFueraDeCurso" xml:space="preserve">
-    <value>Las asignaciones solo se muestran mientras el contrato está en curso.</value>
+  <data name="AsigFalloLecturaPrevia" xml:space="preserve">
+    <value>No hemos podido comprobar el contrato. No se ha cambiado nada. Vuelve a intentarlo.</value>
   </data>
   <data name="AsigContextoObsoleto" xml:space="preserve">
-    <value>El contexto activo ha cambiado. No se ha guardado esta decisión. Vuelve a cargar la página.</value>
+    <value>Has cambiado de organización o de papel. No se ha guardado esta decisión. Vuelve a cargar la página.</value>
   </data>
   <data name="AsigNoGuardada" xml:space="preserve">
     <value>No hemos podido guardar la decisión. No se ha cambiado nada. {0}</value>
@@ -871,7 +871,10 @@
     <value>Supera el máximo del contrato</value>
   </data>
   <data name="AsigSoloLectura" xml:space="preserve">
-    <value>Esta decisión solo la puede tomar una persona con su propia cuenta y permiso de gestión, no en nombre de otra ni desde un acceso de soporte. Puedes ver las asignaciones, pero no decidirlas.</value>
+    <value>Esta decisión solo la puede tomar una persona con su propia cuenta y permiso de gestión, no en nombre de otra ni desde un acceso de soporte.</value>
+  </data>
+  <data name="AsigPuedeVer" xml:space="preserve">
+    <value>Puedes ver las asignaciones, pero no decidirlas.</value>
   </data>
   <data name="AsigActualizar" xml:space="preserve">
     <value>Actualizar la lista</value>
@@ -883,10 +886,10 @@
     <value>No puedes consultar las asignaciones de este contrato.</value>
   </data>
   <data name="AsigVacio" xml:space="preserve">
-    <value>{0} aún no ha asignado Trabajadores</value>
+    <value>No hay asignaciones que mostrar</value>
   </data>
   <data name="AsigVacioTexto" xml:space="preserve">
-    <value>Cuando lo haga, aparecerán aquí para que confirmes o rechaces las asignaciones. Hasta entonces no ves ningún Trabajador de este contrato.</value>
+    <value>Cuando haya asignaciones que puedas decidir, aparecerán aquí.</value>
   </data>
   <data name="AsigDecididas" xml:space="preserve">
     <value>No tienes asignaciones por decidir en este contrato.</value>

@@ -8,7 +8,7 @@
             <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="_ocupado" OnClick="RecargarAsync">@Textos["AsigActualizar"]</Boton>
         }
     </div>
-    <AvisosAsignaciones Resultado="Resultado" />
+    <AvisosAsignaciones Resultado="Resultado" HayFilas="@(Filas is { Count: > 0 })" />
     @if (ErrorCarga)
     {
         <EstadoVacio Titulo="@Textos["AsigErrorCarga"]" Descripcion="@Textos["ErrorCargaDetalle"]">
@@ -25,24 +25,16 @@
     }
     else
     {
-        if (!PuedeDecidir && Resultado?.SoloLectura != true && !Cerrado(Contrato))
+        if (Filas.Count == 0)
         {
-            <p class="inbound-aviso">@Textos["AsigSoloLectura"]</p>
+            <EstadoVacio Titulo="@Textos["AsigVacio"]" Descripcion="@Textos["AsigVacioTexto"]" />
         }
-        if (Cerrado(Contrato))
+        else if (Cerrado(Contrato))
         {
             if (Resultado?.Errores.Contains(Textos["AsigCerrado"].Value) != true)
             {
                 <p class="inbound-aviso">@Textos["AsigCerrado"]</p>
             }
-        }
-        else if (VacioNoConcluyente)
-        {
-            <p class="inbound-aviso">@Textos["AsigFueraDeCurso"]</p>
-        }
-        else if (Filas.Count == 0)
-        {
-            <EstadoVacio Titulo="@Textos["AsigVacio", Empresa]" Descripcion="@Textos["AsigVacioTexto"]" />
         }
         else
         {
