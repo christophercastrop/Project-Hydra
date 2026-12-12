@@ -479,8 +479,11 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
     /// B-06: el contacto de la Empresa contratista (ContactoNombre y ContactoCorreo del contrato de acceso) es un dato del
     /// Tenant TCE y no sale por ninguna función del Tenant TEC (revisión Codex 6.3 de la PR #528). Se mira el catálogo de la
     /// base migrada, no el texto de una migración: las columnas de salida de las dos funciones que proyectan contratos quedan
-    /// fijadas tal cual, y ninguna función <c>app_inbound_tec_*</c> nombra esas columnas en su cuerpo, para que tampoco puedan
-    /// colarse dentro de otra columna de texto.
+    /// fijadas tal cual, ninguna función <c>app_inbound_tec_*</c> tiene una columna de salida «Contacto…» y ninguna nombra
+    /// esas dos columnas en su cuerpo. Lo que no observa: una función futura que serialice la fila entera del contrato
+    /// (<c>to_jsonb(c)</c>, <c>row_to_json(c)</c>) en una columna propia; eso lo tiene que ver la revisión de esa función.
+    /// <c>unnest</c> de dos arrays va sin esquema a propósito: solo así PostgreSQL lo trata como la forma de varios arrays
+    /// (igual que en CredencialesTecBajoRuntimeTests).
     /// </summary>
     [Fact]
     public async Task Ninguna_funcion_del_Tenant_TEC_proyecta_ni_lee_el_contacto_de_la_Empresa_contratista()
@@ -492,7 +495,7 @@ public class AsignacionYCorteLecturaInboundBajoRuntimeTests : IAsyncLifetime
             """
             SELECT p.proname::text, p.prosrc,
                    COALESCE((SELECT pg_catalog.array_agg(a.nombre ORDER BY a.orden)
-                               FROM pg_catalog.unnest(p.proargnames, p.proargmodes::text[]) WITH ORDINALITY AS a(nombre, modo, orden)
+                               FROM unnest(p.proargnames, p.proargmodes::text[]) WITH ORDINALITY AS a(nombre, modo, orden)
                               WHERE a.modo IN ('t', 'o')), ARRAY[]::text[])
               FROM pg_catalog.pg_proc p
               JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
