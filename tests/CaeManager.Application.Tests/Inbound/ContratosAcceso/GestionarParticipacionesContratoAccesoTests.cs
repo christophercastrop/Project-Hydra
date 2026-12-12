@@ -77,6 +77,38 @@ public class GestionarParticipacionesContratoAccesoTests
         _unidadDeTrabajo.VecesGuardado.Should().Be(1);
     }
 
+    /// <summary>
+    /// R2-01: un Cliente empresarial o una Subcontrata de Outbound sin ninguna Relación Empresarial no es contraparte libre. Con
+    /// la cartera acotada se rechaza; con el Tenant entero (control) se acepta, así que el rechazo viene del alcance.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Anadir_un_Cliente_empresarial_o_una_Subcontrata_sin_relaciones_solo_se_acepta_si_estan_en_su_alcance(
+        bool cliente, bool tenantEntero)
+    {
+        var outbound = TenantDeEntidad.Fijar(cliente
+            ? Empresa.CrearComoCliente("Kappa Cliente Nuevo S.A.", "B10380285", esCritico: false, notas: null, ejecutivoUsuarioId: null)
+            : Empresa.CrearComoSubcontrata("Lambda Subcontrata Suelta S.L.", "B10380293", "Gestionada"), _tenant);
+        _empresas.ListaEmpresas.Add(outbound);
+
+        var resultado = await AnadirAsync(_hoy, tenantEntero ? new AlcanceDatosServiceFalso() : _cartera, empresaContratistaId: outbound.Id);
+
+        if (tenantEntero)
+        {
+            resultado.EsExitoso.Should().BeTrue();
+            _contrato.Participaciones.Should().Contain(p => p.EmpresaContratistaId == outbound.Id);
+        }
+        else
+        {
+            resultado.Error.Should().Be(ContratoAccesoErrores.NoEncontrado);
+            _contrato.Participaciones.Should().NotContain(p => p.EmpresaContratistaId == outbound.Id);
+            _unidadDeTrabajo.VecesGuardado.Should().Be(0);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -238,14 +270,29 @@ public class GestionarParticipacionesContratoAccesoTests
     [InlineData("alta", "versión")]
     [InlineData("retirada", "versión")]
     [InlineData("anulación", "versión")]
-    public async Task Las_escrituras_rechazan_un_contrato_fuera_de_cartera_de_otro_Tenant_o_con_otra_version(string accion, string impedimento)
+    [InlineData("alta", "sin versión")]
+    [InlineData("retirada", "sin versión")]
+    [InlineData("anulación", "sin versión")]
+    [InlineData("alta", "cartera", true)]
+    [InlineData("retirada", "cartera", true)]
+    [InlineData("anulación", "cartera", true)]
+    [InlineData("alta", "tenant", true)]
+    [InlineData("retirada", "tenant", true)]
+    [InlineData("anulación", "tenant", true)]
+    public async Task Las_escrituras_comprueban_la_cartera_y_el_Tenant_antes_de_exigir_la_version_vista(
+        string accion, string impedimento, bool sinVersion = false)
     {
         var segundaActiva = _contrato.AnadirParticipacion(Guid.NewGuid(), _hoy.AddDays(-2));
         var terceraFutura = _contrato.AnadirParticipacion(Guid.NewGuid(), _hoy.AddDays(2));
         var versionAnterior = _contrato.Version;
         var alcance = impedimento == "cartera" ? new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [Guid.NewGuid()]) : _cartera;
         var tenant = impedimento == "tenant" ? Guid.NewGuid() : _tenant;
-        var version = impedimento == "versión" ? Guid.NewGuid() : versionAnterior;
+        var version = impedimento switch
+        {
+            "versión" => Guid.NewGuid(),
+            "sin versión" => Guid.Empty,
+            _ => sinVersion ? Guid.Empty : versionAnterior
+        };
         // La Empresa contratista supera su propio filtro de Tenant si falta la guarda del contrato.
         if (accion == "alta" && impedimento == "tenant")
             TenantDeEntidad.Fijar(_segundaContratista, tenant);
@@ -258,9 +305,12 @@ public class GestionarParticipacionesContratoAccesoTests
             _ => throw new ArgumentOutOfRangeException(nameof(accion))
         };
 
-        resultado.Error.Codigo.Should().Be(impedimento == "versión"
-            ? ConcurrenciaOptimista.CodigoConflicto
-            : ContratoAccesoErrores.NoEncontrado.Codigo);
+        resultado.Error.Codigo.Should().Be(impedimento switch
+        {
+            "versión" => ConcurrenciaOptimista.CodigoConflicto,
+            "sin versión" => "ContratoAcceso.VersionRequerida",
+            _ => ContratoAccesoErrores.NoEncontrado.Codigo
+        });
         _contrato.Participaciones.Should().HaveCount(3).And.OnlyContain(p => p.EstaActiva);
         _contrato.Version.Should().Be(versionAnterior);
         _unidadDeTrabajo.VecesGuardado.Should().Be(0);

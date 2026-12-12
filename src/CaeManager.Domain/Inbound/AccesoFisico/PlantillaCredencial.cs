@@ -114,7 +114,7 @@ public class PlantillaCredencial : EntidadBase
                 throw new InvalidOperationException(
                     $"El texto libre del carné no puede pasar de {LongitudMaximaTextoLibre} caracteres.");
             // Una sola línea impresa; un carácter de control (\0 incluido, que PostgreSQL rechaza en text) no se guarda.
-            if (texto.Any(char.IsControl))
+            if (texto.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
                 throw new InvalidOperationException("El texto libre del carné es una sola línea, sin caracteres de control.");
         }
 

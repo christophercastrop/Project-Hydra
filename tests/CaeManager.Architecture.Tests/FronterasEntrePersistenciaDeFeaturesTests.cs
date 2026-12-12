@@ -864,6 +864,12 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // TEC y no está eliminado ni anonimizado, solo por su Id, como AsignarTrabajadoresAutorizacion. No escribe en
         // Trabajadores.
         ("ConsentimientoLectura.AsignarTrabajadorContratoAccesoCommandHandler", "ITrabajadoresQueryContext"),
+        // Partida 1 de Inbound: la asignación en lote (lo mismo para varios Ids) y el detalle del contrato del Tenant TEC, que
+        // lista sus Trabajadores vivos para elegir y nombrar los asignados. Solo lectura, del propio Tenant TEC.
+        ("ConsentimientoLectura.AsignarTrabajadoresContratoAccesoCommandHandler", "ITrabajadoresQueryContext"),
+        ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "ITrabajadoresQueryContext"),
+        // Su Empresa propia única (EP-6), solo la razón social, como ObtenerRequerimientosTecQuery.
+        ("ConsentimientoLectura.ObtenerAsignacionesContratoTecQueryHandler", "IEmpresasQueryContext"),
         // Aceptar o rechazar un contrato de acceso (B-09b, PR 2): la base no audita la transición de
         // app_inbound_tec_decidir_contrato, así que el handler escribe la fila de RegistroAuditoria (ContratoAceptado o
         // ContratoRechazado) en el Tenant TEC, dentro de la misma ITransaccionDeComando: sin fila no hay transición. Solo
@@ -943,6 +949,7 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // vigente en los contratos de acceso del Centro, con la razón social de la Empresa contraparte.
         ("InformacionCentro.PublicarInformacionCentroCommandHandler", "ICentrosQueryContext"),
         ("InformacionCentro.PublicarVersionInformacionCentroCommandHandler", "ICentrosQueryContext"),
+        ("InformacionCentro.ObtenerCentrosParaPublicarInformacionQueryHandler", "ICentrosQueryContext"), // los Centros de «Añadir documento», con el criterio del Command
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "ICentrosQueryContext"),
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "IContratosAccesoQueryContext"),
         ("InformacionCentro.ObtenerInformacionCentroQueryHandler", "IEmpresasQueryContext"),
@@ -971,6 +978,14 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEmpresasQueryContext"),
+        // B-22: el veredicto previo valida el tipo del catálogo propio, como el registro de la evidencia.
+        ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "ITiposDocumentoQueryContext"),
+        // B-22: el veredicto previo vive junto a la evidencia (Domain.Inbound.EvidenciasInbound), como IEvidenciaInboundRepository.
+        // Lo escriben su alta, su Deshacer, su descarte y la materialización, que lo relee con su fila bloqueada.
+        ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.DeshacerVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.MaterializarVeredictosInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IVeredictoInboundRepository"),
         ("ContratosAcceso.RechazarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.ValidarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.ObtenerEvidenciasInboundQueryHandler", "ITiposDocumentoQueryContext"),
@@ -1011,6 +1026,12 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         // universo que Marcar), sus «No aplica» vigentes y el nombre de su tipo de documento. Todo del Tenant TCE.
         ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "IPlantillasRequisitosQueryContext"),
         ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "ITiposDocumentoQueryContext"),
+        // Y el tipo del Documento de respaldo de cada «No aplica» vigente, resuelto por Id aunque se haya sustituido.
+        ("ContratosAcceso.ObtenerRequisitosNoAplicaContratoQueryHandler", "IDocumentosQueryContext"),
+        // Respaldos elegibles de un «No aplica» (D-23, DL 2026-12-10): los Documentos operativos del Cliente empresarial del
+        // contrato que Marcar y Editar aceptan (RespaldoNoAplica.Candidatos) y el nombre de su tipo. Todo del Tenant TCE.
+        ("ContratosAcceso.ObtenerRespaldosNoAplicaContratoQueryHandler", "IDocumentosQueryContext"),
+        ("ContratosAcceso.ObtenerRespaldosNoAplicaContratoQueryHandler", "ITiposDocumentoQueryContext"),
         // Cola de validación de la demo mínima (DECISION_LOG 2026-11-17, opción b): nombra el tipo del catálogo propio, la
         // Empresa contratista local y el Centro de cada contrato, solo para pintar la fila.
         ("ContratosAcceso.ObtenerColaValidacionInboundQueryHandler", "ITiposDocumentoQueryContext"),

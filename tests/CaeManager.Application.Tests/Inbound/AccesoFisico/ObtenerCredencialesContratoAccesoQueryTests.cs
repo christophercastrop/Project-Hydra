@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso.AptosHoy;
@@ -100,7 +101,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
         var handler = new ObtenerCredencialesContratoAccesoQueryHandler(
             _contratos, new EvidenciasFalsas(_evidencias), new PlantillasRequisitosQueryContextFalso(_plantillas),
-            _tipos, new CredencialesFalsas(_credenciales), alcance ?? EnCartera(), new RelojFijo(Ahora),
+            _tipos, new CredencialesFalsas(_credenciales), alcance ?? EnCartera(), new InvalidadorAlcanceInerte(), new RelojFijo(Ahora),
             autorizacion ?? new AutorizacionInboundQuePermite());
         return await handler.Handle(new ObtenerCredencialesContratoAccesoQuery(contratoId ?? _contrato.Id), CancellationToken.None);
     }
@@ -186,13 +187,28 @@ public class ObtenerCredencialesContratoAccesoQueryTests
 
         var luis = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _luis);
 
+        luis.PuedeEmitir.Should().BeTrue("la revocación no retira la asignación individual");
         luis.Credencial.Should().BeEquivalentTo(new CredencialResumenDto(
             revocada.Id, EstadoCredencialAcceso.Revocada, 1, Ahora.UtcDateTime, Ahora.UtcDateTime.AddHours(1),
             MotivoRevocacionCredencial.UsoIndebido, null, revocada.Version));
     }
 
     [Fact]
-    public async Task La_aptitud_de_otro_contrato_del_mismo_Centro_no_acredita_la_fila_sin_asignacion_individual()
+    public async Task Una_evidencia_aceptada_sin_asignacion_vigente_no_basta_para_emitir()
+    {
+        _contratos.AsignacionesIndividuales.Single(a => a.TrabajadorId == _ana).Retirar(_usuario, Ahora.UtcDateTime);
+
+        var filas = (await Consultar())!.Trabajadores.ToDictionary(t => t.TrabajadorOrigenId);
+        filas[_ana].TieneDocumentoValidado.Should().BeTrue();
+        filas[_ana].PuedeEmitir.Should().BeFalse();
+        filas[_luis].PuedeEmitir.Should().BeTrue();
+        filas.Values.Should().OnlyContain(t => !t.PuedeRegenerar && !t.PuedeRevocar);
+        (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound)))!.Trabajadores
+            .Should().OnlyContain(t => !t.PuedeEmitir);
+    }
+
+    [Fact]
+    public async Task Otro_contrato_de_la_cartera_permite_emitir_sin_dar_aptitud_en_el_contrato_consultado()
     {
         var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
         otro.VincularTenantContratista(_tenantContratista);
@@ -204,11 +220,34 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         var filas = (await Consultar())!.Trabajadores;
         var ana = filas.Single(t => t.TrabajadorOrigenId == _ana);
         ana.TieneDocumentoValidado.Should().BeTrue();
+        ana.PuedeEmitir.Should().BeTrue();
         ana.AccesoHoy.Should().BeNull();
         filas.Single(t => t.TrabajadorOrigenId == _luis).AccesoHoy.Should().Be(EstadoAptitudInbound.Apto);
         (await Consultar(contratoId: otro.Id))!.Trabajadores.Single().AccesoHoy.Should().Be(EstadoAptitudInbound.Apto);
     }
 
+    /// <summary>
+    /// Emitir exige una evidencia Aceptada en este contrato: de ella salen el nombre y el documento que enseña el diálogo. Que otro
+    /// contrato de la Asignación de Cartera sostenga la emisión no basta, porque la fila enseñaría la identidad de una evidencia
+    /// rechazada y el carné saldría con la de la otra.
+    /// </summary>
+    [Fact]
+    public async Task Sin_evidencia_aceptada_en_este_contrato_no_se_ofrece_emitir_aunque_otro_contrato_de_la_cartera_la_sostenga()
+    {
+        var marta = Guid.NewGuid();
+        var rechazada = Evidencia(_contrato.Id, marta, "Marta Ruis");
+        rechazada.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "No se lee", _usuario, Ahora.UtcDateTime);
+        _evidencias.Add(rechazada);
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _evidencias.Add(Evidencia(otro.Id, marta, "Marta Ruiz"));
+
+        var fila = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == marta);
+
+        fila.TieneDocumentoValidado.Should().BeFalse();
+        fila.PuedeEmitir.Should().BeFalse();
+    }
     [Fact]
     public async Task Un_Trabajador_con_evidencia_solo_en_otro_contrato_no_sale_y_el_acceso_de_hoy_es_el_de_Aptos_hoy()
     {
@@ -274,6 +313,56 @@ public class ObtenerCredencialesContratoAccesoQueryTests
         dto.Trabajadores.Where(t => t.TrabajadorOrigenId != marta).Should().OnlyContain(t => t.TieneDocumentoValidado);
     }
 
+    /// <summary>
+    /// R4-01: la credencial de Ana la sostiene un contrato de otra Asignación de Cartera (Cliente empresarial Y). En este contrato
+    /// Ana conserva su evidencia Aceptada, pero su asignación individual está retirada: ningún contrato de la cartera propia la
+    /// sostiene. La fila enseña la credencial y no ofrece ni regenerar ni revocar, porque el Command lo rechazaría. Si se perdiera
+    /// la búsqueda fuera de la cartera, la evidencia Aceptada de aquí activaría la revocación subsidiaria y el test fallaría
+    /// (revisión de Codex de la #447). Control: Luis, cuya credencial sostiene este contrato, sí las tiene; sin GestionarInbound,
+    /// nadie.
+    /// </summary>
+    [Fact]
+    public async Task Una_credencial_que_sostiene_otra_cartera_no_ofrece_regenerar_ni_revocar()
+    {
+        var clienteY = Guid.NewGuid();
+        var deY = ContratoAcceso.Crear(clienteY, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        deY.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(deY);
+        _evidencias.Add(Evidencia(deY.Id, _ana, "Ana Pérez"));
+        _contratos.AsignacionesIndividuales.Single(a => a.ContratoAccesoId == _contrato.Id && a.TrabajadorId == _ana)
+            .Retirar(_usuario, Ahora.UtcDateTime);
+        (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).PuedeEmitir.Should().BeFalse(
+            "el único contrato que la sostiene está fuera de la Asignación de Cartera");
+        Credencial(_ana);
+        Credencial(_luis);
+
+        var gestiona = (await Consultar())!.Trabajadores.ToDictionary(t => t.TrabajadorOrigenId);
+        var soloLee = (await Consultar(autorizacion: new AutorizacionSolo(CapacidadInbound.LeerInbound)))!.Trabajadores;
+
+        gestiona[_ana].TieneDocumentoValidado.Should().BeTrue("la evidencia Aceptada de este contrato sigue ahí");
+        gestiona[_ana].Credencial!.Estado.Should().Be(EstadoCredencialAcceso.Emitida, "la credencial se ve: es una por Trabajador y Tenant TCE");
+        (gestiona[_ana].PuedeRegenerar, gestiona[_ana].PuedeRevocar).Should().Be((false, false),
+            "la sostiene un contrato de otra Asignación de Cartera");
+        (gestiona[_luis].PuedeRegenerar, gestiona[_luis].PuedeRevocar).Should().Be((true, true), "control: la sostiene este contrato");
+        gestiona[_luis].PuedeEmitir.Should().BeFalse("ya hay una credencial Emitida");
+        soloLee.Should().OnlyContain(t => !t.PuedeRegenerar && !t.PuedeRevocar, "sin GestionarInbound no se ofrece ninguna acción");
+    }
+
+    /// <summary>
+    /// Con el contrato acabado, ningún contrato sostiene ya la credencial: el Command de revocar la acepta para la cartera del
+    /// contrato con la evidencia Aceptada (el carné sigue en el bolsillo) y el de regenerar no. La fila ofrece solo revocar.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_contrato_acabado_la_fila_ofrece_revocar_y_no_regenerar()
+    {
+        Credencial(_ana);
+        _contrato.Finalizar(new DateOnly(2026, 11, 1));
+
+        var ana = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
+
+        (ana.PuedeRegenerar, ana.PuedeRevocar).Should().Be((false, true));
+    }
+
     private sealed class AutorizacionSolo(params CapacidadInbound[] capacidades) : IAutorizacionInbound
     {
         public List<CapacidadInbound> Pedidas { get; } = [];
@@ -287,6 +376,11 @@ public class ObtenerCredencialesContratoAccesoQueryTests
 
     private sealed class CredencialesFalsas(List<CredencialAcceso> filas) : ICredencialAccesoRepository
     {
+        public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
+            Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
+            Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<CredencialAcceso>> ListarDeLosTrabajadoresAsync(
             IReadOnlyCollection<Guid> trabajadorOrigenIds, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<CredencialAcceso>>(filas.Where(c => trabajadorOrigenIds.Contains(c.TrabajadorOrigenId)).ToList());

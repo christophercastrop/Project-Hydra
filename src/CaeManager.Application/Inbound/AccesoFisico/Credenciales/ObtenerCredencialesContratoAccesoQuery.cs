@@ -25,15 +25,21 @@ public record CredencialResumenDto(
     MotivoRevocacionCredencial? Motivo, DateTime? CaducadaEnUtc, Guid Version);
 
 /// <param name="TenantOrigenId">El Tenant TEC del Trabajador (procedencia, sin FK), el que piden los comandos de la credencial.</param>
-/// <param name="TieneDocumentoValidado">Tiene alguna evidencia Aceptada en este contrato: sin ella no es acreditable y no se le emite.</param>
+/// <param name="TieneDocumentoValidado">Tiene alguna evidencia Aceptada en este contrato.</param>
+/// <param name="PuedeEmitir">Sin credencial Emitida, con GestionarInbound, una evidencia Aceptada en este contrato (de ella salen el nombre y el documento que enseña el diálogo) y un contrato que la sostiene en la Asignación de Cartera.</param>
 /// <param name="AccesoHoy">
 /// Su estado de «Aptos hoy» en el Centro del contrato, con la misma evaluación (<c>EvaluadorAptitudInbound</c>); nulo si hoy
 /// no cuenta en este contrato. Sin <see cref="CapacidadInbound.ValidarInbound"/>, «en tolerancia» sale como apto, igual
 /// que en la proyección restringida de «Aptos hoy».
 /// </param>
+/// <param name="PuedeRegenerar">
+/// La credencial está Emitida, el actor tiene <see cref="CapacidadInbound.GestionarInbound"/> y el Command pasaría: un contrato
+/// de acceso de su Asignación de Cartera la sostiene (<c>SujetoAcreditable.AccionesAsync</c>, R4-01).
+/// </param>
+/// <param name="PuedeRevocar">Como <paramref name="PuedeRegenerar"/>, con la regla de revocar de <c>SujetoAcreditable.AccionesAsync</c>.</param>
 public record TrabajadorCredencialDto(
     Guid TenantOrigenId, Guid TrabajadorOrigenId, string Nombre, bool TieneDocumentoValidado, EstadoAptitudInbound? AccesoHoy,
-    CredencialResumenDto? Credencial);
+    CredencialResumenDto? Credencial, bool PuedeEmitir, bool PuedeRegenerar, bool PuedeRevocar);
 
 /// <param name="PuedeGestionar">El actor tiene <see cref="CapacidadInbound.GestionarInbound"/>: emitir, regenerar y revocar.</param>
 public record CredencialesContratoDto(bool PuedeGestionar, DateTime LeidoEnUtc, IReadOnlyList<TrabajadorCredencialDto> Trabajadores);
@@ -57,10 +63,17 @@ public record ObtenerCredencialesContratoAccesoQuery(Guid ContratoAccesoId) : IR
 /// </para>
 ///
 /// <para>
+/// <b>Acciones por fila.</b> La credencial se busca por Trabajador y no por contrato, así que la fila puede enseñar una credencial
+/// que sostiene un contrato de otra Asignación de Cartera. <see cref="TrabajadorCredencialDto.PuedeEmitir"/>,
+/// <see cref="TrabajadorCredencialDto.PuedeRegenerar"/> y
+/// <see cref="TrabajadorCredencialDto.PuedeRevocar"/> no ofrecen nada que el Command rechazaría, con la misma regla
+/// (<c>SujetoAcreditable.AccionesAsync</c>, hallazgo R4-01). <see cref="TrabajadorCredencialDto.PuedeEmitir"/> es algo más estricto que
+/// el Command: además exige una evidencia Aceptada en este contrato, de la que salen el nombre y el documento del diálogo.
+/// </para>
+///
+/// <para>
 /// <b>Huecos declarados.</b> (1) Un Trabajador asignado al contrato sin ninguna evidencia no sale (ver el atajo). (2) El puesto no
-/// sale: es un dato del Tenant TEC que la evidencia no copia. (3) <see cref="TrabajadorCredencialDto.TieneDocumentoValidado"/> no
-/// dice si la emisión pasará: además hacen falta el contrato de acceso activo y una asignación individual confirmada y
-/// vigente (como en <c>SujetoAcreditable</c>).
+/// sale: es un dato del Tenant TEC que la evidencia no copia.
 /// </para>
 /// </summary>
 public class ObtenerCredencialesContratoAccesoQueryHandler(
@@ -70,6 +83,7 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
     ITiposDocumentoQueryContext tiposContext,
     ICredencialAccesoRepository credenciales,
     IAlcanceDatosService alcanceDatos,
+    IInvalidadorAlcance invalidadorAlcance,
     TimeProvider reloj,
     IAutorizacionInbound autorizacionInbound)
     : IRequestHandler<ObtenerCredencialesContratoAccesoQuery, CredencialesContratoDto?>
@@ -136,10 +150,20 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
             .EvaluarAsync(contrato.CentroId, null, cancellationToken);
         var aptitud = evaluacion.Trabajadores.ToDictionary(t => t.Dto.TrabajadorId, t => t.Dto.Estado);
 
+        // Emitir y regenerar requieren el mismo respaldo, que puede dar otro contrato de la Asignación de Cartera.
+        var sujetos = puedeGestionar
+            ? evidencias.Select(e => (e.TenantOrigenId, e.TrabajadorOrigenId)).Distinct().ToList()
+            : [];
+        var acciones = await SujetoAcreditable.AccionesAsync(sujetos, contratosContext, evidenciasContext, alcanceDatos, invalidadorAlcance, cancellationToken);
+
         var trabajadores = evidencias
             .GroupBy(e => (e.TenantOrigenId, e.TrabajadorOrigenId))
             .Select(g =>
             {
+                var resumen = Resumen(porTrabajador[g.Key]);
+                var emitida = resumen is { Estado: EstadoCredencialAcceso.Emitida };
+                var tieneAceptada = g.Any(e => e.Aceptada);
+                var accionesFila = acciones.GetValueOrDefault(g.Key, AccionesCredencial.Ninguna);
                 var identidad = g.Where(e => e.Aceptada).OrderByDescending(e => e.ValidadaEnUtc).ThenBy(e => e.Id).FirstOrDefault()
                                 ?? g.OrderByDescending(e => e.CreadoEnUtc).ThenBy(e => e.Id).First();
                 EstadoAptitudInbound? accesoHoy =
@@ -149,8 +173,9 @@ public class ObtenerCredencialesContratoAccesoQueryHandler(
                     ? completa || estado == EstadoAptitudInbound.NoApto ? estado : EstadoAptitudInbound.Apto
                     : null;
                 return new TrabajadorCredencialDto(
-                    g.Key.TenantOrigenId, g.Key.TrabajadorOrigenId, identidad.SujetoNombre, g.Any(e => e.Aceptada), accesoHoy,
-                    Resumen(porTrabajador[g.Key]));
+                    g.Key.TenantOrigenId, g.Key.TrabajadorOrigenId, identidad.SujetoNombre, tieneAceptada, accesoHoy,
+                    resumen, PuedeEmitir: !emitida && tieneAceptada && accionesFila.Regenerar,
+                    PuedeRegenerar: emitida && accionesFila.Regenerar, PuedeRevocar: emitida && accionesFila.Revocar);
             })
             .OrderBy(t => t.Nombre, StringComparer.CurrentCultureIgnoreCase).ThenBy(t => t.TrabajadorOrigenId)
             .ToList();

@@ -1,0 +1,70 @@
+/* Firmar información del Centro (tarjeta 24, B-29 PR 4). Las reglas son propias de la página: el CSS aislado no viaja entre componentes. */
+.req-sub {
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--color-text-muted);
+}
+
+.det-sub {
+    color: var(--color-text-muted);
+    font-size: 13px;
+}
+
+.det-motivo {
+    color: var(--color-danger-700);
+}
+
+.ic-documento {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+}
+
+.ic-cabecera {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--space-3);
+}
+
+.ic-visor {
+    width: 100%;
+    height: 560px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-subtle);
+}
+
+.ic-estado {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+/* La insignia del acuse lleva el nombre y el cargo del firmante (hasta 200 caracteres cada uno) y la global impone white-space: nowrap:
+   esta clase, solo aquí, deja que el texto se parta y no desborde el panel. ::deep porque la insignia es el elemento raíz de un componente
+   hijo; con el ancestro .ic-estado la regla (0,3,0) gana a .badge (0,2,0) sin tocar la hoja global. */
+.ic-estado ::deep .ic-acuse-texto {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.ic-formulario {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    max-width: 640px;
+}
+
+.ic-dos {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-3);
+}

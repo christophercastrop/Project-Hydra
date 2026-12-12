@@ -1,14 +1,21 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
 using CaeManager.Domain.AltaAutonoma;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Comercial;
 using CaeManager.Domain.Common;
+using CaeManager.Domain.Configuracion;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
 using CaeManager.Domain.Inbound.CatalogoBase;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.Requisitos;
 using CaeManager.Domain.Tenants;
 using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -67,6 +74,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
     private readonly DateOnly _hoy = DiaDeNegocio.Hoy();
     private readonly Dictionary<string, Guid> _requisitos = [];
 
+    private Guid _centro;
     private Guid _espana;
     private Guid _francia;
     private Guid _sinPais;
@@ -114,6 +122,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         var contratista = new Empresa("Montajes Moncayo S.L.", "B10380194");
         contexto.Empresas.AddRange(cliente, contratista);
         var centro = new Centro(cliente.Id, cliente.Id, "Nave logística de Delta Sur");
+        _centro = centro.Id;
         contexto.Centros.Add(centro);
         var soldadura = new ActividadCatalogo("x2-soldadura", "Soldadura");
         var pintura = new ActividadCatalogo("x2-pintura", "Pintura");
@@ -141,7 +150,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
 
         foreach (var clave in new[] { "centro", "actividad", "otra actividad", "riesgo validado", "riesgo propuesto", "no aplica todos",
                      "no aplica sujeto", "no aplica futuro", "modificado", "modificado futuro", "n1 endurece", "n1 relaja", "n1 incomparable",
-                     "modificado anulado", "incluido anulado" })
+                     "modificado anulado", "incluido anulado", "permiso de trabajo" })
             Tipo(clave);
         foreach (var clave in ActividadesConPeriodo)
             Tipo(clave);
@@ -162,6 +171,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             Pedir(deCentro, clave, Basicos);
         Pedir(deCentro, "nacional", Basicos with { SePideA = DestinatarioRequisito.Nacionales });
         Pedir(deCentro, "extranjero", Basicos with { SePideA = DestinatarioRequisito.Extranjeros });
+        Pedir(deCentro, "permiso de trabajo", Basicos with { TiposContratacion = TiposContratacion.Extranjero });
         Pedir(deCentro, "modificado", Basicos with { ToleranciaDias = 10 });
         Pedir(deCentro, "modificado futuro", Basicos);
         Pedir(deCentro, "modificado anulado", Basicos);
@@ -219,7 +229,7 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
         RequisitoPlantilla Requisito(string clave) => requisitos[_requisitos[clave]];
         ExcepcionRequisito NoAplica(string clave, Guid? sujeto, DateOnly desde) => ExcepcionRequisito.Marcar(
             espana.Id, Requisito(clave), sujeto, "Visita sin trabajos", "Ana Ruiz", "Directora de PRL", respaldo.Id, _usuarioTce,
-            desde, null, _hoy);
+            desde, null, desde);
         contexto.ExcepcionesRequisito.AddRange(
             NoAplica("no aplica todos", null, _hoy.AddDays(-2)),
             NoAplica("no aplica sujeto", _pilar, _hoy.AddDays(-2)),
@@ -296,6 +306,47 @@ public class RequerimientosTecPorCapasBajoRuntimeTests : IAsyncLifetime
             .And.NotContain(c => c.Clave == "actividad").And.NotContain(c => c.Clave == "riesgo validado");
         Capas(filas, _sinPais).Should().NotContain(c => c.Capa == "PorActividad" || c.Capa == "PorRiesgo");
         Capas(filas, _espana).Should().Contain(("centro", "DeCentro"), "la capa del Centro sigue contando");
+    }
+
+    [Fact]
+    public async Task El_Tenant_TEC_solo_pide_el_permiso_al_Trabajador_con_modalidad_Extranjero()
+    {
+        Guid extranjero;
+        await using (var tec = Contexto(_tec.Id))
+        {
+            var empresa = await tec.Empresas.SingleAsync();
+            var trabajador = Trabajador.DeEmpresa(empresa.Id, "Luis", "Díaz Gil", "12345678Z");
+            trabajador.CambiarTipoContratacion(TipoContratacion.Extranjero);
+            extranjero = trabajador.Id;
+            tec.Trabajadores.Add(trabajador);
+            tec.ParametrosSistema.Add(new ParametroSistema(umbralAmbarDias: 30, umbralRojoDias: 15));
+            foreach (var id in new[] { _pilar, extranjero })
+                tec.AsignacionesTrabajadorContratoAcceso.Add(AsignacionTrabajadorContratoAcceso.Asignar(
+                    _tce.Id, _espana, _centro, id, _usuarioTec, DateTime.UtcNow));
+            await tec.SaveChangesAsync();
+        }
+
+        await using var conexion = new NpgsqlConnection(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena));
+        await conexion.OpenAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await ContextoRlsDePruebas.FijarAsync(conexion, tenantId: _tec.Id, tenantOrigenId: _tec.Id, usuarioId: _usuarioTec,
+            local: true, transaccion: transaccion);
+        var tenant = new TenantActualAmbiental { TenantId = _tec.Id };
+        await using var contexto = new CaeManagerDbContext(
+            new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(conexion).Options, new EphemeralDataProtectionProvider(), tenant);
+        await contexto.Database.UseTransactionAsync(transaccion);
+        var usuario = new CurrentUserServiceFalso(_usuarioTec, Roles.Administrador, _tec.Id, papel: PapelActivo.TenantDeOrigen);
+        var consulta = new ObtenerRequerimientosTecQueryHandler(
+            new LectorRequerimientosTecEnBase(contexto), contexto, contexto, contexto, contexto, contexto, contexto,
+            usuario, new AutorizacionInbound(usuario), new LectorVeredictosTecEnBase(contexto));
+
+        var filas = await consulta.Handle(new ObtenerRequerimientosTecQuery(), CancellationToken.None);
+
+        IEnumerable<Guid> Sujetos(string clave) => filas
+            .Where(f => f.ContratoAccesoId == _espana && f.Niveles.Any(n => n.RequisitoId == _requisitos[clave]))
+            .Select(f => f.SujetoId);
+        Sujetos("centro").Should().BeEquivalentTo([_pilar, extranjero]);
+        Sujetos("permiso de trabajo").Should().Equal(extranjero);
     }
 
     [Fact]

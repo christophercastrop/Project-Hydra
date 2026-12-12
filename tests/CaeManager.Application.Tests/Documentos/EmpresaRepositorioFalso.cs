@@ -25,6 +25,10 @@ public class EmpresaRepositorioFalso : IEmpresaRepository
         Task.FromResult(Empresas.FirstOrDefault(e => e.TenantId == TenantPropietarioId
             && e.RazonSocial == razonSocial.Trim() && e.Id != excluirId));
 
+    public Task<IReadOnlyList<Empresa>> ListarPorRazonSocialIncluyendoBajasAsync(string razonSocial, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Empresa>>(Empresas.Where(e => e.TenantId == TenantPropietarioId
+            && string.Equals(e.RazonSocial, razonSocial.Trim(), StringComparison.OrdinalIgnoreCase)).ToList());
+
     public Task<IReadOnlyList<IdentidadEmpresa>> ListarIdentidadesIncluyendoBajasAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<IdentidadEmpresa>>(Empresas.Where(e => e.TenantId == TenantPropietarioId)
             .Select(e => new IdentidadEmpresa(e.Id, e.Cif, e.RazonSocial, e.EstaEliminado)).ToList());

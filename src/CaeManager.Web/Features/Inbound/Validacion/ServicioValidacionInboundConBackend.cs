@@ -9,6 +9,7 @@ using FluentValidation;
 using MediatR;
 using CaeManager.Web.Features.Inbound.Validacion.Recursos;
 using Microsoft.Extensions.Localization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace CaeManager.Web.Features.Inbound.Validacion;
@@ -16,14 +17,15 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// <summary>
 /// El puerto de validación sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b): la cola sale de
 /// <see cref="ObtenerColaValidacionInboundQuery"/>, y Validar y Rechazar, uno a uno, de
-/// <see cref="RegistrarEvidenciaInboundCommand"/> (Rechazar, con su rechazo inicial en el mismo guardado). La autoridad la
+/// <see cref="RegistrarVeredictoInboundCommand"/> (Rechazar, con su causa y su motivo). La autoridad la
 /// decide Application en cada llamada; este servicio solo traduce. La cola, el documento, Validar y Rechazar
 /// solo funcionan con <see cref="OpcionesValidacionInbound.Habilitado"/>, que enciende solo la clave
 /// <c>Inbound:Validacion:Habilitado=true</c> en cualquier entorno (DECISION_LOG 2026-11-17, 2757bac y cc7e68e); apagada, todo
 /// responde «no disponible» y no se lee nada.
 /// La descarga del original (demo P6) es un enlace a <see cref="ArchivoValidacionInboundEndpoints"/>, que vuelve a decidir la
-/// autoridad en cada petición. Lo demás sigue «no disponible»: Marcar incompleto y
-/// Deshacer (B-22), el lote (B-27), la lectura con IA y su propuesta (B-24, B-26) y las páginas del visor.
+/// autoridad en cada petición. Validar y Rechazar registran el veredicto previo de B-22 (<see cref="RegistrarVeredictoInboundCommand"/>),
+/// que se deshace en 10 s (<see cref="DeshacerVeredictoInboundCommand"/>) y se aplica al leer la cola
+/// (<see cref="MaterializarVeredictosInboundCommand"/>). Lo demás sigue «no disponible»: Marcar incompleto, el lote (B-27), la lectura con IA y su propuesta (B-24, B-26) y las páginas del visor.
 ///
 /// <para>
 /// Una fila de la cola es un par (contrato de acceso, Documento original): el mismo original puede estar pendiente en dos
@@ -33,7 +35,8 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// </para>
 /// </summary>
 public sealed class ServicioValidacionInboundConBackend(
-    ISender mediator, IOptions<OpcionesValidacionInbound> opciones, IStringLocalizer<TextosValidacionInbound> textos)
+    ISender mediator, IOptions<OpcionesValidacionInbound> opciones, IStringLocalizer<TextosValidacionInbound> textos,
+    ILogger<ServicioValidacionInboundConBackend> logger)
     : IServicioValidacionInbound
 {
     private const string RolEmpresaContratista = "Empresa contratista";
@@ -56,12 +59,26 @@ public sealed class ServicioValidacionInboundConBackend(
 
     private Dictionary<Guid, DocumentoPendienteInboundDto> _filas = [];
 
+    // Qué decía cada veredicto registrado en este circuito, para contestar al Deshacer; no da autoridad.
+    private readonly Dictionary<Guid, VeredictoValidacion> _veredictos = [];
+
     public async Task<RespuestaValidacion<ColaValidacion>> ObtenerColaAsync(CancellationToken cancellationToken = default)
     {
         // Apagada, ni se lee: cada listado deja traza en el Tenant de la Empresa contratista, y sin veredicto posible esa
         // lectura entre Tenants no tendría para qué.
         if (!opciones.Value.Habilitado)
             return RespuestaValidacion<ColaValidacion>.NoDisponible;
+        // B-22: antes de listar, se aplican los veredictos cuya ventana de Deshacer ya pasó de los contratos de la cartera de
+        // este Gestor CAE, suyos o de otro (DECISION_LOG 2026-12-12, opción A), en su contexto.
+        // Un fallo al aplicarlos no impide ver la cola: el veredicto sigue en ventana y se reintenta en la siguiente lectura.
+        try
+        {
+            await mediator.Send(new MaterializarVeredictosInboundCommand(), cancellationToken);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            logger.LogError(error, "No se pudieron aplicar los veredictos Inbound vencidos antes de leer la cola de validación.");
+        }
         var pendientes = await mediator.Send(new ObtenerColaValidacionInboundQuery(), cancellationToken);
         _filas = pendientes.ToDictionary(p => IdDeFila(p.ContratoAccesoId, p.DocumentoOrigenId));
         var documentos = _filas.Select(f => AFila(f.Key, f.Value)).ToList();
@@ -120,13 +137,21 @@ public sealed class ServicioValidacionInboundConBackend(
             cancellationToken);
     }
 
-    // shortcut: sin backend, cablear cuando entre B-22 (veredicto previo a la copia, con Deshacer de 10 s).
+    // shortcut: sin backend, cablear cuando la evidencia guarde la causa «Incompleto» (K-5 de ADR-013: hoy la evidencia guarda
+    // la causa con el enum de acreditación, que no la tiene); el veredicto previo ya la admite en su CHECK.
     public Task<RespuestaValidacion<VeredictoRegistrado>> MarcarIncompletoAsync(SolicitudMarcarIncompleto solicitud, CancellationToken cancellationToken = default) =>
         Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
 
-    // shortcut: sin backend, cablear cuando entre B-22 (Deshacer de 10 s con efectos diferidos).
-    public Task<RespuestaValidacion<VeredictoRegistrado>> DeshacerAsync(Guid veredictoId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(RespuestaValidacion<VeredictoRegistrado>.NoDisponible);
+    public async Task<RespuestaValidacion<VeredictoRegistrado>> DeshacerAsync(Guid veredictoId, CancellationToken cancellationToken = default)
+    {
+        if (!opciones.Value.Habilitado)
+            return RespuestaValidacion<VeredictoRegistrado>.NoDisponible;
+        var resultado = await mediator.Send(new DeshacerVeredictoInboundCommand(veredictoId), cancellationToken);
+        // El documento vuelve a la cola: la pantalla la relee al reabrirlo.
+        return resultado.EsFallido
+            ? RespuestaValidacion<VeredictoRegistrado>.Rechazada(resultado.Error.Mensaje)
+            : RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(veredictoId, _veredictos.GetValueOrDefault(veredictoId), Deshacible: false));
+    }
 
     // shortcut: sin backend, cablear cuando entre B-27 (lote con muestreo, R-2).
     public Task<RespuestaValidacion<LoteRegistrado>> ValidarLoteAsync(IReadOnlyList<Guid> documentoIds, CancellationToken cancellationToken = default) =>
@@ -161,8 +186,7 @@ public sealed class ServicioValidacionInboundConBackend(
         try
         {
             resultado = await mediator.Send(
-                new RegistrarEvidenciaInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, Conclusion: null,
-                    fechasVistas, rechazo),
+                new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, rechazo),
                 cancellationToken);
         }
         catch (ValidationException ex)
@@ -180,8 +204,9 @@ public sealed class ServicioValidacionInboundConBackend(
         }
 
         _filas.Remove(id);
-        // Sin B-22 no hay plazo de Deshacer: el veredicto es firme desde el guardado.
-        return RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: false));
+        _veredictos[resultado.Valor] = veredicto;
+        // B-22: el veredicto queda 10 s en su ventana de Deshacer, sin efectos; se aplica en la siguiente lectura de la cola.
+        return RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: true));
     }
 
     // Los dos bloqueos de D-12 se dicen con el texto de la pantalla (es y ca-ES); el resto, con el del Command.

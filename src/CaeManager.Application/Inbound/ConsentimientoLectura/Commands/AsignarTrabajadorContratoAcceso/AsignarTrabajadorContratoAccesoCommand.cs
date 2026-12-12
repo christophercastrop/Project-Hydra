@@ -35,19 +35,10 @@ public class AsignarTrabajadorContratoAccesoCommandValidator : AbstractValidator
 }
 
 /// <summary>
-/// Autoridad en <see cref="AutoridadDecisionTenantTec"/>, antes de leer nada. Después:
-/// <list type="bullet">
-/// <item>el contrato tiene que estar en <see cref="ILectorContratosVinculadosTec"/> (vinculado con el Tenant TEC del
-/// contexto); si no, el mismo error para «no existe» y «no es tuyo»;</item>
-/// <item>el Centro tiene que ser el actual del contrato: una asignación a otro Centro nunca daría lectura;</item>
-/// <item>el Trabajador, del Tenant TEC activo (comprobado aquí contra <see cref="ITenantActual"/>, además del filtro global y
-/// la RLS; lo repite la FK compuesta), no eliminado ni anonimizado.</item>
-/// </list>
-/// No se limita por estado del contrato: una asignación a un contrato que no da acceso no da lectura (lo decide la base) y
-/// queda lista si el contrato se acepta. Sin recorte por cartera: solo el Administrador, cuyo alcance es el Tenant entero.
-/// Una asignación vigente pendiente o Confirmada al mismo contrato y Trabajador da YaAsignado; una Rechazada no ocupa el
-/// hueco y se puede volver a asignar (otra fila, que nace pendiente). El índice único filtrado (una vigente y no Rechazada
-/// por contrato y Trabajador) cierra la carrera entre dos asignaciones.
+/// Autoridad en <see cref="AutoridadDecisionTenantTec"/>, antes de leer nada. Lo demás (contrato vinculado y no propio, su
+/// Centro, el Trabajador propio y vivo releído con su fila bloqueada, y ninguna asignación vigente al contrato) es el criterio
+/// de <see cref="AsignacionTrabajadoresTec"/>, el mismo que el del lote. Una Rechazada no ocupa el hueco y se puede volver a
+/// asignar (otra fila, que nace pendiente).
 /// </summary>
 public class AsignarTrabajadorContratoAccesoCommandHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -61,6 +52,7 @@ public class AsignarTrabajadorContratoAccesoCommandHandler(
     IDecisionesTenantTecRepository repositorio,
     IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios,
+    IBloqueoTrabajadoresAsignables bloqueo,
     TimeProvider reloj)
     : IRequestHandler<AsignarTrabajadorContratoAccesoCommand, Result<Guid>>
 {
@@ -74,46 +66,9 @@ public class AsignarTrabajadorContratoAccesoCommandHandler(
         if (tenantActual.TenantId is not { } tenantPropio)
             return Result.Fallo<Guid>(DecisionesTenantTecErrores.ContratoNoEncontrado);
 
-        var contrato = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
-            .FirstOrDefault(c => c.ContratoAccesoId == request.ContratoAccesoId);
-        if (contrato is null || contrato.TenantTceId == tenantPropio)
-            return Result.Fallo<Guid>(DecisionesTenantTecErrores.ContratoNoEncontrado);
-        if (contrato.CentroId != request.CentroId)
-            return Result.Fallo<Guid>(DecisionesTenantTecErrores.CentroNoEsDelContrato);
-
-        var trabajadorValido = await trabajadoresContext.Trabajadores.AnyAsync(
-            t => t.Id == request.TrabajadorId && t.TenantId == tenantPropio && !t.EstaEliminado && t.AnonimizadoEnUtc == null,
-            cancellationToken);
-        if (!trabajadorValido)
-            return Result.Fallo<Guid>(AutorizacionLecturaAutoridad.TrabajadorNoEncontrado);
-
-        if (await repositorio.ObtenerAsignacionVigenteAsync(request.ContratoAccesoId, request.TrabajadorId, cancellationToken) is not null)
-            return Result.Fallo<Guid>(DecisionesTenantTecErrores.YaAsignado);
-
-        AsignacionTrabajadorContratoAcceso asignacion;
-        try
-        {
-            asignacion = AsignacionTrabajadorContratoAcceso.Asignar(
-                contrato.TenantTceId, contrato.ContratoAccesoId, contrato.CentroId, request.TrabajadorId, autoridad.Valor,
-                reloj.GetUtcNow().UtcDateTime);
-        }
-        catch (ArgumentException ex)
-        {
-            return Result.Fallo<Guid>(DecisionesTenantTecErrores.Invalido(ex.Message));
-        }
-
-        repositorio.AgregarAsignacion(asignacion);
-        try
-        {
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException excepcion) when (ConsentimientoLecturaErrores.EsCarrera(excepcion))
-        {
-            // Dos asignaciones a la vez: IX de una vigente por contrato y Trabajador deja pasar una.
-            descarteCambios.DescartarCambiosPendientes();
-            return Result.Fallo<Guid>(DecisionesTenantTecErrores.YaAsignado);
-        }
-
-        return Result.Exito(asignacion.Id);
+        var asignadas = await AsignacionTrabajadoresTec.AsignarAsync(
+            autoridad.Valor, tenantPropio, request.ContratoAccesoId, request.CentroId, [request.TrabajadorId], contratosVinculados,
+            trabajadoresContext, repositorio, unitOfWork, descarteCambios, bloqueo, reloj, cancellationToken);
+        return asignadas.EsFallido ? Result.Fallo<Guid>(asignadas.Error) : Result.Exito(asignadas.Valor.Single());
     }
 }

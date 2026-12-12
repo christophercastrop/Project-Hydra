@@ -134,11 +134,15 @@ public static class ArchivosInformacionCentro
     /// <summary>
     /// Guarda el PDF en una clave nueva y devuelve lo que se publica; null, sin guardar nada, si no es un PDF válido. Si la
     /// clave que devuelve el almacén no fuera de la carpeta del Tenant propietario del Centro (el Tenant activo no es el del
-    /// Centro), la borra y devuelve null.
+    /// Centro), la borra y devuelve null. Quien llama retiene <paramref name="contenido"/> con su propia reserva del presupuesto
+    /// de memoria; aquí esa misma reserva crece hasta cubrir el cifrado (<see cref="FlujoConReservaDeGuardado.Prestar"/>) y se
+    /// presta al almacén hasta terminar la escritura; con éxito o sin él, vuelve a cubrir solo el PDF antes de salir de aquí.
+    /// Quien llama la sigue reteniendo y la devuelve él.
     /// </summary>
+    /// <exception cref="PresupuestoMemoriaAgotadoException">Sin hueco ahora para el cifrado: no se guarda nada.</exception>
     public static async Task<VersionInformacionCentro.ArchivoPublicado?> GuardarSiEsValidoAsync(
         byte[] contenido, string nombreArchivo, Guid tenantPropietarioId, IFileStorageService almacen,
-        CancellationToken cancellationToken)
+        ReservaMemoriaDocumentos reservaGuardado, CancellationToken cancellationToken)
     {
         if (contenido is null || contenido.Length == 0 || contenido.Length > LimitesArchivoSubido.TamanoMaximoBytes
             || string.IsNullOrWhiteSpace(nombreArchivo) || !EsPdf(nombreArchivo)
@@ -147,8 +151,19 @@ public static class ArchivosInformacionCentro
 
         var nombre = nombreArchivo.Trim();
         string clave;
-        await using (var flujo = new MemoryStream(contenido, writable: false))
-            clave = await almacen.GuardarAsync(flujo, nombre, cancellationToken);
+        using (var flujo = FlujoConReservaDeGuardado.Prestar(contenido, reservaGuardado))
+        {
+            try
+            {
+                clave = await almacen.GuardarAsync(flujo, nombre, cancellationToken);
+            }
+            finally
+            {
+                // El suplemento del cifrado se devuelve al terminar la escritura, no al terminar el Command (Codex, #534
+                // ronda 1): mientras se confirma en base de datos solo se retiene el PDF, que sigue siendo de quien llama.
+                reservaGuardado.ReducirA(contenido.LongLength);
+            }
+        }
 
         if (!EsPdf(clave) || !ClavesDeAlmacen.EsDeLaCarpetaDelTenant(clave, tenantPropietarioId))
         {
@@ -160,11 +175,17 @@ public static class ArchivosInformacionCentro
     }
 
     /// <summary>
-    /// Confirma el alta. Solo si EF garantiza que no se confirmó (<see cref="DbUpdateException"/>, también la de concurrencia,
-    /// que llega con la transacción deshecha) borra el PDF recién guardado y relanza. Cualquier otra excepción, por ejemplo la
-    /// de restaurar el contexto RLS después del COMMIT, un corte durante el COMMIT o una cancelación, puede llegar con el alta
-    /// ya confirmada: el PDF no se toca, porque un huérfano es inocuo y una versión publicada sin archivo no se puede descargar
-    /// ni acusar con evidencia (revisión de la #435).
+    /// Confirma el alta de la versión <paramref name="versionId"/>, que lleva <paramref name="archivo"/>. Ante una
+    /// <see cref="DbUpdateException"/> (también la de concurrencia) borra el PDF recién guardado y relanza, pero solo si la
+    /// versión no está guardada en la base: con <c>EnableRetryOnFailure</c>, un COMMIT confirmado cuya respuesta se perdió se
+    /// reintenta, y el reintento falla por la clave o el token que el primero ya escribió (revisión Codex de la #543). Si la
+    /// versión está guardada, o no se puede comprobar (la conexión no ve el Centro <paramref name="centroId"/>, o la consulta
+    /// falla), el PDF no se toca. La excepción se relanza igualmente, aunque la versión esté publicada: quien publica ve un
+    /// conflicto o un error y, al recargar, su versión. Responder éxito exigiría descartar desde aquí el lote fallido del
+    /// contexto del circuito, y es un caso raro que queda en el registro. Cualquier otra excepción, por ejemplo la de restaurar
+    /// el contexto RLS después del COMMIT, un corte durante el COMMIT o una cancelación, puede llegar con el alta ya
+    /// confirmada: el PDF tampoco se toca, porque un huérfano es inocuo y una versión publicada sin archivo no se puede
+    /// descargar ni acusar con evidencia (revisión de la #435).
     /// <para>
     /// La cancelación se atiende antes del alta, con el PDF borrado, y el alta se guarda sin token: una cancelación ya no
     /// puede dejar el resultado del COMMIT en duda ni un PDF huérfano (segunda revisión Codex de la #435). Solo un corte real
@@ -172,8 +193,9 @@ public static class ArchivosInformacionCentro
     /// </para>
     /// </summary>
     public static async Task GuardarOBorrarAsync(
-        IUnitOfWork unitOfWork, IFileStorageService almacen, VersionInformacionCentro.ArchivoPublicado archivo,
-        ILogger logger, CancellationToken cancellationToken)
+        IUnitOfWork unitOfWork, IDocumentoInformacionCentroRepository repositorio, Guid versionId, Guid centroId,
+        IFileStorageService almacen, VersionInformacionCentro.ArchivoPublicado archivo, ILogger logger,
+        CancellationToken cancellationToken)
     {
         if (cancellationToken.IsCancellationRequested)
         {
@@ -187,8 +209,44 @@ public static class ArchivosInformacionCentro
         }
         catch (DbUpdateException ex)
         {
-            await BorrarSinPropagarAsync(almacen, archivo, logger, ex.GetType().Name);
+            if (await VersionGuardadaAsync(repositorio, versionId, centroId, logger, ex.GetType().Name) is false)
+                await BorrarSinPropagarAsync(almacen, archivo, logger, ex.GetType().Name);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Borra el PDF recién guardado de una publicación que falló antes de llegar al alta: no hubo escritura en la base, así
+    /// que no puede referenciarlo ninguna versión.
+    /// </summary>
+    public static Task BorrarSinAltaAsync(
+        IFileStorageService almacen, VersionInformacionCentro.ArchivoPublicado archivo, ILogger logger, string motivo) =>
+        BorrarSinPropagarAsync(almacen, archivo, logger, motivo);
+
+    /// <summary>true o false según la base; null si no se pudo comprobar (entonces el PDF se conserva).</summary>
+    private static async Task<bool?> VersionGuardadaAsync(
+        IDocumentoInformacionCentroRepository repositorio, Guid versionId, Guid centroId, ILogger logger, string motivo)
+    {
+        try
+        {
+            var guardada = await repositorio.VersionGuardadaAsync(versionId, centroId, CancellationToken.None);
+            // Sin la clave ni datos personales: el identificador de la versión basta para revisarla.
+            if (guardada is null)
+                logger.LogWarning(
+                    "No se pudo comprobar si la versión {VersionId} de la Información del Centro quedó guardada ({Motivo}): la conexión no ve el Centro; el PDF se conserva.",
+                    versionId, motivo);
+            else if (guardada.Value)
+                logger.LogWarning(
+                    "El alta de la versión {VersionId} de la Información del Centro falló ({Motivo}) pero la versión está guardada: un COMMIT confirmado y reintentado; el PDF se conserva.",
+                    versionId, motivo);
+            return guardada;
+        }
+        catch (Exception comprobacion)
+        {
+            logger.LogWarning(
+                "No se pudo comprobar si la versión {VersionId} de la Información del Centro quedó guardada ({Motivo}, {TipoComprobacion}); el PDF se conserva.",
+                versionId, motivo, comprobacion.GetType().Name);
+            return null;
         }
     }
 

@@ -37,6 +37,9 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         // Inbound M1, PR 4: registrar la copia de evidencia validada lee la autorización, el Documento y su archivo. Decide
         // antes la autoridad con LecturaInboundAutoridad, como los tres de arriba.
         typeof(RegistrarEvidenciaInboundCommandHandler),
+        // B-22: el veredicto previo lee la autorización, el Documento y su archivo (para su huella) tras decidir la autoridad
+        // con LecturaInboundAutoridad, como el registro de la evidencia.
+        typeof(RegistrarVeredictoInboundCommandHandler),
         // Demo mínima (DECISION_LOG 2026-11-17, opción b): la cola de validación lista los Documentos autorizados de cada
         // contrato legible según LecturaInboundAutoridad.LegiblesAsync (la regla de PuedeLeerAsync en la consulta), igual
         // que ObtenerDocumentosInboundQueryHandler.
@@ -57,6 +60,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
         typeof(ObtenerArchivoInboundQueryHandler),
         typeof(ObtenerArchivoParaValidarInboundQueryHandler),
         typeof(RegistrarEvidenciaInboundCommandHandler),
+        typeof(RegistrarVeredictoInboundCommandHandler),
         typeof(OriginalesInbound),
     ];
 
@@ -145,7 +149,7 @@ public class ConsumidoresDelLectorInboundAcotadosTests
     [Fact]
     public void Solo_los_handlers_de_veredicto_piden_el_bloqueo_del_Documento_original()
     {
-        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler)];
+        Type[] handlers = [typeof(RegistrarEvidenciaInboundCommandHandler), typeof(ValidarEvidenciaInboundCommandHandler), typeof(RegistrarVeredictoInboundCommandHandler)];
         var registroDi = typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions);
         NombranEnIl(typeof(ISerializacionFechasDocumentoOriginal)).Select(Exterior).Distinct().Should().BeEquivalentTo(
             [
@@ -293,6 +297,30 @@ public class ConsumidoresDelLectorInboundAcotadosTests
                 typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
             ],
             "otro consumidor leería el perfil de los Trabajadores de otro Tenant fuera de la cartera del usuario");
+    }
+
+    /// <summary>
+    /// La lectura de las asignaciones de un contrato (<c>app_inbound_tce_asignaciones_del_contrato</c>) da al Tenant TCE nombre,
+    /// apellidos y, si está Confirmada, el DNI de Trabajadores del Tenant TEC. La función comprueba el Tenant del contexto y el
+    /// gate C1 a C3; la capacidad <c>GestionarInbound</c>, el lado de gestión y la cartera los comprueba el único handler que la
+    /// pide. Otro consumidor leería esos datos con una capacidad menor o fuera de cartera.
+    /// </summary>
+    [Fact]
+    public void Solo_el_handler_de_las_asignaciones_del_contrato_pide_su_lectura()
+    {
+        NombranEnIl(typeof(CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ILectorAsignacionesContratoTce))
+            .Select(Exterior).Distinct().Should().BeEquivalentTo(
+            [
+                typeof(CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso.ObtenerAsignacionesContratoAccesoQueryHandler),
+                typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorAsignacionesContratoTceEnBase),
+                typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions),
+            ],
+            "otro consumidor leería Trabajadores del Tenant TEC sin la capacidad ni la cartera del Gestor CAE");
+
+        var adaptador = typeof(CaeManager.Infrastructure.Inbound.Autorizacion.LectorAsignacionesContratoTceEnBase);
+        NombranEnIl(adaptador).Select(Exterior).Where(t => t != adaptador).Distinct().Should().BeEquivalentTo(
+            [typeof(CaeManager.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions)],
+            "construir el adaptador concreto esquivaría el puerto reservado al handler");
     }
 
     /// <summary>P-4: nada de lo que lee el Tenant TEC lleva la identidad de un Gestor CAE ni de ningún usuario.</summary>

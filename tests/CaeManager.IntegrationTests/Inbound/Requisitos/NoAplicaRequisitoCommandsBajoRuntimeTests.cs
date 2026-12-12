@@ -37,7 +37,7 @@ namespace CaeManager.IntegrationTests.Inbound.Requisitos;
 /// La lectura de B-11 (<c>ObtenerRequisitosNoAplicaContratoQuery</c>) trae bajo el runtime la Version guardada, y otro Tenant
 /// TCE recibe nulo.
 /// </summary>
-public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
+public partial class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
 {
     // Un solo reloj para la siembra y los handlers: una ejecución que cruce la medianoche de Madrid no cambia de «hoy».
     private static readonly TimeProvider Reloj = new RelojFijo(DateTimeOffset.UtcNow);
@@ -57,6 +57,7 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
     private Guid _otroContrato;
     private Guid _requisitoN2;
     private Guid _requisitoN1;
+    private Guid _tipoDocumento;
     private Guid _respaldo;
 
     public async Task InitializeAsync()
@@ -73,6 +74,7 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
         var otroCentro = new Centro(cliente.Id, cliente.Id, "Otro centro de trabajo");
         contexto.Centros.AddRange(centro, otroCentro);
         var tipo = new TipoDocumento("Formación del puesto", null, false, 0, AmbitoAplicacion.Trabajador);
+        _tipoDocumento = tipo.Id;
         var legal = new TipoDocumento("Formación en prevención", null, false, 1, AmbitoAplicacion.Trabajador);
         var tipoRespaldo = new TipoDocumento("Respaldo de excepción", null, false, 2, AmbitoAplicacion.Empresa);
         contexto.TiposDocumento.AddRange(tipo, legal, tipoRespaldo);
@@ -304,22 +306,22 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
             new NpgsqlParameter("hasta", NpgsqlTypes.NpgsqlDbType.Date) { Value = (object?)hasta ?? DBNull.Value },
             new NpgsqlParameter("eliminado", eliminado));
 
-    private static async Task EsperarAQueEspereAOtraTransaccionAsync(NpgsqlConnection observadora, int pid, Task marcar)
+    private static async Task EsperarAQueEspereAOtraTransaccionAsync(NpgsqlConnection observadora, int pid, Task escritura)
     {
         // Sondeo del catálogo, no un tiempo fijo: termina en cuanto el segundo espera a que el primero confirme o deshaga.
         var limite = DateTime.UtcNow.AddSeconds(30);
         while (true)
         {
-            if (marcar.IsCompleted)
+            if (escritura.IsCompleted)
             {
-                await marcar; // propaga el error, si lo hubo
-                throw new InvalidOperationException("El segundo Marcar terminó sin esperar a la transacción del primero.");
+                await escritura; // propaga el error, si lo hubo
+                throw new InvalidOperationException("La escritura terminó sin esperar a la otra transacción.");
             }
             await using (var espera = new NpgsqlCommand(
                              $"SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted AND pid = {pid}", observadora))
                 if ((long)(await espera.ExecuteScalarAsync())! >= 1)
                     return;
-            DateTime.UtcNow.Should().BeBefore(limite, "el segundo Marcar no llegó a esperar a la transacción del primero");
+            DateTime.UtcNow.Should().BeBefore(limite, "la escritura no llegó a esperar a la otra transacción");
             await Task.Delay(20);
         }
     }
@@ -334,7 +336,7 @@ public class NoAplicaRequisitoCommandsBajoRuntimeTests : IAsyncLifetime
             new TransaccionDeComando(contexto), contexto, Reloj, new AutorizacionQuePermite());
 
     private static ObtenerRequisitosNoAplicaContratoQueryHandler Leer(CaeManagerDbContext contexto) =>
-        new(contexto, contexto, contexto, new AlcanceDatosServiceFalso(), Reloj, new AutorizacionQuePermite());
+        new(contexto, contexto, contexto, new AlcanceDatosServiceFalso(), Reloj, new AutorizacionQuePermite(), contexto);
 
     private static void Cuenta(CaeManagerDbContext contexto, Guid id, Guid tenantId, Guid rolId)
     {

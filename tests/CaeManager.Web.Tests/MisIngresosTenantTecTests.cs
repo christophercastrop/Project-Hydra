@@ -48,11 +48,18 @@ public sealed class MisIngresosTenantTecTests : BunitContext
     {
         public List<(DateOnly Desde, DateOnly Hasta)> Consultas { get; } = [];
         public List<CancellationToken> Tokens { get; } = [];
+        public TaskCompletionSource<IReadOnlyList<IngresoTecDto>>? PrimeraConsulta { get; set; }
 
         public Task<IReadOnlyList<IngresoTecDto>> ListarAsync(DateOnly desde, DateOnly hasta, CancellationToken ct = default)
         {
             Consultas.Add((desde, hasta));
             Tokens.Add(ct);
+            if (PrimeraConsulta is { } consulta)
+            {
+                PrimeraConsulta = null;
+                ct.Register(() => consulta.TrySetCanceled(ct));
+                return consulta.Task;
+            }
             return fallo is null ? Task.FromResult(ingresos) : throw fallo;
         }
     }
@@ -340,11 +347,38 @@ public sealed class MisIngresosTenantTecTests : BunitContext
     }
 
     [Fact]
+    public void Si_se_agota_el_tiempo_se_puede_repetir_la_consulta_con_las_mismas_fechas_sin_cerrar_la_pagina()
+    {
+        var doble = Registrar(Ingreso());
+        var consulta = new TaskCompletionSource<IReadOnlyList<IngresoTecDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        doble.PrimeraConsulta = consulta;
+        var cut = Render<MisIngresos>();
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+
+        consulta.SetException(new TaskCanceledException("Tiempo agotado", new TimeoutException()));
+        cut.WaitForState(() => cut.FindAll(".esqueleto-lista").Count == 0, TimeSpan.FromSeconds(5));
+
+        doble.Tokens.Should().ContainSingle().Which.IsCancellationRequested.Should().BeFalse();
+        cut.Markup.Should().Contain("No se han podido cargar los datos");
+        cut.Markup.Should().NotContain("No hay ingresos en estas fechas");
+        Mostrar(cut).HasAttribute("disabled").Should().BeFalse();
+        Mostrar(cut).Click();
+
+        cut.WaitForAssertion(() => cut.Find("tbody tr").TextContent.Should().Contain("Luis Gómez Ara"));
+        doble.Consultas.Should().HaveCount(2);
+        doble.Consultas[1].Should().Be(doble.Consultas[0]);
+        cut.Markup.Should().NotContain("No se han podido cargar los datos");
+    }
+
+    [Fact]
     public async Task La_consulta_recibe_un_token_que_se_cancela_al_cerrar_la_pagina()
     {
         var doble = Registrar();
+        var consulta = new TaskCompletionSource<IReadOnlyList<IngresoTecDto>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        doble.PrimeraConsulta = consulta;
         var cut = Render<MisIngresos>();
-        EsperarCarga(cut, doble);
+        cut.Find(".esqueleto-lista[aria-busy=true]");
+        consulta.Task.IsCompleted.Should().BeFalse();
 
         var token = doble.Tokens.Should().ContainSingle().Which;
         token.CanBeCanceled.Should().BeTrue("la página pasa su propio token, no CancellationToken.None");
@@ -353,6 +387,7 @@ public sealed class MisIngresosTenantTecTests : BunitContext
         await DisposeComponentsAsync();
 
         token.IsCancellationRequested.Should().BeTrue("al cerrar la página se cancela la consulta en vuelo");
+        consulta.Task.IsCanceled.Should().BeTrue();
     }
 
     // ------------------------------------------------------------ Hora peninsular en el límite del día

@@ -30,6 +30,14 @@ public class EmpresaRepository(CaeManagerDbContext dbContext) : IEmpresaReposito
             .FirstOrDefaultAsync(e => e.RazonSocial == normalizada && (excluirId == null || e.Id != excluirId), cancellationToken);
     }
 
+    public async Task<IReadOnlyList<Empresa>> ListarPorRazonSocialIncluyendoBajasAsync(string razonSocial, CancellationToken cancellationToken = default)
+    {
+        // La misma comparación que ActivasPorRazonSocial, sobre las bajas incluidas del Tenant propietario.
+        return await EmpresasDelTenantPropietarioIncluyendoBajas()
+            .Where(e => e.RazonSocial.ToUpper() == razonSocial.Trim().ToUpper())
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<bool> ExisteConCifAsync(string cif, Guid? excluirId = null, CancellationToken cancellationToken = default) =>
         await ObtenerDuplicadaPorCifAsync(cif, excluirId, cancellationToken) is not null;
 

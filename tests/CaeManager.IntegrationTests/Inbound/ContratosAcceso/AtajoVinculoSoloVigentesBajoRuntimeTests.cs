@@ -43,6 +43,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
     private Guid _empresaContratista;
     private Guid _referencia;
     private Guid _contrato;
+    private Guid _versionContrato;
 
     public async Task InitializeAsync()
     {
@@ -80,6 +81,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         _empresaContratista = contratista.Id;
         _referencia = referencia.Id;
         _contrato = contrato.Id;
+        _versionContrato = contrato.Version;
     }
 
     public Task DisposeAsync() => BaseDatosPostgresDePruebas.EliminarAsync(_cadena);
@@ -90,10 +92,100 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_propietario.Id, _administrador);
         (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
 
-        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato), CancellationToken.None);
 
         resultado.EsExitoso.Should().BeTrue();
         (await TenantTecDelContratoAsync()).Should().Be(_tenantTecDeLaReferencia);
+    }
+
+    /// <summary>
+    /// R3-02 en el atajo (extensión de la coordinación del 2026-12-11 de la decisión de Chris sobre el CIF), bajo <c>cae_app_runtime</c>: con la referencia vigente del control de
+    /// arriba, el atajo no vincula el contrato si está Finalizado. Se finaliza en dominio y se guarda con la identidad
+    /// propietaria, como en <c>InitializeAsync</c>.
+    /// </summary>
+    [Fact]
+    public async Task Con_el_contrato_Finalizado_el_atajo_no_lo_vincula()
+    {
+        await using (var propietario = Contexto(_propietario.Id))
+        {
+            var hoy = DiaDeNegocio.Hoy();
+            var cerrado = await propietario.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+            cerrado.Finalizar(hoy, hoy);
+            await propietario.SaveChangesAsync();
+        }
+
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato), CancellationToken.None);
+
+        resultado.Error.Should().Be(VinculoTenantContratistaErrores.ContratoCerrado);
+        (await TenantTecDelContratoAsync()).Should().BeNull();
+    }
+
+    /// <summary>
+    /// R3-02 en la base (ronda 1 de Codex): la ranura anterior no tiene la guarda <c>EstaAbierto</c> del atajo. Se simula
+    /// su camino EF bajo <c>cae_app_runtime</c>: el contrato Finalizado se lee, se vincula en dominio y se guarda sin pasar
+    /// por el handler. <c>TR_ContratosAcceso_VinculoSoloAbierto</c> lo rechaza con 23514 y no queda vínculo.
+    /// </summary>
+    [Fact]
+    public async Task Sin_la_guarda_del_handler_la_base_no_deja_guardar_por_EF_el_vinculo_de_un_contrato_Finalizado()
+    {
+        await using (var propietario = Contexto(_propietario.Id))
+        {
+            var hoy = DiaDeNegocio.Hoy();
+            (await propietario.ContratosAcceso.SingleAsync(c => c.Id == _contrato)).Finalizar(hoy, hoy);
+            await propietario.SaveChangesAsync();
+        }
+
+        await using var contexto = Contexto(_propietario.Id, _administrador);
+        (await contexto.Database.SqlQueryRaw<string>("SELECT current_user AS \"Value\"").SingleAsync()).Should().Be("cae_app_runtime");
+        var contrato = await new ContratoAccesoRepository(contexto).ObtenerPorIdAsync(_contrato, CancellationToken.None);
+        contrato!.VincularTenantContratista(_tenantTecDeLaReferencia);
+
+        var guardar = () => contexto.SaveChangesAsync();
+
+        var error = (await guardar.Should().ThrowAsync<DbUpdateException>()).Which.InnerException.Should().BeOfType<PostgresException>().Subject;
+        error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        error.ConstraintName.Should().Be("TR_ContratosAcceso_VinculoSoloAbierto");
+        (await TenantTecDelContratoAsync()).Should().BeNull();
+    }
+
+    /// <summary>
+    /// El disparador de R3-02 frente a un <c>UPDATE</c> directo, con la identidad propietaria (no depende del rol): un
+    /// contrato Finalizado, Cancelado o Suspendido con cierre real no recibe su primer vínculo; el Activo sí (control).
+    /// </summary>
+    [Theory]
+    [InlineData("Finalizado", """ "Estado" = 'Finalizado', "FechaCierreReal" = @hoy """, false)]
+    [InlineData("Cancelado", """ "Estado" = 'Cancelado' """, false)]
+    [InlineData("SuspendidoFinalizado", """ "Estado" = 'Suspendido', "FechaCierreReal" = @hoy """, false)]
+    [InlineData("Activo", """ "Estado" = 'Activo' """, true)]
+    public async Task Un_UPDATE_directo_no_vincula_un_contrato_cerrado(string caso, string cerrar, bool vincula)
+    {
+        await using var conexion = new NpgsqlConnection(_cadena);
+        await conexion.OpenAsync();
+        await using (var preparar = new NpgsqlCommand($"""UPDATE public."ContratosAcceso" SET {cerrar} WHERE "Id" = @id""", conexion))
+        {
+            preparar.Parameters.AddWithValue("id", _contrato);
+            preparar.Parameters.AddWithValue("hoy", DiaDeNegocio.Hoy());
+            (await preparar.ExecuteNonQueryAsync()).Should().Be(1, caso);
+        }
+
+        await using var vincular = new NpgsqlCommand(
+            """UPDATE public."ContratosAcceso" SET "TenantContratistaId" = @tec WHERE "Id" = @id""", conexion);
+        vincular.Parameters.AddWithValue("tec", _tenantTecDeLaReferencia);
+        vincular.Parameters.AddWithValue("id", _contrato);
+        var ejecutar = () => vincular.ExecuteNonQueryAsync();
+
+        if (vincula)
+        {
+            (await ejecutar()).Should().Be(1);
+            (await TenantTecDelContratoAsync()).Should().Be(_tenantTecDeLaReferencia);
+            return;
+        }
+
+        var error = (await ejecutar.Should().ThrowAsync<PostgresException>()).Which;
+        error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation, caso);
+        error.ConstraintName.Should().Be("TR_ContratosAcceso_VinculoSoloAbierto");
+        (await TenantTecDelContratoAsync()).Should().BeNull();
     }
 
     /// <summary>
@@ -123,7 +215,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_propietario.Id, _administrador);
         var enPantalla = await new ObtenerContratosReferenciaVinculoQueryHandler(contexto, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerContratosReferenciaVinculoQuery(_contrato), CancellationToken.None);
-        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        var resultado = await Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato), CancellationToken.None);
 
         enPantalla.Should().BeNull("sin referencia vigente la pantalla no ofrece el atajo");
         resultado.Error.Should().Be(VincularComoEnContratoCommandHandler.SinReferencia);
@@ -156,7 +248,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         await using var contexto = Contexto(_propietario.Id, _administrador);
         await contexto.Database.OpenConnectionAsync();
         var pid = ((NpgsqlConnection)contexto.Database.GetDbConnection()).ProcessID;
-        var atajo = Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        var atajo = Atajo(contexto).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato), CancellationToken.None);
         await using (var observadora = new NpgsqlConnection(_cadena))
         {
             await observadora.OpenAsync();
@@ -196,7 +288,7 @@ public class AtajoVinculoSoloVigentesBajoRuntimeTests : IAsyncLifetime
         cifOriginal.Should().NotBeNullOrEmpty();
         var elegibilidad = new ElegibilidadQueSeDetiene();
         await using var contexto = Contexto(_propietario.Id, _administrador);
-        var atajo = Atajo(contexto, elegibilidad).Handle(new VincularComoEnContratoCommand(_contrato), CancellationToken.None);
+        var atajo = Atajo(contexto, elegibilidad).Handle(new VincularComoEnContratoCommand(_contrato, _versionContrato), CancellationToken.None);
         await using var edicion = Contexto(_propietario.Id, _administrador);
         bool? bloqueadoRecibido = null;
         Task<Result> cambio;

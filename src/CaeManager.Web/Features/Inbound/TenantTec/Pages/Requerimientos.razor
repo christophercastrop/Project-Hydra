@@ -3,6 +3,7 @@
 @* Sin prerender, como el resto de listados: la página carga en el ciclo de vida y no persiste su estado. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
+@implements IDisposable
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @using CaeManager.Web.Features.Inbound.TenantTec.Components
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
@@ -20,7 +21,16 @@
 
 <div class="contenedor-pagina lista-design">
     <CabeceraListado Titulo="@Textos["ReqTitulo"]"
-                     Contador="@(_cargando || _error || !_disponible ? null : _delCliente.Count)" />
+                     Contador="@(_cargando || _error || !_disponible ? null : _delCliente.Count)">
+        <Primaria>
+            @* B-29 PR 4 (tarjeta 24): la Información del Centro se lee y se firma en su propia pantalla. Con encargo de administración no
+               pleno el área AutorizacionesLectura está excluida y los Commands y Queries lo niegan: la entrada no se ofrece. *@
+            @if (!_encargoNoPleno)
+            {
+                <Boton Variante="VarianteBoton.Secundario" OnClick="IrAInformacionDelCentro" data-accion="firmar-informacion-centro">@Textos["IcTitulo"]</Boton>
+            }
+        </Primaria>
+    </CabeceraListado>
 
     @if (_cargando)
     {
@@ -164,6 +174,7 @@
     private IReadOnlyList<OpcionEstado> _opcionesCentro = [];
     private IReadOnlyList<OpcionEstado> _opcionesVigencia = [];
     private bool _cargando = true;
+    private bool _desechado;
     private bool _error;
     private bool _disponible;
     private string _cliente = string.Empty;
@@ -189,8 +200,17 @@
     private bool HayFiltros => _busqueda.Length > 0 || _filtroEmpresa.Length > 0 || _filtroEntidad.Length > 0
         || _filtroCentro.Length > 0 || _filtroVigencia.Length > 0 || !string.IsNullOrEmpty(_estado);
 
+    [CascadingParameter] private Task<AuthenticationState>? EstadoDeAutenticacion { get; set; }
+
+    private bool _encargoNoPleno;
+
     protected override async Task OnInitializedAsync()
     {
+        if (EstadoDeAutenticacion is not null)
+        {
+            _encargoNoPleno = CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones((await EstadoDeAutenticacion).User);
+        }
+
         _opcionesFranja =
         [
             new(Textos["EstadoRechazado"], TonoBadge.Peligro, nameof(EstadoRequerimientoTec.Rechazado)),
@@ -231,7 +251,11 @@
                 _cliente = RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty;
             }
         }
-        catch (Exception excepcion) when (excepcion is not OperationCanceledException)
+        catch (OperationCanceledException) when (_desechado)
+        {
+            return;
+        }
+        catch (Exception excepcion)
         {
             // El detalle va al log; el aviso de la pantalla nunca enseña el mensaje de la excepción.
             Registro.LogError(excepcion, "No se han podido cargar los requerimientos del Tenant TEC.");
@@ -310,6 +334,8 @@
         }
     }
 
+    private void IrAInformacionDelCentro() => Navegacion.NavigateTo("/inbound/informacion-centro-tec");
+
     private void IrASubir(Guid id)
     {
         _detalle = null;
@@ -319,7 +345,10 @@
     private async Task ContinuarSubidaAsync(Guid id)
     {
         await CargarAsync();
-        IrASubir(id);
+        if (!_desechado)
+        {
+            IrASubir(id);
+        }
     }
 
     private async Task CerrarSubirAsync(bool seHaSubido)
@@ -330,4 +359,6 @@
             await CargarAsync();
         }
     }
+
+    public void Dispose() => _desechado = true;
 }

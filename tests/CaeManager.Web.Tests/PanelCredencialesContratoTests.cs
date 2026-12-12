@@ -55,9 +55,15 @@ public class PanelCredencialesContratoTests : BunitContext
         new(Guid.NewGuid(), EstadoCredencialAcceso.Revocada, serie, Leido.AddDays(-30), new DateTime(2026, 11, 28, 9, 0, 0, DateTimeKind.Utc),
             MotivoRevocacionCredencial.PerdidaOExtravio, null, Guid.NewGuid());
 
+    /// <summary>Con una credencial Emitida, la lectura ofrece regenerar y revocar salvo que se diga otra cosa (R4-01).</summary>
     private static TrabajadorCredencialDto Fila(
-        Guid trabajador, string nombre, EstadoAptitudInbound? acceso, CredencialResumenDto? credencial, bool validado = true) =>
-        new(TenantTec, trabajador, nombre, validado, acceso, credencial);
+        Guid trabajador, string nombre, EstadoAptitudInbound? acceso, CredencialResumenDto? credencial, bool validado = true,
+        bool? regenerar = null, bool? revocar = null, bool? emitir = null)
+    {
+        var emitida = credencial is { Estado: EstadoCredencialAcceso.Emitida };
+        return new(TenantTec, trabajador, nombre, validado, acceso, credencial,
+            emitir ?? (validado && !emitida), regenerar ?? emitida, revocar ?? emitida);
+    }
 
     /// <summary>La ficha del tablero 3.1: sin emitir, emitida, revocada, en tolerancia y sin documentos validados.</summary>
     private static CredencialesContratoDto Ficha(bool puedeGestionar = true) => new(puedeGestionar, Leido,
@@ -128,6 +134,28 @@ public class PanelCredencialesContratoTests : BunitContext
         var menu = cut.Find("[role=menu]");
         menu.GetAttribute("aria-label").Should().Be("Credencial · serie 1");
         menu.QuerySelectorAll("[role=menuitem]").Select(i => i.TextContent.Trim()).Should().Equal("Regenerar credencial", "Revocar credencial");
+    }
+
+    /// <summary>
+    /// R4-01: la lectura dice qué acepta el Command. Una credencial Emitida que sostiene otra Asignación de Cartera no ofrece ni
+    /// regenerar ni revocar (sin menú y sin «Emitir credencial»); si solo cabe revocar, el menú solo lleva revocar.
+    /// </summary>
+    [Fact]
+    public async Task El_menu_de_la_fila_solo_ofrece_las_acciones_que_la_lectura_permite()
+    {
+        _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+        [
+            Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Emitida(CredencialSara, 1), regenerar: false, revocar: false),
+            Fila(Elena, "Elena Marco Usón", EstadoAptitudInbound.Apto, Emitida(Guid.NewGuid(), 2), regenerar: false, revocar: true),
+        ]);
+        var cut = Panel();
+
+        var sara = FilaDe(cut, Sara);
+        sara.TextContent.Should().Contain("Emitida · serie 1");
+        sara.QuerySelectorAll("button").Should().BeEmpty("ni menú ni «Emitir credencial»: la credencial está Emitida y no es de su cartera");
+
+        await FilaDe(cut, Elena).QuerySelector("button[aria-haspopup=menu]")!.ClickAsync(new MouseEventArgs());
+        cut.Find("[role=menu]").QuerySelectorAll("[role=menuitem]").Select(i => i.TextContent.Trim()).Should().Equal("Revocar credencial");
     }
 
     // ------------------------------------------------------------ Tablero 3.5: estados
@@ -433,8 +461,10 @@ public class PanelCredencialesContratoTests : BunitContext
     /// El aviso de revocación con «Emitir credencial» sigue a la vista; una relectura posterior que quita el permiso lo retira junto
     /// con la confirmación abierta.
     /// </summary>
-    [Fact]
-    public async Task Una_relectura_sin_permiso_retira_el_aviso_que_ofrecia_emitir()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Una_relectura_sin_permiso_para_emitir_retira_el_aviso_aunque_se_siga_gestionando(bool sigueGestionando)
     {
         _mediador.Lectura = Ficha();
         _mediador.AlRevocar = () => _mediador.Lectura = Ficha() with
@@ -450,23 +480,62 @@ public class PanelCredencialesContratoTests : BunitContext
 
         _mediador.AlRevocar = null;
         _mediador.RespuestaRevocar = Result.Fallo(CredencialAccesoErrores.Conflicto);
-        _mediador.TrasComando = () => _mediador.Lectura = Ficha(puedeGestionar: false);
+        _mediador.TrasComando = () => _mediador.Lectura = new CredencialesContratoDto(sigueGestionando, Leido,
+            [Fila(Sara, "Sara Lahoz Pérez", null, Revocada(1), emitir: false),
+                Fila(Elena, "Elena Marco Usón", EstadoAptitudInbound.EnTolerancia, Emitida(Guid.NewGuid(), 2))]);
         await AbrirMenuYElegirAsync(cut, Elena, "Revocar credencial");
         await PulsarAsync(cut, "Revocar credencial");
 
+        if (!sigueGestionando)
+            cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
+        cut.WaitForAssertion(() => toasts.Mensajes.Should().BeEmpty("el aviso ofrecía una emisión que ya no se puede hacer"));
+    }
+
+    [Fact]
+    public async Task La_confirmacion_de_emitir_se_cierra_si_solo_la_fila_pierde_la_posibilidad_de_emitir()
+    {
+        _mediador.Lectura = Ficha();
+        _mediador.RespuestaEmitir = Result.Fallo<Guid>(CredencialAccesoErrores.NoEncontrada);
+        _mediador.TrasComando = () => _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+            [Fila(Ivan, "Iván Sanz Lacasa", null, null, emitir: false)]);
+        var cut = Panel();
+        await FilaDe(cut, Ivan).QuerySelector("button")!.ClickAsync(new MouseEventArgs());
+
+        await PulsarAsync(cut, "Emitir credencial");
+
         cut.WaitForAssertion(() => cut.FindAll("[role=dialog]").Should().BeEmpty());
-        toasts.Mensajes.Should().BeEmpty("el aviso ofrecía una emisión que ya no se puede hacer");
+        FilaDe(cut, Ivan).QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        var aviso = Services.GetRequiredService<ToastService>().Mensajes.Should().ContainSingle().Subject;
+        aviso.Mensaje.Should().Contain(CredencialAccesoErrores.NoEncontrada.Mensaje, "el error de la emisión no puede quedar sin verse al cerrarse la confirmación");
+        aviso.Tono.Should().Be(TonoToast.Error);
+    }
+
+    [Fact]
+    public void Emitir_depende_de_la_consulta_y_no_del_documento_validado_en_este_contrato()
+    {
+        _mediador.Lectura = new CredencialesContratoDto(true, Leido,
+        [
+            Fila(Ivan, "Iván Sanz Lacasa", null, null, validado: true, emitir: false),
+            Fila(Marina, "Marina Español Cabrera", null, null, validado: false, emitir: true),
+        ]);
+
+        var cut = Panel();
+
+        FilaDe(cut, Ivan).QuerySelector("button")!.HasAttribute("disabled").Should().BeTrue();
+        FilaDe(cut, Marina).QuerySelector("button")!.HasAttribute("disabled").Should().BeFalse(
+            "la fila sigue la decisión de la consulta, no el documento validado");
     }
 
     /// <summary>Si la relectura que sigue a la revocación no deja emitir a ese Trabajador, el aviso no ofrece «Emitir credencial».</summary>
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task Si_no_se_puede_emitir_el_aviso_de_revocacion_no_lo_ofrece(bool puedeGestionar, bool documentoValidado)
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    public async Task Si_no_se_puede_emitir_el_aviso_de_revocacion_no_lo_ofrece(bool puedeGestionar, bool documentoValidado, bool puedeEmitir)
     {
         _mediador.Lectura = Ficha();
         _mediador.AlRevocar = () => _mediador.Lectura = new CredencialesContratoDto(puedeGestionar, Leido,
-            [Fila(Sara, "Sara Lahoz Pérez", EstadoAptitudInbound.Apto, Revocada(1), documentoValidado)]);
+            [Fila(Sara, "Sara Lahoz Pérez", null, Revocada(1), documentoValidado, emitir: puedeEmitir)]);
         var cut = Panel();
         await AbrirMenuYElegirAsync(cut, Sara, "Revocar credencial");
 

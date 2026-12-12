@@ -32,6 +32,13 @@ public record ContratoAccesoDto(
     bool Vinculado = false)
 {
     /// <summary>
+    /// Plantillas consultadas que alcanzan al contrato. Nulo si no se ha consultado su uso o si quien consulta no opera desde el
+    /// lado de gestión («sin dato», no cero). Un listado sin contratos no lleva esta señal: sin contratos visibles el uso es cero,
+    /// y el listado de plantillas aplica las mismas puertas (LeerInbound y lado de gestión) antes de llegar aquí.
+    /// </summary>
+    public IReadOnlyList<Guid>? PlantillaIds { get; init; }
+
+    /// <summary>
     /// <paramref name="c"/> tiene que traer cargadas sus <see cref="ContratoAcceso.Participaciones"/> (<c>Include</c>): sin
     /// ellas la lista saldría vacía, como si el contrato no tuviera ninguna Empresa contratista.
     /// </summary>

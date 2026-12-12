@@ -50,7 +50,11 @@ public class DarDeAltaEmpresaContratistaCommandValidator : AbstractValidator<Dar
 /// de su cartera o, con papel Inbound, de Outbound) no devuelve su Id, su razón social ni si está de baja: responde lo mismo que
 /// el alta de Empresa de Outbound ante un CIF repetido (<see cref="DuplicadosEmpresa.ErrorDuplicado"/>), porque el índice único
 /// impide crear otra. Con la razón social, igual: si choca con una Empresa que no puede elegir, el error de razón social repetida
-/// no dice si está de baja.
+/// no dice si está de baja, y se compara sin distinguir mayúsculas tanto con las activas como con las bajas, para que una
+/// variante de grafía tampoco lo distinga. Lo que queda (riesgo residual declarado en R2-01): el rechazo confirma que en el
+/// Tenant propietario existe alguna Empresa con ese CIF o esa razón social, sin ningún dato suyo. Por CIF y por razón social
+/// exacta lo impone el índice único; el rechazo de una variante de mayúsculas de la razón social lo impone esta aplicación
+/// (la regla de alta sin distinguir mayúsculas, extendida aquí a las bajas), no el índice, que compara el valor guardado.
 /// </para>
 /// <para>
 /// Dos altas a la vez con el mismo CIF: la segunda choca al guardar con <c>IX_Empresas_TenantId_Cif</c> o, si la base mira antes
@@ -84,11 +88,9 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
         if (existente is not null)
             return await ResolverExistenteAsync(existente, idsElegibles, cancellationToken);
 
-        // Los dos pasos de CrearEmpresaCommand: la regla de alta (activa, sin distinguir mayúsculas) y lo que rechazaría
-        // IX_Empresas_TenantId_RazonSocial (bajas incluidas, con su error que pide restaurarla).
+        // Una sola comprobación de razón social, sin distinguir mayúsculas, sobre activas y bajas (R2-01, ronda 2): con dos
+        // criterios distintos, una variante de grafía distinguía una Empresa activa fuera de cartera de una dada de baja.
         var razonSocial = request.RazonSocial.Trim();
-        if (await repositorio.ExisteConRazonSocialAsync(razonSocial, cancellationToken: cancellationToken))
-            return Result.Fallo<EmpresaContratistaDadaDeAlta>(DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false));
         if (await ErrorDeRazonSocialAsync(razonSocial, idsElegibles, cancellationToken) is { } razonSocialDuplicada)
             return Result.Fallo<EmpresaContratistaDadaDeAlta>(razonSocialDuplicada);
 
@@ -115,19 +117,31 @@ public class DarDeAltaEmpresaContratistaCommandHandler(
     }
 
     /// <summary>
-    /// Lo que rechazaría <c>IX_Empresas_TenantId_RazonSocial</c> (<see cref="DuplicadosEmpresa.ComprobarRazonSocialAsync"/>), con
-    /// la misma regla de visibilidad que el CIF: solo se dice que está de baja si el Gestor CAE puede elegir esa Empresa.
+    /// La razón social repetida, con un único criterio para activas y bajas: la misma razón social recortada sin distinguir
+    /// mayúsculas (<see cref="IEmpresaRepository.ListarPorRazonSocialIncluyendoBajasAsync"/>), que cubre la regla de alta y lo que
+    /// rechazaría <c>IX_Empresas_TenantId_RazonSocial</c>. Con la misma regla de visibilidad que el CIF, la respuesta es siempre
+    /// <see cref="DuplicadosEmpresa.ErrorRazonSocialDuplicada"/> sin dato de la Empresa, esté activa o de baja. Solo se dice que
+    /// está de baja (para pedir que se restaure) si TODAS las coincidencias son bajas que el Gestor CAE puede elegir: con una sola
+    /// coincidencia fuera de su alcance, activa o de baja, la respuesta es la misma, para que una coincidencia mixta (una baja
+    /// elegible y otra Empresa con otra grafía fuera de cartera) no diga en qué estado está esa otra (R2-01, ronda 3).
     /// </summary>
     private async Task<Error?> ErrorDeRazonSocialAsync(
         string razonSocial, IReadOnlyList<Guid>? idsElegibles, CancellationToken cancellationToken)
     {
-        var duplicada = await repositorio.ObtenerDuplicadaPorRazonSocialAsync(razonSocial, cancellationToken: cancellationToken);
-        if (duplicada is null)
+        var coincidencias = await repositorio.ListarPorRazonSocialIncluyendoBajasAsync(razonSocial, cancellationToken);
+        if (coincidencias.Count == 0)
             return null;
 
-        var dadaDeBaja = duplicada.EstaEliminado
-            && await AlcanceEmpresasContratistas.EsElegibleAsync(duplicada, idsElegibles, empresasContext.RelacionesEmpresariales, cancellationToken);
-        return DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja);
+        if (coincidencias.Any(e => !e.EstaEliminado))
+            return DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false);
+
+        foreach (var baja in coincidencias)
+        {
+            if (!await AlcanceEmpresasContratistas.EsElegibleAsync(baja, idsElegibles, empresasContext.RelacionesEmpresariales, cancellationToken))
+                return DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: false);
+        }
+
+        return DuplicadosEmpresa.ErrorRazonSocialDuplicada(dadaDeBaja: true);
     }
 
     private async Task<Result<EmpresaContratistaDadaDeAlta>> ResolverExistenteAsync(
