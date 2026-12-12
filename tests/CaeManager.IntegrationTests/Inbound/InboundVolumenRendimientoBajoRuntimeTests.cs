@@ -309,6 +309,12 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
 
         // Duro: los Trabajadores de las siete Empresas contratistas en el Centro, todos con evidencia.
         filas.Should().Be(PerfilVolumenInbound.TenantsTec * PerfilVolumenInbound.TrabajadoresPorTec);
+        resultado.Should().OnlyContain(f => f.EmpresasContratistaIds != null && f.EmpresasContratistaIds.Contains(f.EmpresaContratistaId));
+        var porEmpresa = resultado.SelectMany(f => f.EmpresasContratistaIds!.Select(id => (Empresa: id, f.TrabajadorId)))
+            .GroupBy(par => par.Empresa).ToList();
+        porEmpresa.Should().HaveCount(PerfilVolumenInbound.TenantsTec);
+        foreach (var grupo in porEmpresa)
+            grupo.Select(par => par.TrabajadorId).Should().OnlyHaveUniqueItems().And.HaveCount(PerfilVolumenInbound.TrabajadoresPorTec);
 
         var porEstado = string.Join(", ", resultado.GroupBy(r => r.Estado).OrderBy(g => g.Key).Select(g => $"{g.Key}={g.Count()}"));
         Publicar(

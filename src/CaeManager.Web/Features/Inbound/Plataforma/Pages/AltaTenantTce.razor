@@ -86,8 +86,7 @@
                         <div class="alta-tce-solo-lectura" data-campo="tenant">@NombreTenant</div>
                         <span class="campo-ayuda">@Textos["CampoTenantTceAyuda"]</span>
                     </div>
-                    @* shortcut: sin backend, cablear cuando entre B-04 (alta completa del Tenant TCE: nombre, CIF y
-                       Empresa propia en esta misma pantalla). Hoy el Tenant se crea antes por la vía vigente (D-A). *@
+                    @* D-A separa la creación previa del Tenant TCE de la contratación de la línea Inbound en esta sesión de aprovisionamiento. *@
                     <p class="alta-tce-nota" data-shortcut="B-04">@Textos["Paso1NoDisponible"]</p>
                 }
                 else if (_paso == 2)
@@ -98,8 +97,7 @@
                         <div class="alta-tce-opc off"><input type="radio" id="alta-tce-operacion-externo" name="alta-tce-operacion" disabled aria-describedby="alta-tce-operacion-externo-ayuda" /><span><label for="alta-tce-operacion-externo"><b>@Textos["OperacionExternoTitulo"]</b></label><span id="alta-tce-operacion-externo-ayuda">@Textos["OperacionExternoAyuda"]</span></span></div>
                         <div class="alta-tce-opc off"><input type="radio" id="alta-tce-operacion-propio" name="alta-tce-operacion" disabled aria-describedby="alta-tce-operacion-propio-ayuda" /><span><label for="alta-tce-operacion-propio"><b>@Textos["OperacionPropioTitulo"]</b></label><span id="alta-tce-operacion-propio-ayuda">@Textos["OperacionPropioAyuda"]</span></span></div>
                     </fieldset>
-                    @* shortcut: sin backend, cablear cuando entre B-04b (Asignación de Operación Inbound y encargo de
-                       administración pleno del Operador CAE externo, D-D). *@
+                    @* // shortcut: sin Asignación de Operación Inbound ni Encargo de administración, conectar ambos cuando llegue B-04b *@
                     <p class="alta-tce-nota" data-shortcut="B-04b">@Textos["Paso2NoDisponible"]</p>
                 }
                 else if (_paso == 3)
@@ -124,8 +122,7 @@
                 }
                 else if (_paso == 4)
                 {
-                    @* shortcut: sin backend, cablear cuando entre B-04b (el Administrador del Tenant TCE por
-                       invitación, D-D). No se envía ningún correo. *@
+                    @* // shortcut: sin invitación al Administrador del Tenant TCE, conectar el envío cuando llegue B-04b *@
                     <p class="alta-tce-nota" data-shortcut="B-04b">@Textos["Paso4NoDisponible"]</p>
                 }
                 else
