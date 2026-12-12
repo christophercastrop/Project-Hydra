@@ -352,12 +352,15 @@ public partial class EvidenciasInboundTests
         veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
     }
 
-    [Fact]
-    public async Task Si_la_base_rechaza_el_Deshacer_por_el_plazo_responde_plazo_pasado_y_descarta_el_cambio()
+    [Theory]
+    [InlineData("TR_VeredictosInbound_PlazoDeshacer")]
+    [InlineData("TR_VeredictosInbound_Terminal")]
+    public async Task Si_la_base_rechaza_el_Deshacer_por_el_plazo_o_por_un_estado_terminal_responde_plazo_pasado_y_descarta_el_cambio(
+        string restriccion)
     {
         // La lectura no bloquea: el reloj de la base o la materialización pueden ganar entre ella y el guardado.
         var veredicto = VeredictoEnVentana(Ahora);
-        _unidad.ExcepcionAlGuardar = new DbUpdateException("rechazado por el disparador", new ErrorDeLaBase("23514"));
+        _unidad.ExcepcionAlGuardar = new DbUpdateException("rechazado por el disparador", new ErrorDeLaBase("23514", restriccion));
 
         var resultado = await Deshacer(Ahora.AddSeconds(9)).Handle(new DeshacerVeredictoInboundCommand(veredicto.Id), CancellationToken.None);
 
@@ -366,11 +369,30 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
-    public async Task Un_fallo_de_la_base_que_no_es_del_plazo_no_se_traduce_en_plazo_pasado()
+    public async Task Si_el_guardado_del_Deshacer_choca_por_concurrencia_responde_plazo_pasado_y_descarta_el_cambio()
     {
-        // 42501 es la guarda de autoría del disparador: no es un plazo pasado y no se tapa.
+        // La fila cambió entre la lectura y el guardado (EF no la encuentra como la leyó): ya no está en su ventana.
         var veredicto = VeredictoEnVentana(Ahora);
-        _unidad.ExcepcionAlGuardar = new DbUpdateException("otro error", new ErrorDeLaBase("42501"));
+        _unidad.ExcepcionAlGuardar = new DbUpdateConcurrencyException("la fila cambió");
+
+        var resultado = await Deshacer(Ahora.AddSeconds(9)).Handle(new DeshacerVeredictoInboundCommand(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.PlazoPasado);
+        _descarte.Veces.Should().Be(1);
+    }
+
+    [Theory]
+    // 42501 es la guarda de autoría del disparador: no es un plazo pasado y no se tapa.
+    [InlineData("42501", "TR_VeredictosInbound_Autor")]
+    // Mata: traducir cualquier 23514. Otras guardas del mismo disparador, un CHECK de la tabla y un 23514 sin nombre.
+    [InlineData("23514", "TR_VeredictosInbound_HoraDeshacer")]
+    [InlineData("23514", "TR_VeredictosInbound_Congelado")]
+    [InlineData("23514", "CK_VeredictosInbound_EstadoCoherente")]
+    [InlineData("23514", null)]
+    public async Task Un_fallo_de_la_base_que_no_es_del_plazo_no_se_traduce_en_plazo_pasado(string sqlState, string? restriccion)
+    {
+        var veredicto = VeredictoEnVentana(Ahora);
+        _unidad.ExcepcionAlGuardar = new DbUpdateException("otro error", new ErrorDeLaBase(sqlState, restriccion));
 
         var deshacer = () => Deshacer(Ahora.AddSeconds(1)).Handle(new DeshacerVeredictoInboundCommand(veredicto.Id), CancellationToken.None);
 
@@ -406,6 +428,32 @@ public partial class EvidenciasInboundTests
         conVeredicto.Should().NotContain(p => p.DocumentoOrigenId == _documento && p.ContratoAccesoId == _contrato.Id);
         deshecho.Should().Contain(p => p.DocumentoOrigenId == _documento && p.ContratoAccesoId == _contrato.Id,
             "un veredicto deshecho devuelve el par a la cola");
+    }
+
+    [Fact]
+    public async Task La_cola_lee_evidencias_y_veredictos_en_ventana_en_una_sola_lectura()
+    {
+        // Cada lectura asíncrona de estos dobles es una sentencia con su instantánea, y al acabar la primera otra transacción
+        // confirma la materialización del veredicto (deja la evidencia y lo saca de su ventana). Mata leer las evidencias y los
+        // veredictos en dos sentencias: la primera no vería la evidencia y la segunda ya no vería el veredicto en ventana.
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-2));
+        var materializada = false;
+        void MaterializarEnOtraTransaccion()
+        {
+            if (materializada)
+                return;
+            materializada = true;
+            Materializar(Ahora.AddSeconds(20)).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None).GetAwaiter().GetResult();
+        }
+
+        var cola = new ObtenerColaValidacionInboundQueryHandler(_contratos, Alcance(_cliente), new UsuarioConRol("GestorCae"), _lector,
+            new EvidenciasEnInstantanea(_repositorio.Agregadas, MaterializarEnOtraTransaccion), _tipos, _empresas, _centros,
+            new AutorizacionInboundQuePermite(), new VeredictosEnInstantanea(_veredictos.Lista, MaterializarEnOtraTransaccion));
+
+        var pendientes = await cola.Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Materializado, "control: la materialización ocurrió durante la lectura");
+        pendientes.Should().NotContain(p => p.DocumentoOrigenId == _documento && p.ContratoAccesoId == _contrato.Id);
     }
 
     [Fact]
@@ -540,15 +588,71 @@ public partial class EvidenciasInboundTests
         public void DescartarCambiosPendientes() => Veces++;
     }
 
-    // El error de PostgreSQL tal como llega dentro de DbUpdateException, sin depender del proveedor.
-    private sealed class ErrorDeLaBase(string sqlState) : DbException("rechazado por la base")
+    // El error de PostgreSQL tal como llega dentro de DbUpdateException, sin depender del proveedor: el SQLSTATE y, como lo
+    // deja Npgsql, el nombre de la restricción en Data.
+    private sealed class ErrorDeLaBase : DbException
     {
-        public override string SqlState => sqlState;
+        private readonly string _sqlState;
+
+        public ErrorDeLaBase(string sqlState, string? restriccion) : base("rechazado por la base")
+        {
+            _sqlState = sqlState;
+            if (restriccion is not null)
+                Data[VeredictoInboundErrores.ClaveRestriccion] = restriccion;
+        }
+
+        public override string SqlState => _sqlState;
     }
 
     private sealed class VeredictosQueryContextFalso(List<VeredictoInbound> veredictos) : IVeredictosInboundQueryContext
     {
         public IQueryable<VeredictoInbound> VeredictosInbound => new TestAsyncQueryable<VeredictoInbound>(veredictos.AsQueryable());
+    }
+
+    private sealed class EvidenciasEnInstantanea(List<EvidenciaInbound> evidencias, Action despuesDeLeer) : IEvidenciasInboundQueryContext
+    {
+        public IQueryable<EvidenciaInbound> EvidenciasInbound => new LecturaEnInstantanea<EvidenciaInbound>(evidencias.AsQueryable(), despuesDeLeer);
+    }
+
+    private sealed class VeredictosEnInstantanea(List<VeredictoInbound> veredictos, Action despuesDeLeer) : IVeredictosInboundQueryContext
+    {
+        public IQueryable<VeredictoInbound> VeredictosInbound => new LecturaEnInstantanea<VeredictoInbound>(veredictos.AsQueryable(), despuesDeLeer);
+    }
+
+    // Una lectura asíncrona es una sentencia: se lee entera de una vez (su instantánea) y después se avisa, para que la prueba
+    // confirme ahí lo que haría otra transacción. Lo que se compone sobre ella (Where, Select, Concat) sigue siendo una lectura.
+    private sealed class LecturaEnInstantanea<T>(IQueryable<T> interna, Action despuesDeLeer) : IOrderedQueryable<T>, IAsyncEnumerable<T>
+    {
+        public Type ElementType => interna.ElementType;
+        public System.Linq.Expressions.Expression Expression => interna.Expression;
+        public IQueryProvider Provider => new ProveedorEnInstantanea(interna.Provider, despuesDeLeer);
+
+        public IEnumerator<T> GetEnumerator() => interna.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => interna.GetEnumerator();
+
+        public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        {
+            var instantanea = interna.ToList();
+            despuesDeLeer();
+            return new TestAsyncEnumerator<T>(instantanea.GetEnumerator());
+        }
+    }
+
+    private sealed class ProveedorEnInstantanea(IQueryProvider interno, Action despuesDeLeer)
+        : Microsoft.EntityFrameworkCore.Query.IAsyncQueryProvider
+    {
+        public IQueryable CreateQuery(System.Linq.Expressions.Expression expression) =>
+            throw new NotSupportedException("Solo consultas genéricas.");
+
+        public IQueryable<TElement> CreateQuery<TElement>(System.Linq.Expressions.Expression expression) =>
+            new LecturaEnInstantanea<TElement>(interno.CreateQuery<TElement>(expression), despuesDeLeer);
+
+        public object? Execute(System.Linq.Expressions.Expression expression) => interno.Execute(expression);
+
+        public TResult Execute<TResult>(System.Linq.Expressions.Expression expression) => interno.Execute<TResult>(expression);
+
+        public TResult ExecuteAsync<TResult>(System.Linq.Expressions.Expression expression, CancellationToken cancellationToken = default) =>
+            new TestAsyncQueryProvider<object>(interno).ExecuteAsync<TResult>(expression, cancellationToken);
     }
 
     private sealed class UsuarioFijo(Guid id) : ICurrentUserService

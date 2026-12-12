@@ -40,16 +40,34 @@ public static class VeredictoInboundErrores
         "VeredictoInbound.SoloConclusionNoAdmitida",
         "Un certificado de aptitud se registra con su conclusión, y el veredicto con Deshacer todavía no la admite.");
 
-    // 23514 (check_violation): el SQLSTATE con el que el disparador TR_VeredictosInbound_SoloAvanza rechaza una transición
-    // fuera de plazo o desde un estado terminal, y el de CK_VeredictosInbound_EstadoCoherente. El de autoría (42501) no entra.
+    // 23514 (check_violation): el SQLSTATE con el que el disparador TR_VeredictosInbound_SoloAvanza rechaza una transición.
+    // El de autoría (42501) no entra.
     private const string ViolacionDeCheck = "23514";
 
     /// <summary>
-    /// ¿La base rechazó deshacer porque el veredicto ya no estaba en su ventana? Solo el SQLSTATE de las guardas de plazo y de
-    /// estado terminal, o un conflicto de concurrencia; cualquier otro fallo sigue siendo un error.
+    /// La clave con la que el proveedor deja el nombre de la restricción en <see cref="Exception.Data"/> del error de la base
+    /// (Npgsql copia ahí los campos del error de PostgreSQL). Application no depende de Npgsql, así que no ve
+    /// <c>PostgresException.ConstraintName</c>; lo comprueba con una excepción real del proveedor
+    /// <c>DeshacerVeredictoFueraDeVentanaTests</c> en Web.Tests.
+    /// </summary>
+    public const string ClaveRestriccion = "ConstraintName";
+
+    // Las dos guardas del disparador que dicen «ya no está en su ventana»: el plazo de Deshacer pasó según el reloj de la base,
+    // o la fila ya es terminal (la materialización o el descarte ganaron). Ni la hora del Deshacer (HoraDeshacer), ni la fila
+    // congelada (Congelado), ni un CHECK de la tabla son un plazo pasado.
+    private static readonly HashSet<string> RestriccionesFueraDeVentana =
+        new(["TR_VeredictosInbound_PlazoDeshacer", "TR_VeredictosInbound_Terminal"], StringComparer.Ordinal);
+
+    /// <summary>
+    /// ¿La base rechazó deshacer porque el veredicto ya no estaba en su ventana? Solo un 23514 de las guardas de plazo y de
+    /// estado terminal, identificadas por el nombre de su restricción, o un conflicto de concurrencia; cualquier otro fallo,
+    /// también otro 23514 o uno sin nombre de restricción, sigue siendo un error.
     /// </summary>
     public static bool EsFueraDeVentana(DbUpdateException excepcion) =>
-        excepcion is DbUpdateConcurrencyException || excepcion.InnerException is DbException { SqlState: ViolacionDeCheck };
+        excepcion is DbUpdateConcurrencyException
+        || (excepcion.InnerException is DbException { SqlState: ViolacionDeCheck } error
+            && error.Data[ClaveRestriccion] is string restriccion
+            && RestriccionesFueraDeVentana.Contains(restriccion));
 }
 
 /// <summary>

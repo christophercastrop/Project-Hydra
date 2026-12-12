@@ -102,17 +102,18 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // Empresas contratistas y los Centros. Solo la lectura del otro Tenant (autorización y Documentos) sigue contrato a
         // contrato, porque cada una deja su traza en el Tenant de la Empresa contratista.
         var contratoIds = contratos.Select(c => c.Id).ToList();
-        var conEvidencia = await evidenciasContext.EvidenciasInbound
-            .Where(e => contratoIds.Contains(e.ContratoAccesoId))
-            .Select(e => new { e.ContratoAccesoId, e.DocumentoOrigenId })
-            .ToListAsync(cancellationToken);
         // B-22: un par con un veredicto previo en ventana ya está decidido y no admite otro veredicto (EnVentana) hasta que se
-        // deshaga, se materialice o se descarte; no vuelve a la cola mientras tanto.
-        var enVentana = await veredictosContext.VeredictosInbound
-            .Where(v => contratoIds.Contains(v.ContratoAccesoId) && v.Estado == EstadoVeredictoInbound.EnVentana)
-            .Select(v => new { v.ContratoAccesoId, v.DocumentoOrigenId })
-            .ToListAsync(cancellationToken);
-        var conVeredictoPorContrato = conEvidencia.Concat(enVentana)
+        // deshaga, se materialice o se descarte; no vuelve a la cola mientras tanto. Las evidencias y los veredictos en ventana
+        // se leen en una sola sentencia (UNION ALL), con una sola instantánea: la materialización crea la evidencia y saca el
+        // veredicto de su ventana en la misma transacción, así que la sentencia ve uno de los dos. Con dos lecturas, una
+        // materialización confirmada entre ellas dejaría el par sin ninguno y lo devolvería a la cola.
+        var conVeredictoPorContrato = (await evidenciasContext.EvidenciasInbound
+                .Where(e => contratoIds.Contains(e.ContratoAccesoId))
+                .Select(e => new { e.ContratoAccesoId, e.DocumentoOrigenId })
+                .Concat(veredictosContext.VeredictosInbound
+                    .Where(v => contratoIds.Contains(v.ContratoAccesoId) && v.Estado == EstadoVeredictoInbound.EnVentana)
+                    .Select(v => new { v.ContratoAccesoId, v.DocumentoOrigenId }))
+                .ToListAsync(cancellationToken))
             .ToLookup(e => e.ContratoAccesoId, e => e.DocumentoOrigenId);
 
         var empresaIds = contratos.Select(c => c.EmpresaContratistaId).Distinct().ToList();

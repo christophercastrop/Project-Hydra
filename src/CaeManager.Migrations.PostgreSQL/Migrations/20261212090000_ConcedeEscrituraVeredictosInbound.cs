@@ -16,9 +16,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// (<see cref="ComprobacionEvidenciaCoherente"/>): la evidencia enlazada tiene que ser la del mismo par y decir lo mismo que
     /// el veredicto, con su autor (quien dio el veredicto), su sentido (Aceptada para Validar; Rechazada con la misma causa,
     /// el mismo motivo y el mismo autor para Rechazar), la huella del original, el tipo, el Tenant de origen y las fechas
-    /// vistas, y nacida después de la ventana de Deshacer. Si no, <c>TR_VeredictosInbound_EvidenciaCoherente</c>. La guarda
-    /// no decide la autoridad de quien materializa (capacidad <c>ValidarInbound</c> y Asignación de Cartera): esa sigue en
-    /// Application, como en el resto de Inbound. La vía del veredicto (Manual o Lote) no tiene columna en la evidencia y no se
+    /// vistas, sin eliminar y nacida después de la ventana de Deshacer. «Nacida» es <c>CreadoEnUtc</c>, que runtime no puede
+    /// cambiar después del alta (su UPDATE de <c>EvidenciasInbound</c> es por columnas y no la incluye, como tampoco
+    /// <c>EstaEliminado</c>), y no <c>ValidadaEnUtc</c>, que sí puede: una evidencia anterior con la fecha de validación
+    /// reescrita no pasa. El valor del alta lo pone la aplicación (no hay disparador que lo fije al reloj de la base). Si no,
+    /// <c>TR_VeredictosInbound_EvidenciaCoherente</c>. La guarda no decide la autoridad de quien materializa (capacidad
+    /// <c>ValidarInbound</c> y Asignación de Cartera): esa sigue en Application, como en el resto de Inbound (decisión de
+    /// arquitectura de esta PR, declarada en ella). La vía del veredicto (Manual o Lote) no tiene columna en la evidencia y no se
     /// compara. El resto del disparador es el de <see cref="AnadeVeredictosInbound"/>, sin cambios: el Up lo reemplaza con la
     /// guarda añadida y el Down lo deja como estaba.
     /// </para>
@@ -55,7 +59,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                            AND e."FechaEmision" = OLD."FechaEmisionVista"
                            AND e."FechaVencimiento" IS NOT DISTINCT FROM OLD."FechaVencimientoVista"
                            AND e."ValidadaPorUsuarioId" = OLD."RegistradoPorUsuarioId"
-                           AND e."ValidadaEnUtc" > OLD."EfectivoDesdeUtc"
+                           AND e."CreadoEnUtc" > OLD."EfectivoDesdeUtc"
+                           AND NOT e."EstaEliminado"
                            AND ((OLD."Tipo" = 'Validado' AND e."Estado" = 'Aceptada'
                                  AND e."CausaRechazo" IS NULL AND e."MotivoRechazo" IS NULL AND e."RechazadaPorUsuarioId" IS NULL)
                              OR (OLD."Tipo" = 'Rechazado' AND e."Estado" = 'Rechazada'
