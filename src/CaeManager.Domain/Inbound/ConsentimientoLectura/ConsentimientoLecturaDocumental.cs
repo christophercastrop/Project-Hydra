@@ -53,6 +53,9 @@ public class ConsentimientoLecturaDocumental : EntidadConTenant
             throw new ArgumentException(
                 $"La versión del texto no puede pasar de {LongitudMaximaVersionTexto} caracteres.", nameof(versionTexto));
 
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
+
         return new ConsentimientoLecturaDocumental
         {
             OtorgadoPorUsuarioId = otorgadoPorUsuarioId,
@@ -68,6 +71,8 @@ public class ConsentimientoLecturaDocumental : EntidadConTenant
             throw new ArgumentException("La revocación debe tener un autor.", nameof(revocadoPorUsuarioId));
         if (EstaRevocado)
             throw new InvalidOperationException("El consentimiento de lectura ya estaba revocado.");
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("El instante debe estar en UTC.", nameof(ahoraUtc));
         if (ahoraUtc < OtorgadoEnUtc)
             throw new ArgumentException("La revocación no puede ser anterior al consentimiento.", nameof(ahoraUtc));
 
