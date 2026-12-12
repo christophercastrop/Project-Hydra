@@ -141,7 +141,11 @@ public class ValidacionInboundConBackendTests : BunitContext
         _mediador.Cola.Clear();
         _mediador.Cola.Add(Pendiente(DocA, "Empresa") with
         {
-            TrabajadorId = null, Titular = null, Identificador = null, EmpresaContratista = null, CifEmpresaContratista = null,
+            TrabajadorId = null,
+            Titular = null,
+            Identificador = null,
+            EmpresaContratista = null,
+            CifEmpresaContratista = null,
         });
         var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
 

@@ -122,12 +122,14 @@ public class ExportacionesBitacoraBajoRuntimeTests : EscenarioAccesoInbound
             .Should().Equal("3 h 00", trabajador, empresa, $"Nave {zona}");
 
         var pdf = (FileContentHttpResult)await BitacoraIngresosEndpoints.ExportarResumenPdfAsync(
-            mediador, registro, textos, CancellationToken.None, desde: dia, hasta: dia, agrupar: "trabajador");
+            mediador, registro, textos, CancellationToken.None, desde: dia, hasta: dia,
+            agrupar: empresaOculta ? "empresa" : "trabajador");
         using var informe = PdfDocument.Open(pdf.FileContents.ToArray());
-        // Sin espacios ni saltos: el texto extraído no depende de cómo la tabla parta una línea.
+        // Sin espacios ni saltos: el texto extraído no depende de cómo la tabla parta una línea. Con la Empresa fuera de
+        // cartera el resumen se agrupa por Empresa contratista: es la agrupación que nombraría a la Empresa.
         var contenido = Regex.Replace(string.Concat(informe.GetPages().Select(p => p.Text)), @"\s+", "");
-        contenido.Should().Contain(trabajador.Replace(" ", "")).And.NotContain(zonaAjena).And.NotContain("Oeste")
-            .And.Contain("3h00");
+        contenido.Should().Contain((empresaOculta ? empresa : trabajador).Replace(" ", "")).And.NotContain(zonaAjena)
+            .And.NotContain("Oeste").And.Contain("3h00");
         if (empresaOculta)
             contenido.Should().NotContain($"Montajes{zona}");
 
