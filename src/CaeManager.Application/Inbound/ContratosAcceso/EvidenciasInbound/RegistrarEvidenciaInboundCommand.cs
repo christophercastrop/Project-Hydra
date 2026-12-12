@@ -36,8 +36,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 /// estar en ventana, haber pasado su plazo de Deshacer y decir lo mismo que el Command (par, tipo, fechas vistas y rechazo);
 /// bajo el bloqueo de su fila, la huella del binario copiado tiene que ser la que vio el Gestor CAE. Lo puede materializar
 /// quien lo dio o cualquier Gestor CAE con la capacidad de validar y el contrato en su cartera (DECISION_LOG 2026-12-12,
-/// opción A); la evidencia queda a nombre de quien dio el veredicto. La evidencia y la transición a Materializado van en el
-/// mismo guardado. Sin él, el registro es firme y no se admite en un par con un veredicto en ventana
+/// opción A), nunca bajo impersonación; la evidencia queda a nombre de quien dio el veredicto. La evidencia y la transición a
+/// Materializado van en el mismo guardado, y el disparador de la base solo admite enlazar una evidencia que diga lo mismo
+/// que el veredicto (<c>ConcedeEscrituraVeredictosInbound</c>). Sin él, el registro es firme y no se admite en un par con un veredicto en ventana
 /// (<see cref="VeredictoInboundErrores.EnVentana"/>).
 /// </param>
 [AreaDelEncargo("ContratosAcceso")]
@@ -86,8 +87,9 @@ public class RegistrarEvidenciaInboundCommandValidator : AbstractValidator<Regis
 /// <item>Lectura por <see cref="ILectorDocumentosInbound"/> fuera de la transacción que guarda el veredicto para conservar
 /// su traza en el Tenant propietario. La comprobación final de fechas y de la referencia del binario bloquea la fila del
 /// Documento hasta el fin de esa transacción.</item>
-/// <item>D-12.2: si el veredicto es Validar y hay impersonación, <see cref="EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible"/>
-/// antes de leer nada (<see cref="GuardaD12"/>).</item>
+/// <item>D-12.2: si el veredicto es Validar, o si se materializa un veredicto previo (validación o rechazo), y hay
+/// impersonación, <see cref="EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible"/> antes de leer nada
+/// (<see cref="GuardaD12"/>).</item>
 /// <item>D-12: si el veredicto es Validar y la lectura marca la versión como subida por quien lee
 /// (<see cref="DocumentoInboundDto.SubidoPorQuienLee"/>), <see cref="EvidenciaInboundErrores.ValidaLoQueSubio"/> sin abrir
 /// ni copiar nada. Rechazar sigue permitido.</item>
@@ -133,8 +135,10 @@ public class RegistrarEvidenciaInboundCommandHandler(
             || await currentUser.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
             return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
 
-        // D-12.2, antes de leer el otro Tenant: bajo impersonación no se valida (ver GuardaD12).
-        if (request.Rechazo is null && await GuardaD12.HayImpersonacionAsync(actorAuditoria))
+        // D-12.2, antes de leer el otro Tenant: bajo impersonación no se valida (ver GuardaD12). Tampoco se materializa ningún
+        // veredicto, sea validación o rechazo: la evidencia sale a nombre de quien lo dio, y bajo impersonación quien la
+        // escribiría no es quien llama (B-22). El error no descarta el veredicto: queda en ventana para otra lectura.
+        if ((request.Rechazo is null || request.VeredictoId is not null) && await GuardaD12.HayImpersonacionAsync(actorAuditoria))
             return Result.Fallo<Guid>(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
 
         var contrato = await contratosContext.ContratosAcceso
@@ -223,9 +227,12 @@ public class RegistrarEvidenciaInboundCommandHandler(
         if (soloConclusion)
             return await GuardarConOriginalVigenteAsync(archivoCopiado: null, referenciaArchivoAutorizado: null);
 
+        // Sin fila, el Documento ya no está en el alcance de una autorización aplicable (ILectorDocumentosInbound): puede ser
+        // pasajero (la autorización o la cartera de hoy), así que al materializar responde «no encontrado» y el veredicto
+        // sigue en ventana. Una fila sin referencia de archivo sí es un original sin archivo (EsDelTenantDelContrato, abajo).
         var archivo = await lector.ArchivoAutorizadoAsync(request.ContratoAccesoId, request.DocumentoOrigenId, cancellationToken);
         if (archivo is null)
-            return Result.Fallo<Guid>(EvidenciaInboundErrores.OriginalSinArchivo);
+            return Result.Fallo<Guid>(request.VeredictoId is null ? EvidenciaInboundErrores.OriginalSinArchivo : EvidenciaInboundErrores.NoEncontrada);
 
         // La marca de la apertura se lee en la misma sentencia que la da. Si no coincide con la del listado (el Tenant
         // propietario marcó su tipo entre las dos lecturas) o viene marcada, el binario es de un certificado de aptitud y no

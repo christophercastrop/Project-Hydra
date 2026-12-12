@@ -1,12 +1,15 @@
+using System.Data.Common;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaValidacionInbound;
 using CaeManager.Application.Tests.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using FluentAssertions;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CaeManager.Application.Tests.Inbound.ContratosAcceso;
@@ -32,8 +35,11 @@ public partial class EvidenciasInboundTests
             _lector, _originales, new EvidenciasQueryContextFalso(_repositorio.Agregadas), new VeredictosQueryContextFalso(_veredictos.Lista),
             _veredictos, _unidad, reloj ?? new RelojFijo(Ahora), _serializacionFechas);
 
+    private readonly DescarteContado _descarte = new();
+
     private DeshacerVeredictoInboundCommandHandler Deshacer(DateTimeOffset ahora, Guid? usuario = null) =>
-        new(new AutorizacionInboundQuePermite(), _contratos, Alcance(_cliente), Gestor(usuario), _veredictos, _unidad, new RelojFijo(ahora));
+        new(new AutorizacionInboundQuePermite(), _contratos, Alcance(_cliente), Gestor(usuario), _veredictos, _unidad, new RelojFijo(ahora),
+            _descarte);
 
     // Sin argumentos, quien materializa es el Gestor CAE que dio el veredicto, con el contrato en su cartera.
     private MaterializarVeredictosInboundCommandHandler Materializar(DateTimeOffset ahora, Guid? usuario = null, Guid? clienteVisible = null,
@@ -273,34 +279,133 @@ public partial class EvidenciasInboundTests
         _lector.Llamadas.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Los_que_no_pueden_aplicarse_no_ocupan_siempre_las_mismas_plazas_del_tope()
+    [Theory]
+    [InlineData(30)]
+    [InlineData(1)]
+    public async Task Con_30_candidatos_estables_y_lecturas_periodicas_se_prueban_todos_en_dos_lecturas(int segundosEntreLecturas)
     {
-        var total = MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada + 5;
+        // Mata un desplazamiento sacado del reloj: con 30 candidatos y una lectura cada 30 s, el segundo del reloj % 30 es
+        // siempre el mismo y los cinco que no caben en el tope no se intentarían nunca.
+        const int total = 30;
         for (var i = 0; i < total; i++)
         {
             var objeto = new VeredictoInbound.Objeto(_contrato.Id, _tenantContratista, Guid.NewGuid(), HuellaDelContenido,
                 _tipoFormacion.Id, FechasDelOriginal.Emision, FechasDelOriginal.Vencimiento);
             _veredictos.Lista.Add(VeredictoInbound.Validar(objeto, ViaVeredictoInbound.Manual, _gestor, Ahora.AddSeconds(-60 - i).UtcDateTime));
         }
-        var ordenados = _veredictos.Lista.OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id).Select(v => v.Id).ToList();
-        // La primera lectura empieza en el último candidato (segundos del reloj % total == total - 1) y da la vuelta al principio.
-        var desfase = (total - 1 - (int)(Ahora.UtcTicks / TimeSpan.TicksPerSecond % total) + total) % total;
-        var ahora = Ahora.AddSeconds(desfase);
         var espia = new RegistroEspia();
+        var lecturas = new List<List<Guid>>();
 
-        await Materializar(ahora, registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
-        var primera = espia.Veredictos.ToList();
-        await Materializar(ahora.AddSeconds(1), registrar: espia).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
-        var segunda = espia.Veredictos.Skip(primera.Count).ToList();
+        for (var lectura = 0; lectura < 2; lectura++)
+        {
+            var antes = espia.Veredictos.Count;
+            await Materializar(Ahora.AddSeconds(lectura * segundosEntreLecturas), registrar: espia)
+                .Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+            lecturas.Add(espia.Veredictos.Skip(antes).ToList());
+        }
 
-        primera.Should().Equal(ordenados.TakeLast(1).Concat(ordenados.Take(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada - 1)),
-            "empieza en el último y sigue por el principio");
-        segunda.Should().Equal(ordenados.Take(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada),
-            "la lectura siguiente empieza en otro punto");
-        primera.Concat(segunda).Distinct().Should().HaveCount(MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada + 1,
-            "entre las dos prueban alguno que la otra no tomó");
+        lecturas.Should().OnlyContain(l => l.Count == MaterializarVeredictosInboundCommandHandler.MaximoPorLlamada, "cada lectura respeta el tope");
+        lecturas.SelectMany(l => l).Distinct().Should().HaveCount(total, "ceil(30 / 25) = 2 lecturas seguidas prueban todos los candidatos");
         _veredictos.Lista.Should().OnlyContain(v => v.Estado == EstadoVeredictoInbound.EnVentana, "«no encontrado» no descarta");
+    }
+
+    [Fact]
+    public async Task Bajo_impersonacion_el_registro_con_veredicto_no_materializa_ni_un_rechazo()
+    {
+        // La guarda va en el Command que persiste la evidencia, no solo en la cola que lo llama: un rechazo vencido y que dice
+        // lo mismo que el Command tampoco se materializa bajo impersonación. Antes de leer el otro Tenant.
+        var rechazo = new RechazoInicialEvidenciaInbound(CausaRechazoEvidenciaInbound.Ilegible, "No se lee la fecha");
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11), rechazo: rechazo);
+
+        var resultado = await Registrar(usuario: Gestor(), actor: ConImpersonacion, reloj: new RelojFijo(Ahora))
+            .Handle(Comando() with { Rechazo = rechazo, VeredictoId = veredicto.Id }, CancellationToken.None);
+
+        resultado.Error.Should().Be(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana);
+        _repositorio.Agregadas.Should().BeEmpty();
+        _lector.Llamadas.Should().BeEmpty();
+
+        // Control: el mismo Command sin impersonación sí lo materializa.
+        var sinImpersonar = await Registrar(usuario: Gestor(), reloj: new RelojFijo(Ahora))
+            .Handle(Comando() with { Rechazo = rechazo, VeredictoId = veredicto.Id }, CancellationToken.None);
+        sinImpersonar.EsExitoso.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Si_la_apertura_del_archivo_pierde_la_autorizacion_el_veredicto_sigue_en_ventana()
+    {
+        // Mata tratar la apertura sin fila (fuera del alcance de una autorización aplicable, que puede ser pasajero) como un
+        // original sin archivo, que descarta el veredicto para siempre.
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        _lector.AperturaSinAutorizacion = true;
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(0);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.EnVentana, "se reintenta en la siguiente lectura");
+        _orden.Should().NotContain("SaveChanges");
+
+        // Control: con autorización y sin archivo (la fila llega sin referencia) sí es definitivo.
+        _lector.AperturaSinAutorizacion = false;
+        _lector.Referencia = null;
+        await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+        veredicto.Estado.Should().Be(EstadoVeredictoInbound.Descartado);
+    }
+
+    [Fact]
+    public async Task Si_la_base_rechaza_el_Deshacer_por_el_plazo_responde_plazo_pasado_y_descarta_el_cambio()
+    {
+        // La lectura no bloquea: el reloj de la base o la materialización pueden ganar entre ella y el guardado.
+        var veredicto = VeredictoEnVentana(Ahora);
+        _unidad.ExcepcionAlGuardar = new DbUpdateException("rechazado por el disparador", new ErrorDeLaBase("23514"));
+
+        var resultado = await Deshacer(Ahora.AddSeconds(9)).Handle(new DeshacerVeredictoInboundCommand(veredicto.Id), CancellationToken.None);
+
+        resultado.Error.Should().Be(VeredictoInboundErrores.PlazoPasado);
+        _descarte.Veces.Should().Be(1, "el cambio rechazado no queda pendiente en el contexto");
+    }
+
+    [Fact]
+    public async Task Un_fallo_de_la_base_que_no_es_del_plazo_no_se_traduce_en_plazo_pasado()
+    {
+        // 42501 es la guarda de autoría del disparador: no es un plazo pasado y no se tapa.
+        var veredicto = VeredictoEnVentana(Ahora);
+        _unidad.ExcepcionAlGuardar = new DbUpdateException("otro error", new ErrorDeLaBase("42501"));
+
+        var deshacer = () => Deshacer(Ahora.AddSeconds(1)).Handle(new DeshacerVeredictoInboundCommand(veredicto.Id), CancellationToken.None);
+
+        await deshacer.Should().ThrowAsync<DbUpdateException>();
+        _descarte.Veces.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_materializacion_relee_el_veredicto_con_su_fila_bloqueada()
+    {
+        // Entre la consulta y el bloqueo, otro Gestor CAE lo materializó: la lectura bloqueada lo ve y no deja otra evidencia.
+        // Mata leer sin bloqueo al materializar (la lectura ordinaria aún lo veía en ventana).
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-11));
+        _veredictos.AlBloquear = v => v.Materializar(Guid.NewGuid(), Ahora.UtcDateTime);
+
+        var resultado = await Materializar(Ahora).Handle(new MaterializarVeredictosInboundCommand(), CancellationToken.None);
+
+        resultado.Valor.Should().Be(0);
+        _veredictos.Bloqueados.Should().Equal(veredicto.Id);
+        _repositorio.Agregadas.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task La_cola_no_vuelve_a_ofrecer_un_par_con_un_veredicto_en_ventana()
+    {
+        // Mata excluir solo las evidencias: el par reaparecería y su segundo veredicto chocaría con EnVentana.
+        var veredicto = VeredictoEnVentana(Ahora.AddSeconds(-2));
+
+        var conVeredicto = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+        veredicto.Deshacer(_gestor, Ahora.AddSeconds(-1).UtcDateTime);
+        var deshecho = await Cola().Handle(new ObtenerColaValidacionInboundQuery(), CancellationToken.None);
+
+        conVeredicto.Should().NotContain(p => p.DocumentoOrigenId == _documento && p.ContratoAccesoId == _contrato.Id);
+        deshecho.Should().Contain(p => p.DocumentoOrigenId == _documento && p.ContratoAccesoId == _contrato.Id,
+            "un veredicto deshecho devuelve el par a la cola");
     }
 
     [Fact]
@@ -407,14 +512,38 @@ public partial class EvidenciasInboundTests
         public Task<VeredictoInbound?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(Lista.FirstOrDefault(v => v.Id == id));
 
-        public Task<VeredictoInbound?> ObtenerBloqueadoAsync(Guid id, CancellationToken cancellationToken) =>
-            ObtenerPorIdAsync(id, cancellationToken);
+        /// <summary>Los ids leídos con su fila bloqueada, en orden.</summary>
+        public List<Guid> Bloqueados { get; } = [];
+
+        /// <summary>Lo que otra transacción confirmó antes de que se concediera el bloqueo: solo lo ve la lectura bloqueada.</summary>
+        public Action<VeredictoInbound>? AlBloquear { get; set; }
+
+        public Task<VeredictoInbound?> ObtenerBloqueadoAsync(Guid id, CancellationToken cancellationToken)
+        {
+            Bloqueados.Add(id);
+            var veredicto = Lista.FirstOrDefault(v => v.Id == id);
+            if (veredicto is not null)
+                AlBloquear?.Invoke(veredicto);
+            return Task.FromResult(veredicto);
+        }
 
         public Task AgregarAsync(VeredictoInbound veredicto, CancellationToken cancellationToken)
         {
             Lista.Add(veredicto);
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class DescarteContado : IDescarteCambiosPendientes
+    {
+        public int Veces { get; private set; }
+        public void DescartarCambiosPendientes() => Veces++;
+    }
+
+    // El error de PostgreSQL tal como llega dentro de DbUpdateException, sin depender del proveedor.
+    private sealed class ErrorDeLaBase(string sqlState) : DbException("rechazado por la base")
+    {
+        public override string SqlState => sqlState;
     }
 
     private sealed class VeredictosQueryContextFalso(List<VeredictoInbound> veredictos) : IVeredictosInboundQueryContext

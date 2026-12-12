@@ -341,11 +341,28 @@ public class ValidacionInboundConBackendTests : BunitContext
         var cut = Detalle(DocA);
         Pulsar(cut, "Validar");
         Confirmar(cut);
-        _mediador.Cola.RemoveAll(p => p.DocumentoOrigenId == DocA);
 
         var cola = await servicio.ObtenerColaAsync();
 
+        // La prueba no quita la fila: el mediador falso solo la deja de listar porque la pantalla registró el veredicto de ese
+        // par, como hace ObtenerColaValidacionInboundQuery con un veredicto en ventana (VeredictosInboundTests).
+        _mediador.Comandos.Should().ContainSingle().Which.DocumentoOrigenId.Should().Be(DocA);
+        _mediador.Cola.Should().Contain(p => p.DocumentoOrigenId == DocA, "control: el original sigue en el otro Tenant");
         cola.Valor!.Documentos.Select(d => d.Titular).Should().Equal("Luis Gil");
+    }
+
+    [Fact]
+    public async Task Un_veredicto_deshecho_devuelve_el_documento_a_la_cola()
+    {
+        var servicio = Services.GetRequiredService<IServicioValidacionInbound>();
+        await servicio.ObtenerColaAsync();
+        var registrado = await servicio.ValidarAsync(new SolicitudValidar(Fila(DocA), new DateOnly(2026, 3, 1),
+            new DateOnly(2027, 3, 1), ConfirmadoConErrores: false, DestinosAdicionales: []));
+
+        await servicio.DeshacerAsync(registrado.Valor!.VeredictoId);
+        var cola = await servicio.ObtenerColaAsync();
+
+        cola.Valor!.Documentos.Select(d => d.Titular).Should().Contain("Ana Pérez");
     }
 
     [Fact]
@@ -383,11 +400,15 @@ public class ValidacionInboundConBackendTests : BunitContext
         public Result RespuestaDeshacer { get; set; } = Result.Exito();
         public int Consultas { get; private set; }
 
+        // Los pares con un veredicto registrado y no deshecho, por veredicto: la consulta real no los lista mientras el
+        // veredicto está en ventana.
+        private readonly Dictionary<Guid, (Guid Contrato, Guid Documento)> _enVentana = [];
+
         private List<DocumentoPendienteInboundDto> Consultar()
         {
             Consultas++;
             Orden.Add("Cola");
-            return Cola.ToList();
+            return Cola.Where(p => !_enVentana.ContainsValue((p.ContratoAccesoId, p.DocumentoOrigenId))).ToList();
         }
         public Result<Guid> Respuesta { get; set; } = Result.Exito(Guid.NewGuid());
 
@@ -415,13 +436,19 @@ public class ValidacionInboundConBackendTests : BunitContext
         private Result Deshacer(DeshacerVeredictoInboundCommand comando)
         {
             Deshechos.Add(comando);
+            if (RespuestaDeshacer.EsExitoso)
+                _enVentana.Remove(comando.VeredictoId);
             return RespuestaDeshacer;
         }
 
         private Result<Guid> Registrar(RegistrarVeredictoInboundCommand comando)
         {
             Comandos.Add(comando);
-            return Excepcion is { } excepcion ? throw excepcion : Respuesta;
+            if (Excepcion is { } excepcion)
+                throw excepcion;
+            if (Respuesta.EsExitoso)
+                _enVentana[Respuesta.Valor] = (comando.ContratoAccesoId, comando.DocumentoOrigenId);
+            return Respuesta;
         }
 
         public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default)

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Security.Cryptography;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -37,6 +39,17 @@ public static class VeredictoInboundErrores
     public static readonly Error SoloConclusionNoAdmitida = Error.Crear(
         "VeredictoInbound.SoloConclusionNoAdmitida",
         "Un certificado de aptitud se registra con su conclusión, y el veredicto con Deshacer todavía no la admite.");
+
+    // 23514 (check_violation): el SQLSTATE con el que el disparador TR_VeredictosInbound_SoloAvanza rechaza una transición
+    // fuera de plazo o desde un estado terminal, y el de CK_VeredictosInbound_EstadoCoherente. El de autoría (42501) no entra.
+    private const string ViolacionDeCheck = "23514";
+
+    /// <summary>
+    /// ¿La base rechazó deshacer porque el veredicto ya no estaba en su ventana? Solo el SQLSTATE de las guardas de plazo y de
+    /// estado terminal, o un conflicto de concurrencia; cualquier otro fallo sigue siendo un error.
+    /// </summary>
+    public static bool EsFueraDeVentana(DbUpdateException excepcion) =>
+        excepcion is DbUpdateConcurrencyException || excepcion.InnerException is DbException { SqlState: ViolacionDeCheck };
 }
 
 /// <summary>
@@ -209,7 +222,9 @@ public class RegistrarVeredictoInboundCommandHandler(
 /// <summary>
 /// B-22 (R-2): quien dio el veredicto lo deshace dentro de su ventana (≤ 10 s). Sin efectos que revertir: el veredicto
 /// todavía no dejó evidencia, copia ni aviso. Un veredicto de otro usuario, o de un contrato fuera de su cartera, responde
-/// «no encontrado». La base repite el mismo usuario y el plazo con su reloj (disparador <c>TR_VeredictosInbound_SoloAvanza</c>).
+/// «no encontrado». La base repite el mismo usuario y el plazo con su reloj (disparador <c>TR_VeredictosInbound_SoloAvanza</c>);
+/// si rechaza el guardado porque la ventana acabó o la materialización ganó entre la lectura y el guardado, responde
+/// <see cref="VeredictoInboundErrores.PlazoPasado"/> como si la ventana ya hubiera pasado al leer.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record DeshacerVeredictoInboundCommand(Guid VeredictoId) : ICommand, IComandoInbound;
@@ -221,7 +236,8 @@ public class DeshacerVeredictoInboundCommandHandler(
     ICurrentUserService currentUser,
     IVeredictoInboundRepository veredictos,
     IUnitOfWork unitOfWork,
-    TimeProvider reloj)
+    TimeProvider reloj,
+    IDescarteCambiosPendientes descarteCambios)
     : IRequestHandler<DeshacerVeredictoInboundCommand, Result>
 {
     public async Task<Result> Handle(DeshacerVeredictoInboundCommand request, CancellationToken cancellationToken)
@@ -241,7 +257,18 @@ public class DeshacerVeredictoInboundCommandHandler(
             return Result.Fallo(VeredictoInboundErrores.PlazoPasado);
 
         veredicto.Deshacer(usuarioId, ahora);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException excepcion) when (VeredictoInboundErrores.EsFueraDeVentana(excepcion))
+        {
+            // La lectura no bloquea la fila: entre ella y el guardado, la ventana pudo acabar según el reloj de la base o la
+            // materialización pudo ganar. El disparador lo rechaza y se responde como un plazo pasado, sin dejar el cambio
+            // pendiente en el contexto.
+            descarteCambios.DescartarCambiosPendientes();
+            return Result.Fallo(VeredictoInboundErrores.PlazoPasado);
+        }
         return Result.Exito();
     }
 }
@@ -280,6 +307,16 @@ public class MaterializarVeredictosInboundCommandHandler(
     /// <summary>Tope por llamada: la cola no espera a más.</summary>
     public const int MaximoPorLlamada = 25;
 
+    // Lecturas con más candidatos que el tope, por usuario y en este proceso. No es estado de negocio: solo reparte las plazas
+    // del tope entre lecturas; si el proceso se reinicia, vuelve a empezar y sigue avanzando.
+    private static readonly ConcurrentDictionary<Guid, long> LecturasPorUsuario = new();
+
+    private static int SiguienteInicio(Guid usuarioId, int total)
+    {
+        var lectura = (ulong)LecturasPorUsuario.AddOrUpdate(usuarioId, 0, (_, anterior) => anterior + 1);
+        return (int)(lectura * MaximoPorLlamada % (ulong)total);
+    }
+
     public async Task<Result<int>> Handle(MaterializarVeredictosInboundCommand request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ValidarInbound, cancellationToken))
@@ -296,11 +333,13 @@ public class MaterializarVeredictosInboundCommandHandler(
                 && legibles.Any(c => c.Id == v.ContratoAccesoId))
             .OrderBy(v => v.RegistradoEnUtc).ThenBy(v => v.Id);
 
-        // Con más candidatos que el tope, cada lectura empieza en otro punto (según el segundo del reloj) y da la vuelta: los
-        // que no pueden aplicarse y siguen en ventana porque su error puede ser pasajero (la autorización de hoy, un original
-        // que ya no se lista, D-12 de quien materializa) no ocupan siempre las mismas plazas, y ninguno se queda sin probar.
+        // Con más candidatos que el tope, cada lectura de quien llama empieza el tope más allá que la anterior y da la vuelta:
+        // los que no pueden aplicarse y siguen en ventana porque su error puede ser pasajero (la autorización de hoy, un
+        // original que ya no se lista, D-12 de quien materializa) no ocupan siempre las mismas plazas. Con candidatos estables,
+        // ceil(total / tope) lecturas seguidas los prueban todos, cada cuánto se lea: el desplazamiento no sale del reloj, que
+        // con lecturas periódicas podía repetir siempre el mismo punto, sino de un contador por usuario en este proceso.
         var total = await candidatos.CountAsync(cancellationToken);
-        var inicio = total <= MaximoPorLlamada ? 0 : (int)(limite.Ticks / TimeSpan.TicksPerSecond % total);
+        var inicio = total <= MaximoPorLlamada ? 0 : SiguienteInicio(usuarioId, total);
         var vencidos = await candidatos.Skip(inicio).Take(MaximoPorLlamada).ToListAsync(cancellationToken);
         if (vencidos.Count < MaximoPorLlamada && inicio > 0)
             vencidos.AddRange(await candidatos.Take(Math.Min(inicio, MaximoPorLlamada - vencidos.Count)).ToListAsync(cancellationToken));
