@@ -187,12 +187,12 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
     /// <summary>
     /// B-12: con el Documento ya creado o renovado, avisa a los Tenants TCE que lo leen por X-1 (la función decide cuáles). La
     /// señal pendiente es idempotente (el mismo id de Documento no deja otra señal mientras la anterior siga sin procesar).
-    /// Ante un fallo transitorio (<see cref="TimeoutException"/> o <see cref="DbException.IsTransient"/>) se reintenta una
-    /// sola vez, de inmediato y solo el aviso, sin repetir la subida; cualquier otro fallo no se reintenta. Si falla
-    /// definitivamente, se registra el diagnóstico sin datos personales junto al id del Documento. Ambos intentos prescinden del
-    /// token de la petición porque la subida ya está confirmada aunque el usuario cierre la pestaña (mismo criterio que
-    /// <c>DescartarHuerfanoAsync</c>). El tope son dos intentos sin espera entre ellos, cada uno con el <c>CommandTimeout</c>
-    /// de 30 s y, fuera de transacción, con la estrategia de reintentos de EF por debajo.
+    /// Ante un fallo transitorio (<see cref="EsTransitorio"/>) se reintenta una sola vez, de inmediato y solo el aviso, sin
+    /// repetir la subida; cualquier otro fallo no se reintenta. Si falla definitivamente, se registra el diagnóstico sin datos
+    /// personales junto al id del Documento. Ambos intentos prescinden del token de la petición porque la subida ya está
+    /// confirmada aunque el usuario cierre la pestaña (mismo criterio que <c>DescartarHuerfanoAsync</c>). El tope son dos
+    /// intentos sin espera entre ellos; cada uno tiene el <c>CommandTimeout</c> de 30 s y, si la estrategia de reintentos de EF
+    /// actúa por debajo, sus propios reintentos, así que el peor caso para el usuario es el doble de lo que tarda un intento.
     /// </summary>
     private async Task SenalarAsync(Guid documentoId)
     {
@@ -206,7 +206,7 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             }
             catch (Exception ex)
             {
-                if (intento < maximoIntentos && ex is (TimeoutException or DbException { IsTransient: true }))
+                if (intento < maximoIntentos && EsTransitorio(ex))
                     continue;
 
                 // shortcut: una señal que no se pudo emitir se pierde, reemitir las que falten con la reconciliación B-12b.
@@ -217,6 +217,14 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             }
         }
     }
+
+    /// <summary>
+    /// Transitorio es que alguna causa de la cadena sea <see cref="TimeoutException"/> o <see cref="DbException.IsTransient"/>.
+    /// Se miran las causas y no solo la excepción: la estrategia de reintentos de EF, al agotarse, envuelve el fallo en una
+    /// <see cref="InvalidOperationException"/> (RetryLimitExceededException) con el fallo real como causa.
+    /// </summary>
+    private static bool EsTransitorio(Exception ex) =>
+        DiagnosticoExcepcion.EnumerarCausas(ex).Any(causa => causa is TimeoutException or DbException { IsTransient: true });
 
     /// <summary>
     /// El documento efectivo vigente hoy propio del tipo para el sujeto, con el mismo criterio que la Query

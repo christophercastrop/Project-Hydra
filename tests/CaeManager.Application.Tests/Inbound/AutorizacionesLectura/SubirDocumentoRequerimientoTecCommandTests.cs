@@ -487,6 +487,24 @@ public class SubirDocumentoRequerimientoTecCommandTests
     }
 
     [Fact]
+    public async Task Un_fallo_transitorio_envuelto_por_la_estrategia_de_reintentos_tambien_se_reintenta()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var registro = new RegistroQueCapturaTodo<SubirDocumentoRequerimientoTecCommandHandler>();
+        var (handler, mediador, _) = Montar(registro: registro);
+        // Como llega de EF al agotar su estrategia: InvalidOperationException (RetryLimitExceededException) con el fallo real dentro.
+        _senalizador.Fallos.Enqueue(new InvalidOperationException("reintentos agotados", new FalloTransitorio()));
+
+        var resultado = await handler.Handle(Subida(requisito, _asignado.Id), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        mediador.Enviados.Should().ContainSingle().Which.Should().BeOfType<CrearDocumentoCommand>();
+        _senalizador.Senaladas.Should().Equal([mediador.IdDevuelto, mediador.IdDevuelto]);
+        registro.Entradas.Should().NotContain(e => e.Nivel == LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task Si_la_senal_falla_la_subida_sigue_siendo_un_exito_con_el_id_del_documento()
     {
         var requisito = Requisito("Formación en altura");
