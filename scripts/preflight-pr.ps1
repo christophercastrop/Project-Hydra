@@ -27,10 +27,11 @@
     xUnit.MaxParallelThreads = nucleos / 4 plazas, minimo 2 (ver Get-ArgumentosXunitEnPlaza). Los procesos van en prioridad
     BelowNormal solo si HYDRA_BLD_PRIORIDAD_BAJA=1 (transicion: mientras haya ramas con el preflight antiguo,
     que corre en Normal, BelowNormal dejaria sin CPU a quien lo usa; por defecto, Normal). Imprime
-    PLAZA-COMPILACION n/4, o ESPERANDO-PLAZA-COMPILACION mientras espera. Si no hay plaza libre, no hay
+    PLAZA-COMPILACION n/4, o ESPERANDO-PLAZA-COMPILACION mientras espera. La Dell va primero: si no hay
     cambios en ficheros seguidos y HEAD esta empujado, se intenta ejecutar todo el bloque 1-4 en una plaza
-    de la Dell (salvo -Corregir). Se espera solo a la Dell hasta dos horas. Un fallo de la rama corta el
-    preflight. Sin plaza remota o sin un veredicto valido, se repite el bloque completo con plaza local.
+    de la Dell (salvo -Corregir), aunque la maquina local tenga plazas. Se espera solo a la Dell hasta dos
+    horas. Un fallo de la rama corta el preflight. Si la Dell no responde, no tiene plaza o no da un
+    veredicto valido, se ejecuta el bloque completo con plaza local.
     La Dell conserva obj/bin entre ejecuciones. En una compilacion incremental puede no volver a
     emitirse un warning de un proyecto que no se recompila, incluso con -warnaserror.
     Sin el modulo, o en CI, el preflight se comporta exactamente como antes.
@@ -492,9 +493,8 @@ function Get-ResultadoDell($Remoto, $Pasos, [int]$LimiteMs = 7200000) {
 function Get-DestinoPreflight($Pasos, [bool]$ModoPlaza, [bool]$AplicarFormato) {
     $destino = @{ Plaza = $null; Remoto = $null; Veredicto = '' }
     if (-not $ModoPlaza) { return $destino }
-    $destino.Plaza = Enter-PlazaCompilacion -NoEsperar
-    if ($destino.Plaza) { return $destino }
 
+    # La Dell primero: con la plaza local por delante quedaba ociosa mientras esta maquina tuviera una libre.
     # -Corregir debe modificar el arbol local. Una vez en la Dell, terminar alli evita duplicar
     # trabajo y mezclar resultados de dos arboles aunque se libere una plaza local.
     if (-not $AplicarFormato) {
@@ -504,7 +504,7 @@ function Get-DestinoPreflight($Pasos, [bool]$ModoPlaza, [bool]$AplicarFormato) {
         }
         catch { $destino.Veredicto = "invalido ($($_.Exception.Message))" }
         if ($destino.Veredicto -in @('pasa', 'falla')) { return $destino }
-        $aviso = "Resultado de la Dell $($destino.Veredicto). Se repite todo en local."
+        $aviso = "Resultado de la Dell $($destino.Veredicto). Se ejecuta todo en local."
         if ($destino.Remoto) { $aviso += " Log: $($destino.Remoto.Log)" }
         [void]$avisos.Add($aviso)
         Write-Host "AVISO: $aviso" -ForegroundColor Yellow

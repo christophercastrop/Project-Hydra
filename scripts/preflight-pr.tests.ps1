@@ -495,7 +495,7 @@ function Test-PreflightDell([string]$Descripcion, [string]$Caso, [string]$Espera
     function taskkill.exe { if ("$args" -eq '/T /F /PID 123') { $proc.HasExited = $true } }
     function Enter-PlazaCompilacion([switch]$NoEsperar) {
         [void]$sondeos.Add([bool]$NoEsperar)
-        if (-not $NoEsperar -or $Caso -eq 'libre') { return 'local' }
+        return 'local'
     }
     function git {
         Set-Variable LASTEXITCODE 0 -Scope 1
@@ -543,6 +543,7 @@ function Test-PreflightDell([string]$Descripcion, [string]$Caso, [string]$Espera
         }
     }
     function Start-CompilacionEnDell($Pasos) {
+        if ($Caso -eq 'sinPlazaDell') { throw 'BLD-SIN-PLAZA-DELL' }
         $orden = New-OrdenDell $Pasos
         # Ejecutar la secuencia generada sustituyendo el lanzador antes de interpretarla.
         $remota = [scriptblock]::Create($orden.Replace('cmd.exe', 'Invoke-ComandoSimulado'))
@@ -586,12 +587,12 @@ function Test-PreflightDell([string]$Descripcion, [string]$Caso, [string]$Espera
         $ok = $ok -and $cortes.Count -eq 0 -and $resultados.Count -eq 0 -and
             $locales.Count -eq $pasos.Count -and ($locales -join '|') -ceq ($pasos.Comando -join '|')
     }
-    if ($Caso -in @('libre', 'sinModulo', 'corregir')) {
-        $cantidad = if ($Caso -eq 'libre') { 1 } elseif ($Caso -eq 'corregir') { 2 } else { 0 }
+    if ($Caso -in @('sinModulo', 'corregir')) {
+        $cantidad = if ($Caso -eq 'corregir') { 1 } else { 0 }
         $ok = $ok -and $ordenes.Count -eq 0 -and $sondeos.Count -eq $cantidad
     }
     else {
-        $ok = $ok -and $proc.Cerrado -and $proc.HasExited -and $proc.Limite -eq 7200000
+        if ($Caso -ne 'sinPlazaDell') { $ok = $ok -and $proc.Cerrado -and $proc.HasExited -and $proc.Limite -eq 7200000 }
         if ($Caso -like '*Dell' -and $destino.Remoto) {
             $log = [IO.File]::ReadAllText($destino.Remoto.Log)
             $ok = $ok -and $log -match '(?m)^BLD-ERROR:' -and $log -match "PF-FIN dell $sha 1\s*\z"
@@ -601,12 +602,12 @@ function Test-PreflightDell([string]$Descripcion, [string]$Caso, [string]$Espera
             else { $ok = $ok -and $ordenes.Count -eq $pasos.Count }
         }
         if ($Esperado -eq 'invalido') {
-            $ok = $ok -and $destino.Plaza -eq 'local' -and ($sondeos -join ',') -eq 'True,False'
+            $ok = $ok -and $destino.Plaza -eq 'local' -and ($sondeos -join ',') -eq 'False'
         }
         else {
             $filas = $destino.Remoto.Resultados
             $n = switch ($Caso) { 'fallo' { 5 } 'compilacion' { 2 } 'formato' { 3 } default { 7 } }
-            $ok = $ok -and -not $destino.Plaza -and ($sondeos -join ',') -eq 'True' -and $filas.Count -eq $n -and
+            $ok = $ok -and -not $destino.Plaza -and $sondeos.Count -eq 0 -and $filas.Count -eq $n -and
                 $filas[-1].Estado -eq $Esperado -and ($ordenes -join '|') -ceq ($pasos[0..($n - 1)].Comando -join '|')
             foreach ($fila in $filas) {
                 $ok = $ok -and $fila.Paso.Contains('[Dell]') -and $null -ne $fila.Segundos
@@ -619,7 +620,7 @@ function Test-PreflightDell([string]$Descripcion, [string]$Caso, [string]$Espera
     }
     else { Write-Host "OK: $Descripcion" }
 }
-Test-PreflightDell 'siete pasos iguales al plan local, resumen por paso y sin esperar plaza local' 'pasa' 'pasa'
+Test-PreflightDell 'con plaza local libre va a la Dell: siete pasos iguales al plan local y sin pedir plaza local' 'pasa' 'pasa'
 Test-PreflightDell 'una prueba fallida en Application corta antes de Architecture' 'fallo' 'falla'
 Test-PreflightDell 'un error de compilacion de la rama corta antes del formato' 'compilacion' 'falla'
 Test-PreflightDell 'el formato incorrecto corta antes de Domain' 'formato' 'falla'
@@ -648,7 +649,7 @@ Test-PreflightDell 'CS1002 con error de rev-parse en la Dell se repite en local'
 Test-PreflightDell 'CS1002 con error de status en la Dell se repite en local' 'rojoStatusDell' 'invalido' 'sin confirmacion del SHA'
 Test-PreflightDell 'CS1002 con excepcion de Git en la Dell se repite en local' 'rojoExcepcionDell' 'invalido' 'sin confirmacion del SHA'
 Test-PreflightDell 'el limite total corta el arbol del propietario del mutex y vuelve a local' 'tiempo' 'invalido' 'tiempo agotado'
-Test-PreflightDell 'con plaza local libre no se intenta el salto' 'libre' ''
+Test-PreflightDell 'sin plaza en la Dell se ejecuta en local' 'sinPlazaDell' 'invalido' 'BLD-SIN-PLAZA-DELL'
 Test-PreflightDell 'sin modulo o en CI no se pide plaza' 'sinModulo' ''
 Test-PreflightDell 'con -Corregir se espera plaza local' 'corregir' ''
 
