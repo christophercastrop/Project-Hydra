@@ -145,7 +145,7 @@ public class AnadirActividadContratoCommandHandler(
 /// no ha empezado (<see cref="ActividadContrato.Anular"/>). Nunca se borra.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
-public record QuitarActividadContratoCommand(Guid ActividadContratoId, DateOnly? UltimoDia, string Motivo, Guid Version = default)
+public record QuitarActividadContratoCommand(Guid ActividadContratoId, DateOnly? UltimoDia, string Motivo, Guid Version)
     : ICommand, IComandoInbound;
 
 public class QuitarActividadContratoCommandValidator : AbstractValidator<QuitarActividadContratoCommand>
@@ -154,7 +154,6 @@ public class QuitarActividadContratoCommandValidator : AbstractValidator<QuitarA
     {
         RuleFor(c => c.ActividadContratoId).NotEmpty();
         RuleFor(c => c.Motivo).NotEmpty().MaximumLength(ActividadContrato.LongitudMaximaMotivoCierre);
-        RuleFor(c => c.Version).NotEmpty();
     }
 }
 
@@ -174,6 +173,9 @@ public class QuitarActividadContratoCommandHandler(
         var contrato = await contratos.ObtenerPorIdAsync(actividad.ContratoAccesoId, cancellationToken);
         if (contrato is null || !await ContratoAccesoAutorizacion.GestionableAsync(contrato.ClienteEmpresarialId, alcanceDatos, cancellationToken))
             return Result.Fallo(ActividadContratoErrores.NoEncontrada);
+
+        if (request.Version == Guid.Empty)
+            return Result.Fallo(ContratoAccesoErrores.VersionRequerida);
 
         if (ConcurrenciaOptimista.Verificar(actividad, request.Version, "esta Actividad del contrato") is { } conflicto)
             return Result.Fallo(conflicto);

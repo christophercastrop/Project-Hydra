@@ -18,6 +18,7 @@ using CaeManager.Web.Features.Inbound.ContratosAcceso.Pages;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -78,26 +79,30 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
         Task PulsarAsync(string texto, string selector = "[role=dialog] button") =>
             cut.FindAll(selector).First(b => b.TextContent.Trim() == texto).ClickAsync(new MouseEventArgs());
         // CampoTexto notifica con debounce de 300 ms; el desenfoque lo vuelca de inmediato, como al pulsar el botón en el navegador.
-        static void Escribir(IElement campo, string valor)
+        // Todo se espera (InputAsync/BlurAsync/ChangeAsync): las variantes síncronas de bUnit no esperan al Dispatcher y,
+        // con la máquina cargada, el cambio de un radio buscado justo después de un Blur se perdía (PropiaActividad = null, ARNÉS).
+        // Causa raíz de esta clase de carrera: TiposDocumentoVacioPorFiltroTests.Buscar.
+        static async Task EscribirAsync(IElement campo, string valor)
         {
-            campo.Input(valor);
-            campo.Blur();
+            await campo.InputAsync(new ChangeEventArgs { Value = valor });
+            await campo.BlurAsync(new FocusEventArgs());
         }
+        static Task CambiarAsync(IElement campo, object valor) => campo.ChangeAsync(new ChangeEventArgs { Value = valor });
         static string Fecha(DateOnly fecha) => fecha.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
         await PulsarAsync("Dar de alta", "button");
-        cut.Find("[role=dialog] select").Change(empresaContratista.ToString());
+        await CambiarAsync(cut.Find("[role=dialog] select"), empresaContratista.ToString());
         await PulsarAsync("Continuar");
-        cut.FindAll("[role=dialog] select")[0].Change(centro.ToString());
-        cut.FindAll("input[name=alta-tipo]").Single(r => r.ParentElement!.TextContent.Trim() == "Recurrente").Change(true);
-        cut.FindAll(".campo-fecha input")[0].Input(Fecha(inicio));
-        cut.FindAll(".campo-fecha input")[1].Input(Fecha(fin));
-        Escribir(cut.FindAll("[role=dialog] input[type=number]")[0], "12");
-        Escribir(cut.FindAll("[role=dialog] input[type=number]")[1], "4");
-        cut.FindAll("[role=dialog] select")[1].Change("2");
-        Escribir(cut.FindAll("[role=dialog] .campo > input[type=text]")[0], " Aforo ");
-        cut.FindAll("input[name=alta-propia]").Single(r => r.ParentElement!.TextContent.Trim() == "Sí").Change(true);
-        Escribir(cut.FindAll("[role=dialog] .campo > input[type=text]")[1], " Turno de tarde ");
+        await CambiarAsync(cut.FindAll("[role=dialog] select")[0], centro.ToString());
+        await CambiarAsync(cut.FindAll("input[name=alta-tipo]").Single(r => r.ParentElement!.TextContent.Trim() == "Recurrente"), true);
+        await cut.FindAll(".campo-fecha input")[0].InputAsync(new ChangeEventArgs { Value = Fecha(inicio) });
+        await cut.FindAll(".campo-fecha input")[1].InputAsync(new ChangeEventArgs { Value = Fecha(fin) });
+        await EscribirAsync(cut.FindAll("[role=dialog] input[type=number]")[0], "12");
+        await EscribirAsync(cut.FindAll("[role=dialog] input[type=number]")[1], "4");
+        await CambiarAsync(cut.FindAll("[role=dialog] select")[1], "2");
+        await EscribirAsync(cut.FindAll("[role=dialog] .campo > input[type=text]")[0], " Aforo ");
+        await CambiarAsync(cut.FindAll("input[name=alta-propia]").Single(r => r.ParentElement!.TextContent.Trim() == "Sí"), true);
+        await EscribirAsync(cut.FindAll("[role=dialog] .campo > input[type=text]")[1], " Turno de tarde ");
         await PulsarAsync("Continuar");
         mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().BeEmpty();
         await PulsarAsync("Dar de alta contrato de acceso");
@@ -108,7 +113,7 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
             new CrearContratoAccesoCommand(clienteEmpresarial, centro, empresaContratista, inicio, fin, "Turno de tarde", condiciones));
 
         await PulsarAsync("Renovar", "tbody button");
-        cut.Find("[role=dialog] .campo-fecha input").Input(Fecha(nuevoFin));
+        await cut.Find("[role=dialog] .campo-fecha input").InputAsync(new ChangeEventArgs { Value = Fecha(nuevoFin) });
         mediador.Enviadas.OfType<RenovarContratoAccesoCommand>().Should().BeEmpty();
         await PulsarAsync("Renovar");
 
