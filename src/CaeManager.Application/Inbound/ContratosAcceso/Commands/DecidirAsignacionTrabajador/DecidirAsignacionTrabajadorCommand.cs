@@ -107,6 +107,11 @@ public static class DecisionAsignacionTrabajadorErrores
 /// <see cref="ITransaccionDeComando"/> descarta al empezar cada intento (issue #2118). No cierra la carrera entre esta
 /// comprobación y el COMMIT: quien retira una Asignación de Cartera no toma estos bloqueos.
 /// </para>
+/// <para>
+/// El FOR UPDATE de la función sobre la asignación choca con el FOR SHARE que toma la subida del Tenant TEC a un
+/// requerimiento de ese Trabajador (<c>IBloqueoAsignacionTrabajadorContrato</c>): un rechazo no se confirma entre la
+/// comprobación de la subida y su guardado.
+/// </para>
 /// </summary>
 public class DecidirAsignacionTrabajadorCommandHandler(
     IAutorizacionInbound autorizacionInbound,

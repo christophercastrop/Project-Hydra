@@ -48,6 +48,14 @@ public sealed class AsignacionesContratoQueryContextFalso : IConsentimientoLectu
 {
     public List<AsignacionTrabajadorContratoAcceso> Asignaciones { get; } = [];
 
+    // En producción la decisión del Tenant TCE la escribe la función de la base.
+    public void FijarEstado(Guid contratoId, Guid trabajadorId, EstadoAsignacionTrabajadorContrato estado)
+    {
+        var asignacion = Asignaciones.Single(a => a.ContratoAccesoId == contratoId && a.TrabajadorId == trabajadorId);
+        typeof(AsignacionTrabajadorContratoAcceso).GetProperty(nameof(AsignacionTrabajadorContratoAcceso.Estado))!
+            .SetValue(asignacion, estado);
+    }
+
     public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental =>
         new TestAsyncQueryable<ConsentimientoLecturaDocumental>(Enumerable.Empty<ConsentimientoLecturaDocumental>().AsQueryable());
 
