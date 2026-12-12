@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
+using CaeManager.Application.Inbound.AccesoFisico.Presentes;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Empresas;
@@ -9,6 +10,7 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Autorizacion;
 using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
@@ -90,6 +92,37 @@ public class BitacoraIngresosBajoRuntimeTests : IAsyncLifetime
             (entradaA.Id, (DateTime?)A(16, 5), "Nave logística norte", "Montajes Moncayo S.L.", "Ana Pérez"));
         deY.Ingresos.Elementos.Should().ContainSingle()
             .Which.Should().Match<IngresoBitacoraDto>(i => i.EntradaId == entradaY.Id && i.SalidaUtc == A(12) && i.Centro == "Nave de Y");
+    }
+
+    [Fact]
+    public async Task Con_ambas_horas_empatadas_los_presentes_coinciden_con_el_ultimo_movimiento_de_PostgreSQL()
+    {
+        var hora = DiaDeNegocio.InicioEnUtc(DiaDeNegocio.Hoy());
+        await using var contexto = Contexto(_tceX.Id, _usuarioX);
+        var repositorio = new RegistroAccesoRepository(contexto);
+        var consulta = new ObtenerPresentesAhoraDelCentroQueryHandler(
+            contexto, contexto, contexto, new AlcanceDatosServiceFalso(), new AutorizacionInboundQuePermite());
+
+        foreach (var (lugar, ganaEntrada) in new[] { (_a, false), (_b, true) })
+        {
+            var sujeto = new RegistroAcceso.Sujeto(lugar.Credencial, _tecT.Id, _trabajador, "Ana Pérez");
+            var entrada = RegistroAcceso.Registrar(TipoRegistroAcceso.Entrada, MedioRegistroAcceso.PorteriaWeb,
+                lugar.Sitio, sujeto, VeredictoRegistroAcceso.Autorizado, hora, hora, _usuarioX, null, Guid.NewGuid());
+            var salida = RegistroAcceso.RegistrarSalida(entrada, MedioRegistroAcceso.PorteriaWeb, sujeto,
+                VeredictoRegistroAcceso.Autorizado, hora, hora, _usuarioX, null, Guid.NewGuid());
+            var menor = Guid.CreateVersion7(new DateTimeOffset(hora));
+            var mayor = Guid.CreateVersion7(new DateTimeOffset(hora.AddSeconds(1)));
+            contexto.Entry(entrada).Property(r => r.Id).CurrentValue = ganaEntrada ? mayor : menor;
+            contexto.Entry(salida).Property(r => r.Id).CurrentValue = ganaEntrada ? menor : mayor;
+            contexto.RegistrosAcceso.AddRange(entrada, salida);
+            await contexto.SaveChangesAsync();
+
+            var ultimo = await repositorio.UltimoDelTrabajadorEnCentroAsync(lugar.Sitio.CentroId, _tecT.Id, _trabajador);
+            var resultado = await consulta.Handle(new(lugar.Sitio.CentroId), CancellationToken.None);
+
+            ultimo!.Id.Should().Be(mayor);
+            resultado.Total.Should().Be(ultimo.Tipo == TipoRegistroAcceso.Entrada ? 1 : 0);
+        }
     }
 
     [Fact]
