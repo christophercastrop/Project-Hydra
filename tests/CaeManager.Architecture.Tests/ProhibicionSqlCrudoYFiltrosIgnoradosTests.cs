@@ -429,6 +429,15 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Persistence/Repositories/ProductoContratadoRepository.cs",
             """await dbContext.Database.SqlQuery<DateTime>($"SELECT now() AS \"Value\"").SingleAsync(cancellationToken),""")] = 1,
 
+        // Hallazgos I02-I05 (auditoría de infraestructura, 2026-12-12): si se pierde la respuesta del COMMIT, la
+        // transacción del Command recupera su resultado consultando el estado de su propia transacción en vez de repetir
+        // la escritura. Solo funciones de pg_catalog sobre el identificador de la transacción propia, sin leer tablas; el
+        // xid va parametrizado por EF.
+        [("src/CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs",
+            """.SqlQuery<string>($"SELECT pg_catalog.pg_xact_status({anterior.Xid}::xid8) AS \"Value\"")""")] = 1,
+        [("src/CaeManager.Infrastructure/Persistence/TransaccionDeComando.cs",
+            """? await dbContext.Database.SqlQuery<string>($"SELECT pg_catalog.pg_current_xact_id()::text AS \"Value\"").SingleAsync(ct)""")] = 1,
+
         // ADR-011 § 8.7, punto 3: Soporte TALVEG restablece la 2FA del Administrador único
         // desde una Sesión Privilegiada. Esa conexión lleva cae_app_soporte (solo
         // SELECT), así que Identity no puede escribir: la única puerta es la
