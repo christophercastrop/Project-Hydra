@@ -89,7 +89,7 @@ internal static class EvidenciasInboundProyeccion
                 nombres.GetValueOrDefault(e.TipoDocumentoId, string.Empty), e.TrabajadorOrigenId, e.SujetoNombre,
                 e.SujetoDocumentoIdentidad, e.FechaEmision, e.FechaVencimiento, e.SoloConclusionAptitud, e.ConclusionAptitud,
                 e.ArchivoUrl is not null, e.HuellaSha256, e.Estado, e.CausaRechazo, e.MotivoRechazo, e.ValidadaPorUsuarioId,
-                e.ValidadaEnUtc))
+                e.ValidadaEnUtc, e.Version))
             .ToList();
     }
 }
