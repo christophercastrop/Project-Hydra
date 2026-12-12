@@ -44,7 +44,9 @@ public static class ConsentimientoLecturaErrores
     private const string ViolacionDeCheck = "23514";
 
     /// <summary>
-    /// Dos altas a la vez (dar el consentimiento, revocar a un Tenant TCE): la segunda choca con el índice único filtrado
+    /// Dos peticiones a la vez sobre la misma fila, en los Commands de B-09b que no son los dos cierres de abajo (dar el
+    /// consentimiento, revocar a un Tenant TCE, decidir el par, asignar y retirar Trabajadores): la segunda choca con el
+    /// índice único filtrado
     /// (<c>IX_ConsentimientosLectura_UnoSinRevocarPorTenant</c>, <c>IX_RevocacionesLecturaTce_UnaVigentePorPar</c>), con
     /// un disparador (<c>check_violation</c>) o con el token de concurrencia. Mismo criterio que
     /// <c>GenerarRespuestaSugeridaCommandHandler.EsConflictoConOtraGeneracion</c>; quien lo atrapa descarta los cambios
@@ -53,7 +55,7 @@ public static class ConsentimientoLecturaErrores
     /// </summary>
     /// <remarks>
     /// Límite conocido: cualquier 23514 cuenta como carrera, también el de un CHECK con nombre. Hoy ninguno se alcanza,
-    /// porque las comprobaciones previas de los dos Commands de alta los evitan; distinguirlos pide el nombre de la
+    /// porque las comprobaciones previas de los Commands que lo usan los evitan; distinguirlos pide el nombre de la
     /// restricción, que Application no ve (no depende de Npgsql). Quien reutilice esto con otra tabla debe comprobarlo antes.
     /// </remarks>
     public static bool EsCarrera(DbUpdateException excepcion) =>
