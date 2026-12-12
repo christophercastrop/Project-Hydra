@@ -2,6 +2,7 @@ using CaeManager.Application.Centros;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Tenants.Encargo;
+using CaeManager.Application.Usuarios;
 using CaeManager.Domain.Inbound.ControlAcceso;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -13,8 +14,8 @@ public record CentroDeControlAccesoDto(Guid CentroId, string Nombre);
 
 /// <summary>
 /// Los Centros de portería de quien consulta (AF-01): solo los que el Gestor CAE le asignó (<c>UsuarioControlAccesoCentro</c>) y que
-/// siguen existiendo en el Tenant activo. Sin <see cref="CapacidadInbound.ControlarAcceso"/>, sin usuario o sin asignaciones,
-/// lista vacía, sin decir cuál de las condiciones falla; un Centro del mismo Tenant que no le asignaron nunca aparece. Es el
+/// siguen existiendo en el Tenant activo. Sin el rol efectivo de portería, sin <see cref="CapacidadInbound.ControlarAcceso"/>,
+/// sin usuario o sin asignaciones, lista vacía, sin decir cuál de las condiciones falla. Nunca aparece un Centro sin asignar. Es el
 /// usuario actual, nunca un parámetro: nadie pregunta por los Centros de otro.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
@@ -30,7 +31,9 @@ public class ObtenerMisCentrosDeControlAccesoQueryHandler(
     public async Task<IReadOnlyList<CentroDeControlAccesoDto>> Handle(
         ObtenerMisCentrosDeControlAccesoQuery request, CancellationToken cancellationToken)
     {
-        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ControlarAcceso, cancellationToken))
+        // Los roles con escritura también pueden controlar el acceso, pero no heredan la portería de un rol anterior.
+        if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ControlarAcceso, cancellationToken)
+            || await currentUserService.ObtenerRolEfectivoAsync() != AutoridadSobreCuentas.RolControlAcceso)
             return [];
 
         if (await currentUserService.ObtenerUsuarioActualIdAsync() is not { } usuarioId)
