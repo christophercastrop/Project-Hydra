@@ -151,6 +151,7 @@ public class ConfiguracionInboundTenant : EntidadBase
         if (anterior == modo)
             return false;
 
+        var cambio = PrepararCambio(CambioConfiguracionInbound.CodigoDe(cadena), anterior.ToString(), modo.ToString(), usuarioId, ahoraUtc);
         switch (cadena)
         {
             case CadenaInbound.DocumentoCaducado: ModoDocumentoCaducado = modo; break;
@@ -166,7 +167,7 @@ public class ConfiguracionInboundTenant : EntidadBase
             default: throw new ArgumentOutOfRangeException(nameof(cadena), cadena, "Cadena de Inbound sin columna.");
         }
 
-        Registrar(CambioConfiguracionInbound.CodigoDe(cadena), anterior.ToString(), modo.ToString(), usuarioId, ahoraUtc);
+        Registrar(cambio);
         return true;
     }
 
@@ -184,8 +185,9 @@ public class ConfiguracionInboundTenant : EntidadBase
         if (anterior == modo)
             return false;
 
+        var cambio = PrepararCambio(CambioConfiguracionInbound.CodigoAltaPorCif, anterior.ToString(), modo.ToString(), usuarioId, ahoraUtc);
         AltaPorCif = modo;
-        Registrar(CambioConfiguracionInbound.CodigoAltaPorCif, anterior.ToString(), modo.ToString(), usuarioId, ahoraUtc);
+        Registrar(cambio);
         return true;
     }
 
@@ -201,11 +203,13 @@ public class ConfiguracionInboundTenant : EntidadBase
             throw new InvalidOperationException("Falta el usuario que cambia la configuración de Inbound.");
     }
 
-    private void Registrar(string ajuste, string valorAnterior, string valorNuevo, Guid usuarioId, DateTime ahoraUtc)
+    private CambioConfiguracionInbound PrepararCambio(
+        string ajuste, string valorAnterior, string valorNuevo, Guid usuarioId, DateTime ahoraUtc) =>
+        new(Id, NumeroVersion, checked(NumeroVersion + 1), ajuste, valorAnterior, valorNuevo, usuarioId, ahoraUtc);
+
+    private void Registrar(CambioConfiguracionInbound cambio)
     {
-        var versionAnterior = NumeroVersion;
-        NumeroVersion = checked(versionAnterior + 1);
-        _historial.Add(new CambioConfiguracionInbound(
-            Id, versionAnterior, NumeroVersion, ajuste, valorAnterior, valorNuevo, usuarioId, ahoraUtc));
+        NumeroVersion = cambio.VersionNueva;
+        _historial.Add(cambio);
     }
 }

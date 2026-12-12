@@ -26,7 +26,8 @@ public enum MotivoRechazoLoteValidacionInbound
     RequisitosDistintos = 4,
     DocumentosDistintos = 5,
     CentroRepetido = 6,
-    TenantsTceDistintos = 7
+    TenantsTceDistintos = 7,
+    ElementoConIdentificadorVacio = 8
 }
 
 /// <summary>
@@ -60,10 +61,13 @@ public static class ReglaLoteValidacionInbound
         if (elementos.Select(e => e.TenantTceId).Distinct().Count() > 1)
             return MotivoRechazoLoteValidacionInbound.TenantsTceDistintos;
 
-        if (elementos.Any(e => e.TrabajadorId is null))
+        if (elementos.Any(e => e.TrabajadorId.GetValueOrDefault() == Guid.Empty))
             return MotivoRechazoLoteValidacionInbound.ElementoSinTrabajador;
-        if (elementos.Any(e => e.TipoDocumentoId is null))
+        if (elementos.Any(e => e.TipoDocumentoId.GetValueOrDefault() == Guid.Empty))
             return MotivoRechazoLoteValidacionInbound.ElementoSinRequisito;
+        if (elementos.Any(e => e.TenantTceId == Guid.Empty || e.CentroId == Guid.Empty
+            || e.ContratoAccesoId == Guid.Empty || e.DocumentoOrigenId == Guid.Empty))
+            return MotivoRechazoLoteValidacionInbound.ElementoConIdentificadorVacio;
 
         if (elementos.Select(e => e.TrabajadorId).Distinct().Count() > 1)
             return MotivoRechazoLoteValidacionInbound.TrabajadoresDistintos;
