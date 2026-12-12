@@ -60,7 +60,7 @@ public class DarDeBajaLineaInboundCommandHandler(
 
         // En una transacción: la baja y su registro de auditoría se confirman o se deshacen juntos. El fin de vigencia es
         // el now() de esa transacción en la base, el reloj con el que comparan las políticas.
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             var finalizacion = await productosContratados.FinalizarInboundVigenteAsync(ct);
             return (Result)(finalizacion.Resultado switch

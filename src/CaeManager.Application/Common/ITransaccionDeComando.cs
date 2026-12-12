@@ -27,4 +27,12 @@ namespace CaeManager.Application.Common;
 public interface ITransaccionDeComando
 {
     Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Si se pierde la respuesta del COMMIT propio, recupera el resultado del intento confirmado antes
+    /// de repetir la operación. Solo cubre los reintentos de esta llamada. Si hay una transacción exterior,
+    /// la confirmación y sus reintentos siguen siendo responsabilidad de quien la abrió.
+    /// </summary>
+    Task<Result> EjecutarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        => EjecutarAsync(operacion, cancellationToken);
 }

@@ -38,8 +38,11 @@ public class TransaccionDeComando(
     public Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
         => EjecutarAsync(operacion, cancellationToken, confirmarOConservarEfectos: null);
 
+    public Task<Result> EjecutarConRecuperacionAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        => EjecutarAsync(operacion, cancellationToken, confirmarOConservarEfectos: null, recuperarConfirmacion: true);
+
     internal Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken,
-        Action? confirmarOConservarEfectos)
+        Action? confirmarOConservarEfectos, bool recuperarConfirmacion = false)
     {
         // Reentrante: un Command que abre su transacción y se ejecuta dentro de otra (el paso
         // de un plan de Vega envía CrearClienteCommand dentro de la suya) se une a la de
@@ -54,14 +57,35 @@ public class TransaccionDeComando(
         }
 
         var estrategia = dbContext.Database.CreateExecutionStrategy();
+        var verificar = recuperarConfirmacion && estrategia.RetriesOnFailure;
+        (string Xid, Result Resultado)? intento = null;
 
         return estrategia.ExecuteAsync(async ct =>
         {
             invalidadorAlcance?.Invalidar();
             foreach (var memo in memos ?? []) memo.Invalidar();
+            // Una escritura posterior puede haber sustituido ya la nuestra. Solo la transacción
+            // propia permite atribuirnos el resultado, incluso si otra escribió exactamente lo mismo.
+            if (intento is { } anterior)
+            {
+                var estado = await dbContext.Database
+                    .SqlQuery<string>($"SELECT pg_catalog.pg_xact_status({anterior.Xid}::xid8) AS \"Value\"")
+                    .SingleAsync(ct);
+                switch (estado)
+                {
+                    case "committed": return anterior.Resultado;
+                    case "aborted": intento = null; break;
+                    case "in progress": throw new TimeoutException("La confirmación del comando sigue en curso.");
+                    default: throw new InvalidOperationException("No se pudo determinar si el comando se confirmó.");
+                }
+            }
+
             await using var transaccion = await dbContext.Database.BeginTransactionAsync(ct);
             try
             {
+                var xid = verificar
+                    ? await dbContext.Database.SqlQuery<string>($"SELECT pg_catalog.pg_current_xact_id()::text AS \"Value\"").SingleAsync(ct)
+                    : null;
                 var resultado = await operacion(ct);
                 if (resultado.EsFallido)
                 {
@@ -73,6 +97,8 @@ public class TransaccionDeComando(
 
                 if (DetectorCambiosEstadoInterceptor.De(dbContext) is { } detector)
                     await detector.ProcesarAntesDeConfirmarAsync(dbContext);
+                if (xid is not null)
+                    intento = (xid, resultado);
                 await transaccion.CommitAsync(ct);
                 confirmarOConservarEfectos?.Invoke();
                 return resultado;

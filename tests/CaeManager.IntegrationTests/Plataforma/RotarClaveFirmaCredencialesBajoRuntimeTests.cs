@@ -63,6 +63,40 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
         await BaseDatosPostgresDePruebas.EliminarAsync(_cadenaConexion);
     }
 
+    // Mutación I04: repetir el cuerpo tras el COMMIT, que vuelve a insertar la auditoría con otro Id.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_rotacion_confirmada_con_respuesta_perdida_conserva_el_kid_y_una_sola_fila(bool emergencia)
+    {
+        var firmante = CrearFirmante();
+        var token = firmante.Firmar(new CredencialParaFirmar(Guid.NewGuid(), 1,
+            [new CentroConFechaMaxima(CentroId, new DateOnly(2099, 12, 31))])).Single();
+        var anterior = firmante.ClavesPublicasVigentes().Single().Kid;
+        string? confirmado = null;
+        var perdida = new PerdidaDeRespuestaDelCommit(() =>
+        {
+            confirmado = firmante.ClavesPublicasVigentes().Single(c => c.Activa).Kid;
+            return Task.CompletedTask;
+        });
+        await using var runtime = CrearRuntime(_actorGlobal, perdida);
+
+        var resultado = await Handler(runtime, _actorGlobal, firmante, new AutorizacionAdminPlataformaPorConcesion(runtime))
+            .Handle(new RotarClaveFirmaCredencialesCommand(emergencia, "Rotación con reintento"), default);
+
+        perdida.Provocada.Should().BeTrue();
+        resultado.EsExitoso.Should().BeTrue();
+        confirmado.Should().NotBeNull().And.NotBe(anterior);
+        firmante.ClavesPublicasVigentes().Single(c => c.Activa).Kid.Should().Be(confirmado);
+        (firmante.Verificar(token) is null).Should().Be(emergencia);
+        var fila = await FilaUnicaAsync();
+        fila.ActorUsuarioId.Should().Be(_actorGlobal);
+        fila.Detalle.Should().Contain($"kid nuevo {confirmado}");
+        fila.Accion.Should().Be(emergencia
+            ? AccionAuditoriaPlataforma.RotacionEmergenciaClaveFirmaCredenciales
+            : AccionAuditoriaPlataforma.RotacionClaveFirmaCredenciales);
+    }
+
     [Fact]
     public async Task La_rotacion_ordinaria_deja_la_fila_a_nombre_del_actor_real_y_la_clave_anterior_sigue_verificando()
     {
@@ -168,18 +202,21 @@ public class RotarClaveFirmaCredencialesBajoRuntimeTests : IAsyncLifetime
         return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    private CaeManagerDbContext CrearRuntime(Guid usuarioId)
+    private CaeManagerDbContext CrearRuntime(Guid usuarioId, PerdidaDeRespuestaDelCommit? perdida = null)
     {
         var tenant = new TenantFijo(_tenantPlataforma);
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion))
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadenaConexion), n =>
+            {
+                if (perdida is not null) n.EnableRetryOnFailure();
+            })
             .AddInterceptors(
                 new TenantSelladoInterceptor(tenant),
                 new TenantRlsConnectionInterceptor(tenant, new SinClienteActivo(),
                     new CurrentUserServiceFalso(usuarioId, Roles.Administrador, tenantOrigenId: _tenantPlataforma),
-                    BaseDatosPostgresDePruebas.FirmanteContextoRls))
-            .Options;
-        return new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(), tenant);
+                    BaseDatosPostgresDePruebas.FirmanteContextoRls));
+        if (perdida is not null) opciones.AddInterceptors(perdida);
+        return new CaeManagerDbContext(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
     private sealed class TenantFijo(Guid tenantId) : ITenantActual

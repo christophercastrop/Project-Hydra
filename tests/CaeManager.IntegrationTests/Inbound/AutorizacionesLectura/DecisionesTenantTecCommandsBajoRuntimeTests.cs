@@ -1,3 +1,4 @@
+using System.Data.Common;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
@@ -34,6 +35,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -397,6 +399,41 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
         (await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Asignar().Handle(
             new AsignarTrabajadorContratoAccesoCommand(_pendiente, _centro, _ana), default)))
             .Error.Codigo.Should().Be(DecisionesTenantTecErrores.YaAsignado.Codigo, "la nueva, pendiente, sí ocupa el hueco");
+    }
+
+    // Mutación I05: volver a decidir tras el COMMIT y devolver ContratoNoPendiente.
+    [Theory]
+    [InlineData(DecisionContratoTec.Aceptar, ResultadoDecisionContratoTec.Aceptado, "Activo", RegistroAuditoria.AccionContratoAceptado)]
+    [InlineData(DecisionContratoTec.Rechazar, ResultadoDecisionContratoTec.Rechazado, "Rechazado", RegistroAuditoria.AccionContratoRechazado)]
+    public async Task La_decision_confirmada_recupera_su_resultado_si_se_pierde_la_respuesta(
+        DecisionContratoTec decision, ResultadoDecisionContratoTec esperado, string estado, string accion)
+    {
+        var perdida = new PerdidaDeRespuestaDelCommit();
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(
+            new DecidirContratoAccesoTecCommand(_pendiente, decision), default), interceptor: perdida);
+
+        perdida.Provocada.Should().BeTrue();
+        resultado.Valor.Should().Be(esperado);
+        (await EstadoAsync(_pendiente)).Should().Be(estado);
+        (await AuditoriasAsync(_pendiente, accion)).Should().Be(1);
+    }
+
+    // Mutación I05: dar por confirmado el resultado en memoria aunque la transacción se haya deshecho.
+    [Fact]
+    public async Task Una_aceptacion_abortada_no_se_atribuye_la_misma_decision_de_otra_llamada()
+    {
+        var comando = new DecidirContratoAccesoTecCommand(_pendiente, DecisionContratoTec.Aceptar);
+        var fallo = new AbortarAntesDeConfirmar(async () =>
+        {
+            var otra = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(comando, default));
+            otra.Valor.Should().Be(ResultadoDecisionContratoTec.Aceptado);
+        });
+
+        var resultado = await EjecutarAsync(_tec.Id, _usuarioTec, p => p.Decidir().Handle(comando, default), interceptor: fallo);
+
+        fallo.Provocado.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(DecisionesTenantTecErrores.ContratoNoPendiente.Codigo);
+        (await AuditoriasAsync(_pendiente, RegistroAuditoria.AccionContratoAceptado)).Should().Be(1);
     }
 
     [Fact]
@@ -856,11 +893,28 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
             Task.FromResult(true);
     }
 
+    private sealed class AbortarAntesDeConfirmar(Func<Task> despuesDeAbortar) : DbTransactionInterceptor
+    {
+        public bool Provocado { get; private set; }
+
+        public override async ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Provocado) return result;
+            Provocado = true;
+            await transaction.RollbackAsync(cancellationToken);
+            await despuesDeAbortar();
+            throw new TimeoutException("Se perdió la conexión antes de confirmar.");
+        }
+    }
+
     /// <param name="tenantDeLaSesion">El Tenant de origen que declara la sesión; por defecto, el Tenant activo.</param>
     private async Task<TResultado> EjecutarAsync<TResultado>(
-        Guid tenant, Guid usuario, Func<Piezas, Task<TResultado>> accion, string rol = Roles.Administrador, Guid? tenantDeLaSesion = null)
+        Guid tenant, Guid usuario, Func<Piezas, Task<TResultado>> accion, string rol = Roles.Administrador,
+        Guid? tenantDeLaSesion = null, DbTransactionInterceptor? interceptor = null)
     {
-        await using var contexto = Contexto(tenant, usuario, rol, tenantDeLaSesion);
+        await using var contexto = Contexto(tenant, usuario, rol, tenantDeLaSesion, interceptor);
         return await accion(new Piezas(
             contexto, Usuario(tenantDeLaSesion ?? tenant, usuario, rol), new ActorFijo(ActorAuditoria.Normal(usuario)), tenant));
     }
@@ -952,13 +1006,19 @@ public class DecisionesTenantTecCommandsBajoRuntimeTests : IAsyncLifetime
     }
 
     // Sin usuario: identidad propietaria (siembra y comprobaciones). Con usuario: cae_app_runtime con contexto firmado.
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.Administrador, Guid? tenantDeLaSesion = null)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, string rol = Roles.Administrador,
+        Guid? tenantDeLaSesion = null, DbTransactionInterceptor? interceptor = null)
     {
         ICurrentUserService? usuarioActual = usuario is { } id ? Usuario(tenantDeLaSesion ?? tenantId, id, rol) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(
             usuarioActual is null ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
-            n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
+            n =>
+            {
+                n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (interceptor is not null) n.EnableRetryOnFailure();
+            });
+        if (interceptor is not null) opciones.AddInterceptors(interceptor);
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),

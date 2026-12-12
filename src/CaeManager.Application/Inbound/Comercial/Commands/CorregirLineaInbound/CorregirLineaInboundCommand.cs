@@ -107,7 +107,7 @@ public class CorregirLineaInboundCommandHandler(
         if (!Enum.IsDefined(request.Tramo) || !Enum.IsDefined(request.Modalidad))
             return Result.Fallo<Guid>(ErroresCorregirLineaInbound.ContratoNoValido);
 
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             // Primero la finalización: el índice único parcial solo admite la nueva cuando la sustituida ya no es vigente.
             var finalizacion = await productosContratados.FinalizarInboundVigenteAsync(ct);

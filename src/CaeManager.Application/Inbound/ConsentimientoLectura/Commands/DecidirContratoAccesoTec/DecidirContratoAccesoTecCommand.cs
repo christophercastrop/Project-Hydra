@@ -86,7 +86,7 @@ public class DecidirContratoAccesoTecCommandHandler(
 
         var decidido = ResultadoDecisionContratoTec.NadaQueDecidir;
         var aceptar = request.Decision == DecisionContratoTec.Aceptar;
-        var resultado = await transaccion.EjecutarAsync(async ct =>
+        var resultado = await transaccion.EjecutarConRecuperacionAsync(async ct =>
         {
             if (aceptar && await ParRechazadoAsync(contrato.TenantTceId, ct))
                 return Result.Fallo(DecisionesTenantTecErrores.ConfirmaAntesAlCliente);
