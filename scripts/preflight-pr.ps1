@@ -31,6 +31,8 @@
     cambios en ficheros seguidos y HEAD esta empujado, se intenta ejecutar todo el bloque 1-4 en una plaza
     de la Dell (salvo -Corregir). Se espera solo a la Dell hasta dos horas. Un fallo de la rama corta el
     preflight. Sin plaza remota o sin un veredicto valido, se repite el bloque completo con plaza local.
+    La Dell conserva obj/bin entre ejecuciones. En una compilacion incremental puede no volver a
+    emitirse un warning de un proyecto que no se recompila, incluso con -warnaserror.
     Sin el modulo, o en CI, el preflight se comporta exactamente como antes.
 
     Gobernanza del cuerpo (-CuerpoPr <fichero>): reimplementa en PowerShell, sin llamar a bash, las reglas
@@ -350,20 +352,20 @@ $LASTEXITCODE=$c
     return $orden -f ($ordenes -join "','"), $plantilla
 }
 
-function Start-CompilacionEnDell($Pasos) {
-    $bld = Join-Path (Split-Path -Parent $moduloPlazas) 'Invoke-ParallelBuild.ps1'
-    if (-not (Test-Path -LiteralPath $bld -PathType Leaf)) { throw "no existe $bld" }
-    $rama = git symbolic-ref --quiet --short HEAD 2>$null
-    if (-not $rama -or $rama -match "'") { throw 'HEAD sin rama utilizable por la Dell' }
-    if (Test-CambiosSeguidos) { throw 'hay cambios en ficheros seguidos' }
-    $head = git rev-parse HEAD 2>$null
-    if ($LASTEXITCODE -ne 0 -or $head -notmatch '^[0-9a-f]{40}$') { throw 'no se pudo leer HEAD' }
-
-    # bld.ps1 omite Output en verde. Su funcion devuelve el log tambien en verde y con -SoloDell
-    # sondea y toma exclusivamente una plaza de la Dell, sin espera. El proceso hijo posee el mutex.
-    $hijo = {
+function Get-AuxiliarDell {
+    return {
+        param([int]$LimiteMs = 7200000)
         $ErrorActionPreference = 'Stop'
         try {
+            # El propietario del mutex se limita aunque muera el padre. Un runspace independiente
+            # sigue avanzando incluso si el hilo de Invoke-ParallelBuild esta bloqueado en ssh.
+            $vigia = [powershell]::Create().AddScript({
+                param($ms)
+                [Threading.Thread]::Sleep($ms)
+                try { & taskkill.exe /T /F /PID $PID 2>$null | Out-Null }
+                finally { [Diagnostics.Process]::GetCurrentProcess().Kill() }
+            }).AddArgument($LimiteMs)
+            $null = $vigia.BeginInvoke()
             $lr = git ls-remote $env:PF_REMOTO "refs/heads/$env:PF_RAMA" 2>$null
             if ($LASTEXITCODE -ne 0 -or ("$lr" -split '\s+')[0] -ne $env:PF_HEAD) { throw 'La rama empujada no es HEAD.' }
             . $env:PF_BLD
@@ -375,6 +377,20 @@ function Start-CompilacionEnDell($Pasos) {
             exit 1
         }
     }
+}
+
+function Start-CompilacionEnDell($Pasos) {
+    $bld = Join-Path (Split-Path -Parent $moduloPlazas) 'Invoke-ParallelBuild.ps1'
+    if (-not (Test-Path -LiteralPath $bld -PathType Leaf)) { throw "no existe $bld" }
+    $rama = git symbolic-ref --quiet --short HEAD 2>$null
+    if (-not $rama -or $rama -match "'") { throw 'HEAD sin rama utilizable por la Dell' }
+    if (Test-CambiosSeguidos) { throw 'hay cambios en ficheros seguidos' }
+    $head = git rev-parse HEAD 2>$null
+    if ($LASTEXITCODE -ne 0 -or $head -notmatch '^[0-9a-f]{40}$') { throw 'no se pudo leer HEAD' }
+
+    # bld.ps1 omite Output en verde. Su funcion devuelve el log tambien en verde y con -SoloDell
+    # sondea y toma exclusivamente una plaza de la Dell, sin espera. El proceso hijo posee el mutex.
+    $hijo = Get-AuxiliarDell
     $log = Join-Path $logs 'Preflight-Dell.log'
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = 'powershell.exe'
@@ -394,7 +410,9 @@ function Start-CompilacionEnDell($Pasos) {
 
 function Get-ResultadoDell($Remoto, $Pasos, [int]$LimiteMs = 7200000) {
     # El limite incluye sondeo, reserva, transporte y los siete pasos. Al morir el propietario
-    # del mutex, PlazaCompilacion recupera la plaza como abandonada.
+    # del mutex, PlazaCompilacion recupera la plaza como abandonada. Cortar ssh no confirma que
+    # haya terminado el proceso remoto. El cerrojo de Invoke-ParallelBuild solo cubre su worktree
+    # (caduca a las 3 h), por lo que otra rama podria ocupar la plaza mientras aquel sigue activo.
     $proc = $Remoto.Proc
     try {
         if (-not $proc.WaitForExit($LimiteMs)) {
@@ -488,6 +506,34 @@ function Get-DestinoPreflight($Pasos, [bool]$ModoPlaza, [bool]$AplicarFormato) {
     }
     $destino.Plaza = Enter-PlazaCompilacion
     return $destino
+}
+
+function Add-Omitido([string]$Nombre) {
+    [void]$resultados.Add([pscustomobject]@{ Paso = $Nombre; Estado = 'OMITIDO'; Segundos = 0 })
+}
+
+function Invoke-PasosPreflight($Destino, $Pasos, [bool]$Corregir, [scriptblock]$EjecutarPaso) {
+    if ($Destino.Veredicto -in @('pasa', 'falla')) {
+        $remoto = $Destino.Remoto
+        [void]$resultados.AddRange($remoto.Resultados)
+        if ($Destino.Veredicto -eq 'falla') {
+            $ultimo = $resultados[$resultados.Count - 1]
+            for ($i = $resultados.Count; $i -lt $Pasos.Count; $i++) {
+                Add-Omitido "$($Pasos[$i].Nombre) [Dell]"
+            }
+            Get-Content -LiteralPath $remoto.Log -Encoding UTF8 | Select-String -Pattern 'error|Failed|Con error' |
+                ForEach-Object { $_.Line.Trim() } | Select-Object -Unique -First 25 | ForEach-Object { Write-Host "    $_" }
+            Stop-Con $ultimo.Paso
+        }
+        return
+    }
+
+    foreach ($paso in $Pasos) {
+        & $EjecutarPaso @paso
+        if ($Corregir -and $paso.Comando -eq 'dotnet format CaeManager.slnx --no-restore') {
+            [void]$avisos.Add('-Corregir ha aplicado el formato: hay cambios sin commitear, revisalos con git diff y anadelos al commit.')
+        }
+    }
 }
 
 # Carga como biblioteca: solo quedan definidas las funciones de arriba.
@@ -607,10 +653,6 @@ function Invoke-Paso([string]$Nombre, [string]$Comando, [string]$Pista = '', [sw
     Stop-Con "$Nombre (codigo $codigo)"
 }
 
-function Add-Omitido([string]$Nombre) {
-    [void]$resultados.Add([pscustomobject]@{ Paso = $Nombre; Estado = 'OMITIDO'; Segundos = 0 })
-}
-
 # 0. Remoto del repositorio y frescura respecto a su main. Sin remoto o sin fetch, corta: compararse con un
 # main local viejo daria por buena una rama atrasada y calcularia el diff del cuerpo contra otra base.
 $remotoRepo = Resolve-RemotoDelRepositorio @(Get-RemotosGit)
@@ -644,28 +686,8 @@ catch {
 }
 $plaza = $destino.Plaza
 $remoto = $destino.Remoto
-if ($destino.Veredicto -in @('pasa', 'falla')) {
-    [void]$resultados.AddRange($remoto.Resultados)
-    if ($destino.Veredicto -eq 'falla') {
-        $ultimo = $resultados[$resultados.Count - 1]
-        for ($i = $resultados.Count; $i -lt $pasos.Count; $i++) {
-            Add-Omitido "$($pasos[$i].Nombre) [Dell]"
-        }
-        Get-Content -LiteralPath $remoto.Log -Encoding UTF8 | Select-String -Pattern 'error|Failed|Con error' |
-            ForEach-Object { $_.Line.Trim() } | Select-Object -Unique -First 25 | ForEach-Object { Write-Host "    $_" }
-        Stop-Con $ultimo.Paso
-    }
-}
-
 try {
-    if ($destino.Veredicto -ne 'pasa') {
-        foreach ($paso in $pasos) {
-            Invoke-Paso @paso
-            if ($Corregir -and $paso.Comando -eq 'dotnet format CaeManager.slnx --no-restore') {
-                [void]$avisos.Add('-Corregir ha aplicado el formato: hay cambios sin commitear, revisalos con git diff y anadelos al commit.')
-            }
-        }
-    }
+    Invoke-PasosPreflight $destino $pasos $Corregir ${function:Invoke-Paso}
 }
 finally {
     if ($plaza) { Exit-PlazaCompilacion $plaza; $plaza = $null }
@@ -701,7 +723,9 @@ else {
 
 $sucio = @(git status --porcelain 2>$null)
 if ($sucio.Count -gt 0) {
-    [void]$avisos.Add("hay $($sucio.Count) fichero/s sin commitear: el preflight ha validado el arbol de trabajo, pero la PR solo lleva lo commiteado.")
+    $validado = if ($destino.Veredicto -eq 'pasa') { "la Dell solo ha validado HEAD ($($remoto.Sha))" }
+                else { 'el preflight ha validado el arbol de trabajo local' }
+    [void]$avisos.Add("hay $($sucio.Count) fichero/s sin commitear: $validado. La PR solo lleva lo commiteado.")
 }
 
 Write-Resumen 0 ''
