@@ -271,7 +271,7 @@ public class DeclararPerfilTrabajadorCommandTests
 
         (await handler.Handle(Solicitud(), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
-        _repositorio.Llamadas.Should().Equal("Bloquear", "Actividades", "Riesgos", "Ultima");
+        _repositorio.Llamadas.Should().Equal("Bloquear", "Ultima", "Actividades", "Riesgos");
         _transaccion.Confirmadas.Should().Be(1);
     }
 
@@ -291,6 +291,115 @@ public class DeclararPerfilTrabajadorCommandTests
         resultado.EsExitoso.Should().BeTrue();
         _repositorio.Perfil!.VigenteDesde.Should().Be(Hoy.AddDays(2));
         manana.CodigoPuesto.Should().Be("soldador", "D-1: ese día ya ha empezado");
+    }
+
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(1, false, false)]
+    [InlineData(1, false, true)]
+    [InlineData(1, true, false)]
+    [InlineData(1, true, true)]
+    [InlineData(2, false, false)]
+    [InlineData(2, false, true)]
+    [InlineData(2, true, false)]
+    [InlineData(2, true, true)]
+    public async Task Si_otra_declaracion_confirma_entre_dos_intentos_el_reintento_es_conflicto_y_no_la_pisa(
+        int previas, bool primerIntentoConfirmado, bool conVersion)
+    {
+        // Revisión Codex de la #383: con Version vacía, el reintento aplicaba otra vez la solicitud encima de la otra declaración.
+        // Sin versiones previas (0) el primer intento observó «ninguna», que no es lo mismo que no haber observado nada.
+        var datos = await BaseConVersionesPreviasAsync(previas);
+        var handler = HandlerCon(datos);
+        var solicitud = Solicitud() with { CodigoPuesto = "gruista", Version = conVersion ? datos.Ultima!.Version : Guid.Empty };
+        PerfilTrabajador? otra = null;
+        datos.Fallo = primerIntentoConfirmado ? FalloDelCommit.RespuestaPerdida : FalloDelCommit.SinConfirmar;
+        datos.EntreIntentos = async () =>
+        {
+            (await handler.Handle(Solicitud() with { CodigoPuesto = "electricista" }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+            otra = datos.Ultima;
+        };
+        var senalesPrevias = _senalizador.Senalados.Count;
+
+        var resultado = await handler.Handle(solicitud, CancellationToken.None);
+
+        otra.Should().NotBeNull("control: la otra declaración confirmó entre los dos intentos");
+        resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+        datos.Ultima!.Id.Should().Be(otra!.Id);
+        datos.Ultima.Version.Should().Be(otra.Version, "la otra declaración conserva su token");
+        datos.Ultima.CodigoPuesto.Should().Be("electricista", "y su contenido");
+        datos.Confirmadas.Should().HaveCount(Math.Max(previas, primerIntentoConfirmado ? 2 : Math.Min(previas + 1, 2)));
+        _senalizador.Senalados.Should().HaveCount(senalesPrevias + 1, "solo señala la otra declaración");
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public async Task Si_el_primer_intento_no_confirmo_y_nada_ha_cambiado_el_reintento_aplica_la_solicitud(int previas, bool conVersion)
+    {
+        // Mata: reconocer siempre la escritura como propia (respondería éxito sin nada guardado), responder siempre conflicto y
+        // guardar como observada la entidad, que el primer intento muta al sustituirla, en vez de una copia de sus valores.
+        var datos = await BaseConVersionesPreviasAsync(previas);
+        var solicitud = Solicitud() with { CodigoPuesto = "gruista", Version = conVersion ? datos.Ultima!.Version : Guid.Empty };
+        datos.Fallo = FalloDelCommit.SinConfirmar;
+        var entreIntentos = 0;
+        datos.EntreIntentos = () =>
+        {
+            entreIntentos++;
+            datos.Confirmadas.Should().HaveCount(previas, "control: el primer intento no confirmó")
+                .And.NotContain(p => p.CodigoPuesto == "gruista");
+            return Task.CompletedTask;
+        };
+
+        var resultado = await HandlerCon(datos).Handle(solicitud, CancellationToken.None);
+
+        entreIntentos.Should().Be(1);
+        resultado.EsExitoso.Should().BeTrue();
+        datos.Ultima!.Id.Should().Be(resultado.Valor);
+        datos.Ultima.CodigoPuesto.Should().Be("gruista");
+        datos.Ultima.VigenteDesde.Should().Be(previas == 0 ? Hoy : Hoy.AddDays(1));
+        datos.Confirmadas.Should().HaveCount(Math.Min(previas + 1, 2));
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    public async Task Si_el_primer_intento_confirmo_y_su_version_sigue_guardada_el_reintento_responde_exito(int previas, bool otraDespues)
+    {
+        // Con otraDespues, la otra declaración abre la versión de mañana y no toca la de hoy que confirmó el primer intento: la
+        // última ha cambiado, pero la escritura se reconoce como propia y no hay nada que volver a aplicar.
+        var datos = await BaseConVersionesPreviasAsync(previas);
+        var handler = HandlerCon(datos);
+        PerfilTrabajador? propia = null;
+        datos.Fallo = FalloDelCommit.RespuestaPerdida;
+        datos.EntreIntentos = async () =>
+        {
+            propia = datos.Ultima;
+            if (otraDespues)
+                (await handler.Handle(Solicitud() with { CodigoPuesto = "electricista" }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        };
+
+        var resultado = await handler.Handle(Solicitud() with { CodigoPuesto = "gruista" }, CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        resultado.Valor.Should().Be(propia!.Id);
+        datos.Confirmadas.Should().ContainSingle(p => p.CodigoPuesto == "gruista").Which.Version.Should().Be(propia.Version);
+        datos.Ultima!.CodigoPuesto.Should().Be(otraDespues ? "electricista" : "gruista");
+        datos.Confirmadas.Should().HaveCount(otraDespues ? 2 : Math.Min(previas + 1, 2));
+    }
+
+    /// <summary>Sin versiones (0), con la de hoy (1) o con la de hoy y la de mañana (2).</summary>
+    private async Task<BaseConReintentos> BaseConVersionesPreviasAsync(int previas)
+    {
+        var datos = new BaseConReintentos(_trabajador, _reloj);
+        foreach (var puesto in new[] { "montador", "soldador" }.Take(previas))
+            (await HandlerCon(datos).Handle(Solicitud() with { CodigoPuesto = puesto }, CancellationToken.None)).EsExitoso.Should().BeTrue();
+        datos.Confirmadas.Should().HaveCount(previas);
+        return datos;
     }
 
     private async Task AltaYVersionDeMananaAsync(DeclararPerfilTrabajadorCommandHandler handler)
@@ -449,6 +558,13 @@ public class DeclararPerfilTrabajadorCommandTests
         new(autorizacion ?? new AutorizacionInbound(usuario), usuario, cartera, _repositorio, _guardado, _transaccion, _senalizador,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
 
+    private DeclararPerfilTrabajadorCommandHandler HandlerCon(BaseConReintentos datos)
+    {
+        var usuario = Usuario(PapelActivo.TenantDeOrigen);
+        return new(new AutorizacionInbound(usuario), usuario, new AlcanceDatosServiceFalso(), datos, datos, datos, _senalizador,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DeclararPerfilTrabajadorCommandHandler>.Instance);
+    }
+
     // Mediodía en Madrid del día de negocio Hoy, lejos de la medianoche.
     private static readonly DateOnly Hoy = new(2026, 12, 8);
     private readonly RelojMovil _reloj = new();
@@ -486,6 +602,106 @@ public class DeclararPerfilTrabajadorCommandTests
     private sealed class ExcepcionPostgresFalsa(string estadoSql) : DbException
     {
         public override string? SqlState { get; } = estadoSql;
+    }
+
+    private enum FalloDelCommit
+    {
+        Ninguno,
+        SinConfirmar,
+        RespuestaPerdida,
+    }
+
+    /// <summary>
+    /// Persistencia en memoria que repite la operación una vez cuando el COMMIT falla, como <c>TransaccionDeComando</c> con la
+    /// estrategia de reintentos: cada intento empieza sin entidades seguidas, cada lectura materializa lo confirmado, la entidad
+    /// leída se muta en el sitio y guardar una modificada renueva su token (<c>ConcurrenciaOptimistaInterceptor</c>).
+    /// </summary>
+    private sealed class BaseConReintentos(Guid trabajador, TimeProvider reloj)
+        : IPerfilTrabajadorRepository, IUnitOfWork, ITransaccionDeComando
+    {
+        private readonly List<PerfilTrabajador> _seguidas = [];
+        private List<PerfilTrabajador>? _guardadas;
+
+        public List<PerfilTrabajador> Confirmadas { get; private set; } = [];
+
+        public PerfilTrabajador? Ultima => Confirmadas.MaxBy(p => p.VigenteDesde);
+
+        /// <summary>Cómo falla el próximo COMMIT; se consume al fallar.</summary>
+        public FalloDelCommit Fallo { get; set; }
+
+        /// <summary>Corre entre el intento fallido y el reintento, con el cerrojo ya suelto.</summary>
+        public Func<Task>? EntreIntentos { get; set; }
+
+        public async Task<Result> EjecutarAsync(Func<CancellationToken, Task<Result>> operacion, CancellationToken cancellationToken = default)
+        {
+            while (true)
+            {
+                _seguidas.Clear();
+                _guardadas = null;
+                var resultado = await operacion(cancellationToken);
+                if (resultado.EsFallido)
+                    return resultado;
+
+                var fallo = Fallo;
+                Fallo = FalloDelCommit.Ninguno;
+                if (fallo != FalloDelCommit.SinConfirmar)
+                    Confirmadas = _guardadas ?? Confirmadas;
+                if (fallo == FalloDelCommit.Ninguno)
+                    return resultado;
+                if (EntreIntentos is { } entreIntentos)
+                    await entreIntentos();
+            }
+        }
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            foreach (var entidad in _seguidas.Where(s => Confirmadas.Any(c => c.Id == s.Id && !MismoContenido(c, s))))
+                Fijar(entidad, nameof(PerfilTrabajador.Version), Guid.NewGuid());
+            _guardadas = [.. Confirmadas.Where(c => _seguidas.All(s => s.Id != c.Id)), .. _seguidas.Select(Copia)];
+            return Task.FromResult(_seguidas.Count);
+        }
+
+        public Task<PerfilTrabajador?> ObtenerUltimaAsync(Guid trabajadorId, CancellationToken cancellationToken)
+        {
+            if (Ultima is not { } ultima)
+                return Task.FromResult<PerfilTrabajador?>(null);
+            var entidad = Copia(ultima);
+            _seguidas.Add(entidad);
+            return Task.FromResult<PerfilTrabajador?>(entidad);
+        }
+
+        public void Agregar(PerfilTrabajador perfil) => _seguidas.Add(perfil);
+
+        public Task<bool> CoincideVersionGuardadaAsync(PerfilTrabajador esperada, CancellationToken cancellationToken) =>
+            Task.FromResult(Confirmadas.Any(c => c.Id == esperada.Id && c.Version == esperada.Version && MismoContenido(c, esperada)));
+
+        public Task<DateOnly?> BloquearYObtenerHoyAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
+            Task.FromResult<DateOnly?>(trabajadorId == trabajador ? DiaDeNegocio.Hoy(reloj) : null);
+
+        public Task<bool> ExisteTrabajadorDelTenantAsync(Guid trabajadorId, CancellationToken cancellationToken) =>
+            Task.FromResult(trabajadorId == trabajador);
+
+        public Task<bool> ActividadesActivasAsync(IReadOnlyList<string> codigosActividades, CancellationToken cancellationToken) =>
+            Task.FromResult(true);
+
+        public Task<bool> RiesgosActivosAsync(IReadOnlyList<string> codigosRiesgos, CancellationToken cancellationToken) =>
+            Task.FromResult(true);
+
+        private static bool MismoContenido(PerfilTrabajador una, PerfilTrabajador otra) =>
+            una.VigenteDesde == otra.VigenteDesde && una.CodigoPuesto == otra.CodigoPuesto && una.CodigoConvenio == otra.CodigoConvenio
+            && una.CodigosActividades.SequenceEqual(otra.CodigosActividades) && una.CodigosRiesgos.SequenceEqual(otra.CodigosRiesgos);
+
+        private static PerfilTrabajador Copia(PerfilTrabajador origen)
+        {
+            var copia = PerfilTrabajador.Declarar(origen.TrabajadorId, origen.CodigoPuesto, origen.CodigosActividades,
+                origen.CodigosRiesgos, origen.CodigoConvenio, origen.VigenteDesde);
+            Fijar(copia, nameof(PerfilTrabajador.Id), origen.Id);
+            Fijar(copia, nameof(PerfilTrabajador.Version), origen.Version);
+            return copia;
+        }
+
+        private static void Fijar(PerfilTrabajador perfil, string propiedad, Guid valor) =>
+            typeof(PerfilTrabajador).GetProperty(propiedad)!.SetValue(perfil, valor);
     }
 
     private sealed class Repositorio(TimeProvider reloj) : IPerfilTrabajadorRepository

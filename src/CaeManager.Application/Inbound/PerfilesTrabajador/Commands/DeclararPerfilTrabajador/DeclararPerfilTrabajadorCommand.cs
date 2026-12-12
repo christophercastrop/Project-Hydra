@@ -23,6 +23,11 @@ namespace CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPer
 /// el día de la base. Un rechazo de los disparadores se responde como conflicto o como Trabajador no encontrado.
 /// </para>
 /// <para>
+/// <b>Reintentos.</b> La transacción puede repetirse tras un fallo transitorio, también si el COMMIT llegó y solo se perdió su
+/// respuesta. Un reintento responde éxito si encuentra guardada su propia versión; conflicto si la última versión ya no es la
+/// que vio el primer intento, traiga o no <c>Version</c> la solicitud; y solo si no ha cambiado aplica otra vez la solicitud.
+/// </para>
+/// <para>
 /// <b>Señal (IN-43b, B-12).</b> Solo si el alta o la actualización se guardan, se emite la señal sin datos
 /// <c>PerfilTrabajadorCambiado</c> con el id del Trabajador (<see cref="ISenalizadorInbound"/>): llega a los Tenants TCE que
 /// leerían ese perfil por el contrato, que calcula la función, y nunca al Tenant TEC. Si la señal falla, el perfil guardado
@@ -103,6 +108,7 @@ public class DeclararPerfilTrabajadorCommandHandler(
             return Result.Fallo<Guid>(DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado);
 
         PerfilTrabajador? perfilGuardado = null;
+        UltimaObservada? observada = null;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
             if (await repositorio.BloquearYObtenerHoyAsync(request.TrabajadorId, ct) is not { } hoy)
@@ -113,7 +119,16 @@ public class DeclararPerfilTrabajadorCommandHandler(
             if (perfilGuardado is not null && await repositorio.CoincideVersionGuardadaAsync(perfilGuardado, ct))
                 return Result.Exito();
 
-            var guardado = await DeclararBajoCerrojoAsync(request, hoy, ct);
+            // El cerrojo se suelta entre intentos. Si la última versión ya no es la que vio el primero, otra declaración ha
+            // confirmado entre medias (quizá encima de la nuestra) y volver a aplicar la solicitud la pisaría: con Version
+            // vacía no habría token que lo impidiera. Si no ha cambiado, el intento anterior no confirmó y se aplica de nuevo.
+            var ultima = await repositorio.ObtenerUltimaAsync(request.TrabajadorId, ct);
+            var actual = UltimaObservada.De(ultima);
+            if (observada is { } anterior && anterior != actual)
+                return Result.Fallo(DeclararPerfilTrabajadorErrores.Conflicto);
+            observada = actual;
+
+            var guardado = await DeclararBajoCerrojoAsync(request, ultima, hoy, ct);
             if (guardado.EsFallido)
                 return Result.Fallo(guardado.Error);
             perfilGuardado = guardado.Valor;
@@ -131,14 +146,25 @@ public class DeclararPerfilTrabajadorCommandHandler(
     }
 
     /// <summary>
+    /// La última versión que vio el primer intento, o ninguna (los dos valores nulos); «todavía no se ha leído» es que no haya
+    /// <see cref="UltimaObservada"/>. Copia los valores porque la entidad cambia al sustituirla en el sitio y al guardarla.
+    /// </summary>
+    private readonly record struct UltimaObservada(Guid? Id, Guid? Version)
+    {
+        public static UltimaObservada De(PerfilTrabajador? ultima) => new(ultima?.Id, ultima?.Version);
+    }
+
+    /// <summary>
     /// Con el cerrojo por Tenant propietario y Trabajador (<see cref="IPerfilTrabajadorRepository.BloquearYObtenerHoyAsync"/>),
-    /// dos declaraciones del mismo Trabajador se ejecutan una tras otra: la segunda relee la última versión que confirmó la
-    /// primera y, si trae la <c>Version</c> que leyó, ya no coincide y es conflicto. Con <c>Version</c> vacía (el formulario de
-    /// un Trabajador sin perfil) no hay token que comparar: la segunda se aplica sobre la primera como un cambio desde mañana,
-    /// igual que dos envíos seguidos. El disparador de D-1 comprueba el día de la base al guardar.
+    /// dos declaraciones del mismo Trabajador se ejecutan una tras otra: la segunda recibe en <paramref name="ultima"/> la
+    /// versión que confirmó la primera y, si trae la <c>Version</c> que leyó, ya no coincide y es conflicto. Con <c>Version</c>
+    /// vacía (el formulario de un Trabajador sin perfil) no hay token que comparar: la segunda se aplica sobre la primera como
+    /// un cambio desde mañana, igual que dos envíos seguidos. Eso vale para lo confirmado antes de su primer intento; lo que
+    /// confirme otra entre sus intentos es conflicto, con <c>Version</c> o sin ella, y no llega aquí. El disparador de D-1
+    /// comprueba el día de la base al guardar.
     /// </summary>
     private async Task<Result<PerfilTrabajador>> DeclararBajoCerrojoAsync(
-        DeclararPerfilTrabajadorCommand request, DateOnly hoy, CancellationToken cancellationToken)
+        DeclararPerfilTrabajadorCommand request, PerfilTrabajador? ultima, DateOnly hoy, CancellationToken cancellationToken)
     {
         PerfilTrabajador declaracion;
         try
@@ -159,7 +185,6 @@ public class DeclararPerfilTrabajadorCommandHandler(
 
         // La versión que se guarda: la primera (desde hoy), una nueva desde mañana o la de mañana sustituida (P-6, D-1).
         PerfilTrabajador guardada;
-        var ultima = await repositorio.ObtenerUltimaAsync(request.TrabajadorId, cancellationToken);
         if (ultima is not null)
         {
             if (ConcurrenciaOptimista.Verificar(ultima, request.Version, "este perfil") is { } conflicto)

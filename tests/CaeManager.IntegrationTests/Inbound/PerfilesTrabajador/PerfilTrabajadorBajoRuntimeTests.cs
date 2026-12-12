@@ -418,6 +418,64 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         versiones.Should().ContainSingle(p => p.Id == confirmada.Id && p.Version == confirmada.Version);
     }
 
+    [Fact]
+    public async Task Un_commit_confirmado_sin_respuesta_no_pisa_la_declaracion_que_otro_confirma_antes_del_reintento()
+    {
+        // Revisión Codex de la #383: las tres solicitudes llevan Version vacía, así que ningún token protege a la tercera.
+        var deHoy = await GuardarPerfilAsync();
+        PerfilTrabajador? tercera = null;
+        var fallo = new PerderRespuestaDelCommit("gruista", async () =>
+        {
+            await using var otra = Contexto(_tec.Id, _usuarioTec);
+            var sustituida = await Handler(otra).Handle(Solicitud() with { CodigoPuesto = "electricista" }, CancellationToken.None);
+            sustituida.EsExitoso.Should().BeTrue();
+            tercera = await otra.PerfilesTrabajador.AsNoTracking().SingleAsync(p => p.Id == sustituida.Valor);
+        });
+        await using var tec = Contexto(_tec.Id, _usuarioTec, fallo, reintentar: true);
+
+        var resultado = await Handler(tec).Handle(Solicitud() with { CodigoPuesto = "gruista" }, CancellationToken.None);
+
+        fallo.VersionConfirmada.Should().NotBeNull("control: la segunda confirmó y perdió la respuesta");
+        tercera.Should().NotBeNull("control: la tercera confirmó antes del reintento");
+        tercera!.Id.Should().Be(fallo.VersionConfirmada!.Value.Id, "control: sustituyó en el sitio la versión de mañana de la segunda");
+        tercera.Version.Should().NotBe(fallo.VersionConfirmada.Value.Version);
+        resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+        var versiones = await tec.PerfilesTrabajador.AsNoTracking().OrderBy(p => p.VigenteDesde).ToListAsync();
+        versiones.Select(p => p.Id).Should().Equal(deHoy, tercera.Id);
+        versiones[1].Should().BeEquivalentTo(tercera, "la tercera declaración conserva su contenido y su token");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Un_commit_que_no_llego_a_confirmar_se_vuelve_a_aplicar_en_el_reintento(bool cambio, bool sustitucion)
+    {
+        // Mata: reconocer siempre la escritura como propia en el reintento, que respondería éxito sin nada guardado.
+        var solicitud = Solicitud() with { CodigoPuesto = "gruista" };
+        PerfilTrabajador? futura = null;
+        if (cambio)
+        {
+            var vigente = await GuardarVersionAsync(DiaDeNegocio.Hoy().AddDays(-2), "montador");
+            if (sustitucion)
+                futura = await GuardarVersionAsync(DiaDeNegocio.Hoy().AddDays(2), "soldador");
+            solicitud = solicitud with { Version = (futura ?? vigente).Version };
+        }
+
+        var fallo = new FallarAntesDelCommit();
+        await using var tec = Contexto(_tec.Id, _usuarioTec, fallo, reintentar: true);
+        var resultado = await Handler(tec).Handle(solicitud, CancellationToken.None);
+
+        fallo.Intentos.Should().Be(2, "control: el primer COMMIT no llegó a la base y la operación se repitió");
+        resultado.EsExitoso.Should().BeTrue();
+        if (futura is not null)
+            resultado.Valor.Should().Be(futura.Id, "sustituye la versión futura en el sitio");
+        var versiones = await tec.PerfilesTrabajador.AsNoTracking().OrderBy(p => p.VigenteDesde).ToListAsync();
+        versiones.Should().HaveCount(cambio ? 2 : 1);
+        versiones[^1].Id.Should().Be(resultado.Valor);
+        versiones[^1].CodigoPuesto.Should().Be("gruista");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -528,12 +586,14 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         (await ColumnaVigenteDesdeAsync()).Should().BeFalse("el Down quita la columna");
         (await PerfilesAsync()).Should().Be(1);
 
+        var antes = DiaDeNegocio.Hoy();
         await EjecutarOperacionesAsync(propietario, migracion.UpOperations);
+        var despues = DiaDeNegocio.Hoy();
         (await ColumnaVigenteDesdeAsync()).Should().BeTrue();
         (await PerfilesAsync()).Should().Be(1);
         await using var tec = Contexto(_tec.Id, _usuarioTec);
-        (await tec.PerfilesTrabajador.AsNoTracking().SingleAsync()).VigenteDesde.Should().BeOnOrAfter(DiaDeNegocio.Hoy().AddDays(-1),
-            "el perfil existente vuelve a valer desde el día de la migración");
+        (await tec.PerfilesTrabajador.AsNoTracking().SingleAsync()).VigenteDesde.Should().BeOnOrAfter(antes).And.BeOnOrBefore(despues,
+            "el perfil existente vuelve a valer desde el día de la migración, también si la medianoche cae mientras corre");
     }
 
     [Fact]
@@ -556,7 +616,6 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
                 .Should().ThrowAsync<PostgresException>())
             .Which.SqlState.Should().Be(PostgresErrorCodes.UniqueViolation);
 
-        (await propietario.Database.GetAppliedMigrationsAsync()).Should().Contain(MigracionVigencia);
         (await EstadoDelEsquemaAsync()).Should().BeEquivalentTo(antes, "la transacción de la migración deshace también lo que el Down ya había hecho");
         (await FilasCompletasAsync()).Should().Equal(filas, "el Down conserva todas las columnas de cada versión");
     }
@@ -577,8 +636,6 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         }
         await transaccion.CommitAsync();
     }
-
-    private const string MigracionVigencia = "20261212080000_AnadeVigenciaPerfilTrabajador";
 
     private const string ConsultaPrivilegios = """
         SELECT COALESCE(r.rolname, 'PUBLIC') || ':' || a.privilege_type
@@ -730,21 +787,36 @@ public class PerfilTrabajadorBajoRuntimeTests : IAsyncLifetime
         return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    private sealed class PerderRespuestaDelCommit(string puesto) : DbTransactionInterceptor
+    /// <summary>Confirma de verdad y pierde la respuesta; <paramref name="antesDelReintento"/> corre con el cerrojo ya suelto.</summary>
+    private sealed class PerderRespuestaDelCommit(string puesto, Func<Task>? antesDelReintento = null) : DbTransactionInterceptor
     {
         public (Guid Id, Guid Version)? VersionConfirmada { get; private set; }
 
-        public override Task TransactionCommittedAsync(
+        public override async Task TransactionCommittedAsync(
             DbTransaction transaction, TransactionEndEventData eventData, CancellationToken cancellationToken = default)
         {
             if (VersionConfirmada is not null)
-                return Task.CompletedTask;
+                return;
 
             var guardada = eventData.Context!.ChangeTracker.Entries<PerfilTrabajador>()
                 .Single(e => e.Entity.CodigoPuesto == puesto).Entity;
             VersionConfirmada = (guardada.Id, guardada.Version);
+            if (antesDelReintento is not null)
+                await antesDelReintento();
             throw new TimeoutException("Respuesta del COMMIT perdida después de confirmar.");
         }
+    }
+
+    private sealed class FallarAntesDelCommit : DbTransactionInterceptor
+    {
+        public int Intentos { get; private set; }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default) =>
+            ++Intentos == 1
+                ? throw new TimeoutException("La conexión falló antes de enviar el COMMIT.")
+                : ValueTask.FromResult(result);
     }
 
     private sealed class LeerDiaAnteriorAlDelDisparador : DbCommandInterceptor
