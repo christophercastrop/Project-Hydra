@@ -12,7 +12,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// <para>
     /// <b>Ranura anterior del relevo azul/verde.</b> Solo se añade una columna con valor por defecto en la base: el alta de la
     /// ranura anterior, que no la conoce, la deja en <c>false</c>. Los privilegios de <c>RegistrosAcceso</c> son por tabla
-    /// (<c>SELECT</c> e <c>INSERT</c> para <c>cae_app_runtime</c>) y alcanzan a la columna nueva; RLS no cambia. <b>Down</b>
+    /// (<c>SELECT</c> e <c>INSERT</c> para <c>cae_app_runtime</c>) y alcanzan a la columna nueva; RLS no cambia. Mientras
+    /// dure el relevo, la ranura anterior no desempata por la marca: si una salida corregida se registró con una hora del
+    /// servidor anterior a la de su entrada, la ve detrás de esa entrada y sigue tratando al Trabajador como presente. <b>Down</b>
     /// quita la columna y con ella la marca: las horas efectivas ya ajustadas se quedan como están.
     /// </para>
     /// </summary>

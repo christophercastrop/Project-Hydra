@@ -157,6 +157,9 @@ public class RegistroAcceso : EntidadConTenant, CaeManager.Domain.Auditoria.IPro
     /// La salida de un Trabajador con la entrada abierta en el Centro: <paramref name="ultimoDelTrabajadorEnElCentro"/> tiene que
     /// ser su última fila allí y una entrada, del mismo Trabajador del mismo Tenant TEC. El lugar (Centro, contrato de acceso y
     /// Empresa contratista) es el de esa entrada; el veredicto, el del momento de salir, que puede ser No autorizado (D-4).
+    /// Si la hora recibida es anterior a la de la entrada, la salida toma la hora de esta y queda con <see cref="HoraCorregida"/>
+    /// (B-2). Solo se corrige la salida: una entrada posterior registrada con una hora anterior a esa salida corregida (reloj
+    /// que retrocede entre la salida y la nueva entrada) queda por detrás de ella en el orden por hora efectiva.
     /// </summary>
     public static RegistroAcceso RegistrarSalida(
         RegistroAcceso? ultimoDelTrabajadorEnElCentro,

@@ -312,6 +312,24 @@ public partial class ComprobarCredencialTests
         resultado.Valor.Veredicto.Should().Be(VeredictoRegistroAcceso.NoAutorizado);
     }
 
+    [Fact]
+    public async Task La_salida_con_hora_anterior_a_la_entrada_se_registra_a_la_hora_de_esta_con_la_marca_tambien_al_repetir()
+    {
+        EnRegla();
+        var entrada = await Entrar(Token());
+        entrada.EsExitoso.Should().BeTrue();
+        var comando = new RegistrarSalidaCommand(
+            Token(), _centro, Guid.NewGuid(), MedioRegistroAcceso.SinConexion, Ahora.UtcDateTime.AddHours(-1));
+
+        var salida = await Registrar(comando, null, null, null);
+        var repetida = await Registrar(comando, null, null, null);
+
+        salida.EsExitoso.Should().BeTrue();
+        (salida.Valor.HoraCorregida, salida.Valor.OcurridoEnUtc).Should().Be((true, entrada.Valor.OcurridoEnUtc));
+        repetida.Valor.YaRegistrado.Should().BeTrue();
+        repetida.Valor.HoraCorregida.Should().BeTrue("la repetición relee la fila y devuelve su marca");
+    }
+
     [Theory]
     [InlineData("revocada")]
     [InlineData("caducada")]
