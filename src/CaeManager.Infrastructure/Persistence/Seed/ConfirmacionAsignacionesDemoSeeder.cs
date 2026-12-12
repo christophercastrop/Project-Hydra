@@ -17,7 +17,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <para>
 /// <b>Por qué con bootstrap.</b> Las dos siembras escriben con el contexto de tráfico, y <c>cae_app_runtime</c> no tiene UPDATE
 /// sobre <c>Estado</c> ni sobre <c>DecididaEnUtc</c>: el Tenant TEC no puede confirmarse a sí mismo. La confirmación de
-/// producción es la función del Tenant TCE, que aún no existe. Se escribe con la identidad de bootstrap, que en Development, CI
+/// producción usa la función del Tenant TCE. La demo se escribe con la identidad de bootstrap, que en Development, CI
 /// y el servicio <c>migrador</c> de staging es <c>postgres</c>, como el marcador de <see cref="ParticipanteTecDemoSeeder"/>.
 /// </para>
 ///
@@ -71,7 +71,8 @@ public static class ConfirmacionAsignacionesDemoSeeder
     /// activa); uno que exista sin el marcador de datos de demo no es de la siembra (podría ser real) y hace fallar la llamada
     /// antes de escribir nada, como en <see cref="ParticipanteTecDemoSeeder"/>. Solo se confirman las asignaciones a un contrato
     /// cuyo Tenant TCE es el de una de las dos siembras, localizado igual. Devuelve cuántas asignaciones ha confirmado esta
-    /// ejecución, para que la vía administrativa lo cuente como escritura.
+    /// ejecución, para que la vía administrativa lo cuente como escritura. Una retirada o decisión concurrente cancela el
+    /// lote del Tenant TEC y detiene la siembra. Los lotes anteriores se conservan y se puede repetir la llamada.
     /// </summary>
     internal static async Task<int> ConfirmarAsignacionesSembradasAsync(
         CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
@@ -96,23 +97,36 @@ public static class ConfirmacionAsignacionesDemoSeeder
         {
             using (AmbitoTenantExplicito.Establecer(tenantId))
             {
-                var pendientes = dbContextBootstrap.AsignacionesTrabajadorContratoAcceso
+                await using var lote = dbContextBootstrap.CrearContextoConfirmacionDemo();
+                var candidatas = await lote.AsignacionesTrabajadorContratoAcceso.AsTracking()
                     .Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
                                 && a.RetiradaEnUtc == null && a.AsignadaEnUtc < hoy
-                                && tenantsTce.Contains(a.TenantTceId));
-                var candidatas = await pendientes
-                    .Select(a => new { a.Id, a.AsignadaEnUtc })
+                                && tenantsTce.Contains(a.TenantTceId))
                     .ToListAsync(cancellationToken);
-                var sembradas = candidatas.Where(a => a.AsignadaEnUtc.TimeOfDay == TimeSpan.Zero).Select(a => a.Id).ToList();
+                var sembradas = candidatas.Where(a => a.AsignadaEnUtc.TimeOfDay == TimeSpan.Zero).ToList();
                 if (sembradas.Count == 0)
                     continue;
 
-                // Una retirada o decisión entre la selección y el UPDATE deja la fila fuera también al escribir.
-                confirmadas += await pendientes
-                    .Where(a => sembradas.Contains(a.Id))
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(a => a.Estado, EstadoAsignacionTrabajadorContrato.Confirmada)
-                        .SetProperty(a => a.DecididaEnUtc, a => (DateTime?)a.AsignadaEnUtc), cancellationToken);
+                foreach (var asignacion in sembradas)
+                {
+                    var entrada = lote.Entry(asignacion);
+                    entrada.Property(a => a.Estado).CurrentValue = EstadoAsignacionTrabajadorContrato.Confirmada;
+                    entrada.Property(a => a.DecididaEnUtc).CurrentValue = asignacion.AsignadaEnUtc;
+                }
+
+                // EF comprueba los valores originales en cada UPDATE y revierte todo el guardado si falta una fila.
+                try
+                {
+                    await lote.SaveChangesAsync(cancellationToken);
+                    confirmadas += sembradas.Count;
+                }
+                catch (DbUpdateConcurrencyException ex)
+                {
+                    logger.LogWarning("Conflicto al confirmar las asignaciones de la demo Inbound. Quedan confirmadas {Confirmadas} de Tenants TEC anteriores.",
+                        confirmadas);
+                    var conflicto = ConcurrenciaOptimista.Conflicto("la asignación");
+                    throw new DbUpdateConcurrencyException($"{conflicto.Codigo}: {conflicto.Mensaje}", ex);
+                }
             }
         }
 
