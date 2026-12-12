@@ -149,6 +149,18 @@ public class CatalogoBaseTests
     }
 
     [Fact]
+    public void Un_riesgo_retirado_se_reactiva()
+    {
+        var riesgo = RiesgoCatalogo.Nuevo("ruido", "Ruido");
+        riesgo.Retirar();
+        riesgo.Activo.Should().BeFalse();
+
+        riesgo.Reactivar();
+
+        riesgo.Activo.Should().BeTrue();
+    }
+
+    [Fact]
     public void El_catalogo_de_riesgos_distingue_la_opcion_otro()
     {
         var riesgo = RiesgoCatalogo.Nuevo("riesgo-prueba", "Riesgo de prueba");
@@ -207,6 +219,19 @@ public class CatalogoBaseTests
 
         regla.RiesgoId.Should().Be(riesgo.Id);
         regla.RequisitoId.Should().Be(requisito.Id);
+    }
+
+    [Fact]
+    public void Una_regla_de_riesgo_exige_el_riesgo_y_el_requisito()
+    {
+        var riesgo = RiesgoCatalogo.Nuevo("ruido", "Ruido");
+        var requisito = new RequisitoBase("requisito", "Requisito", "Norma", NivelExigencia.N1);
+
+        var sinRiesgo = () => new ReglaRiesgoRequisito(null!, requisito);
+        var sinRequisito = () => new ReglaRiesgoRequisito(riesgo, null!);
+
+        sinRiesgo.Should().Throw<ArgumentNullException>().WithParameterName("riesgo");
+        sinRequisito.Should().Throw<ArgumentNullException>().WithParameterName("requisito");
     }
 
     [Fact]

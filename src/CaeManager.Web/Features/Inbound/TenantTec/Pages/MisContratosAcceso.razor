@@ -179,7 +179,9 @@
         _errorCarga = false;
         try
         {
-            _clientes = await Contratos.ObtenerAsync();
+            var panorama = await Contratos.ObtenerAsync();
+            _clientes = panorama?.Clientes;
+            _soloLectura |= panorama is not { TieneCuentaPropiaAdministradora: true };
             var reloj = Servicios.GetService<TimeProvider>() ?? TimeProvider.System;
             _cargadoA = reloj.GetUtcNow().UtcDateTime.EnHoraPeninsular();
         }
@@ -232,7 +234,7 @@
     {
         var n = cliente.Contratos.Count;
         var texto = n == 1 ? Textos["McNumContratos1"].Value : Textos["McNumContratos", n].Value;
-        return cliente.Confirmacion == ConfirmacionClienteTec.Declinado ? $"{texto} · {Textos["McPuedesCambiar"]}" : texto;
+        return !_soloLectura && cliente.Confirmacion == ConfirmacionClienteTec.Declinado ? $"{texto} · {Textos["McPuedesCambiar"]}" : texto;
     }
 
     private string TextoConfirmacion(ConfirmacionClienteTec confirmacion) => confirmacion switch
@@ -278,7 +280,7 @@
 
     private async Task DecidirAsync(Func<Task<RespuestaDecisionTec>> accion, string claveError, Func<RespuestaDecisionTec, string> textoExito)
     {
-        if (_enviando)
+        if (_soloLectura || _enviando)
         {
             return;
         }

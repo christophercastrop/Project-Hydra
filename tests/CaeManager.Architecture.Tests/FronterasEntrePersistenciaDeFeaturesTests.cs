@@ -978,6 +978,14 @@ public class FronterasEntrePersistenciaDeFeaturesTests
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "ITiposDocumentoQueryContext"),
         ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IEmpresasQueryContext"),
+        // B-22: el veredicto previo valida el tipo del catálogo propio, como el registro de la evidencia.
+        ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "ITiposDocumentoQueryContext"),
+        // B-22: el veredicto previo vive junto a la evidencia (Domain.Inbound.EvidenciasInbound), como IEvidenciaInboundRepository.
+        // Lo escriben su alta, su Deshacer, su descarte y la materialización, que lo relee con su fila bloqueada.
+        ("ContratosAcceso.RegistrarVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.DeshacerVeredictoInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.MaterializarVeredictosInboundCommandHandler", "IVeredictoInboundRepository"),
+        ("ContratosAcceso.RegistrarEvidenciaInboundCommandHandler", "IVeredictoInboundRepository"),
         ("ContratosAcceso.RechazarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.ValidarEvidenciaInboundCommandHandler", "IEvidenciaInboundRepository"),
         ("ContratosAcceso.ObtenerEvidenciasInboundQueryHandler", "ITiposDocumentoQueryContext"),

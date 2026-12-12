@@ -105,6 +105,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Reactivar una delegación bloquea su fila con FOR UPDATE antes de decidir por su estado (issue #2232): EF no
         // expresa el bloqueo. Solo por Id, devuelve el Id; la tabla no lleva filtro global de EF y RLS sigue aplicando.
         [("src/CaeManager.Infrastructure/Persistence/Repositories/DelegacionTenantRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
+        // B-22: la materialización del veredicto previo bloquea su fila con FOR UPDATE antes de decidir por su estado. Solo
+        // por Id, devuelve el Id; RLS (ENABLE y FORCE) sigue aplicando, y la relectura de la entidad pasa por EF con su filtro.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/VeredictoInboundRepository.cs", "var bloqueadas = await dbContext.Database.SqlQuery<Guid>($\"\"\"")] = 1,
         // Emitir una cartera y su fila heredada bloquea con FOR SHARE las DelegacionesTenant del par antes de decidir por
         // el amparo de origen (ronda 2 de Codex en la PR #2253): EF no expresa el bloqueo. Solo por el par y el propósito;
         // la tabla no lleva filtro global de EF y RLS sigue aplicando.
@@ -229,6 +232,13 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // Fuera de toda transacción del llamante: LectorPerfilesInboundFueraDeTransaccionTests.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/LectorPerfilesInboundEnBase.cs",
             """var filas = await dbContext.Database.SqlQuery<FilaPerfil>($"SELECT * FROM app_inbound_perfiles_del_contrato({contratoAccesoId})").ToListAsync(cancellationToken);""")] = 1,
+
+        // IN-43b (revisión Codex de la #383, media 3): cerrojo de DeclararPerfilTrabajadorCommand por Tenant propietario y
+        // Trabajador, como CandadoEmpresaPropia. Con la clave parametrizada del Tenant propietario y del Trabajador, el SQL
+        // toma pg_advisory_xact_lock y después FOR SHARE sobre el Trabajador disponible, en el orden de la purga. El día se lee
+        // de clock_timestamp() en Europe/Madrid, el reloj del disparador TR_PerfilesTrabajador_VersionEmpezadaNoCambia.
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
+        [("src/CaeManager.Infrastructure/Inbound/Persistence/PerfilTrabajadorRepository.cs", ".SqlQuery<DateOnly?>(")] = 1,
 
         // Cotejo de CIF del alta de una Empresa contratista (B-07b): app_inbound_empresa_por_cif(p_cif) de la migración
         // AnadeCotejoCifInbound. La Empresa propia del Tenant TEC es de otro Tenant y RLS la oculta, como debe, a la conexión

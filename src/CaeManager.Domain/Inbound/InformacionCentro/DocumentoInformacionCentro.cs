@@ -49,7 +49,7 @@ public class DocumentoInformacionCentro : EntidadBase
     public ModalidadAcuseInformacion Modalidad { get; private set; }
     public Guid CreadoPorUsuarioId { get; private set; }
 
-    public IReadOnlyList<VersionInformacionCentro> Versiones => _versiones;
+    public IReadOnlyList<VersionInformacionCentro> Versiones => _versiones.AsReadOnly();
 
     /// <summary>La única versión publicada.</summary>
     public VersionInformacionCentro VersionVigente =>
@@ -60,6 +60,7 @@ public class DocumentoInformacionCentro : EntidadBase
     }
 
     /// <summary>Añade un documento al Centro y publica su primera versión.</summary>
+    /// <remarks>Se conserva <paramref name="hoy"/> por compatibilidad. El plazo se calcula al publicar, a partir de <paramref name="ahoraUtc"/>.</remarks>
     public static DocumentoInformacionCentro Publicar(
         Guid centroId,
         string nombre,
@@ -93,7 +94,7 @@ public class DocumentoInformacionCentro : EntidadBase
             CreadoEnUtc = ahoraUtc,
         };
         documento._versiones.Add(VersionInformacionCentro.Crear(
-            documento.Id, 1, archivo, cambio: null, usuarioId, ahoraUtc, hoy.AddDays(PlazoAcuseDias)));
+            documento.Id, 1, archivo, cambio: null, usuarioId, ahoraUtc));
         return documento;
     }
 
@@ -101,6 +102,7 @@ public class DocumentoInformacionCentro : EntidadBase
     /// Publica una versión nueva: la vigente pasa a sustituida y los acuses de todas las Empresas contratistas se reabren,
     /// porque el acuse es de una versión. Exige decir qué cambió (tarjeta 15, historial de versiones).
     /// </summary>
+    /// <remarks>Se conserva <paramref name="hoy"/> por compatibilidad. El plazo se calcula al publicar, a partir de <paramref name="ahoraUtc"/>.</remarks>
     public VersionInformacionCentro PublicarVersion(
         VersionInformacionCentro.ArchivoPublicado archivo, string cambio, Guid usuarioId, DateTime ahoraUtc, DateOnly hoy)
     {
@@ -113,7 +115,7 @@ public class DocumentoInformacionCentro : EntidadBase
 
         var vigente = VersionVigente;
         var nueva = VersionInformacionCentro.Crear(
-            Id, vigente.Numero + 1, archivo, cambio, usuarioId, ahoraUtc, hoy.AddDays(PlazoAcuseDias));
+            Id, vigente.Numero + 1, archivo, cambio, usuarioId, ahoraUtc);
         vigente.Sustituir(ahoraUtc);
         _versiones.Add(nueva);
         RenovarVersion();

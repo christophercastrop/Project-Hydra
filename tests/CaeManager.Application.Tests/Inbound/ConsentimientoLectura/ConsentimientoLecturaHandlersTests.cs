@@ -163,8 +163,22 @@ public class ConsentimientoLecturaHandlersTests
         _lector.Llamadas.Should().Be(0, "la autoridad se mira antes de leer con qué Tenants hay contratos");
 
         // B9-2 habla de dar, revocar y restablecer: ver el panorama sigue con el rol efectivo Administrador.
-        (await Quien(usuario, new AutorizacionInbound(usuario)).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None))
-            .Should().NotBeNull();
+        var panorama = await Quien(usuario, new AutorizacionInbound(usuario)).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
+        panorama.Should().NotBeNull();
+        panorama!.TieneCuentaPropiaAdministradora.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_rol_efectivo_solo_permite_decidir_con_cuenta_administradora_activa_del_Tenant_TEC()
+    {
+        var propia = Admin();
+        var degradada = new UsuarioConPapel(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
+
+        var conCuenta = await Quien(propia, new AutorizacionInbound(propia)).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
+        var sinRolEnBase = await Quien(degradada, new AutorizacionInbound(degradada)).Handle(new ObtenerQuienLeeQuery(), CancellationToken.None);
+
+        conCuenta!.TieneCuentaPropiaAdministradora.Should().BeTrue();
+        sinRolEnBase!.TieneCuentaPropiaAdministradora.Should().BeFalse();
     }
 
     [Fact]
@@ -804,7 +818,7 @@ public class ConsentimientoLecturaHandlersTests
 
     private ObtenerQuienLeeQueryHandler Quien(ICurrentUserService usuario, IAutorizacionInbound puerta, IDirectorioUsuariosService? directorio = null) =>
         new(new QueryContextFalso(_repositorio), _lector, new TrabajadoresFalsos(_trabajadores),
-            directorio ?? new DirectorioFalso(new Dictionary<Guid, string>()), usuario, puerta);
+            directorio ?? new DirectorioFalso(new Dictionary<Guid, string>()), usuario, puerta, new TenantActualFalso(_tenantPropio), _cuentas);
 
     private Task<Result> Ejecutar(string handler, ICurrentUserService usuario) => handler switch
     {
