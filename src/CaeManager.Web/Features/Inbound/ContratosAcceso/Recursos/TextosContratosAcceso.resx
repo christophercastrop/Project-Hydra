@@ -850,7 +850,7 @@
     <value>Has rechazado la asignación de {0}.</value>
   </data>
   <data name="AsigHechoConfirmar" xml:space="preserve">
-    <value>Has confirmado la asignación de {0}. Ya ves su DNI y sus documentos.</value>
+    <value>Has confirmado la asignación de {0}.</value>
   </data>
   <data name="AsigIncierta" xml:space="preserve">
     <value>No hemos podido comprobar si se ha guardado la decisión. Revisa la lista antes de volver a intentarlo.</value>

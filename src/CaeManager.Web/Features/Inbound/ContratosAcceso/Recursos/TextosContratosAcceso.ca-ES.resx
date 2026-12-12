@@ -850,7 +850,7 @@
     <value>Has rebutjat l’assignació de {0}.</value>
   </data>
   <data name="AsigHechoConfirmar" xml:space="preserve">
-    <value>Has confirmat l’assignació de {0}. Ja en veus el DNI i els documents.</value>
+    <value>Has confirmat l’assignació de {0}.</value>
   </data>
   <data name="AsigIncierta" xml:space="preserve">
     <value>No hem pogut comprovar si s’ha desat la decisió. Revisa la llista abans de tornar-ho a provar.</value>

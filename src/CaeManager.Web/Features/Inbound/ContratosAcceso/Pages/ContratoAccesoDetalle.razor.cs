@@ -46,11 +46,12 @@ public partial class ContratoAccesoDetalle
     private ContratoAccesoFila? _fila;
     private ActividadDeContrato? _actividad;
     private IReadOnlyList<AsignacionContratoAccesoDto>? _asignaciones;
+    private bool _asignacionesReleidas;
     private bool _errorAsignaciones;
     private ResultadoAsignaciones? _resultadoAsignaciones;
     // El resultado de la decisión se conserva. El total solo describe la lectura visible.
     private ResultadoAsignaciones? ResultadoPanel =>
-        _resultadoAsignaciones?.ConfirmadasEnBloque is { } cantidad && _asignaciones is { Count: > 0 }
+        _resultadoAsignaciones?.ConfirmadasEnBloque is { } cantidad && _asignacionesReleidas
             ? _resultadoAsignaciones with { Avisos = [Textos["AsigBloqueConTotal", cantidad, TotalConfirmadas]] }
             : _resultadoAsignaciones;
     private int _revisionTrabajadores;
@@ -214,6 +215,8 @@ public partial class ContratoAccesoDetalle
     {
         if (Id != contratoId) return;
         var lectura = ++_lecturaFicha;
+        // Mientras se relee la ficha, las filas visibles pueden ser anteriores a la decisión.
+        _asignacionesReleidas = false;
         _cargando = mostrarEsqueleto;
         _noEncontrado = false;
         _errorCarga = false;
@@ -259,6 +262,7 @@ public partial class ContratoAccesoDetalle
             _actividad = actividades.TryGetValue(contrato.Id, out var actividad) ? actividad : null;
             _puedeEscribir = puedeEscribir;
             _asignaciones = asignaciones;
+            _asignacionesReleidas = asignaciones is { Count: > 0 };
             _errorAsignaciones = errorAsignaciones;
             _horaAsignaciones = DiaDeNegocio.AhoraEnHoraPeninsular().ToString("HH:mm");
             _revisionTrabajadores++;

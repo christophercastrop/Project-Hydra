@@ -482,6 +482,45 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_aviso_del_bloque_espera_a_la_relectura_y_omite_el_total_si_es_nula(bool nula)
+    {
+        var iniciada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lectura = new TaskCompletionSource<IReadOnlyList<AsignacionContratoAccesoDto>?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ana = Asignacion("Ana");
+        var eva = Asignacion("Eva");
+        var mediador = new MediadorDePrueba
+        {
+            Contratos = [Contrato() with { CupoTrabajadores = 20 }],
+            Asignaciones = [ana, eva],
+            DecidirAsync = _ => Task.FromResult(Result.Exito(ResultadoDecisionAsignacionTrabajador.Confirmada)),
+        };
+        var cut = await TrabajadoresAsync(mediador);
+        cut.Find(CabeceraAsignaciones).Change(true);
+        await PulsarAsignacionAsync(cut, "Confirmar 2 asignaciones");
+        mediador.LeerAsignacionesAsync = () =>
+        {
+            iniciada.TrySetResult();
+            return lectura.Task;
+        };
+        var confirmacion = PulsarAsignacionAsync(cut, "Confirmar 2 asignaciones", Dialogo);
+
+        const string aviso = Panel + " [role=status][aria-live=polite]";
+        await iniciada.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => cut.Find(aviso).TextContent.Trim().Should().Be("Has confirmado 2 asignaciones."));
+        lectura.SetResult(nula ? null : [ana with { Estado = EstadoAsignacionTrabajadorContrato.Confirmada },
+            eva with { Estado = EstadoAsignacionTrabajadorContrato.Confirmada },
+            Asignacion("Sara", EstadoAsignacionTrabajadorContrato.Confirmada)]);
+        await confirmacion;
+
+        cut.Find(aviso).TextContent.Trim().Should().Be(nula
+            ? "Has confirmado 2 asignaciones."
+            : "Has confirmado 2 asignaciones. Quedan 3 de 20 confirmadas.");
+        if (nula) cut.Find(Panel).TextContent.Should().Contain("No puedes consultar las asignaciones");
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]
@@ -709,6 +748,8 @@ public partial class ContratosAccesoPantallasTests
             "AsigVacio", "AsigVacioTexto", "AsigBloqueConfirmado", "AsigBloqueConTotal" });
         es.GetString("AsigFueraDeCurso").Should().BeNull();
         ca.GetString("AsigFueraDeCurso").Should().BeNull();
+        es.GetString("AsigHechoConfirmar").Should().Be("Has confirmado la asignación de {0}.");
+        ca.GetString("AsigHechoConfirmar").Should().Be("Has confirmat l’assignació de {0}.");
         foreach (var clave in claves)
         {
             es.GetString(clave).Should().NotBeNullOrWhiteSpace(clave);
