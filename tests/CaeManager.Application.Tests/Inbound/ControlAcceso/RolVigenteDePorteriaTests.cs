@@ -52,6 +52,9 @@ public class RolVigenteDePorteriaTests
 
     private sealed class Asignaciones(params UsuarioControlAccesoCentro[] filas) : IUsuarioControlAccesoCentroRepository
     {
+        public Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
         public Task<IReadOnlyList<UsuarioControlAccesoCentro>> ObtenerDeUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<UsuarioControlAccesoCentro>>(filas.Where(f => f.UsuarioId == usuarioId).ToList());
 

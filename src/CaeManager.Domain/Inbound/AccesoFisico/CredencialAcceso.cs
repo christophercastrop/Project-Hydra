@@ -37,7 +37,9 @@ public class CredencialAcceso : EntidadBase, CaeManager.Domain.Auditoria.IPropie
     CaeManager.Domain.Auditoria.IAccionAuditoriaPropia, CaeManager.Domain.Auditoria.IAccionAuditoriaAlta
 {
     // Campo transitorio, sin mapeo de EF. Un mismo guardado puede incluir la regeneración y la revocación (B-4).
-    // Caducar no deja acción propia: no tiene llamador en producción ni rótulo de auditoría, y su fila sale como «Modificado».
+    // Caducar no deja acción propia: no tiene llamador en producción ni rótulo de auditoría. Sola, su fila
+    // sale como «Modificado»; en el mismo guardado que una regeneración o una revocación no tiene fila propia y el estado
+    // Caducada queda en los datos posteriores de la fila de esa otra acción.
     private readonly Queue<string> _accionesAuditoria = new();
 
     // Toda alta de una credencial es una emisión: no hay otra fábrica.

@@ -48,7 +48,9 @@ internal sealed class ComprobadorCredencialEnCentro(
         if (!await PuedeOperarElCentroAsync(centroId, completa, cancellationToken))
             return null;
 
-        // Tras la baja del Centro solo se permite cerrar una entrada abierta. RegistrarSalida comprueba esa entrada.
+        // A-4. Tras la baja del Centro solo se permite cerrar una entrada abierta. RegistrarSalida comprueba esa entrada.
+        // Residuo: la vigencia se lee sin cerrojo del Centro, así que una baja confirmada entre esta lectura y el guardado
+        // de la entrada no la impide.
         if (!registrarSalida && !await centrosAsignados.CentroVigenteAsync(centroId, cancellationToken))
             return null;
 
