@@ -154,6 +154,8 @@ public sealed class RestablecerLecturaTenantTcePantallaTests : BunitContext
             p => p.Should().BeOfType<ObtenerQuienLeeQuery>());
         cut.FindAll("[role=dialog], [role=alertdialog]").Should().BeEmpty();
         cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Revocar");
+        // Tampoco queda el panorama anterior: el contador de la cabecera no sigue contando sus filas.
+        cut.FindAll(".cabecera-listado-contador").Should().BeEmpty();
         cut.FindAll("[role=alert]").Should().ContainSingle()
             .Which.TextContent.Should().Contain("Solo el Administrador de tu organización");
     }
