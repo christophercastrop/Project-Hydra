@@ -768,7 +768,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var cut = Render<QuienLeeMisDocumentos>();
 
         cut.Find(".ql-autorizacion").TextContent.Should().Contain("La autorización única todavía no está disponible.");
-        cut.Find(".ql-autorizacion").TextContent.Should().NotContain("Los datos de tu empresa");
+        cut.Find(".ql-autorizacion").TextContent.Should().NotContain("No podemos identificar una única empresa");
         cut.FindAll(".ql-autorizacion button").Should().BeEmpty();
         cut.FindAll(".au-casilla").Should().BeEmpty();
         doble.Versiones.Should().BeEmpty();
