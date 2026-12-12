@@ -440,22 +440,57 @@ public class PlantillaRequisitosHandlersTests
         PlantillaDe(PlantillaRequisitos.ParaExigenciasDe(_otroCliente.Id));
         var contexto = new PlantillasRequisitosQueryContextFalso(_plantillas);
 
-        var acotado = await new ObtenerPlantillasRequisitosQueryHandler(contexto, Acotado(), new AutorizacionInboundQuePermite())
+        var acotado = await new ObtenerPlantillasRequisitosQueryHandler(contexto, _empresas, Acotado(), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerPlantillasRequisitosQuery(), CancellationToken.None);
-        var total = await new ObtenerPlantillasRequisitosQueryHandler(contexto, Total(), new AutorizacionInboundQuePermite())
+        var total = await new ObtenerPlantillasRequisitosQueryHandler(contexto, _empresas, Total(), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerPlantillasRequisitosQuery(), CancellationToken.None);
-        var portal = await new ObtenerPlantillasRequisitosQueryHandler(contexto, Portal(), new AutorizacionInboundQuePermite())
+        var portal = await new ObtenerPlantillasRequisitosQueryHandler(contexto, _empresas, Portal(), new AutorizacionInboundQuePermite())
             .Handle(new ObtenerPlantillasRequisitosQuery(), CancellationToken.None);
 
         acotado.Elementos.Select(p => p.Id).Should().BeEquivalentTo([porActividad.Id, deCentro.Id, exigencias.Id]);
         acotado.TotalElementos.Should().Be(3);
         acotado.Altas!.PorActividadORiesgo.Should().BeFalse();
         acotado.Altas.Centros.Should().BeEquivalentTo(new[] { _centro.Id });
-        acotado.Altas.ClientesEmpresariales.Should().BeEquivalentTo(new[] { _cliente.Id });
+        acotado.Altas.ClientesEmpresariales.Keys.Should().BeEquivalentTo(new[] { _cliente.Id });
         total.TotalElementos.Should().Be(5);
         total.Altas!.PorActividadORiesgo.Should().BeTrue();
         portal.Elementos.Should().BeEmpty();
         portal.Altas.Should().BeNull();
+    }
+
+    // Mutación: sacar los Clientes empresariales del alta de los Centros, no exigir EsCritico con acceso total o no acotar
+    // por la cartera visible. El alta tiene que ofrecer exactamente lo que CrearPlantillaRequisitosCommand acepta.
+    [Fact]
+    public async Task El_alta_ofrece_los_Clientes_empresariales_que_acepta_el_comando_y_ninguno_mas()
+    {
+        var sinCentros = Empresa.CrearComoCliente("Cliente empresarial sin Centros", "B10380228", false, null, null);
+        var contratista = new Empresa("Empresa contratista", "B10380210");
+        _empresas.ListaEmpresas.AddRange([sinCentros, contratista]);
+        var contexto = new PlantillasRequisitosQueryContextFalso(_plantillas);
+        var permisos = new AutorizacionInboundQuePermite();
+        AlcanceDatosServiceFalso Cartera() =>
+            new(tieneAccesoTotal: false, clienteIdsVisibles: [_cliente.Id, sinCentros.Id], centroIdsVisibles: [_centro.Id]);
+
+        var acotado = await new ObtenerPlantillasRequisitosQueryHandler(contexto, _empresas, Cartera(), permisos)
+            .Handle(new(), CancellationToken.None);
+        var total = await new ObtenerPlantillasRequisitosQueryHandler(contexto, _empresas, Total(), permisos)
+            .Handle(new(), CancellationToken.None);
+
+        acotado.Altas!.ClientesEmpresariales.Should().BeEquivalentTo(new Dictionary<Guid, string>
+        {
+            [_cliente.Id] = "Cliente empresarial de la cartera",
+            [sinCentros.Id] = "Cliente empresarial sin Centros",
+        });
+        total.Altas!.ClientesEmpresariales.Keys.Should().BeEquivalentTo(new[] { _cliente.Id, _otroCliente.Id, sinCentros.Id });
+
+        foreach (var (alcance, ofrecidos) in new[] { (Cartera(), acotado.Altas), (Total(), total.Altas) })
+            foreach (var empresa in _empresas.ListaEmpresas)
+            {
+                var resultado = await Crear(alcance).Handle(
+                    new CrearPlantillaRequisitosCommand(TipoPlantillaRequisitos.ExigenciasClienteEmpresarial, empresa.Id), CancellationToken.None);
+                (resultado.EsExitoso || resultado.Error.Codigo == "PlantillaRequisitos.YaExiste").Should()
+                    .Be(ofrecidos.ClientesEmpresariales.ContainsKey(empresa.Id), $"{empresa.RazonSocial} con {alcance.GetType().Name}");
+            }
     }
 
     // Mutación: confundir visibilidad con gestión, o exigir acceso total a una Asignación de Cartera universal.
@@ -480,12 +515,12 @@ public class PlantillaRequisitosHandlersTests
         var detalle = await new ObtenerPlantillaRequisitosPorIdQueryHandler(contexto, soloVisible, permisos)
             .Handle(new(centro.Id), CancellationToken.None);
         detalle!.PuedeEditar.Should().BeFalse();
-        var lista = await new ObtenerPlantillasRequisitosQueryHandler(contexto, soloVisible, permisos)
+        var lista = await new ObtenerPlantillasRequisitosQueryHandler(contexto, _empresas, soloVisible, permisos)
             .Handle(new(), CancellationToken.None);
         lista.Altas!.Centros.Should().BeEmpty();
 
         // Mutación: sustituir «el Tenant entero» por «acceso total» en el alta por Actividad o riesgo.
-        var listaUniversal = await new ObtenerPlantillasRequisitosQueryHandler(contexto, new AlcanceUniversalSinAccesoTotal(), permisos)
+        var listaUniversal = await new ObtenerPlantillasRequisitosQueryHandler(contexto, _empresas, new AlcanceUniversalSinAccesoTotal(), permisos)
             .Handle(new(), CancellationToken.None);
         listaUniversal.Altas!.PorActividadORiesgo.Should().BeTrue();
 
@@ -506,7 +541,7 @@ public class PlantillaRequisitosHandlersTests
     {
         var actividad = PlantillaDe(PlantillaRequisitos.ParaActividad(_actividad));
         var contexto = new PlantillasRequisitosQueryContextFalso(_plantillas);
-        var lista = await new ObtenerPlantillasRequisitosQueryHandler(contexto, Total(), new SoloLectura())
+        var lista = await new ObtenerPlantillasRequisitosQueryHandler(contexto, _empresas, Total(), new SoloLectura())
             .Handle(new(), CancellationToken.None);
         lista.Elementos.Should().ContainSingle();
         lista.Altas.Should().BeNull();

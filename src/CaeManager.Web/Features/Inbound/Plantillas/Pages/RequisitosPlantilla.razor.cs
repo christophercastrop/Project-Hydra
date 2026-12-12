@@ -68,8 +68,13 @@ public partial class RequisitosPlantilla
         await CargarAsync();
     }
 
+    // Cada carga lleva su generación: solo la última cuenta. Comparar el Id no basta, porque en A → B → A la primera
+    // lectura de A coincide con el Id vigente y su error o su resultado tardío pisaría el de la última.
+    private int _generacion;
+
     private async Task CargarAsync()
     {
+        var generacion = ++_generacion;
         var id = Id;
         _cargando = _plantilla is null;
         _errorCarga = false;
@@ -79,23 +84,24 @@ public partial class RequisitosPlantilla
             {
                 var referencias = await Resolutor.CargarAsync();
                 var plantilla = await Mediator.Send(new ObtenerPlantillaRequisitosPorIdQuery(id));
-                if (id != Id) return;
+                if (generacion != _generacion) return;
                 _refs = referencias;
                 _plantilla = plantilla;
             }
 
-            if ((Anadir || Editar.HasValue) && await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion))
+            if ((Anadir || Editar.HasValue) && await SoloConEscritura.PuedeEscribirAsync(EstadoAutenticacion)
+                && generacion == _generacion)
                 AbrirPorEnlace();
         }
         catch (Exception)
         {
-            if (id != Id) return;
+            if (generacion != _generacion) return;
             _errorCarga = true;
-            _idConError = Id;
+            _idConError = id;
         }
         finally
         {
-            if (id == Id) _cargando = false;
+            if (generacion == _generacion) _cargando = false;
         }
     }
 

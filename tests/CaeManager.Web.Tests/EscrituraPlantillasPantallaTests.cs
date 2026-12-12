@@ -39,7 +39,7 @@ public sealed class EscrituraPlantillasPantallaTests : BunitContext
             switch (peticion)
             {
                 case ObtenerPlantillasRequisitosQuery:
-                    return new PaginaPlantillasRequisitos(plantillas.ToList(), plantillas.Count, 1, 100, new(true, null, null));
+                    return new PaginaPlantillasRequisitos(plantillas.ToList(), plantillas.Count, 1, 100, new(true, null, new Dictionary<Guid, string>()));
                 case ObtenerCatalogoBaseQuery:
                     return new CatalogoBaseDto([], []);
                 case ObtenerCentrosParaSelectorQuery:

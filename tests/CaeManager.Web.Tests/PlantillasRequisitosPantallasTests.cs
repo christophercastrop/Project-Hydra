@@ -61,7 +61,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
     private sealed class MediadorDePrueba : IMediator
     {
         public IReadOnlyList<PlantillaRequisitosResumenDto> Plantillas { get; set; } = [];
-        public AltasPlantillasRequisitos? Altas { get; set; } = new(true, null, null);
+        public AltasPlantillasRequisitos? Altas { get; set; } = new(true, null, new Dictionary<Guid, string>());
         public IReadOnlyList<CentroSelectorDto> Centros { get; set; } = [];
 
         public PlantillaRequisitosDto? Detalle { get; set; }
@@ -88,10 +88,15 @@ public class PlantillasRequisitosPantallasTests : BunitContext
 
         public ListaSegura<object> Enviadas { get; } = [];
 
+        /// <summary>Si se fija, sustituye la lectura del detalle (para retener una lectura y soltarla después).</summary>
+        public Func<ObtenerPlantillaRequisitosPorIdQuery, Task<PlantillaRequisitosDto?>>? LecturaDetalle { get; set; }
+
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
             await Task.Yield();
             Enviadas.Add(request);
+            if (request is ObtenerPlantillaRequisitosPorIdQuery porId && LecturaDetalle is { } lectura)
+                return (TResponse)(object?)(await lectura(porId))!;
             return (TResponse)(request switch
             {
                 ObtenerPlantillasRequisitosQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
@@ -822,7 +827,7 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var mediador = Preparar(conDatos: false);
         var centro = Guid.NewGuid();
         mediador.Centros = [new(centro, "Planta Norte", "Delta", "Delta"), new(Guid.NewGuid(), "Almacén Sur", "Delta", "Delta")];
-        mediador.Altas = new(completa, completa ? null : new HashSet<Guid> { centro }, null);
+        mediador.Altas = new(completa, completa ? null : new HashSet<Guid> { centro }, new Dictionary<Guid, string>());
         var cut = Cargada(Render<PlantillasRequisitos>());
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
 
@@ -836,6 +841,102 @@ public class PlantillasRequisitosPantallasTests : BunitContext
         var selector = cut.Find("[role=dialog] select");
         selector.TextContent.Should().Contain("Planta Norte");
         selector.TextContent.Contains("Almacén Sur").Should().Be(completa);
+    }
+
+    // Mutación: descartar la lectura tardía comparando solo el Id. En A → B → A, la primera lectura de A coincide con el Id
+    // vigente: si falla después de empezar la última, su error no puede tapar la plantilla que sí se leyó.
+    [Fact]
+    public void Una_lectura_tardia_que_falla_al_volver_a_la_misma_plantilla_no_pisa_la_ultima()
+    {
+        var mediador = Preparar();
+        var detalleA = mediador.Detalle!;
+        var otra = Guid.NewGuid();
+        var primera = new TaskCompletionSource<PlantillaRequisitosDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lecturas = 0;
+        mediador.LecturaDetalle = consulta => Interlocked.Increment(ref lecturas) == 1
+            ? primera.Task
+            : Task.FromResult<PlantillaRequisitosDto?>(consulta.Id == PlantillaId ? detalleA : detalleA with { Id = otra, Requisitos = [] });
+
+        var cut = Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId));
+        // La lectura retenida no provoca un render: se espera al contador, no a una aserción sobre el marcado.
+        SpinWait.SpinUntil(() => Volatile.Read(ref lecturas) == 1, TimeSpan.FromSeconds(5)).Should().BeTrue();
+        cut.Render(p => p.Add(c => c.Id, otra));
+        cut.Render(p => p.Add(c => c.Id, PlantillaId));
+        primera.SetException(new InvalidOperationException("lectura tardía"));
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"), TimeSpan.FromSeconds(5));
+        Volatile.Read(ref lecturas).Should().Be(3);
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Reintentar");
+        cut.Markup.Should().NotContain("esqueleto-lista");
+    }
+
+    private sealed class SoloConsulta : Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider
+    {
+        public override Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState> GetAuthenticationStateAsync() =>
+            Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(
+                new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, Roles.Consulta)], "prueba"))));
+    }
+
+    // Mutación: abrir el panel por ?anadir o ?editar sin comprobar el rol, o sacar de SoloConEscritura las acciones.
+    // Las demás pruebas usan siempre un rol con escritura; aquí el detalle dice PuedeEditar y el rol no escribe.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Un_rol_sin_escritura_no_abre_el_panel_por_enlace_ni_ve_las_acciones(bool editar)
+    {
+        Preparar();
+        Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider, SoloConsulta>();
+        var consulta = editar ? $"editar={ReqPropioId}" : "anadir=true";
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/inbound/plantillas/{PlantillaId}/requisitos?{consulta}");
+
+        var cut = Cargada(Render<RequisitosPlantilla>(p => p.Add(c => c.Id, PlantillaId)));
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        cut.FindAll("button").Should().NotContain(b => new[] { "Añadir", "Editar", "Retirar" }.Contains(b.TextContent.Trim()));
+    }
+
+    // Mutación: ofrecer en el listado el alta o las acciones del detalle a un rol sin escritura.
+    [Fact]
+    public void En_el_listado_un_rol_sin_escritura_no_ve_el_alta_ni_las_acciones()
+    {
+        Preparar();
+        Services.AddScoped<Microsoft.AspNetCore.Components.Authorization.AuthenticationStateProvider, SoloConsulta>();
+
+        var cut = Cargada(Render<PlantillasRequisitos>());
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Registro de entrega de EPI"));
+        cut.FindAll("button").Should().NotContain(b => b.TextContent.Trim() == "Añadir" || b.TextContent.Trim() == "Retirar");
+        cut.FindAll("a[href*='anadir=true']").Should().BeEmpty();
+        cut.FindAll("a[href*='editar=']").Should().BeEmpty();
+    }
+
+    // Mutación: sacar las opciones de Cliente empresarial de los Centros visibles en vez de las de la Query del alta, u
+    // olvidar el nombre de un Cliente empresarial sin Centros visibles.
+    [Fact]
+    public void El_alta_de_exigencias_ofrece_los_Clientes_empresariales_de_la_Query_y_no_los_de_los_Centros()
+    {
+        var mediador = Preparar();
+        var sinCentros = Guid.NewGuid();
+        var conPlantilla = Guid.NewGuid();
+        var fila = new PlantillaRequisitosResumenDto(Guid.NewGuid(), TipoPlantillaRequisitos.ExigenciasClienteEmpresarial, conPlantilla, true, 0, Guid.NewGuid());
+        mediador.Plantillas = [fila];
+        mediador.Detalle = new(fila.Id, fila.Tipo, conPlantilla, true, fila.Version, [], PuedeEditar: true);
+        // La Empresa cliente de este Centro no es Cliente empresarial: la Query del alta no la devuelve.
+        mediador.Centros = [new(Guid.NewGuid(), "Planta Norte", "Contratista Beta", "Delta", Guid.NewGuid())];
+        mediador.Altas = new(false, new HashSet<Guid>(), new Dictionary<Guid, string>
+        {
+            [sinCentros] = "Cliente Gamma",
+            [conPlantilla] = "Cliente Omega",
+        });
+
+        var cut = Cargada(Render<PlantillasRequisitos>());
+        cut.WaitForAssertion(() => cut.Find("tr[data-plantilla]").TextContent.Should().Contain("Cliente Omega"));
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Añadir").Click();
+
+        cut.FindAll("input[name=alta-nivel]").Select(n => n.ParentElement!.TextContent.Trim()).Should().Equal("Exigencia del Cliente");
+        var opciones = cut.Find("[role=dialog] select").TextContent;
+        opciones.Should().Contain("Cliente Gamma");
+        opciones.Should().NotContain("Contratista Beta");
+        opciones.Should().NotContain("Cliente Omega", "ya tiene una plantilla activa");
     }
 
     // Mutación: mantener la acción de cabecera o de estado vacío sin capacidad de gestión.
