@@ -35,6 +35,12 @@ public class UsoDePlantillasRequisitosTests
         var sinContratos = await servicio.ContratosPorPlantillaAsync([usada, libre]);
         sinContratos.Should().Contain(usada.Id, 0).And.Contain(libre.Id, 0);
 
+        // Fuera del lado de gestión los contratos llegan sin su uso: «sin dato», ni cero ni un fallo de la pantalla.
+        consulta.SinContratos = false;
+        consulta.SinUso = true;
+        var sinUso = await servicio.ContratosPorPlantillaAsync([usada, libre]);
+        sinUso.Should().BeEmpty();
+
         consulta.Falla = true;
         var sinDato = await servicio.ContratosPorPlantillaAsync([usada, libre]);
         sinDato.Should().BeEmpty();
@@ -44,6 +50,7 @@ public class UsoDePlantillasRequisitosTests
     {
         public bool Falla { get; set; }
         public bool SinContratos { get; set; }
+        public bool SinUso { get; set; }
 
         public Task<IReadOnlyList<ContratoAccesoDto>> Handle(ObtenerContratosAccesoQuery request, CancellationToken cancellationToken)
         {
@@ -56,7 +63,7 @@ public class UsoDePlantillasRequisitosTests
                 new DateOnly(2026, 1, 1), null, null, true, true, null, Guid.NewGuid(), EstadoContratoAcceso.Activo,
                 TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 1, null, null, null, [])
             {
-                PlantillaIds = request.Plantillas?.Where(p => p.Id == plantillaId).Select(p => p.Id).ToArray(),
+                PlantillaIds = SinUso ? null : request.Plantillas?.Where(p => p.Id == plantillaId).Select(p => p.Id).ToArray(),
             };
             return Task.FromResult<IReadOnlyList<ContratoAccesoDto>>([contrato, contrato, contrato with { Id = Guid.NewGuid() }]);
         }

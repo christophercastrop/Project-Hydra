@@ -31,7 +31,11 @@ public record ContratoAccesoDto(
     IReadOnlyList<ParticipacionContratoAccesoDto> Participaciones,
     bool Vinculado = false)
 {
-    /// <summary>Plantillas consultadas que alcanzan al contrato. Nulo si no se ha consultado su uso.</summary>
+    /// <summary>
+    /// Plantillas consultadas que alcanzan al contrato. Nulo si no se ha consultado su uso o si quien consulta no opera desde el
+    /// lado de gestión («sin dato», no cero). Un listado sin contratos no lleva esta señal: sin contratos visibles el uso es cero,
+    /// y el listado de plantillas aplica las mismas puertas (LeerInbound y lado de gestión) antes de llegar aquí.
+    /// </summary>
     public IReadOnlyList<Guid>? PlantillaIds { get; init; }
 
     /// <summary>

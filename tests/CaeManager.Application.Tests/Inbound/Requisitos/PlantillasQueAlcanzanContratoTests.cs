@@ -187,17 +187,19 @@ public class PlantillasQueAlcanzanContratoTests
         ConRiesgo(ajeno, riesgo, validado: true);
         var centro = PlantillaRequisitos.ParaCentro(_centro);
         var exigencias = PlantillaRequisitos.ParaExigenciasDe(_cliente);
-        var consulta = new ObtenerContratosAccesoQuery
-        {
-            Plantillas = new[] { centro, exigencias, actividad, riesgo }.Select(p => new PlantillaRequisitosResumenDto(
-                p.Id, p.Tipo, PlantillaRequisitosAutorizacion.ReferenciaDe(p), p.Activa, 0, p.Version)).ToList(),
-        };
+        var resumenes = new[] { centro, exigencias, actividad, riesgo }.Select(p => new PlantillaRequisitosResumenDto(
+            p.Id, p.Tipo, PlantillaRequisitosAutorizacion.ReferenciaDe(p), p.Activa, 0, p.Version)).ToList();
+        // Una plantilla retirada del mismo Centro no alcanza a ningún contrato.
+        var retirada = resumenes[0] with { Id = Guid.NewGuid(), Activa = false };
+        var consulta = new ObtenerContratosAccesoQuery { Plantillas = [.. resumenes, retirada] };
         ObtenerContratosAccesoQueryHandler Handler(AlcanceDatosServiceFalso alcance) => new(
             _contratos, alcance, new PoliticaNotaInternaFalsa(false), new AutorizacionInboundQuePermite());
 
         var visibles = await Handler(new AlcanceDatosServiceFalso(
             tieneAccesoTotal: false, clienteIdsVisibles: [_cliente], empresaIdsVisibles: [])).Handle(consulta, CancellationToken.None);
-        // Q25, opción B: la Asignación de Operación Inbound del Tenant entero, sin Asignación de Cartera, ve todos los contratos.
+        // Q25, opción B (la Asignación de Operación Inbound del Tenant entero, sin Asignación de Cartera, ve todos los contratos),
+        // tal como la entrega el alcance: sin lista de Clientes empresariales. Que AlcanceDatosService la entregue así no lo fija
+        // este test.
         var todoElTenant = await Handler(new AlcanceDatosServiceFalso(tieneAccesoTotal: true)).Handle(consulta, CancellationToken.None);
         var portal = await Handler(new AlcanceDatosServiceFalso(ladoDeGestion: false)).Handle(consulta, CancellationToken.None);
 
