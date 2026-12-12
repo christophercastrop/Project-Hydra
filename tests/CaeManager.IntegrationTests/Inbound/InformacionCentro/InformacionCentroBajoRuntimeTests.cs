@@ -494,6 +494,9 @@ public class InformacionCentroBajoRuntimeTests : IAsyncLifetime
 
         var error = await Assert.ThrowsAsync<PostgresException>(reactivar);
         (error.SqlState, error.ConstraintName).Should().Be(("23514", "TR_VersionesInformacionCentro_SustitucionIrreversible"));
+        // El rechazo real lleva lo que el contexto exige para traducirlo al conflicto de concurrencia: restricción y función.
+        CaeManagerDbContext.EsSustitucionDeVersionYaSustituida(new DbUpdateException("Fallo al guardar", error))
+            .Should().BeTrue(error.Where);
     }
 
     [Fact]

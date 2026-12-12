@@ -822,6 +822,16 @@ public partial class CaeManagerDbContext(
             ConcurrenciaContexto.DescartarLoteFallido(this);
             throw new CaeManager.Domain.Inbound.Requisitos.AjusteRechazadoPorElDiaDeLaBaseException(ex);
         }
+        catch (DbUpdateException ex) when (EsSustitucionDeVersionYaSustituida(ex))
+        {
+            // Otra publicación ya sustituyó la versión que este guardado leyó como vigente: es el mismo choque que el token
+            // del documento, solo que la base lo detecta antes. En el lote, el UPDATE del documento con el token viejo afecta
+            // a cero filas sin error y el servidor sigue con el UPDATE de la versión, cuyo disparador aborta el lote antes de
+            // que EF compruebe las filas del primero: sin esta traducción, el perdedor de la carrera recibía un 500.
+            ConcurrenciaContexto.DescartarLoteFallido(this);
+            throw new DbUpdateConcurrencyException(
+                "La versión vigente de la Información del Centro ya la sustituyó otra publicación.", ex);
+        }
     }
 
     private void AvisarRechazoDelDiaDeLaBase(Npgsql.PostgresException rechazo)
@@ -848,6 +858,31 @@ public partial class CaeManagerDbContext(
         ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.CheckViolation, Where: { } donde }
         && donde.Contains("PL/pgSQL function", StringComparison.Ordinal)
         && donde.Contains($"{FuncionRetirarConFechaDeAjustes}(", StringComparison.Ordinal);
+
+    /// <summary>
+    /// Disparador <c>TR_VersionesInformacionCentro_SustitucionIrreversible</c> (migración <c>AnadeInformacionCentroConAcuse</c>),
+    /// que lanza su rechazo con este nombre como restricción.
+    /// </summary>
+    internal const string DisparadorSustitucionIrreversibleInformacionCentro = "TR_VersionesInformacionCentro_SustitucionIrreversible";
+
+    /// <summary>Función de ese disparador.</summary>
+    internal const string FuncionSustitucionIrreversibleInformacionCentro = "version_informacion_centro_sustitucion_irreversible";
+
+    /// <summary>
+    /// Solo el <c>check_violation</c> (23514) del disparador de sustitución irreversible de las versiones de la Información del
+    /// Centro: lleva su nombre como restricción y su función en el contexto de PL/pgSQL, y se exigen las dos cosas. Un 23514
+    /// de una restricción CHECK de la tabla, el de otra función o cualquier otro código sigue siendo un error. El dominio solo
+    /// sustituye una versión que ve publicada, así que el disparador solo salta cuando otra publicación la sustituyó después
+    /// de leerla: <c>GuardarTraduciendoAsync</c> lo traduce al conflicto de concurrencia.
+    /// </summary>
+    internal static bool EsSustitucionDeVersionYaSustituida(DbUpdateException ex) =>
+        ex.InnerException is Npgsql.PostgresException
+        {
+            SqlState: Npgsql.PostgresErrorCodes.CheckViolation, ConstraintName: { } restriccion, Where: { } donde
+        }
+        && string.Equals(restriccion, DisparadorSustitucionIrreversibleInformacionCentro, StringComparison.Ordinal)
+        && donde.Contains("PL/pgSQL function", StringComparison.Ordinal)
+        && donde.Contains($"{FuncionSustitucionIrreversibleInformacionCentro}(", StringComparison.Ordinal);
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {

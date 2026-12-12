@@ -121,8 +121,11 @@ public class PublicarInformacionCentroCommandHandler(
 
 /// <summary>
 /// Mismo orden que <see cref="PublicarInformacionCentroCommandHandler"/>, con el Centro del documento; si el documento
-/// cambió desde que se vio, el conflicto de <see cref="ConcurrenciaOptimista"/>. Dos publicaciones simultáneas chocan en el
-/// token del documento y, en la base, en el índice de una sola versión publicada por documento.
+/// cambió desde que se vio, el conflicto de <see cref="ConcurrenciaOptimista"/>. Dos publicaciones simultáneas que leyeron el
+/// mismo token chocan al guardar: en el lote de la perdedora, el UPDATE del documento con el token viejo no afecta a ninguna
+/// fila y el de la versión ya sustituida lo rechaza el disparador de sustitución irreversible, que el contexto traduce también a
+/// <see cref="Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException"/>; <c>ConcurrenciaBehavior</c> lo devuelve como el
+/// mismo conflicto y <see cref="ArchivosInformacionCentro.GuardarOBorrarAsync"/> borra antes el PDF de la perdedora.
 /// </summary>
 public class PublicarVersionInformacionCentroCommandHandler(
     IAutorizacionInbound autorizacionInbound,
