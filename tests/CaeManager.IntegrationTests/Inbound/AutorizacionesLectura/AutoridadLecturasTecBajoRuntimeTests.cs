@@ -1,0 +1,223 @@
+using System.Security.Cryptography;
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.IngresosTec;
+using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.AutorizacionesLectura.Queries.ObtenerRequerimientosTec;
+using CaeManager.Application.Inbound.CredencialesAcceso;
+using CaeManager.Application.Inbound.CredencialesAcceso.Queries.ObtenerCarnesTec;
+using CaeManager.Application.Inbound.InformacionCentro;
+using CaeManager.Domain.Configuracion;
+using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
+using CaeManager.Domain.Inbound.InformacionCentro;
+using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Autorizacion;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using FluentAssertions;
+using FluentValidation;
+using MediatR;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.AutorizacionesLectura;
+
+public class AutoridadLecturasTecBajoRuntimeTests : EscenarioAccesoInbound
+{
+    // A08a. Caracterización, no política: el rol y el papel se dan ya resueltos y las funciones de lectura reciben el
+    // contexto firmado del mismo actor. Exigir Administrador en SQL (A08b) cambiaría a propósito la primera fila.
+    // Mutaciones que sí debe detectar: admitir Consulta en Application o filtrar por el Tenant de origen en SQL.
+    // La última fila (OtroTec en su propio Tenant, sin datos sembrados) solo detecta que una función deje de filtrar
+    // por el Tenant activo; no mide autoridad.
+    [Fact]
+    public async Task Las_funciones_SQL_del_Tenant_TEC_devuelven_filas_a_Consulta_que_MediatR_reserva_al_Administrador_efectivo()
+    {
+        var acceso = await SembrarAccesoAsync(Tce, Tec, "Norte", "Ana");
+        var (documento, version, archivo) = await PrepararLecturasAsync(acceso);
+        var consulta = await CrearCuentaConsultaAsync();
+        foreach (var (cuenta, activo, papel, porMediador, porSql) in new[]
+                 {
+                     (consulta, Tec.Id, PapelActivo.TenantDeOrigen, false, true),
+                     (Tec, Tec.Id, PapelActivo.TenantDeOrigen, true, true),
+                     (OtroTec, Tec.Id, PapelActivo.Outbound, true, true),
+                     (OtroTec, OtroTec.Id, PapelActivo.TenantDeOrigen, false, false)
+                 })
+        {
+            var sesion = new CurrentUserServiceFalso(cuenta.Usuario, cuenta.Rol, cuenta.Id,
+                porOperacion: papel == PapelActivo.Outbound, papel: papel);
+            await using var proveedor = AplicacionLecturasInbound.Crear(Cadena, activo, cuenta.Usuario, sesion,
+                new AlcanceDatosServiceFalso(), servicios =>
+                {
+                    servicios.AddSingleton<IFirmanteCredencialAcceso>(new Firmante());
+                    servicios.AddSingleton<IAlmacenInformacionCentroInbound>(new Almacen(archivo));
+                });
+            await using var peticion = proveedor.CreateAsyncScope();
+            var db = await AplicacionLecturasInbound.ComprobarContextoAsync(peticion.ServiceProvider, activo, cuenta.Id, cuenta.Usuario);
+            var mediador = peticion.ServiceProvider.GetRequiredService<ISender>();
+            var contrato = acceso.Contrato.Id;
+            var centro = acceso.Contrato.CentroId;
+            var requerimientos = await mediador.Send(new ObtenerRequerimientosTecQuery());
+            var carnes = await mediador.Send(new ObtenerCarnesTecQuery());
+            var informacion = await mediador.Send(new ObtenerInformacionCentroTecQuery());
+            await using var descarga = await mediador.Send(new DescargarInformacionCentroTecQuery(version));
+            if (porMediador)
+            {
+                var fila = requerimientos.Should().ContainSingle().Which;
+                (fila.ContratoAccesoId, fila.TipoDocumentoId, fila.SujetoId).Should().Be((contrato, acceso.Tipo, acceso.Trabajador));
+                (fila.Veredicto!.DocumentoOrigenId, fila.Veredicto.Estado).Should().Be((documento, EstadoVeredictoTec.Aceptada));
+                var carne = carnes.Should().ContainSingle().Which;
+                (carne.TenantTceId, carne.CredencialId, carne.TrabajadorId).Should().Be((Tce.Id, acceso.Credencial.Id, acceso.Trabajador));
+                informacion.Should().ContainSingle().Which.VersionId.Should().Be(version);
+                descarga!.NombreArchivo.Should().Be(archivo.NombreArchivo);
+            }
+            else
+            {
+                requerimientos.Should().BeEmpty();
+                carnes.Should().BeEmpty();
+                informacion.Should().BeEmpty();
+                descarga.Should().BeNull();
+            }
+
+            var requisitos = await new LectorRequerimientosTecEnBase(db).RequisitosAsync();
+            var veredictos = await new LectorVeredictosTecEnBase(db).VeredictosAsync();
+            var credenciales = await new LectorCredencialesTecEnBase(db).CredencialesAsync();
+            var lector = new LectorInformacionCentroTecEnBase(db);
+            var versiones = await lector.ListarAsync();
+            var referencia = await lector.ArchivoAsync(version);
+            if (porSql)
+            {
+                var requisito = requisitos.Should().ContainSingle().Which;
+                (requisito.ContratoAccesoId, requisito.CentroId, requisito.TipoDocumentoId).Should().Be((contrato, centro, acceso.Tipo));
+                var veredicto = veredictos.Should().ContainSingle().Which;
+                (veredicto.ContratoAccesoId, veredicto.DocumentoOrigenId, veredicto.Estado)
+                    .Should().Be((contrato, documento, EstadoVeredictoTec.Aceptada));
+                var credencial = credenciales.Should().ContainSingle().Which;
+                (credencial.CredencialId, credencial.CentroId, credencial.TrabajadorOrigenId)
+                    .Should().Be((acceso.Credencial.Id, centro, acceso.Trabajador));
+                versiones.Should().ContainSingle().Which.VersionId.Should().Be(version);
+                referencia.Should().Be(archivo);
+            }
+            else
+            {
+                requisitos.Should().BeEmpty();
+                veredictos.Should().BeEmpty();
+                credenciales.Should().BeEmpty();
+                versiones.Should().BeEmpty();
+                referencia.Should().BeNull();
+            }
+
+            await ComprobarIngresosAsync(mediador, db, acceso, porMediador, porSql);
+        }
+    }
+
+    private async Task ComprobarIngresosAsync(ISender mediador, CaeManagerDbContext db, Acceso acceso, bool porMediador, bool porSql)
+    {
+        var desde = Hoy.AddDays(-91);
+        var ingresos = await mediador.Send(new ObtenerIngresosTecQuery(desde, Hoy));
+        if (porMediador)
+        {
+            var ingreso = ingresos.Should().ContainSingle().Which;
+            (ingreso.TenantTceId, ingreso.CentroId, ingreso.TrabajadorId).Should().Be((Tce.Id, acceso.Contrato.CentroId, acceso.Trabajador));
+        }
+        else
+            ingresos.Should().BeEmpty();
+
+        // Mutación: llevar el límite inclusivo de 92 días de MediatR a SQL o aceptar 93 en el validador.
+        var consultar93 = () => mediador.Send(new ObtenerIngresosTecQuery(desde.AddDays(-1), Hoy));
+        (await consultar93.Should().ThrowAsync<ValidationException>()).Which.Errors
+            .Should().ContainSingle().Which.ErrorMessage.Should().Contain("92");
+        var lector = new LectorIngresosTecEnBase(db);
+        foreach (var inicio in new[] { desde, desde.AddDays(-1) })
+        {
+            var filas = await lector.IngresosAsync(inicio, Hoy);
+            if (porSql)
+            {
+                var fila = filas.Should().ContainSingle().Which;
+                (fila.TenantTceId, fila.CentroId, fila.TrabajadorOrigenId).Should().Be((Tce.Id, acceso.Contrato.CentroId, acceso.Trabajador));
+            }
+            else
+                filas.Should().BeEmpty();
+        }
+    }
+
+    private async Task<(Guid Documento, Guid Version, ArchivoInformacionCentroDto Archivo)> PrepararLecturasAsync(Acceso acceso)
+    {
+        await using var tce = Runtime(Tce);
+        var tipo = await tce.TiposDocumento.SingleAsync(t => t.Id == acceso.Tipo);
+        var plantilla = PlantillaRequisitos.ParaCentro(acceso.Contrato.CentroId);
+        plantilla.AnadirRequisito(tipo, null, new AtributosRequisito(
+            OrigenRequisito.PropioTenant, ModoVigenciaRequisito.LaPoneElDocumento, null, null, true,
+            "Vigente", DestinatarioRequisito.Todos, TiposContratacion.Todos, [], AmbitoDocumentoRequisito.GeneralTec));
+        tce.PlantillasRequisitos.Add(plantilla);
+        var archivo = new ArchivoInformacionCentroDto(Tce.Id, $"{Tce.Id:N}/{Guid.NewGuid():N}.pdf", "Normas.pdf",
+            Convert.ToHexString(SHA256.HashData(Contenido)).ToLowerInvariant());
+        var normas = DocumentoInformacionCentro.Publicar(acceso.Contrato.CentroId, "Normas", TipoInformacionCentro.InformacionRiesgos,
+            ModalidadAcuseInformacion.Leido, new(archivo.ArchivoUrl, archivo.NombreArchivo, archivo.HuellaSha256),
+            Tce.Usuario, DateTime.UtcNow, Hoy);
+        tce.DocumentosInformacionCentro.Add(normas);
+        await tce.SaveChangesAsync();
+
+        // La evidencia del escenario ya está aceptada. El Documento del Tenant TEC debe ser el de esa misma evidencia.
+        var evidencia = await tce.EvidenciasInbound.SingleAsync(e => e.ContratoAccesoId == acceso.Contrato.Id);
+        await using var tec = Runtime(Tec);
+        var propio = new TipoDocumento("Formación PRL", null, false, 0, AmbitoAplicacion.Trabajador,
+            sensibilidad: SensibilidadDocumental.DatosPersonales);
+        tec.TiposDocumento.Add(propio);
+        tec.ParametrosSistema.Add(new ParametroSistema(30, 7));
+        tec.ConsentimientosLecturaDocumental.Add(ConsentimientoLecturaDocumental.Otorgar(Tec.Usuario, "v1", DateTime.UtcNow));
+        tec.ConfirmacionesTenantTce.Add(ConfirmacionTenantTce.Confirmar(Tce.Id, Tec.Usuario, DateTime.UtcNow));
+        tec.Documentos.Add(Documento.DeTrabajador(acceso.Trabajador, propio.Id, Hoy.AddDays(-5),
+            VigenciaDocumento.VenceEl(Hoy.AddDays(30)), $"{Tec.Id:N}/formacion.pdf", idReservado: evidencia.DocumentoOrigenId));
+        await tec.SaveChangesAsync();
+        return (evidencia.DocumentoOrigenId, normas.VersionVigente.Id, archivo);
+    }
+
+    private async Task<Sesion> CrearCuentaConsultaAsync()
+    {
+        var consulta = new Sesion(Tec.Tenant, Roles.Consulta);
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>().UseNpgsql(Cadena).Options;
+        await using var db = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(),
+            new TenantActualAmbiental { TenantId = Tec.Id });
+        var correo = $"{consulta.Usuario:N}@caemanager.local";
+        db.Users.Add(new ApplicationUser
+        {
+            Id = consulta.Usuario,
+            TenantId = Tec.Id,
+            NombreCompleto = "Consulta de prueba",
+            UserName = correo,
+            NormalizedUserName = correo.ToUpperInvariant(),
+            Email = correo,
+            NormalizedEmail = correo.ToUpperInvariant(),
+            EmailConfirmed = true,
+            SecurityStamp = Guid.NewGuid().ToString(),
+            ConcurrencyStamp = Guid.NewGuid().ToString()
+        });
+        var rol = await db.Roles.SingleAsync(r => r.Name == Roles.Consulta);
+        db.UserRoles.Add(new IdentityUserRole<Guid> { UserId = consulta.Usuario, RoleId = rol.Id });
+        await db.SaveChangesAsync();
+        return consulta;
+    }
+
+    private static readonly byte[] Contenido = [1, 2, 3];
+
+    private sealed class Almacen(ArchivoInformacionCentroDto esperado) : IAlmacenInformacionCentroInbound
+    {
+        public Task<Stream> AbrirAsync(ArchivoInformacionCentroDto archivo, CancellationToken cancellationToken = default)
+        {
+            archivo.Should().Be(esperado);
+            return Task.FromResult<Stream>(new MemoryStream(Contenido));
+        }
+    }
+
+    private sealed class Firmante : IFirmanteCredencialAcceso
+    {
+        public IReadOnlyList<string> Firmar(CredencialParaFirmar credencial) => ["QR de prueba"];
+        public CredencialVerificada? Verificar(string? token) => throw new NotSupportedException();
+        public IReadOnlyList<ClavePublicaCredencial> ClavesPublicasVigentes() => throw new NotSupportedException();
+    }
+}
