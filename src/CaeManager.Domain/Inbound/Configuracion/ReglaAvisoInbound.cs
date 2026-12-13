@@ -94,7 +94,7 @@ public sealed class ReglaAvisoInbound
     private readonly FrozenDictionary<Guid, DateOnly> _altasPorCentro;
 
     // Cambiar la pauta mueve ActivaDesde a hoy e impide regenerar avisos de días anteriores.
-    // Cambiar el canal o el mensaje conserva ActivaDesde y permite volver a programar un aviso
+    // Cambiar el canal conserva ActivaDesde y permite volver a programar un aviso
     // pendiente de esos días. Editar solo el texto no cambia la revisión de programación.
     // El día de alta del vínculo es inclusivo. No mueve ActivaDesde para los demás Centros.
     // Sin vínculos cargados, una selección parcial no cubre ningún Centro.
