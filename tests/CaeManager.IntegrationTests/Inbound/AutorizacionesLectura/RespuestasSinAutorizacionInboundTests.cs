@@ -562,7 +562,7 @@ public class RespuestasSinAutorizacionInboundTests : IAsyncLifetime
             id => new DeshacerVeredictoInboundCommand(id));
         yield return new(_evidencia.Id, EvidenciaInboundErrores.NoEncontrada,
             id => new RechazarEvidenciaInboundCommand(id,
-                CausaRechazoAcreditacion.DatosErroneos, "Datos incorrectos", _evidencia.Version));
+                CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _evidencia.Version));
         yield return new(_evidencia.Id, EvidenciaInboundErrores.NoEncontrada,
             id => new ValidarEvidenciaInboundCommand(id, fechas, _evidencia.Version));
 

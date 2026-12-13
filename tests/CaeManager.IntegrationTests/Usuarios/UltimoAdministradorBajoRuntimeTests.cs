@@ -146,13 +146,18 @@ public class UltimoAdministradorBajoRuntimeTests
     {
         var administradorId = Guid.NewGuid();
         await using var arnes = await CrearArnesAsync(Guid.NewGuid());
-        await CrearCuentaAsync(arnes, administradorId, "admin@caemanager.local", Contrasena, Roles.Administrador);
+        await CrearCuentaAsync(arnes, administradorId, "admin@caemanager.local", Contrasena, Roles.Administrador,
+            permisoConsultarAccesoDocumentosSensibles: true);
 
         var resultado = await EditarAsync(arnes, administradorId, "Nombre nuevo", Roles.GestorCae);
 
         resultado.Error.Codigo.Should().Be(AutoridadSobreCuentas.UltimoAdministrador.Codigo);
         (await LeerNombreAsync(arnes.CadenaPropietario, administradorId)).Should().Be("admin@caemanager.local");
         (await LeerRolesAsync(arnes.CadenaPropietario, administradorId)).Should().Equal(Roles.Administrador);
+        using var lectura = arnes.Servicios.CreateScope();
+        var cuenta = await lectura.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>()
+            .FindByIdAsync(administradorId.ToString());
+        cuenta!.PermisoConsultarAccesoDocumentosSensibles.Should().BeTrue("la degradación denegada debe conservar el permiso sensible");
     }
 
     [Fact]
@@ -473,7 +478,8 @@ public class UltimoAdministradorBajoRuntimeTests
     }
 
     private static async Task CrearCuentaAsync(
-        ArnesDeArranqueRuntime arnes, Guid id, string email, string? contrasena, string rol)
+        ArnesDeArranqueRuntime arnes, Guid id, string email, string? contrasena, string rol,
+        bool permisoConsultarAccesoDocumentosSensibles = false)
     {
         using var ambito = arnes.Servicios.CreateScope();
         var um = ambito.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
@@ -485,6 +491,7 @@ public class UltimoAdministradorBajoRuntimeTests
             NombreCompleto = email,
             EmailConfirmed = true,
             TenantId = TenantA,
+            PermisoConsultarAccesoDocumentosSensibles = permisoConsultarAccesoDocumentosSensibles,
         };
 
         var alta = contrasena is null ? await um.CreateAsync(usuario) : await um.CreateAsync(usuario, contrasena);

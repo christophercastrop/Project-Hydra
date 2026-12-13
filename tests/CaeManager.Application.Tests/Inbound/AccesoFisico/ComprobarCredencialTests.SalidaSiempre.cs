@@ -158,7 +158,7 @@ public partial class ComprobarCredencialTests
         _credenciales.Filas.Add(reemitida);
         var token = _firmante.Firmar(new CredencialParaFirmar(reemitida.Id, reemitida.Serie,
             [new CentroConFechaMaxima(_centro, FechaMaxima)])).Single();
-        aptitud.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "El nombre no coincide", _portero, Ahora.UtcDateTime);
+        aptitud.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "El nombre no coincide", _portero, Ahora.UtcDateTime);
 
         var resultado = await Salir(token);
 

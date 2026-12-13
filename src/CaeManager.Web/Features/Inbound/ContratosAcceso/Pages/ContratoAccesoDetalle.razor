@@ -160,13 +160,13 @@
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["KpiSubcontratas"]</span>
                     @* // shortcut: solo se conoce el nivel máximo, mostrar el recuento de Empresas subcontratadas cuando llegue B-19 *@
-                    <span class="inbound-kpi-valor">@(_actividad is { } a2 ? a2.Subcontratas.ToString() : Textos["SinDato"].Value)</span>
+                    <span class="inbound-kpi-valor">@(_actividad?.Subcontratas?.ToString() ?? Textos["SinDato"].Value)</span>
                     <span class="inbound-secundario">@(contrato.NivelMaxSubcontrata is { } nivel ? Textos["KpiHastaNiveles", nivel] : Textos["KpiNivelSinFijar"])</span>
                 </div>
                 <div class="inbound-kpi">
                     <span class="inbound-kpi-etiqueta">@Textos["KpiRequerimientos"]</span>
                     @* // shortcut: sin recuento de pendientes, conectarlo cuando B-11 dé el estado de los requerimientos de Empresa contratista *@
-                    <span class="inbound-kpi-valor">@(_actividad is { } a3 ? a3.RequerimientosPendientes.ToString() : Textos["SinDato"].Value)</span>
+                    <span class="inbound-kpi-valor">@(_actividad?.RequerimientosPendientes?.ToString() ?? Textos["SinDato"].Value)</span>
                     <span class="inbound-secundario">@Textos["KpiRequerimientosPendientes"]</span>
                 </div>
                 <div class="inbound-kpi">
