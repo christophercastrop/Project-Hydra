@@ -1,5 +1,6 @@
 using System.Globalization;
 using Bunit;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Validacion;
 using CaeManager.Web.Features.Inbound.Validacion.Components;
@@ -297,6 +298,20 @@ public class ValidacionInboundTests : BunitContext
         cut.Markup.Should().Contain("Deshacer (10 s)");
         cut.Markup.Should().NotContain("aviso a la Empresa contratista",
             "el aviso diferido es de B-31 y hasta entonces la pantalla no lo promete (DECISION_LOG 2026-12-12)");
+    }
+
+    [Fact]
+    public void El_certificado_exige_confirmar_la_conclusion_incluso_con_lectura_correcta()
+    {
+        _servicio.Documento = RespuestaValidacion<DocumentoAValidar>.Correcta(
+            Documento(IdA, ResultadoLectura.Correcto) with { SoloConclusionAptitud = true });
+        var cut = RenderDetalle(IdA);
+        cut.Find("#vd-conclusion").Change(nameof(ConclusionAptitud.NoApto));
+
+        Pulsar(cut, "Validar");
+
+        _servicio.Llamadas.Should().BeEmpty("la transcripción exige confirmación");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Validar con la conclusión «No apto»");
     }
 
     [Fact]

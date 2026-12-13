@@ -297,8 +297,8 @@
                 {
                     <section class="vd-bloque">
                         <label class="vd-etiqueta" for="vd-conclusion">@TextosValidacion["ConclusionCertificado"]</label>
-                        <select @key="doc.Id" id="vd-conclusion" class="vd-campo" @bind="_conclusion" disabled="@(!PuedeActuar)" autocomplete="off">
-                            <option value="">@TextosValidacion["AptitudConConclusion"]</option>
+                        <select @key="doc.Id" id="vd-conclusion" class="vd-campo" @bind="_conclusion" disabled="@(!PuedeIniciarValidacion)" autocomplete="off">
+                            <option value="">@(PuedeIniciarValidacion ? TextosValidacion["AptitudConConclusion"].Value : "—")</option>
                             <option value="@ConclusionAptitud.Apto">@TextosValidacion["Apto"]</option>
                             <option value="@ConclusionAptitud.AptoConRestricciones">@TextosValidacion["AptoConRestricciones"]</option>
                             <option value="@ConclusionAptitud.NoApto">@TextosValidacion["NoApto"]</option>
@@ -357,7 +357,7 @@
                     }
 
                     <div class="vd-botones">
-                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar || FechaMala || _enviando)" OnClick="ValidarPulsado">@TextosValidacion["Validar"]</Boton>
+                        <Boton Variante="VarianteBoton.Primario" Deshabilitado="@(!PuedeValidar)" OnClick="ValidarPulsado">@TextosValidacion["Validar"]</Boton>
                         <Boton Variante="@(Lectura == ResultadoLectura.ConError ? VarianteBoton.Destructivo : VarianteBoton.Secundario)" Deshabilitado="@(!PuedeRechazar)"
                                aria-describedby="@(doc.SoloConclusionAptitud ? "vd-rechazo-no-disponible" : null)" OnClick="RechazarPulsado">@TextosValidacion["Rechazar"]</Boton>
                         <Boton Variante="VarianteBoton.Secundario" Deshabilitado="@(!PuedeActuar || _enviando)" OnClick="IncompletoPulsado">@TextosValidacion["MarcarIncompleto"]</Boton>
