@@ -76,8 +76,8 @@ public sealed record RequisitoNoAplicaContratoDto(
 /// </summary>
 /// <param name="SujetoId">
 /// Nulo: todo el contrato (o la Empresa contratista en un requisito de Empresa). Si no, un Trabajador o un vehículo o máquina,
-/// según la <see cref="RequisitoNoAplicaContratoDto.Entidad"/> del requisito. El sujeto vive en el Tenant TEC: el Tenant TCE
-/// no tiene su nombre.
+/// según la <see cref="RequisitoNoAplicaContratoDto.Entidad"/> del requisito. Esta lectura no trae el nombre del Trabajador.
+/// El selector de altas lo obtiene al consultar las asignaciones visibles del contrato.
 /// </param>
 /// <param name="VigenteDesde">Desde que se marca (Q11; DL 2026-11-25): editar no lo cambia.</param>
 /// <param name="VigenteHasta">Último día en que vale, o nulo si es permanente.</param>

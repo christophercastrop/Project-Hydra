@@ -4,14 +4,16 @@
    respaldo es obligatorio (D-23) y se elige entre los Documentos operativos del Cliente empresarial del contrato
    (ObtenerRespaldosNoAplicaContratoQuery; DL 2026-12-10). Qué requisito admite «No aplica» lo decide el servidor
    (AdmiteNoAplica, falso en un N1): la pantalla no añade reglas propias. Vale desde que se marca (DL 2026-11-25). Desde la
-   fila solo se marca para todo el contrato de acceso: marcar para un Trabajador, un vehículo o una máquina concretos (Q-9)
-   espera a una lectura de los sujetos del contrato para el Tenant TCE. *@
+   fila se marca para todo el contrato de acceso o para un Trabajador asignado. Los vehículos y las máquinas aún
+   carecen de modelo de asignación. *@
 @using CaeManager.Application.Inbound.Autorizacion
 @using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplicaRequisito
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplicaRequisito
+@using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato
+@using CaeManager.Domain.Inbound.ConsentimientoLectura
 @using CaeManager.Domain.Inbound.Requisitos
 @using CaeManager.Web.Features.Inbound.Configuracion.Recursos
 @using static CaeManager.Web.Features.Inbound.Configuracion.Components.DialogoAjusteRequisitoContrato
@@ -127,10 +129,47 @@ else
                         <div class="na-form" role="group" aria-label="@Textos["FormularioEtiqueta", r.TipoDocumentoNombre]">
                             <div class="na-campo">
                                 <span class="na-etiqueta">@Textos["EtqAQuien"]</span>
-                                <span data-pieza="alcance">@AlcanceDelFormulario(r, f)</span>
-                                @if (r.Entidad == EntidadRequisito.Empresa)
+                                @if (f.Excepcion is null && r.Entidad == EntidadRequisito.Trabajador)
                                 {
-                                    <p class="na-ayuda">@Textos["AyudaAlcanceEmpresa"]</p>
+                                    <div class="na-segmentos" role="group" aria-label="@Textos["EtqAQuien"]">
+                                        <button type="button" aria-pressed="@Pulsado(!f.Individual)" disabled="@f.Guardando"
+                                                data-accion="todo-contrato" @onclick="() => ElegirDestinatarioAsync(f, false)">@Textos["AlcanceTodo"]</button>
+                                        <button type="button" aria-pressed="@Pulsado(f.Individual)" disabled="@f.Guardando"
+                                                data-accion="individual" @onclick="() => ElegirDestinatarioAsync(f, true)">@Textos["UnTrabajador"]</button>
+                                    </div>
+                                    @if (f.Individual)
+                                    {
+                                        <div data-pieza="trabajador">
+                                            @if (f.Trabajadores.Count == 0)
+                                            {
+                                                <p class="na-ayuda" role="status">@Textos[f.EstadoSelector]</p>
+                                                @if (!f.CargandoAsignaciones)
+                                                {
+                                                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@f.Guardando"
+                                                           data-accion="reabrir-selector" OnClick="() => AbrirSelectorAsync(f)">@Textos["Reintentar"]</Boton>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                <CampoSelect Etiqueta="@Textos["EtqTrabajador"]" Valor="@(f.TrabajadorId?.ToString() ?? string.Empty)" Deshabilitado="@f.Guardando"
+                                                             ValorChanged="v => ElegirTrabajador(f, v)">
+                                                    <option value="">@Textos["ElegirTrabajador"]</option>
+                                                    @foreach (var o in f.Trabajadores)
+                                                    {
+                                                        <option value="@o.Id">@o.Texto</option>
+                                                    }
+                                                </CampoSelect>
+                                            }
+                                        </div>
+                                    }
+                                }
+                                else
+                                {
+                                    <span data-pieza="alcance">@AlcanceDelFormulario(r, f)</span>
+                                    @if (r.Entidad == EntidadRequisito.Empresa)
+                                    {
+                                        <p class="na-ayuda">@Textos["AyudaAlcanceEmpresa"]</p>
+                                    }
                                 }
                             </div>
 
@@ -493,6 +532,50 @@ else
         if (_form is { Obsoleto: false }) _form.Error = null;
     }
 
+    private async Task ElegirDestinatarioAsync(Formulario f, bool individual)
+    {
+        if (f.Guardando || f.Obsoleto || f.Individual == individual) return;
+        Cambiar(() => f.Individual = individual);
+        f.TrabajadorId = null;
+        f.Trabajadores = [];
+        if (individual) await AbrirSelectorAsync(f);
+    }
+
+    private async Task AbrirSelectorAsync(Formulario f)
+    {
+        if (f.CargandoAsignaciones || f.Obsoleto || !f.Individual) return;
+        f.Error = null;
+
+        // La lectura deja traza en el Tenant TEC. Solo se pide al abrir el selector de esta fila.
+        f.CargandoAsignaciones = true;
+        f.EstadoSelector = "CargandoAsignaciones";
+        try
+        {
+            var asignaciones = await Mediator.Send(new ObtenerAsignacionesContratoAccesoQuery(ContratoId));
+            if (!ReferenceEquals(f, _form) || !f.Individual) return;
+            var visibles = (asignaciones ?? [])
+                .Where(a => a.Estado is EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar or EstadoAsignacionTrabajadorContrato.Confirmada)
+                .DistinctBy(a => a.TrabajadorId).ToList();
+            var nombres = Distinguir(visibles.Select(a => $"{a.Nombre} {a.Apellidos}").ToList());
+            f.Trabajadores = visibles.Select((a, i) => (a.TrabajadorId, nombres[i])).ToList();
+            f.EstadoSelector = "SinAsignados";
+        }
+        catch (Exception)
+        {
+            f.EstadoSelector = "ErrorAsignaciones";
+        }
+        finally
+        {
+            f.CargandoAsignaciones = false;
+        }
+    }
+
+    private void ElegirTrabajador(Formulario f, string valor)
+    {
+        if (!f.Individual || f.Guardando) return;
+        Cambiar(() => f.TrabajadorId = Guid.TryParse(valor, out var id) && f.Trabajadores.Any(t => t.Id == id) ? id : null);
+    }
+
     private void ElegirRespaldo(Formulario f, string valor) => Cambiar(() => f.Respaldo = Guid.TryParse(valor, out var id) ? id : null);
 
     private static string ValorRespaldo(Formulario f) => f.Respaldo?.ToString() ?? string.Empty;
@@ -529,6 +612,7 @@ else
         [ContratoAccesoErrores.NoEncontrado.Codigo] = "ErrorContratoNoEncontrado",
         [NoAplicaRequisitoErrores.RequisitoNoEncontrado.Codigo] = "ErrorRequisitoNoEncontrado",
         [NoAplicaRequisitoErrores.RespaldoNoEncontrado.Codigo] = "ErrorRespaldoNoEncontrado",
+        [NoAplicaRequisitoErrores.TrabajadorNoAsignado.Codigo] = "ErrorTrabajadorNoAsignado",
         [NoAplicaRequisitoErrores.Duplicado.Codigo] = "ErrorDuplicado",
         [NoAplicaRequisitoErrores.ContratoCerrado.Codigo] = "TituloCerrado",
         [NoAplicaRequisitoErrores.CodigoNoPermitido] = "ErrorNoPermitido",
@@ -552,6 +636,7 @@ else
     private string? Falta(Formulario f)
     {
         if (f.Obsoleto) return f.Error;
+        if (f.Individual && f.TrabajadorId is null) return Textos["ElegirTrabajador"];
         if (string.IsNullOrWhiteSpace(f.Motivo)) return Textos["FaltaMotivo"];
         if (f.Motivo.Trim().Length > ExcepcionRequisito.LongitudMaximaMotivo) return Textos["MotivoLargo", ExcepcionRequisito.LongitudMaximaMotivo];
         if (string.IsNullOrWhiteSpace(f.AutorizaNombre)) return Textos["FaltaAutoriza"];
@@ -590,7 +675,7 @@ else
             else
             {
                 var resultado = await Mediator.Send(new MarcarNoAplicaRequisitoCommand(
-                    ContratoId, f.RequisitoId, null, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), respaldo, hasta));
+                    ContratoId, f.RequisitoId, f.TrabajadorId, f.Motivo.Trim(), f.AutorizaNombre.Trim(), f.AutorizaCargo.Trim(), respaldo, hasta));
                 codigo = resultado.EsExitoso ? null : resultado.Error.Codigo;
             }
 
@@ -616,13 +701,18 @@ else
 
     /// <summary>
     /// La fila sigue abierta con lo escrito y el motivo del fallo, y se vuelve a leer. Si otra persona ya registró el «No aplica»
-    /// de todo el contrato que se iba a marcar, la fila pasa a editar ese, con su Version. Si el fallo no se corrige cambiando lo
+    /// del mismo destinatario, la fila pasa a editar ese, con su Version. Si el fallo no se corrige cambiando lo
     /// escrito (conflicto, duplicado, contrato cerrado, ya no existe) o el «No aplica» que se editaba ya no está o tiene otra
     /// Version, la fila queda sin poder registrar hasta volver a abrirla: un conflicto no se resuelve guardando encima.
     /// </summary>
     private async Task TrasUnFalloAsync(Formulario f, string codigo)
     {
         f.Error = TextoError(codigo);
+        if (codigo == NoAplicaRequisitoErrores.TrabajadorNoAsignado.Codigo)
+        {
+            f.TrabajadorId = null;
+            f.Trabajadores = [];
+        }
         await CargarAsync(conEsqueleto: false);
 
         // Solo un duplicado pasa a editar lo que otra persona registró, y solo si la relectura sigue dando permiso para gestionar:
@@ -630,7 +720,7 @@ else
         if (codigo == NoAplicaRequisitoErrores.Duplicado.Codigo && f.Excepcion is null && _puedeGestionar && !Cerrado
             && ReferenceEquals(_form, f)
             && _datos?.Requisitos.FirstOrDefault(r => r.RequisitoId == f.RequisitoId) is { } requisito
-            && TodoElContrato(requisito) is { } yaRegistrado)
+            && requisito.NoAplica.FirstOrDefault(e => e.SujetoId == f.TrabajadorId) is { } yaRegistrado)
         {
             _form = FormularioDeEdicion(requisito, yaRegistrado);
             _form.Error = Textos["ErrorDuplicadoEditar"];
@@ -662,6 +752,11 @@ else
         public Guid RequisitoId { get; init; }
         public string Nombre { get; init; } = string.Empty;
         public NoAplicaVigenteDto? Excepcion { get; init; }
+        public bool Individual { get; set; }
+        public bool CargandoAsignaciones { get; set; }
+        public string EstadoSelector { get; set; } = "SinAsignados";
+        public IReadOnlyList<(Guid Id, string Texto)> Trabajadores { get; set; } = [];
+        public Guid? TrabajadorId { get; set; }
         public DateOnly Desde { get; init; }
         public bool ConVigencia { get; set; }
         public DateOnly? Hasta { get; set; }

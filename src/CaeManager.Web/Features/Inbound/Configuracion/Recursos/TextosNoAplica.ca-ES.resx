@@ -102,6 +102,27 @@
   <data name="EstadoSeExige" xml:space="preserve">
     <value>S'exigeix</value>
   </data>
+  <data name="UnTrabajador" xml:space="preserve">
+    <value>Un treballador</value>
+  </data>
+  <data name="CargandoAsignaciones" xml:space="preserve">
+    <value>S’estan carregant les assignacions…</value>
+  </data>
+  <data name="ErrorAsignaciones" xml:space="preserve">
+    <value>No s’han pogut carregar les assignacions. Torna a obrir el selector.</value>
+  </data>
+  <data name="SinAsignados" xml:space="preserve">
+    <value>No hi ha treballadors disponibles per seleccionar.</value>
+  </data>
+  <data name="EtqTrabajador" xml:space="preserve">
+    <value>Treballador assignat al contracte</value>
+  </data>
+  <data name="ElegirTrabajador" xml:space="preserve">
+    <value>Tria un treballador</value>
+  </data>
+  <data name="ErrorTrabajadorNoAsignado" xml:space="preserve">
+    <value>No s’ha pogut confirmar l’assignació al contracte. Torna a obrir el selector.</value>
+  </data>
   <data name="EtqAQuien" xml:space="preserve">
     <value>A qui s'aplica</value>
   </data>

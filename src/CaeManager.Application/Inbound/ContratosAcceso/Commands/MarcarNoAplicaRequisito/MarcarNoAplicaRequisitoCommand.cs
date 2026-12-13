@@ -21,9 +21,9 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.MarcarNoAplica
 /// Devuelve el id del «No aplica» creado.
 ///
 /// <para>
-/// El sujeto concreto no se valida contra el contrato: la asignación del Trabajador o del vehículo vive en el Tenant TEC, que
-/// este Tenant no lee. Uno que no es del contrato no tiene efecto, porque la resolución por capas solo lo aplica a ese sujeto
-/// en ese contrato. El requisito tiene que ser de una plantilla que quien marca ve, con el criterio de las lecturas de
+/// Un Trabajador concreto debe estar asignado al contrato al marcar, pendiente de confirmar o con asignación confirmada.
+/// Los vehículos y las máquinas aún carecen de modelo de asignación.
+/// El requisito tiene que ser de una plantilla que quien marca ve, con el criterio de las lecturas de
 /// plantillas (<see cref="PlantillaRequisitosAutorizacion"/>), y que alcanza al contrato (<see cref="PlantillasQueAlcanzanContrato"/>). El
 /// documento de respaldo tiene que ser un Documento operativo del Cliente empresarial del contrato (<see cref="RespaldoNoAplica"/>).
 /// </para>
@@ -113,6 +113,10 @@ public class MarcarNoAplicaRequisitoCommandHandler(
         {
             return Result.Fallo<Guid>(NoAplicaRequisitoErrores.NoPermitido(ex.Message));
         }
+
+        if (ReglaNoAplicaRequisito.ExigeAsignacionAlMarcar(requisito.Entidad, request.SujetoId)
+            && !await contratos.ComprobarAsignacionBloqueandoRetiradaAsync(contrato.Id, request.SujetoId!.Value, cancellationToken))
+            return Result.Fallo<Guid>(NoAplicaRequisitoErrores.TrabajadorNoAsignado);
 
         // Q12 sobre los vigentes hoy de este contrato y este requisito: uno retirado con fin hoy sigue vigente hasta mañana. Dos
         // peticiones simultáneas pasan las dos esta lectura; la segunda en guardar choca con la exclusión por periodo

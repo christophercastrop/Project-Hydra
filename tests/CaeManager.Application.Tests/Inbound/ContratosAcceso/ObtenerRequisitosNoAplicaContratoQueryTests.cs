@@ -143,7 +143,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     {
         var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
         var sinNoAplica = Requisito(PlantillaRequisitos.ParaExigenciasDe(_cliente));
-        var trabajador = Guid.NewGuid();
+        var trabajador = _contratos.AsignarTrabajador(_contrato.Id);
         var marcado = await Marcar().Handle(Peticion(requisito.Id) with { SujetoId = trabajador, VigenteHasta = Hoy.AddDays(30) },
             CancellationToken.None);
         marcado.EsExitoso.Should().BeTrue(marcado.Error.Mensaje);
@@ -179,7 +179,7 @@ public class ObtenerRequisitosNoAplicaContratoQueryTests
     public async Task El_de_todo_el_contrato_sale_primero_y_despues_los_de_un_sujeto_concreto()
     {
         var requisito = Requisito(PlantillaRequisitos.ParaCentro(_centro));
-        var trabajador = Guid.NewGuid();
+        var trabajador = _contratos.AsignarTrabajador(_contrato.Id);
         (await Marcar().Handle(Peticion(requisito.Id) with { SujetoId = trabajador }, CancellationToken.None)).EsExitoso.Should().BeTrue();
         (await Marcar().Handle(Peticion(requisito.Id), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
