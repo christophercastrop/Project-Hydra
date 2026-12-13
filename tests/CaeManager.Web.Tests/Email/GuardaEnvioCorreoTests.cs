@@ -1,9 +1,13 @@
+using System.Globalization;
 using System.Reflection;
+using AngleSharp.Html.Parser;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Integraciones;
 using CaeManager.Domain.Common;
 using CaeManager.Infrastructure.DependencyInjection;
 using CaeManager.Infrastructure.Email;
+using CaeManager.Infrastructure.Inbound;
 using CaeManager.Infrastructure.Integraciones;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -254,6 +258,82 @@ public class GuardaEnvioCorreoTests
 
         ambito.ServiceProvider.GetRequiredService<IEmailService>().Should().BeOfType<GuardaEnvioEmailService>();
         ambito.ServiceProvider.GetRequiredService<IMicrosoft365GraphClient>().Should().BeOfType<GuardaEnvioMicrosoft365GraphClient>();
+    }
+
+    [Fact]
+    public async Task La_invitacion_al_alta_habilitada_sigue_detras_de_la_guarda_real()
+    {
+        using var proveedor = Componer(
+            ("Inbound:InvitacionAltaTec:Habilitada", "true"),
+            ("AltaAutonoma:Habilitada", "true"),
+            ("Smtp:UrlBasePublica", "https://ejemplo.test"));
+        using var ambito = proveedor.CreateScope();
+        var correo = ambito.ServiceProvider.GetRequiredService<ICorreoInvitacionAltaTec>();
+
+        correo.Habilitado.Should().BeTrue();
+        var resultado = await correo.EnviarAsync(Tercero, CancellationToken.None);
+        resultado.Error.Codigo.Should().Be(EnvioCorreoOptions.CodigoErrorEnvioCerrado);
+    }
+
+    [Theory]
+    [InlineData(null, true, "https://ejemplo.test")]
+    [InlineData("false", true, "https://ejemplo.test")]
+    [InlineData("true", false, "https://ejemplo.test")]
+    [InlineData("true", true, "https://ejemplo.test/?dato=valor")]
+    [InlineData("true", true, "http://ejemplo.test")]
+    public void La_invitacion_exige_activacion_explicita_alta_autonoma_y_base_publica_valida(
+        string? invitacion, bool alta, string basePublica)
+    {
+        List<(string, string)> claves = [("AltaAutonoma:Habilitada", alta.ToString()), ("Smtp:UrlBasePublica", basePublica)];
+        if (invitacion is not null)
+            claves.Add(("Inbound:InvitacionAltaTec:Habilitada", invitacion));
+        using var proveedor = Componer([.. claves]);
+        using var ambito = proveedor.CreateScope();
+        ambito.ServiceProvider.GetRequiredService<ICorreoInvitacionAltaTec>().Habilitado.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(
+        "es-ES",
+        "Invitación al alta en TALVEG",
+        "Te invitamos a solicitar el alta de tu empresa en TALVEG para gestionar la coordinación de actividades empresariales.",
+        "Solicitar el alta",
+        "Recibes este correo porque una empresa te ha indicado como persona de contacto. Si no lo esperabas, puedes ignorarlo.")]
+    [InlineData(
+        "ca-ES",
+        "Invitació a l'alta a TALVEG",
+        "Et convidem a sol·licitar l'alta de la teva empresa a TALVEG per gestionar la coordinació d'activitats empresarials.",
+        "Sol·licitar l'alta",
+        "Reps aquest correu perquè una empresa t'ha indicat com a persona de contacte. Si no l'esperaves, pots ignorar-lo.")]
+    public async Task La_invitacion_conserva_el_texto_aprobado_y_solo_enlaza_al_alta_publica(
+        string cultura, string asunto, string invitacion, string accion, string motivo)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var espia = new EspiaSmtp();
+            var correo = new CorreoInvitacionAltaTec(espia, true, new Uri("https://ejemplo.test/"));
+            await correo.EnviarAsync(Tercero, CancellationToken.None);
+
+            var envio = espia.Envios.Should().ContainSingle().Which;
+            envio.Destinatario.Should().Be(Tercero);
+            envio.Asunto.Should().Be(asunto);
+            envio.ResponderA.Should().BeNull();
+            var html = SmtpEmailService.EnvolverEnPlantillaDeMarca(envio.Cuerpo, envio.Tipo, new SmtpEmailOptions());
+            var documento = new HtmlParser().ParseDocument(html);
+            var cuerpo = documento.QuerySelector(".cuerpo")!;
+            cuerpo.QuerySelectorAll("a").Should().ContainSingle().Which.GetAttribute("href").Should().Be("https://ejemplo.test/alta");
+            cuerpo.QuerySelector("a")!.TextContent.Should().Be(accion);
+            cuerpo.FirstElementChild!.TextContent.Should().Be(invitacion);
+            cuerpo.LastElementChild!.TextContent.Should().Be(motivo);
+            documento.QuerySelector(".pie")!.TextContent.Trim().Should().Be("talveg.es");
+            html.Should().NotContain(Tercero);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]

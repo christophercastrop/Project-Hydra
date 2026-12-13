@@ -343,6 +343,7 @@ public partial class CaeManagerDbContext(
     public DbSet<ProyectoRequisito> ProyectosRequisitos => Set<ProyectoRequisito>();
     IQueryable<ProyectoRequisito> IRequisitosEventoQueryContext.ProyectosRequisitos => ProyectosRequisitos;
     public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> ContratosAcceso => Set<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso>();
+    public DbSet<CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound> InvitacionesAltaTecInbound => Set<CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound>();
     IQueryable<CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.ContratosAcceso => ContratosAcceso;
     // El filtro global ya quita los eliminados y los de otro Tenant; la condición explícita no depende de él.
     IQueryable<Guid> CaeManager.Application.Inbound.ContratosAcceso.IContratosAccesoQueryContext.CentrosVigentes =>

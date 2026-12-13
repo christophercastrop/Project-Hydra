@@ -21,6 +21,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAcce
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato;
 using CaeManager.Application.Tenants.Queries.ObtenerPerfilVocabularioActual;
@@ -414,6 +415,70 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
 
     private static string ValorNotas(IRenderedComponent<ContratoAccesoDetalle> cut) =>
         cut.FindComponents<CampoTexto>().Single(c => c.FindAll(CampoNotas).Count == 1).Instance.Valor;
+
+    [Fact]
+    public async Task El_cajon_de_fin_y_notas_y_la_confirmacion_conservan_sus_instancias_al_repintar()
+    {
+        var cut = await AbrirAsync([_primera]);
+        var confirmacion = cut.FindComponents<DialogoConfirmacion>().Single(d => d.Instance.Titulo == "Eliminar contrato").Instance;
+        await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+        var editor = cut.FindComponent<EditarFinYNotasContratoDrawer>().Instance;
+        await cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Borrador" });
+
+        cut.Render(p => p.Add(c => c.Id, _mediador.Contrato.Id));
+
+        cut.FindComponent<EditarFinYNotasContratoDrawer>().Instance.Should().BeSameAs(editor);
+        ValorNotas(cut).Should().Be("Borrador");
+        cut.FindComponents<DialogoConfirmacion>().Should().ContainSingle(d => d.Instance == confirmacion);
+        confirmacion.Visible.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Un_conflicto_de_edicion_tardio_no_recarga_la_invitacion_ni_reabre_el_borrador_al_volver_al_contrato()
+    {
+        const string invitacion = "[data-pieza=invitacion-alta]";
+        const string enviar = "Enviar invitación al alta";
+        _mediador.Invitacion = new(null, null, false, true, Habilitada: true);
+        var cut = await AbrirAsync([_primera], notas: "Original");
+        var inicial = _mediador.Contrato;
+        await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+        await cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Borrador" });
+        await PulsarAsync(cut, enviar, invitacion);
+        cut.FindAll("[role=dialog]").Should().ContainSingle().Which.TextContent.Should().Contain("Editar fin y notas");
+
+        var respuesta = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(ActualizarContratoAccesoCommand), respuesta);
+        _mediador.ResultadoEdicion = Result.Fallo(Error.Crear(ConcurrenciaOptimista.CodigoConflicto, "Conflicto"));
+        var guardado = PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
+        try
+        {
+            cut.WaitForAssertion(() => cut.Find($"{CampoNotas}[disabled]"));
+            _mediador.Contrato = inicial with { Id = Guid.NewGuid(), Version = Guid.NewGuid(), Notas = "Otra" };
+            cut.Render(p => p.Add(c => c.Id, _mediador.Contrato.Id));
+            cut.WaitForAssertion(() => cut.Find("[data-pieza=notas-contrato]").TextContent.Should().Be("Otra"));
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+            await PulsarAsync(cut, enviar, invitacion);
+            await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+            cut.FindAll("[role=dialog]").Should().ContainSingle().Which.TextContent.Should().Contain(enviar);
+
+            _mediador.Contrato = inicial;
+            cut.Render(p => p.Add(c => c.Id, inicial.Id));
+            cut.WaitForAssertion(() => cut.Find("[data-pieza=notas-contrato]").TextContent.Should().Be("Original"));
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+            await PulsarAsync(cut, enviar, invitacion);
+        }
+        finally
+        {
+            respuesta.SetResult();
+            await guardado;
+        }
+
+        _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(3);
+        cut.FindAll("[role=dialog]").Should().ContainSingle().Which.TextContent.Should().Contain(enviar);
+        await PulsarAsync(cut, "Cancelar el envío", ".modal-pie");
+        await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+        ValorNotas(cut).Should().Be("Original");
+    }
 
     [Fact]
     public async Task Editar_fin_y_notas_envia_la_version_vista_y_relee_la_ficha_tras_guardar()
@@ -1314,6 +1379,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         public Guid Tipo { get; } = Guid.NewGuid();
         public Func<CumplimientoInboundAFechaDto?> LeerHistorial { get; set; } = () => null;
         public ContratoAccesoDto Contrato { get; set; } = default!;
+        public EstadoInvitacionAltaTecDto? Invitacion { get; set; }
         public string EmpresaNombre { get; set; } = "Montajes";
         public Dictionary<Guid, string> NombresPorParticipacion { get; } = [];
         public bool SinDatos { get; set; }
@@ -1346,6 +1412,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
                 ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id =>
                     q.IncluirActividades ? Contrato : Contrato with { Actividades = null },
                 ObtenerActividadContratosAccesoQuery => new Dictionary<Guid, int>(),
+                ObtenerEstadoInvitacionAltaTecQuery => Invitacion,
                 ObtenerCatalogoBaseQuery when FalloCatalogo => throw new InvalidOperationException(),
                 ObtenerCatalogoBaseQuery => new CatalogoBaseDto([Actividad], []),
                 AnadirActividadContratoCommand => ResultadoAltaActividad,

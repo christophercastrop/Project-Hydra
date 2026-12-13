@@ -9414,6 +9414,50 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ContratoAccesoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("EnviadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("SolicitadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UltimoIntentoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "ContratoAccesoId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_InvitacionesAltaTecInbound_Contrato");
+
+                    b.ToTable("InvitacionesAltaTecInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_InvitacionesAltaTecInbound_Estado", "(\"Estado\" = 'Pendiente' AND \"Intentos\" = 0 AND \"UltimoIntentoEnUtc\" IS NULL AND \"EnviadaEnUtc\" IS NULL)\nOR (\"Intentos\" > 0 AND \"UltimoIntentoEnUtc\" IS NOT NULL AND \"UltimoIntentoEnUtc\" >= \"SolicitadaEnUtc\"\n    AND ((\"Estado\" IN ('ResultadoIncierto', 'Fallida') AND \"EnviadaEnUtc\" IS NULL)\n        OR (\"Estado\" = 'Enviada' AND \"EnviadaEnUtc\" IS NOT NULL AND \"EnviadaEnUtc\" >= \"UltimoIntentoEnUtc\")))");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16061,6 +16105,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasPrincipalKey("TenantId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.InvitacionAltaTecInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.ContratosAcceso.ContratoAcceso", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ContratoAccesoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_InvitacionesAltaTecInbound_Contrato");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.ContratosAcceso.ParticipacionContratoAcceso", b =>

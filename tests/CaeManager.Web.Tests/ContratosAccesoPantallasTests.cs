@@ -12,12 +12,14 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcces
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Informes;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosReferenciaVinculo;
@@ -77,6 +79,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         public IReadOnlyList<ContratoAccesoDto> Contratos { get; set; } = [];
         public IReadOnlyList<ContratoAccesoDto> ContratosProximosAVencer { get; init; } = [];
         public Func<Guid, Task<ContratoAccesoDto?>>? LeerContratoAsync { get; init; }
+        public Func<Guid, Task<EstadoInvitacionAltaTecDto?>> LeerInvitacionAsync { get; set; } =
+            _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(null);
+        public Func<InvitarAlAltaTecCommand, Task<Result>> InvitarAsync { get; set; } = _ => Task.FromResult(Result.Exito());
         public IReadOnlyList<AsignacionContratoAccesoDto>? Asignaciones { get; set; } = [];
         public Func<Task<IReadOnlyList<AsignacionContratoAccesoDto>?>>? LeerAsignacionesAsync { get; set; }
         public CredencialesContratoDto Credenciales { get; set; } = new(true, DateTime.UnixEpoch, []);
@@ -150,6 +155,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerActividadContratosAccesoQuery => Confirmadas,
                 ObtenerContratoAccesoPorIdQuery q when LeerContratoAsync is { } leer => (await leer(q.Id))!,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
+                ObtenerEstadoInvitacionAltaTecQuery q => (await LeerInvitacionAsync(q.ContratoAccesoId))!,
+                InvitarAlAltaTecCommand c => await InvitarAsync(c),
                 ObtenerAsignacionesContratoAccesoQuery when LeerAsignacionesAsync is { } cargar => (await cargar())!,
                 ObtenerAsignacionesContratoAccesoQuery => Asignaciones!,
                 ObtenerCredencialesContratoAccesoQuery => Credenciales,
