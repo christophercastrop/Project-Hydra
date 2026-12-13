@@ -9,6 +9,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenant
 /// <para>
 /// El único consumidor, <see cref="VincularTenantContratistaCommandHandler"/>, comprueba la capacidad y la Asignación
 /// de Cartera antes de llamar y revalida esta última con el bloqueo tomado, antes de confirmar la transacción propia.
+/// Solo para <see cref="ResultadoVinculoPorCif.Vinculado"/> se escribe la fila «Modificado» del contrato. El vínculo,
+/// las trazas del cotejo y esa fila se confirman o se deshacen juntos. Un cotejo sin coincidencia también consume límite.
 /// </para>
 /// </summary>
 public interface IVinculoContratoPorCif

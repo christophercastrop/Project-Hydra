@@ -2,6 +2,8 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
+using CaeManager.Domain.Auditoria;
+using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Autorizacion;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -107,6 +109,144 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Si_PostgreSQL_rechaza_la_auditoria_se_deshace_todo_y_el_contexto_no_la_reinserta()
+    {
+        var version = await VersionAsync(_contrato);
+        await using var contexto = ContextoRuntime(_tce.Id);
+        var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
+        contexto.SavingChanges += DesbordarAccion;
+
+        var fallo = await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CarteraVigente))
+            .Should().ThrowAsync<DbUpdateException>();
+        fallo.Which.InnerException.Should().BeOfType<PostgresException>().Which.SqlState
+            .Should().Be(PostgresErrorCodes.StringDataRightTruncation);
+
+        contexto.SavingChanges -= DesbordarAccion;
+        contexto.ChangeTracker.Entries<RegistroAuditoria>().Should().BeEmpty();
+        (await contexto.SaveChangesAsync()).Should().Be(0);
+        await ComprobarReversionAsync(version);
+
+        void DesbordarAccion(object? remitente, SavingChangesEventArgs argumentos)
+        {
+            // Accion admite 20 caracteres. Es PostgreSQL quien rechaza el INSERT real.
+            contexto.ChangeTracker.Entries<RegistroAuditoria>().Single(e => e.State == EntityState.Added)
+                .Property(r => r.Accion).CurrentValue = new string('X', 21);
+        }
+    }
+
+    [Theory]
+    [InlineData("54000")]
+    [InlineData("42501")]
+    public async Task Un_error_de_auditoria_no_se_traduce_como_respuesta_de_la_funcion(string codigo)
+    {
+        var version = await VersionAsync(_contrato);
+        await using var contexto = ContextoRuntime(_tce.Id);
+        var error = new PostgresException("Fallo de auditoría", "ERROR", "ERROR", codigo);
+        contexto.SavingChanges += (_, _) => throw error;
+        var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
+
+        (await FluentActions.Awaiting(() => vinculo.VincularAsync(_contrato, version, CarteraVigente))
+            .Should().ThrowAsync<PostgresException>()).Which.Should().BeSameAs(error);
+        await ComprobarReversionAsync(version);
+    }
+
+    private async Task ComprobarReversionAsync(Guid version)
+    {
+        await using var lectura = Contexto(_tce.Id);
+        var contrato = await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contrato);
+        contrato.TenantContratistaId.Should().BeNull();
+        contrato.Version.Should().Be(version);
+        (await lectura.RegistrosAuditoria.AnyAsync(r => r.EntidadId == _contrato)).Should().BeFalse();
+        (await ContarTrazaAsync(_tce.Id)).Should().Be(0);
+        await using var consultado = Contexto(_tec.Id);
+        (await consultado.ConsultasCifInbound.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Si_se_pierde_la_respuesta_del_commit_el_reintento_conserva_un_solo_cotejo_y_una_modificacion()
+    {
+        // El primer intento se deshace tras guardar la fila, el segundo confirma sin respuesta y el tercero relee.
+        var perdida = new PerdidaDeRespuestaDelCommit(fallarPrimerIntento: true);
+        await using var contexto = ContextoRuntime(_tce.Id, perdida: perdida);
+        var vinculo = new VinculoContratoPorCifEnBase(contexto, new ActorFijo(_gestora));
+        var version = await VersionAsync(_contrato);
+
+        (await vinculo.VincularAsync(_contrato, version, CarteraVigente)).Should().Be(ResultadoVinculoPorCif.YaVinculado);
+        perdida.Provocada.Should().BeTrue();
+        perdida.IntentosDeConfirmacion.Should().Be(3);
+        contexto.ChangeTracker.Entries<RegistroAuditoria>().Should().BeEmpty();
+        (await contexto.SaveChangesAsync()).Should().Be(0);
+        (await ComprobarVinculoUnicoAsync()).ActorRealUsuarioId.Should().Be(_gestora);
+    }
+
+    [Fact]
+    public async Task Dos_Gestores_CAE_con_la_misma_version_solo_atribuyen_el_vinculo_a_quien_lo_consigue()
+    {
+        var version = await VersionAsync(_contrato);
+        var otroGestor = Guid.NewGuid();
+        await using var primero = ContextoRuntime(_tce.Id);
+        await using var segundo = ContextoRuntime(_tce.Id, otroGestor);
+        var ganadora = new VinculoContratoPorCifEnBase(primero, new ActorFijo(_gestora));
+        var concurrente = new VinculoContratoPorCifEnBase(segundo, new ActorFijo(otroGestor));
+        Task<ResultadoVinculoPorCif>? intento = null;
+        Guid? transaccionDelGuardado = null;
+        primero.SavingChanges += (_, _) => transaccionDelGuardado = primero.Database.CurrentTransaction?.TransactionId;
+        Guid? transaccionDelBloqueo = null;
+
+        var resultado = await ganadora.VincularAsync(_contrato, version, async _ =>
+        {
+            transaccionDelBloqueo = primero.Database.CurrentTransaction!.TransactionId;
+            intento = concurrente.VincularAsync(_contrato, version, CarteraVigente);
+            await EsperarABloqueoAsync("transactionid", intento);
+            return true;
+        });
+
+        resultado.Should().Be(ResultadoVinculoPorCif.Vinculado);
+        (await intento!).Should().Be(ResultadoVinculoPorCif.YaVinculado);
+        transaccionDelGuardado.Should().Be(transaccionDelBloqueo, "se audita antes de soltar el bloqueo del contrato");
+        var fila = await ComprobarVinculoUnicoAsync();
+        fila.ActorRealUsuarioId.Should().Be(_gestora);
+    }
+
+    [Fact]
+    public async Task La_auditoria_confirmada_en_impersonacion_separa_Actor_real_Usuario_simulado_y_Sesion_Privilegiada()
+    {
+        var actorReal = Guid.NewGuid();
+        var sesion = Guid.NewGuid();
+        var actor = new ActorFijo(new ActorAuditoria(actorReal, _gestora, TipoViaAcceso.SesionPrivilegiada, sesion));
+        await using var contexto = ContextoRuntime(_tce.Id);
+        var vinculo = new VinculoContratoPorCifEnBase(contexto, actor);
+        contexto.SavingChanges += (_, _) => contexto.Database.CurrentTransaction.Should().NotBeNull();
+
+        (await vinculo.VincularAsync(_contrato, await VersionAsync(_contrato), CarteraVigente))
+            .Should().Be(ResultadoVinculoPorCif.Vinculado);
+
+        var fila = await ComprobarVinculoUnicoAsync();
+        fila.ActorRealUsuarioId.Should().Be(actorReal);
+        fila.TipoActor.Should().Be(TipoActorAuditoria.Persona);
+        fila.ViaAcceso.Should().Be(TipoViaAccesoAuditoria.SesionPrivilegiada);
+        fila.ViaAccesoId.Should().Be(sesion);
+        fila.DatosAntes.Should().NotBeNull().And.NotContain(_tec.Id.ToString());
+        fila.DatosDespues.Should().Contain("CifEmpresaContratista").And.NotContain(_tec.Id.ToString());
+    }
+
+    private async Task<RegistroAuditoria> ComprobarVinculoUnicoAsync()
+    {
+        await using var lectura = Contexto(_tce.Id);
+        (await lectura.ContratosAcceso.SingleAsync(c => c.Id == _contrato)).TenantContratistaId.Should().Be(_tec.Id);
+        var fila = await lectura.RegistrosAuditoria.SingleAsync(r => r.EntidadId == _contrato);
+        fila.EntidadTipo.Should().Be(nameof(ContratoAcceso));
+        fila.Accion.Should().Be("Modificado");
+        fila.UsuarioId.Should().Be(_gestora);
+        var consulta = await lectura.ConsultasCifInbound.SingleAsync();
+        consulta.Papel.Should().Be(PapelConsultaCifInbound.Consultante);
+        consulta.UsuarioConsultanteId.Should().Be(_gestora);
+        await using var consultado = Contexto(_tec.Id);
+        (await consultado.ConsultasCifInbound.SingleAsync()).Papel.Should().Be(PapelConsultaCifInbound.Consultado);
+        return fila;
+    }
+
+    [Fact]
     public async Task El_adaptador_rechaza_el_vinculo_dentro_de_una_transaccion_antes_de_llamar_a_la_base()
     {
         var version = await VersionAsync(_contrato);
@@ -164,27 +304,33 @@ public partial class VinculoContratoPorCifBajoRuntimeTests
             .Which.SqlState.Should().Be("42501");
     }
 
-    private CaeManagerDbContext ContextoRuntime(Guid tenantId)
+    private CaeManagerDbContext ContextoRuntime(Guid tenantId, Guid? usuarioId = null, PerdidaDeRespuestaDelCommit? perdida = null)
     {
-        var usuarioActual = new CurrentUserServiceFalso(_gestora, Roles.Administrador, tenantOrigenId: tenantId);
+        var usuarioActual = new CurrentUserServiceFalso(usuarioId ?? _gestora, Roles.Administrador, tenantOrigenId: tenantId);
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
         var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
-            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena), n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"))
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena), n =>
+            {
+                n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL");
+                if (perdida is not null)
+                    n.EnableRetryOnFailure(maxRetryCount: 2);
+            })
             .AddInterceptors(
                 new TenantSelladoInterceptor(tenant),
                 new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(), usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
-                new ConcurrenciaOptimistaInterceptor())
-            .Options;
-        return new(opciones, new EphemeralDataProtectionProvider(), tenant);
+                new ConcurrenciaOptimistaInterceptor());
+        if (perdida is not null)
+            opciones.AddInterceptors(perdida);
+        return new(opciones.Options, new EphemeralDataProtectionProvider(), tenant);
     }
 
-    private sealed class ActorFijo(Guid usuario) : IActorAuditoria
+    private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
     {
-        private readonly ActorAuditoria _actor = new(usuario, null, TipoViaAcceso.Normal, null);
+        public ActorFijo(Guid usuario) : this(ActorAuditoria.Normal(usuario)) { }
 
-        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(_actor);
+        public Task<ActorAuditoria> ObtenerAsync() => Task.FromResult(actor);
 
-        public ActorAuditoria? ObtenerSiYaEstaResuelto() => _actor;
+        public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
     }
 
     private sealed class SinTenantSeleccionado : IClienteActivoSeleccionado

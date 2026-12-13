@@ -23,7 +23,8 @@ namespace CaeManager.Architecture.Tests;
 /// <c>return</c> anticipado antes de ella (revisión de la #349). Este trinquete usa Roslyn en Debug y Release para
 /// comprobar esas guardas y las del cotejo y vínculo por CIF y del registro de lectura en Sesión Privilegiada.
 /// Admite las validaciones iniciales de argumento del cotejo y del registro, y comprueba que la auditoría privada
-/// del vínculo por CIF solo se invoca desde el método que la protege.
+/// del vínculo por CIF solo se invoca en la operación transaccional inmediata, tras revalidar la Asignación de
+/// Cartera y solo para el resultado Vinculado.
 /// </para>
 ///
 /// <para>
@@ -242,7 +243,7 @@ public class LectoresInboundGuardadosTests
         {
             nameof(VinculoContratoPorCifEnBase),
             "    private async Task AuditarAsync",
-            "    public Task AuditarSinGuardaAsync(Guid contratoAccesoId) => AuditarAsync(contratoAccesoId);\n\n" +
+            "    public Task AuditarSinGuardaAsync(Guid contratoAccesoId) => AuditarAsync(contratoAccesoId, default);\n\n" +
             "    private async Task AuditarAsync",
             "la fila de auditoría del vínculo se puede escribir por una segunda ruta"
         },
@@ -253,6 +254,36 @@ public class LectoresInboundGuardadosTests
             "el registro deja pasar una transacción ambiental"
         },
     };
+
+    [Fact]
+    public void Control_la_auditoria_posterior_al_commit_da_rojo()
+    {
+        const string auditoria = "if (resultado == ResultadoVinculoPorCif.Vinculado)\n" +
+                                 "                        await AuditarAsync(contratoAccesoId, ct);";
+        const string fin = "cancellationToken: cancellationToken);";
+        var fuente = Fuente(typeof(VinculoContratoPorCifEnBase));
+        fuente.Should().Contain(auditoria).And.Contain(fin).And.Contain("return await dbContext.Database");
+        var mutado = fuente.Replace(auditoria, "", StringComparison.Ordinal)
+            .Replace("return await dbContext.Database", "var confirmado = await dbContext.Database", StringComparison.Ordinal)
+            .Replace(fin, fin + "\n            if (confirmado == ResultadoVinculoPorCif.Vinculado)\n" +
+                          "                await AuditarAsync(contratoAccesoId, cancellationToken);\n" +
+                          "            return confirmado;", StringComparison.Ordinal);
+        ExigirFalloDeAuditoria(mutado);
+    }
+
+    [Theory]
+    [InlineData("if (!await revalidarCartera(ct))\n                        throw new CarteraPerdidaEnVinculoException();", "")]
+    [InlineData("resultado == ResultadoVinculoPorCif.Vinculado", "resultado != ResultadoVinculoPorCif.Vinculado")]
+    public void Control_auditar_sin_revalidar_o_para_otro_resultado_da_rojo(string original, string mutado)
+    {
+        var fuente = Fuente(typeof(VinculoContratoPorCifEnBase));
+        fuente.Should().Contain(original);
+        ExigirFalloDeAuditoria(fuente.Replace(original, mutado, StringComparison.Ordinal));
+    }
+
+    private static void ExigirFalloDeAuditoria(string fuente) =>
+        Analizar(fuente, nameof(VinculoContratoPorCifEnBase)).Fallos.Should().NotBeEmpty()
+            .And.OnlyContain(f => f.EndsWith(FalloDeAuditoria, StringComparison.Ordinal));
 
     /// <summary>
     /// A-5, ronda 2 del revisor-puente: la excepción de la operación que VincularAsync pasa a ExecuteInTransactionAsync no
@@ -562,7 +593,7 @@ public class LectoresInboundGuardadosTests
                     if (AuditoriaSoloDesdeVinculoGuardado(modelo, declaracion, metodo, simboloGuarda))
                         guardados.Add(nombre);
                     else
-                        fallos.Add($"{configuracion}: {clave} solo puede ejecutarse desde VincularAsync después de su guarda");
+                        fallos.Add($"{configuracion}: {FalloDeAuditoria}");
                 }
                 else if (empiezaPorLaGuarda)
                     guardados.Add(nombre);
@@ -640,6 +671,9 @@ public class LectoresInboundGuardadosTests
         && llamada.ArgumentList.Arguments.All(a => modelo.GetConstantValue(a.Expression) is { HasValue: true, Value: string }
                                                     || modelo.GetSymbolInfo(a.Expression).Symbol is IParameterSymbol);
 
+    private const string FalloDeAuditoria = AuditarVinculo + " solo puede ejecutarse en la transacción propia de VincularAsync " +
+        "tras revalidar la Asignación de Cartera y solo para Vinculado";
+
     private static bool AuditoriaSoloDesdeVinculoGuardado(
         SemanticModel modelo, ClassDeclarationSyntax clase, MethodDeclarationSyntax auditoria, IMethodSymbol? guarda)
     {
@@ -655,14 +689,33 @@ public class LectoresInboundGuardadosTests
             {
                 Parent: InvocationExpressionSyntax
                 {
-                    Parent: AwaitExpressionSyntax { Parent: ExpressionStatementSyntax { Parent: IfStatementSyntax posterior } },
+                    Parent: AwaitExpressionSyntax { Parent: ExpressionStatementSyntax { Parent: IfStatementSyntax condicion } },
                 },
             }]
-            || posterior.Parent is not BlockSyntax { Parent: MethodDeclarationSyntax vinculacion }
+            || condicion.Parent is not BlockSyntax { Parent: SimpleLambdaExpressionSyntax operacion } cuerpo
+            || !EsOperacionDeTransaccionPropia(operacion)
+            || operacion.FirstAncestorOrSelf<InvocationExpressionSyntax>() is not { } transaccion
+            || modelo.GetOperation(transaccion) is not IInvocationOperation llamada
+            || llamada.TargetMethod.ContainingType.ToDisplayString() != "Microsoft.EntityFrameworkCore.ExecutionStrategyExtensions"
+            || transaccion.Parent is not AwaitExpressionSyntax { Parent: ReturnStatementSyntax retorno }
+            || retorno.Parent is not BlockSyntax { Parent: TryStatementSyntax intento }
+            || intento.Parent is not BlockSyntax { Parent: MethodDeclarationSyntax vinculacion }
             || vinculacion.Identifier.ValueText != nameof(VinculoContratoPorCifEnBase.VincularAsync))
             return false;
 
-        return EmpiezaPorLaGuarda(modelo, vinculacion, nameof(VinculoContratoPorCifEnBase) + "." + vinculacion.Identifier.ValueText, guarda);
+        // Sentencias directas y consecutivas. Encontrar una revalidación en otra rama o en una lambda diferida no basta.
+        return EmpiezaPorLaGuarda(modelo, vinculacion, VincularBajoTransaccionPropia, guarda)
+            && cuerpo.Statements is [_, TryStatementSyntax consulta, var revalidacion, var resultado, var auditoriaCondicional, var salida]
+            && consulta.Block.Statements is [var lectura]
+            && Equivale(lectura, "valor = await consulta.SingleAsync(ct);")
+            && Equivale(revalidacion, "if (!await revalidarCartera(ct)) throw new CarteraPerdidaEnVinculoException();")
+            && Equivale(resultado, "var resultado = Enum.Parse<ResultadoVinculoPorCif>(valor);")
+            && auditoriaCondicional == condicion
+            && Equivale(condicion, "if (resultado == ResultadoVinculoPorCif.Vinculado) await AuditarAsync(contratoAccesoId, ct);")
+            && Equivale(salida, "return resultado;");
+
+        static bool Equivale(StatementSyntax sentencia, string esperada) =>
+            SyntaxFactory.AreEquivalent(sentencia, SyntaxFactory.ParseStatement(esperada));
     }
 
     /// <summary>
