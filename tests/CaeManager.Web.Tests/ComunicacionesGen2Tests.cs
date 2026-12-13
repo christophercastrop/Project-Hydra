@@ -4113,13 +4113,14 @@ public partial class ComunicacionesGen2Tests : BunitContext
             await Escribir(cut, texto);
             TextoDelRedactor(cut).Should().Be(texto);
             IdentidadDelTextarea().Should().Be(inicial);
+            TextareaCorreo(cut).TextContent.Should().BeEmpty("el navegador ya muestra lo tecleado y Blazor conserva el contenido inicial");
         }
 
         await Enviar(cut);
 
         mediador.Enviados.OfType<ResponderConversacionCommand>().Should().ContainSingle().Which.CuerpoHtml.Should().Be("Hola");
         TextoDelRedactor(cut).Should().BeEmpty();
-        IdentidadDelTextarea().Should().NotBe(inicial, "el árbol ya contenía el texto vacío antes de teclear");
+        IdentidadDelTextarea().Should().NotBe(inicial, "al recargar el hilo tras el envío se monta otro redactor");
         TextareaCorreo(cut).TextContent.Should().BeEmpty();
     }
 
