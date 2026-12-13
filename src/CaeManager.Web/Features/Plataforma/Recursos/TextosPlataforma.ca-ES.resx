@@ -128,7 +128,7 @@
     <value>Tria una organització</value>
   </data>
   <data name="AperturaOpcion" xml:space="preserve">
-    <value>{0} · Fins al {1:g} UTC</value>
+    <value>{0} · Fins al {1:g}</value>
   </data>
   <data name="AperturaMotivo" xml:space="preserve">
     <value>Motiu de l’accés</value>

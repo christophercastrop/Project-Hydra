@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Application.Plataforma.Queries.ObtenerConcesionesAprovisionamiento;
 using CaeManager.Web.Components.DesignSystem;
@@ -79,6 +80,25 @@ public class AbrirAprovisionamientoTests : BunitContext
         cut.FindAll("a[href='/plataforma/conceder-aprovisionamiento']").Should().ContainSingle();
         cut.Markup.Should().NotContain("Delta");
         cut.FindAll("select, form").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Hasta el")]
+    [InlineData("ca-ES", "Fins al")]
+    public void El_fin_de_la_concesion_se_muestra_en_hora_peninsular_del_dia_siguiente(string idioma, string hasta)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var finUtc = new DateTime(DateTime.UtcNow.Year + 1, 12, 13, 23, 30, 0, DateTimeKind.Utc);
+            var finPeninsular = new DateTime(finUtc.Year, 12, 14, 0, 30, 0);
+
+            var cut = Mostrar(Vigente("Delta") with { HastaUtc = finUtc });
+
+            cut.Find("option:last-child").TextContent.Should().Be($"Delta · {hasta} {finPeninsular:g}");
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Theory]

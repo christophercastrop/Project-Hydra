@@ -1,12 +1,15 @@
 using System.Globalization;
 using Bunit;
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
+using CaeManager.Application.Plataforma;
 using CaeManager.Application.Plataforma.Queries.ObtenerIdentidadPlataforma;
 using CaeManager.Application.Tenants.Commands.MarcarParticipanteTec;
 using CaeManager.Application.Tenants.Queries.ObtenerClientesAutorizados;
 using CaeManager.Application.Tenants.Queries.ObtenerTenantObjetivoSesion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
+using CaeManager.Domain.Tenants;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Plataforma.Pages;
 using FluentAssertions;
@@ -183,23 +186,82 @@ public class AcreditarTenantTecTests : BunitContext
     [InlineData("ParticipanteTec.CifYaDeclaradoEnLaOrganizacion",
         "Esta organización ya tiene un CIF declarado. No se ha modificado y no se puede cambiar desde aquí.",
         "Aquesta organització ja té un CIF declarat. No s’ha modificat i no es pot canviar des d’aquí.")]
-    [InlineData("Autorizacion.SoloLectura", SesionEs, SesionCa)]
-    [InlineData("Autorizacion.SesionPrivilegiadaSoloLectura", SesionEs, SesionCa)]
-    [InlineData("Autorizacion.AprovisionamientoFueraDelTenantObjetivo", SesionEs, SesionCa)]
-    [InlineData("Autorizacion.ComandoFueraDelRestablecimiento", SesionEs, SesionCa)]
-    [InlineData("Autorizacion.ComandoFueraDeLaRevocacion", SesionEs, SesionCa)]
-    [InlineData("Autorizacion.ComandoFueraDeLaConcesionAdministrador", SesionEs, SesionCa)]
-    [InlineData("Autorizacion.ComandoFueraDelAjusteSegundoFactor", SesionEs, SesionCa)]
-    [InlineData("Autorizacion.BreakGlassSinCaminoDeEscritura", SesionEs, SesionCa)]
-    [InlineData("Autorizacion.OperacionQueYaNoAutoriza", SesionEs, SesionCa)]
-    [InlineData("Autorizacion.ComandoFueraDelPapelInbound", SesionEs, SesionCa)]
-    [InlineData("Tenant.Suspendido", BloqueoEs, BloqueoCa)]
-    [InlineData("Comercial.SoloLectura", BloqueoEs, BloqueoCa)]
-    [InlineData("Comercial.Suspendido", BloqueoEs, BloqueoCa)]
     [InlineData("Autorizacion.Desconocida", InciertoEs, InciertoCa)]
     [InlineData("Desconocido", InciertoEs, InciertoCa)]
     [InlineData(null, InciertoEs, InciertoCa)]
-    public async Task Cada_fallo_se_traduce_sin_exponer_el_mensaje_del_servidor_y_permite_reintentar(
+    public Task Cada_fallo_se_traduce_sin_exponer_el_mensaje_del_servidor_y_permite_reintentar(
+        string? codigo, string castellano, string catalan) =>
+        ComprobarAvisoYReintentoAsync(codigo, castellano, catalan);
+
+    [Theory]
+    [InlineData(null, "Autorizacion.SoloLectura")]
+    [InlineData(CapacidadPrivilegio.SoporteLectura, "Autorizacion.SesionPrivilegiadaSoloLectura")]
+    [InlineData(CapacidadPrivilegio.Aprovisionamiento, "Autorizacion.AprovisionamientoFueraDelTenantObjetivo")]
+    [InlineData(CapacidadPrivilegio.RestablecimientoSegundoFactor, "Autorizacion.ComandoFueraDelRestablecimiento")]
+    [InlineData(CapacidadPrivilegio.RevocacionOperadorCaeExterno, "Autorizacion.ComandoFueraDeLaRevocacion")]
+    [InlineData(CapacidadPrivilegio.ConcesionAdministrador, "Autorizacion.ComandoFueraDeLaConcesionAdministrador")]
+    [InlineData(CapacidadPrivilegio.AjusteSegundoFactorTenant, "Autorizacion.ComandoFueraDelAjusteSegundoFactor")]
+    [InlineData(CapacidadPrivilegio.BreakGlass, "Autorizacion.BreakGlassSinCaminoDeEscritura")]
+    public async Task El_rechazo_de_escritura_se_traduce_en_aviso_de_sesion(CapacidadPrivilegio? capacidad, string codigo)
+    {
+        var objetivo = Guid.NewGuid();
+        var actual = capacidad == CapacidadPrivilegio.Aprovisionamiento ? Guid.NewGuid() : objetivo;
+        var sesion = new SesionFija(capacidad is null ? null :
+            new SesionPrivilegiadaActiva(Guid.NewGuid(), Guid.NewGuid(), objetivo, capacidad.Value, null));
+        var behavior = new AutorizacionEscrituraBehavior<MarcarTenantComoParticipanteTecCommand, Result>(
+            new UsuarioDeConsulta(), sesion, new TenantFijo(actual));
+
+        var rechazo = await ObtenerRechazoAsync(behavior, codigo);
+        await ComprobarAvisoYReintentoAsync(rechazo.Error.Codigo, SesionEs, SesionCa);
+    }
+
+    [Theory]
+    [InlineData(PapelActivo.OperacionQueYaNoAutoriza, "Autorizacion.OperacionQueYaNoAutoriza")]
+    [InlineData(PapelActivo.Inbound, "Autorizacion.ComandoFueraDelPapelInbound")]
+    public async Task El_rechazo_por_papel_se_traduce_en_aviso_de_sesion(PapelActivo papel, string codigo)
+    {
+        var behavior = new GuardaPorServicioBehavior<MarcarTenantComoParticipanteTecCommand, Result>(
+            new UsuarioDeConsulta(papel), new CriterioDeOutbound(Services));
+
+        var rechazo = await ObtenerRechazoAsync(behavior, codigo);
+        await ComprobarAvisoYReintentoAsync(rechazo.Error.Codigo, SesionEs, SesionCa);
+    }
+
+    [Theory]
+    [InlineData(null, false, "Tenant.Suspendido")]
+    [InlineData(null, true, "Tenant.Suspendido")]
+    [InlineData(EstadoComercialTenant.SoloLectura, false, "Comercial.SoloLectura")]
+    [InlineData(EstadoComercialTenant.Suspendida, false, "Comercial.Suspendido")]
+    public async Task El_bloqueo_del_tenant_se_traduce_en_aviso_de_organizacion_sin_cambios(
+        EstadoComercialTenant? estadoComercial, bool suspenderOrigen, string codigo)
+    {
+        await using var db = await ClienteActivoEndpointsAutorizacionTests.CrearContexto();
+        var objetivo = new Tenant(Organizacion);
+        var origen = new Tenant("Organización de origen");
+        if (estadoComercial is { } estado)
+            objetivo.VincularSuscripcionStripe("cus_1", "sub_1", estado);
+        else
+            (suspenderOrigen ? origen : objetivo).Suspender();
+        db.AddRange(origen, objetivo);
+        await db.SaveChangesAsync();
+        var behavior = new GateComercialTenantBehavior<MarcarTenantComoParticipanteTecCommand, Result>(
+            new TenantFijo(objetivo.Id), db, new UsuarioDeConsulta(origen: origen.Id));
+
+        var rechazo = await ObtenerRechazoAsync(behavior, codigo);
+        await ComprobarAvisoYReintentoAsync(rechazo.Error.Codigo, BloqueoEs, BloqueoCa);
+    }
+
+    private static async Task<Result> ObtenerRechazoAsync(
+        IPipelineBehavior<MarcarTenantComoParticipanteTecCommand, Result> behavior, string codigo)
+    {
+        var resultado = await behavior.Handle(new MarcarTenantComoParticipanteTecCommand(Cif),
+            _ => throw new InvalidOperationException("El rechazo debe preceder al manejador."), CancellationToken.None);
+        resultado.EsFallido.Should().BeTrue();
+        resultado.Error.Codigo.Should().Be(codigo);
+        return resultado;
+    }
+
+    private async Task ComprobarAvisoYReintentoAsync(
         string? codigo, string castellano, string catalan)
     {
         var anterior = CultureInfo.CurrentUICulture;
@@ -208,6 +270,7 @@ public class AcreditarTenantTecTests : BunitContext
             foreach (var (cultura, texto) in new[] { ("es-ES", castellano), ("ca-ES", catalan) })
             {
                 CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+                // Conservamos el código y usamos el CIF como mensaje para detectar si la pantalla lo expone.
                 _mediator.Respuesta = codigo is null
                     ? Task.FromException<Result>(new InvalidOperationException(Cif))
                     : Task.FromResult(Result.Fallo(Error.Crear(codigo, Cif)));
@@ -238,12 +301,17 @@ public class AcreditarTenantTecTests : BunitContext
         try
         {
             CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var seleccion = new SeleccionObsoleta();
+            Services.AddSingleton<IRegistroCambioContexto>(seleccion);
             var cut = await PrepararAsync(Cif);
             _mediator.Respuesta = Task.FromResult(Result.Fallo(Error.Crear("Autorizacion.SesionPrivilegiadaSoloLectura", Cif)));
             await cut.Find("button").ClickAsync(new MouseEventArgs());
             cut.Find("[role=alert]").TextContent.Should().Be(avisoSesion);
 
-            _mediator.Respuesta = Task.FromResult(Result.Fallo(Error.Crear("Contexto.SeleccionObsoleta", Cif)));
+            var guarda = new GuardaPestanaObsoletaBehavior<MarcarTenantComoParticipanteTecCommand, Result>(seleccion, Services);
+            var rechazo = await ObtenerRechazoAsync(guarda,
+                GuardaPestanaObsoletaBehavior<MarcarTenantComoParticipanteTecCommand, Result>.CodigoError);
+            _mediator.Respuesta = Task.FromResult(rechazo);
             await cut.Find("input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
             await cut.Find("button").ClickAsync(new MouseEventArgs());
             cut.Find("[role=alert]").TextContent.Should().Be(avisoRecarga);
@@ -268,6 +336,33 @@ public class AcreditarTenantTecTests : BunitContext
         await EscribirAsync(cut, valor);
         await cut.Find("input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
         return cut;
+    }
+
+    private sealed record TenantFijo(Guid? TenantId) : ITenantActual;
+
+    private sealed class SesionFija(SesionPrivilegiadaActiva? sesion) : ISesionPrivilegiadaActual
+    {
+        public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken) => Task.FromResult(sesion);
+        public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken) => Task.FromResult(sesion);
+    }
+
+    private sealed class UsuarioDeConsulta(PapelActivo papel = PapelActivo.SinPapel, Guid? origen = null) : ICurrentUserService
+    {
+        public Task<Guid?> ObtenerUsuarioActualIdAsync() => throw new NotSupportedException();
+        public Task<string?> ObtenerRolEfectivoAsync() => Task.FromResult<string?>("Consulta");
+        public Task<string?> ObtenerRolOrigenAsync() => throw new NotSupportedException();
+        public Task<Guid?> ObtenerTenantOrigenIdAsync() => Task.FromResult(origen);
+        public Task<bool> TieneDobleFactorActivoAsync() => throw new NotSupportedException();
+        public Task<PapelActivo> ObtenerPapelActivoAsync() => Task.FromResult(papel);
+    }
+
+    private sealed class SeleccionObsoleta : IGuardaSeleccionVigente, IRegistroCambioContexto
+    {
+        public SeleccionNoVigente? Comprobar() => SeleccionNoVigente.CambiadaEnOtraPestana;
+        public Task RegistrarCambioAsync(Guid tenantDestinoId, Guid? asignacionOperacionId, string origen,
+            string versionSeleccion, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task RegistrarRechazoAsync(string comando, SeleccionNoVigente motivo, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     private sealed class MediatorFalso : IMediator

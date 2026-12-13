@@ -1,4 +1,5 @@
 using CaeManager.Application.Plataforma.Queries.ObtenerConcesionesAprovisionamiento;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Plataforma;
 using MediatR;
 using Microsoft.AspNetCore.Components;
@@ -30,7 +31,7 @@ public partial class AbrirAprovisionamiento
         $"{opcion.ConcesionId:N}/{opcion.TenantObjetivoId:N}";
 
     private string Descripcion(ConcesionAprovisionamientoDto opcion) => opcion.HastaUtc is { } fin
-        ? Textos["AperturaOpcion", opcion.Organizacion, fin]
+        ? Textos["AperturaOpcion", opcion.Organizacion, fin.EnHoraPeninsular()]
         : opcion.Organizacion;
 
     private ConcesionAprovisionamientoDto[]? Vigentes =>
