@@ -2,6 +2,9 @@ namespace CaeManager.Domain.Centros;
 
 public interface ICentroRepository
 {
+    /// <summary>Serializa el guardado de las bajas con las entradas físicas a esos Centros.</summary>
+    Task GuardarBajasAsync(IReadOnlyCollection<Guid> ids, Func<CancellationToken, Task> guardar, CancellationToken cancellationToken);
+
     Task<Centro?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <summary>

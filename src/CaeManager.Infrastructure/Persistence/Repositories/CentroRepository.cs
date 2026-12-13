@@ -5,6 +5,10 @@ namespace CaeManager.Infrastructure.Persistence.Repositories;
 
 public class CentroRepository(CaeManagerDbContext dbContext) : ICentroRepository
 {
+    public Task GuardarBajasAsync(IReadOnlyCollection<Guid> ids, Func<CancellationToken, Task> guardar, CancellationToken cancellationToken) =>
+        ids.Count == 0 ? guardar(cancellationToken)
+            : dbContext.ConVigenciaDeCentrosAsync(ids, paraEntrada: false, guardar, cancellationToken);
+
     public Task<Centro?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.ObtenerActualAsync(dbContext.Centros.Where(c => c.Id == id), cancellationToken);
 

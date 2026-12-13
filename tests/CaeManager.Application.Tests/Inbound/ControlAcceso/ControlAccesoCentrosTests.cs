@@ -38,6 +38,13 @@ public class ControlAccesoCentrosTests
 
     private sealed class Repositorio : IUsuarioControlAccesoCentroRepository
     {
+        public Dictionary<Guid, string> ConSalidasPendientes { get; } = [];
+
+        public Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaConEntradasAbiertasAsync(
+            IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, string>>(ConSalidasPendientes
+                .Where(c => centrosAsignados.Contains(c.Key)).ToDictionary(c => c.Key, c => c.Value));
+
         public Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
@@ -160,6 +167,29 @@ public class ControlAccesoCentrosTests
 
         resultado.Should().ContainSingle().Which.CentroId.Should().Be(a.Id);
         resultado.Should().NotContain(c => c.CentroId == b.Id, "el otro Centro del mismo Tenant no se asignó");
+    }
+
+    [Fact]
+    public async Task El_Centro_de_baja_solo_se_ofrece_si_esta_asignado_y_mientras_queden_salidas_pendientes()
+    {
+        var (centros, a, b) = DosCentros();
+        a.MarcarComoEliminado(Portero);
+        var ajeno = NuevoCentro("Planta C");
+        var repo = new Repositorio();
+        repo.Agregar(new UsuarioControlAccesoCentro(Portero, a.Id));
+        repo.Agregar(new UsuarioControlAccesoCentro(Portero, b.Id));
+        repo.Agregar(new UsuarioControlAccesoCentro(Guid.NewGuid(), ajeno.Id));
+        repo.ConSalidasPendientes.Add(a.Id, a.Nombre);
+        repo.ConSalidasPendientes.Add(ajeno.Id, ajeno.Nombre);
+        var mis = new ObtenerMisCentrosDeControlAccesoQueryHandler(
+            repo, centros, new UsuarioActual(Portero), new Puerta(CapacidadInbound.ControlarAcceso));
+
+        (await mis.Handle(new(), default)).Should().Equal(
+            new CentroDeControlAccesoDto(a.Id, a.Nombre) { SoloSalida = true },
+            new CentroDeControlAccesoDto(b.Id, b.Nombre));
+
+        repo.ConSalidasPendientes.Remove(a.Id);
+        (await mis.Handle(new(), default)).Should().ContainSingle().Which.Should().Be(new CentroDeControlAccesoDto(b.Id, b.Nombre));
     }
 
     [Fact]

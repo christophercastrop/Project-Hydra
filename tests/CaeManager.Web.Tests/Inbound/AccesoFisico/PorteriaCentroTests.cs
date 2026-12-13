@@ -354,6 +354,105 @@ public class PorteriaCentroTests : BunitContext
     }
 
     [Fact]
+    public async Task Tras_la_baja_del_Centro_se_rechaza_la_entrada_y_la_porteria_puede_registrar_la_salida_pendiente()
+    {
+        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        var cut = await AbrirAsync();
+
+        _mediador.Comprobacion = Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
+        await LeerAsync(cut, "sin-entrada-abierta");
+        cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
+        cut.FindAll("[data-pieza=porteria-no-asignado]").Should().BeEmpty();
+
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
+        await LeerAsync(cut);
+        cut.FindAll("[data-accion=registrar-entrada]").Should().BeEmpty();
+        cut.Find("[data-accion=registrar-salida]").Click();
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=porteria-confirmacion]").TextContent
+            .Should().Be("Salida de Lucía Ferrer Gil registrada."), Plazo);
+        var salida = Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which;
+        (salida.CentroId, salida.Token).Should().Be((CentroId, CodigoLeido));
+        Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_el_Centro_causa_baja_entre_lectura_y_clic_la_entrada_falla_y_el_lector_sigue_disponible_para_salir()
+    {
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        _mediador.Registro = Result.Fallo<RegistroAccesoDto>(AutorizacionInboundErrores.SinCapacidad);
+        cut.Find("[data-accion=registrar-entrada]").Click();
+
+        cut.WaitForAssertion(() => cut.FindAll(".alerta-formulario").Should().NotBeEmpty(), Plazo);
+        Enviadas<RegistrarEntradaCommand>().Should().ContainSingle();
+        cut.FindAll("[data-accion=registrar-entrada], [data-pieza=porteria-confirmacion]").Should().BeEmpty();
+        _mediador.Registro = null;
+        _mediador.Comprobacion = Result.Exito(ComprobacionCredencialDto.SoloSalidaDe("Lucía Ferrer Gil", "12345678Z"));
+        await LeerAsync(cut, "con-entrada-abierta");
+        cut.Find("[data-accion=registrar-salida]").Click();
+        cut.WaitForAssertion(() => Enviadas<RegistrarSalidaCommand>().Should().ContainSingle().Which.Token
+            .Should().Be("con-entrada-abierta"), Plazo);
+    }
+
+    [Fact]
+    public async Task Al_restaurar_el_Centro_la_misma_lectura_permite_registrar_la_entrada_sin_reabrir_la_porteria()
+    {
+        _mediador.MisCentrosDeLaPrimeraCarga = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        var cut = await AbrirAsync();
+
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-entrada]").Click();
+
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle(), Plazo);
+        var entrada = Enviadas<RegistrarEntradaCommand>().Single();
+        (entrada.CentroId, entrada.Token).Should().Be((CentroId, CodigoLeido));
+        Enviadas<ComprobarCredencialQuery>().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_se_restaura_el_Centro_tras_una_denegacion_el_lector_sigue_disponible_sin_recuperar_la_lectura_denegada()
+    {
+        _mediador.MisCentrosDeLaPrimeraCarga = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        var cut = await AbrirAsync();
+        _mediador.Comprobacion = Result.Fallo<ComprobacionCredencialDto>(AutorizacionInboundErrores.SinCapacidad);
+        await LeerAsync(cut, "denegada");
+        cut.FindAll("[data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
+
+        _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.Autorizado));
+        await LeerAsync(cut);
+        cut.Find("[data-accion=registrar-entrada]").Click();
+        cut.WaitForAssertion(() => Enviadas<RegistrarEntradaCommand>().Should().ContainSingle().Which.Token
+            .Should().Be(CodigoLeido), Plazo);
+    }
+
+    [Fact]
+    public async Task Una_lectura_discordante_se_descarta_si_el_Centro_ya_no_esta_asignado()
+    {
+        _mediador.MisCentrosDeLaPrimeraCarga = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        _mediador.MisCentros = [];
+        var cut = await AbrirAsync();
+
+        cut.Find("[data-pieza=porteria-codigo]").Input(CodigoLeido);
+        await cut.Find("[data-pieza=porteria-codigo]").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+
+        cut.FindAll("[data-pieza=porteria-no-asignado]").Should().ContainSingle();
+        cut.FindAll("[data-pieza=porteria-resultado], [data-accion=registrar-entrada], [data-accion=registrar-salida]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Una_autorizacion_de_entrada_desfasada_no_se_ofrece_en_un_Centro_de_baja()
+    {
+        _mediador.MisCentros = [new(CentroId, "Planta Zaragoza Norte") { SoloSalida = true }];
+        var cut = await AbrirAsync();
+        await LeerAsync(cut);
+
+        cut.FindAll("[data-accion=registrar-entrada], [data-pieza=porteria-resultado]").Should().BeEmpty();
+        Enviadas<RegistrarEntradaCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task El_lector_USB_escribe_en_el_campo_con_foco_y_al_pulsar_Intro_comprueba_en_el_Centro_de_la_ruta()
     {
         var cut = await AbrirAsync();

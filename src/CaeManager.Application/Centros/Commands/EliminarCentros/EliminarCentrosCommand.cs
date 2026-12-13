@@ -54,7 +54,7 @@ public class EliminarCentrosCommandHandler(
             idsEliminados.Add(centro.Id);
         }
 
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await repositorio.GuardarBajasAsync(idsEliminados, ct => unitOfWork.SaveChangesAsync(ct), cancellationToken);
 
         return Result.Exito(new ResultadoEliminacionLoteDto(eliminados, errores, idsEliminados));
     }
