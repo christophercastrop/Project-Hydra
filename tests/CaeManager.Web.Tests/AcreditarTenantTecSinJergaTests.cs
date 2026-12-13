@@ -11,7 +11,7 @@ namespace CaeManager.Web.Tests;
 public class AcreditarTenantTecSinJergaTests
 {
     private static readonly Regex Jerga = new(
-        @"\b(Tenants?|TCE|TEC|Inbound|Outbound)\b|De\d+A\d+|Assignació d(e |’|')(Operació|Cartera)|Asignación de (Operación|Cartera)",
+        @"\b(Tenants?|TCE|TEC|Inbound|Outbound)\b|De\d+A\d+|Assignaci(ó|ón) d(e|’|&apos;|')\s?Operaci|Asignaci(ó|ón) de Operaci|propietario de los datos|propietari de les dades|encargo de la operación|encàrrec de l(’|&apos;|')operació",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly ResourceManager Recursos = new(typeof(TextosAcreditarTenantTec));

@@ -101,7 +101,7 @@
     <value>Activar Valida en esta organización →</value>
   </data>
   <data name="EnlaceAcreditarTenantTec" xml:space="preserve">
-    <value>Acreditar a la empresa contratista participante →</value>
+    <value>Registrar el CIF de la empresa contratista participante →</value>
   </data>
   <data name="AperturaTitulo" xml:space="preserve">
     <value>Abrir una Sesión Privilegiada de Aprovisionamiento</value>

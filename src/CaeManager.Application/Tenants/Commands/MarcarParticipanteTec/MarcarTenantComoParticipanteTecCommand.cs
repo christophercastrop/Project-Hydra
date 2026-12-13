@@ -43,7 +43,7 @@ namespace CaeManager.Application.Tenants.Commands.MarcarParticipanteTec;
 /// </para>
 ///
 /// <para>
-/// Sin inverso, sin endpoint y sin pantalla en este incremento: se invoca desde el aprovisionamiento. No comprueba que el
+/// Sin inverso y sin endpoint. Lo invoca la pantalla de Plataforma AcreditarTenantTec. No comprueba que el
 /// Tenant no sea el de plataforma: la Sesión Privilegiada no se abre sobre él (ReglaTenantObjetivoAjeno).
 /// </para>
 /// </summary>

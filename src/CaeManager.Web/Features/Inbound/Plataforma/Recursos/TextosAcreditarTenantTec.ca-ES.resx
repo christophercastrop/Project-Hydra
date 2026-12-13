@@ -87,6 +87,9 @@
   <data name="ErrorCifYaDeclaradoEnLaOrganizacion" xml:space="preserve">
     <value>Aquesta organització ja té un CIF declarat i no es pot canviar des d’aquí. No s’ha desat res.</value>
   </data>
+  <data name="ErrorSesionNoVigente" xml:space="preserve">
+    <value>La Sessió Privilegiada ja no és vigent o no correspon a aquesta organització. No s’ha desat res. Torna-la a obrir per continuar.</value>
+  </data>
   <data name="ErrorInesperado" xml:space="preserve">
     <value>No sabem si s’ha completat l’acreditació. Comprova el resultat abans de tornar-ho a provar.</value>
   </data>
