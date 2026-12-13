@@ -3,7 +3,10 @@
     {
         <label for="@_id">@Etiqueta</label>
     }
-    <textarea id="@_id"
+    @* Cambiar la clave repone el texto incluso si Blazor ya lo tenía en su árbol. *@
+    @{ var claves = new ClavesDeHermanos(); }
+    <textarea @key="claves.De(_generacionValor)"
+              id="@_id"
               class="campo-textarea @(TieneError ? "campo-input-error" : null)"
               rows="@Filas"
               placeholder="@Placeholder"
@@ -22,6 +25,8 @@
     private readonly string _id = $"campo-textarea-{Guid.NewGuid():N}";
     private string _valorMostrado = string.Empty;
     private string _ultimoValorNotificado = string.Empty;
+    private bool _pulsacionDescartada;
+    private int _generacionValor;
 
     [Parameter] public string? Etiqueta { get; set; }
     [Parameter] public string Valor { get; set; } = string.Empty;
@@ -41,10 +46,12 @@
     /// <summary>Ver CampoTexto.OnParametersSet — mismo motivo y misma guarda.</summary>
     protected override void OnParametersSet()
     {
-        if (Valor != _ultimoValorNotificado)
+        if (Valor != _ultimoValorNotificado || (!Deshabilitado && _pulsacionDescartada))
         {
+            _pulsacionDescartada = false;
             _valorMostrado = Valor;
             _ultimoValorNotificado = Valor;
+            _generacionValor++;
         }
     }
 
@@ -52,7 +59,12 @@
 
     private Task ManejarCambioAsync(ChangeEventArgs e)
     {
-        if (Deshabilitado) return Task.CompletedTask;
+        if (Deshabilitado)
+        {
+            // El navegador ya aplicó la pulsación antes de recibir disabled.
+            _pulsacionDescartada = true;
+            return Task.CompletedTask;
+        }
         // _valorMostrado no se toca aquí — ver el comentario equivalente en
         // CampoTexto.ManejarCambioAsync: el navegador ya tiene el valor
         // correcto, y reflejarlo de vuelta en cada pulsación es lo que
