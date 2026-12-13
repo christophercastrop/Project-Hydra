@@ -69,7 +69,7 @@ public class ObtenerGestionAprovisionamientoQueryHandler(
 
         // La RLS solo permite al beneficiario leer las filas hijas. Su ausencia no impide revocar.
         var propias = filas.Where(f => f.UsuarioPlataformaId == id).Select(f => f.Id).ToArray();
-        List<ObjetivoDeConcesion> objetivos = opciones is null || propias.Length == 0 ? [] : await contexto.ObjetivosDeConcesion
+        List<ObjetivoDeConcesion> objetivos = propias.Length == 0 ? [] : await contexto.ObjetivosDeConcesion
             .Where(o => propias.Contains(o.ConcesionId)).OrderBy(o => o.Nombre)
             .ToListAsync(cancellationToken);
         var nombres = objetivos.GroupBy(o => o.ConcesionId)

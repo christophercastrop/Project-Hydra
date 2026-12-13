@@ -62,7 +62,7 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
     private static readonly Regex PatronAcceso = new(
         @"\bAsignacionesOperacion\b|\bAsignacionesCartera\b"
         + @"|\bConcesionesPrivilegio\b|\bSesionesPrivilegiadas\b|\bTenantsAlcanzadosPorConcesion\b"
-        + @"|\bObjetivosDeConcesion\b"
+        + @"|\bObjetivosDeConcesion\b|\bObjetivoDeConcesion\b"
         + @"|\bSet<\s*(?:[\w.]*\.)?" + NombresDeEntidad + @"\s*>"
         + @"|^\s*using\s+\w+\s*=\s*[\w.]*" + NombresDeEntidad + @"\s*;",
         RegexOptions.Compiled);
@@ -107,6 +107,8 @@ public class AccesoRestringidoACatalogosDeAsignacionTests
         // Concesiones de Aprovisionamiento PROPIAS para ofrecer la apertura de la sesión: filtra por
         // UsuarioPlataformaId == el Actor real del servidor. Solo informa; la apertura lo comprueba todo.
         "src/CaeManager.Application/Plataforma/Queries/ObtenerConcesionesAprovisionamiento/ObtenerConcesionesAprovisionamientoQuery.cs",
+        // Alimenta la revocación de concesiones vigentes de Aprovisionamiento en las que el Actor real
+        // es beneficiario (UsuarioPlataformaId) o concedente (ConcedidaPorUsuarioId). Solo lee objetivos propios.
         "src/CaeManager.Application/Plataforma/Queries/ObtenerGestionAprovisionamiento/ObtenerGestionAprovisionamientoQuery.cs",
 
         // El contrato de consulta (expone el DbSet) y el unico escritor. El

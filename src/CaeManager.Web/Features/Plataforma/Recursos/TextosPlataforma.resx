@@ -206,10 +206,10 @@
     <value>Organización oculta</value>
   </data>
   <data name="GestionDetalle" xml:space="preserve">
-    <value>{0} · {1} · Desde el {2:G} UTC · {3} · Concesión {4}</value>
+    <value>{0} · {1} · Desde el {2:g} · {3} · Concesión {4}</value>
   </data>
   <data name="GestionFin" xml:space="preserve">
-    <value>Hasta el {0:G} UTC</value>
+    <value>Hasta el {0:g}</value>
   </data>
   <data name="GestionSinFin" xml:space="preserve">
     <value>Sin fecha de fin</value>

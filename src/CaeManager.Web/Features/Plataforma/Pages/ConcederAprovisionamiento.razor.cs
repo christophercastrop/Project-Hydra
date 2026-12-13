@@ -48,8 +48,8 @@ public partial class ConcederAprovisionamiento
             : _datos?.Opciones?.Cuentas.FirstOrDefault(c => c.Id == fila.BeneficiarioId)?.Nombre
                 ?? fila.BeneficiarioId.ToString();
         var objetivo = fila.Organizaciones ?? Textos["GestionOculto"].Value;
-        return Textos["GestionDetalle", cuenta, objetivo, fila.DesdeUtc,
-            fila.HastaUtc is { } fin ? Textos["GestionFin", fin].Value : Textos["GestionSinFin"].Value,
+        return Textos["GestionDetalle", cuenta, objetivo, fila.DesdeUtc.EnHoraPeninsular(),
+            fila.HastaUtc is { } fin ? Textos["GestionFin", fin.EnHoraPeninsular()].Value : Textos["GestionSinFin"].Value,
             fila.ConcesionId];
     }
 
@@ -106,7 +106,7 @@ public partial class ConcederAprovisionamiento
                 else
                     _error = MensajeError(resultado);
             }
-            else if (_baja is { } baja && actuales?.Revocables.Contains(baja) == true)
+            else if (_baja is { } baja && actuales?.Revocables.Any(c => c.ConcesionId == baja.ConcesionId) == true)
             {
                 var resultado = await Mediator.Send(new RevocarConcesionPrivilegioCommand(baja.ConcesionId));
                 if (resultado.EsExitoso)
