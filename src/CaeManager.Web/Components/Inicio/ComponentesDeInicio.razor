@@ -7,10 +7,14 @@
    que no responden hasta que conecta el circuito. *@
 @if (RendererInfo.IsInteractive)
 {
-    @foreach (var componente in Registrados.OrderBy(c => c.Orden))
+    @foreach (var componente in Registrados.Where(c => c.AntesDelPanel == AntesDelPanel).OrderBy(c => c.Orden))
     {
         <LimiteDeErrores>
             <DynamicComponent Type="componente.Componente" />
         </LimiteDeErrores>
     }
+}
+
+@code {
+    [Parameter] public bool AntesDelPanel { get; set; }
 }
