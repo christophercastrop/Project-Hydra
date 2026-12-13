@@ -717,6 +717,12 @@
   <data name="VincErrorTitulo" xml:space="preserve">
     <value>No se ha podido vincular el contrato</value>
   </data>
+  <data name="VincCifModificado" xml:space="preserve">
+    <value>El CIF de la Empresa contratista ha cambiado. Revisa el nuevo CIF y vuelve a confirmar el vínculo.</value>
+  </data>
+  <data name="VincCifRecargar" xml:space="preserve">
+    <value>El CIF de la Empresa contratista ha cambiado. Vuelve a cargar la ficha antes de confirmar el vínculo.</value>
+  </data>
   <data name="VincErrorTexto" xml:space="preserve">
     <value>No se ha cambiado nada. Vuelve a intentarlo.</value>
   </data>

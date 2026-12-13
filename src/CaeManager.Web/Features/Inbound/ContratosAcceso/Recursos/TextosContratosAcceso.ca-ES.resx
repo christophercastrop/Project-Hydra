@@ -717,6 +717,12 @@
   <data name="VincErrorTitulo" xml:space="preserve">
     <value>No s&apos;ha pogut vincular el contracte</value>
   </data>
+  <data name="VincCifModificado" xml:space="preserve">
+    <value>El CIF de l’empresa contractista ha canviat. Revisa el nou CIF i torna a confirmar el vincle.</value>
+  </data>
+  <data name="VincCifRecargar" xml:space="preserve">
+    <value>El CIF de l’empresa contractista ha canviat. Torna a carregar la fitxa abans de confirmar el vincle.</value>
+  </data>
   <data name="VincErrorTexto" xml:space="preserve">
     <value>No s&apos;ha canviat res. Torna-ho a provar.</value>
   </data>
