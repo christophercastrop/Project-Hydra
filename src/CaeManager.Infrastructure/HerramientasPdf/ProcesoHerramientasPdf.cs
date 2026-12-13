@@ -26,6 +26,9 @@ public static class ProcesoHerramientasPdf
     /// <summary>El análisis agotó el límite de memoria del proceso.</summary>
     public const int CodigoSinMemoria = 3;
 
+    /// <summary>El guardado de la subida falló. La salida puede contener un PDF parcial.</summary>
+    public const int CodigoFalloGuardado = 4;
+
     /// <summary>
     /// En Linux, se ofrece como primera víctima del OOM killer: el límite de .NET acota su montón, no el runtime ni la memoria
     /// nativa, y el proceso comparte el techo de memoria del contenedor con el proceso web. Si el contenedor se queda sin
@@ -91,11 +94,11 @@ public static class ProcesoHerramientasPdf
 
     private static int CombinarSubida(Stream entrada, Stream salida, int cantidad, bool exigirPaginas)
     {
+        var guardando = false;
         try
         {
             using var combinado = new PdfDocument();
-            long total = 0;
-            Span<byte> longitud = stackalloc byte[4];
+            Span<byte> longitud = stackalloc byte[BytesLongitudSubida];
             for (var i = 0; i < cantidad; i++)
             {
                 entrada.ReadExactly(longitud);
@@ -103,7 +106,6 @@ public static class ProcesoHerramientasPdf
                 if (bytes is < 0 or > MaximoBytesPdfSubida)
                     return CodigoPeticionInvalida;
 
-                total += bytes;
                 var pdf = new byte[bytes];
                 entrada.ReadExactly(pdf);
                 var estado = PdfSharpUnidorPdf.IncorporarSubida(combinado, pdf, exigirPaginas);
@@ -116,26 +118,26 @@ public static class ProcesoHerramientasPdf
             if (entrada.ReadByte() != -1)
                 return CodigoPeticionInvalida;
 
-            // Los flujos importados siguen vivos al guardar. Dimensionar la salida desde el principio
-            // evita que coexistan el búfer viejo y el nuevo al duplicar. Margen para la estructura del PDF.
-            using var resultado = new FlujoMemoriaAcotado(MaximoBytesPdfSubida)
-            {
-                Capacity = (int)Math.Min(MaximoBytesPdfSubida, total + 1024 * 1024),
-            };
+            // Una vez incorporadas todas las entradas, cualquier fallo invalida la salida entera.
+            guardando = true;
+            using var resultado = new FlujoSalidaPdfSubida(salida, MaximoBytesPdfSubida);
             combinado.Save(resultado, closeStream: false);
             if (resultado.CotaSuperada)
-                return CodigoPeticionInvalida;
+                return CodigoFalloGuardado;
             BinaryPrimitives.WriteInt32LittleEndian(longitud, (int)resultado.Length);
             salida.Write(longitud);
-            resultado.WriteTo(salida);
+            salida.Flush();
             return CodigoRespuestaEscrita;
         }
-        catch (EndOfStreamException)
+        catch (EndOfStreamException) when (!guardando)
         {
             return CodigoPeticionInvalida;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            if (guardando)
+                return CodigoFalloGuardado;
+
             // Nunca enviar texto de PDFsharp: puede incluir contenido del archivo.
             salida.WriteByte(NoConvertible);
             return CodigoRespuestaEscrita;

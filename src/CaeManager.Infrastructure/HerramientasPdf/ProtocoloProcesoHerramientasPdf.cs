@@ -12,7 +12,8 @@ namespace CaeManager.Infrastructure.HerramientasPdf;
 /// Petición: operación (1 byte), número de PDF (int32), solo al extraer un tramo sus parámetros (página inicial y final,
 /// int32, y cota, int64) y, por cada PDF, su longitud (int32) y sus bytes.
 /// En las subidas el hijo confirma cada entrada con un byte (cero para continuar o el motivo de rechazo).
-/// Tras la última confirmación correcta envía la longitud (int32) y el PDF completo.
+/// Tras la última confirmación correcta envía el PDF y al final su longitud (int32, sin las confirmaciones).
+/// Solo se acepta si el hijo termina con código cero y la longitud coincide con los bytes recibidos del PDF.
 /// En Unir y Dividir la respuesta lleva estado (1 byte, 0 éxito o 1 fallo). Un fallo lleva solo el código (1 byte, índice en
 /// <see cref="CodigosDeFallo"/> o, en Dividir, en <see cref="CodigosDeFalloDivision"/>): el texto lo pone el proceso web.
 /// Una inspección con éxito lleva páginas (int32), firmado (1 byte) y bytes de estructura (int64); una unión, páginas
@@ -34,6 +35,7 @@ internal static class ProtocoloProcesoHerramientasPdf
     // Los límites de la selección se comprueban antes de convertir. El formulario individual admite
     // hasta veinte originales de 10 MiB y un Word o una imagen pueden crecer al convertirse.
     public const int MaximoBytesPdfSubida = LimitesUnionPdf.MaximoFicheros * LimitesArchivoSubido.TamanoMaximoBytes;
+    public const int BytesLongitudSubida = sizeof(int);
     public const int MaximoPaginasSubida = 2000;
     public const byte Incorporado = 0;
     public const byte ExcesoPaginas = 1;

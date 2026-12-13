@@ -83,10 +83,10 @@ internal sealed class EjecutorProcesoHerramientasPdf
         return inicio;
     }
 
-    // Estimación para PDF de escáner: flujos importados, salida y una copia de margen para lectura
-    // y objetos transitorios. Se suman 96 MiB para el motor y las páginas, redondeando a bloques de
-    // 32 MiB. Así caben cuatro lotes pequeños o dos de 50 MiB. El techo sigue protegiendo ante
-    // expansiones imprevisibles. Un lote grande puede consumirlo entero, aunque haya turnos libres.
+    // La salida va directa a la tubería. Conservamos el factor tres para los flujos importados,
+    // la lectura y los transitorios hasta medir el pico de importación, que comparte el mismo
+    // límite de montón que el guardado. Se suman 96 MiB para el motor y las páginas y se redondea
+    // a bloques de 32 MiB. Un lote grande puede consumir todo el presupuesto compartido.
     private long MemoriaSubida(long bytesEntrada)
     {
         const long bloque = 32L * 1024 * 1024;

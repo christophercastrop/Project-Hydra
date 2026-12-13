@@ -59,8 +59,9 @@ public sealed class CombinadorPdfSubida(
             origen = null;
         }
 
+        var maximoBytesSalida = cantidad + MaximoBytesPdfSubida + BytesLongitudSubida;
         var salida = await _ejecutor.EjecutarAsync(EscribirAsync, opciones.TiempoMaximoUnir,
-            MaximoBytesPdfSubida + cantidad + sizeof(int), cancellationToken, confirmaciones, bytesEntrada);
+            maximoBytesSalida, cancellationToken, confirmaciones, bytesEntrada);
         cancellationToken.ThrowIfCancellationRequested();
         alCambiarOrigen?.Invoke(origen);
         if (salida.Desenlace != DesenlaceProcesoAislado.TiempoAgotado)
@@ -89,10 +90,11 @@ public sealed class CombinadorPdfSubida(
         }
 
         var resultado = respuesta[cantidad..];
-        if (resultado.Length <= sizeof(int) || resultado.Length - sizeof(int) > MaximoBytesPdfSubida ||
-            BinaryPrimitives.ReadInt32LittleEndian(resultado) != resultado.Length - sizeof(int) ||
-            !resultado[sizeof(int)..].StartsWith(CabeceraPdf))
+        var bytesPdf = resultado.Length - BytesLongitudSubida;
+        if (bytesPdf is <= 0 or > MaximoBytesPdfSubida ||
+            BinaryPrimitives.ReadInt32LittleEndian(resultado[bytesPdf..]) != bytesPdf ||
+            !resultado[..bytesPdf].StartsWith(CabeceraPdf))
             throw new InvalidDataException("El proceso no devolvió un PDF completo.");
-        return resultado[sizeof(int)..].ToArray();
+        return resultado[..bytesPdf].ToArray();
     }
 }
