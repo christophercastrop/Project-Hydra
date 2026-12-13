@@ -1,0 +1,40 @@
+using CaeManager.Domain.Inbound.Configuracion;
+
+namespace CaeManager.Application.Inbound.Caducidades;
+
+/// <summary>Una aceptación por entrega. Un canal cerrado o un fallo dejan pendiente el intento.</summary>
+public interface ICanalAvisosInternosInbound
+{
+    Task<bool> EntregarAsync(Guid entregaId, Guid usuarioId, CanalAvisoInbound canal, string? correo,
+        CancellationToken cancellationToken);
+}
+
+public static class AvisosInternosInbound
+{
+    // Se evalúa cada hecho con todas sus olas aplicables. Así un resumen conserva la procedencia
+    // por Centro de Trabajo hasta intersectarla con la Asignación de Cartera de cada Gestor CAE.
+    public static IEnumerable<AvisoProgramableInbound> Evaluar(DateOnly hoy, DateOnly? ultimaPasada,
+        Guid grupoId, IReadOnlyList<ReglaAvisoInbound> reglas, HechoParaAvisoInbound hecho, bool caducidadesActivas)
+    {
+        if (hecho.RevelaSalud || hecho.CentroId is null)
+            yield break;
+
+        // El motor recibe un límite exclusivo y comprueba la vigencia en el día previsto.
+        var desde = ultimaPasada ?? hoy;
+        var aplicables = reglas.Where(r => r.AplicaEl(hecho.CentroId, hoy)
+            && (caducidadesActivas || r.Pauta.Disparador != DisparadorAvisoInbound.Vencimiento)).ToArray();
+        foreach (var aviso in MotorAvisosInbound.Evaluar(hoy, grupoId, aplicables, [hecho],
+            new HashSet<ClaveAvisoInbound>(), desde == DateOnly.MinValue ? null : desde.AddDays(-1)))
+        {
+            var dia = aviso.Clave.DiaPrevisto;
+            if (dia < desde)
+                continue;
+            // El umbral cero conserva la ocurrencia del día en que aún estaba vigente.
+            if (dia == hecho.Vencimiento && aplicables.Any(r => r.Id == aviso.Clave.ReglaId
+                && r.Pauta.Disparador == DisparadorAvisoInbound.Vencimiento && r.Pauta.DiasUmbral == 0))
+                yield return aviso with { ToleranciaHasta = null };
+            else if (dia >= hecho.Desde)
+                yield return aviso;
+        }
+    }
+}
