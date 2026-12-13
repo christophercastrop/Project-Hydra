@@ -139,6 +139,7 @@ public class HandlersInboundDeniegaSinCapacidadTests
         ["Requisitos.Commands.RetirarPlantillaRequisitos.RetirarPlantillaRequisitosCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Commands.RetirarRequisitoPlantilla.RetirarRequisitoPlantillaCommandHandler"] = CapacidadInbound.GestionarInbound,
         ["Requisitos.Queries.BuscarRequisitosParecidosQueryHandler"] = CapacidadInbound.LeerInbound,
+        ["Requisitos.Queries.ObtenerEquivalenciasDocumentalesQueryHandler"] = CapacidadInbound.LeerInbound,
         ["Requisitos.Queries.ObtenerPlantillaRequisitosPorIdQueryHandler"] = CapacidadInbound.LeerInbound,
         ["Requisitos.Queries.ObtenerPlantillasRequisitosQueryHandler"] = CapacidadInbound.LeerInbound,
     };
