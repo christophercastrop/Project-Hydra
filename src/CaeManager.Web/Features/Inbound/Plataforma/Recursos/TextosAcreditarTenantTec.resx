@@ -57,6 +57,9 @@
   <data name="AvisoCambio" xml:space="preserve">
     <value>Una vez registrado, no podrás cambiar el CIF o NIF desde aquí.</value>
   </data>
+  <data name="AvisoDniNie" xml:space="preserve">
+    <value>Puedes registrar un DNI o NIE, pero la búsqueda por CIF del contrato de acceso no encontrará a la organización con ese identificador.</value>
+  </data>
   <data name="AvisoAcredita" xml:space="preserve">
     <value>Tras la acreditación, la organización no podrá usar Acredita mientras no tenga una línea de Acredita vigente.</value>
   </data>
@@ -70,7 +73,7 @@
     <value>Organización acreditada</value>
   </data>
   <data name="HechoTexto" xml:space="preserve">
-    <value>{0} ya consta como empresa contratista participante en Valida.</value>
+    <value>{0} ya consta como empresa contratista participante en Valida. El siguiente paso lo da el Cliente desde el contrato de acceso.</value>
   </data>
   <data name="VolverPlataforma" xml:space="preserve">
     <value>Volver a Administración global</value>
@@ -80,6 +83,9 @@
   </data>
   <data name="ErrorCifNoValido" xml:space="preserve">
     <value>Indica un CIF o NIF válido de la organización.</value>
+  </data>
+  <data name="ErrorCifNoCoincideConEmpresaPropia" xml:space="preserve">
+    <value>Comprueba que la organización tenga una sola empresa propia activa y que el CIF o NIF coincida con el de su ficha.</value>
   </data>
   <data name="ErrorCifYaDeclarado" xml:space="preserve">
     <value>Ese CIF ya consta como el de una organización. No se ha modificado.</value>
