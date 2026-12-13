@@ -37,6 +37,76 @@ public sealed class InboundVolumenSeederMarcadorTests : IAsyncLifetime
     public Task DisposeAsync() => _arnes.DisposeAsync().AsTask();
 
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task El_marcador_y_el_CIF_exigen_los_siete_TEC_de_volumen_de_demo_y_ningun_CIF_ajeno(
+        bool loteCompleto, bool cifOcupado)
+    {
+        using var ambito = _arnes.Servicios.CreateScope();
+        var fabrica = ambito.ServiceProvider.GetRequiredService<FabricaContextoDeBootstrap>();
+        Dictionary<Guid, string> anteriores;
+        var cifDelUltimo = InboundVolumenSeeder.CifDeTec(PerfilVolumenInbound.TenantsTec - 1);
+        await using (var db = fabrica.Crear())
+        {
+            // Base anterior al marcador de participante, con su TCE y otro TEC de demo fuera de esta siembra.
+            foreach (var nombre in InboundVolumenSeeder.NombresTenants.Append(InboundDemoSeeder.NombreTenantMoncayo))
+            {
+                var tenant = new Tenant(nombre, PerfilVocabularioTenant.ClienteDirecto);
+                if (loteCompleto || nombre != InboundVolumenSeeder.NombreTenantTec7)
+                    tenant.MarcarDatosDemoCompletados();
+                using (AmbitoTenantExplicito.Establecer(tenant.Id))
+                {
+                    db.Tenants.Add(tenant);
+                    await db.SaveChangesAsync();
+                    if (cifOcupado && nombre == InboundDemoSeeder.NombreTenantMoncayo)
+                    {
+                        db.CifsPropietarioTenant.Add(CifPropietarioTenant.Declarar(tenant.Id, cifDelUltimo));
+                        await db.SaveChangesAsync();
+                    }
+                }
+            }
+            anteriores = await db.Tenants.ToDictionaryAsync(t => t.Id, t => t.Nombre);
+        }
+
+        async Task CompletarAsync()
+        {
+            await using var db = fabrica.Crear();
+            await ParticipanteTecDemoSeeder.SeedVolumenAsync(db, _configuracion, EntornoDePrueba.Desarrollo, NullLogger.Instance);
+        }
+
+        var aceptado = loteCompleto && !cifOcupado;
+        if (aceptado)
+            await CompletarAsync();
+
+        await using var control = fabrica.Crear();
+        var auditoria = await control.RegistrosAuditoria.IgnoreQueryFilters().CountAsync();
+        if (aceptado)
+            await CompletarAsync();
+        else
+        {
+            Func<Task> completar = CompletarAsync;
+            await completar.Should().ThrowAsync<InvalidOperationException>().WithMessage(cifOcupado
+                ? $"*{InboundVolumenSeeder.NombreTenantTec7}*ya está declarado*otro Tenant*"
+                : "*no tiene el marcador de datos de demo*");
+        }
+        (await control.RegistrosAuditoria.IgnoreQueryFilters().CountAsync()).Should().Be(auditoria,
+            "repetir o rechazar el lote no debe escribir marcadores ni CIF");
+
+        await using var lectura = fabrica.Crear();
+        var esperados = Enumerable.Range(0, aceptado ? 7 : 0).ToDictionary(
+            i => anteriores.Single(t => t.Value == InboundVolumenSeeder.NombreTenantTec(i)).Key,
+            i => DatosPruebaSeeder.GenerarCifValido(PerfilVolumenInbound.SemillaCifEmpresa(i)));
+        var actuales = await lectura.Tenants.ToListAsync();
+        actuales.ToDictionary(t => t.Id, t => t.Nombre).Should().BeEquivalentTo(anteriores);
+        actuales.Where(t => t.EsParticipanteTec).Select(t => t.Id).Should().BeEquivalentTo(esperados.Keys);
+        if (cifOcupado)
+            esperados.Add(anteriores.Single(t => t.Value == InboundDemoSeeder.NombreTenantMoncayo).Key, cifDelUltimo);
+        var cifs = await lectura.CifsPropietarioTenant.ToDictionaryAsync(c => c.TenantId, c => c.Cif);
+        cifs.Should().BeEquivalentTo(esperados);
+    }
+
+    [Theory]
     [InlineData(InboundVolumenSeeder.NombreTenantTce)]
     [InlineData(InboundVolumenSeeder.NombreTenantTec1)]
     [InlineData(InboundVolumenSeeder.NombreTenantTec7)]
