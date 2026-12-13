@@ -118,6 +118,37 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     }
 
     [Fact]
+    public async Task Con_un_contrato_visible_de_dos_el_panel_permite_emitir_y_revocar_pero_no_regenerar()
+    {
+        var otro = ContratoAcceso.Crear(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        _contratos.ListaContratos.Add(otro);
+        _evidencias.Add(Evidencia(otro.Id, _ana, "Ana Pérez"));
+        (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).PuedeEmitir.Should().BeTrue();
+        Credencial(_ana);
+
+        var fila = (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana);
+
+        (fila.PuedeEmitir, fila.PuedeRegenerar, fila.PuedeRevocar).Should().Be((false, false, true));
+    }
+
+    /// <summary>A-4: tras la baja del Centro, el panel no ofrece emitir ni regenerar, y sí revocar, como los comandos.</summary>
+    [Fact]
+    public async Task Con_el_Centro_dado_de_baja_el_panel_no_ofrece_emitir_ni_regenerar_y_si_revocar()
+    {
+        (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _luis).PuedeEmitir.Should().BeTrue("control antes de la baja");
+        Credencial(_ana);
+        (await Consultar())!.Trabajadores.Single(t => t.TrabajadorOrigenId == _ana).PuedeRegenerar.Should().BeTrue("control antes de la baja");
+        _contratos.CentrosDeBaja.Add(_centro);
+
+        var filas = (await Consultar())!.Trabajadores;
+
+        filas.Single(t => t.TrabajadorOrigenId == _luis).PuedeEmitir.Should().BeFalse();
+        var ana = filas.Single(t => t.TrabajadorOrigenId == _ana);
+        (ana.PuedeRegenerar, ana.PuedeRevocar).Should().Be((false, true));
+    }
+
+    [Fact]
     public async Task Sin_LeerInbound_responde_null_y_no_pide_otra_capacidad()
     {
         var autorizacion = new AutorizacionSolo(CapacidadInbound.GestionarInbound);
@@ -378,7 +409,7 @@ public class ObtenerCredencialesContratoAccesoQueryTests
     {
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
             Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
-            Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
+            Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<CredencialAcceso>> ListarDeLosTrabajadoresAsync(

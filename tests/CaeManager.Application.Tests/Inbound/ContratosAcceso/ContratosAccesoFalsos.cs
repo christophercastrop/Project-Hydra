@@ -142,6 +142,19 @@ public class ContratosAccesoQueryContextFalso : IContratosAccesoQueryContext
         }
     }
 
+    /// <summary>Centros dados de baja (A-4). Los demás Centros de los contratos sembrados están vigentes.</summary>
+    public HashSet<Guid> CentrosDeBaja { get; } = [];
+
+    public IQueryable<Guid> CentrosVigentes
+    {
+        get
+        {
+            AnotarLectura();
+            return new TestAsyncQueryable<Guid>(ListaContratos.Select(c => c.CentroId).Distinct()
+                .Where(id => !CentrosDeBaja.Contains(id)).ToList().AsQueryable());
+        }
+    }
+
     public List<ActividadContrato> ListaActividades { get; } = [];
 
     public List<RiesgoContrato> ListaRiesgos { get; } = [];

@@ -557,10 +557,11 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
             var esIdentidadAuditada = TiposDeIdentidadAuditados.ContainsKey(entrada.Entity.GetType());
             if (!esDominio && !esIdentidadAuditada) continue;
 
-            // Acción propia pedida por la entidad (p. ej. «Restaurado»): solo sustituye al genérico
-            // «Modificado»; Eliminado no se renombra y Creado solo con IAccionAuditoriaAlta, abajo. Se consume SIEMPRE, incluso si la entidad
-            // quedó sin cambios, para que la marca no sobreviva a este guardado y etiquete el siguiente.
-            var accionPropia = (entrada.Entity as IAccionAuditoriaPropia)?.ConsumirAccionAuditoria();
+            // Consumir todas las marcas incluso sin cambios, para que ninguna etiquete el siguiente guardado.
+            List<string>? accionesPropias = null;
+            if (entrada.Entity is IAccionAuditoriaPropia propia)
+                while (propia.ConsumirAccionAuditoria() is { } pendiente)
+                    (accionesPropias ??= []).Add(pendiente);
 
             if (entrada.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted)) continue;
 
@@ -571,9 +572,6 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
                 EntityState.Deleted => "Eliminado",
                 _ => "Desconocido"
             };
-
-            if (accionPropia is not null && entrada.State == EntityState.Modified)
-                accion = accionPropia;
 
             // Acción de alta pedida por la entidad (p. ej. «CredencialEmitida»): solo sustituye al genérico «Creado», y la
             // decide el estado de la entidad, no una marca (IAccionAuditoriaAlta). La fila sigue siendo la del alta entera.
@@ -623,8 +621,17 @@ public class AuditoriaInterceptor(IActorAuditoria actorAuditoria) : SaveChangesI
                     motivoEmision: entrada.State == EntityState.Added && entrada.Entity is ClaveApi clave ? clave.MotivoEmision : null)
                 : null;
 
-            registros.Add(new RegistroAuditoria(
-                entidadTipo, entidadId, accion, datosAntes, datosDespues,
+            // Las acciones encadenadas comparten el cambio persistido y el enmascarado. Sustituyen a «Modificado»,
+            // sin perder la emisión si la credencial también se dio de alta en este guardado.
+            if (entrada.State != EntityState.Modified || accionesPropias is null)
+                Registrar(accion);
+            if (accionesPropias is not null && (entrada.State == EntityState.Modified
+                || (entrada.State == EntityState.Added && entrada.Entity is IAccionAuditoriaAlta)))
+                foreach (var accionPropia in accionesPropias)
+                    Registrar(accionPropia);
+
+            void Registrar(string nombreAccion) => registros.Add(new RegistroAuditoria(
+                entidadTipo, entidadId, nombreAccion, datosAntes, datosDespues,
                 usuarioId: actor.UsuarioSimuladoId ?? actor.ActorRealUsuarioId,
                 tipoActor: tipoActor,
                 actorRealUsuarioId: actor.ActorRealUsuarioId,

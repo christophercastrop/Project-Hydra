@@ -7,6 +7,13 @@ public interface IContratosAccesoQueryContext
     IQueryable<ContratoAcceso> ContratosAcceso { get; }
 
     /// <summary>
+    /// Ids de los Centros del Tenant TCE del contexto que no están dados de baja, para componer en otra consulta del mismo
+    /// contexto (<c>CentrosVigentes.Contains(c.CentroId)</c>). Tras la baja lógica de un Centro, sus contratos de acceso ya no
+    /// permiten emitir ni regenerar la credencial (A-4, DECISION_LOG 2026-12-12; <c>SujetoAcreditable</c>).
+    /// </summary>
+    IQueryable<Guid> CentrosVigentes { get; }
+
+    /// <summary>
     /// Asignaciones individuales confirmadas y vigentes del Tenant TEC indicado en contratos del Tenant TCE del contexto firmado.
     /// Solo contratos <c>Activo</c> y vigentes hoy, como en la aptitud: uno Finalizado no da acceso ningún día, tampoco el de
     /// su cierre real (migración <c>AlineaCierreRealLecturasInboundConAptitud</c>). Centro y Trabajador acotan la lectura

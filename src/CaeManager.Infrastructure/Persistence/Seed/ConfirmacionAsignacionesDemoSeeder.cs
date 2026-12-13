@@ -17,16 +17,16 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// <para>
 /// <b>Por qué con bootstrap.</b> Las dos siembras escriben con el contexto de tráfico, y <c>cae_app_runtime</c> no tiene UPDATE
 /// sobre <c>Estado</c> ni sobre <c>DecididaEnUtc</c>: el Tenant TEC no puede confirmarse a sí mismo. La confirmación de
-/// producción es la función del Tenant TCE, que aún no existe. Se escribe con la identidad de bootstrap, que en Development, CI
+/// producción usa la función del Tenant TCE. La demo se escribe con la identidad de bootstrap, que en Development, CI
 /// y el servicio <c>migrador</c> de staging es <c>postgres</c>, como el marcador de <see cref="ParticipanteTecDemoSeeder"/>.
 /// </para>
 ///
 /// <para>
 /// <b>Lo que acota la excepción.</b> En el arranque, solo en Development y con la clave de una de las dos siembras; en staging,
 /// solo por el modo de línea de órdenes de <see cref="InboundDemoAdministrativa"/> (<see cref="ConfirmarAsignacionesSembradasAsync"/>). Solo los
-/// Tenants TEC de esas dos siembras, localizados por su nombre y con el marcador de datos de demo, dentro del
+/// Tenants TEC de cada lote activo (solo la demo en la vía administrativa), localizados por su nombre y con el marcador de datos de demo, dentro del
 /// <see cref="AmbitoTenantExplicito"/> de cada uno; si uno de esos nombres existe sin el marcador, falla sin escribir nada.
-/// Solo las asignaciones a un contrato del Tenant TCE de una de las dos siembras, localizado igual. Solo las asignaciones sin
+/// Solo las asignaciones a un contrato del Tenant TCE del mismo lote, localizado igual. Solo las asignaciones sin
 /// retirar y pendientes que llevan la marca de la
 /// siembra: fechadas a la medianoche UTC de un día anterior a hoy, que es como las fechan las dos siembras y nunca un Command
 /// (usa el instante real). Así una asignación pendiente que se cree a mano en la demo sigue pendiente para el Tenant TCE. Dos
@@ -35,16 +35,6 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// </summary>
 public static class ConfirmacionAsignacionesDemoSeeder
 {
-    private static readonly string[] NombresTenantsTec =
-    [
-        InboundDemoSeeder.NombreTenantMoncayo, InboundDemoSeeder.NombreTenantRibera, InboundDemoSeeder.NombreTenantSomontano,
-        InboundVolumenSeeder.NombreTenantTec1, InboundVolumenSeeder.NombreTenantTec2, InboundVolumenSeeder.NombreTenantTec3,
-        InboundVolumenSeeder.NombreTenantTec4, InboundVolumenSeeder.NombreTenantTec5, InboundVolumenSeeder.NombreTenantTec6,
-        InboundVolumenSeeder.NombreTenantTec7,
-    ];
-
-    private static readonly string[] NombresTenantsTce = [InboundDemoSeeder.NombreTenantTce, InboundVolumenSeeder.NombreTenantTce];
-
     public static async Task SeedAsync(
         CaeManagerDbContext dbContextBootstrap,
         IConfiguration configuration,
@@ -52,8 +42,9 @@ public static class ConfirmacionAsignacionesDemoSeeder
         ILogger logger,
         CancellationToken cancellationToken = default)
     {
-        if (!configuration.GetValue<bool>("DatosPrueba:Activo")
-            || !(configuration.GetValue<bool>(InboundDemoSeeder.ClaveConfiguracion) || configuration.GetValue<bool>(InboundVolumenSeeder.ClaveConfiguracion)))
+        var demo = InboundDemoSeeder.EstaActiva(configuration);
+        var volumen = InboundVolumenSeeder.EstaActiva(configuration);
+        if (!demo && !volumen)
             return;
 
         if (!entorno.IsDevelopment())
@@ -61,23 +52,32 @@ public static class ConfirmacionAsignacionesDemoSeeder
                 $"La siembra Inbound solo puede activarse en Development (entorno actual: {entorno.EnvironmentName}): " +
                 "la confirmación de sus asignaciones se escribe con el rol propietario.");
 
-        await ConfirmarAsignacionesSembradasAsync(dbContextBootstrap, logger, cancellationToken);
+        await ConfirmarAsignacionesSembradasAsync(dbContextBootstrap, logger, cancellationToken, demo, volumen);
     }
 
     /// <summary>
     /// La confirmación, SIN la guarda de Development: la llaman <see cref="SeedAsync"/>, después de su guarda, y la vía
     /// administrativa <see cref="InboundDemoAdministrativa"/>, solo desde su modo de línea de órdenes y con el contexto de
-    /// bootstrap del servicio <c>migrador</c>. Un Tenant de la lista que no exista se salta (la siembra de volumen puede no estar
-    /// activa); uno que exista sin el marcador de datos de demo no es de la siembra (podría ser real) y hace fallar la llamada
+    /// bootstrap del servicio <c>migrador</c>. Un Tenant del lote seleccionado que no exista se salta.
+    /// Uno que exista sin el marcador de datos de demo no es de la siembra (podría ser real) y hace fallar la llamada
     /// antes de escribir nada, como en <see cref="ParticipanteTecDemoSeeder"/>. Solo se confirman las asignaciones a un contrato
-    /// cuyo Tenant TCE es el de una de las dos siembras, localizado igual. Devuelve cuántas asignaciones ha confirmado esta
-    /// ejecución, para que la vía administrativa lo cuente como escritura.
+    /// cuyo Tenant TCE es el del mismo lote, localizado igual. Devuelve cuántas asignaciones ha confirmado esta
+    /// ejecución, para que la vía administrativa lo cuente como escritura. Una retirada o decisión concurrente cancela el
+    /// lote del Tenant TEC y detiene la siembra. Los lotes anteriores se conservan y se puede repetir la llamada.
     /// </summary>
     internal static async Task<int> ConfirmarAsignacionesSembradasAsync(
-        CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken)
+        CaeManagerDbContext dbContextBootstrap, ILogger logger, CancellationToken cancellationToken,
+        bool demo = true, bool volumen = false)
     {
+        var nombres = new List<string>();
+        if (demo)
+            nombres.AddRange(InboundDemoSeeder.NombresTenants);
+        if (volumen)
+            nombres.AddRange(InboundVolumenSeeder.NombresTenants);
+
+        // Validar todos los lotes solicitados antes de confirmar la primera asignación.
         var existentes = await dbContextBootstrap.Tenants
-            .Where(t => NombresTenantsTec.Contains(t.Nombre) || NombresTenantsTce.Contains(t.Nombre))
+            .Where(t => nombres.Contains(t.Nombre))
             .Select(t => new { t.Id, t.Nombre, t.DatosDemoCompletadosEnUtc })
             .ToListAsync(cancellationToken);
 
@@ -87,32 +87,49 @@ public static class ConfirmacionAsignacionesDemoSeeder
                 $"La confirmación de las asignaciones de la demostración Inbound no escribe en {string.Join(", ", sinMarcador)}: " +
                 "ya existen sin el marcador de datos de demo, así que no son de la siembra.");
 
-        var tenantsTec = existentes.Where(t => NombresTenantsTec.Contains(t.Nombre)).Select(t => t.Id).ToList();
-        var tenantsTce = existentes.Where(t => NombresTenantsTce.Contains(t.Nombre)).Select(t => t.Id).ToList();
+        var tenantsTec = existentes.Where(t => t.Nombre != InboundDemoSeeder.NombreTenantTce
+                                               && t.Nombre != InboundVolumenSeeder.NombreTenantTce);
         var hoy = DiaDeNegocio.Hoy().ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
 
         var confirmadas = 0;
-        foreach (var tenantId in tenantsTec)
+        foreach (var tec in tenantsTec)
         {
-            using (AmbitoTenantExplicito.Establecer(tenantId))
+            var nombreTce = InboundDemoSeeder.NombresTenants.Contains(tec.Nombre)
+                ? InboundDemoSeeder.NombreTenantTce
+                : InboundVolumenSeeder.NombreTenantTce;
+            var tenantsTce = existentes.Where(t => t.Nombre == nombreTce).Select(t => t.Id).ToList();
+            using (AmbitoTenantExplicito.Establecer(tec.Id))
             {
-                var pendientes = dbContextBootstrap.AsignacionesTrabajadorContratoAcceso
+                await using var lote = dbContextBootstrap.CrearContextoConfirmacionDemo();
+                var candidatas = await lote.AsignacionesTrabajadorContratoAcceso.AsTracking()
                     .Where(a => a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
                                 && a.RetiradaEnUtc == null && a.AsignadaEnUtc < hoy
-                                && tenantsTce.Contains(a.TenantTceId));
-                var candidatas = await pendientes
-                    .Select(a => new { a.Id, a.AsignadaEnUtc })
+                                && tenantsTce.Contains(a.TenantTceId))
                     .ToListAsync(cancellationToken);
-                var sembradas = candidatas.Where(a => a.AsignadaEnUtc.TimeOfDay == TimeSpan.Zero).Select(a => a.Id).ToList();
+                var sembradas = candidatas.Where(a => a.AsignadaEnUtc.TimeOfDay == TimeSpan.Zero).ToList();
                 if (sembradas.Count == 0)
                     continue;
 
-                // Una retirada o decisión entre la selección y el UPDATE deja la fila fuera también al escribir.
-                confirmadas += await pendientes
-                    .Where(a => sembradas.Contains(a.Id))
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(a => a.Estado, EstadoAsignacionTrabajadorContrato.Confirmada)
-                        .SetProperty(a => a.DecididaEnUtc, a => (DateTime?)a.AsignadaEnUtc), cancellationToken);
+                foreach (var asignacion in sembradas)
+                {
+                    var entrada = lote.Entry(asignacion);
+                    entrada.Property(a => a.Estado).CurrentValue = EstadoAsignacionTrabajadorContrato.Confirmada;
+                    entrada.Property(a => a.DecididaEnUtc).CurrentValue = asignacion.AsignadaEnUtc;
+                }
+
+                // EF comprueba los valores originales en cada UPDATE y revierte todo el guardado si falta una fila.
+                try
+                {
+                    await lote.SaveChangesAsync(cancellationToken);
+                    confirmadas += sembradas.Count;
+                }
+                catch (DbUpdateConcurrencyException ex)
+                {
+                    logger.LogWarning("Conflicto al confirmar las asignaciones de la demo Inbound. Quedan confirmadas {Confirmadas} de Tenants TEC anteriores.",
+                        confirmadas);
+                    var conflicto = ConcurrenciaOptimista.Conflicto("la asignación");
+                    throw new DbUpdateConcurrencyException($"{conflicto.Codigo}: {conflicto.Mensaje}", ex);
+                }
             }
         }
 

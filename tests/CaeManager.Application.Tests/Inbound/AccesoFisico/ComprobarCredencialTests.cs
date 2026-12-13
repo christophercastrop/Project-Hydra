@@ -497,6 +497,21 @@ public partial class ComprobarCredencialTests
         SinDatosDelTrabajador(traza, alterado);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Tras_la_baja_del_Centro_no_se_comprueba_la_credencial_aunque_siga_asignado(bool conCartera)
+    {
+        _asignaciones.CentroEliminado = _centro;
+        var puerta = conCartera
+            ? ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound)
+            : ConPuerta(CapacidadInbound.ControlarAcceso);
+
+        (await Comprobar(Token(), puerta)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+        _firmante.Verificaciones.Should().Be(0);
+        _trazas.Filas.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Sin_capacidad_o_fuera_del_Centro_asignado_no_hay_fila()
     {
@@ -664,7 +679,7 @@ public partial class ComprobarCredencialTests
     {
         public Task<Result<T>> ConVigenciaBloqueadaAsync<T>(
             Guid contratoId, Guid tenantOrigenId, Guid trabajadorId,
-            Func<Guid?, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
+            Func<Guid?, IReadOnlyCollection<Guid>, CancellationToken, Task<Result<T>>> operacion, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public List<CredencialAcceso> Filas { get; } = [];
@@ -697,6 +712,11 @@ public partial class ComprobarCredencialTests
 
     private sealed class AsignacionesFalsas : IUsuarioControlAccesoCentroRepository
     {
+        public Guid? CentroEliminado { get; set; }
+
+        public Task<bool> CentroVigenteAsync(Guid centroId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(centroId != CentroEliminado);
+
         public List<UsuarioControlAccesoCentro> Filas { get; } = [];
         public int Cambios { get; private set; }
 

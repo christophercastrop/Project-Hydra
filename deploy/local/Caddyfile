@@ -44,7 +44,7 @@
 #   esperó y respondió 200 en 2,05 s (antes de este cambio, 502 inmediato).
 #
 # Medido a mano el 2026-09-26 con caddy:2.11.4-alpine (el digest del compose
-# de entonces) en WSL. Con 2.11.7, la imagen de hoy, solo lo cubre en parte el
+# de entonces) en WSL. Con 2.11.9, la imagen de hoy, solo lo cubre en parte el
 # job borde-caddy de CI (deploy/caddy-borde.tests.sh): que caddy validate
 # acepta estas directivas y que el sitio arranca y llega al upstream; el
 # drenaje, la cookie y los WebSocket no se han vuelto a medir. Con stream_close_delay el WebSocket abierto sigue en la saliente tras
@@ -81,7 +81,10 @@
 # (lectura del código, no una medición): la lista de tipos por defecto, el
 # mínimo de 512 bytes, el Content-Encoding previo, no-transform y el
 # WebSocket no cambian; 2.11.7 añade que no recomprime un 206 y que vacía al
-# momento las respuestas incrementales y text/event-stream. Que la imagen
+# momento las respuestas incrementales y text/event-stream. De v2.11.7 a v2.11.9
+# (diff de encode leído el 2026-12-12): el no-transform de la PETICIÓN ya no impide
+# comprimir (el de la respuesta sí), añade Vary también a la respuesta sin
+# codificar y no emite un flujo comprimido vacío. Que la imagen
 # fijada carga este Caddyfile lo comprueba en cada run el job borde-caddy de
 # CI; qué comprime no lo mide. En resumen:
 # - Sin bloque `match`, solo los Content-Type de su lista por defecto (text/*,

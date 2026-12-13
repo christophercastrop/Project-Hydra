@@ -166,7 +166,7 @@ public sealed class LlaveroCredencialAcceso
     /// fichero: una emergencia posterior las borra todas y una ordinaria borra la retirada que nunca firmó, y si el
     /// <c>kid</c> ya no está el reintento no lo reconoce como relevado y vuelve a vaciar el llavero.
     /// </summary>
-    // shortcut: la emergencia corta también la salida con token (contradice O0-3 en ese caso), hasta que se decida la salida manual de portería sin token
+    // shortcut: la emergencia corta también la salida con token (contradice O0-3 en ese caso), completar cuando se implemente la salida manual auditada en portería (C-1 y C-2)
     public void RotarDeEmergencia(string? kidNuevo = null)
     {
         ExigirKidValido(kidNuevo);

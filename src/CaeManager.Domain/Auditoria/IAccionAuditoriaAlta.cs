@@ -7,10 +7,9 @@ namespace CaeManager.Domain.Auditoria;
 /// Actor real, Usuario simulado y vía de acceso: lo único que cambia es el nombre de la acción.
 ///
 /// <para>
-/// Es una interfaz aparte de <see cref="IAccionAuditoriaPropia"/> a propósito. Aquella es una marca transitoria que solo
-/// renombra un «Modificado», y una entidad que la ponga antes de su primer guardado (p. ej. un contrato al que se le
-/// fijan las condiciones en el mismo alta) sigue quedando como «Creado». Esta no es una marca: la acción sale del estado
-/// de la entidad, el interceptor solo la lee con la entidad en alta y <c>null</c> deja el «Creado».
+/// Si la entidad también implementa <see cref="IAccionAuditoriaPropia"/>, las acciones encadenadas antes del primer
+/// guardado se registran después del alta. Sin esta interfaz el alta sigue siendo solo «Creado» (p. ej. un contrato
+/// al que se le fijan las condiciones al crearlo). La acción de alta sale del estado de la entidad.
 /// </para>
 /// </summary>
 public interface IAccionAuditoriaAlta
