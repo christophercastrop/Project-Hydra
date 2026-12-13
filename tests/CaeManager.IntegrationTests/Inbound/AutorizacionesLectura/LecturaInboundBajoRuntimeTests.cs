@@ -23,6 +23,7 @@ using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Xunit;
@@ -471,6 +472,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                  {
                      () => lector.AutorizacionDelContratoAsync(_vigente.Id),
                      () => lector.DocumentosAutorizadosAsync(_vigente.Id),
+                     () => lector.DocumentosAutorizadosAsync([_vigente.Id]),
                      () => lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador),
                      () => contexto.Database.SqlQuery<int>($"""
                          SELECT 1 AS "Value" FROM public.app_inbound_bloquear_fechas_documento({_vigente.Id}, {_deTrabajador}, NULL)
@@ -1272,11 +1274,13 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         {
             var lector = new LectorDocumentosInboundEnBase(contexto);
             (await lector.DocumentosAutorizadosAsync(_vigente.Id)).Should().NotBeEmpty("control: la lectura se dio");
+            (await lector.DocumentosAutorizadosAsync([_vigente.Id])).Should().ContainKey(_vigente.Id);
             await lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador);
         }
 
         var accesos = await AccesosEnElTenantPropietarioAsync();
-        accesos.Should().HaveCount(2);
+        accesos.Select(a => a.Tipo).Should().BeEquivalentTo(
+            [TipoAccesoLecturaInbound.Listado, TipoAccesoLecturaInbound.Listado, TipoAccesoLecturaInbound.Apertura]);
         accesos.Should().AllSatisfy(a =>
         {
             a.TenantLectorId.Should().Be(_lector.Id, "el Tenant beneficiario sobre el que opera");
@@ -1297,6 +1301,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                  {
                      () => lector.AutorizacionDelContratoAsync(_vigente.Id),
                      () => lector.DocumentosAutorizadosAsync(_vigente.Id),
+                     () => lector.DocumentosAutorizadosAsync([_vigente.Id]),
                      () => lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador),
                      () => contexto.Database.SqlQuery<int>($"""
                          SELECT 1 AS "Value" FROM public.app_inbound_bloquear_fechas_documento({_vigente.Id}, {_deTrabajador}, NULL)
@@ -1324,6 +1329,7 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
         {
             (await lector.AutorizacionDelContratoAsync(contrato)).Should().BeNull(motivo);
             (await lector.DocumentosAutorizadosAsync(contrato)).Should().BeEmpty(motivo);
+            (await lector.DocumentosAutorizadosAsync([contrato])).Should().BeEmpty(motivo);
             (await lector.ArchivoAutorizadoAsync(contrato, _deTrabajador)).Should().BeNull(motivo);
         }
 
@@ -1366,6 +1372,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
                 (await lector.AutorizacionDelContratoAsync(_vigente.Id)).Should().NotBeNull("control: la consulta sin traza sí se permite");
                 await FluentActions.Awaiting(() => lector.DocumentosAutorizadosAsync(_vigente.Id))
                     .Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
+                await FluentActions.Awaiting(() => lector.DocumentosAutorizadosAsync([_vigente.Id]))
+                    .Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
                 await FluentActions.Awaiting(() => lector.ArchivoAutorizadoAsync(_vigente.Id, _deTrabajador))
                     .Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
                 await transaccion.RollbackAsync();
@@ -1375,6 +1383,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             {
                 await FluentActions.Awaiting(() => lector.DocumentosAutorizadosAsync(_vigente.Id))
                     .Should().ThrowAsync<InvalidOperationException>("también una transacción ambiental, en la que Npgsql se alista");
+                await FluentActions.Awaiting(() => lector.DocumentosAutorizadosAsync([_vigente.Id]))
+                    .Should().ThrowAsync<InvalidOperationException>().WithMessage("*transacción*");
             }
 
             (await lector.DocumentosAutorizadosAsync(_vigente.Id)).Should().NotBeEmpty("control: fuera de la transacción se lee");
@@ -2148,7 +2158,8 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
     // Sin usuario ni usuarioActual: identidad propietaria (siembra y lectura de control). Con cualquiera de los dos:
     // cae_app_runtime con contexto firmado, salvo con propietarioFirmado: identidad propietaria con el mismo contexto firmado,
     // para las funciones que aún no conceden EXECUTE a cae_app_runtime (app_inbound_perfiles_del_contrato hasta la PR 2b).
-    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, ICurrentUserService? usuarioActual = null, bool propietarioFirmado = false)
+    private CaeManagerDbContext Contexto(Guid tenantId, Guid? usuario = null, ICurrentUserService? usuarioActual = null,
+        bool propietarioFirmado = false, IInterceptor? interceptor = null, List<string>? consultas = null)
     {
         usuarioActual ??= usuario is { } id ? new CurrentUserServiceFalso(id, Roles.Administrador, tenantOrigenId: tenantId) : null;
         var tenant = new TenantActualAmbiental { TenantId = tenantId };
@@ -2156,6 +2167,11 @@ public partial class LecturaInboundBajoRuntimeTests : IAsyncLifetime
             usuarioActual is null || propietarioFirmado ? _cadena : BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena),
             n => n.MigrationsAssembly("CaeManager.Migrations.PostgreSQL"));
         opciones.AddInterceptors(new TenantSelladoInterceptor(tenant));
+        if (interceptor is not null)
+            opciones.AddInterceptors(interceptor);
+        if (consultas is not null)
+            opciones.LogTo((evento, _) => evento == RelationalEventId.CommandExecuted,
+                datos => consultas.Add(((CommandExecutedEventData)datos).Command.CommandText));
         if (usuarioActual is not null)
             opciones.AddInterceptors(new TenantRlsConnectionInterceptor(tenant, new SinTenantSeleccionado(),
                 usuarioActual, BaseDatosPostgresDePruebas.FirmanteContextoRls),
