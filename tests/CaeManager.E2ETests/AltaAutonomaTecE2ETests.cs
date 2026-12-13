@@ -9,32 +9,32 @@ public class AltaAutonomaTecE2ETests(WebAppFixtureAccesoFisico fixture)
     private const int EsperaMs = 30_000;
     private const string GestoraTce = "gestora.deltasur.inbound@caemanager.local";
     private const string Empresa = "Instalaciones Prueba Teruel E2E S.L.";
-    private const string Correo = "alta@instalaciones-teruel.example";
+    private const string CorreoAlta = "alta@montajes-prueba.example";
     private const string Centro = "Centro de cross-docking Teruel";
     private static readonly string Cif = Ayudas.GenerarCifValido(8_391_407);
 
     [Fact]
-    public async Task Con_el_envio_cerrado_la_invitacion_se_puede_reintentar_y_el_alta_publica_guarda_los_datos_de_la_Empresa_sin_Tenant()
+    public async Task Con_el_envio_cerrado_fallan_la_invitacion_y_su_reintento_y_el_registro_autonomo_independiente_guarda_la_solicitud()
     {
         await using var contextoTce = await fixture.Browser.NewContextAsync();
         var gestora = await contextoTce.NewPageAsync();
         await Ayudas.IniciarSesionAsync(gestora, fixture.BaseUrl, GestoraTce, Ayudas.ContrasenaUsuariosPrueba);
-        await DarDeAltaContratoAsync(gestora);
-        await SolicitarInvitacionAsync(gestora);
-
-        // B-08 usa el canal general de correo. Su enlace público es /alta, sin token de invitación.
-        await using var contextoInvitada = await fixture.Browser.NewContextAsync();
-        var invitada = await contextoInvitada.NewPageAsync();
-        await VerificarCorreoAsync(invitada);
-        await GuardarDatosDeLaEmpresaAsync(invitada);
+        var contrato = await DarDeAltaContratoAsync(gestora);
+        await SolicitarYReintentarInvitacionAsync(gestora, contrato);
 
         await Ayudas.NavegarYEsperarAsync(gestora, gestora.Url);
         var vinculo = gestora.Locator("[data-pieza=vinculo-contrato]");
         await Expect(vinculo).ToContainTextAsync(Cif, new() { Timeout = EsperaMs });
         await Expect(vinculo).ToContainTextAsync("Sin vincular", new() { Timeout = EsperaMs });
+
+        // El registro autónomo empieza en /alta, sin token de invitación y con datos de otra Empresa.
+        await using var contextoAlta = await fixture.Browser.NewContextAsync();
+        var solicitante = await contextoAlta.NewPageAsync();
+        await VerificarCorreoAsync(solicitante);
+        await GuardarDatosDeLaEmpresaAsync(solicitante);
     }
 
-    private async Task DarDeAltaContratoAsync(IPage gestora)
+    private async Task<string> DarDeAltaContratoAsync(IPage gestora)
     {
         await Ayudas.NavegarYEsperarAsync(gestora, $"{fixture.BaseUrl}/inbound/contratos");
         await gestora.Locator("[data-keytip-contenedor=N]").GetByRole(AriaRole.Button, new() { Name = "Dar de alta", Exact = true }).ClickAsync();
@@ -45,7 +45,7 @@ public class AltaAutonomaTecE2ETests(WebAppFixtureAccesoFisico fixture)
         // El alta de la Empresa contratista avanza directamente al paso del Centro.
         var contacto = alta.Locator("[data-pieza=contacto-contratista]");
         await contacto.GetByLabel("Nombre y apellidos").FillAsync("Elena Prueba Teruel");
-        await contacto.GetByLabel("Correo").FillAsync(Correo);
+        await contacto.GetByLabel("Correo").FillAsync("alta@instalaciones-teruel.example");
         await alta.GetByRole(AriaRole.Button, new() { Name = "Dar de alta Empresa contratista", Exact = true }).ClickAsync();
         await alta.GetByLabel("Centro", new() { Exact = true }).SelectOptionAsync(
             new SelectOptionValue { Label = $"{Centro} · Logística Delta Sur S.A." });
@@ -60,57 +60,89 @@ public class AltaAutonomaTecE2ETests(WebAppFixtureAccesoFisico fixture)
         await Expect(fila).ToContainTextAsync(Cif, new() { Timeout = EsperaMs });
         await Expect(fila).ToContainTextAsync(Centro, new() { Timeout = EsperaMs });
         await Expect(fila.GetByRole(AriaRole.Cell, new() { Name = "Activo", Exact = true })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        var contrato = await fila.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el identificador del contrato.");
         await fila.GetByRole(AriaRole.Link, new() { Name = Empresa, Exact = true }).ClickAsync();
+        return contrato;
     }
 
-    private static async Task SolicitarInvitacionAsync(IPage gestora)
+    private async Task SolicitarYReintentarInvitacionAsync(IPage gestora, string contrato)
     {
-        const string enviar = "Enviar invitación al alta";
         var invitacion = gestora.Locator("[data-pieza=invitacion-alta]");
-        await invitacion.GetByRole(AriaRole.Button, new() { Name = enviar, Exact = true }).ClickAsync();
         var confirmacion = gestora.GetByRole(AriaRole.Dialog);
-        await Expect(confirmacion).ToContainTextAsync(Empresa, new() { Timeout = EsperaMs });
-        await confirmacion.GetByRole(AriaRole.Button, new() { Name = enviar, Exact = true }).ClickAsync();
-        await Expect(invitacion.GetByRole(AriaRole.Status)).ToHaveTextAsync(
-            "No se ha podido enviar la invitación al alta.", new() { Timeout = EsperaMs });
-        await Expect(invitacion.GetByRole(AriaRole.Button, new() { Name = "Reintentar el envío de la invitación" }))
-            .ToBeEnabledAsync(new() { Timeout = EsperaMs });
+        await IntentarAsync("Enviar invitación al alta", "1");
+        await IntentarAsync("Reintentar el envío de la invitación", "2");
+
+        async Task IntentarAsync(string accion, string intentos)
+        {
+            await invitacion.GetByRole(AriaRole.Button, new() { Name = accion, Exact = true }).ClickAsync();
+            await Expect(confirmacion).ToContainTextAsync(Empresa, new() { Timeout = EsperaMs });
+            await confirmacion.GetByRole(AriaRole.Button, new() { Name = accion, Exact = true }).ClickAsync();
+            await Expect(confirmacion).ToBeHiddenAsync(new() { Timeout = EsperaMs });
+            await Expect(invitacion.GetByRole(AriaRole.Status)).ToHaveTextAsync(
+                "No se ha podido enviar la invitación al alta.", new() { Timeout = EsperaMs });
+            // El aviso es idéntico tras ambos fallos. El contador distingue el reintento de un botón sin efecto.
+            Assert.Equal(intentos, await fixture.LeerValorSqlAsync("""
+                SELECT "Intentos" FROM "InvitacionesAltaTecInbound"
+                WHERE "ContratoAccesoId" = CAST(@contrato AS uuid) AND "Estado" = 'Fallida'
+                """, ("contrato", contrato)));
+        }
     }
 
-    private async Task VerificarCorreoAsync(IPage invitada)
+    private async Task VerificarCorreoAsync(IPage solicitante)
     {
-        await invitada.GotoAsync($"{fixture.BaseUrl}/alta");
-        await invitada.GetByLabel("Correo profesional").FillAsync(Correo);
-        await invitada.GetByLabel("Contraseña").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
-        await Expect(invitada.Locator("[data-reto-estado]")).ToHaveTextAsync("Comprobación completada.", new() { Timeout = EsperaMs });
+        await solicitante.GotoAsync($"{fixture.BaseUrl}/alta");
+        await solicitante.GetByLabel("Correo profesional").FillAsync(CorreoAlta);
+        await solicitante.GetByLabel("Contraseña").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
+        await Expect(solicitante.Locator("[data-reto-estado]")).ToHaveTextAsync("Comprobación completada.", new() { Timeout = EsperaMs });
 
-        var html = await SolicitarYRecibirCorreoAsync(invitada);
-        Assert.True(html.Contains($"<!-- Para: {Correo} -->", StringComparison.Ordinal), "El correo no va dirigido a la persona invitada.");
-        await invitada.SetContentAsync(html);
-        var enlace = invitada.GetByRole(AriaRole.Link, new() { Name = "Confirmar mi correo", Exact = true });
+        var html = await SolicitarYRecibirCorreoAsync(solicitante);
+        Assert.True(html.Contains($"<!-- Para: {CorreoAlta} -->", StringComparison.Ordinal), "El correo no va dirigido a la solicitante.");
+        await solicitante.SetContentAsync(html);
+        var enlace = solicitante.GetByRole(AriaRole.Link, new() { Name = "Confirmar mi correo", Exact = true });
         var destino = await enlace.GetAttributeAsync("href");
         Assert.True(destino?.StartsWith($"{fixture.BaseUrl}/alta/verificar?token=", StringComparison.Ordinal),
             "El enlace de verificación debe apuntar a la aplicación local.");
         await enlace.ClickAsync();
-        await invitada.GetByLabel("Contraseña").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
-        await invitada.GetByRole(AriaRole.Button, new() { Name = "Confirmar mi correo" }).ClickAsync();
-        await Expect(invitada).ToHaveURLAsync($"{fixture.BaseUrl}/alta/organizacion", new() { Timeout = EsperaMs });
+        await solicitante.GetByLabel("Contraseña").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
+        await solicitante.GetByRole(AriaRole.Button, new() { Name = "Confirmar mi correo" }).ClickAsync();
+        await Expect(solicitante).ToHaveURLAsync($"{fixture.BaseUrl}/alta/organizacion", new() { Timeout = EsperaMs });
     }
 
-    private async Task<string> SolicitarYRecibirCorreoAsync(IPage invitada)
+    private async Task<string> SolicitarYRecibirCorreoAsync(IPage solicitante)
     {
-        // La cola escribe el correo en segundo plano. Se observa el buzón antes del POST para no perder la entrega.
         var buzon = Directory.CreateDirectory(fixture.BuzonAlta);
+        using var plazo = new CancellationTokenSource();
         try
         {
-            using var observador = new FileSystemWatcher(buzon.FullName, "*.html") { NotifyFilter = NotifyFilters.LastWrite };
-            var escrito = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-            observador.Changed += (_, cambio) => escrito.TrySetResult(cambio.FullPath);
-            observador.EnableRaisingEvents = true;
-            await invitada.GetByRole(AriaRole.Button, new() { Name = "Crear cuenta", Exact = true }).ClickAsync();
-            await Expect(invitada.GetByRole(AriaRole.Heading, new() { Name = "Revisa tu correo" })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
-            var ruta = await escrito.Task.WaitAsync(TimeSpan.FromMilliseconds(EsperaMs));
-            return await File.ReadAllTextAsync(ruta);
+            await solicitante.GetByRole(AriaRole.Button, new() { Name = "Crear cuenta", Exact = true }).ClickAsync();
+            await Expect(solicitante.GetByRole(AriaRole.Heading, new() { Name = "Revisa tu correo" })).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+
+            // El remitente de desarrollo escribe directamente en el .html. Puede aparecer antes de cerrarse.
+            plazo.CancelAfter(EsperaMs);
+            using var sondeo = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+            while (true)
+            {
+                await sondeo.WaitForNextTickAsync(plazo.Token);
+                foreach (var correo in buzon.EnumerateFiles("*.html"))
+                {
+                    try
+                    {
+                        using var lector = new StreamReader(correo.Open(FileMode.Open, FileAccess.Read, FileShare.None));
+                        var html = await lector.ReadToEndAsync(plazo.Token);
+                        if (html.Contains("Confirmar mi correo</a>", StringComparison.Ordinal)
+                            && html.EndsWith("no se crea nada.</p>", StringComparison.Ordinal))
+                            return html;
+                    }
+                    catch (IOException)
+                    {
+                        // El escritor aún puede tener abierto el fichero.
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException ex) when (plazo.IsCancellationRequested)
+        {
+            throw new TimeoutException("No se recibió el correo de verificación completo.", ex);
         }
         finally
         {
@@ -120,19 +152,29 @@ public class AltaAutonomaTecE2ETests(WebAppFixtureAccesoFisico fixture)
         }
     }
 
-    private async Task GuardarDatosDeLaEmpresaAsync(IPage invitada)
+    private async Task GuardarDatosDeLaEmpresaAsync(IPage solicitante)
     {
-        await invitada.GetByLabel("Razón social").FillAsync(Empresa);
-        await invitada.GetByLabel("CIF o NIF").FillAsync(Cif);
-        await invitada.GetByLabel("Domicilio fiscal").FillAsync("Calle de Prueba 14, Teruel");
-        await invitada.GetByLabel("Trabajadores activos").SelectOptionAsync(new SelectOptionValue { Label = "De 1 a 10" });
-        await invitada.GetByRole(AriaRole.Checkbox, new() { Name = "Declaro que represento a esta organización" }).CheckAsync();
-        await invitada.GetByRole(AriaRole.Button, new() { Name = "Continuar" }).ClickAsync();
+        const string razonSocial = "Montajes Prueba E2E S.L.";
+        const string domicilio = "Calle de Prueba 14, Teruel";
+        var cifAlta = Ayudas.GenerarCifValido(8_391_408);
+        await solicitante.GetByLabel("Razón social").FillAsync(razonSocial);
+        await solicitante.GetByLabel("CIF o NIF").FillAsync(cifAlta);
+        await solicitante.GetByLabel("Domicilio fiscal").FillAsync(domicilio);
+        await solicitante.GetByLabel("Trabajadores activos").SelectOptionAsync(new SelectOptionValue { Label = "De 1 a 10" });
+        await solicitante.GetByRole(AriaRole.Checkbox, new() { Name = "Declaro que represento a esta organización" }).CheckAsync();
+        await solicitante.GetByRole(AriaRole.Button, new() { Name = "Continuar" }).ClickAsync();
 
         // El último paso disponible deja la Solicitud de alta en DatosCompletos. Todavía no hay cuenta activa.
-        var guardados = invitada.GetByRole(AriaRole.Heading, new() { Name = "Datos guardados", Exact = true });
+        var guardados = solicitante.GetByRole(AriaRole.Heading, new() { Name = "Datos guardados", Exact = true });
         await Expect(guardados).ToBeVisibleAsync(new() { Timeout = EsperaMs });
-        await invitada.GotoAsync($"{fixture.BaseUrl}/alta/organizacion");
+        await solicitante.GotoAsync($"{fixture.BaseUrl}/alta/organizacion");
         await Expect(guardados).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+
+        // Al volver solo se muestra el estado. Los valores de la Solicitud de alta no se muestran en la ficha del contrato.
+        Assert.Equal("1", await fixture.LeerValorSqlAsync("""
+            SELECT count(*) FROM "SolicitudesAlta"
+            WHERE "Correo" = @correo AND "Estado" = 'DatosCompletos' AND "TenantIdCreado" IS NULL
+              AND "RazonSocial" = @razon AND "CifNif" = @cif AND "DomicilioFiscal" = @domicilio AND "Tramo" = 'De1A10'
+            """, ("correo", CorreoAlta), ("razon", razonSocial), ("cif", cifAlta), ("domicilio", domicilio)));
     }
 }
