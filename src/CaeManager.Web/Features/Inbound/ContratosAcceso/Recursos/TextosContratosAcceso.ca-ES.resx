@@ -1327,7 +1327,7 @@
     <value>Historial de compliment del contracte</value>
   </data>
   <data name="HistorialAviso" xml:space="preserve">
-    <value>Cada Participació conserva la valoració del contracte complet. L’últim estat registrat en un dia tancat no es recalcula i pot no coincidir amb l’informe actual, que només compta els Treballadors confirmats amb assignació vigent.</value>
+    <value>Cada Participació conserva la valoració del contracte complet. L’últim estat registrat en un dia tancat no es recalcula i pot no coincidir amb l’informe actual, que només compta els Treballadors confirmats amb assignació vigent. Un canvi amb data passada, com ara una retirada, s’anota el dia en què es processa. Fins aleshores, la consulta d’avui pot mostrar l’estat anterior.</value>
   </data>
   <data name="HistorialAvisoInclusiones" xml:space="preserve">
     <value>La llista també mostra els tipus de document afegits al contracte, encara que la inclusió no fos vigent en la data triada.</value>

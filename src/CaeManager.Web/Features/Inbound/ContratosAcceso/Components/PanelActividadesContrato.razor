@@ -47,7 +47,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @for (var i = 0; i < Contrato.Actividades.Count; i++)
+                        @foreach (var i in Enumerable.Range(0, Contrato.Actividades.Count))
                         {
                             var fila = Contrato.Actividades[i];
                             var nombre = Nombre(fila, i + 1);

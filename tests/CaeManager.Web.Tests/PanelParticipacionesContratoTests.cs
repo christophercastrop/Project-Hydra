@@ -1235,7 +1235,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         _mediador.NombresPorParticipacion[retirada.Id] = "Andamios";
         var cut = await AbrirAsync([_primera, retirada]);
         await PulsarAsync(cut, "Abrir consulta del historial", Historial);
-        cut.Find(Historial).TextContent.Should().Contain("contrato completo").And.Contain("no se recalcula")
+        cut.Find(Historial).TextContent.Should().Contain("contrato completo").And.Contain("no se recalcula").And.Contain("se anota el día en que se procesa")
             .And.Contain("puede no coincidir con el informe actual")
             .And.Contain("solo cuenta a los Trabajadores confirmados con asignación vigente")
             .And.Contain("Andamios · Retirada");
