@@ -163,6 +163,29 @@ public partial class ConfigurarPlantillaEditorGen2Tests
         _presupuesto.Reservado.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("   ", null)]
+    [InlineData("  Anexo II  ", "  Anexo II  ")]
+    public async Task La_descripcion_conserva_los_espacios_al_escribir_y_solo_se_envia_nula_si_esta_en_blanco(
+        string texto, string? descripcionEsperada)
+    {
+        var mediador = new MediatorFalso
+        {
+            Retener = p => p is CrearPlantillaDocumentoCommand ? Task.FromResult<object>(Creada()) : null
+        };
+        var cut = RenderizarAlta(mediador);
+        await ElegirArchivoAsync(cut, Pdf());
+        CompletarAlta(cut);
+
+        await cut.Find(".editor-plantilla-alta textarea").InputAsync(texto);
+        cut.FindComponent<CampoTextarea>().Instance.Valor.Should().Be(texto);
+
+        await Boton(cut, "Crear y configurar campos").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+
+        mediador.Enviadas.OfType<CrearPlantillaDocumentoCommand>().Should().ContainSingle()
+            .Which.Descripcion.Should().Be(descripcionEsperada);
+    }
+
     [Fact]
     public async Task Crear_suelta_la_reserva_del_PDF_antes_de_guardar_para_no_esperar_a_su_propia_pagina_y_no_retiene_nada_despues()
     {

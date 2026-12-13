@@ -175,6 +175,7 @@ namespace CaeManager.Architecture.Tests
             // carné y quedan excluidos del encargo no pleno como el resto del área AutorizacionesLectura.
             "ObtenerIngresosTecQuery",
             "ObtenerLineasWhatsAppQuery",
+            "ObtenerPerfilTrabajadorQuery",
             "ObtenerQuienLeeQuery",
             "ObtenerRegistroAuditoriaPorIdQuery",
             // Demo Inbound P1: los Requerimientos del Tenant TEC son AutorizacionesLectura, como el resto de la carpeta.

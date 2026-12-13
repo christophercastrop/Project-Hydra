@@ -1,9 +1,13 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Validacion;
+using CaeManager.Web.Features.Inbound.Validacion.Components;
 using CaeManager.Web.Features.Inbound.Validacion.Pages;
+using CaeManager.Web.Features.Inbound.Validacion.Recursos;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Tests;
 
@@ -79,6 +83,75 @@ public class ValidacionInboundTests : BunitContext
         cut.Markup.Should().Contain("Los 2 Centros");
         cut.Markup.Should().Contain("2 documentos").And.Contain("1 documento");
         cut.FindAll("button").Count(b => b.TextContent.Trim() == "Empezar a validar").Should().Be(3, "uno en la cabecera y uno por grupo");
+    }
+
+    [Fact]
+    public void La_cola_en_catalan_traduce_la_lectura_y_el_grupo_sin_cambiar_su_clave()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            var una = Fila(IdA, "Aptitud", "Ana", "Montajes", ResultadoLectura.SinDetectar, 1);
+            var dos = Fila(IdB, "Aptitud", "Luis", "Montajes", ResultadoLectura.ConError, 2);
+            _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(una, dos));
+
+            var cut = Render<DocumentosPorValidar>();
+            var casilla = CasillaDe(cut, "Ana");
+            casilla.HasAttribute("disabled").Should().BeTrue();
+            casilla.GetAttribute("title").Should().Be("Només es validen per lots els documents amb el resultat «Tot correcte» en la lectura amb IA.");
+            cut.Find("[data-estado='MenosDe24h']").TextContent.Should().Contain("Menys de 24 h");
+            cut.Find("[data-estado='UnoATresDias']").TextContent.Should().Contain("D'1 a 3 dies");
+            cut.Find("[data-estado='MasDeTresDias']").TextContent.Should().Contain("Més de 3 dies");
+            cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per requeriment, després per Empresa contractista i per ordre de pujada");
+
+            cut.FindAll(".dpv-agrupar-opcion").Single(b => b.TextContent.Trim() == "Entitat").Click();
+
+            cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per Entitat, després per requeriment, Empresa contractista i ordre de pujada");
+            cut.Find(".dpv-grupo-cabecera strong").TextContent.Should().Be("Treballadors");
+            cut.Markup.Should().Contain("! 1 sense detectar").And.Contain("✕ 2 dades amb error");
+            LogicaValidacionInbound.Agrupar([una, dos], AgrupacionCola.Entidad).Single().Titulo.Should().Be("Trabajadores");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task El_aviso_de_deshacer_sigue_en_catalan_en_el_segundo_tic()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            var cut = Render<AvisoDeshacer>(p => p.Add(a => a.Mensaje, "OK")
+                .Add(a => a.Segundos, 2).Add(a => a.Intervalo, TimeSpan.FromMilliseconds(30)));
+
+            await cut.WaitForAssertionAsync(() => cut.Find("button").TextContent.Trim().Should().Be("Desfer (0 s)"));
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Theory]
+    [InlineData("es-ES", "Deshacer (10 s)")]
+    [InlineData("ca-ES", "Desfer (10 s)")]
+    public void El_aviso_de_deshacer_mantiene_el_tiempo_en_ambos_idiomas(string cultura, string esperado)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(cultura);
+            var cut = Render<AvisoDeshacer>(p => p.Add(a => a.Mensaje, "OK").Add(a => a.Intervalo, TimeSpan.FromMinutes(1)));
+            cut.Find("button").TextContent.Trim().Should().Be(esperado);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
     }
 
     [Fact]
@@ -258,6 +331,38 @@ public class ValidacionInboundTests : BunitContext
     // ---------------------------------------------------------------- Reglas puras
 
     [Fact]
+    public void La_vigencia_y_el_resultado_de_la_lectura_con_IA_se_traducen_al_catalan()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            var textos = Services.GetRequiredService<IStringLocalizer<TextosValidacionInbound>>();
+
+            LogicaValidacionInbound.TextoVigencia(1, textos).Should().Be("1 mes");
+            // «1 mes» coincide en los dos idiomas. La clave distingue el recurso de un literal.
+            LogicaValidacionInbound.TextoVigencia(1, new TextosEco()).Should().Be("VigenciaUnMes");
+            LogicaValidacionInbound.TextoVigencia(6, textos).Should().Be("6 mesos");
+            LogicaValidacionInbound.TextoVigencia(12, textos).Should().Be("1 any");
+            LogicaValidacionInbound.TextoVigencia(24, textos).Should().Be("2 anys");
+            LogicaValidacionInbound.TextoIa(ResultadoLectura.Correcto, textos).Should().Be("Correcte");
+            LogicaValidacionInbound.TextoIa(ResultadoLectura.ConError, textos).Should().Be("Amb error");
+            LogicaValidacionInbound.TextoIa(ResultadoLectura.SinDetectar, textos).Should().Be("No detectat");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    private sealed class TextosEco : IStringLocalizer<TextosValidacionInbound>
+    {
+        public LocalizedString this[string name] => new(name, name);
+        public LocalizedString this[string name, params object[] arguments] => new(name, name);
+        public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
+    }
+
+    [Fact]
     public void La_cola_se_ordena_por_requerimiento_empresa_y_subida()
     {
         var viejo = Fila(IdA, "Formación PRL", "A", "Obras Duero", ResultadoLectura.Correcto) with { SubidoUtc = DateTime.UtcNow.AddDays(-5) };
@@ -270,9 +375,10 @@ public class ValidacionInboundTests : BunitContext
     [Fact]
     public void Solo_entra_en_lote_lo_que_sale_todo_correcto_y_no_es_de_un_tipo_excluido()
     {
-        LogicaValidacionInbound.MotivoNoLote(Fila(IdA, "x", "t", "e", ResultadoLectura.Correcto)).Should().BeNull();
-        LogicaValidacionInbound.MotivoNoLote(Fila(IdA, "x", "t", "e", ResultadoLectura.SinDetectar, 1)).Should().NotBeNull();
-        LogicaValidacionInbound.MotivoNoLote(Fila(IdA, "x", "t", "e", ResultadoLectura.Correcto, exclusion: "maquinaria")).Should().Contain("maquinaria");
+        var textos = Services.GetRequiredService<IStringLocalizer<TextosValidacionInbound>>();
+        LogicaValidacionInbound.MotivoNoLote(Fila(IdA, "x", "t", "e", ResultadoLectura.Correcto), textos).Should().BeNull();
+        LogicaValidacionInbound.MotivoNoLote(Fila(IdA, "x", "t", "e", ResultadoLectura.SinDetectar, 1), textos).Should().NotBeNull();
+        LogicaValidacionInbound.MotivoNoLote(Fila(IdA, "x", "t", "e", ResultadoLectura.Correcto, exclusion: "maquinaria"), textos).Should().Contain("maquinaria");
         LogicaValidacionInbound.MuestraParaRevision(11, 5).Should().Be(3);
     }
 
