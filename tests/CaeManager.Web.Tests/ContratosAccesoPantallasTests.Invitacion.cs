@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
+using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
@@ -55,7 +56,7 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
-    public async Task Si_la_relectura_no_esta_disponible_se_retiran_el_estado_el_aviso_y_el_reintento()
+    public async Task Tras_un_envio_fallido_sin_estado_disponible_solo_se_muestra_el_aviso_neutro()
     {
         var mediador = ConInvitacion(new(EstadoInvitacionAltaTecInbound.Fallida, Guid.NewGuid(), false, true, Habilitada: true));
         mediador.InvitarAsync = _ => Task.FromResult(Result.Fallo(Error.Crear("CotejoCif.LimiteSuperado", "interno")));
@@ -65,8 +66,11 @@ public partial class ContratosAccesoPantallasTests
 
         await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
 
+        mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Should().ContainSingle();
         mediador.Enviadas.OfType<ObtenerEstadoInvitacionAltaTecQuery>().Should().HaveCount(2);
-        cut.FindAll(Invitacion).Should().BeEmpty();
+        cut.Find($"{Invitacion} [role=alert]").TextContent.Should().Be("El envío de invitaciones no está disponible para este contrato.");
+        cut.FindAll($"{Invitacion} [role=status]").Should().BeEmpty();
+        cut.FindAll($"{Invitacion} button").Should().BeEmpty();
         cut.FindAll("[role=dialog]").Should().BeEmpty();
     }
 
@@ -275,21 +279,31 @@ public partial class ContratosAccesoPantallasTests
     {
         var anterior = SinVincular();
         var otro = anterior with { Id = Guid.NewGuid(), Version = Guid.NewGuid() };
-        var lectura = Task.FromResult<ContratoAccesoDto?>(anterior);
+        var recargaIniciada = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<ContratoAccesoDto?>? recarga = null;
         var mediador = new MediadorDePrueba
         {
-            LeerContratoAsync = id => id == ContratoId ? lectura : Task.FromResult<ContratoAccesoDto?>(otro),
+            LeerContratoAsync = id =>
+            {
+                if (id != ContratoId) return Task.FromResult<ContratoAccesoDto?>(otro);
+                if (recarga is null) return Task.FromResult<ContratoAccesoDto?>(anterior);
+                recargaIniciada.TrySetResult();
+                return recarga.Task;
+            },
             LeerInvitacionAsync = _ => Task.FromResult<EstadoInvitacionAltaTecDto?>(new(null, null, false, true, Habilitada: true)),
             RespuestaVinculo = Result.Fallo(Error.Crear("X.Interno", "Error de vinculación")),
         };
         var cut = DetalleSinVincular(mediador);
         await AbrirVincularAsync(cut);
-        var recarga = new TaskCompletionSource<ContratoAccesoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lectura = recarga.Task;
+        cut.WaitForAssertion(() => PrincipalDelDialogo(cut).HasAttribute("disabled").Should().BeFalse());
+        recarga = new TaskCompletionSource<ContratoAccesoDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var vinculo = PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
         try
         {
-            cut.WaitForAssertion(() => mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2));
+            // El mediador registra la consulta tras Task.Yield y no hay otro render hasta que se libera la recarga.
+            await recargaIniciada.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle();
+            mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Select(q => q.Id).Should().Equal(ContratoId, ContratoId);
             cut.Render(p => p.Add(c => c.Id, otro.Id));
             cut.WaitForAssertion(() => cut.Find($"{Invitacion} button"));
             cut.FindAll("[role=dialog]").Should().BeEmpty();
@@ -328,7 +342,9 @@ public partial class ContratosAccesoPantallasTests
 
         mediador.Enviadas.OfType<InvitarAlAltaTecCommand>().Select(c => c.VersionInvitacionParaReintento)
             .Should().Equal((Guid?)null, version);
-        cut.FindAll(Invitacion).Should().BeEmpty();
+        cut.Find($"{Invitacion} [role=alert]").TextContent.Should().Contain("no está disponible");
+        cut.FindAll($"{Invitacion} [role=status]").Should().BeEmpty();
+        cut.FindAll($"{Invitacion} button").Should().BeEmpty();
     }
 
     [Fact]

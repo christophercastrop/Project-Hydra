@@ -81,6 +81,7 @@ public partial class ContratoAccesoDetalle
     private bool _puedeEscribir;
     private EstadoInvitacionAltaTecDto? _invitacion;
     private string? _avisoInvitacion;
+    private bool _envioSinEstado;
     private bool _editandoCondiciones;
     private bool _editandoFinYNotas;
     private bool _editarYaAbierto;
@@ -278,7 +279,7 @@ public partial class ContratoAccesoDetalle
 
     private Task ActualizarTrabajadoresAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: false);
 
-    private async Task CargarFichaAsync(Guid contratoId, bool mostrarEsqueleto, string? avisoInvitacion = null)
+    private async Task CargarFichaAsync(Guid contratoId, bool mostrarEsqueleto, string? codigoFalloEnvio = null)
     {
         if (Id != contratoId) return;
         var lectura = ++_lecturaFicha;
@@ -289,6 +290,7 @@ public partial class ContratoAccesoDetalle
         }
         _invitacion = null;
         _avisoInvitacion = null;
+        _envioSinEstado = false;
         // Mientras se relee la ficha, las filas visibles pueden ser anteriores a la decisión.
         _asignacionesReleidas = false;
         _cargando = mostrarEsqueleto;
@@ -321,7 +323,14 @@ public partial class ContratoAccesoDetalle
                     var invitacion = await Mediator.Send(new ObtenerEstadoInvitacionAltaTecQuery(contrato.Id));
                     if (lectura != _lecturaFicha) return;
                     _invitacion = invitacion;
-                    _avisoInvitacion = invitacion is null ? null : avisoInvitacion;
+                    _envioSinEstado = invitacion is null && codigoFalloEnvio is not null;
+                    _avisoInvitacion = codigoFalloEnvio switch
+                    {
+                        null => null,
+                        _ when _envioSinEstado => Textos["InvNoDisponible"].Value,
+                        "Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada" => null,
+                        _ => Textos["InvErrorEnvio"].Value,
+                    };
                 }
                 catch (Exception)
                 {
@@ -538,9 +547,7 @@ public partial class ContratoAccesoDetalle
         }
 
         // El cotejo nunca se describe por su resultado. La relectura decide si cabe un reintento y con qué versión.
-        var mostrarError = resultado.EsFallido && resultado.Error.Codigo is not
-            ("Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada");
-        await CargarFichaAsync(contratoId, mostrarEsqueleto: true, avisoInvitacion: mostrarError ? Textos["InvErrorEnvio"].Value : null);
+        await CargarFichaAsync(contratoId, mostrarEsqueleto: true, codigoFalloEnvio: resultado.EsFallido ? resultado.Error.Codigo : null);
     }
 
     private async Task ConfirmarAccionAsync()

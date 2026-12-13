@@ -308,9 +308,9 @@
                 <div class="ra-correo">
                     <div class="ra-correo-c"><b>De:</b> @_datos?.TenantTce vía TALVEG</div>
                     <div class="ra-correo-c"><b>Para:</b> @(!d.ParaEmpresa && d.ParaGestor ? "Gestores CAE de esta organización" : "Montajes Moncayo S.L.")</div>
-                    <div class="ra-correo-a">@(Vacio(LogicaReglasAviso.Sustituir(d.Asunto, "Montajes Moncayo S.L.", "Planta Zaragoza Norte"), "(sin asunto)"))</div>
+                    <div class="ra-correo-a">@(Vacio(LogicaReglasAviso.Sustituir(d.Asunto, "Montajes Moncayo S.L.", "Planta Zaragoza Norte"), "SinAsunto"))</div>
                     <div><span class="@(tolerancia ? "ra-tol" : "ra-situacion")">@Situacion(d, tolerancia)</span></div>
-                    <p class="ra-correo-t">@(Vacio(LogicaReglasAviso.Sustituir(d.Cuerpo, "Montajes Moncayo S.L.", "Planta Zaragoza Norte"), "(sin cuerpo)"))</p>
+                    <p class="ra-correo-t">@(Vacio(LogicaReglasAviso.Sustituir(d.Cuerpo, "Montajes Moncayo S.L.", "Planta Zaragoza Norte"), "SinCuerpo"))</p>
                     <div class="ra-correo-s">Este aviso lo envía @_datos?.TenantTce a través de TALVEG. Entra en TALVEG para resolverlo.</div>
                 </div>
             </section>

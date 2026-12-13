@@ -15,10 +15,10 @@
   <data name="AvisoVistaPrevia" xml:space="preserve">
     <value>Vista prèvia: aquesta pantalla encara no desa els canvis.</value>
   </data>
-  <data name="(sin asunto)" xml:space="preserve">
+  <data name="SinAsunto" xml:space="preserve">
     <value>(sense assumpte)</value>
   </data>
-  <data name="(sin cuerpo)" xml:space="preserve">
+  <data name="SinCuerpo" xml:space="preserve">
     <value>(sense cos)</value>
   </data>
 </root>
