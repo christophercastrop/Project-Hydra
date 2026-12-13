@@ -2,11 +2,13 @@
 @using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries
+@using CaeManager.Domain.Common
 @using CaeManager.Domain.Inbound.ContratosAcceso
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
 @inject IStringLocalizer<TextosContratosAcceso> Textos
+@inject IStringLocalizer<TextosParticipacionesContrato> TextosParticipaciones
 
 <DrawerFormulario Visible="true" VisibleChanged="VisibleChanged" Titulo="@Titulo"
                   Subtitulo="@ContratoAccesoUi.Rango(Contrato.FechaInicio, Contrato.FechaFin, Textos)"
@@ -24,6 +26,10 @@
                         NoValido="_finNoValido" NoValidoChanged="v => _finNoValido = v"
                         Minimo="Contrato.FechaInicio" Deshabilitado="_guardando" />
             <p class="inbound-secundario">@Textos["AltaFinAyuda"]</p>
+            @if (!_finNoValido && _fin < DiaDeNegocio.Hoy())
+            {
+                <p class="inbound-aviso" role="status">@Textos["AvisoFinPasado"]</p>
+            }
         </div>
     }
     @if (PuedeCambiarNotas)
@@ -79,18 +85,16 @@
             _finNoValido = false;
         }
         if (!Contrato.NotasVisibles)
-        {
             _notas = string.Empty;
-            _notasDenegadas = false;
-        }
-        else if (_lectura is null || !_lectura.NotasVisibles || _notas == (_lectura.Notas ?? string.Empty))
+        else if (_notasDenegadas || _lectura is null || !_lectura.NotasVisibles || _notas == (_lectura.Notas ?? string.Empty))
             _notas = Contrato.Notas ?? string.Empty;
 
         if (_lectura is not null && _lectura.Version != Contrato.Version)
         {
             _hayConflicto = true;
-            _error = Textos["ConflictoEdicion"];
+            if (!_notasDenegadas) _error = Textos["ConflictoEdicion"];
         }
+        _notasDenegadas = false;
         _lectura = Contrato;
     }
 
@@ -146,10 +150,15 @@
 
     private string ErrorDeFin()
     {
-        if (_fin is { } fin && Contrato.Participaciones.FirstOrDefault(p =>
-                p.Estado == EstadoParticipacionContrato.Activa && p.FechaAlta > fin) is { } posterior
-            && NombresPorParticipacion?.GetValueOrDefault(posterior.Id) is { } empresa)
-            return Textos["FinAnteriorAParticipacion", empresa, ContratoAccesoUi.Fecha(posterior.FechaAlta)];
+        if (_fin is not { } fin) return Textos["ErrorGuardar"];
+        for (var i = 0; i < Contrato.Participaciones.Count; i++)
+        {
+            var fila = Contrato.Participaciones[i];
+            if (fila.Estado != EstadoParticipacionContrato.Activa || fila.FechaAlta <= fin) continue;
+
+            var empresa = NombresPorParticipacion?.GetValueOrDefault(fila.Id) ?? TextosParticipaciones["SinNombre", i + 1].Value;
+            return Textos["FinAnteriorAParticipacion", empresa, ContratoAccesoUi.Fecha(fila.FechaAlta)];
+        }
 
         return Textos["ErrorGuardar"];
     }

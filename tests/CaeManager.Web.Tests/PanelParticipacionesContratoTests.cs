@@ -2,6 +2,7 @@ using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.CatalogoBase.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActividadesContrato;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.ActualizarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
@@ -431,9 +432,28 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
     }
 
     [Fact]
-    public async Task Un_fin_incompleto_no_se_envia_como_indefinido_y_el_rechazo_al_acortar_identifica_la_Participacion_visible()
+    public async Task Un_fin_anterior_a_hoy_avisa_de_la_perdida_de_vigencia_sin_impedir_guardar()
     {
-        _mediador.NombresPorParticipacion[_segunda.Id] = "Andamios";
+        const string aviso = "Al guardar esta fecha de fin, el contrato dejará de estar vigente.";
+        var cut = await AbrirAsync([_primera]);
+        await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+        await FechaAsync(cut, _hoy);
+        cut.Find("[role=dialog]").TextContent.Should().NotContain(aviso);
+
+        var ayer = _hoy.AddDays(-1);
+        await FechaAsync(cut, ayer);
+        cut.Find("[role=dialog]").TextContent.Should().Contain(aviso);
+        await PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
+        _mediador.Enviadas.OfType<ActualizarContratoAccesoCommand>().Should().ContainSingle().Which.FechaFin.Should().Be(ayer);
+    }
+
+    [Theory]
+    [InlineData(true, "Andamios")]
+    [InlineData(false, "Empresa no disponible · Participación 2")]
+    public async Task Un_fin_incompleto_no_se_envia_como_indefinido_y_el_rechazo_al_acortar_identifica_la_Participacion(
+        bool nombreVisible, string rotulo)
+    {
+        if (nombreVisible) _mediador.NombresPorParticipacion[_segunda.Id] = "Andamios";
         var cut = await AbrirAsync([_primera, _segunda]);
         await PulsarAsync(cut, "Editar fin y notas", Cabecera);
         await cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Borrador" });
@@ -443,7 +463,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         _mediador.ResultadoEdicion = Result.Fallo(Error.Crear("ContratoAcceso.FechaFinInvalida", "Fecha no válida"));
         await FechaAsync(cut, _segunda.FechaAlta.AddDays(-1));
         await PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
-        cut.Find("[role=dialog]").TextContent.Should().Contain("Participación de Andamios")
+        cut.Find("[role=dialog]").TextContent.Should().Contain($"Participación de {rotulo}")
             .And.Contain(MascaraFecha.Formatear(_segunda.FechaAlta));
     }
 
@@ -460,6 +480,41 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         var envio = _mediador.Enviadas.OfType<ActualizarContratoAccesoCommand>().Should().ContainSingle().Which;
         envio.FechaFin.Should().Be(_hoy);
         envio.Notas.Should().Be(CambioNotasContrato.Conservar);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Tras_denegar_las_notas_se_descarta_el_borrador_y_se_reintenta_solo_el_fin(bool visiblesAlReleer)
+    {
+        var cut = await AbrirAsync([_primera], notas: "Inicial");
+        await PulsarAsync(cut, "Editar fin y notas", Cabecera);
+        await FechaAsync(cut, _hoy);
+        await cut.Find(CampoNotas).InputAsync(new ChangeEventArgs { Value = "Borrador" });
+        _mediador.ResultadoEdicion = Result.Fallo(ContratoAccesoErrores.NotasNoVisibles);
+        _mediador.Contrato = _mediador.Contrato with
+        {
+            NotasVisibles = visiblesAlReleer,
+            Notas = visiblesAlReleer ? "Nota releída" : null,
+            Version = Guid.NewGuid()
+        };
+        await PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
+
+        cut.Find("[role=dialog]").TextContent.Should().Contain(
+            "Al intentar guardar no tenías acceso a las notas. No se ha guardado ningún cambio.");
+        cut.Markup.Should().NotContain("Borrador");
+        if (visiblesAlReleer)
+            cut.Find(CampoNotas).GetAttribute("value").Should().Be("Nota releída");
+        else
+            cut.FindAll(CampoNotas).Should().BeEmpty();
+
+        _mediador.ResultadoEdicion = Result.Exito();
+        await PulsarAsync(cut, "Guardar cambios", ".drawer-pie");
+        var envios = _mediador.Enviadas.OfType<ActualizarContratoAccesoCommand>().ToArray();
+        envios.Should().HaveCount(2);
+        envios[0].Notas.Should().Be(CambioNotasContrato.Fijar("Borrador"));
+        envios[1].Should().Be(new ActualizarContratoAccesoCommand(
+            _mediador.Contrato.Id, _hoy, CambioNotasContrato.Conservar, _mediador.Contrato.Version));
     }
 
     [Theory]
