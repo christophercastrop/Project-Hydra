@@ -3,7 +3,7 @@
 @* Sin prerender, como el resto de listados: la página carga en el ciclo de vida y no persiste su estado. *@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @inherits CaeManager.Web.Components.PaginaInteractiva
-@implements IDisposable
+@implements IAsyncDisposable
 @attribute [Authorize(Roles = CaeManager.Infrastructure.Identity.Roles.Administrador)]
 @using CaeManager.Web.Features.Inbound.TenantTec.Components
 @using CaeManager.Web.Features.Inbound.TenantTec.Recursos
@@ -13,6 +13,7 @@
 @inject IRequerimientosTenantTec Servicio
 @inject NavigationManager Navegacion
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IServiceProvider Servicios
 @inject ILogger<Requerimientos> Registro
 
 <LimiteDeErrores Pagina="this">
@@ -159,6 +160,7 @@
 </LimiteDeErrores>
 
 @code {
+    private RefrescoListado<RequerimientoTec> _refresco = default!;
     private IReadOnlyList<RequerimientoTec> _todos = [];
     private IReadOnlyList<RequerimientoTec> _delCliente = [];
     private IReadOnlyList<RequerimientoTec> _visibles = [];
@@ -202,6 +204,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _refresco = new(Servicios, Registro, Servicio.ListarAsync, Ocupado, AplicarRefresco);
+        _refresco.Iniciar(InvokeAsync);
         if (EstadoDeAutenticacion is not null)
         {
             _encargoNoPleno = CaeManager.Web.Services.PaginasExcluidasDelEncargo.RigenLasExclusiones((await EstadoDeAutenticacion).User);
@@ -226,26 +230,10 @@
         try
         {
             _disponible = Servicio.Disponible;
-            _todos = _disponible ? await Servicio.ListarAsync() : [];
-            _opcionesFranja = Enum.GetValues<EstadoRequerimientoTec>()
-                .Where(e => e != EstadoRequerimientoTec.Guardado || _todos.Any(r => r.Estado == e))
-                .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
-                .ToList();
-            _estado = SeleccionEstados.Unir(SeleccionEstados.Separar(_estado)
-                .Intersect(_opcionesFranja.SelectMany(o => o.Valores)));
-            _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct()
-                .Select(c => new PestanaDefinicion(c, c)
-                {
-                    Contador = new ContadorPestana(
-                        _todos.Count(r => r.ClienteEmpresarial == c && EsUrgente(r)), Textos["ReqPestanaGlosa"]),
-                })
-                .ToList();
-            if (_pestanas.All(p => p.Id != _cliente))
-            {
-                _cliente = RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty;
-            }
+            _todos = _disponible ? await _refresco.LeerAsync() : [];
+            ActualizarOpciones(automatico: false);
         }
-        catch (OperationCanceledException) when (_desechado)
+        catch (OperationCanceledException) when (_desechado || _refresco.CambioDeTenant)
         {
             return;
         }
@@ -261,6 +249,44 @@
         }
 
         Recalcular();
+    }
+
+    private bool Ocupado() => _cargando || !_disponible || _detalle is not null || RequerimientoId != Guid.Empty;
+
+    private void AplicarRefresco(IReadOnlyList<RequerimientoTec> filas)
+    {
+        if (!_error && RefrescoListado<RequerimientoTec>.Iguales(_todos, filas, MismoRequerimiento)) return;
+        _todos = filas;
+        _error = false;
+        ActualizarOpciones(automatico: true);
+        Recalcular();
+        StateHasChanged();
+    }
+
+    private static bool MismoRequerimiento(RequerimientoTec a, RequerimientoTec b) =>
+        a with { Lectura = b.Lectura, Niveles = b.Niveles, Historial = b.Historial } == b
+        && a.Lectura.SequenceEqual(b.Lectura) && a.Niveles.SequenceEqual(b.Niveles) && a.Historial.SequenceEqual(b.Historial);
+
+    private void ActualizarOpciones(bool automatico)
+    {
+        var conservarGuardado = automatico && SeleccionEstados.Separar(_estado).Contains(nameof(EstadoRequerimientoTec.Guardado));
+        _opcionesFranja = Enum.GetValues<EstadoRequerimientoTec>()
+            .Where(e => e != EstadoRequerimientoTec.Guardado || conservarGuardado || _todos.Any(r => r.Estado == e))
+            .Select(e => new OpcionFranjaEstado(PresentacionTenantTec.Estado(Textos, e), PresentacionTenantTec.TonoEstado(e), e.ToString()))
+            .ToList();
+        _estado = SeleccionEstados.Unir(SeleccionEstados.Separar(_estado)
+            .Intersect(_opcionesFranja.SelectMany(o => o.Valores)));
+        _pestanas = _todos.Select(r => r.ClienteEmpresarial).Distinct()
+            .Select(c => new PestanaDefinicion(c, c)
+            {
+                Contador = new ContadorPestana(
+                    _todos.Count(r => r.ClienteEmpresarial == c && EsUrgente(r)), Textos["ReqPestanaGlosa"]),
+            })
+            .ToList();
+        if (_pestanas.All(p => p.Id != _cliente))
+        {
+            _cliente = RequerimientoASubir?.ClienteEmpresarial ?? _pestanas.FirstOrDefault()?.Id ?? string.Empty;
+        }
     }
 
     private static bool EsUrgente(RequerimientoTec r) =>
@@ -354,5 +380,9 @@
         }
     }
 
-    public void Dispose() => _desechado = true;
+    public ValueTask DisposeAsync()
+    {
+        _desechado = true;
+        return _refresco.DisposeAsync();
+    }
 }
