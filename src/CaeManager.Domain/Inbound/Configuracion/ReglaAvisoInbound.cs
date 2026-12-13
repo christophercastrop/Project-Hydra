@@ -109,6 +109,9 @@ public sealed class ReglaAvisoInbound
         ActivaDesde = activaDesde;
     }
 
+    internal static ReglaAvisoInbound Desde(ReglaAvisoTenantInbound fila) =>
+        new(fila.Id, fila.Nombre, fila.ReconstruirPauta(), fila.ActivaDesde, fila.DeSerie, fila.Activa);
+
     public static ReglaAvisoInbound Propia(Guid id, string nombre, PautaAvisoInbound pauta, DateOnly activaDesde) =>
         new(id, nombre, pauta, activaDesde, deSerie: false);
 

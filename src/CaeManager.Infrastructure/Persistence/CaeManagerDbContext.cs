@@ -441,6 +441,9 @@ public partial class CaeManagerDbContext(
     // Configuración de Inbound del Tenant TCE (IN-40a): una por Tenant, versionada, y su historial de cambios, solo inserción.
     public DbSet<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant> ConfiguracionesInboundTenant => Set<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant>();
     public DbSet<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound> CambiosConfiguracionInbound => Set<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.ReglaAvisoTenantInbound> ReglasAvisoInbound => Set<CaeManager.Domain.Inbound.Configuracion.ReglaAvisoTenantInbound>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.GrupoDestinoAvisoInbound> GruposDestinoAvisoInbound => Set<CaeManager.Domain.Inbound.Configuracion.GrupoDestinoAvisoInbound>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.AvisoProgramadoInbound> AvisosProgramados => Set<CaeManager.Domain.Inbound.Configuracion.AvisoProgramadoInbound>();
     // Su lectura (IN-40b), sin seguimiento, con el filtro de Tenant y la RLS de los DbSet.
     IQueryable<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant> CaeManager.Application.Inbound.ConfiguracionTenant.IConfiguracionInboundQueryContext.ConfiguracionesInboundTenant => ConfiguracionesInboundTenant.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound> CaeManager.Application.Inbound.ConfiguracionTenant.IConfiguracionInboundQueryContext.CambiosConfiguracionInbound => CambiosConfiguracionInbound.AsNoTracking();
