@@ -13,6 +13,7 @@ using CaeManager.Domain.Inbound.PendientesValidacion;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 
@@ -164,8 +165,9 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// <b>Huecos declarados.</b> (1) Contacto: no hay en el modelo un contacto de reclamación de la Empresa contratista que el Tenant
 /// TCE pueda leer (el contacto de reclamación es de la Delegación de Empresa, del Tenant de la contratista, y el Usuario del portal
 /// pertenece a ese otro Tenant): solo se devuelve su <c>EmpresaId</c>. (2) Sin «No aplica» persistido (B-16). (3) La unidad es el
-/// requisito por sujeto y contrato de acceso, como el informe: la misma Empresa con dos contratos puede repetir un requisito; quien
-/// envía agrupa. (4) Solo aparece el Trabajador con evidencia y asignación confirmada y vigente en el contrato de acceso.
+/// requisito por sujeto y Participación vigente, como el informe. Sin vínculo único con el Tenant TEC se registra el
+/// problema y no se atribuye la fila a ninguna Empresa contratista. (4) Solo aparece el Trabajador con evidencia y
+/// asignación confirmada y vigente en el contrato de acceso.
 /// Con un <c>Dia</c> futuro se omiten los Trabajadores de un contrato que hoy aún no ha empezado, aunque ya esté vigente
 /// el día pedido, porque las asignaciones se consultan con la vigencia de hoy.
 /// (5) Si el tipo revela salud, ni un Pendiente ni un Aviso llevan la fecha de vencimiento, y el Pendiente tampoco la causa ni el Aviso la ola (Chris,
@@ -185,7 +187,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
     IAlcanceDatosService alcanceDatos,
     IAutorizacionInbound autorizacionInbound,
     ICurrentUserService usuario,
-    ISender mediador)
+    ISender mediador,
+    ILogger<ObtenerReclamacionRequisitosInboundQueryHandler>? registro = null)
     : IRequestHandler<ObtenerReclamacionRequisitosInboundQuery, ReclamacionRequisitosInboundDto?>
 {
     private static readonly IReadOnlyList<int> OlasEnDias = OlasAvisoVencimientoInbound.Dias;
@@ -209,22 +212,23 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         var enRango = request.Modo == ModoAvisosVencimientoInbound.Proximos30Dias;
         var pendientes = new List<(Guid EmpresaId, RequisitoPendienteDto Fila)>();
         var avisos = new List<(Guid EmpresaId, AvisoVencimientoDto Fila)>();
-        var centroIds = await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
+        var centroIds = await ValoracionCumplimientoInbound.CentrosDelInformeAsync(
+            contratosContext, alcanceDatos, hoy, cancellationToken, incluirSinVinculo: true);
         var centros = await ValoracionCumplimientoInbound.CargarCentrosAsync(
             contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
-            soloTrabajadoresConfirmados: true, cancellationToken);
+            soloTrabajadoresConfirmados: true, cancellationToken, registroVinculos: registro);
         var subidosSinValidar = await SubidosSinValidarAsync(
             centros.SelectMany(c => c.Contratos).Select(c => c.Id).ToList(), cancellationToken);
         foreach (var centro in centros)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var (contrato, requisitos) in ValoracionCumplimientoInbound.ValorarContratos(centro, hoy))
+            foreach (var (contratoId, empresaId, requisitos) in ValoracionCumplimientoInbound.ValorarPorParticipacion(centro, hoy))
             {
                 foreach (var r in requisitos)
                 {
                     // IN-D7: si ya está subido y espera veredicto, no se reclama (ni como Pendiente ni como Aviso).
                     // Cada nivel tiene que tener algo suyo subido para este contrato y este sujeto.
-                    if (r.LoCubreLoSubidoSinValidar(tipo => subidosSinValidar.Contains((contrato.Id, r.TrabajadorOrigenId, tipo))))
+                    if (r.LoCubreLoSubidoSinValidar(tipo => subidosSinValidar.Contains((contratoId, r.TrabajadorOrigenId, tipo))))
                         continue;
 
                     var resultado = r.Valorado.Resultado;
@@ -236,8 +240,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                             && (enRango ? dias is >= 0 and <= DiasDelRangoDeAvisos : OlasEnDias.Contains(dias)))
                         {
                             var revelaSalud = r.Valorado.RevelaSalud;
-                            avisos.Add((contrato.EmpresaContratistaId, new AvisoVencimientoDto(
-                                contrato.Id, contrato.CentroId, r.TipoDocumentoId, r.Valorado.Nombre, r.Valorado.Sujeto,
+                            avisos.Add((empresaId, new AvisoVencimientoDto(
+                                contratoId, centro.CentroId, r.TipoDocumentoId, r.Valorado.Nombre, r.Valorado.Sujeto,
                                 r.TrabajadorOrigenId, r.TrabajadorNombre,
                                 enRango || revelaSalud ? null : (OlaAvisoVencimientoInbound)dias,
                                 revelaSalud ? null : vence)));
@@ -245,8 +249,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
                     }
                     else
                     {
-                        pendientes.Add((contrato.EmpresaContratistaId, new RequisitoPendienteDto(
-                            contrato.Id, contrato.CentroId, r.TipoDocumentoId, r.Valorado.Nombre, r.Valorado.Sujeto,
+                        pendientes.Add((empresaId, new RequisitoPendienteDto(
+                            contratoId, centro.CentroId, r.TipoDocumentoId, r.Valorado.Nombre, r.Valorado.Sujeto,
                             r.TrabajadorOrigenId, r.TrabajadorNombre, resultado.Estado == EstadoAptitudInbound.EnTolerancia,
                             r.Valorado.RevelaSalud ? null : resultado.Causa, r.Valorado.RevelaSalud ? null : resultado.Vencimiento)));
                     }
@@ -287,6 +291,7 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         if (contratoIds.Count == 0)
             return [];
 
+        // shortcut: B-21 no distingue la Participación y una subida podría ocultar la obligación de otra, resolver en 52.2 antes del segundo vínculo TEC.
         var filas = await pendientesValidacionContext.PendientesValidacionInbound.AsNoTracking()
             .Where(p => p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto && p.TipoDocumentoId != null)
             .Where(p => contratoIds.Contains(p.ContratoAccesoId))
