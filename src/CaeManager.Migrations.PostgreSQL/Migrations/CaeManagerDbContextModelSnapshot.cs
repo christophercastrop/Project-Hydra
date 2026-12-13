@@ -9821,6 +9821,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         {
                             t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_ContratistaDistintaDelCliente", "\"ClienteEmpresarialId\" <> \"EmpresaContratistaId\"");
 
+                            t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_CorteCoherente", "((\"TratamientoCorte\" IS NULL AND \"CorteRequisitosEnUtc\" IS NULL\n  AND (\"TratamientoReingreso\" IS NULL OR \"TratamientoReingreso\" = 'Conservar'))\n OR (\"TratamientoCorte\" IN ('Rechazar', 'Limpiar') AND \"CorteRequisitosEnUtc\" IS NOT NULL\n     AND (\"TratamientoReingreso\" = 'Conservar'\n          OR (\"TratamientoReingreso\" = \"TratamientoCorte\" AND \"ReingresoEnUtc\" = \"CorteRequisitosEnUtc\")))) IS TRUE");
+
                             t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_Estado", "\"Estado\" IN ('Activa', 'Retirada', 'Anulada')");
 
                             t.HasCheckConstraint("CK_ParticipacionesContratoAcceso_ReingresoCoherente", "(\"TratamientoReingreso\" IS NULL) = (\"ReingresoPorUsuarioId\" IS NULL) AND (\"TratamientoReingreso\" IS NULL) = (\"ReingresoEnUtc\" IS NULL)");
