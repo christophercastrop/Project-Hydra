@@ -14,14 +14,15 @@ namespace CaeManager.Domain.Inbound.Requisitos;
 /// suyo propio. Nunca recae en un requisito de nivel N1 (<see cref="NivelExigencia.N1"/>, el nivel de origen del requisito, no
 /// su <see cref="RequisitoPlantilla.Origen"/>): es una exigencia legal y no se sustituye por otro tipo de documento (Chris,
 /// 2026-12-05); lo impone <see cref="Crear"/> y el Command lo devuelve como error propio. La base no lo repite con un CHECK,
-/// de modo que un requisito que sube a N1 con una equivalencia activa la conserva. No se borra: se retira con
-/// <see cref="Activa"/>. En la resolución por capas
-/// (<see cref="ResolucionRequisitosPorCapas"/>, B-15) una activa cubre el requisito al que apunta como su propio tipo, y solo
-/// ese nivel: si otra capa pide el mismo tipo sin la equivalencia, ese nivel sigue pidiendo el tipo propio.
+/// de modo que un requisito que sube a N1 con una equivalencia activa la conserva. Una equivalencia activa solo acredita
+/// el nivel al que apunta y solo si ninguno de los dos tipos está archivado. Archivar cualquiera de ellos mantiene el bloqueo
+/// por «No apto» vigente del tipo equivalente. Retirar la equivalencia (<see cref="Activa"/> a falso) elimina ambos efectos.
 /// </para>
 /// </summary>
 public sealed class EquivalenciaDocumental : EntidadBase
 {
+    public const string MensajeTipoArchivado = "Un tipo de documento archivado no cubre requisitos.";
+
     /// <summary>Tipo de documento del Tenant TCE que cubre el requisito.</summary>
     public Guid TipoDocumentoId { get; private set; }
 
@@ -52,7 +53,7 @@ public sealed class EquivalenciaDocumental : EntidadBase
         if (!requisito.Activo)
             throw new InvalidOperationException("Un requisito retirado no recibe equivalencias.");
         if (tipo.Archivado)
-            throw new InvalidOperationException("Un tipo de documento archivado no cubre requisitos.");
+            throw new InvalidOperationException(MensajeTipoArchivado);
         if (tipo.Id == requisito.TipoDocumentoId)
             throw new ArgumentException("El tipo del propio requisito ya lo cubre: no es una equivalencia.", nameof(tipo));
         if (RequisitoPlantilla.EntidadDe(tipo) != requisito.Entidad)
