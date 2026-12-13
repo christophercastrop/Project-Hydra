@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 using CaeManager.Application.Common;
@@ -65,10 +66,12 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         await using var tec = Runtime(Tec);
         var asignacionId = (await tec.AsignacionesTrabajadorContratoAcceso.AsNoTracking().SingleAsync()).Id;
         var conjunto = DosConexiones();
+        var observador = new AperturasDeSubida();
         await using var proveedor = Aplicacion(Tec, servicios => servicios.ConfigureDbContext<CaeManagerDbContext>(
-            opciones => opciones.UseNpgsql(conjunto.ConnectionString)));
+            opciones => opciones.UseNpgsql(conjunto.ConnectionString).AddInterceptors(observador)));
         using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
         await using var ambito = proveedor.CreateAsyncScope();
+        var escritura = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>().Database.GetDbConnection();
         using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         // El cambio retiene el bloqueo desde otra sesión de runtime para que la subida pueda
@@ -78,11 +81,13 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         await CambiarAsignacionAsync(otra, retirada, fila.ContratoAccesoId, asignacionId, plazo.Token);
         var subida = SubirAsync(ambito.ServiceProvider, fila.Id, plazo.Token);
         var pid = ((NpgsqlConnection)otra.Database.GetDbConnection()).ProcessID;
-        var reservadas = await EsperarBloqueoDeAsignacionAsync(conjunto, pid, retirada, plazo.Token);
+        var sinTransaccion = await EsperarBloqueoDeAsignacionAsync(conjunto, pid, retirada, plazo.Token);
+        // PostgreSQL también muestra como idle una conexión devuelta al pool.
+        observador.LecturaAbierta(escritura);
+        sinTransaccion.Should().Be(1, "la lectura debe seguir sin transacción durante la espera de la escritura");
         await transaccion.CommitAsync(plazo.Token);
 
         var respuesta = await subida;
-        reservadas.Should().Be(1, "la lectura debe estar abierta y sin transacción durante la espera de la escritura");
         respuesta.Resultado.Should().Be(ResultadoSubidaTec.Error);
         respuesta.Mensaje.Should().Be(SubirDocumentoRequerimientoTecErrores.SujetoNoAsignado.Mensaje);
         (await tec.Documentos.AnyAsync()).Should().BeFalse();
@@ -106,9 +111,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
 
         Task<Result> InterrumpirAsync(CancellationToken ct)
         {
-            var lectura = observador.Conexiones.Where(c => c != escritura && c.State == ConnectionState.Open)
-                .Should().ContainSingle().Which;
-            lecturas.Add(lectura);
+            lecturas.Add(observador.LecturaAbierta(escritura));
             if (lecturas.Count == 1)
                 throw new TimeoutException("Fallo transitorio antes de leer X-2.");
 
@@ -124,12 +127,16 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
 
     private sealed class AperturasDeSubida : DbConnectionInterceptor
     {
-        public List<DbConnection> Conexiones { get; } = [];
+        private readonly ConcurrentQueue<DbConnection> _conexiones = new();
+
+        public DbConnection LecturaAbierta(DbConnection escritura) =>
+            _conexiones.Where(c => c != escritura && c.State == ConnectionState.Open)
+                .Should().ContainSingle("la subida debe mantener abierta la conexión de lectura").Which;
 
         public override Task ConnectionOpenedAsync(
             DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
         {
-            Conexiones.Add(connection);
+            _conexiones.Enqueue(connection);
             return Task.CompletedTask;
         }
     }
@@ -175,8 +182,8 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         espera.Parameters.AddWithValue("bloqueador", bloqueador);
         while (true)
         {
-            if (await espera.ExecuteScalarAsync(ct) is int reservadas)
-                return reservadas;
+            if (await espera.ExecuteScalarAsync(ct) is int sinTransaccion)
+                return sinTransaccion;
             await Task.Delay(25, ct);
         }
     }

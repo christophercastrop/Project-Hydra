@@ -43,8 +43,10 @@ public sealed class BloqueoAsignacionTrabajadorContratoEnBase(CaeManagerDbContex
     {
         // Reservar por EF dentro de cada intento, antes de que una retirada o un rechazo pueda ocupar
         // la última conexión esperando nuestros bloqueos. X-2 aún no abre su transacción de lectura.
-        // Límite: cada subida de un Trabajador ocupa dos conexiones. Si tantas subidas simultáneas como plazas tiene el
-        // conjunto retienen la primera, esperan aquí, sin bloquear asignaciones, hasta agotar el plazo y fallan sin escribir.
+        // Cada subida de un Trabajador necesita dos conexiones. Si las primeras ocupan todo el conjunto,
+        // las subidas esperan aquí sin bloquear asignaciones. El intento que agota el plazo falla sin escribir
+        // y libera su primera conexión. EF puede reintentarlo hasta 6 veces ante una TimeoutException o una
+        // NpgsqlException transitoria, como la que lanza el pool al agotarse el plazo.
         await using var lectura = dbContext.CrearLecturaDeSubida();
         var conexion = lectura.GetService<IRelationalConnection>();
         await conexion.OpenAsync(cancellationToken);
