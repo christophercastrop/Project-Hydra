@@ -288,7 +288,8 @@ public class CentroInboundPantallasTests : BunitContext
         filas.Should().HaveCount(3);
         filas[0].Should().Contain("Pilar Sanjuán Aznar").And.Contain("No apto").And.Contain("No puede entrar hoy").And.Contain("Certificado de aptitud");
         filas[1].Should().Contain("Iván Bescós Lacasa").And.Contain("Vencido · en tolerancia").And.Contain("Puede entrar hoy");
-        filas[2].Should().Contain("Javier Lasheras Pueyo").And.Contain("Apto").And.Contain("Todo validado");
+        filas[2].Should().Contain("Javier Lasheras Pueyo").And.Contain("Apto")
+            .And.Contain("Sin requisitos que impidan la entrada", "pueden faltar requisitos no bloqueantes");
         cut.Markup.Should().Contain("***4512**");
         cut.Find("[data-kpi=aptos]").TextContent.Should().Contain("2").And.Contain("de 3 Trabajadores").And.Contain("1 en tolerancia · 1 no aptos");
         cut.Markup.Should().NotContain("médico", "Aptos hoy nunca muestra el motivo médico (plan de pantallas, § 5 bis)");
@@ -379,7 +380,7 @@ public class CentroInboundPantallasTests : BunitContext
         cut.Markup.Should().NotContain("en tolerancia", "el indicador tampoco lo cuenta");
         var filas = cut.FindAll("[data-pieza=aptos-hoy] tbody tr").Select(f => f.TextContent).ToList();
         filas.Should().HaveCount(2);
-        filas.Should().OnlyContain(f => f.Contains("Montajes Moncayo S.L.") && !f.Contains("Todo validado") && !f.Contains("—"));
+        filas.Should().OnlyContain(f => f.Contains("Montajes Moncayo S.L.") && !f.Contains("Sin requisitos que impidan la entrada") && !f.Contains("—"));
         filas.Should().ContainSingle(f => f.Contains("No puede entrar hoy"));
     }
 

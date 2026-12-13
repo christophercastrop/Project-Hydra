@@ -6,8 +6,8 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 
 /// <summary>
 /// Puerto de las pantallas «Documentos por validar» y «Validación» (Tenant TCE). En la demo mínima
-/// (<see cref="ServicioValidacionInboundConBackend"/>) tienen backend la cola, Validar y Rechazar uno a uno; siguen sin él
-/// el veredicto previo con su Deshacer de 10 s y Marcar incompleto (B-22), el veredicto del sistema (B-24), la propuesta de
+/// (<see cref="ServicioValidacionInboundConBackend"/>) tienen backend la cola, Validar y Rechazar uno a uno. Siguen sin él
+/// Marcar incompleto (B-22), el veredicto del sistema (B-24), la propuesta de
 /// la IA (B-26) y el lote (B-27). Antes de conectar el lote, hay que adaptar la barra y el diálogo de confirmación
 /// para que exijan revisar el original completo en lugar de una muestra.
 /// </summary>
@@ -73,7 +73,8 @@ public sealed class ColaEnCursoValidacion
 /// marca la versión que subió quien lee (usuario efectivo o Actor real del autor, D-12.2; un autor nulo se puede validar,
 /// D-12.1), y <c>RegistrarVeredictoInboundCommand</c>, <c>RegistrarEvidenciaInboundCommand</c> y
 /// <c>ValidarEvidenciaInboundCommand</c> rechazan Validar con esa marca o bajo impersonación (<c>GuardaD12</c>, provisional
-/// hasta que el contexto firmado lleve el Actor real); la pantalla solo deshabilita Validar. Desde B-22, Validar y Rechazar
+/// hasta que el contexto firmado lleve el Actor real). Los certificados de solo conclusión se transcriben sin copia
+/// ni plazo de Deshacer. Para los demás documentos, Validar y Rechazar
 /// dan un veredicto previo que se deshace en 10 s sin efectos; pasada la ventana, al materializarse, se registra la
 /// evidencia y se copia el binario al Tenant TCE en el mismo guardado (DN-12 (a)), y esa copia no se borra. Producción usa
 /// la misma imagen y queda protegida solo porque allí nunca se pone la clave: es una consecuencia

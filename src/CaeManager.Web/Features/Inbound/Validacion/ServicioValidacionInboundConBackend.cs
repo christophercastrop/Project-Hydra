@@ -18,13 +18,14 @@ namespace CaeManager.Web.Features.Inbound.Validacion;
 /// <summary>
 /// El puerto de validación sobre el backend de la demo mínima (DECISION_LOG 2026-11-17, opción b): la cola sale de
 /// <see cref="ObtenerColaValidacionInboundQuery"/>, y Validar y Rechazar, uno a uno, de
-/// <see cref="RegistrarVeredictoInboundCommand"/> (Rechazar, con su causa y su motivo). La autoridad la
+/// <see cref="RegistrarVeredictoInboundCommand"/> (Rechazar, con su causa y su motivo). Los certificados de solo conclusión
+/// se transcriben con <see cref="RegistrarEvidenciaInboundCommand"/>, sin copia ni plazo de Deshacer. La autoridad la
 /// decide Application en cada llamada; este servicio solo traduce. La cola, el documento, Validar y Rechazar
 /// solo funcionan con <see cref="OpcionesValidacionInbound.Habilitado"/>, que enciende solo la clave
 /// <c>Inbound:Validacion:Habilitado=true</c> en cualquier entorno (DECISION_LOG 2026-11-17, 2757bac y cc7e68e); apagada, todo
 /// responde «no disponible» y no se lee nada.
 /// La descarga del original (demo P6) es un enlace a <see cref="ArchivoValidacionInboundEndpoints"/>, que vuelve a decidir la
-/// autoridad en cada petición. Validar y Rechazar registran el veredicto previo de B-22 (<see cref="RegistrarVeredictoInboundCommand"/>),
+/// autoridad en cada petición. Para los demás documentos se registra el veredicto previo de B-22 (<see cref="RegistrarVeredictoInboundCommand"/>),
 /// que se deshace en 10 s (<see cref="DeshacerVeredictoInboundCommand"/>) y se aplica al leer la cola
 /// (<see cref="MaterializarVeredictosInboundCommand"/>). Lo demás sigue «no disponible»: Marcar incompleto, el lote (B-27), la lectura con IA y su propuesta (B-24, B-26) y las páginas del visor.
 ///
@@ -161,7 +162,7 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["DestinosNoDisponibles"]);
 
         return await RegistrarAsync(fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento),
-            rechazo: null, VeredictoValidacion.Validado, cancellationToken);
+            solicitud.Conclusion, rechazo: null, VeredictoValidacion.Validado, cancellationToken);
     }
 
     public async Task<RespuestaValidacion<VeredictoRegistrado>> RechazarAsync(SolicitudRechazar solicitud, CancellationToken cancellationToken = default)
@@ -181,7 +182,7 @@ public sealed class ServicioValidacionInboundConBackend(
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["FechasNoDisponibles"]);
 
         return await RegistrarAsync(
-            fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento),
+            fila, solicitud.Id, new FechasDocumentoVistas(emision, solicitud.Vencimiento), solicitud.Conclusion,
             new RechazoInicialEvidenciaInbound(causa, solicitud.Explicacion.Trim()), VeredictoValidacion.Rechazado,
             cancellationToken);
     }
@@ -220,20 +221,25 @@ public sealed class ServicioValidacionInboundConBackend(
 
     private async Task<RespuestaValidacion<VeredictoRegistrado>> RegistrarAsync(
         DocumentoPendienteInboundDto fila, Guid id, FechasDocumentoVistas fechasVistas,
-        RechazoInicialEvidenciaInbound? rechazo, VeredictoValidacion veredicto,
+        ConclusionAptitud? conclusion, RechazoInicialEvidenciaInbound? rechazo, VeredictoValidacion veredicto,
         CancellationToken cancellationToken)
     {
         if (fila.TipoDocumentoId is not { } tipoId)
             return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
                 textos["TipoFueraDeCatalogo", fila.TipoDocumentoNombre]);
-        if (fila.SoloConclusionAptitud)
-            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(
-                textos["AptitudConConclusion"]);
+        if (fila.SoloConclusionAptitud && (conclusion is null || !Enum.IsDefined(conclusion.Value)))
+            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["AptitudConConclusion"]);
+        if (!fila.SoloConclusionAptitud && conclusion is not null)
+            return RespuestaValidacion<VeredictoRegistrado>.Rechazada(textos["NoEncontrado"]);
 
         Result<Guid> resultado;
         try
         {
-            var comando = new RegistrarVeredictoInboundCommand(fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, rechazo);
+            ICommand<Guid> comando = fila.SoloConclusionAptitud
+                ? new RegistrarEvidenciaInboundCommand(
+                    fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, conclusion, fechasVistas, rechazo)
+                : new RegistrarVeredictoInboundCommand(
+                    fila.ContratoAccesoId, fila.DocumentoOrigenId, tipoId, fechasVistas, rechazo);
             resultado = await EnContextoAsync(() => mediator.Send(comando, cancellationToken), cancellationToken);
         }
         catch (ValidationException ex)
@@ -251,9 +257,11 @@ public sealed class ServicioValidacionInboundConBackend(
         }
 
         _filas.Remove(id);
-        _veredictos[resultado.Valor] = veredicto;
-        // B-22: el veredicto queda 10 s en su ventana de Deshacer, sin efectos; se aplica en la siguiente lectura de la cola.
-        return RespuestaValidacion<VeredictoRegistrado>.Correcta(new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: true));
+        // Solo el veredicto previo tiene ventana de Deshacer y se aplica en una lectura posterior de la cola.
+        if (!fila.SoloConclusionAptitud)
+            _veredictos[resultado.Valor] = veredicto;
+        return RespuestaValidacion<VeredictoRegistrado>.Correcta(
+            new VeredictoRegistrado(resultado.Valor, veredicto, Deshacible: !fila.SoloConclusionAptitud));
     }
 
     // Los dos bloqueos de D-12 se dicen con el texto de la pantalla (es y ca-ES); el resto, con el del Command.
@@ -285,7 +293,7 @@ public sealed class ServicioValidacionInboundConBackend(
             fila.FechaEmision, fila.FechaVencimiento, VigenciaMeses: null, Vigencia(fila.FechaVencimiento), Anteriores: [],
             Destinos: [], Propuesta: null, NotaSinPropuesta: textos["SinPropuesta"],
             MotivoRechazoSugerido: string.Empty, FaltaSugerida: string.Empty, ExplicacionSugerida: string.Empty,
-            Propio: fila.SubidoPorQuienValida);
+            Propio: fila.SubidoPorQuienValida, SoloConclusionAptitud: fila.SoloConclusionAptitud);
 
     // Sin lectura con IA solo se conoce el lado de la ficha: el titular y su identificador, para que el Gestor CAE sepa de
     // quién es el documento. El lado del documento queda «No detectado», que es lo que hay.

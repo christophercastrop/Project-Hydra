@@ -1,3 +1,5 @@
+using CaeManager.Domain.Inbound.EvidenciasInbound;
+
 namespace CaeManager.Web.Features.Inbound.Validacion;
 
 // Modelo de lectura y de peticiones de las dos pantallas de validación del Tenant TCE (Documentos por validar y
@@ -179,17 +181,20 @@ public sealed record DocumentoAValidar(
     string MotivoRechazoSugerido,
     string FaltaSugerida,
     string ExplicacionSugerida,
-    bool Propio);
+    bool Propio,
+    bool SoloConclusionAptitud = false);
 
-public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Vencimiento, bool ConfirmadoConErrores, IReadOnlyList<Guid> DestinosAdicionales);
+public sealed record SolicitudValidar(Guid Id, DateOnly? Emision, DateOnly? Vencimiento, bool ConfirmadoConErrores,
+    IReadOnlyList<Guid> DestinosAdicionales, ConclusionAptitud? Conclusion = null);
 
-public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento);
+public sealed record SolicitudRechazar(Guid Id, string Motivo, string Explicacion, DateOnly? Emision, DateOnly? Vencimiento,
+    ConclusionAptitud? Conclusion = null);
 
 public sealed record SolicitudMarcarIncompleto(Guid Id, string Falta, string Explicacion);
 
 /// <summary>
 /// Un veredicto registrado, que se aplica al terminar el plazo de Deshacer (B-22); el aviso a la Empresa contratista es de
-/// B-31. Sin <paramref name="Deshacible"/> (la demo mínima, antes de B-22) el veredicto ya es firme: la pantalla no ofrece
+/// B-31. Sin <paramref name="Deshacible"/> (certificados de solo conclusión) el veredicto ya es firme: la pantalla no ofrece
 /// Deshacer.
 /// </summary>
 public sealed record VeredictoRegistrado(Guid VeredictoId, VeredictoValidacion Veredicto, bool Deshacible = true);
