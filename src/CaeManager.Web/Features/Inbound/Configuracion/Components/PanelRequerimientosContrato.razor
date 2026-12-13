@@ -179,6 +179,7 @@ else
 
 @code {
     [Parameter, EditorRequired] public Guid ContratoId { get; set; }
+    [Parameter] public DateOnly? FechaFin { get; set; }
 
     /// <summary>El contrato de acceso ya no admite cambios según la ficha: se suma a lo que dice la lectura (ContratoCerrado).</summary>
     [Parameter] public bool SoloLectura { get; set; }
@@ -192,6 +193,8 @@ else
     private string? _error;
     private bool _cargando = true;
     private Formulario? _form;
+    private DateOnly? _finCargado;
+    private Task _lectura = Task.CompletedTask;
     private Guid? _cargadoDe;
 
     private bool Cerrado => SoloLectura || _datos is { ContratoCerrado: true };
@@ -200,14 +203,30 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        // Solo se vuelve a leer si cambia el contrato: un re-render del padre no puede vaciar la tabla ni cerrar la fila abierta.
-        if (_cargadoDe == ContratoId) return;
+        if (_cargadoDe == ContratoId)
+        {
+            if (_finCargado == FechaFin) return;
+            // El fin limita los ajustes. Tras la lectura en curso, releer solo el último fin sin cerrar el borrador.
+            var contratoId = ContratoId;
+            await _lectura;
+            if (contratoId == ContratoId && _finCargado != FechaFin)
+                await CargarAsync(conEsqueleto: false);
+            return;
+        }
+
         _cargadoDe = ContratoId;
         _form = null;
         await CargarAsync(conEsqueleto: true);
     }
 
-    private async Task CargarAsync(bool conEsqueleto)
+    private Task CargarAsync(bool conEsqueleto)
+    {
+        _finCargado = FechaFin;
+        _lectura = LeerAsync(conEsqueleto);
+        return _lectura;
+    }
+
+    private async Task LeerAsync(bool conEsqueleto)
     {
         _cargando = conEsqueleto;
         _error = null;

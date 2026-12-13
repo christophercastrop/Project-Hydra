@@ -195,7 +195,8 @@
             @if (_pestanaActiva == PestanaRequerimientos)
             {
                 @* Requisitos del contrato con «No aplica» en la fila (tarjetas 3 y 11; B-11 y B-16). *@
-                <PanelRequerimientosContrato ContratoId="@contrato.Id" SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" Empresa="@EmpresaDelContrato" />
+                <PanelRequerimientosContrato ContratoId="@contrato.Id" FechaFin="@contrato.FechaFin"
+                                             SoloLectura="@(contrato.Estado is EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Rechazado)" Empresa="@EmpresaDelContrato" />
             }
             else if (_pestanaActiva == PestanaTrabajadores)
             {

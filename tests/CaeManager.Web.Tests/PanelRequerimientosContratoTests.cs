@@ -55,11 +55,12 @@ public class PanelRequerimientosContratoTests : BunitContext
     private void Contrato(bool cerrado = false, params RequisitoNoAplicaContratoDto[] requisitos) =>
         _mediador.Lectura = new RequisitosNoAplicaContratoDto(ContratoId, cerrado, Hoy, requisitos);
 
-    private IRenderedComponent<PanelRequerimientosContrato> Panel(string rol = Roles.GestorCae, bool soloLectura = false)
+    private IRenderedComponent<PanelRequerimientosContrato> Panel(string rol = Roles.GestorCae, bool soloLectura = false, DateOnly? fin = null)
     {
         this.ConRolDeEscritura(rol);
         return Render<PanelRequerimientosContrato>(p => p
-            .Add(c => c.ContratoId, ContratoId).Add(c => c.SoloLectura, soloLectura).Add(c => c.Empresa, "Montajes Moncayo S.L."));
+            .Add(c => c.ContratoId, ContratoId).Add(c => c.FechaFin, fin)
+            .Add(c => c.SoloLectura, soloLectura).Add(c => c.Empresa, "Montajes Moncayo S.L."));
     }
 
     private static AngleSharp.Dom.IElement Boton<T>(IRenderedComponent<T> cut, string accion) where T : Microsoft.AspNetCore.Components.IComponent =>
@@ -161,6 +162,32 @@ public class PanelRequerimientosContratoTests : BunitContext
 
         _mediador.Lectura = null;
         Render<PanelRequerimientosContrato>(p => p.Add(c => c.ContratoId, ContratoId)).FindAll("table").Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(15, 31)]
+    [InlineData(31, 15)]
+    [InlineData(15, null)]
+    [InlineData(null, 15)]
+    public async Task Solo_un_cambio_del_fin_relee_el_mismo_contrato_y_conserva_el_borrador(int? diaAnterior, int? diaNuevo)
+    {
+        static DateOnly? Fin(int? dia) => dia is { } d ? new DateOnly(2026, 12, d) : null;
+        var requisito = Requisito("Póliza de responsabilidad civil");
+        Contrato(requisitos: requisito);
+        var cut = Panel(fin: Fin(diaAnterior));
+        Boton(cut, "marcar").Click();
+        await RellenarAsync(cut, _acta.DocumentoId);
+
+        cut.Render(p => p.Add(c => c.FechaFin, Fin(diaAnterior)));
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().ContainSingle();
+
+        Contrato(requisitos: requisito with { TipoDocumentoNombre = "Póliza actualizada" });
+        cut.Render(p => p.Add(c => c.FechaFin, Fin(diaNuevo)));
+        cut.Find("table").TextContent.Should().Contain("Póliza actualizada");
+        _mediador.Enviados.OfType<ObtenerRequisitosNoAplicaContratoQuery>().Should().HaveCount(2);
+        await Boton(cut, "registrar").ClickAsync(new MouseEventArgs());
+        _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Should().ContainSingle().Which.Motivo
+            .Should().Be("La póliza del grupo ya cubre este Centro");
     }
 
     // ── Marcar ───────────────────────────────────────────────────────────────────────
