@@ -16,7 +16,7 @@
     <value>Avís intern de TALVEG</value>
   </data>
   <data name="Mensaje" xml:space="preserve">
-    <value>Tens un avís intern. Inicia sessió a TALVEG per revisar la informació disponible.</value>
+    <value>Aquest correu és un recordatori. Inicia sessió a TALVEG per revisar els requeriments.</value>
   </data>
   <data name="Accion" xml:space="preserve">
     <value>Ves a l’inici de TALVEG</value>

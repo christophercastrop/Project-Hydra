@@ -10,6 +10,8 @@ public interface IContadorAsignacionesPendientesMenu
 /// <summary>Una lectura por refresco del circuito para el menú lateral y el cajón móvil.</summary>
 public sealed class RefrescoContadoresMenu(IContadorAsignacionesPendientesMenu contador, ILogger<RefrescoContadoresMenu> logger)
 {
+    private static readonly TimeSpan EsperaMaxima = TimeSpan.FromSeconds(10);
+
     public event Action<int?>? Actualizado;
 
     private bool _leyendo;
@@ -37,7 +39,7 @@ public sealed class RefrescoContadoresMenu(IContadorAsignacionesPendientesMenu c
                 int? total = null;
                 try
                 {
-                    using var tope = new CancellationTokenSource(SelectorClienteActivo.EsperaMaximaPendientes);
+                    using var tope = new CancellationTokenSource(EsperaMaxima);
                     total = await contador.ObtenerAsync(tope.Token);
                 }
                 catch (Exception ex)

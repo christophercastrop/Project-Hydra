@@ -14,7 +14,10 @@ public sealed class ReglasAvisoInboundRepository(CaeManagerDbContext dbContext) 
 
     public IQueryable<CentroReglaAvisoDto> Centros => dbContext.Centros.AsNoTracking()
         .Where(c => !c.EstaEliminado)
-        .Select(c => new CentroReglaAvisoDto { Id = c.Id, Nombre = c.Nombre });
+        .Select(c => new CentroReglaAvisoDto
+        {
+            Id = c.Id, Nombre = c.Nombre, CodigoCentro = c.CodigoCentro, Direccion = c.Direccion,
+        });
 
     public IQueryable<ReglaAvisoTenantInbound> Reglas => dbContext.ReglasAvisoInbound.AsNoTracking();
     public IQueryable<AvisoProgramadoInbound> Avisos => dbContext.AvisosProgramados.AsNoTracking();
@@ -43,6 +46,10 @@ public sealed class ReglasAvisoInboundRepository(CaeManagerDbContext dbContext) 
         return cuentas.Any(c => c.ClienteEmpresarialId is null)
             ? null : cuentas.Select(c => c.ClienteEmpresarialId!.Value).ToArray();
     }
+
+    public Task<bool> CaducidadesDelTenantActualAsync(CancellationToken cancellationToken) =>
+        dbContext.TenantPropietarioId is { } id
+            ? CaducidadesActivasAsync(id, cancellationToken) : Task.FromResult(false);
 
     public Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken) =>
         AvisosInboundRepository.CaducidadesActivasAsync(dbContext, tenantId, cancellationToken);

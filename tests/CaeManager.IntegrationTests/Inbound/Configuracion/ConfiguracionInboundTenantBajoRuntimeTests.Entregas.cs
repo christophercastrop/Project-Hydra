@@ -320,7 +320,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await using var edicion = Contexto(_tceX.Id, _usuarioX);
         var aviso = await ProgramarAsync(reparto, await CrearGestorCaeAsync(_tceX.Id));
         var regla = await edicion.ReglasAvisoInbound.SingleAsync();
-        regla.EditarMensaje(true, true, "Cambio", "Cuerpo");
+        regla.EditarMensaje(true, false, "Cambio", "Cuerpo");
         var intento = aviso.Reservar(DateTime.UtcNow);
         var correo = aviso.Entregas.Single(e => e.Canal == CanalAvisoInbound.Correo);
         if (confirmar)
@@ -435,7 +435,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Editar_solo_el_mensaje_o_pausar_invalida_las_entregas_pendientes_y_conserva_los_exitos(bool mensaje)
+    public async Task Cambiar_el_canal_o_pausar_invalida_las_entregas_pendientes_y_conserva_los_exitos(bool canal)
     {
         await using var x = Contexto(_tceX.Id, _usuarioX);
         var aviso = await ProgramarAsync(x, await CrearGestorCaeAsync(_tceX.Id));
@@ -447,12 +447,12 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await x.SaveChangesAsync();
         aviso.ConfirmarEntrega(aviso.Entregas.First().Id, intento, DateTime.UtcNow);
         await x.SaveChangesAsync();
-        if (mensaje)
-            regla.EditarMensaje(true, true, "Cambio", "Cuerpo");
+        if (canal)
+            regla.EditarMensaje(true, false, "Cambio", "Cuerpo");
         else
             regla.CambiarEstado(false, Dia);
         await x.SaveChangesAsync();
-        if (!mensaje)
+        if (!canal)
         {
             regla.CambiarEstado(true, Dia);
             await x.SaveChangesAsync();
@@ -556,8 +556,10 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         (await x.Database.SqlQueryRaw<bool>("""
             SELECT to_regclass('public."EntregasAvisoInbound"') IS NULL AND NOT EXISTS (
                 SELECT FROM information_schema.columns WHERE table_schema = 'public'
-                AND ((table_name = 'GruposDestinoAvisoInbound' AND column_name = 'UltimaPasadaCompletada')
-                    OR (table_name = 'AvisosProgramados' AND column_name IN ('RevisionProgramada', 'MotivoDescarte'))))
+                AND ((table_name = 'GruposDestinoAvisoInbound' AND column_name IN
+                    ('UltimaPasadaCompletada', 'PrimeraPasadaIntentada', 'HuellaReglasCompletadas'))
+                    OR (table_name = 'AvisosProgramados' AND column_name IN
+                    ('RevisionProgramada', 'MotivoDescarte', 'PautaProgramada', 'CentrosOrigen'))))
                 AS "Value"
             """).SingleAsync()).Should().BeTrue();
         await MigrarAsync(migracion.UpOperations);

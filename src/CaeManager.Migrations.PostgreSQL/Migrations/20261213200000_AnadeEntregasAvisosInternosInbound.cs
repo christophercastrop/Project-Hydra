@@ -9,11 +9,21 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     {
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<string>("PautaProgramada", "AvisosProgramados", type: "jsonb", nullable: true);
+            migrationBuilder.AddColumn<Guid[]>("CentrosOrigen", "AvisosProgramados", type: "uuid[]", nullable: true);
+            migrationBuilder.AddColumn<DateOnly>("PrimeraPasadaIntentada", "GruposDestinoAvisoInbound", type: "date", nullable: true);
+            migrationBuilder.AddColumn<string>("HuellaReglasCompletadas", "GruposDestinoAvisoInbound",
+                type: "character varying(64)", maxLength: 64, nullable: true);
             migrationBuilder.AddColumn<DateOnly>("UltimaPasadaCompletada", "GruposDestinoAvisoInbound", type: "date", nullable: true);
             // Las ocurrencias de la versión anterior carecen de revisión demostrable.
             migrationBuilder.AddColumn<int>("RevisionProgramada", "AvisosProgramados", type: "integer", nullable: true);
             migrationBuilder.AddColumn<string>("MotivoDescarte", "AvisosProgramados",
                 type: "character varying(30)", maxLength: 30, nullable: true);
+            migrationBuilder.DropIndex("UX_AvisosProgramados_Ocurrencia", "AvisosProgramados");
+            migrationBuilder.CreateIndex("UX_AvisosProgramados_Ocurrencia", "AvisosProgramados",
+                new[] { "TenantId", "GrupoDestinoId", "ReglaId", "HechoId", "DiaPrevisto" }, unique: true,
+                filter: "\"MotivoDescarte\" IS DISTINCT FROM 'RevisionCambiada'")
+                .Annotation("Npgsql:NullsDistinct", false);
             migrationBuilder.DropCheckConstraint("CK_AvisosProgramados_Entrega", "AvisosProgramados");
             migrationBuilder.AddCheckConstraint("CK_AvisosProgramados_Entrega", "AvisosProgramados",
                 """
@@ -68,7 +78,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 GRANT SELECT, INSERT ("Id", "TenantId", "AvisoId", "UsuarioId", "Canal"),
                     UPDATE ("Estado", "Intento", "FinalizadaEnUtc", "MotivoDescarte")
                     ON public."EntregasAvisoInbound" TO cae_app_runtime;
-                GRANT UPDATE ("UltimaPasadaCompletada") ON public."GruposDestinoAvisoInbound" TO cae_app_runtime;
+                GRANT UPDATE ("PrimeraPasadaIntentada", "HuellaReglasCompletadas", "UltimaPasadaCompletada") ON public."GruposDestinoAvisoInbound" TO cae_app_runtime;
                 GRANT UPDATE ("MotivoDescarte") ON public."AvisosProgramados" TO cae_app_runtime;
 
                 -- Antes de bloquear filas, la edición de reglas toma el bloqueo exclusivo del Tenant TCE.
@@ -97,6 +107,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 CREATE FUNCTION public.validar_pasada_aviso_inbound() RETURNS trigger
                     LANGUAGE plpgsql SECURITY INVOKER SET search_path TO 'pg_catalog', 'pg_temp' AS $$
                 BEGIN
+                    IF OLD."PrimeraPasadaIntentada" IS NOT NULL
+                        AND NEW."PrimeraPasadaIntentada" IS DISTINCT FROM OLD."PrimeraPasadaIntentada" THEN
+                        RAISE EXCEPTION 'La primera pasada no puede cambiar.' USING ERRCODE = 'check_violation';
+                    END IF;
                     IF OLD."UltimaPasadaCompletada" IS NOT NULL AND (NEW."UltimaPasadaCompletada" IS NULL
                         OR NEW."UltimaPasadaCompletada" < OLD."UltimaPasadaCompletada") THEN
                         RAISE EXCEPTION 'La última pasada no puede retroceder.' USING ERRCODE = 'check_violation';
@@ -120,7 +134,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     IF public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId" THEN
                         RAISE EXCEPTION 'Falta el Tenant TCE firmado.' USING ERRCODE = '42501';
                     END IF;
-                    SELECT "Revision" INTO revision FROM public."ReglasAvisoInbound"
+                    SELECT "RevisionProgramacion" INTO revision FROM public."ReglasAvisoInbound"
                         WHERE "TenantId" = NEW."TenantId" AND "Id" = NEW."ReglaId" FOR SHARE;
                     IF NOT FOUND THEN
                         RETURN NEW; -- La FK compuesta rechaza el alta.
@@ -170,7 +184,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     IF NOT FOUND THEN
                         RETURN NEW; -- La FK compuesta rechaza el alta.
                     END IF;
-                    SELECT "Revision", "PorCorreo", "AlIniciarSesion", "Activa" INTO regla
+                    SELECT "RevisionProgramacion", "PorCorreo", "AlIniciarSesion", "Activa" INTO regla
                         FROM public."ReglasAvisoInbound"
                         WHERE "TenantId" = NEW."TenantId" AND "Id" = aviso."ReglaId" FOR SHARE;
                     IF NOT FOUND OR aviso."RevisionProgramada" IS NULL THEN
@@ -182,7 +196,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                             RAISE EXCEPTION 'Intento de entrega no vigente.'
                                 USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_EntregasAvisoInbound_Intento';
                         END IF;
-                        IF NEW."MotivoDescarte" = 'RevisionCambiada' AND regla."Revision" > aviso."RevisionProgramada"
+                        IF NEW."MotivoDescarte" = 'RevisionCambiada' AND regla."RevisionProgramacion" > aviso."RevisionProgramada"
                            AND aviso."MotivoDescarte" = 'RevisionCambiada' THEN
                             RETURN NEW;
                         END IF;
@@ -200,7 +214,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     ELSIF aviso."Estado" <> 'Pendiente' OR aviso."Intentos" <> 0 OR NEW."Estado" <> 'Pendiente' THEN
                         RAISE EXCEPTION 'El aviso ya no admite entregas.' USING ERRCODE = 'check_violation';
                     END IF;
-                    IF NOT regla."Activa" OR regla."Revision" <> aviso."RevisionProgramada"
+                    IF NOT regla."Activa" OR regla."RevisionProgramacion" <> aviso."RevisionProgramada"
                         OR (NEW."Canal" = 'Correo' AND NOT regla."PorCorreo")
                         OR (NEW."Canal" = 'InicioSesion' AND NOT regla."AlIniciarSesion") THEN
                         RAISE EXCEPTION 'La regla o el canal no están vigentes.' USING ERRCODE = 'check_violation';
@@ -298,7 +312,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     UPDATE public."AvisosProgramados" SET "Estado" = 'Descartado', "MotivoDescarte" = 'RevisionCambiada',
                         "ReservadoEnUtc" = NULL
                         WHERE "TenantId" = NEW."TenantId" AND "ReglaId" = NEW."Id"
-                            AND "RevisionProgramada" < NEW."Revision" AND "Estado" IN ('Pendiente', 'EnCurso');
+                            AND "RevisionProgramada" < NEW."RevisionProgramacion" AND "Estado" IN ('Pendiente', 'EnCurso');
                     UPDATE public."EntregasAvisoInbound" e SET "Estado" = 'Descartado', "MotivoDescarte" = 'RevisionCambiada',
                         "Intento" = a."Intentos", "FinalizadaEnUtc" = statement_timestamp()
                         FROM public."AvisosProgramados" a
@@ -309,7 +323,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 END;
                 $$;
                 CREATE TRIGGER "TR_ReglasAvisoInbound_Invalidar" AFTER UPDATE OF "Revision" ON public."ReglasAvisoInbound"
-                    FOR EACH ROW EXECUTE FUNCTION public.invalidar_avisos_por_revision_inbound();
+                    FOR EACH ROW WHEN (OLD."RevisionProgramacion" <> NEW."RevisionProgramacion")
+                    EXECUTE FUNCTION public.invalidar_avisos_por_revision_inbound();
 
                 REVOKE ALL ON FUNCTION public.validar_pasada_aviso_inbound(), public.validar_revision_aviso_inbound(),
                     public.validar_entrega_aviso_inbound(), public.validar_cierre_aviso_inbound(),
@@ -328,9 +343,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     public."AvisosProgramados", public."EntregasAvisoInbound" IN ACCESS EXCLUSIVE MODE;
                 ALTER TABLE public."EntregasAvisoInbound" ADD CONSTRAINT "CK_Reversion_SinEntregas" CHECK (false);
                 ALTER TABLE public."GruposDestinoAvisoInbound" ADD CONSTRAINT "CK_Reversion_SinPasada"
-                    CHECK ("UltimaPasadaCompletada" IS NULL);
+                    CHECK ("UltimaPasadaCompletada" IS NULL AND "PrimeraPasadaIntentada" IS NULL AND "HuellaReglasCompletadas" IS NULL);
                 ALTER TABLE public."AvisosProgramados" ADD CONSTRAINT "CK_Reversion_SinRevision"
-                    CHECK ("RevisionProgramada" IS NULL AND "MotivoDescarte" IS NULL);
+                    CHECK ("RevisionProgramada" IS NULL AND "MotivoDescarte" IS NULL AND "CentrosOrigen" IS NULL AND "PautaProgramada" IS NULL);
                 DROP TRIGGER "TR_ReglasAvisoInbound_Invalidar" ON public."ReglasAvisoInbound";
                 DROP TRIGGER "TR_ReglasAvisoInbound_Bloqueo" ON public."ReglasAvisoInbound";
                 DROP TRIGGER "TR_AvisosProgramados_Bloqueo" ON public."AvisosProgramados";
@@ -360,6 +375,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 AND (("Estado" = 'EnCurso') = ("ReservadoEnUtc" IS NOT NULL))
                 AND (("Estado" = 'Entregado') = ("EntregadoEnUtc" IS NOT NULL))
                 """.ReplaceLineEndings("\n"));
+            migrationBuilder.DropIndex("UX_AvisosProgramados_Ocurrencia", "AvisosProgramados");
+            migrationBuilder.CreateIndex("UX_AvisosProgramados_Ocurrencia", "AvisosProgramados",
+                new[] { "TenantId", "GrupoDestinoId", "ReglaId", "HechoId", "DiaPrevisto" }, unique: true)
+                .Annotation("Npgsql:NullsDistinct", false);
+            migrationBuilder.DropColumn("PautaProgramada", "AvisosProgramados");
+            migrationBuilder.DropColumn("CentrosOrigen", "AvisosProgramados");
+            migrationBuilder.DropColumn("PrimeraPasadaIntentada", "GruposDestinoAvisoInbound");
+            migrationBuilder.DropColumn("HuellaReglasCompletadas", "GruposDestinoAvisoInbound");
             migrationBuilder.DropColumn("MotivoDescarte", "AvisosProgramados");
             migrationBuilder.DropColumn("RevisionProgramada", "AvisosProgramados");
             migrationBuilder.DropColumn("UltimaPasadaCompletada", "GruposDestinoAvisoInbound");

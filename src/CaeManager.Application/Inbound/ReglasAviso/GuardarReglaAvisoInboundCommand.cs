@@ -120,7 +120,7 @@ public sealed class GuardarReglaAvisoInboundCommandHandler(
             return Result.Fallo(ErroresReglaAviso.Invalida);
         }
 
-        if (regla.Revision == revision)
+        if (request.Referencia?.Id is not null && regla.Revision == revision)
             return Result.Exito();
 
         if (request.Referencia?.Id is null)

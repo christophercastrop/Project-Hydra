@@ -2,6 +2,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
@@ -14,6 +15,8 @@ public sealed record CentroReglaAvisoDto
 {
     public required Guid Id { get; init; }
     public required string Nombre { get; init; }
+    public string? CodigoCentro { get; init; }
+    public string? Direccion { get; init; }
 }
 
 public sealed record CursorAvisos(DateTime FechaUtc, Guid Id);
@@ -24,6 +27,7 @@ public sealed record CambioReglaAvisoDto
     public required Guid ReglaId { get; init; }
     public required DateTime FechaUtc { get; init; }
     public required AccionReglaAviso Accion { get; init; }
+    public string? NombreRetirada { get; init; }
 }
 
 public interface IReglasAvisoInboundRepository
@@ -34,6 +38,7 @@ public interface IReglasAvisoInboundRepository
     IQueryable<CentroAvisoAlInicioDto> CentrosConContrato(Guid tenantId, DateOnly hoy);
     Task<Guid[]?> ClientesEmpresarialesDelDestinatarioAsync(
         Guid tenantId, Guid usuarioId, DateTimeOffset ahora, CancellationToken cancellationToken);
+    Task<bool> CaducidadesDelTenantActualAsync(CancellationToken cancellationToken);
     Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken);
     Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
         Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken);
@@ -55,10 +60,10 @@ public sealed record ReglaAvisoDto(ReferenciaReglaAviso Referencia, AjustesRegla
 
 public sealed record ReglasAvisoDto(
     IReadOnlyList<ReglaAvisoDto> Reglas, IReadOnlyList<CentroReglaAvisoDto> Centros,
-    IReadOnlyList<CambioReglaAvisoDto> Historial, CursorAvisos? Siguiente, bool PuedeElegirTodos);
+    IReadOnlyList<CambioReglaAvisoDto> Historial, CursorAvisos? Siguiente, bool PuedeElegirTodos, bool DocumentoCaducadoActivo = false);
 
 [AreaDelEncargo("ContratosAcceso")]
-public sealed record ObtenerReglasAvisoInboundQuery(CursorAvisos? AntesDe = null) : IRequest<ReglasAvisoDto?>
+public sealed record ObtenerReglasAvisoInboundQuery(CursorAvisos? AntesDe = null) : IRequest<Result<ReglasAvisoDto>>
 {
     public const int TamanoPagina = 20;
 }
@@ -107,18 +112,18 @@ internal sealed class CarteraReglasAviso(IReadOnlyList<CentroReglaAvisoDto> cent
 public sealed class ObtenerReglasAvisoInboundQueryHandler(
     IAutorizacionInbound autorizacionInbound, ISender mediador, IAlcanceDatosService alcanceDatos,
     IReglasAvisoInboundRepository repositorio, TimeProvider reloj)
-    : IRequestHandler<ObtenerReglasAvisoInboundQuery, ReglasAvisoDto?>
+    : IRequestHandler<ObtenerReglasAvisoInboundQuery, Result<ReglasAvisoDto>>
 {
-    public async Task<ReglasAvisoDto?> Handle(ObtenerReglasAvisoInboundQuery request, CancellationToken cancellationToken)
+    public async Task<Result<ReglasAvisoDto>> Handle(ObtenerReglasAvisoInboundQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken))
-            return null;
+            return Result.Fallo<ReglasAvisoDto>(AutorizacionInboundErrores.SinCapacidad);
         if (!await mediador.Send(new LineaInboundVigenteQuery(), cancellationToken))
-            return null;
+            return Result.Fallo<ReglasAvisoDto>(ConfiguracionInboundErrores.SinLineaInbound);
 
         var cartera = await CarteraReglasAviso.ObtenerAsync(alcanceDatos, repositorio, cancellationToken);
         if (cartera is null)
-            return null;
+            return Result.Fallo<ReglasAvisoDto>(AutorizacionInboundErrores.SinCapacidad);
 
         var guardadas = await repositorio.Reglas.Include(r => r.Centros).ToListAsync(cancellationToken);
         var visibles = guardadas.Where(cartera.Incluye).ToList();
@@ -147,7 +152,13 @@ public sealed class ObtenerReglasAvisoInboundQueryHandler(
             siguiente = new(pagina[^1].FechaUtc, pagina[^1].Id);
         }
 
-        return new(reglas, cartera.Centros, pagina, siguiente, cartera.VeTodos);
+        var retiradas = visibles.Where(r => r.Retirada).ToDictionary(r => r.Id, r => r.Nombre);
+        for (var i = 0; i < pagina.Count; i++)
+            if (retiradas.TryGetValue(pagina[i].ReglaId, out var nombre))
+                pagina[i] = pagina[i] with { NombreRetirada = nombre };
+
+        return new ReglasAvisoDto(reglas, cartera.Centros, pagina, siguiente, cartera.VeTodos,
+            await repositorio.CaducidadesDelTenantActualAsync(cancellationToken));
     }
 
     private static ReglaAvisoDto Proyectar(ReglaAvisoTenantInbound regla, ReferenciaReglaAviso referencia, CarteraReglasAviso cartera) =>

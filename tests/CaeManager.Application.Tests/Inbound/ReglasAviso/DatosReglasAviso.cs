@@ -34,7 +34,11 @@ internal sealed class DatosReglasAviso : IReglasAvisoInboundRepository, IAutoriz
         Guid tenantId, Guid usuarioId, DateTimeOffset ahora, CancellationToken cancellationToken) =>
         Task.FromResult(ClientesEmpresariales);
 
-    public Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(true);
+    public bool CaducidadesActivas { get; set; } = true;
+    public Task<bool> CaducidadesDelTenantActualAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(CaducidadesActivas);
+
+    public Task<bool> CaducidadesActivasAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(CaducidadesActivas);
 
     public Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
         Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken)

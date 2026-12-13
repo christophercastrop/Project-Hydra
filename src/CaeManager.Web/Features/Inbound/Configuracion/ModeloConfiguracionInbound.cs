@@ -2,6 +2,7 @@ using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.Comercial;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ReglasAviso;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Web.Features.Inbound.Configuracion.Recursos;
 using MediatR;
@@ -30,7 +31,7 @@ public sealed record RespuestaConfiguracion<T>(bool Disponible, T? Valor, string
 public interface IServicioReglasAviso
 {
     bool AvisosInternosHabilitados => false;
-    Task<ReglasAvisoDto?> ObtenerAsync(CursorAvisos? antesDe = null, CancellationToken cancellationToken = default);
+    Task<Result<ReglasAvisoDto>> ObtenerAsync(CursorAvisos? antesDe = null, CancellationToken cancellationToken = default);
     Task<ResultadoReglaAviso> GuardarAsync(GuardarReglaAvisoInboundCommand comando, CancellationToken cancellationToken = default);
 }
 
@@ -41,7 +42,7 @@ public sealed class ServicioReglasAvisoConBackend(ISender mediador, IStringLocal
 {
     public bool AvisosInternosHabilitados => opciones?.Habilitados == true;
 
-    public Task<ReglasAvisoDto?> ObtenerAsync(CursorAvisos? antesDe = null, CancellationToken cancellationToken = default) =>
+    public Task<Result<ReglasAvisoDto>> ObtenerAsync(CursorAvisos? antesDe = null, CancellationToken cancellationToken = default) =>
         mediador.Send(new ObtenerReglasAvisoInboundQuery(antesDe), cancellationToken);
 
     public async Task<ResultadoReglaAviso> GuardarAsync(GuardarReglaAvisoInboundCommand comando, CancellationToken cancellationToken = default)

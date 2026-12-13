@@ -18,6 +18,8 @@ public class AvisosProgramadosInboundTests
             regla.Id.Version.Should().Be(7);
             regla.ParaMotor().Id.Should().Be(regla.Id);
             regla.DeSerie.Should().BeTrue();
+            regla.PorCorreo.Should().BeTrue();
+            regla.AlIniciarSesion.Should().BeTrue();
             Assert.Throws<InvalidOperationException>(() => regla.Editar("Otra", regla.ParaMotor().Pauta, Hoy));
             Assert.Throws<InvalidOperationException>(() => regla.Editar(regla.Nombre, PautaAvisoInbound.DocumentoNuevo(), Hoy));
             Assert.Throws<InvalidOperationException>(regla.Retirar);
@@ -112,6 +114,28 @@ public class AvisosProgramadosInboundTests
         regla.TodosLosCentros.Should().BeTrue();
         regla.Centros.Should().BeEmpty();
         regla.Revision.Should().Be(4);
+    }
+
+    [Fact]
+    public void Cambiar_el_canal_al_dia_siguiente_permite_volver_a_programar_el_aviso_pendiente()
+    {
+        var pauta = PautaAvisoInbound.Vencimiento(7);
+        var regla = ReglaAvisoTenantInbound.Propia("Aviso", pauta, Hoy, todosLosCentros: true);
+        var grupo = new GrupoDestinoAvisoInbound();
+        var hecho = Guid.NewGuid();
+        var usuario = Guid.NewGuid();
+        var pendiente = AvisoProgramadoInbound.Programar(grupo.Id, regla, hecho, Hoy);
+        pendiente.AgregarEntrega(regla, usuario, CanalAvisoInbound.Correo);
+
+        regla.Editar(regla.Nombre, pauta, Hoy.AddDays(1));
+        regla.EditarMensaje(false, true, regla.Asunto, regla.Cuerpo);
+
+        regla.ActivaDesde.Should().Be(Hoy);
+        regla.ParaMotor().AplicaEl(null, Hoy).Should().BeTrue();
+        var nuevo = AvisoProgramadoInbound.Programar(grupo.Id, regla, hecho, pendiente.DiaPrevisto);
+        nuevo.AgregarEntrega(regla, usuario, CanalAvisoInbound.InicioSesion);
+        nuevo.RevisionProgramada.Should().NotBe(pendiente.RevisionProgramada);
+        nuevo.Entregas.Single().Canal.Should().Be(CanalAvisoInbound.InicioSesion);
     }
 
     [Fact]

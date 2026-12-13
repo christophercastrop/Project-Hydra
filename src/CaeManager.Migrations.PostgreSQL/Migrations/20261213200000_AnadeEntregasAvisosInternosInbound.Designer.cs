@@ -8786,6 +8786,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.PrimitiveCollection<Guid[]>("CentrosOrigen")
+                        .HasColumnType("uuid[]");
+
                     b.Property<DateOnly>("DiaPrevisto")
                         .HasColumnType("date");
 
@@ -8812,6 +8815,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
+                    b.Property<string>("PautaProgramada")
+                        .HasColumnType("jsonb");
+
                     b.Property<Guid>("ReglaId")
                         .HasColumnType("uuid");
 
@@ -8836,7 +8842,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.HasIndex("TenantId", "GrupoDestinoId", "ReglaId", "HechoId", "DiaPrevisto")
                         .IsUnique()
-                        .HasDatabaseName("UX_AvisosProgramados_Ocurrencia");
+                        .HasDatabaseName("UX_AvisosProgramados_Ocurrencia")
+                        .HasFilter("\"MotivoDescarte\" IS DISTINCT FROM 'RevisionCambiada'");
 
                     NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "GrupoDestinoId", "ReglaId", "HechoId", "DiaPrevisto"), false);
 
@@ -9063,6 +9070,15 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<string>("HuellaReglasCompletadas")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateOnly?>("PrimeraPasadaIntentada")
+                        .IsConcurrencyToken()
+                        .HasColumnType("date");
+
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
@@ -9170,6 +9186,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<int>("Revision")
                         .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<int>("RevisionProgramacion")
                         .HasColumnType("integer");
 
                     b.Property<Guid>("TenantId")
