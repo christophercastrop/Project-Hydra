@@ -58,12 +58,13 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
     private Guid _formacion;
     private Guid _docAceptado;
     private Guid _docRechazado;
+    private Guid _docIncompleto;
     private Guid _docRevalidado;
     private Guid _docEmpresa;
     private readonly Dictionary<string, Guid> _deSalud = [];
     private readonly Dictionary<string, Guid> _excluidos = [];
 
-    private int Legibles => 4 + _deSalud.Count;
+    private int Legibles => 5 + _deSalud.Count;
 
     public async Task InitializeAsync()
     {
@@ -129,7 +130,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             await contexto.SaveChangesAsync();
             _activo = activo.Id;
 
-            // Los veredictos que se leen sin restricción de salud: tres del Trabajador asignado y uno de la Empresa.
+            // Los veredictos que se leen sin restricción de salud: cuatro del Trabajador asignado y uno de la Empresa.
             var aceptada = Evidencia(activo.Id, _tec.Id, formacion.Id, asignado);
             var rechazada = Evidencia(activo.Id, _tec.Id, formacion.Id, asignado);
             rechazada.Rechazar(CausaRechazoEvidenciaInbound.Ilegible, "El escaneo no se lee en la segunda página.", _gestorTce, Rechazada);
@@ -137,7 +138,12 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             revalidada.Rechazar(CausaRechazoEvidenciaInbound.FaltaFirmaOSello, "Falta el sello de la entidad formadora.", _gestorTce, Rechazada);
             revalidada.Validar(_gestorTce, Revalidada);
             var deEmpresa = Evidencia(activo.Id, _tec.Id, formacion.Id, trabajador: null);
-            contexto.EvidenciasInbound.AddRange(aceptada, rechazada, revalidada, deEmpresa);
+            var incompleta = Evidencia(activo.Id, _tec.Id, formacion.Id, asignado);
+            incompleta.Rechazar(CausaRechazoEvidenciaInbound.Otro, "Falta la segunda página.", _gestorTce, Rechazada);
+            contexto.EvidenciasInbound.AddRange(aceptada, rechazada, revalidada, deEmpresa, incompleta);
+            // Simula datos de B-22b mediante EF, sin habilitar la causa en las rutas de escritura de B-22a.
+            contexto.Entry(incompleta).Property(e => e.CausaRechazo).CurrentValue = CausaRechazoEvidenciaInbound.Incompleto;
+            _docIncompleto = incompleta.DocumentoOrigenId;
             _docAceptado = aceptada.DocumentoOrigenId;
             _docRechazado = rechazada.DocumentoOrigenId;
             _docRevalidado = revalidada.DocumentoOrigenId;
@@ -155,6 +161,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             {
                 evidencia.Rechazar(CausaRechazoEvidenciaInbound.Otro, "Motivo clínico ficticio que no debe salir.", _gestorTce, Rechazada);
                 contexto.EvidenciasInbound.Add(evidencia);
+                contexto.Entry(evidencia).Property(e => e.CausaRechazo).CurrentValue = CausaRechazoEvidenciaInbound.Incompleto;
                 _deSalud[caso] = evidencia.DocumentoOrigenId;
             }
 
@@ -275,6 +282,9 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
         filas.Single(f => f.DocumentoOrigenId == _docRechazado).Should().Be(
             new Fila(_activo, _docRechazado, _formacion, "Rechazada", "Ilegible", "El escaneo no se lee en la segunda página.",
                 Rechazada, EmisionEvidencia, VencimientoEvidencia));
+        filas.Single(f => f.DocumentoOrigenId == _docIncompleto).Should().Be(
+            new Fila(_activo, _docIncompleto, _formacion, "Rechazada", "Incompleto", "Falta la segunda página.",
+                Rechazada, EmisionEvidencia, VencimientoEvidencia));
         // Vuelta a validar: el último rechazo sigue en la evidencia como hecho pasado, pero ya no es el veredicto.
         filas.Single(f => f.DocumentoOrigenId == _docRevalidado).Should().Be(
             new Fila(_activo, _docRevalidado, _formacion, "Aceptada", null, null, Revalidada, EmisionEvidencia, VencimientoEvidencia));
@@ -298,7 +308,7 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
 
         // Control: la base sí guarda la causa y el motivo de esas evidencias; lo que los calla es la función.
         foreach (var (caso, documento) in _deSalud)
-            (await CausaYMotivoGuardadosAsync(documento)).Should().Be(("Otro", "Motivo clínico ficticio que no debe salir."), caso);
+            (await CausaYMotivoGuardadosAsync(documento)).Should().Be(("Incompleto", "Motivo clínico ficticio que no debe salir."), caso);
     }
 
     [Fact]
@@ -440,6 +450,9 @@ public class VeredictosTecBajoRuntimeTests : IAsyncLifetime
             _activo, _docRechazado, _formacion, EstadoVeredictoTec.Rechazada, CausaRechazoEvidenciaInbound.Ilegible,
             "El escaneo no se lee en la segunda página.", Rechazada, EmisionEvidencia, VencimientoEvidencia,
             TipoTceAdmiteTolerancia: false));
+        veredictos.Single(v => v.DocumentoOrigenId == _docIncompleto).Should().Be(new VeredictoTecDto(
+            _activo, _docIncompleto, _formacion, EstadoVeredictoTec.Rechazada, CausaRechazoEvidenciaInbound.Incompleto,
+            "Falta la segunda página.", Rechazada, EmisionEvidencia, VencimientoEvidencia, TipoTceAdmiteTolerancia: false));
         veredictos.Single(v => v.DocumentoOrigenId == _docAceptado).Should().Be(new VeredictoTecDto(
             _activo, _docAceptado, _formacion, EstadoVeredictoTec.Aceptada, null, null, Validada, EmisionEvidencia, VencimientoEvidencia,
             TipoTceAdmiteTolerancia: false));

@@ -52,6 +52,12 @@ public class RolVigenteDePorteriaTests
 
     private sealed class Asignaciones(params UsuarioControlAccesoCentro[] filas) : IUsuarioControlAccesoCentroRepository
     {
+        public Task BloquearVigenciaDeCentrosAsync(IReadOnlyCollection<Guid> centroIds) => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>> CentrosDeBajaAsignadosAsync(
+            IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, (string Nombre, Guid ClienteEmpresarialId)>>(new Dictionary<Guid, (string, Guid)>());
+
         public Task<IReadOnlyDictionary<Guid, string>> CentrosDeBajaConEntradasAbiertasAsync(
             IReadOnlyCollection<Guid> centrosAsignados, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

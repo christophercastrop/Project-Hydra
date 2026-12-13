@@ -1,7 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Domain.Common;
-using CaeManager.Domain.Documentos;
+using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
@@ -74,7 +74,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
             var rastreada = await contexto.EvidenciasInbound.AsTracking().SingleAsync(e => e.Id == id);
             rastreada.Version.Should().Be(vista.Version);
         }
-        var comando = new RechazarEvidenciaInboundCommand(id, CausaRechazoAcreditacion.DatosErroneos,
+        var comando = new RechazarEvidenciaInboundCommand(id, CausaRechazoEvidenciaInbound.DatosErroneos,
             "Datos incorrectos", vista.Version);
 
         await using var otro = AbrirContexto();
@@ -89,7 +89,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
 
         resultado.Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
         var actual = await LeerEvidenciaAsync(id);
-        actual.Estado.Should().Be(EstadoAcreditacion.Aceptada);
+        actual.Estado.Should().Be(EstadoEvidenciaInbound.Aceptada);
         actual.Version.Should().Be(vigente.Version);
     }
 
@@ -105,7 +105,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
         await using (var otro = AbrirContexto())
         {
             var vigente = await otro.EvidenciasInbound.SingleAsync(e => e.Id == id);
-            vigente.Rechazar(CausaRechazoAcreditacion.DatosErroneos, "Datos incorrectos", _usuarioLector, vista.ValidadaEnUtc);
+            vigente.Rechazar(CausaRechazoEvidenciaInbound.DatosErroneos, "Datos incorrectos", _usuarioLector, vista.ValidadaEnUtc);
             await otro.SaveChangesAsync();
         }
         var actual = await LeerEvidenciaAsync(id);
@@ -115,7 +115,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
                 contexto, contexto, contexto, Alcance(), Usuario(), new AutorizacionInboundQuePermite())
             .Handle(new(id), CancellationToken.None);
         porId!.Version.Should().Be(actual.Version);
-        porId.Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        porId.Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
 
         var porContrato = await new ObtenerEvidenciasInboundQueryHandler(
                 contexto, contexto, contexto, Alcance(), Usuario(), new AutorizacionInboundQuePermite())
@@ -127,7 +127,7 @@ public partial class EvidenciasInboundBajoRuntimeTests
     public async Task Una_version_vacia_no_omite_la_comprobacion_en_ninguno_de_los_dos_comandos()
     {
         var id = await RegistrarAsync(_formacion, _tipoFormacionX);
-        var rechazo = new RechazarEvidenciaInboundCommand(id, CausaRechazoAcreditacion.DatosErroneos,
+        var rechazo = new RechazarEvidenciaInboundCommand(id, CausaRechazoEvidenciaInbound.DatosErroneos,
             "Datos incorrectos", Guid.Empty);
         new RechazarEvidenciaInboundCommandValidator().Validate(rechazo).Errors.Should()
             .ContainSingle().Which.PropertyName.Should().Be(nameof(rechazo.VersionVista));
@@ -142,6 +142,6 @@ public partial class EvidenciasInboundBajoRuntimeTests
             .ContainSingle().Which.PropertyName.Should().Be(nameof(validar.VersionVista));
         (await CrearRevalidacion(contexto, contexto).Handle(validar, CancellationToken.None))
             .Error.Codigo.Should().Be(ConcurrenciaOptimista.CodigoConflicto);
-        (await LeerEvidenciaAsync(id)).Estado.Should().Be(EstadoAcreditacion.Rechazada);
+        (await LeerEvidenciaAsync(id)).Estado.Should().Be(EstadoEvidenciaInbound.Rechazada);
     }
 }

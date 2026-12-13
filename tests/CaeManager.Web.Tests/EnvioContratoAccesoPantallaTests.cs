@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcces
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RenovarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
@@ -56,6 +57,8 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
                     return Array.Empty<ContratoAccesoDto>();
                 case ObtenerContratosAccesoQuery:
                     return contrato is null ? Array.Empty<ContratoAccesoDto>() : new[] { contrato };
+                case ObtenerActividadContratosAccesoQuery:
+                    return new Dictionary<Guid, int>();
                 case ObtenerDatosDeFilasContratoAccesoQuery:
                     return new[] { new DatosFilaContratoAccesoDto(id, "Montajes Sur", "B12345674", "Planta Norte", "Delta") };
                 case CrearContratoAccesoCommand:
@@ -73,7 +76,7 @@ public sealed class EnvioContratoAccesoPantallaTests : BunitContext
         Services.AddScoped<IMediator>(_ => mediador);
         Services.AddScoped<ToastService>();
         Services.AddScoped<ResolutorContratosAcceso>();
-        Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoNoDisponible>();
+        Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();
 
         var cut = Render<ContratosAccesoLista>();
         Task PulsarAsync(string texto, string selector = "[role=dialog] button") =>

@@ -40,6 +40,7 @@ public class EvidenciaInboundConfiguration : IEntityTypeConfiguration<EvidenciaI
         builder.Property(e => e.HuellaSha256).HasMaxLength(EvidenciaInbound.LongitudHuellaSha256).IsFixedLength();
         builder.Property(e => e.MotivoRechazo).HasMaxLength(EvidenciaInbound.LongitudMaximaMotivoRechazo);
         builder.Property(e => e.ConclusionAptitud).HasConversion<string>().HasMaxLength(30);
+        // Los enums de Inbound conservan los nombres históricos de los valores almacenados como texto.
         builder.Property(e => e.Estado).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(e => e.CausaRechazo).HasConversion<string>().HasMaxLength(30);
 

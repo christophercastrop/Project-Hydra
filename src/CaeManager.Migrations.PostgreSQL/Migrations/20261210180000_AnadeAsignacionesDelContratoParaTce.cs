@@ -22,9 +22,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
     /// que no existe o uno sin el gate dan la misma lista vacía. Solo las asignaciones que nombran a este Tenant TCE, a ese
     /// contrato y al Centro que el contrato tiene hoy, de Trabajadores no eliminados ni anonimizados, como la decisión: una
     /// fila inventada no aparece. Sin retirar, o Rechazadas aunque el Tenant TEC las haya retirado después (D2: el Tenant TCE
-    /// conserva en su lista lo que rechazó); una retirada por confirmar o Confirmada ya no sale. La capacidad <c>GestionarInbound</c>, el lado de gestión y la cartera
-    /// los comprueba la aplicación (<c>ObtenerAsignacionesContratoAccesoQuery</c>): la base no conoce las Asignaciones de
-    /// Cartera.
+    /// conserva en su lista lo que rechazó); una retirada por confirmar o Confirmada ya no sale. La aplicación comprueba
+    /// <c>GestionarInbound</c>, el lado de gestión y el ámbito efectivo (<c>ObtenerAsignacionesContratoAccesoQuery</c>).
+    /// Con papel Inbound en una petición Inbound (Q25), la cartera Inbound determina la cola por defecto sin limitar ese ámbito.
     /// </para>
     /// <para>
     /// <b>Qué devuelve (D7).</b> Nombre y apellidos del Trabajador en los tres estados, con el gate C1 a C3; el DNI solo

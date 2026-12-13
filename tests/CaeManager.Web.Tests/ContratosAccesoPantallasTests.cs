@@ -5,6 +5,7 @@ using CaeManager.Application.Common;
 using CaeManager.Application.Empresas.Queries.ObtenerEmpresaPorId;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.DecidirAsignacionTrabajador;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso;
@@ -79,6 +80,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         public Func<DecidirAsignacionTrabajadorCommand, Task<Result<ResultadoDecisionAsignacionTrabajador>>>? DecidirAsync { get; set; }
 
         public bool FallaLaLista { get; init; }
+        public bool FallaLaActividad { get; init; }
+        public Dictionary<Guid, int> Confirmadas { get; init; } = [];
         public bool NucleoSinAmbitoInbound { get; init; }
 
         /// <summary>Lo que devuelve el selector del paso 1 del alta: por defecto, una Empresa contratista.</summary>
@@ -135,6 +138,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerContratosAccesoQuery when FallaLaLista => throw new InvalidOperationException("sin lista"),
                 ObtenerContratosAccesoQuery { SoloProximosAVencer: true } => (object)ContratosProximosAVencer,
                 ObtenerContratosAccesoQuery => (object)Contratos,
+                ObtenerActividadContratosAccesoQuery when FallaLaActividad => throw new InvalidOperationException("sin actividad"),
+                ObtenerActividadContratosAccesoQuery => Confirmadas,
                 ObtenerContratoAccesoPorIdQuery q when LeerContratoAsync is { } leer => (await leer(q.Id))!,
                 ObtenerContratoAccesoPorIdQuery q => Contratos.FirstOrDefault(c => c.Id == q.Id)!,
                 ObtenerAsignacionesContratoAccesoQuery when LeerAsignacionesAsync is { } cargar => (await cargar())!,
@@ -190,8 +195,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         Services.AddScoped<ICurrentUserService, UsuarioActualFalso>();
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddSingleton<AntiforgeryStateProvider>(new AntiforgeryFalso());
-        // La implementación vacía que se registra en Program: sin backend de actividad, la pantalla enseña «—».
-        Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoNoDisponible>();
+        Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();
         return mediador;
     }
 
@@ -268,13 +272,34 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     }
 
     [Fact]
-    public void Sin_backend_de_actividad_el_listado_enseña_un_guion_y_no_una_cifra_inventada()
+    public void El_listado_pide_un_lote_y_distingue_cero_confirmados_de_pendientes_sin_dato()
     {
-        Preparar(Contrato(fin: new DateOnly(2099, 12, 31)));
+        var otro = Guid.NewGuid();
+        var mediador = Preparar(new MediadorDePrueba
+        {
+            Contratos = [Contrato(), Contrato(id: otro)],
+            Confirmadas = { [ContratoId] = 3, [otro] = 0 },
+        });
 
         var cut = Cargada(Render<ContratosAccesoLista>());
 
-        cut.FindAll("[title*='Aún no disponible']").Should().NotBeEmpty("Trabajadores y Pendiente dependen de B-17 y B-11");
+        mediador.Enviadas.OfType<ObtenerActividadContratosAccesoQuery>().Should().ContainSingle()
+            .Which.ContratoIds.Should().BeEquivalentTo(new[] { ContratoId, otro });
+        cut.Find($"tr[data-contrato='{ContratoId}']").TextContent.Should().Contain("3 · Cupo de 10");
+        cut.Find($"tr[data-contrato='{otro}']").TextContent.Should().Contain("0 · Cupo de 10");
+        cut.FindAll("tbody tr [title='Dato no disponible']").Should().HaveCount(2);
+        cut.Markup.Should().NotContain("Al día");
+    }
+
+    [Fact]
+    public void Si_falla_la_actividad_el_listado_conserva_el_cupo_sin_inventar_confirmados()
+    {
+        Preparar(new MediadorDePrueba { Contratos = [Contrato()], FallaLaActividad = true });
+
+        var cut = Cargada(Render<ContratosAccesoLista>());
+
+        cut.Find("tbody tr").TextContent.Should().Contain("Cupo de 10").And.NotContain("0 · Cupo");
+        cut.FindAll("tbody tr [title='Dato no disponible']").Should().HaveCount(2);
         cut.Markup.Should().NotContain("Al día", "sin dato no se afirma que no haya nada pendiente");
     }
 
@@ -335,6 +360,17 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     }
 
     // ------------------------------------------------------------ Detalle (tarjeta 11)
+
+    [Fact]
+    public void La_ficha_muestra_los_confirmados_y_deja_los_demas_indicadores_sin_dato()
+    {
+        Preparar(new MediadorDePrueba { Contratos = [Contrato()], Confirmadas = { [ContratoId] = 3 } });
+
+        var cut = Cargada(Render<ContratoAccesoDetalle>(p => p.Add(c => c.Id, ContratoId)));
+
+        cut.FindAll("[data-pieza=kpis-contrato] .inbound-kpi-valor").Select(e => e.TextContent.Trim())
+            .Should().Equal("3", "—", "—", "—");
+    }
 
     [Fact]
     public void El_detalle_enseña_la_cabecera_los_indicadores_y_las_pestañas_como_proximamente()

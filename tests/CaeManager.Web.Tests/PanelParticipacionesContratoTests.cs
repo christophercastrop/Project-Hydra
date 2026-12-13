@@ -7,6 +7,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacio
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
@@ -53,7 +54,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
         Services.AddSingleton<ICurrentUserService>(_mediador);
         Services.AddScoped<ResolutorContratosAcceso>();
-        Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoNoDisponible>();
+        Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();
         Services.AddSingleton<AntiforgeryStateProvider>(new Antifalsificacion());
 
         _mediador.Contrato = new ContratoAccesoDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), _primera.EmpresaContratistaId,
@@ -707,6 +708,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
             object? respuesta = request switch
             {
                 ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id => Contrato,
+                ObtenerActividadContratosAccesoQuery => new Dictionary<Guid, int>(),
                 ObtenerAsignacionesContratoAccesoQuery => Array.Empty<AsignacionContratoAccesoDto>(),
                 ObtenerCredencialesContratoAccesoQuery => new CredencialesContratoDto(true, DateTime.UnixEpoch, []),
                 ObtenerDatosDeFilasContratoAccesoQuery when SinDatos => Array.Empty<DatosFilaContratoAccesoDto>(),

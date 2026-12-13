@@ -152,10 +152,23 @@ public partial class RequisitosPlantilla
     // Los demás errores se quedan dentro del panel, con lo escrito.
     private async Task RefrescarTrasFalloAsync(string mensaje)
     {
-        // El panel parte de lo que el usuario leyó: se cierra para que lo reabra con lo vigente y no reenvíe a ciegas.
-        _drawerVisible = false;
+        var anterior = _editando;
+        var id = Id;
         await CargarAsync();
-        ToastService.Mostrar(mensaje, TonoToast.Error);
+        if (id != Id) return;
+
+        // Si solo cambió otra fila, se puede conservar el borrador sin pisar cambios ajenos al reintentar.
+        // La igualdad del record compara las listas por referencia.
+        var actual = _plantilla?.Requisitos.FirstOrDefault(r => r.Id == anterior?.Id);
+        if (_errorCarga || !PuedeEditar || anterior is null || actual is null
+            || !anterior.Equivalencias.SequenceEqual(actual.Equivalencias)
+            || (anterior with { Equivalencias = actual.Equivalencias }) != actual)
+        {
+            _drawerVisible = false;
+            ToastService.Mostrar(mensaje, TonoToast.Error);
+            return;
+        }
+        _editando = actual;
     }
 
     private void CerrarRetirar(bool visible)
