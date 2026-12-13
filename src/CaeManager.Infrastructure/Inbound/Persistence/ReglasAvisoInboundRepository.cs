@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Infrastructure.Persistence;
@@ -15,6 +16,17 @@ public sealed class ReglasAvisoInboundRepository(CaeManagerDbContext dbContext) 
         .Select(c => new CentroReglaAvisoDto { Id = c.Id, Nombre = c.Nombre });
 
     public IQueryable<ReglaAvisoTenantInbound> Reglas => dbContext.ReglasAvisoInbound.AsNoTracking();
+    public IQueryable<AvisoProgramadoInbound> Avisos => dbContext.AvisosProgramados.AsNoTracking();
+
+    public IQueryable<CentroReglaAvisoDto> CentrosConContrato(Guid tenantId, DateOnly hoy)
+    {
+        var ids = HechosDeSesionInbound.CentrosConContrato(dbContext, tenantId, hoy);
+        return Centros.Where(c => ids.Contains(c.Id));
+    }
+
+    public Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
+        Guid tenantId, Guid centroId, DateTime ahoraUtc, CancellationToken cancellationToken) =>
+        HechosDeSesionInbound.LeerAsync(dbContext, tenantId, centroId, ahoraUtc, cancellationToken);
 
     // El historial no expone las instantáneas de auditoría ni las filas de vínculos a Centros.
     public IQueryable<CambioReglaAvisoDto> Cambios => dbContext.RegistrosAuditoria.AsNoTracking()

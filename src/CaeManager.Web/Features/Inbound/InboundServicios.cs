@@ -1,8 +1,10 @@
+using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Web.Components.Inicio;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Inbound.CentroInbound;
 using CaeManager.Web.Features.Inbound.Configuracion;
 using CaeManager.Web.Features.Inbound.Configuracion.Gobierno;
+using CaeManager.Web.Features.Inbound.Configuracion.ReglasAviso;
 using CaeManager.Web.Features.Inbound.ContratosAcceso.Servicios;
 using CaeManager.Web.Features.Inbound.InformacionDelCentro;
 using CaeManager.Web.Features.Inbound.Plantillas.Servicios;
@@ -20,8 +22,14 @@ namespace CaeManager.Web.Features.Inbound;
 /// </summary>
 public static class InboundServicios
 {
-    public static IServiceCollection Registrar(IServiceCollection servicios)
+    public static IServiceCollection Registrar(IServiceCollection servicios, IConfiguration? configuracion = null)
     {
+        var avisos = new OpcionesAvisosInternosInbound(
+            configuracion?.GetValue<bool>(OpcionesAvisosInternosInbound.Clave) ?? false);
+        servicios.AddSingleton(avisos);
+        if (avisos.Habilitados)
+            servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisosInternosAlInicio), Orden: 110));
+
         servicios.AddScoped<ILineaInboundVigente, LineaInboundVigenteDelProductoContratado>();
         servicios.AddScoped<IEsTenantTecInbound, EsTenantTecPorContratoVinculado>();
         servicios.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();

@@ -1,0 +1,69 @@
+@using CaeManager.Application.Inbound.ReglasAviso
+@using CaeManager.Web.Features.Inbound.Configuracion.Recursos
+@using Microsoft.Extensions.Localization
+@using Microsoft.Extensions.Logging
+@implements IDisposable
+@inject ITenantActual Tenant
+@inject OpcionesAvisosInternosInbound Opciones
+@inject MediatR.ISender Mediador
+@inject IStringLocalizer<TextosReglasAviso> T
+@inject ILogger<AvisosInternosAlInicio> Registro
+
+@if (_avisos.Count > 0 && _tenantId == Tenant.TenantId)
+{
+    <Tarjeta Titulo="@T["AvisosInternos"]" Compacta="true">
+        <AccionesHeader>
+            <a class="enlace-nombre-fila" href="/inbound/centros">@T["VerCentros"]</a>
+        </AccionesHeader>
+        <ChildContent>
+            <ul>
+                @foreach (var aviso in _avisos)
+                {
+                    <li>@T["FilaInicio", T[aviso.Situacion?.ToString() ?? "ResumenPeriodico"].Value, aviso.Centro, aviso.Fecha]</li>
+                }
+            </ul>
+        </ChildContent>
+    </Tarjeta>
+}
+
+@code {
+    private Guid? _tenantId;
+    private IReadOnlyList<AvisoInternoAlInicioDto> _avisos = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Opciones.Habilitados || Tenant.TenantId is not { } tenantId)
+            return;
+
+        _tenantId = tenantId;
+        if (Tenant is IAvisoSeleccionRetirada seleccion)
+            seleccion.TenantSeleccionadoRetirado += AlRetirarSeleccion;
+
+        try
+        {
+            var avisos = await Mediador.Send(new ObtenerAvisosInternosAlInicioQuery());
+            if (_tenantId == tenantId && Tenant.TenantId == tenantId)
+                _avisos = avisos;
+        }
+        catch (Exception excepcion)
+        {
+            Registro.LogWarning("No se pudieron leer los avisos internos de Inicio ({Tipo}).", excepcion.GetType().Name);
+        }
+    }
+
+    private void AlRetirarSeleccion(Guid tenantId)
+    {
+        if (_tenantId != tenantId)
+            return;
+
+        _tenantId = null;
+        _avisos = [];
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        if (Tenant is IAvisoSeleccionRetirada seleccion)
+            seleccion.TenantSeleccionadoRetirado -= AlRetirarSeleccion;
+    }
+}

@@ -29,14 +29,18 @@ public sealed record RespuestaConfiguracion<T>(bool Disponible, T? Valor, string
 
 public interface IServicioReglasAviso
 {
+    bool AvisosInternosHabilitados => false;
     Task<ReglasAvisoDto?> ObtenerAsync(CursorAvisos? antesDe = null, CancellationToken cancellationToken = default);
     Task<ResultadoReglaAviso> GuardarAsync(GuardarReglaAvisoInboundCommand comando, CancellationToken cancellationToken = default);
 }
 
 public sealed record ResultadoReglaAviso(string? Error = null, bool Conflicto = false);
 
-public sealed class ServicioReglasAvisoConBackend(ISender mediador, IStringLocalizer<TextosReglasAviso> textos) : IServicioReglasAviso
+public sealed class ServicioReglasAvisoConBackend(ISender mediador, IStringLocalizer<TextosReglasAviso> textos,
+    OpcionesAvisosInternosInbound? opciones = null) : IServicioReglasAviso
 {
+    public bool AvisosInternosHabilitados => opciones?.Habilitados == true;
+
     public Task<ReglasAvisoDto?> ObtenerAsync(CursorAvisos? antesDe = null, CancellationToken cancellationToken = default) =>
         mediador.Send(new ObtenerReglasAvisoInboundQuery(antesDe), cancellationToken);
 

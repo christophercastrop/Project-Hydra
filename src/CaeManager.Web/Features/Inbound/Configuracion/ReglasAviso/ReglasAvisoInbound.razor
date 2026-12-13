@@ -21,7 +21,7 @@
             <SoloConEscritura><Boton Variante="VarianteBoton.Primario" Deshabilitado="@(_datos is null || _guardando || _conflicto)" OnClick="Anadir">@T["Anadir"]</Boton></SoloConEscritura>
         </Primaria>
     </CabeceraListado>
-    <p class="ra-subtitulo">@T["Nota"]</p>
+    <p class="ra-subtitulo">@T[Servicio.AvisosInternosHabilitados ? "NotaActivos" : "Nota"]</p>
 
     @if (_cargando)
     {

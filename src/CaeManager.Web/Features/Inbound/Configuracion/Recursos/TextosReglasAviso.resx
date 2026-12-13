@@ -18,6 +18,27 @@
   <data name="Anadir" xml:space="preserve">
     <value>Añadir regla</value>
   </data>
+  <data name="NotaActivos" xml:space="preserve">
+    <value>Los avisos internos están activados. Cada regla usa los canales que hayas seleccionado.</value>
+  </data>
+  <data name="AvisosInternos" xml:space="preserve">
+    <value>Avisos internos</value>
+  </data>
+  <data name="VerCentros" xml:space="preserve">
+    <value>Ver Centros de Trabajo</value>
+  </data>
+  <data name="Vigente" xml:space="preserve">
+    <value>Próximo vencimiento</value>
+  </data>
+  <data name="Vencido" xml:space="preserve">
+    <value>Vencido</value>
+  </data>
+  <data name="PendienteDeValidar" xml:space="preserve">
+    <value>Pendiente de validar</value>
+  </data>
+  <data name="FilaInicio" xml:space="preserve">
+    <value>{0} · {1} · {2:dd/MM/yyyy}</value>
+  </data>
   <data name="Nota" xml:space="preserve">
     <value>Las reglas se guardan, pero todavía no se envían avisos.</value>
   </data>

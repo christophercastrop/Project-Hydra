@@ -18,6 +18,27 @@
   <data name="Anadir" xml:space="preserve">
     <value>Afegeix una regla</value>
   </data>
+  <data name="NotaActivos" xml:space="preserve">
+    <value>Els avisos interns estan activats. Cada regla utilitza els canals que hagis seleccionat.</value>
+  </data>
+  <data name="AvisosInternos" xml:space="preserve">
+    <value>Avisos interns</value>
+  </data>
+  <data name="VerCentros" xml:space="preserve">
+    <value>Veure els Centres de Treball</value>
+  </data>
+  <data name="Vigente" xml:space="preserve">
+    <value>Venciment proper</value>
+  </data>
+  <data name="Vencido" xml:space="preserve">
+    <value>Vençut</value>
+  </data>
+  <data name="PendienteDeValidar" xml:space="preserve">
+    <value>Pendent de validar</value>
+  </data>
+  <data name="FilaInicio" xml:space="preserve">
+    <value>{0} · {1} · {2:dd/MM/yyyy}</value>
+  </data>
   <data name="Nota" xml:space="preserve">
     <value>Les regles es desen, però encara no s’envien avisos.</value>
   </data>

@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Inbound.ReglasAviso;
 using CaeManager.Application.Tests.Clientes;
@@ -20,6 +21,19 @@ internal sealed class DatosReglasAviso : IReglasAvisoInboundRepository, IAutoriz
     public IAlcanceDatosService Cartera { get; set; } = new AlcanceDatosServiceFalso();
     public List<CentroReglaAvisoDto> Catalogo { get; } = [];
     public List<ReglaAvisoTenantInbound> Filas { get; } = [];
+    public List<AvisoProgramadoInbound> Programados { get; } = [];
+    public List<HechoParaAvisoInbound> Hechos { get; } = [];
+    public List<Guid> CentrosConsultados { get; } = [];
+    public IQueryable<AvisoProgramadoInbound> Avisos => new TestAsyncQueryable<AvisoProgramadoInbound>(Programados.AsQueryable());
+    public IQueryable<CentroReglaAvisoDto> CentrosConContrato(Guid tenantId, DateOnly hoy) => Centros;
+
+    public Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
+        Guid tenantId, Guid centroId, DateTime ahoraUtc, CancellationToken cancellationToken)
+    {
+        CentrosConsultados.Add(centroId);
+        return Task.FromResult(Hechos.Where(h => h.CentroId == centroId).ToList());
+    }
+
     public List<CambioReglaAvisoDto> Historial { get; } = [];
     public IQueryable<CentroReglaAvisoDto> Centros => new TestAsyncQueryable<CentroReglaAvisoDto>(Catalogo.AsQueryable());
     public IQueryable<ReglaAvisoTenantInbound> Reglas => new TestAsyncQueryable<ReglaAvisoTenantInbound>(Filas.AsQueryable());

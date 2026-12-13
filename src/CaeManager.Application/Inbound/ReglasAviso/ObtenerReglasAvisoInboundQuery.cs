@@ -1,5 +1,6 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Caducidades;
 using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
@@ -29,6 +30,10 @@ public interface IReglasAvisoInboundRepository
 {
     IQueryable<CentroReglaAvisoDto> Centros { get; }
     IQueryable<ReglaAvisoTenantInbound> Reglas { get; }
+    IQueryable<AvisoProgramadoInbound> Avisos { get; }
+    IQueryable<CentroReglaAvisoDto> CentrosConContrato(Guid tenantId, DateOnly hoy);
+    Task<List<HechoParaAvisoInbound>> HechosDelCentroAsync(
+        Guid tenantId, Guid centroId, DateTime ahoraUtc, CancellationToken cancellationToken);
     IQueryable<CambioReglaAvisoDto> Cambios { get; }
     Task<ReglaAvisoTenantInbound?> ObtenerParaEditarAsync(Guid id, CancellationToken cancellationToken);
     void Agregar(ReglaAvisoTenantInbound regla);

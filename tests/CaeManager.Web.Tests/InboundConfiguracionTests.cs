@@ -18,6 +18,7 @@ using CaeManager.Web.Features.Inbound.Configuracion.Gobierno;
 using CaeManager.Web.Features.Inbound.Configuracion.ReglasAviso;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
@@ -86,6 +87,19 @@ public class InboundConfiguracionTests : BunitContext
         cut.Markup.Should().Contain("No tienes acceso");
         cut.FindAll("tbody tr").Should().BeEmpty();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").HasAttribute("disabled").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Con_avisos_internos_activos_el_filtro_no_cambia_la_disponibilidad()
+    {
+        Services.AddSingleton(new OpcionesAvisosInternosInbound(true));
+        _reglas.Datos = ReglasEjemplo();
+        var cut = Render<ReglasAvisoInbound>();
+
+        await cut.FindAll("button").First(b => b.TextContent.Contains("Pausadas")).ClickAsync(new MouseEventArgs());
+
+        cut.Find(".ra-subtitulo").TextContent.Should().Contain("Los avisos internos están activados")
+            .And.NotContain("todavía no se envían avisos");
     }
 
     [Fact]
