@@ -160,6 +160,29 @@ public partial class EvidenciasInboundTests
     }
 
     [Fact]
+    public async Task La_cola_reparte_por_Centro_antes_de_dividir_la_primera_tanda_en_lotes_de_25_y_1()
+    {
+        for (var i = 0; i < 25; i++)
+            OtroCentro();
+        // El Centro repetido siempre abre la primera tanda, sea cual sea el orden de los identificadores.
+        var primero = _contratos.ListaContratos.MinBy(c => c.Id)!;
+        var otro = OtroCentro(centroId: primero.CentroId);
+        var segundaTanda = new[] { primero.Id, otro.Id }.Max();
+        _contratos.ListaContratos.Sort((x, y) => x.Id.CompareTo(y.Id));
+        var contratos = _contratos.ListaContratos.Select(c => c.Id).ToArray();
+        var primeraTanda = contratos.Where(id => id != segundaTanda).ToArray();
+
+        var cola = await ColaLoteAsync();
+
+        cola.Select(f => f.ContratoAccesoId).Order().Should().Equal(contratos);
+        var primerLote = primeraTanda.Take(25).ToArray();
+        foreach (var id in primerLote)
+            cola.Single(f => f.ContratoAccesoId == id).GrupoElegible!.Contratos.Should().Equal(primerLote);
+        cola.Single(f => f.ContratoAccesoId == primeraTanda[25]).GrupoElegible!.Contratos.Should().Equal(primeraTanda[25]);
+        cola.Single(f => f.ContratoAccesoId == segundaTanda).GrupoElegible!.Contratos.Should().Equal(segundaTanda);
+    }
+
+    [Fact]
     public async Task Exige_revision_del_original_abierto_aceptacion_y_D12()
     {
         var comando = await ProponerAsync(OtroCentro().Id);
@@ -171,7 +194,7 @@ public partial class EvidenciasInboundTests
             comando with { Rechazo = ComandoRechazo().Rechazo },
             comando with { Lote = lote with { Grupo = lote.Grupo with { TrabajadorId = Guid.NewGuid() } } }
         })
-            (await RegistroLote().Handle(intento, CancellationToken.None)).EsFallido.Should().BeTrue();
+            (await RegistroLote().Handle(intento, CancellationToken.None)).Error.Should().Be(VeredictoInboundErrores.LoteNoAdmitido);
         (await RegistroLote(actor: ConImpersonacion).Handle(comando, CancellationToken.None)).Error
             .Should().Be(EvidenciaInboundErrores.ValidarBajoImpersonacionNoDisponible);
         MarcarSubidoPorQuienLee();
@@ -214,12 +237,14 @@ public partial class EvidenciasInboundTests
         _veredictos.Lista.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task El_bloqueo_del_primer_contrato_no_acredita_la_asignacion_al_segundo()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Retirar_la_asignacion_durante_la_espera_devuelve_NoEncontrada_en_ambos_contratos(bool enApertura)
     {
         var segundo = OtroCentro().Id;
         var comando = await ProponerAsync(segundo);
-        _serializacionFechas.AntesDeBloquear = () => _serializacionFechas.ContratosSinAsignacion.Add(segundo);
+        _serializacionFechas.AntesDeBloquear = () => _serializacionFechas.ContratosSinAsignacion.Add(enApertura ? _contrato.Id : segundo);
 
         (await RegistroLote().Handle(comando, CancellationToken.None)).Error.Should().Be(EvidenciaInboundErrores.NoEncontrada);
         _veredictos.Lista.Should().BeEmpty();

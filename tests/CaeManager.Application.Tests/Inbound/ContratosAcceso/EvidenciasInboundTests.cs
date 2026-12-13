@@ -1325,7 +1325,8 @@ public partial class EvidenciasInboundTests
             var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
             var listado = documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
             AntesDeBloquear?.Invoke();
-            var fila = listado is null ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
+            var fila = listado is null || ContratosSinAsignacion.Contains(contratoAccesoId)
+                ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
             var coincideArchivo = referenciaArchivoAutorizado is not null && referenciaArchivoAutorizado == lector.Referencia
                 && fila is { SoloConclusionAptitud: false };
             var bloqueado = fila is null ? null : new FechasDocumentoOriginalBloqueado(fila.FechaEmision, fila.FechaVencimiento, coincideArchivo);
