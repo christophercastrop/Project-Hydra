@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Documentos;
 using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRequisitosNoAplicaContrato;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -15,7 +16,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Commands.EditarNoAplica
 /// Edita un «No aplica» vigente (tarjeta 19, D-23): motivo, quién lo autoriza, el documento de respaldo y el fin. Retirarlo es
 /// esto mismo con <paramref name="VigenteHasta"/> = hoy, el día de negocio de Europe/Madrid: no hay borrado ni estado
 /// Retirada. El inicio no cambia (Q11: vale desde que se marcó). Uno vencido no se edita: se marca otro. Sustituye los datos
-/// enteros, y unos idénticos a los que ya tiene responden <c>ContratoAcceso.SinCambios</c> sin guardar.
+/// enteros, y unos idénticos a los que ya tiene responden <c>ContratoAcceso.SinCambios</c> sin guardar. El requisito debe
+/// seguir admitiendo «No aplica» en el contrato al editar.
 /// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record EditarNoAplicaRequisitoCommand(
@@ -43,7 +45,7 @@ public class EditarNoAplicaRequisitoCommandValidator : AbstractValidator<EditarN
 public class EditarNoAplicaRequisitoCommandHandler(
     IExcepcionRequisitoRepository excepciones, IContratoAccesoRepository contratos, IDocumentosQueryContext documentosContext,
     IAlcanceDatosService alcanceDatos, ITransaccionDeComando transaccion, IUnitOfWork unitOfWork, TimeProvider reloj,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound, ISender mediador)
     : IRequestHandler<EditarNoAplicaRequisitoCommand, Result>
 {
     public async Task<Result> Handle(EditarNoAplicaRequisitoCommand request, CancellationToken cancellationToken)
@@ -67,6 +69,11 @@ public class EditarNoAplicaRequisitoCommandHandler(
 
         if (contrato.EstadoEfectivo is EstadoContratoAcceso.Finalizado or EstadoContratoAcceso.Cancelado or EstadoContratoAcceso.Rechazado)
             return Result.Fallo(NoAplicaRequisitoErrores.ContratoCerrado);
+
+        // La versión de la excepción no cambia al anular una Actividad o retirar la plantilla o el requisito.
+        var lectura = await mediador.Send(new ObtenerRequisitosNoAplicaContratoQuery(contrato.Id), cancellationToken);
+        if (lectura is null || !lectura.Requisitos.Any(r => r.RequisitoId == excepcion.RequisitoId && r.AdmiteNoAplica))
+            return Result.Fallo(NoAplicaRequisitoErrores.NoEncontrado);
 
         if (ConcurrenciaOptimista.Verificar(excepcion, request.Version, "este «No aplica»") is { } conflicto)
             return Result.Fallo(conflicto);

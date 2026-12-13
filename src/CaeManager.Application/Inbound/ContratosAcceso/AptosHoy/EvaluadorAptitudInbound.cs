@@ -106,9 +106,13 @@ internal sealed class EvaluadorAptitudInbound(
     /// que con toda la lista. Si no tiene evidencia en un contrato que cuenta del Centro, no sale (hueco 1 del handler).
     /// </param>
     /// <param name="alcance">Qué acota los contratos; por defecto, la cartera del actor.</param>
+    /// <param name="dia">
+    /// El día de negocio en que se evalúa; por defecto, hoy. La portería pasa el del instante con el que fecha el registro, para
+    /// que la credencial, los contratos y la aptitud se miren el mismo día que queda en la fila.
+    /// </param>
     public async Task<EvaluacionAptitudCentro> EvaluarAsync(
         Guid centroId, Guid? trabajadorId, CancellationToken cancellationToken,
-        AlcanceEvaluacionAptitud alcance = AlcanceEvaluacionAptitud.CarteraDelActor)
+        AlcanceEvaluacionAptitud alcance = AlcanceEvaluacionAptitud.CarteraDelActor, DateOnly? dia = null)
     {
         if (!await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return EvaluacionAptitudCentro.Vacia;
@@ -123,7 +127,7 @@ internal sealed class EvaluadorAptitudInbound(
         // Todo se lee sin seguimiento: el DbContext es el del circuito y vive mucho, y una entidad ya rastreada no se refresca. Con
         // seguimiento, un rechazo, una suspensión o un tipo reclasificado como salud desde otra sesión no se verían (P-3: el
         // veredicto se recalcula en cada lectura, también en la portería).
-        var hoy = DiaDeNegocio.Hoy();
+        var hoy = dia ?? DiaDeNegocio.Hoy();
         // IN-44, parte 2c1: cuentan solo los contratos con alguna participación vigente y vinculada (ver el valorador).
         var candidatos = await ValoradorRequisitoInbound.ContratosQueCuentanAsync(contratosContext, centroId, hoy, cancellationToken);
 

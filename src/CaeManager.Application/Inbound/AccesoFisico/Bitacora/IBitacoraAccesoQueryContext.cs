@@ -7,3 +7,13 @@ public interface IBitacoraAccesoQueryContext
 {
     IQueryable<RegistroAcceso> RegistrosAcceso { get; }
 }
+
+public static class OrdenRegistroAcceso
+{
+    /// <summary>Orden total por Trabajador y Centro, también para los empates de las filas históricas.</summary>
+    public static IOrderedQueryable<RegistroAcceso> MasRecientesPrimero(this IQueryable<RegistroAcceso> registros) =>
+        registros.OrderByDescending(r => r.OcurridoEnUtc)
+            .ThenByDescending(r => r.HoraCorregida)
+            .ThenByDescending(r => r.RegistradoEnUtc)
+            .ThenByDescending(r => r.Id);
+}
