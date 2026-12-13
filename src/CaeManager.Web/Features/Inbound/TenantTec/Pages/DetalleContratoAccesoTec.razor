@@ -272,7 +272,7 @@
 
     /// <summary>
     /// Si quien mira puede retirar. Con <see cref="DetalleContratoTec.PuedeAsignar"/> la autoridad (la misma de los Commands) ya
-    /// viene comprobada y no se consulta nada más. Si hay que consultarla y falla, el detalle ya leído se conserva: retirar queda
+    /// viene comprobada y no se vuelve a consultar. Si hay que consultarla y falla, el detalle ya leído se conserva: retirar queda
     /// deshabilitado y la pantalla lo explica, en vez de tirar la ficha entera por un dato auxiliar.
     /// </summary>
     private async Task<(bool Puede, bool NoComprobada)> ComprobarAutoridadParaRetirarAsync(DetalleContratoTec? detalle, int generacion)
@@ -368,7 +368,7 @@
             DetalleContratoTec? actual;
             try
             {
-                actual = await Asignaciones.ObtenerAsync(detalle.ContratoAccesoId);
+                actual = await Asignaciones.ObtenerAsync(detalle.ContratoAccesoId, aRetirar: fila);
             }
             catch (Exception excepcion)
             {

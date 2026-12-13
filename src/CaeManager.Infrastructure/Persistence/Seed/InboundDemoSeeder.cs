@@ -549,7 +549,7 @@ public static class InboundDemoSeeder
                     cupoTrabajadores: 8, cupoSubcontratas: 1, motivoCupo: "Aforo de la nave 2 durante el montaje."),
                 despues: c =>
                 {
-                    c.Actualizar(hoy.AddDays(60), c.Notas, administradorId, _ahora.AddDays(-40));
+                    c.Actualizar(hoy.AddDays(60), CambioNotasContrato.Conservar, administradorId, _ahora.AddDays(-40));
                     c.Renovar(hoy.AddDays(245), administradorId, _ahora.AddDays(-5));
                 });
 
