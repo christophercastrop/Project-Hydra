@@ -8,10 +8,15 @@ using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Infrastructure.Inbound.Caducidades;
 
-internal sealed record ResultadoAvisosInternosInbound(int Programados, int Entregados, int Descartados, int Fallidos);
+internal sealed record ResultadoAvisosInternosInbound(int Programados, int Entregados, int Descartados, int Fallidos)
+{
+    public IReadOnlyDictionary<string, int> Exclusiones { get; init; } = new Dictionary<string, int>();
+    public IReadOnlyDictionary<string, int> FallosPorTipo { get; init; } = new Dictionary<string, int>();
+}
 
 /// <summary>Una pasada en el ámbito firmado de un Tenant TCE. El llamador mantiene el liderazgo y el interruptor.</summary>
 internal sealed class EjecutorAvisosInternosInbound(
@@ -22,10 +27,42 @@ internal sealed class EjecutorAvisosInternosInbound(
     private sealed record Candidato(ReglaAvisoTenantInbound Regla, DateOnly? ToleranciaHasta)
     {
         public HashSet<Guid> ClientesEmpresariales { get; } = [];
-        public HashSet<Destino> Destinos { get; } = [];
     }
 
-    private enum Resultado { Entregado, Descartado, Fallido, SinReserva }
+    private sealed class Pasada(ILogger<EjecutorAvisosInternosInbound>? registro)
+    {
+        private readonly Dictionary<string, int> _exclusiones = [];
+        private readonly Dictionary<string, int> _fallos = [];
+        public int Programados { get; set; }
+        public int Entregados { get; set; }
+        public int Descartados { get; set; }
+        public int Fallidos { get; private set; }
+        public Dictionary<Guid, CentroDeAvisosInbound> CentroPorHecho { get; } = [];
+        public Dictionary<CentroDeAvisosInbound, List<HechoParaAvisoInbound>> Valoraciones { get; } = [];
+
+        public void Excluir(string motivo, int cantidad = 1)
+        {
+            if (cantidad > 0)
+                _exclusiones[motivo] = _exclusiones.GetValueOrDefault(motivo) + cantidad;
+        }
+
+        public void Fallo(string fase, Exception? error = null)
+        {
+            // Ni la excepción ni su mensaje son seguros para el registro.
+            var tipo = error?.GetBaseException().GetType().Name ?? "CanalCerrado";
+            registro?.LogWarning("Fallo de avisos internos Inbound en {Fase} de tipo {Tipo}", fase, tipo);
+            _fallos[tipo] = _fallos.GetValueOrDefault(tipo) + 1;
+            Fallidos++;
+        }
+
+        public ResultadoAvisosInternosInbound Resultado() => new(Programados, Entregados, Descartados, Fallidos)
+        {
+            Exclusiones = _exclusiones,
+            FallosPorTipo = _fallos,
+        };
+    }
+
+    private enum Resultado { Entregado, Descartado, CanalCerrado, SinReserva, LecturaIncompleta }
 
     public async Task<ResultadoAvisosInternosInbound> EjecutarAsync(Func<bool> habilitado,
         CancellationToken cancellationToken, int limite = 50)
@@ -38,63 +75,93 @@ internal sealed class EjecutorAvisosInternosInbound(
         if (!habilitado())
             return new(0, 0, 0, 0);
 
-        using var plazo = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        plazo.CancelAfter(TimeSpan.FromMinutes(10));
-        var ct = plazo.Token;
-        int programados;
-        try
+        await using var raiz = ambitos.CreateAsyncScope();
+        var pasada = new Pasada(raiz.ServiceProvider.GetService<ILogger<EjecutorAvisosInternosInbound>>());
+        await EjecutarFaseAsync("Programación", ct => ProgramarAsync(tenantId, limite, habilitado, pasada, ct));
+        if (habilitado())
+            await EjecutarFaseAsync("Entrega", ct => EntregarPendientesAsync(tenantId, limite, habilitado, pasada, ct));
+        return pasada.Resultado();
+
+        async Task EjecutarFaseAsync(string fase, Func<CancellationToken, Task> ejecutar)
         {
-            programados = await EnTransaccionAsync(db => ProgramarAsync(db, tenantId, limite, ct), ct);
+            cancellationToken.ThrowIfCancellationRequested();
+            using var plazo = new CancellationTokenSource(TimeSpan.FromMinutes(10), reloj);
+            using var enlace = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, plazo.Token);
+            try
+            {
+                await ejecutar(enlace.Token);
+            }
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                pasada.Fallo(fase, ex);
+            }
         }
-        catch (DbUpdateConcurrencyException)
-        {
-            // Otra pasada confirmó el avance del grupo. Las reservas siguen siendo independientes.
-            programados = 0;
-        }
-        var ahora = reloj.GetUtcNow();
+    }
+
+    private async Task EntregarPendientesAsync(Guid tenantId, int limite, Func<bool> habilitado,
+        Pasada pasada, CancellationToken ct)
+    {
         IReadOnlyList<Guid> pendientes;
         await using (var lectura = ambitos.CreateAsyncScope())
         {
-            var repositorio = new AvisosInboundRepository(lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>());
-            pendientes = await repositorio.ListarPendientesAsync(DiaDeNegocio.De(ahora), ahora.UtcDateTime, limite, ct);
+            var db = lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+            pendientes = await new AvisosInboundRepository(db).ListarPendientesAsync(
+                DiaDeNegocio.Hoy(reloj), await InstanteReservaAsync(db, ct), limite, ct);
         }
 
-        int entregados = 0, descartados = 0, fallidos = 0, intentados = 0;
+        var hoy = DiaDeNegocio.Hoy(reloj);
+        var intentados = 0;
         foreach (var id in pendientes)
         {
-            if (intentados >= limite || !habilitado())
+            ct.ThrowIfCancellationRequested();
+            if (intentados >= limite || !habilitado() || hoy != DiaDeNegocio.Hoy(reloj))
                 break;
             Reserva? reserva;
             try
             {
-                reserva = await EnTransaccionAsync(db => ReservarAsync(db, id, ct), ct);
+                reserva = await EnTransaccionAsync(db => ReservarAsync(db, id, habilitado, intentados, limite, ct), ct);
             }
             catch (DbUpdateConcurrencyException)
             {
                 continue;
             }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                pasada.Fallo("Reserva", ex);
+                continue;
+            }
 
             if (reserva is null)
                 continue;
+            if (reserva.Entregas.Length == 0)
+            {
+                pasada.Descartados++;
+                pasada.Excluir(nameof(MotivoDescarteAvisoInbound.SinDestinatarios));
+            }
             foreach (var entregaId in reserva.Entregas)
             {
                 ct.ThrowIfCancellationRequested();
-                if (intentados >= limite || !habilitado())
+                if (intentados >= limite || !habilitado() || hoy != DiaDeNegocio.Hoy(reloj))
                     break;
                 intentados++;
-                var resultado = await EntregarAsync(tenantId, id, entregaId, reserva.Intento, habilitado, ct);
-                if (resultado == Resultado.SinReserva)
-                    break;
-                if (resultado == Resultado.Entregado)
-                    entregados++;
-                else if (resultado == Resultado.Descartado)
-                    descartados++;
-                else
-                    fallidos++;
+                try
+                {
+                    var resultado = await EntregarAsync(tenantId, id, entregaId, reserva.Intento, habilitado, pasada, ct);
+                    if (resultado == Resultado.SinReserva)
+                        break;
+                    if (resultado == Resultado.Entregado)
+                        pasada.Entregados++;
+                    else if (resultado == Resultado.Descartado)
+                        pasada.Descartados++;
+                    else if (resultado == Resultado.CanalCerrado)
+                        pasada.Fallo("Canal");
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    pasada.Fallo("Entrega individual", ex);
+                }
             }
         }
-
-        return new(programados, entregados, descartados, fallidos);
     }
 
     // Los reintentos de EF solo abarcan escrituras en la base. Cada intento usa un contexto limpio.
@@ -113,47 +180,159 @@ internal sealed class EjecutorAvisosInternosInbound(
         }, ct);
     }
 
-    private async Task<int> ProgramarAsync(CaeManagerDbContext db, Guid tenantId, int limite, CancellationToken ct)
+    private async Task ProgramarAsync(Guid tenantId, int limite, Func<bool> habilitado, Pasada pasada, CancellationToken ct)
     {
-        var hoy = DiaDeNegocio.Hoy(reloj);
-        var repositorio = new AvisosInboundRepository(db);
-        var grupo = await repositorio.ObtenerGrupoInternoAsync(ct);
-        if (grupo?.UltimaPasadaCompletada >= hoy || !await LineaVigenteAsync(db, tenantId, ct))
-            return 0;
+        await using var lectura = ambitos.CreateAsyncScope();
+        var db = lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var ahora = reloj.GetUtcNow();
+        var hoy = DiaDeNegocio.De(ahora);
+        if (!await LineaVigenteAsync(db, tenantId, ct))
+            return;
         var reglas = await ReglasAsync(db, hoy, ct);
         if (reglas.Count == 0)
-            return 0;
-        grupo ??= await repositorio.ObtenerOCrearGrupoInternoAsync(ct);
-        var desde = grupo.UltimaPasadaCompletada ?? hoy.AddDays(-1);
+            return;
+        var grupo = await EnTransaccionAsync(
+            datos => new AvisosInboundRepository(datos).ObtenerOCrearGrupoInternoAsync(ct), ct);
+        var desde = grupo.UltimaPasadaCompletada ?? hoy;
         var existentes = (await db.AvisosProgramados.AsNoTracking()
-            .Where(a => a.GrupoDestinoId == grupo.Id && a.DiaPrevisto > desde && a.DiaPrevisto <= hoy)
+            .Where(a => a.GrupoDestinoId == grupo.Id && a.DiaPrevisto >= desde && a.DiaPrevisto <= hoy)
             .Select(a => new ClaveAvisoInbound(a.GrupoDestinoId, a.ReglaId, a.HechoId, a.DiaPrevisto))
             .ToListAsync(ct)).ToHashSet();
-        var candidatos = await CandidatosAsync(db, tenantId, hoy, grupo.Id, desde, reglas, null, existentes, limite, ct);
-        foreach (var (clave, candidato) in candidatos)
+        var activas = await CaducidadesActivasAsync(db, ct);
+        var motor = reglas.Values.Select(r => r.ParaMotor()).ToArray();
+        pasada.Excluir("PendienteDeSubirSinFecha", motor.Count(r => r.Pauta.Estados.Contains(EstadoParaAvisoInbound.PendienteDeSubir)));
+        var cuentas = await DirectorioUsuariosTenant.DestinatariosInboundAsync(db, tenantId, ahora, null, ct);
+        var resumenes = new Dictionary<ClaveAvisoInbound, Candidato>();
+        var lecturaCompleta = true;
+        var intentos = 0;
+        foreach (var centro in await HechosAvisosInbound.CentrosAsync(db, hoy, ct))
         {
-            var aviso = AvisoProgramadoInbound.Programar(grupo.Id, candidato.Regla,
-                clave.HechoId, clave.DiaPrevisto, candidato.ToleranciaHasta);
-            foreach (var destino in candidato.Destinos)
-                aviso.AgregarEntrega(candidato.Regla, destino.UsuarioId, destino.Canal);
-            await repositorio.ObtenerOCrearAvisoAsync(aviso, ct);
+            if (!PuedeContinuar())
+                return;
+            if (!motor.Any(r => r.AplicaEl(centro.CentroId, hoy)))
+                continue;
+            try
+            {
+                await using var ambito = ambitos.CreateAsyncScope();
+                var datos = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+                var hechos = await HechosAvisosInbound.LeerAsync(datos, centro, ahora.UtcDateTime, ct,
+                    cantidad => pasada.Excluir("ParticipacionAmbigua", cantidad));
+                foreach (var hecho in hechos)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    pasada.CentroPorHecho[hecho.HechoId] = centro;
+                    foreach (var aviso in AvisosInternosInbound.Evaluar(hoy, desde, grupo.Id, motor, hecho, activas))
+                    {
+                        var clave = aviso.Clave;
+                        if (existentes.Contains(clave))
+                            continue;
+                        if (!resumenes.TryGetValue(clave, out var candidato))
+                            candidato = new(reglas[clave.ReglaId], aviso.ToleranciaHasta);
+                        candidato.ClientesEmpresariales.Add(centro.ClienteEmpresarialId);
+                        if (clave.HechoId is null)
+                            resumenes[clave] = candidato;
+                        else
+                        {
+                            if (!PuedeContinuar())
+                                return;
+                            await GuardarAsync(clave, candidato);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                pasada.Fallo("Centro de Trabajo", ex);
+                lecturaCompleta = false;
+            }
         }
 
-        // Al agotar la cota, la próxima pasada omite las claves ya duraderas y continúa el mismo intervalo.
-        if (candidatos.Count < limite)
+        // La ocurrencia del resumen es única para todos los Centros. Nunca sellar una lista parcial.
+        if (!lecturaCompleta)
+            return;
+        foreach (var (clave, candidato) in resumenes)
         {
-            grupo.CompletarPasada(hoy);
-            await db.SaveChangesAsync(ct);
+            if (!PuedeContinuar())
+                return;
+            await GuardarAsync(clave, candidato);
         }
-        return candidatos.Count;
+
+        if (pasada.Fallidos == 0 && PuedeContinuar() && desde <= hoy && grupo.UltimaPasadaCompletada != hoy)
+        {
+            await EnTransaccionAsync(async datos =>
+            {
+                var actual = await new AvisosInboundRepository(datos).ObtenerGrupoInternoAsync(ct);
+                if (actual is not null && actual.UltimaPasadaCompletada == grupo.UltimaPasadaCompletada)
+                    actual.CompletarPasada(hoy);
+                return await datos.SaveChangesAsync(ct);
+            }, ct);
+        }
+
+        bool PuedeContinuar() => intentos < limite && habilitado() && hoy == DiaDeNegocio.Hoy(reloj);
+
+        async Task GuardarAsync(ClaveAvisoInbound clave, Candidato candidato)
+        {
+            intentos++;
+            var regla = candidato.Regla;
+            var destinos = new HashSet<Destino>();
+            var hayCartera = false;
+            foreach (var cuenta in cuentas)
+            {
+                if (cuenta.ClienteEmpresarialId is { } clienteId && !candidato.ClientesEmpresariales.Contains(clienteId))
+                    continue;
+                hayCartera = true;
+                if (regla.PorCorreo && !string.IsNullOrWhiteSpace(cuenta.Correo))
+                    destinos.Add(new(cuenta.UsuarioId, CanalAvisoInbound.Correo));
+                if (regla.AlIniciarSesion)
+                    destinos.Add(new(cuenta.UsuarioId, CanalAvisoInbound.InicioSesion));
+            }
+            try
+            {
+                // El bloqueo compartido con las ediciones de regla dura solo hasta el commit de esta alta.
+                var creado = await EnTransaccionAsync(async datos =>
+                {
+                    var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla,
+                        clave.HechoId, clave.DiaPrevisto, candidato.ToleranciaHasta);
+                    foreach (var destino in destinos)
+                        aviso.AgregarEntrega(regla, destino.UsuarioId, destino.Canal);
+                    var guardado = await new AvisosInboundRepository(datos).ObtenerOCrearAvisoAsync(aviso, ct);
+                    if (guardado.Id != aviso.Id)
+                        return false;
+                    if (destinos.Count == 0)
+                    {
+                        guardado.DescartarSinDestinatarios();
+                        await datos.SaveChangesAsync(ct);
+                    }
+                    return true;
+                }, ct);
+                existentes.Add(clave);
+                if (!creado)
+                    return;
+                pasada.Programados++;
+                if (destinos.Count == 0)
+                {
+                    pasada.Descartados++;
+                    pasada.Excluir(hayCartera ? "SinCorreoConfirmado" : "SinCartera");
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                pasada.Fallo("Alta de aviso", ex);
+            }
+        }
     }
 
-    private async Task<Reserva?> ReservarAsync(CaeManagerDbContext db, Guid id, CancellationToken ct)
+    // PostgreSQL contrasta las reservas con statement_timestamp(). El calendario de negocio sigue el TimeProvider.
+    private static Task<DateTime> InstanteReservaAsync(CaeManagerDbContext db, CancellationToken ct) =>
+        db.Database.SqlQuery<DateTime>($"SELECT statement_timestamp() AS \"Value\"").SingleAsync(ct);
+
+    private static async Task<Reserva?> ReservarAsync(CaeManagerDbContext db, Guid id, Func<bool> habilitado,
+        int intentados, int limite, CancellationToken ct)
     {
         var aviso = await new AvisosInboundRepository(db).ObtenerAvisoAsync(id, ct);
         if (aviso is null)
             return null;
-        var ahora = reloj.GetUtcNow().UtcDateTime;
+        var ahora = await InstanteReservaAsync(db, ct);
         if (aviso.Estado == EstadoEntregaAvisoInbound.EnCurso
             && ahora - aviso.ReservadoEnUtc >= AvisoProgramadoInbound.LimiteReserva)
         {
@@ -165,6 +344,14 @@ internal sealed class EjecutorAvisosInternosInbound(
         var entregas = aviso.Entregas.Where(e => e.Estado == EstadoEntregaAvisoInbound.Pendiente)
             .Select(e => e.Id).Order().ToArray();
         if (entregas.Length == 0)
+        {
+            aviso.DescartarSinDestinatarios();
+            await db.SaveChangesAsync(ct);
+            return new(0, []);
+        }
+        // Evitar partir un aviso por el trabajo ya realizado. PostgreSQL solo admite liberar
+        // una reserva en curso cuando ha vencido, incluso si se apaga el interruptor.
+        if (!habilitado() || (intentados > 0 && entregas.Length > limite - intentados))
             return null;
         var intento = aviso.Reservar(ahora);
         await db.SaveChangesAsync(ct);
@@ -174,14 +361,14 @@ internal sealed class EjecutorAvisosInternosInbound(
     }
 
     private async Task<Resultado> EntregarAsync(Guid tenantId, Guid id, Guid entregaId, int intento,
-        Func<bool> habilitado, CancellationToken ct)
+        Func<bool> habilitado, Pasada pasada, CancellationToken ct)
     {
         await using var ambito = ambitos.CreateAsyncScope();
         var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
         var repositorio = new AvisosInboundRepository(db);
         var aviso = await db.AvisosProgramados.AsNoTracking().Include(a => a.Entregas.Where(e => e.Id == entregaId))
             .SingleOrDefaultAsync(a => a.Id == id && a.TenantId == tenantId, ct);
-        if (aviso is null || !Vigente(aviso, intento, entregaId))
+        if (aviso is null || !Vigente(aviso, intento, entregaId, await InstanteReservaAsync(db, ct)))
             return Resultado.SinReserva;
         var entrega = aviso.Entregas.Single();
         var hoy = DiaDeNegocio.Hoy(reloj);
@@ -196,18 +383,17 @@ internal sealed class EjecutorAvisosInternosInbound(
             motivo = MotivoDescarteAvisoInbound.CanalNoVigente;
         else
         {
-            var candidatos = await CandidatosAsync(db, tenantId, hoy, aviso.GrupoDestinoId, aviso.DiaPrevisto.AddDays(-1),
-                reglas, clave, new HashSet<ClaveAvisoInbound>(), 1, ct);
-            if (!candidatos.TryGetValue(clave, out var candidato) || candidato.ToleranciaHasta != aviso.ToleranciaHasta)
-                motivo = MotivoDescarteAvisoInbound.HechoNoVigente;
-            else
-                (motivo, correo) = await RevalidarDestinoAsync(db, tenantId, entrega, candidato, ct);
+            var destino = await RevalidarAsync(db, tenantId, hoy, clave, aviso.ToleranciaHasta,
+                entrega, regla, reglas.Values.Select(r => r.ParaMotor()).ToArray(), pasada, ct);
+            if (destino is null)
+                return Resultado.LecturaIncompleta;
+            (motivo, correo) = destino.Value;
         }
 
         if (!await LineaVigenteAsync(db, tenantId, ct)
             || (regla.Disparador == DisparadorAvisoInbound.Vencimiento && !await CaducidadesActivasAsync(db, ct)))
             motivo = MotivoDescarteAvisoInbound.CanalNoVigente;
-        var corte = reloj.GetUtcNow().UtcDateTime - AvisoProgramadoInbound.LimiteReserva;
+        var corte = await InstanteReservaAsync(db, ct) - AvisoProgramadoInbound.LimiteReserva;
         var vigente = await db.AvisosProgramados.AnyAsync(a => a.Id == id && a.Intentos == intento
             && a.Estado == EstadoEntregaAvisoInbound.EnCurso && a.ReservadoEnUtc > corte
             && a.Entregas.Any(e => e.Id == entregaId && e.Estado == EstadoEntregaAvisoInbound.Pendiente)
@@ -217,30 +403,25 @@ internal sealed class EjecutorAvisosInternosInbound(
 
         if (motivo is null)
         {
-            try
-            {
-                ct.ThrowIfCancellationRequested();
-                if (!await canal.EntregarAsync(entrega.Id, entrega.UsuarioId, entrega.Canal, correo, ct))
-                    return Resultado.Fallido;
-            }
-            catch (Exception) when (!ct.IsCancellationRequested)
-            {
-                // El error del canal puede contener la dirección. Solo se contabiliza el fallo.
-                return Resultado.Fallido;
-            }
+            ct.ThrowIfCancellationRequested();
+            if (!await canal.EntregarAsync(entrega.Id, entrega.UsuarioId, entrega.Canal, correo, ct))
+                return Resultado.CanalCerrado;
         }
 
-        var confirmado = await repositorio.ObtenerAvisoAsync(id, ct);
-        if (confirmado is null || !Vigente(confirmado, intento, entregaId))
+        // Una vez aceptado por el canal, el apagado y el plazo de entrega no deben cortar la confirmación.
+        using var plazo = new CancellationTokenSource(TimeSpan.FromSeconds(30), reloj);
+        var confirmar = motivo is null ? plazo.Token : ct;
+        var confirmado = await repositorio.ObtenerAvisoAsync(id, confirmar);
+        var ahora = await InstanteReservaAsync(db, confirmar);
+        if (confirmado is null || !Vigente(confirmado, intento, entregaId, ahora))
             return Resultado.SinReserva;
-        var ahora = reloj.GetUtcNow().UtcDateTime;
         if (motivo is { } descarte)
             confirmado.DescartarEntrega(entregaId, intento, ahora, descarte);
         else
             confirmado.ConfirmarEntrega(entregaId, intento, ahora);
         try
         {
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(confirmar);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -264,9 +445,9 @@ internal sealed class EjecutorAvisosInternosInbound(
         return (MotivoDescarteAvisoInbound.CanalNoVigente, null);
     }
 
-    private bool Vigente(AvisoProgramadoInbound aviso, int intento, Guid entregaId) =>
+    private static bool Vigente(AvisoProgramadoInbound aviso, int intento, Guid entregaId, DateTime ahora) =>
         aviso is { Estado: EstadoEntregaAvisoInbound.EnCurso, ReservadoEnUtc: { } inicio }
-        && aviso.Intentos == intento && reloj.GetUtcNow().UtcDateTime - inicio < AvisoProgramadoInbound.LimiteReserva
+        && aviso.Intentos == intento && ahora - inicio < AvisoProgramadoInbound.LimiteReserva
         && aviso.Entregas.Any(e => e.Id == entregaId && e.Estado == EstadoEntregaAvisoInbound.Pendiente);
 
     private Task<bool> LineaVigenteAsync(CaeManagerDbContext db, Guid tenantId, CancellationToken ct) =>
@@ -277,57 +458,59 @@ internal sealed class EjecutorAvisosInternosInbound(
         db.ReglasAvisoInbound.AsNoTracking().Include(r => r.Centros)
             .Where(r => r.Activa && !r.Retirada && r.ActivaDesde <= hoy).ToDictionaryAsync(r => r.Id, ct);
 
-    private async Task<Dictionary<ClaveAvisoInbound, Candidato>> CandidatosAsync(
-        CaeManagerDbContext db, Guid tenantId, DateOnly hoy, Guid grupoId, DateOnly desde,
-        Dictionary<Guid, ReglaAvisoTenantInbound> reglas, ClaveAvisoInbound? buscada,
-        IReadOnlySet<ClaveAvisoInbound> existentes, int limite, CancellationToken ct)
+    // La valoración de esta tanda solo sirve para localizar Centros candidatos. Antes de entregar
+    // se vuelve a leer el Centro que acredita el hecho y se comprueba de nuevo la Asignación de Cartera.
+    private async Task<(MotivoDescarteAvisoInbound? Motivo, string? Correo)?> RevalidarAsync(
+        CaeManagerDbContext db, Guid tenantId, DateOnly hoy, ClaveAvisoInbound clave, DateOnly? toleranciaHasta,
+        EntregaAvisoInbound entrega, ReglaAvisoTenantInbound regla, ReglaAvisoInbound[] motor,
+        Pasada pasada, CancellationToken ct)
     {
+        var cuentas = await DirectorioUsuariosTenant.DestinatariosInboundAsync(db, tenantId, reloj.GetUtcNow(), entrega.UsuarioId, ct);
+        if (cuentas.Count == 0)
+            return (MotivoDescarteAvisoInbound.DestinatarioNoVigente, null);
         var activas = await CaducidadesActivasAsync(db, ct);
-        var motor = reglas.Values.Select(r => r.ParaMotor()).ToArray();
+        var aplicable = regla.ParaMotor();
         var centros = await HechosAvisosInbound.CentrosAsync(db, hoy, ct);
-        var cuentas = buscada.HasValue ? [] : await DirectorioUsuariosTenant.DestinatariosInboundAsync(
-            db, tenantId, reloj.GetUtcNow(), null, ct);
-        var candidatos = new Dictionary<ClaveAvisoInbound, Candidato>();
+        if (clave.HechoId is { } id && pasada.CentroPorHecho.TryGetValue(id, out var origen))
+            centros.RemoveAll(c => c != origen);
+        var lecturaIncompleta = false;
         foreach (var centro in centros)
         {
-            if (!motor.Any(r => r.AplicaEl(centro.CentroId, hoy)))
+            ct.ThrowIfCancellationRequested();
+            if (!aplicable.AplicaEl(centro.CentroId, clave.DiaPrevisto)
+                || !cuentas.Any(c => c.ClienteEmpresarialId == null || c.ClienteEmpresarialId == centro.ClienteEmpresarialId))
                 continue;
-            var visibles = cuentas.Where(c => c.ClienteEmpresarialId == null
-                || c.ClienteEmpresarialId == centro.ClienteEmpresarialId).ToArray();
-            if (!buscada.HasValue && visibles.Length == 0)
+            if (pasada.Valoraciones.TryGetValue(centro, out var previos) && !Contiene(previos))
                 continue;
-            var hechos = await HechosAvisosInbound.LeerAsync(db, centro, reloj.GetUtcNow().UtcDateTime, ct);
-            foreach (var hecho in hechos)
+
+            List<HechoParaAvisoInbound> hechos;
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                foreach (var aviso in AvisosInternosInbound.Evaluar(hoy, desde, grupoId, motor, hecho, activas))
-                {
-                    var clave = aviso.Clave;
-                    if (existentes.Contains(clave) || (buscada.HasValue && clave != buscada))
-                        continue;
-                    var regla = reglas[clave.ReglaId];
-                    if (!candidatos.TryGetValue(clave, out var candidato))
-                    {
-                        if (candidatos.Count >= limite)
-                            continue;
-                        candidato = new(regla, aviso.ToleranciaHasta);
-                    }
-                    candidato.ClientesEmpresariales.Add(centro.ClienteEmpresarialId);
-                    foreach (var cuenta in visibles)
-                    {
-                        if (regla.PorCorreo && !string.IsNullOrWhiteSpace(cuenta.Correo))
-                            candidato.Destinos.Add(new(cuenta.UsuarioId, CanalAvisoInbound.Correo));
-                        if (regla.AlIniciarSesion)
-                            candidato.Destinos.Add(new(cuenta.UsuarioId, CanalAvisoInbound.InicioSesion));
-                    }
-                    if (candidato.Destinos.Count > 0 || buscada.HasValue)
-                        candidatos[clave] = candidato;
-                    if (candidatos.Count == limite && candidatos.Keys.All(k => k.HechoId.HasValue))
-                        return candidatos;
-                }
+                await using var lectura = ambitos.CreateAsyncScope();
+                var datos = lectura.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+                hechos = await HechosAvisosInbound.LeerAsync(datos, centro, reloj.GetUtcNow().UtcDateTime, ct);
             }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                pasada.Fallo("Revalidación de Centro de Trabajo", ex);
+                lecturaIncompleta = true;
+                continue;
+            }
+            pasada.Valoraciones[centro] = hechos;
+            if (!Contiene(hechos))
+                continue;
+            var candidato = new Candidato(regla, toleranciaHasta);
+            candidato.ClientesEmpresariales.Add(centro.ClienteEmpresarialId);
+            return await RevalidarDestinoAsync(db, tenantId, entrega, candidato, ct);
         }
-        return candidatos;
+        if (lecturaIncompleta)
+            return null;
+        return (MotivoDescarteAvisoInbound.HechoNoVigente, null);
+
+        bool Contiene(List<HechoParaAvisoInbound> hechos) =>
+            hechos.Any(h => (clave.HechoId is null || clave.HechoId == h.HechoId)
+                && AvisosInternosInbound.Evaluar(hoy, clave.DiaPrevisto, clave.GrupoDestinoId, motor, h, activas)
+                    .Any(a => a.Clave == clave && a.ToleranciaHasta == toleranciaHasta));
     }
 
     private static async Task<bool> CaducidadesActivasAsync(CaeManagerDbContext db, CancellationToken ct) =>
