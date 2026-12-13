@@ -145,7 +145,7 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Gestion_de_aprovisionamiento_bajo_runtime_oculta_la_organizacion_al_concedente_y_al_beneficiario_sin_autoridad_global()
+    public async Task Gestion_de_aprovisionamiento_bajo_runtime_muestra_la_organizacion_solo_al_beneficiario_incluso_sin_autoridad_global()
     {
         static ApplicationUser Cuenta(Guid id, Guid tenant, string nombre) => new()
         {
@@ -209,7 +209,7 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
                 .AnyAsync(t => t.ConcesionPrivilegioId == concesionId)).Should().BeFalse();
         var propia = await ConsultarAsync(_beneficiario);
         propia.Opciones.Should().BeNull();
-        propia.Revocables.Should().ContainSingle().Which.Organizaciones.Should().BeNull();
+        propia.Revocables.Should().ContainSingle().Which.Organizaciones.Should().Be("Tenant objetivo S.L.");
         (await ConsultarAsync(_sinAutoridad)).Revocables.Should().BeEmpty();
 
         await using (var baja = CrearContexto(_admin, auditar: ActorAuditoria.Normal(_admin)))

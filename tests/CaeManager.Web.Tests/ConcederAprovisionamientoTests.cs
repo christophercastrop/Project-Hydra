@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Plataforma.Commands.ConcederPrivilegio;
@@ -87,11 +88,39 @@ public class ConcederAprovisionamientoTests : BunitContext
         Bloqueado().Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("es-ES", "Desde el", "Hasta el")]
+    [InlineData("ca-ES", "Des del", "Fins al")]
+    public void Distingue_las_concesiones_propias_por_organizacion_y_muestra_la_vigencia_en_hora_peninsular(
+        string idioma, string desde, string hasta)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var inicio = new DateTime(2026, 12, 12, 23, 30, 0, DateTimeKind.Utc);
+            var fin = inicio.AddDays(1);
+            var delta = new AprovisionamientoRevocableDto(Guid.NewGuid(), _cuenta.Id, true, "Delta", inicio, fin);
+            var norte = delta with { ConcesionId = Guid.NewGuid(), Organizaciones = "Norte" };
+            _datos = new(null, [delta, norte]);
+
+            var pagina = Render<ConcederAprovisionamiento>();
+
+            var vigencia = $"{desde} {inicio.AddHours(1):g} · {hasta} {fin.AddHours(1):g} ·";
+            var filas = pagina.FindAll("p").Select(p => p.TextContent).ToArray();
+            filas.Single(t => t.Contains(delta.ConcesionId.ToString())).Should().Contain($"Delta · {vigencia}");
+            filas.Single(t => t.Contains(norte.ConcesionId.ToString())).Should().Contain($"Norte · {vigencia}");
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
     [Fact]
-    public async Task Sin_autoridad_global_permite_cancelar_y_confirmar_una_sola_revocacion_y_actualiza_la_lista()
+    public async Task Sin_autoridad_global_permite_cancelar_y_confirmar_una_sola_revocacion_aunque_cambie_el_nombre()
     {
         var id = Guid.NewGuid();
-        _datos = new(null, [new(id, _cuenta.Id, false, null, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1))]);
+        var fila = new AprovisionamientoRevocableDto(id, _cuenta.Id, true, "Delta",
+            DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1));
+        _datos = new(null, [fila]);
         var pagina = Render<ConcederAprovisionamiento>();
         pagina.FindAll("select").Should().BeEmpty();
         await pagina.Find("button").ClickAsync(new MouseEventArgs());
@@ -101,6 +130,7 @@ public class ConcederAprovisionamientoTests : BunitContext
         await pagina.Find("button").ClickAsync(new MouseEventArgs());
         _mediador.Enviadas.OfType<RevocarConcesionPrivilegioCommand>().Should().BeEmpty();
 
+        _datos = new(null, [fila with { Organizaciones = "Delta Norte" }]);
         var confirmar = pagina.Find("button");
         var envio = confirmar.ClickAsync(new MouseEventArgs());
         var segundo = confirmar.ClickAsync(new MouseEventArgs());
@@ -112,6 +142,48 @@ public class ConcederAprovisionamientoTests : BunitContext
         _mediador.Enviadas.OfType<RevocarConcesionPrivilegioCommand>().Should().Equal(new RevocarConcesionPrivilegioCommand(id));
         pagina.FindAll("button").Should().BeEmpty();
         pagina.Markup.Should().NotContain(id.ToString());
+    }
+
+    [Fact]
+    public async Task Si_desaparece_la_concesion_antes_de_confirmar_no_revoca_aunque_quede_otra()
+    {
+        var fila = new AprovisionamientoRevocableDto(Guid.NewGuid(), _cuenta.Id, false, null, DateTime.UtcNow.AddDays(-1), null);
+        _datos = new(null, [fila]);
+        var pagina = Render<ConcederAprovisionamiento>();
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+
+        _datos = new(null, [fila with { ConcesionId = Guid.NewGuid() }]);
+        _baja.SetResult(Result.Exito());
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+
+        _mediador.Enviadas.OfType<RevocarConcesionPrivilegioCommand>().Should().BeEmpty();
+        pagina.Find("[role=alert]").TextContent.Should().Contain("permisos");
+        pagina.Markup.Should().NotContain(fila.ConcesionId.ToString());
+    }
+
+    [Fact]
+    public async Task Si_falla_la_respuesta_tras_guardar_la_revocacion_reintentar_solo_actualiza_la_lista()
+    {
+        var id = Guid.NewGuid();
+        _datos = new(null, [new(id, _cuenta.Id, false, null, DateTime.UtcNow.AddDays(-1), null)]);
+        var pagina = Render<ConcederAprovisionamiento>();
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+        var envio = pagina.Find("button").ClickAsync(new MouseEventArgs());
+        pagina.WaitForAssertion(() => _mediador.Enviadas.OfType<RevocarConcesionPrivilegioCommand>().Should().ContainSingle());
+
+        _datos = new(null, []);
+        _baja.SetException(new InvalidOperationException("La revocación se guardó, pero se perdió la respuesta."));
+        await envio.WaitAsync(TimeSpan.FromSeconds(10));
+
+        pagina.Find("[role=alert]").TextContent.Should()
+            .Contain("Actualiza la lista y comprueba el resultado antes de repetir la operación.");
+        var reintentar = pagina.FindAll("button").Should().ContainSingle().Which;
+        reintentar.TextContent.Should().Contain("Reintentar");
+        await reintentar.ClickAsync(new MouseEventArgs());
+
+        pagina.FindAll("[role=alert], button").Should().BeEmpty();
+        pagina.Markup.Should().Contain("No hay concesiones que puedas revocar.");
+        _mediador.Enviadas.OfType<RevocarConcesionPrivilegioCommand>().Should().Equal(new RevocarConcesionPrivilegioCommand(id));
     }
 
     [Fact]

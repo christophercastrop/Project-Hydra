@@ -119,7 +119,7 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
     }
 
     [Fact]
-    public async Task Admin_acotado_no_lee_nombres_pero_puede_revocar_las_vigentes_que_recibio_o_concedio()
+    public async Task Admin_acotado_solo_ve_objetivos_propios_y_puede_revocar_las_vigentes_que_recibio_o_concedio()
     {
         var ahora = DateTime.UtcNow;
         var otro = Guid.NewGuid();
@@ -133,7 +133,7 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
         cerrada.Revocar(ahora.AddMinutes(1));
         var contexto = new Contexto([propia, concedida, cerrada, Crear(otro, Guid.NewGuid()),
             Crear(otro, _usuario, -2, -1), Crear(_usuario, otro, 1, 2),
-            Crear(_usuario, otro, capacidad: CapacidadPrivilegio.SoporteLectura)], _objetivo, prohibirLecturaDeObjetivos: true);
+            Crear(_usuario, otro, capacidad: CapacidadPrivilegio.SoporteLectura)], _objetivo);
         var autoridad = AutorizacionAdminPlataformaFalsa.AcotadaA(_objetivo);
 
         var resultado = await GestionAsync(contexto, autorizacion: autoridad);
@@ -141,8 +141,26 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
         autoridad.SeConsultoLoGlobal.Should().BeTrue();
         resultado!.Opciones.Should().BeNull();
         resultado.Revocables.Should().HaveCount(2);
-        resultado.Revocables.Single(c => c.ConcesionId == propia.Id).Organizaciones.Should().BeNull();
+        resultado.Revocables.Single(c => c.ConcesionId == propia.Id).Organizaciones.Should().Be("Delta");
         resultado.Revocables.Single(c => c.ConcesionId == concedida.Id).Organizaciones.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Sin_admin_de_plataforma_distingue_dos_concesiones_propias_con_la_misma_vigencia_por_su_organizacion()
+    {
+        var ahora = DateTime.UtcNow;
+        var delta = ConcesionPrivilegio.SobreTenants(_usuario, CapacidadPrivilegio.Aprovisionamiento,
+            [_objetivo], ahora.AddDays(-1), ahora.AddDays(1));
+        var norte = ConcesionPrivilegio.SobreTenants(_usuario, CapacidadPrivilegio.Aprovisionamiento,
+            [Guid.NewGuid()], ahora.AddDays(-1), ahora.AddDays(1));
+
+        var resultado = await GestionAsync(new Contexto([delta, norte], _objetivo),
+            autorizacion: AutorizacionAdminPlataformaFalsa.SinNada());
+
+        resultado!.Opciones.Should().BeNull();
+        resultado.Revocables.Should().HaveCount(2);
+        resultado.Revocables.Single(c => c.ConcesionId == delta.Id).Organizaciones.Should().Be("Delta");
+        resultado.Revocables.Single(c => c.ConcesionId == norte.Id).Organizaciones.Should().Be("Norte");
     }
 
     [Fact]
@@ -154,7 +172,7 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
         (await GestionAsync(contexto, normal with { UsuarioSimuladoId = Guid.NewGuid() })).Should().BeNull();
         (await GestionAsync(contexto, normal with { Via = TipoViaAcceso.OperacionDelegada })).Should().BeNull();
         (await GestionAsync(contexto, ActorAuditoria.Normal(Guid.NewGuid()))).Should().BeNull();
-        (await GestionAsync(contexto, sesion: new ConSesionActiva())).Should().BeNull();
+        (await GestionAsync(contexto, sesion: new ConSesionActiva(enCache: false))).Should().BeNull();
         (await GestionAsync(contexto, dobleFactor: false)).Should().BeNull();
         (await GestionAsync(contexto, rol: "Consulta")).Should().BeNull();
     }
@@ -175,20 +193,19 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
         public ActorAuditoria? ObtenerSiYaEstaResuelto() => actor;
     }
 
-    private sealed class ConSesionActiva : ISesionPrivilegiadaActual
+    private sealed class ConSesionActiva(bool enCache = true) : ISesionPrivilegiadaActual
     {
         private readonly SesionPrivilegiadaActiva _sesion = new(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), CapacidadPrivilegio.SoporteLectura, null);
 
         public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult<SesionPrivilegiadaActiva?>(_sesion);
+            Task.FromResult<SesionPrivilegiadaActiva?>(enCache ? _sesion : null);
 
         public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
-            ObtenerAsync(cancellationToken);
+            Task.FromResult<SesionPrivilegiadaActiva?>(_sesion);
     }
 
-    private sealed class Contexto(ConcesionPrivilegio[]? datos = null, Guid delta = default,
-        bool prohibirLecturaDeObjetivos = false)
+    private sealed class Contexto(ConcesionPrivilegio[]? datos = null, Guid delta = default)
         : IConcesionesAprovisionamientoQueryContext
     {
         private ConcesionPrivilegio[] Filas => datos ?? throw new InvalidOperationException("No se debe consultar.");
@@ -199,7 +216,6 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
         public IQueryable<CuentaDePlataforma> CuentasActivas { get; init; } = null!;
         public IQueryable<OrganizacionObjetivo> OrganizacionesObjetivo { get; init; } = null!;
         public IQueryable<ObjetivoDeConcesion> ObjetivosDeConcesion =>
-            prohibirLecturaDeObjetivos ? throw new InvalidOperationException("No se deben leer los objetivos.") :
             new TestAsyncQueryable<ObjetivoDeConcesion>(Filas.SelectMany(c => c.TenantsAlcanzados.Select(t => new ObjetivoDeConcesion
             {
                 ConcesionId = c.Id,

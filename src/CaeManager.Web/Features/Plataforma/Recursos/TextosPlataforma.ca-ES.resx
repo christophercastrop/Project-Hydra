@@ -206,10 +206,10 @@
     <value>Organització oculta</value>
   </data>
   <data name="GestionDetalle" xml:space="preserve">
-    <value>{0} · {1} · Des del {2:G} UTC · {3} · Concessió {4}</value>
+    <value>{0} · {1} · Des del {2:g} · {3} · Concessió {4}</value>
   </data>
   <data name="GestionFin" xml:space="preserve">
-    <value>Fins al {0:G} UTC</value>
+    <value>Fins al {0:g}</value>
   </data>
   <data name="GestionSinFin" xml:space="preserve">
     <value>Sense data de fi</value>
