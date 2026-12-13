@@ -247,11 +247,11 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/CotejoCifInboundEnBase.cs",
             """filas = await dbContext.Database.SqlQuery<FilaCotejo>($"SELECT * FROM app_inbound_empresa_por_cif({cifNormalizado})").ToListAsync(cancellationToken);""")] = 1,
 
-        // Vínculo del contrato de acceso con el Tenant TEC por CIF (DN-1 (b)): app_inbound_vincular_contrato_por_cif de la migración
-        // AnadeVinculoContratoPorCifInbound. El CIF de otro Tenant está en CifsPropietarioTenant, cerrada a la aplicación; la función toma
-        // el Tenant TCE, el Usuario y el CIF de la base, y solo devuelve un texto enumerado. El contrato y su Version van parametrizados por EF.
+        // El adaptador bloquea con FOR SHARE la Empresa contratista del propio Tenant bajo RLS y compara su CIF con el CIF
+        // confirmado. Solo si coinciden llama a app_inbound_vincular_contrato_por_cif para vincular el contrato de acceso
+        // con el Tenant TEC (DN-1 (b)). EF parametriza el identificador del contrato, su Version y el CIF confirmado.
         [("src/CaeManager.Infrastructure/Inbound/Autorizacion/VinculoContratoPorCifEnBase.cs",
-            """.SqlQuery<string>($"SELECT app_inbound_vincular_contrato_por_cif({contratoAccesoId}, {version}) AS \"Value\"")""")] = 1,
+            ".SqlQuery<string>($\"\"\"")] = 1,
 
         // Predicado del atajo «como en el contrato más reciente» (DN-1 (a)): app_inbound_tenant_tec_elegible_para_contrato de la
         // migración AnadeVinculoContratoPorCifInbound. El estado del Tenant TEC es de otro Tenant y RLS lo oculta, como debe; la

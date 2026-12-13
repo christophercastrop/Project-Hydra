@@ -112,6 +112,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         /// <summary>Lo que responden VincularTenantContratistaCommand y VincularComoEnContratoCommand: por defecto, vinculado.</summary>
         public Result RespuestaVinculo { get; init; } = Result.Exito();
+        public string CifEmpresaContratista { get; set; } = "B12345674";
 
         /// <summary>El contrato de referencia del atajo: por defecto, ninguno (se vincula por CIF).</summary>
         public ContratoReferenciaVinculoDto? Referencia { get; init; }
@@ -162,7 +163,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerCredencialesContratoAccesoQuery => Credenciales,
                 DecidirAsignacionTrabajadorCommand c when DecidirAsync is { } decidir => await decidir(c),
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
-                    id, "Montajes Moncayo S.L.", "B12345674", id == Referencia?.Id ? "Nave de referencia" : "Planta Zaragoza Norte",
+                    id, "Montajes Moncayo S.L.", CifEmpresaContratista, id == Referencia?.Id ? "Nave de referencia" : "Planta Zaragoza Norte",
                     "Logística Delta Sur S.A.")).ToList(),
                 ObtenerCentrosParaSelectorQuery when NucleoSinAmbitoInbound => Array.Empty<CentroSelectorDto>(),
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
@@ -620,7 +621,38 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         var orden = mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Single();
         orden.ContratoAccesoId.Should().Be(ContratoId);
         orden.Version.Should().Be(VersionContrato);
+        orden.CifConfirmado.Should().Be("B12345674");
         mediador.Enviadas.OfType<VincularComoEnContratoCommand>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Un_cambio_de_CIF_exige_otra_pulsacion_con_el_nuevo_CIF_a_la_vista(bool fichaActualizada)
+    {
+        var mediador = new MediadorDePrueba
+        {
+            Contratos = [SinVincular()],
+            CifEmpresaContratista = " b12345674 ",
+            RespuestaVinculo = Result.Fallo(VinculoTenantContratistaErrores.CifModificado)
+        };
+        var cut = DetalleSinVincular(mediador);
+        await AbrirVincularAsync(cut);
+        cut.Find("[data-pieza=dialogo-vincular]").TextContent.Should().Contain("B12345674");
+        if (fichaActualizada)
+            mediador.CifEmpresaContratista = "B10380194";
+
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => cut.Find("[data-pieza=dialogo-vincular] [role=alert]").TextContent.Should().Contain("ha cambiado"));
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().ContainSingle().Which.CifConfirmado.Should().Be("B12345674");
+        PrincipalDelDialogo(cut).HasAttribute("disabled").Should().Be(!fichaActualizada);
+        if (!fichaActualizada)
+            return;
+
+        cut.Find("[data-pieza=dialogo-vincular]").TextContent.Should().Contain("B10380194").And.NotContain("B12345674");
+        await PrincipalDelDialogo(cut).ClickAsync(new MouseEventArgs());
+        mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Select(c => c.CifConfirmado).Should().Equal("B12345674", "B10380194");
     }
 
     [Fact]
@@ -757,6 +789,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 
         cut.WaitForAssertion(() => mediador.Enviadas.OfType<VincularComoEnContratoCommand>().Should().ContainSingle());
         mediador.Enviadas.OfType<VincularComoEnContratoCommand>().Single().Version.Should().Be(VersionContrato);
+        mediador.Enviadas.OfType<VincularComoEnContratoCommand>().Single().CifConfirmado.Should().Be("B12345674");
         mediador.Enviadas.OfType<VincularTenantContratistaCommand>().Should().BeEmpty("el atajo no busca por CIF ni gasta límite");
     }
 
