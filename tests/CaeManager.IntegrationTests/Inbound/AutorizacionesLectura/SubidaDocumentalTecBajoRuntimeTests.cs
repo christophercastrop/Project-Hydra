@@ -746,6 +746,7 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddLocalization();
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddScoped<IClienteActivoSeleccionado, SinTenantSeleccionado>();
         builder.Services.AddSingleton<ICurrentUserService>(sesion.UsuarioActual);
