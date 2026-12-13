@@ -95,8 +95,9 @@ public partial class AccesoFisicoRecorridoE2ETests
         await BotonDelDialogo(gestora, "Dar de alta contrato de acceso").ClickAsync();
         await Expect(alta).ToBeHiddenAsync(new() { Timeout = EsperaMs });
 
-        // El otro contrato activo de la misma Empresa en Teruel es indefinido.
+        // El otro contrato activo de la misma Empresa en Teruel es indefinido, y otra Empresa contratista tiene uno con el mismo fin.
         var fila = gestora.GetByRole(AriaRole.Row, new() { Name = CentroTeruel })
+            .Filter(new() { Has = gestora.GetByRole(AriaRole.Link, new() { Name = EmpresaContratista, Exact = true }) })
             .Filter(new() { Has = gestora.GetByRole(AriaRole.Cell, new() { Name = fin.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) }) });
         await Expect(fila).ToContainTextAsync("Activo", new() { Timeout = EsperaMs });
         var id = await fila.GetAttributeAsync("data-contrato") ?? throw new InvalidOperationException("Falta el identificador del contrato.");
