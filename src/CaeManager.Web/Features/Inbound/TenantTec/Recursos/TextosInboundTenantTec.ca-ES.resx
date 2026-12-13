@@ -468,9 +468,6 @@
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contractes actius</value>
   </data>
-  <data name="QlCuenta" xml:space="preserve">
-    <value>{0} lectures</value>
-  </data>
   <data name="QlFiltroDesde" xml:space="preserve">
     <value>Des de</value>
   </data>
@@ -540,17 +537,47 @@
   <data name="QlNotaExcluir" xml:space="preserve">
     <value>Per excloure un document concret, escriu a Suport TALVEG.</value>
   </data>
+  <data name="QlDocumentoNoDisponible" xml:space="preserve">
+    <value>Document no disponible</value>
+  </data>
+  <data name="QlTitularNoDisponible" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="QlRangoInvertido" xml:space="preserve">
+    <value>La data final no pot ser anterior a la data inicial.</value>
+  </data>
+  <data name="QlTodosDocumentos" xml:space="preserve">
+    <value>Tots els documents</value>
+  </data>
+  <data name="QlRegistroCargando" xml:space="preserve">
+    <value>S’estan carregant les obertures…</value>
+  </data>
+  <data name="QlRegistroError" xml:space="preserve">
+    <value>No s’han pogut consultar les obertures.</value>
+  </data>
+  <data name="QlRegistroReintentar" xml:space="preserve">
+    <value>Torna-ho a provar</value>
+  </data>
+  <data name="QlRegistroAnterior" xml:space="preserve">
+    <value>Anterior</value>
+  </data>
+  <data name="QlRegistroPagina" xml:space="preserve">
+    <value>Pàgina {0}</value>
+  </data>
+  <data name="QlRegistroSiguiente" xml:space="preserve">
+    <value>Següent</value>
+  </data>
   <data name="QlNotaRegistro" xml:space="preserve">
-    <value>El registre mostra a quin Client pertany cada lectura, sense noms de persones de la seva organització.</value>
+    <value>Només es mostren les obertures de documents, sense identificar la persona que els va obrir. Les llistes no s’hi inclouen. Horari de Madrid.</value>
+  </data>
+  <data name="QlRegistroVacio" xml:space="preserve">
+    <value>Cap obertura coincideix amb els filtres.</value>
   </data>
   <data name="QlQueLee" xml:space="preserve">
     <value>Documents de l&apos;Empresa, de {0} Treballadors i de {1} vehicles</value>
   </data>
   <data name="QlRegistroTitulo" xml:space="preserve">
     <value>Registre de lectures</value>
-  </data>
-  <data name="QlRegistroVacio" xml:space="preserve">
-    <value>Cap lectura coincideix amb els filtres.</value>
   </data>
   <data name="QlRevocadoEl" xml:space="preserve">
     <value>Revocat el {0}</value>

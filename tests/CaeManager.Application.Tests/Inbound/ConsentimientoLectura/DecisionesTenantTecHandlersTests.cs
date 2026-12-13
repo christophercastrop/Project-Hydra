@@ -1129,6 +1129,7 @@ public class DecisionesTenantTecHandlersTests
     /// <summary>Las confirmaciones del repositorio falso como lectura: lo que decide el Command lo ve la Query.</summary>
     private sealed class ConfirmacionesFalsas(RepositorioFalso repositorio) : IConsentimientoLecturaQueryContext
     {
+        public IQueryable<DocumentoDelRegistroTec> DocumentosDelRegistro => throw new NotSupportedException();
         public IQueryable<EmpresaAutorizanteTec> EmpresasAutorizantes => Vacio<EmpresaAutorizanteTec>();
         public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental => Vacio<ConsentimientoLecturaDocumental>();
         public IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce =>
@@ -1352,6 +1353,7 @@ public class DecisionesTenantTecHandlersTests
     /// <summary>Las asignaciones del repositorio falso como lectura; lo demás vacío.</summary>
     private sealed class AsignacionesLeidas(RepositorioFalso repositorio) : IConsentimientoLecturaQueryContext
     {
+        public IQueryable<DocumentoDelRegistroTec> DocumentosDelRegistro => throw new NotSupportedException();
         public IQueryable<EmpresaAutorizanteTec> EmpresasAutorizantes => Vacia<EmpresaAutorizanteTec>();
         public IQueryable<ConsentimientoLecturaDocumental> ConsentimientosLecturaDocumental => Vacia<ConsentimientoLecturaDocumental>();
         public IQueryable<RevocacionLecturaTenantTce> RevocacionesLecturaTenantTce => Vacia<RevocacionLecturaTenantTce>();

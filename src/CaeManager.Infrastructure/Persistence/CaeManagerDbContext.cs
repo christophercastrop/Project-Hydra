@@ -419,6 +419,26 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro> UsuariosControlAccesoCentro => Set<CaeManager.Domain.Inbound.ControlAcceso.UsuarioControlAccesoCentro>();
     // Inbound M1, PR 3: registro de las lecturas entre Tenants. Solo lo inserta la base (app_inbound_*); EF solo lo lee.
     public DbSet<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound> AccesosLecturaInbound => Set<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound>();
+    IQueryable<CaeManager.Application.Inbound.ConsentimientoLectura.DocumentoDelRegistroTec> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.DocumentosDelRegistro =>
+        from documento in Documentos
+        join tipo in TiposDocumento on documento.TipoDocumentoId equals tipo.Id
+        select new CaeManager.Application.Inbound.ConsentimientoLectura.DocumentoDelRegistroTec
+        {
+            DocumentoId = documento.Id,
+            Tipo = tipo.Nombre,
+            FechaEmision = documento.FechaEmision,
+            // Una baja del titular del Documento conserva la apertura sin mostrar el nombre.
+            TitularDocumento = documento.AnonimizadoEnUtc != null ? null
+                : documento.TrabajadorId != null
+                    ? Trabajadores.Where(t => t.Id == documento.TrabajadorId && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
+                        .Select(t => t.Nombre + " " + t.Apellidos).FirstOrDefault()
+                : documento.VehiculoId != null
+                    ? Vehiculos.Where(v => v.Id == documento.VehiculoId && !v.EstaEliminado)
+                        .Select(v => v.Nombre + " (" + v.NumeroPlaca + ")").FirstOrDefault()
+                : Empresas.Where(e => e.Id == documento.EmpresaId && !e.EstaEliminado)
+                    .Select(e => e.RazonSocial).FirstOrDefault(),
+        };
+
     IQueryable<CaeManager.Domain.Inbound.AutorizacionesLectura.AccesoLecturaInbound> CaeManager.Application.Inbound.ConsentimientoLectura.IConsentimientoLecturaQueryContext.AccesosLecturaInbound => AccesosLecturaInbound;
     public DbSet<CaeManager.Domain.Seguridad.RegistroInicioSesion> RegistrosInicioSesion => Set<CaeManager.Domain.Seguridad.RegistroInicioSesion>();
     public DbSet<CaeManager.Domain.Seguridad.PoliticaPaisesInicioSesion> PoliticasPaisesInicioSesion => Set<CaeManager.Domain.Seguridad.PoliticaPaisesInicioSesion>();

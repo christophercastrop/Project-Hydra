@@ -659,7 +659,7 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
                 [new LecturaClienteTec(ConservasId, "Conservas Rías Altas S.A.", 1, ["Fábrica Vigo Bouzas"], 0, 0, null, null, EstadoLecturaClienteTec.SinConfirmar)],
                 TieneCuentaPropiaAdministradora: true));
 
-        public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
+        public Task<RegistroLecturaTec?> RegistroAsync(FiltroAperturas filtro, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task<RespuestaAccionTec> ConcederAutorizacionUnicaAsync(

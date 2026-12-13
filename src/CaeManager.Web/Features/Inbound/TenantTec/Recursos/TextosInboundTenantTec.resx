@@ -468,9 +468,6 @@
   <data name="QlContratos" xml:space="preserve">
     <value>{0} contratos activos</value>
   </data>
-  <data name="QlCuenta" xml:space="preserve">
-    <value>{0} lecturas</value>
-  </data>
   <data name="QlFiltroDesde" xml:space="preserve">
     <value>Desde</value>
   </data>
@@ -540,17 +537,47 @@
   <data name="QlNotaExcluir" xml:space="preserve">
     <value>Para excluir un documento concreto, escribe a Soporte TALVEG.</value>
   </data>
+  <data name="QlDocumentoNoDisponible" xml:space="preserve">
+    <value>Documento no disponible</value>
+  </data>
+  <data name="QlTitularNoDisponible" xml:space="preserve">
+    <value>No disponible</value>
+  </data>
+  <data name="QlRangoInvertido" xml:space="preserve">
+    <value>La fecha final no puede ser anterior a la fecha inicial.</value>
+  </data>
+  <data name="QlTodosDocumentos" xml:space="preserve">
+    <value>Todos los documentos</value>
+  </data>
+  <data name="QlRegistroCargando" xml:space="preserve">
+    <value>Cargando aperturas…</value>
+  </data>
+  <data name="QlRegistroError" xml:space="preserve">
+    <value>No se han podido consultar las aperturas.</value>
+  </data>
+  <data name="QlRegistroReintentar" xml:space="preserve">
+    <value>Reintentar</value>
+  </data>
+  <data name="QlRegistroAnterior" xml:space="preserve">
+    <value>Anterior</value>
+  </data>
+  <data name="QlRegistroPagina" xml:space="preserve">
+    <value>Página {0}</value>
+  </data>
+  <data name="QlRegistroSiguiente" xml:space="preserve">
+    <value>Siguiente</value>
+  </data>
   <data name="QlNotaRegistro" xml:space="preserve">
-    <value>El registro muestra a qué Cliente pertenece cada lectura, sin nombres de personas de su organización.</value>
+    <value>Solo se muestran las aperturas de documentos, sin identificar a la persona que los abrió. Los listados no se incluyen. Horario de Madrid.</value>
+  </data>
+  <data name="QlRegistroVacio" xml:space="preserve">
+    <value>Ninguna apertura coincide con los filtros.</value>
   </data>
   <data name="QlQueLee" xml:space="preserve">
     <value>Documentos de la Empresa, de {0} Trabajadores y de {1} vehículos</value>
   </data>
   <data name="QlRegistroTitulo" xml:space="preserve">
     <value>Registro de lecturas</value>
-  </data>
-  <data name="QlRegistroVacio" xml:space="preserve">
-    <value>Ninguna lectura coincide con los filtros.</value>
   </data>
   <data name="QlRevocadoEl" xml:space="preserve">
     <value>Revocado el {0}</value>

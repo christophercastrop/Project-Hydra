@@ -1,5 +1,6 @@
 using System.Reflection;
 using CaeManager.Web.Components.DesignSystem;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Application.Inbound.ConsentimientoLectura;
 using CaeManager.Web.Tests.Email;
 using Microsoft.Extensions.Logging;
@@ -25,6 +26,7 @@ namespace CaeManager.Web.Tests;
 public sealed class InboundTenantTecTests : BunitContext
 {
     private static readonly Guid PendienteId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    private static readonly Guid DocumentoRegistroId = Guid.NewGuid();
     private static readonly Guid RechazadoId = Guid.Parse("22222222-2222-2222-2222-222222222222");
     private static readonly Guid ValidadoId = Guid.Parse("33333333-3333-3333-3333-333333333333");
     private static readonly Guid OtroClienteEmpresarialId = Guid.Parse("44444444-4444-4444-4444-444444444444");
@@ -1067,9 +1069,14 @@ public sealed class InboundTenantTecTests : BunitContext
             return Task.FromResult(Versiones.Count == 0 ? panorama : TrasConceder ?? panorama);
         }
 
-        public Task<IReadOnlyList<RegistroLecturaTec>> RegistroAsync(Guid clienteEmpresarialId, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<RegistroLecturaTec>>(
-                [new RegistroLecturaTec(new DateTimeOffset(2026, 11, 12, 9, 30, 0, TimeSpan.Zero), "Alta en la Seguridad Social", "Luis Gómez Ara", "Logística Delta Sur S.A.")]);
+        public List<FiltroAperturas> Consultas { get; } = [];
+        public Func<FiltroAperturas, Task<RegistroLecturaTec?>>? ConsultarRegistro { get; init; }
+
+        public Task<RegistroLecturaTec?> RegistroAsync(FiltroAperturas filtro, CancellationToken ct = default)
+        {
+            Consultas.Add(filtro);
+            return ConsultarRegistro?.Invoke(filtro) ?? Task.FromResult<RegistroLecturaTec?>(PaginaRegistro("Alta en la Seguridad Social"));
+        }
 
         public bool RegistroDisponible { get; init; } = true;
 
@@ -1273,7 +1280,7 @@ public sealed class InboundTenantTecTests : BunitContext
 
         var registro = cut.Find("[role=dialog]").TextContent;
         registro.Should().Contain("El registro de lecturas todavía no está disponible");
-        registro.Should().NotContain("Ninguna lectura coincide");
+        registro.Should().NotContain("Ninguna apertura coincide");
         registro.Should().NotContain("0 lecturas");
         registro.Should().NotContain("Alta en la Seguridad Social", "sin registro disponible no se pide");
     }
@@ -1539,6 +1546,195 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     [Fact]
+    public async Task QuienLee_distingue_carga_error_y_vacio_al_reintentar()
+    {
+        var pendiente = new TaskCompletionSource<RegistroLecturaTec?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var doble = new QuienLeeDoble(Panorama())
+        {
+            ConsultarRegistro = _ => pendiente.Task.IsCompleted
+                ? Task.FromResult<RegistroLecturaTec?>(new RegistroLecturaTec(new Dictionary<Guid, OpcionDocumentoTec>(), [], null))
+                : pendiente.Task,
+        };
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        var carga = cut.Find("button.req-nombre").ClickAsync(new MouseEventArgs());
+        try
+        {
+            cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=status]").TextContent.Should().Contain("Cargando aperturas"));
+        }
+        finally
+        {
+            pendiente.SetException(new InvalidOperationException("Fallo de la consulta"));
+            await carga;
+        }
+
+        cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se han podido consultar");
+        cut.Find("[role=dialog]").TextContent.Should().NotContain("Ninguna apertura");
+        BotonDelDialogo(cut, "Reintentar").Click();
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Ninguna apertura coincide");
+        cut.FindAll("[role=dialog] [role=alert]").Should().BeEmpty();
+    }
+
+    private IRenderedComponent<QuienLeeMisDocumentos> AbrirRegistro(QuienLeeDoble doble)
+    {
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.Find("button.req-nombre").Click();
+        return cut;
+    }
+
+    private static RegistroLecturaTec PaginaRegistro(string tipo, CursorAperturas? siguiente = null) =>
+        new(new Dictionary<Guid, OpcionDocumentoTec> { [DocumentoRegistroId] = new($"{tipo} · Ana Pérez") },
+            [new AperturaTec(DocumentoRegistroId, "12/11/2026 · 09:30", tipo, "Ana Pérez")], siguiente);
+
+    [Fact]
+    public async Task QuienLee_conserva_el_campo_de_fecha_durante_la_carga_y_descarta_la_respuesta_anterior()
+    {
+        var pendiente = new TaskCompletionSource<RegistroLecturaTec?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var doble = new QuienLeeDoble(Panorama())
+        {
+            ConsultarRegistro = filtro => filtro.Desde?.Year == 2 ? pendiente.Task
+                : Task.FromResult<RegistroLecturaTec?>(PaginaRegistro(filtro.Desde is null ? "Inicial" : "Reciente")),
+        };
+        var cut = AbrirRegistro(doble);
+        var campo = typeof(QuienLeeMisDocumentos).GetField("_campoDesde", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        string IdDesde() => ((ElementReference)campo.GetValue(cut.Instance)!).Id;
+        var inicial = IdDesde();
+        inicial.Should().NotBeNullOrEmpty();
+        const string desde = "[role=dialog] input[type=date]";
+        var carga = cut.Find(desde).ChangeAsync(new ChangeEventArgs { Value = "0002-11-10" });
+        try
+        {
+            cut.WaitForAssertion(() => cut.Find("[role=dialog] [role=status]").TextContent.Should().Contain("Cargando"));
+            cut.Find(desde).GetAttribute("value").Should().Be("0002-11-10");
+            IdDesde().Should().Be(inicial);
+            cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
+            BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue();
+            await cut.Find(desde).ChangeAsync(new ChangeEventArgs { Value = "2026-11-10" });
+            cut.Find("[role=dialog] tbody").TextContent.Should().Contain("Reciente");
+            IdDesde().Should().Be(inicial);
+        }
+        finally
+        {
+            pendiente.SetResult(PaginaRegistro("Antigua"));
+            await carga;
+        }
+        IdDesde().Should().Be(inicial);
+        cut.Find("[role=dialog] tbody").TextContent.Should().Contain("Reciente").And.NotContain("Antigua");
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Inicial").And.NotContain("Antigua");
+    }
+
+    [Fact]
+    public void QuienLee_tras_un_error_conserva_los_filtros_y_reintenta_la_misma_consulta()
+    {
+        var fallar = false;
+        var tipo = "Seguro";
+        var doble = new QuienLeeDoble(Panorama())
+        {
+            ConsultarRegistro = _ => fallar ? throw new InvalidOperationException("Fallo de la consulta")
+                : Task.FromResult<RegistroLecturaTec?>(PaginaRegistro(tipo)),
+        };
+        var cut = AbrirRegistro(doble);
+        cut.Find("[role=dialog] select").Change(DocumentoRegistroId.ToString());
+        fallar = true;
+        cut.Find("[role=dialog] input[type=date]").Change("2026-11-10");
+        cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("No se han podido consultar");
+        cut.Find("[role=dialog] input[type=date]").GetAttribute("value").Should().Be("2026-11-10");
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro");
+        cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
+        BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue();
+        fallar = false;
+        tipo = "Seguro actualizado";
+        BotonDelDialogo(cut, "Reintentar").Click();
+        cut.Find("[role=dialog] select").TextContent.Should().Contain(tipo);
+        doble.Consultas.Should().HaveCount(4);
+        doble.Consultas[^2].IncluirOpciones.Should().BeFalse();
+        doble.Consultas[^1].Should().Be(doble.Consultas[^2] with { IncluirOpciones = true });
+        doble.Consultas[^1].DocumentoId.Should().Be(DocumentoRegistroId);
+        doble.Consultas[^1].Desde.Should().Be(new DateOnly(2026, 11, 10));
+        cut.Find("[role=dialog] tbody").TextContent.Should().Contain("Seguro");
+    }
+
+    [Fact]
+    public void QuienLee_un_rango_invertido_avisa_junto_a_hasta_y_no_consulta_hasta_corregirlo()
+    {
+        var doble = new QuienLeeDoble(Panorama());
+        var cut = AbrirRegistro(doble);
+        const string fechas = "[role=dialog] input[type=date]";
+        cut.FindAll(fechas)[0].Change("2026-11-12");
+        cut.FindAll(fechas)[1].Change("2026-11-11");
+        doble.Consultas.Should().HaveCount(2);
+        var hasta = cut.FindAll(fechas)[1];
+        hasta.GetAttribute("aria-invalid").Should().Be("true");
+        hasta.ParentElement!.QuerySelector("[role=alert]")!.TextContent.Should().Contain("fecha final");
+        cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
+        hasta.Change("2026-11-12");
+        doble.Consultas.Should().HaveCount(3);
+        cut.FindAll("[role=dialog] [role=alert]").Should().BeEmpty();
+        cut.FindAll("[role=dialog] tbody tr").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task QuienLee_el_doble_clic_en_siguiente_solo_avanza_una_pagina()
+    {
+        var cursor = new CursorAperturas(DateTime.UtcNow, Guid.NewGuid());
+        var pendiente = new TaskCompletionSource<RegistroLecturaTec?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var doble = new QuienLeeDoble(Panorama())
+        {
+            ConsultarRegistro = filtro => filtro.DespuesDe is null
+                ? Task.FromResult<RegistroLecturaTec?>(PaginaRegistro("Primera", cursor)) : pendiente.Task,
+        };
+        var cut = AbrirRegistro(doble);
+        var primero = BotonDelDialogo(cut, "Siguiente").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue());
+        BotonDelDialogo(cut, "Anterior").HasAttribute("disabled").Should().BeTrue();
+        var segundo = BotonDelDialogo(cut, "Siguiente").ClickAsync(new MouseEventArgs());
+        pendiente.SetResult(PaginaRegistro("Segunda"));
+        await Task.WhenAll(primero, segundo);
+        doble.Consultas.Should().HaveCount(2);
+        doble.Consultas[^1].DespuesDe.Should().Be(cursor);
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Página 2");
+        cut.Find("[role=dialog] tbody").TextContent.Should().Contain("Segunda");
+    }
+
+    [Fact]
+    public void QuienLee_pagina_por_organizacion_y_reinicia_el_cursor_con_cada_filtro()
+    {
+        var cursor = new CursorAperturas(DateTime.UtcNow, Guid.NewGuid());
+        var documento = Guid.NewGuid();
+        var opciones = new Dictionary<Guid, OpcionDocumentoTec> { [documento] = new("Seguro · n.º 2", 2) };
+        var doble = new QuienLeeDoble(Panorama())
+        {
+            ConsultarRegistro = filtro => Task.FromResult<RegistroLecturaTec?>(new RegistroLecturaTec(
+                filtro.IncluirOpciones ? opciones : new Dictionary<Guid, OpcionDocumentoTec>(),
+                [new AperturaTec(documento, filtro.DespuesDe is null ? "11:10" : "09:30", "Seguro", "Empresa propia")],
+                filtro.DespuesDe is null ? cursor : null)),
+        };
+        Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
+        var cut = Render<QuienLeeMisDocumentos>();
+        cut.Find($"tr[data-cliente='{OtroClienteEmpresarialId}'] button.req-nombre").Click();
+        BotonDelDialogo(cut, "Siguiente").Click();
+        doble.Consultas.Last().DespuesDe.Should().Be(cursor);
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro · n.º 2");
+        cut.Find("[role=dialog] tbody").TextContent.Should().Contain("09:30").And.NotContain("11:10").And.Contain("Seguro · n.º 2");
+        BotonDelDialogo(cut, "Anterior").Click();
+        doble.Consultas.Last().DespuesDe.Should().BeNull();
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro · n.º 2");
+        BotonDelDialogo(cut, "Siguiente").Click();
+        cut.Find("[role=dialog] select").Change(documento.ToString());
+        doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, documento, IncluirOpciones: false));
+        cut.FindAll("[role=dialog] input[type=date]")[0].Change("2026-11-10");
+        cut.FindAll("[role=dialog] input[type=date]")[1].Change("2026-11-12");
+        doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, documento,
+            new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 12), IncluirOpciones: false));
+        BotonDelDialogo(cut, "Limpiar filtros").Click();
+        doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, IncluirOpciones: false));
+        doble.Consultas.First().IncluirOpciones.Should().BeTrue();
+        doble.Consultas.Skip(1).Should().OnlyContain(c => !c.IncluirOpciones);
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro · n.º 2");
+    }
+
+    [Fact]
     public void QuienLee_el_registro_de_lecturas_nombra_al_Cliente_empresarial_y_ninguna_persona_de_su_organizacion()
     {
         Services.AddScoped<IQuienLeeTenantTec>(_ => new QuienLeeDoble(Panorama()));
@@ -1549,8 +1745,13 @@ public sealed class InboundTenantTecTests : BunitContext
         var registro = cut.Find("[role=dialog]").TextContent;
         registro.Should().Contain("Registro de lecturas");
         registro.Should().Contain("Alta en la Seguridad Social");
-        registro.Should().Contain("1 lecturas");
-        registro.Should().Contain("sin nombres de personas de su organización");
+        cut.Find("[role=dialog] thead").TextContent.Should().Contain("De quién");
+        cut.Find("[role=dialog] tbody td:nth-child(3)").TextContent.Should().Be("Ana Pérez");
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Ana Pérez");
+        var fila = cut.Find("[role=dialog] tbody tr").TextContent;
+        fila.Should().Contain("Logística Delta Sur S.A.").And.Contain("12/11/2026 · 09:30");
+        fila.Should().NotContain("Javier Lacasa");
+        registro.Should().Contain("sin identificar a la persona que los abrió");
     }
 
     // ---- Tarjeta 4 · Aviso de contrato nuevo ---------------------------------------------------------------------------

@@ -125,12 +125,89 @@ public class QuienLeeTenantTecConBackendTests
     }
 
     [Fact]
-    public async Task El_registro_no_esta_disponible_y_no_se_finge_una_lista_vacia()
+    public async Task El_selector_ordena_por_el_texto_visible_en_la_cultura_actual_y_desempata_por_Id()
     {
-        var servicio = new QuienLeeTenantTecConBackend(new MediatorFalso(), new TextosFalsos());
+        var seguro = new DocumentoDelRegistroTec
+        {
+            DocumentoId = new Guid("00000000-0000-0000-0000-000000000001"),
+            Tipo = "Seguro",
+            FechaEmision = new DateOnly(2026, 5, 1),
+            TitularDocumento = "Zoe",
+        };
+        var alvaro = seguro with { DocumentoId = new Guid("00000000-0000-0000-0000-000000000003"), TitularDocumento = "Álvaro" };
+        var equivalente = alvaro with { DocumentoId = new Guid("00000000-0000-0000-0000-000000000002"), TitularDocumento = "A\u0301lvaro" };
+        var mediador = new MediatorFalso
+        {
+            Panorama = Panorama() with { Registro = new RegistroAperturasDto([seguro, alvaro, equivalente], [], null) },
+        };
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+        var anterior = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+            var registro = (await servicio.RegistroAsync(new FiltroAperturas(Tce)))!;
+            registro.Documentos.Keys.Should().Equal(equivalente.DocumentoId, alvaro.DocumentoId, seguro.DocumentoId);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = anterior;
+        }
+    }
 
-        servicio.RegistroDisponible.Should().BeFalse();
-        await FluentActions.Awaiting(() => servicio.RegistroAsync(Tce)).Should().ThrowAsync<NotSupportedException>();
+    [Fact]
+    public async Task El_registro_distingue_por_titular_los_documentos_del_mismo_tipo_y_fecha_y_conserva_las_bajas()
+    {
+        var ana = new DocumentoDelRegistroTec
+        {
+            DocumentoId = Guid.NewGuid(),
+            Tipo = "Formación PRL",
+            FechaEmision = new DateOnly(2026, 5, 1),
+            TitularDocumento = "Ana Pérez",
+        };
+        var pau = ana with { DocumentoId = Guid.NewGuid(), TitularDocumento = "Pau Vidal" };
+        var baja = ana with { DocumentoId = Guid.NewGuid(), TitularDocumento = null };
+        var mediador = new MediatorFalso
+        {
+            Panorama = Panorama() with
+            {
+                Registro = new RegistroAperturasDto([ana, pau, baja],
+                    [new AperturaDocumentoDto(ana.DocumentoId, DateTime.UtcNow, Guid.NewGuid()),
+                     new AperturaDocumentoDto(baja.DocumentoId, DateTime.UtcNow, Guid.NewGuid())], null),
+            },
+        };
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+        var registro = (await servicio.RegistroAsync(new FiltroAperturas(Tce)))!;
+        registro.Documentos[ana.DocumentoId].Texto.Should().Contain("Formación PRL").And.Contain("Ana Pérez");
+        registro.Documentos[pau.DocumentoId].Texto.Should().Contain("Formación PRL").And.Contain("Pau Vidal");
+        registro.Documentos[baja.DocumentoId].Texto.Should().Contain("QlTitularNoDisponible");
+        registro.Aperturas.Select(a => a.TitularDocumento).Should().Equal("Ana Pérez", "QlTitularNoDisponible");
+
+        var pagina = (await servicio.RegistroAsync(new FiltroAperturas(Tce, IncluirOpciones: false)))!;
+        pagina.Documentos.Should().BeEmpty();
+        pagina.Aperturas.Should().Equal(registro.Aperturas);
+    }
+
+    [Fact]
+    public async Task El_registro_envia_los_filtros_y_distingue_las_dos_horas_iguales_de_octubre_en_Madrid()
+    {
+        var documento = Guid.NewGuid();
+        var primera = new DateTime(2026, 10, 25, 0, 30, 0, DateTimeKind.Utc);
+        var filtro = new FiltroAperturas(Tce, documento, new DateOnly(2026, 10, 25));
+        var mediador = new MediatorFalso();
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+        servicio.RegistroDisponible.Should().BeTrue();
+        (await servicio.RegistroAsync(filtro)).Should().BeNull("la denegación no equivale a cero aperturas");
+        mediador.Panorama = Panorama() with
+        {
+            Registro = new RegistroAperturasDto(
+                [new DocumentoDelRegistroTec { DocumentoId = documento, Tipo = "Seguro", FechaEmision = new DateOnly(2026, 5, 1) }],
+                [new AperturaDocumentoDto(documento, primera.AddHours(1), Guid.NewGuid()),
+                 new AperturaDocumentoDto(documento, primera, Guid.NewGuid())], null),
+        };
+        var registro = await servicio.RegistroAsync(filtro);
+        mediador.Filtro.Should().Be(filtro);
+        registro!.Aperturas.Select(a => a.Fecha).Should().Equal("25/10/2026 · 02:30:00 (UTC+01:00)", "25/10/2026 · 02:30:00 (UTC+02:00)");
+        registro.Aperturas.Should().OnlyContain(a => a.Documento.Contains("Seguro"));
     }
 
     [Fact]
@@ -260,14 +337,18 @@ public class QuienLeeTenantTecConBackendTests
 
     private sealed class MediatorFalso : IMediator
     {
+        public FiltroAperturas? Filtro { get; private set; }
         public QuienLeeDto? Panorama { get; set; }
         public Result Resultado { get; set; } = Result.Exito();
         public List<object> Enviados { get; } = [];
 
         public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
-            if (request is ObtenerQuienLeeQuery)
+            if (request is ObtenerQuienLeeQuery consulta)
+            {
+                Filtro = consulta.Registro;
                 return Task.FromResult((TResponse)(object?)Panorama!);
+            }
             if (request is ObtenerAsignacionesSinContratoVisibleTecQuery)
                 return Task.FromResult((TResponse)(object)Array.Empty<AsignacionSinContratoVisibleTecDto>());
             Enviados.Add(request);
