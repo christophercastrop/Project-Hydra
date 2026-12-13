@@ -92,6 +92,7 @@ public class TrazasSinIdentificadoresEnLaRutaTests
                {
                    o.Dsn = "https://clave@sentry.invalid/1";
                    o.CaptureFailedRequests = true;
+                   o.DisableUnobservedTaskExceptionCapture();
                    o.AutoSessionTracking = false;
                    o.SendClientReports = false;
                    o.ShutdownTimeout = TimeSpan.Zero;
@@ -197,6 +198,7 @@ public class TrazasSinIdentificadoresEnLaRutaTests
                {
                    opciones.Dsn = "https://clave@sentry.invalid/1";
                    opciones.CaptureFailedRequests = true;
+                   opciones.DisableUnobservedTaskExceptionCapture();
                    opciones.AutoSessionTracking = false;
                    opciones.SendClientReports = false;
                    opciones.ShutdownTimeout = TimeSpan.Zero;
