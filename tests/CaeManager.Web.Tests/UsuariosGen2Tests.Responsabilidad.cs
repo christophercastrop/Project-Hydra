@@ -89,7 +89,7 @@ public partial class UsuariosGen2Tests
 
         cut.FindAll(BotonResponsabilidad).Should().BeEmpty();
         CasillasAsignarEmpresas(cut).Should().BeEmpty();
-        cut.Find("[role=dialog] .alerta-formulario").TextContent.Should().Contain("Ese Gestor CAE ya no lleva esa organización");
+        cut.Find("[role=dialog] .alerta-formulario").TextContent.Should().Be("Ese Gestor CAE ya no lleva esa organización.");
         cut.Find("[role=dialog]").TextContent.Should().NotContain("Tu organización no gestiona ninguna empresa");
     }
 

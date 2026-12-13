@@ -551,7 +551,7 @@
     <value>Aquest Gestor CAE ja s’encarrega d’aquesta organització.</value>
   </data>
   <data name="ResponsabilidadInbound.NoEsResponsable" xml:space="preserve">
-    <value>Aquest Gestor CAE ja no s’encarrega d’aquesta organització. Tanca la llista i torna-la a obrir per veure-la actualitzada.</value>
+    <value>Aquest Gestor CAE ja no s’encarrega d’aquesta organització.</value>
   </data>
   <data name="ResponsabilidadInbound.GestorDesactivado" xml:space="preserve">
     <value>Aquest Gestor CAE té el compte desactivat. No se li pot assignar res.</value>

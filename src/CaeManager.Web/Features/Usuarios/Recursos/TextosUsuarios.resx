@@ -551,7 +551,7 @@
     <value>Ese Gestor CAE ya lleva esa organización.</value>
   </data>
   <data name="ResponsabilidadInbound.NoEsResponsable" xml:space="preserve">
-    <value>Ese Gestor CAE ya no lleva esa organización. Cierra y vuelve a abrir la lista para verla al día.</value>
+    <value>Ese Gestor CAE ya no lleva esa organización.</value>
   </data>
   <data name="ResponsabilidadInbound.GestorDesactivado" xml:space="preserve">
     <value>Ese Gestor CAE tiene la cuenta desactivada. No se le puede asignar nada.</value>
