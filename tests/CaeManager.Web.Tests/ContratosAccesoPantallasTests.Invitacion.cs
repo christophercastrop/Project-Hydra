@@ -66,20 +66,24 @@ public partial class ContratosAccesoPantallasTests
         cut.FindAll($"{Invitacion} button").Should().BeEmpty();
     }
 
-    [Fact]
-    public void Una_invitacion_pendiente_sin_posibilidad_de_envio_no_se_muestra()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Una_invitacion_pendiente_sin_posibilidad_de_envio_no_se_muestra(bool habilitada)
     {
-        var cut = DetalleSinVincular(ConInvitacion(new(EstadoInvitacionAltaTecInbound.Pendiente, Guid.NewGuid(), false, false, Habilitada: true)));
+        var cut = DetalleSinVincular(ConInvitacion(new(EstadoInvitacionAltaTecInbound.Pendiente, Guid.NewGuid(), false, false, habilitada)));
         cut.FindAll(Invitacion).Should().BeEmpty();
     }
 
     [Theory]
-    [InlineData(EstadoInvitacionAltaTecInbound.Enviada, true, "Se ha enviado la invitación")]
-    [InlineData(EstadoInvitacionAltaTecInbound.ResultadoIncierto, true, "Para evitar duplicados")]
-    [InlineData(EstadoInvitacionAltaTecInbound.Fallida, false, "No se ha podido enviar")]
-    public void El_estado_no_basta_para_ofrecer_un_reenvio(EstadoInvitacionAltaTecInbound estado, bool puedeEnviar, string texto)
+    [InlineData(EstadoInvitacionAltaTecInbound.Enviada, true, true, "Se ha enviado la invitación")]
+    [InlineData(EstadoInvitacionAltaTecInbound.Enviada, false, false, "Se ha enviado la invitación")]
+    [InlineData(EstadoInvitacionAltaTecInbound.ResultadoIncierto, true, true, "Para evitar duplicados")]
+    [InlineData(EstadoInvitacionAltaTecInbound.ResultadoIncierto, false, false, "Para evitar duplicados")]
+    [InlineData(EstadoInvitacionAltaTecInbound.Fallida, false, true, "No se ha podido enviar")]
+    public void El_estado_no_basta_para_ofrecer_un_reenvio(EstadoInvitacionAltaTecInbound estado, bool puedeEnviar, bool habilitada, string texto)
     {
-        var cut = DetalleSinVincular(ConInvitacion(new(estado, Guid.NewGuid(), false, puedeEnviar, Habilitada: true)));
+        var cut = DetalleSinVincular(ConInvitacion(new(estado, Guid.NewGuid(), false, puedeEnviar, habilitada)));
         cut.Find(Invitacion).TextContent.Should().Contain(texto);
         cut.FindAll($"{Invitacion} button").Should().BeEmpty();
     }
