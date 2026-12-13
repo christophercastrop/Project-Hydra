@@ -1025,6 +1025,9 @@ public partial class CaeManagerDbContext(
         }
     }
 
+    internal static bool TrabajadorAsignadoAlContrato(Guid contratoId, Guid trabajadorId) =>
+        throw new InvalidOperationException("La asignación del Trabajador solo se comprueba en PostgreSQL.");
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -1033,6 +1036,8 @@ public partial class CaeManagerDbContext(
         builder.MapearTextoDeBusqueda();
         builder.MapearAmparoDeOrigen();
         builder.MapearAmparoInbound();
+        builder.HasDbFunction(() => TrabajadorAsignadoAlContrato(default, default))
+            .HasSchema("public").HasName("app_inbound_tce_trabajador_asignado");
 
         // Cifrado en reposo de credenciales de plataformas externas (ver Project-Hydra-Negocio/tecnico/ARCHITECTURE.md, "Datos sensibles").
         var conversorCredenciales = new ValueConverter<string?, string?>(

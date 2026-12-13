@@ -42,6 +42,8 @@ public class RetirarTrabajadorContratoAccesoCommandValidator : AbstractValidator
 /// <para>
 /// La subida del Tenant TEC a un requerimiento toma el mismo cerrojo compartido y después FOR SHARE de la asignación
 /// (<see cref="IBloqueoAsignacionTrabajadorContrato"/>). Una retirada anterior ya se ve al revalidar el requerimiento.
+/// El marcado individual de «No aplica» del Tenant TCE toma FOR SHARE sobre la asignación mediante
+/// <c>app_inbound_tce_trabajador_asignado</c>. La retirada y el marcado se esperan por la fila de la asignación.
 /// </para>
 /// </summary>
 public class RetirarTrabajadorContratoAccesoCommandHandler(

@@ -80,9 +80,24 @@ public class NoAplicaRequisitoCommandsTests
     // ── Marcar ───────────────────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task Marcar_tras_la_retirada_falla_aunque_el_Trabajador_siga_asignado_a_otro_contrato()
+    {
+        var trabajador = _contratos.AsignarTrabajador(_contrato.Id);
+        var peticion = Peticion(_convenio, trabajador);
+        _contratos.Asignados.Remove((_contrato.Id, trabajador));
+        _contratos.Asignados.Add((Guid.NewGuid(), trabajador));
+
+        var resultado = await Marcar().Handle(peticion, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.TrabajadorNoAsignado.Codigo);
+        _transaccion.Deshechas.Should().Be(1);
+        NadaGuardado();
+    }
+
+    [Fact]
     public async Task Marcar_sobre_un_requisito_N2_crea_el_No_aplica_vigente_desde_hoy()
     {
-        var trabajador = Guid.NewGuid();
+        var trabajador = _contratos.AsignarTrabajador(_contrato.Id);
 
         var resultado = await Marcar().Handle(Peticion(_convenio, trabajador), CancellationToken.None);
 
@@ -144,11 +159,11 @@ public class NoAplicaRequisitoCommandsTests
     [Fact]
     public async Task Marcar_un_segundo_No_aplica_vigente_sobre_el_mismo_requisito_y_sujeto_falla()
     {
-        var trabajador = Guid.NewGuid();
+        var trabajador = _contratos.AsignarTrabajador(_contrato.Id);
         (await Marcar().Handle(Peticion(_convenio, trabajador), CancellationToken.None)).EsExitoso.Should().BeTrue();
 
         var repetido = await Marcar().Handle(Peticion(_convenio, trabajador), CancellationToken.None);
-        var otroTrabajador = await Marcar().Handle(Peticion(_convenio, Guid.NewGuid()), CancellationToken.None);
+        var otroTrabajador = await Marcar().Handle(Peticion(_convenio, _contratos.AsignarTrabajador(_contrato.Id)), CancellationToken.None);
         var todoElContrato = await Marcar().Handle(Peticion(_convenio, null), CancellationToken.None);
         var repetidoTodoElContrato = await Marcar().Handle(Peticion(_convenio, null), CancellationToken.None);
 
@@ -162,7 +177,7 @@ public class NoAplicaRequisitoCommandsTests
     [Fact]
     public async Task Marcar_tras_uno_vencido_sobre_el_mismo_sujeto_se_admite()
     {
-        var trabajador = Guid.NewGuid();
+        var trabajador = _contratos.AsignarTrabajador(_contrato.Id);
         _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
             _contrato.Id, _convenio, trabajador, "Obra anterior", "Ana Ruiz", "Directora de PRL", _respaldo.Id, _usuario,
             new DateOnly(2026, 10, 1), new DateOnly(2026, 10, 31), new DateOnly(2026, 10, 1)));
@@ -178,7 +193,7 @@ public class NoAplicaRequisitoCommandsTests
         // Otra petición simultánea guardó antes el mismo requisito y sujeto: esta pasó la lectura de Q12 y choca al guardar.
         _unitOfWork.ExcepcionAlGuardar = Solape();
 
-        var resultado = await Marcar().Handle(Peticion(_convenio, Guid.NewGuid()), CancellationToken.None);
+        var resultado = await Marcar().Handle(Peticion(_convenio, _contratos.AsignarTrabajador(_contrato.Id)), CancellationToken.None);
 
         resultado.Error.Codigo.Should().Be(NoAplicaRequisitoErrores.Duplicado.Codigo);
         _transaccion.Deshechas.Should().Be(1);
@@ -287,7 +302,7 @@ public class NoAplicaRequisitoCommandsTests
     [Fact]
     public async Task Marcar_sobre_un_Trabajador_con_un_No_aplica_vigente_en_otro_contrato_se_admite()
     {
-        var trabajador = Guid.NewGuid();
+        var trabajador = _contratos.AsignarTrabajador(_contrato.Id);
         _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
             Guid.NewGuid(), _convenio, trabajador, "Otra obra", "Ana Ruiz", "Directora de PRL", _respaldo.Id, _usuario, Hoy, null, Hoy));
 
@@ -303,7 +318,7 @@ public class NoAplicaRequisitoCommandsTests
         // 23:30 UTC del 17/11 son las 00:30 del 18/11 en Madrid: el día de negocio ya es el 18, y uno retirado con fin el 17
         // ya no está vigente.
         var reloj = new RelojFijo(new DateTimeOffset(2026, 11, 17, 23, 30, 0, TimeSpan.Zero));
-        var trabajador = Guid.NewGuid();
+        var trabajador = _contratos.AsignarTrabajador(_contrato.Id);
         _plantillasConsulta.Excepciones.Add(ExcepcionRequisito.Marcar(
             _contrato.Id, _convenio, trabajador, "Obra anterior", "Ana Ruiz", "Directora de PRL", _respaldo.Id, _usuario,
             new DateOnly(2026, 11, 2), Hoy, new DateOnly(2026, 11, 2)));
