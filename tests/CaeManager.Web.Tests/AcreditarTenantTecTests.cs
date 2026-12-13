@@ -11,6 +11,7 @@ using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Plataforma.Pages;
 using FluentAssertions;
 using MediatR;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -62,7 +63,7 @@ public class AcreditarTenantTecTests : BunitContext
     [Theory]
     [InlineData(typeof(ObtenerIdentidadPlataformaQuery))]
     [InlineData(typeof(ObtenerTenantObjetivoSesionQuery))]
-    public void La_carga_bloquea_el_formulario_y_el_reintento_vuelve_a_comprobar_la_sesion(Type consulta)
+    public async Task La_carga_bloquea_el_formulario_y_el_reintento_vuelve_a_comprobar_la_sesion(Type consulta)
     {
         var espera = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediator.PrimeraCarga = (consulta, espera.Task);
@@ -75,7 +76,7 @@ public class AcreditarTenantTecTests : BunitContext
         cut.FindAll("input, [data-campo=tenant]").Should().BeEmpty();
 
         _mediator.Capacidad = null;
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync(new MouseEventArgs());
         cut.Find("[data-estado=sin-sesion]");
         _mediator.Enviados.OfType<ObtenerIdentidadPlataformaQuery>().Should().HaveCount(2);
     }
@@ -87,7 +88,7 @@ public class AcreditarTenantTecTests : BunitContext
     public async Task Un_identificador_invalido_no_se_envia_y_el_error_se_borra_al_editar(string valor)
     {
         var cut = await PrepararAsync(valor);
-        cut.Find("button").Click();
+        await cut.Find("button").ClickAsync(new MouseEventArgs());
 
         cut.Find("input[aria-invalid=true]");
         cut.Find("[role=alert]").TextContent.Should().Contain("Indica un CIF o NIF válido");
@@ -105,7 +106,7 @@ public class AcreditarTenantTecTests : BunitContext
         cut.Find("button").HasAttribute("disabled").Should().BeTrue();
         await cut.InvokeAsync(() => enviar.InvokeAsync());
 
-        cut.Find("input[type=checkbox]").Change(true);
+        await cut.Find("input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
         cut.Find("button").HasAttribute("disabled").Should().BeFalse();
         await EscribirAsync(cut, "12345678Z");
         cut.Find("input[type=checkbox]").HasAttribute("checked").Should().BeFalse();
@@ -150,7 +151,7 @@ public class AcreditarTenantTecTests : BunitContext
             cut.Find("[role=note]").TextContent.Should().Contain(cambio).And.Contain(linea);
             cut.FindComponents<Boton>().Should().ContainSingle().Which.Instance.Variante.Should().Be(VarianteBoton.Primario);
 
-            cut.Find("button").Click();
+            await cut.Find("button").ClickAsync(new MouseEventArgs());
 
             _mediator.Comandos.Should().ContainSingle().Which.CifPropietario.Should().Be(valor);
             cut.Find("[data-estado=acreditada]").TextContent.Should().Contain(exito).And.Contain(Organizacion);
@@ -184,13 +185,13 @@ public class AcreditarTenantTecTests : BunitContext
                     ? Task.FromException<Result>(new InvalidOperationException(Cif))
                     : Task.FromResult(Result.Fallo(Error.Crear(codigo, Cif)));
                 var cut = await PrepararAsync(Cif);
-                cut.Find("button").Click();
+                await cut.Find("button").ClickAsync(new MouseEventArgs());
 
                 cut.Find("[role=alert]").TextContent.Should().Contain(texto).And.NotContain(Cif);
                 cut.Find("button").HasAttribute("disabled").Should().BeTrue();
                 _mediator.Respuesta = Task.FromResult(Result.Exito());
-                cut.Find("input[type=checkbox]").Change(true);
-                cut.Find("button").Click();
+                await cut.Find("input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
+                await cut.Find("button").ClickAsync(new MouseEventArgs());
                 cut.Find("[data-estado=acreditada]");
             }
         }
@@ -203,7 +204,7 @@ public class AcreditarTenantTecTests : BunitContext
     private static async Task EscribirAsync(IRenderedComponent<AcreditarTenantTec> cut, string valor)
     {
         var campo = cut.Find("input[type=text]");
-        campo.Input(valor);
+        _ = campo.InputAsync(new ChangeEventArgs { Value = valor });
         await campo.BlurAsync(new FocusEventArgs());
     }
 
@@ -211,7 +212,7 @@ public class AcreditarTenantTecTests : BunitContext
     {
         var cut = Render<AcreditarTenantTec>();
         await EscribirAsync(cut, valor);
-        cut.Find("input[type=checkbox]").Change(true);
+        await cut.Find("input[type=checkbox]").ChangeAsync(new ChangeEventArgs { Value = true });
         return cut;
     }
 
