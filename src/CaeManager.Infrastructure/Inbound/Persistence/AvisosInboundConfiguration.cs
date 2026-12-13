@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Tenants;
@@ -88,6 +89,8 @@ public sealed class GrupoDestinoAvisoInboundConfiguration : IEntityTypeConfigura
         builder.ToTable("GruposDestinoAvisoInbound", t =>
             t.HasCheckConstraint("CK_GruposDestinoAvisoInbound_Interno", "\"Destino\" = 'GestoresCaeInternos'"));
         builder.HasKey(g => g.Id);
+        builder.Property(g => g.PrimeraPasadaIntentada).IsConcurrencyToken();
+        builder.Property(g => g.HuellaReglasCompletadas).HasMaxLength(64).IsConcurrencyToken();
         builder.Property(g => g.UltimaPasadaCompletada).IsConcurrencyToken();
         builder.HasIndex(g => new { g.TenantId, g.Destino }).IsUnique()
             .HasDatabaseName("UX_GruposDestinoAvisoInbound_Destino");
@@ -117,6 +120,9 @@ public sealed class AvisoProgramadoInboundConfiguration : IEntityTypeConfigurati
                 """.ReplaceLineEndings("\n"));
         });
         builder.HasKey(a => a.Id);
+        builder.Property(a => a.PautaProgramada).HasColumnType("jsonb").HasConversion(
+            p => JsonSerializer.Serialize(p, (JsonSerializerOptions?)null),
+            json => JsonSerializer.Deserialize<PautaProgramadaInbound>(json, (JsonSerializerOptions?)null));
         builder.Property(a => a.Estado).HasConversion<string>().HasMaxLength(20).IsConcurrencyToken();
         builder.Property(a => a.Intentos).IsConcurrencyToken();
         builder.Property(a => a.MotivoDescarte).HasConversion<string>().HasMaxLength(30);
@@ -128,7 +134,8 @@ public sealed class AvisoProgramadoInboundConfiguration : IEntityTypeConfigurati
             .OnDelete(DeleteBehavior.Cascade).HasConstraintName("FK_AvisosProgramados_Grupo");
         // El resumen también es único aunque no tenga HechoId.
         builder.HasIndex(a => new { a.TenantId, a.GrupoDestinoId, a.ReglaId, a.HechoId, a.DiaPrevisto })
-            .IsUnique().AreNullsDistinct(false).HasDatabaseName("UX_AvisosProgramados_Ocurrencia");
+            .IsUnique().AreNullsDistinct(false).HasDatabaseName("UX_AvisosProgramados_Ocurrencia")
+            .HasFilter("\"MotivoDescarte\" IS DISTINCT FROM 'RevisionCambiada'");
         builder.HasIndex(a => new { a.TenantId, a.DiaPrevisto }).HasFilter("\"Estado\" <> 'Entregado'");
     }
 }

@@ -16,8 +16,8 @@ public sealed class ReglasAvisoInboundTests
     private readonly Guid _oculto = Guid.NewGuid();
     private readonly DatosReglasAviso _datos = new();
 
-    private Task<ReglasAvisoDto?> LeerAsync(CursorAvisos? cursor = null) =>
-        _datos.Send(new ObtenerReglasAvisoInboundQuery(cursor));
+    private async Task<ReglasAvisoDto> LeerAsync(CursorAvisos? cursor = null) =>
+        (await _datos.Send(new ObtenerReglasAvisoInboundQuery(cursor))).Valor;
 
     private Task<Result> GuardarAsync(AccionReglaAviso accion, ReglaAvisoDto? regla, AjustesReglaAviso? ajustes = null) =>
         _datos.Send(new GuardarReglaAvisoInboundCommand(accion, regla?.Referencia, ajustes));
@@ -43,7 +43,8 @@ public sealed class ReglasAvisoInboundTests
     {
         _datos.Gestion = gestion;
         _datos.Linea = linea;
-        (await LeerAsync()).Should().BeNull();
+        var lectura = await _datos.Send(new ObtenerReglasAvisoInboundQuery());
+        lectura.Error.Should().Be(gestion ? ConfiguracionInboundErrores.SinLineaInbound : AutorizacionInboundErrores.SinCapacidad);
         var resultado = await GuardarAsync(AccionReglaAviso.Crear, null);
         resultado.Error.Should().Be(gestion ? ConfiguracionInboundErrores.SinLineaInbound : AutorizacionInboundErrores.SinCapacidad);
         _datos.Guardados.Should().Be(0);
@@ -215,7 +216,7 @@ public sealed class ReglasAvisoInboundTests
         (await GuardarAsync(AccionReglaAviso.Pausar, vista)).EsFallido.Should().BeTrue();
         regla.Activa.Should().BeTrue();
         _datos.Cartera = new AlcanceDatosServiceFalso(false);
-        (await LeerAsync()).Should().BeNull();
+        (await _datos.Send(new ObtenerReglasAvisoInboundQuery())).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
         (await GuardarAsync(AccionReglaAviso.Pausar, vista)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
     }
 
@@ -234,14 +235,23 @@ public sealed class ReglasAvisoInboundTests
     }
 
     [Fact]
-    public async Task La_serie_conserva_nombre_y_disparador_no_se_retira_y_solo_se_materializa_al_cambiar()
+    public async Task La_pantalla_expone_el_modo_de_DocumentoCaducado_aunque_no_haya_filas()
+    {
+        (await LeerAsync())!.DocumentoCaducadoActivo.Should().BeTrue();
+        _datos.CaducidadesActivas = false;
+        (await LeerAsync())!.DocumentoCaducadoActivo.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Guardar_la_serie_sin_cambios_la_materializa_y_conserva_su_identidad()
     {
         var pantalla = (await LeerAsync())!;
         pantalla.Reglas.Should().HaveCount(5);
         var serie = pantalla.Reglas.Single(r => r.Ajustes.Disparador == DisparadorAvisoInbound.EstadoDelRequerimiento);
         (await GuardarAsync(AccionReglaAviso.Editar, serie, serie.Ajustes)).EsExitoso.Should().BeTrue();
-        _datos.Filas.Should().BeEmpty();
-        (await GuardarAsync(AccionReglaAviso.Pausar, serie)).EsExitoso.Should().BeTrue();
+        var fila = _datos.Filas.Should().ContainSingle().Which;
+        var actual = (await LeerAsync())!.Reglas.Single(r => r.Referencia.Id == fila.Id);
+        (await GuardarAsync(AccionReglaAviso.Pausar, actual)).EsExitoso.Should().BeTrue();
         (await GuardarAsync(AccionReglaAviso.Pausar, serie)).Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
 
         var guardada = (await LeerAsync())!.Reglas.Single(r => !r.Activa);
@@ -254,7 +264,7 @@ public sealed class ReglasAvisoInboundTests
             (await GuardarAsync(AccionReglaAviso.Editar, guardada, falsa)).EsFallido.Should().BeTrue();
 
         (await GuardarAsync(AccionReglaAviso.Retirar, guardada)).EsFallido.Should().BeTrue();
-        _datos.Guardados.Should().Be(1);
+        _datos.Guardados.Should().Be(2);
     }
 
     [Fact]

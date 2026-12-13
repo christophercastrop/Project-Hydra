@@ -32,7 +32,8 @@ public sealed class AvisosInboundRepository(CaeManagerDbContext dbContext) : IAv
     public Task<AvisoProgramadoInbound?> ObtenerAvisoAsync(Guid grupoDestinoId, Guid reglaId, Guid? hechoId,
         DateOnly diaPrevisto, CancellationToken cancellationToken = default) =>
         CargarAsync(a => a.GrupoDestinoId == grupoDestinoId && a.ReglaId == reglaId
-            && a.HechoId == hechoId && a.DiaPrevisto == diaPrevisto, cancellationToken);
+            && a.HechoId == hechoId && a.DiaPrevisto == diaPrevisto
+            && a.MotivoDescarte != MotivoDescarteAvisoInbound.RevisionCambiada, cancellationToken);
 
     public Task<AvisoProgramadoInbound?> ObtenerAvisoAsync(Guid id, CancellationToken cancellationToken = default) =>
         CargarAsync(a => a.Id == id, cancellationToken);
@@ -70,6 +71,34 @@ public sealed class AvisosInboundRepository(CaeManagerDbContext dbContext) : IAv
         ObtenerOCrearAsync(new GrupoDestinoAvisoInbound(), "UX_GruposDestinoAvisoInbound_Destino",
             () => ObtenerGrupoInternoAsync(cancellationToken), cancellationToken);
 
+    internal async Task<GrupoDestinoAvisoInbound> IniciarPasadaAsync(DateOnly hoy, CancellationToken ct)
+    {
+        var nuevo = new GrupoDestinoAvisoInbound();
+        nuevo.IniciarPasada(hoy);
+        var grupo = await ObtenerOCrearAsync(nuevo, "UX_GruposDestinoAvisoInbound_Destino",
+            () => ObtenerGrupoInternoAsync(ct), ct);
+        if (grupo.PrimeraPasadaIntentada is null)
+        {
+            grupo.IniciarPasada(hoy);
+            await dbContext.SaveChangesAsync(ct);
+        }
+        return grupo;
+    }
+
+    internal async Task CompletarSerieAsync(DateOnly hoy, Func<bool> habilitado, CancellationToken ct)
+    {
+        var guardadas = await dbContext.ReglasAvisoInbound.Where(r => r.DeSerie).Select(r => r.Nombre).ToListAsync(ct);
+        foreach (var regla in ReglaAvisoTenantInbound.DeSerieIniciales(hoy))
+        {
+            if (!habilitado())
+                return;
+            if (!guardadas.Contains(regla.Nombre))
+                await ObtenerOCrearAsync(regla, "UX_ReglasAvisoInbound_Serie",
+                    () => dbContext.ReglasAvisoInbound.AsNoTracking().SingleOrDefaultAsync(
+                        r => r.DeSerie && r.Nombre == regla.Nombre, ct), ct);
+        }
+    }
+
     public Task<AvisoProgramadoInbound> ObtenerOCrearAvisoAsync(AvisoProgramadoInbound aviso,
         CancellationToken cancellationToken = default) =>
         ObtenerOCrearAsync(aviso, "UX_AvisosProgramados_Ocurrencia",
@@ -90,7 +119,7 @@ public sealed class AvisosInboundRepository(CaeManagerDbContext dbContext) : IAv
             return entidad;
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException
-            { SqlState: PostgresErrorCodes.UniqueViolation } error && error.ConstraintName == indice)
+        { SqlState: PostgresErrorCodes.UniqueViolation } error && error.ConstraintName == indice)
         {
             ConcurrenciaContexto.DescartarLoteFallido(dbContext);
             if (await leer() is { } ganador)

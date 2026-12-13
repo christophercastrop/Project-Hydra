@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using CaeManager.Application.Auditoria;
 using CaeManager.Application.Common;
 using CaeManager.Application.Empresas;
 using CaeManager.Application.Inbound.ContratosAcceso;
@@ -52,16 +53,20 @@ public static class HechosAvisosInbound
 
     public static Task<List<HechoParaAvisoInbound>> LeerAsync<TContexto>(
         TContexto datos, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken,
-        Action<int>? contarSubidasAmbiguas = null)
+        Action<int>? contarSubidasAmbiguas = null, Action<int>? contarSinTipo = null,
+        Action<int>? contarSinFechaTipo = null)
         where TContexto : IContratosAccesoQueryContext, IEvidenciasInboundQueryContext, IVeredictosInboundQueryContext,
-            IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext, ITiposDocumentoQueryContext =>
-        LeerAsync(datos, TenantTceDeProceso(), centro, ahoraUtc, cancellationToken, contarSubidasAmbiguas);
+            IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext, ITiposDocumentoQueryContext,
+            IAuditoriaQueryContext =>
+        LeerAsync(datos, TenantTceDeProceso(), centro, ahoraUtc, cancellationToken, contarSubidasAmbiguas, contarSinTipo, contarSinFechaTipo);
 
     public static async Task<List<HechoParaAvisoInbound>> LeerAsync<TContexto>(
         TContexto datos, Guid tenantId, CentroDeAvisosInbound centro, DateTime ahoraUtc, CancellationToken cancellationToken,
-        Action<int>? contarSubidasAmbiguas = null)
+        Action<int>? contarSubidasAmbiguas = null, Action<int>? contarSinTipo = null,
+        Action<int>? contarSinFechaTipo = null)
         where TContexto : IContratosAccesoQueryContext, IEvidenciasInboundQueryContext, IVeredictosInboundQueryContext,
-            IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext, ITiposDocumentoQueryContext
+            IPendientesValidacionInboundQueryContext, IPlantillasRequisitosQueryContext, ITiposDocumentoQueryContext,
+            IAuditoriaQueryContext
     {
         var hoy = DiaDeNegocio.De(ahoraUtc);
         var centroId = centro.CentroId;
@@ -81,9 +86,31 @@ public static class HechosAvisosInbound
                 && v.Estado == EstadoVeredictoInbound.Materializado && v.MaterializadoEnUtc <= ahoraUtc)
             .ToListAsync(cancellationToken);
         var pendientes = await datos.PendientesValidacionInbound.AsNoTracking()
-            .Where(p => ids.Contains(p.ContratoAccesoId) && p.TrabajadorOrigenId == null && p.TipoDocumentoId != null
+            .Where(p => ids.Contains(p.ContratoAccesoId) && p.TrabajadorOrigenId == null
                 && p.Estado == EstadoPendienteValidacionInbound.PendienteDeVeredicto && p.IndexadoEnUtc <= ahoraUtc)
             .ToListAsync(cancellationToken);
+
+        var sinTipo = pendientes.RemoveAll(p => p.TipoDocumentoId is null);
+        if (sinTipo > 0)
+            contarSinTipo?.Invoke(sinTipo);
+
+        // Al indexar con tipo ya conocido basta la entrada. Para una correspondencia posterior
+        // solo se proyectan el identificador de entrada y la fecha del último cambio de tipo.
+        var entradas = pendientes.Select(p => p.Id).ToArray();
+        var fechasTipo = new Dictionary<Guid, DateTime?>();
+        if (entradas.Length > 0)
+        {
+            fechasTipo = await datos.RegistrosAuditoria.AsNoTracking()
+                .Where(r => r.TenantId == tenantId && r.EntidadTipo == nameof(PendienteValidacionInbound)
+                    && entradas.Contains(r.EntidadId) && r.DatosDespues != null
+                    && ((r.Accion == "Modificado" && r.DatosDespues.Contains("\"TipoDocumentoId\""))
+                        || (r.Accion == "Creado" && r.DatosDespues.Contains("\"TipoDocumentoId\":null"))))
+                .GroupBy(r => r.EntidadId)
+                .Select(g => new { Id = g.Key, Fecha = g.Max(r => r.Accion == "Modificado" ? r.FechaUtc : (DateTime?)null) })
+                .ToDictionaryAsync(c => c.Id, c => c.Fecha, cancellationToken);
+            // Si consta que entró sin tipo, la fecha de entrada no acredita la correspondencia.
+            contarSinFechaTipo?.Invoke(fechasTipo.Values.Count(fecha => fecha is null));
+        }
 
         var hechos = new List<HechoParaAvisoInbound>();
         foreach (var contrato in contratos)
@@ -105,8 +132,8 @@ public static class HechosAvisosInbound
                 {
                     if (exigencias.Tipo(requisito.TipoDocumentoId) is null)
                         continue;
-                    hechos.AddRange(DeRequisito(centroId, contrato.Id, participacion, requisito,
-                        propias, subidas, veredictos, ahoraUtc));
+                    hechos.AddRange(DeRequisito(centroId, contrato.Id, participacion.Id, requisito,
+                        propias, subidas, veredictos, ahoraUtc, fechasTipo));
                 }
             }
         }
@@ -115,9 +142,10 @@ public static class HechosAvisosInbound
     }
 
     internal static IEnumerable<HechoParaAvisoInbound> DeRequisito(
-        Guid centroId, Guid contratoId, ParticipacionContratoAcceso participacion, RequisitoExigido requisito,
+        Guid centroId, Guid contratoId, Guid participacionId, RequisitoExigido requisito,
         IReadOnlyList<EvidenciaInbound> evidencias, IReadOnlyList<PendienteValidacionInbound> pendientes,
-        IReadOnlyList<VeredictoInbound> veredictos, DateTime ahoraUtc)
+        IReadOnlyList<VeredictoInbound> veredictos, DateTime ahoraUtc,
+        IReadOnlyDictionary<Guid, DateTime?>? fechasTipo = null)
     {
         if (requisito.NoAplica || requisito.SoloBloqueoRevelaSalud || requisito.Niveles.Any(n => n.RevelaSalud))
             yield break;
@@ -133,21 +161,28 @@ public static class HechosAvisosInbound
             DateOnly? vence = null, DateOnly? hasta = null)
         {
             var valor = FormattableString.Invariant(
-                $"{contratoId:N}/{participacion.Id:N}/{requisito.TipoDocumentoId:N}/{fuente:N}/{(int)estado}/{instanteUtc.Ticks}/{desde.DayNumber}/{vence?.DayNumber}/{hasta?.DayNumber}");
+                $"{contratoId:N}/{participacionId:N}/{requisito.TipoDocumentoId:N}/{fuente:N}/{(int)estado}/{instanteUtc.Ticks}/{desde.DayNumber}/{vence?.DayNumber}/{hasta?.DayNumber}");
             return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(valor)).AsSpan(0, 16));
         }
 
-        propias.RemoveAll(e => !participacion.AdmiteSubida(e.SubidoEnUtc));
-
         var hayPendiente = false;
         foreach (var subida in pendientes.Where(p => p.TrabajadorOrigenId is null && p.EstaPendiente
-            && p.TipoDocumentoId is { } tipo && tipos.Contains(tipo) && p.IndexadoEnUtc <= ahoraUtc
-            && participacion.AdmiteSubida(p.IndexadoEnUtc)))
+            && p.TipoDocumentoId is { } tipo && tipos.Contains(tipo) && p.IndexadoEnUtc <= ahoraUtc))
         {
             hayPendiente = true;
-            var entrada = DiaDeNegocio.De(subida.IndexadoEnUtc);
+            var instante = subida.IndexadoEnUtc;
+            if (fechasTipo is not null && fechasTipo.TryGetValue(subida.Id, out var correspondencia))
+            {
+                if (correspondencia is null)
+                    continue;
+                if (correspondencia.Value > instante)
+                    instante = correspondencia.Value;
+            }
+            if (instante > ahoraUtc)
+                continue;
+            var entrada = DiaDeNegocio.De(instante);
             const EstadoParaAvisoInbound pendiente = EstadoParaAvisoInbound.PendienteDeValidar;
-            yield return new(Clave(subida.Id, pendiente, subida.IndexadoEnUtc, entrada), pendiente, entrada, false, CentroId: centroId);
+            yield return new(Clave(subida.Id, pendiente, instante, entrada), pendiente, entrada, false, CentroId: centroId);
         }
 
         // Una renovación o una nueva subida deja sin efecto el rechazo anterior. Sin una fecha

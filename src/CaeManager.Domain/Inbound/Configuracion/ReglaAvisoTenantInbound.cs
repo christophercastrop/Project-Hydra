@@ -26,6 +26,8 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
     public string Cuerpo { get; private set; } = null!;
     public bool Retirada { get; private set; }
     public int Revision { get; private set; } = 1;
+    // La edición de textos participa en la concurrencia, pero no cambia la programación.
+    public int RevisionProgramacion { get; private set; } = 1;
 
     IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
         [nameof(Nombre), nameof(Asunto), nameof(Cuerpo)];
@@ -38,6 +40,7 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
     {
         var fila = new ReglaAvisoTenantInbound { TodosLosCentros = true };
         fila.Aplicar(crear(fila.Id));
+        fila.AlIniciarSesion = fila.DeSerie;
         fila.Asunto = fila.Nombre;
         fila.Cuerpo = fila.Disparador == DisparadorAvisoInbound.ResumenPeriodico
             ? "Revisa el resumen semanal de requerimientos del Centro {Centro}."
@@ -65,16 +68,10 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
 
     public ReglaAvisoInbound ParaMotor() => ReglaAvisoInbound.Desde(this);
 
-    internal PautaAvisoInbound ReconstruirPauta() => Disparador switch
-    {
-        DisparadorAvisoInbound.Vencimiento => PautaAvisoInbound.Vencimiento(DiasUmbral, RepetirCadaDias),
-        DisparadorAvisoInbound.EstadoDelRequerimiento when RepetirCadaDias == 0 => PautaAvisoInbound.RechazoInmediato(),
-        DisparadorAvisoInbound.EstadoDelRequerimiento => PautaAvisoInbound.PorEstado(RepetirCadaDias,
-            Array.ConvertAll(_estados, e => (EstadoParaAvisoInbound)e)),
-        DisparadorAvisoInbound.DocumentoNuevo => PautaAvisoInbound.DocumentoNuevo(),
-        DisparadorAvisoInbound.ResumenPeriodico => PautaAvisoInbound.ResumenSemanal(DiaResumen!.Value),
-        _ => throw new InvalidOperationException("Disparador de aviso desconocido."),
-    };
+    internal PautaAvisoInbound ReconstruirPauta() => CapturarPauta().Reconstruir();
+
+    internal PautaProgramadaInbound CapturarPauta() =>
+        new(Disparador, DiasUmbral, RepetirCadaDias, Estados, DiaResumen);
 
     public void Editar(string nombre, PautaAvisoInbound pauta, DateOnly hoy) =>
         Cambiar(ParaMotor().Editar(nombre, pauta, hoy));
@@ -92,6 +89,8 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
             throw new ArgumentException("Selecciona al menos un canal de aviso.");
         if (PorCorreo == porCorreo && AlIniciarSesion == alIniciarSesion && Asunto == asunto && Cuerpo == cuerpo)
             return;
+        if (PorCorreo != porCorreo || AlIniciarSesion != alIniciarSesion)
+            RevisionProgramacion = Revision + 1;
         PorCorreo = porCorreo;
         AlIniciarSesion = alIniciarSesion;
         Asunto = asunto;
@@ -117,7 +116,7 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
         if ((TodosLosCentros || todosLosCentros) && !visibilidadCompleta)
             throw new InvalidOperationException("Necesitas ver todos los Centros de Trabajo para cambiar esta selección.");
         if (AplicarCentros(todosLosCentros, seleccion, visibles, hoy))
-            Revision++;
+            RevisionProgramacion = ++Revision;
     }
 
     private bool AplicarCentros(bool todosLosCentros, IEnumerable<Guid> seleccion, IReadOnlySet<Guid> visibles, DateOnly hoy)
@@ -144,7 +143,7 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
         if (Retirada) return;
         Retirada = true;
         Activa = false;
-        Revision++;
+        RevisionProgramacion = ++Revision;
     }
 
     private void ExigirEditable()
@@ -158,8 +157,11 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
         ExigirEditable();
         if (regla.ActivaDesde < ActivaDesde)
             throw new InvalidOperationException("La fecha de activación no puede retroceder.");
-        if (Nombre == regla.Nombre && Activa == regla.Activa && ReconstruirPauta().EquivaleA(regla.Pauta))
+        var cambiaProgramacion = Activa != regla.Activa || !ReconstruirPauta().EquivaleA(regla.Pauta);
+        if (Nombre == regla.Nombre && !cambiaProgramacion)
             return;
+        if (cambiaProgramacion)
+            RevisionProgramacion = Revision + 1;
         Aplicar(regla);
         Revision++;
     }

@@ -93,6 +93,9 @@ public sealed class ReglaAvisoInbound
     public bool TodosLosCentros { get; }
     private readonly FrozenDictionary<Guid, DateOnly> _altasPorCentro;
 
+    // Cambiar la pauta mueve ActivaDesde a hoy e impide regenerar avisos de días anteriores.
+    // Cambiar el canal conserva ActivaDesde y permite volver a programar un aviso
+    // pendiente de esos días. Editar solo el texto no cambia la revisión de programación.
     // El día de alta del vínculo es inclusivo. No mueve ActivaDesde para los demás Centros.
     // Sin vínculos cargados, una selección parcial no cubre ningún Centro.
     public bool AplicaEl(Guid? centroId, DateOnly dia) =>
@@ -126,6 +129,10 @@ public sealed class ReglaAvisoInbound
     internal static ReglaAvisoInbound Desde(ReglaAvisoTenantInbound fila) =>
         new(fila.Id, fila.Nombre, fila.ReconstruirPauta(), fila.ActivaDesde, fila.DeSerie, fila.TodosLosCentros,
             fila.Activa, fila.Centros.ToFrozenDictionary(c => c.CentroId, c => c.CreadoEl));
+
+    public ReglaAvisoInbound ParaEntregaConfirmada(PautaProgramadaInbound pauta, DateOnly dia, Guid[]? centrosOrigen) =>
+        new(Id, Nombre, pauta.Reconstruir(), dia, DeSerie, centrosOrigen is null && TodosLosCentros, Activa,
+            centrosOrigen?.ToFrozenDictionary(id => id, _ => dia) ?? _altasPorCentro);
 
     public static ReglaAvisoInbound Propia(Guid id, string nombre, PautaAvisoInbound pauta, DateOnly activaDesde) =>
         new(id, nombre, pauta, activaDesde, deSerie: false, todosLosCentros: true);

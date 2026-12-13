@@ -6,6 +6,7 @@ using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Configuracion;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ContratosAcceso;
+using CaeManager.Domain.Plataforma;
 using FluentAssertions;
 using Xunit;
 
@@ -28,13 +29,14 @@ public class ContarAsignacionesPendientesQueryTests
         return contrato.Id;
     }
 
-    private Task<int?> ConsultarAsync(bool gestionar = true, bool ladoGestion = true, bool simular = false)
+    private Task<int?> ConsultarAsync(bool gestionar = true, bool ladoGestion = true, bool simular = false,
+        SesionPrivilegiadaActiva? sesionRevalidada = null)
     {
         var actor = ActorAuditoria.Normal(Guid.NewGuid()) with { UsuarioSimuladoId = simular ? Guid.NewGuid() : null };
         var handler = new ContarAsignacionesPendientesQueryHandler(_contratos,
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial],
                 centroIdsVisibles: [_centro], ladoDeGestion: ladoGestion),
-            new CapacidadFalsa(gestionar), new TenantActualFijo(_tce), new SinSesionPrivilegiada(), new ActorFijo(actor), _contador);
+            new CapacidadFalsa(gestionar), new TenantActualFijo(_tce), new SesionDePrueba(sesionRevalidada), new ActorFijo(actor), _contador);
         return handler.Handle(new ContarAsignacionesPendientesQuery(), CancellationToken.None);
     }
 
@@ -63,6 +65,17 @@ public class ContarAsignacionesPendientesQueryTests
         _contador.Consultas.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Si_al_revalidar_hay_Sesion_Privilegiada_sin_impersonacion_no_consulta()
+    {
+        Crear();
+        var sesion = new SesionPrivilegiadaActiva(Guid.NewGuid(), Guid.NewGuid(), _tce,
+            CapacidadPrivilegio.SoporteLectura, null);
+
+        (await ConsultarAsync(sesionRevalidada: sesion)).Should().BeNull();
+        _contador.Consultas.Should().BeEmpty();
+    }
+
     private sealed class ContadorFalso : IContadorAsignacionesPendientesTce
     {
         public List<Guid[]> Consultas { get; } = [];
@@ -80,13 +93,13 @@ public class ContarAsignacionesPendientesQueryTests
             Task.FromResult(capacidad == CapacidadInbound.LeerInbound || (gestionar && capacidad == CapacidadInbound.GestionarInbound));
     }
 
-    private sealed class SinSesionPrivilegiada : ISesionPrivilegiadaActual
+    private sealed class SesionDePrueba(SesionPrivilegiadaActiva? revalidada) : ISesionPrivilegiadaActual
     {
         public Task<SesionPrivilegiadaActiva?> ObtenerAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<SesionPrivilegiadaActiva?>(null);
 
         public Task<SesionPrivilegiadaActiva?> RevalidarAsync(CancellationToken cancellationToken = default) =>
-            ObtenerAsync(cancellationToken);
+            Task.FromResult(revalidada);
     }
 
     private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria

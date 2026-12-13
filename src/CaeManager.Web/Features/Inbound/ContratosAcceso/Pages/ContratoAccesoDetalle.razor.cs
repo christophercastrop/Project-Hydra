@@ -261,6 +261,7 @@ public partial class ContratoAccesoDetalle
         _idCargado = Id;
         _visita++;
         _fila = null;
+        _puedeEscribir = false;
         _participaciones = null;
         _actividades = null;
         _participacionHistorial = null;

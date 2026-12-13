@@ -129,13 +129,14 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         var historial = primera.Historial.Concat(segunda.Historial).ToList();
         historial.Select(c => c.Id).Should().OnlyHaveUniqueItems();
         historial.Should().OnlyContain(c => c.ReglaId == actual.Referencia.Id);
+        historial.Should().OnlyContain(c => c.NombreRetirada == ajustes.Nombre);
         historial.Select(c => c.Accion).Should().Equal(acciones.AsEnumerable().Reverse());
     }
 
     private static async Task<ReglasAvisoDto> LeerReglasAsync(CaeManagerDbContext contexto, CursorAvisos? cursor = null) =>
         (await new ObtenerReglasAvisoInboundQueryHandler(new AutorizacionInboundQuePermite(), new LineaVigente(),
             new AlcanceDatosServiceFalso(), new ReglasAvisoInboundRepository(contexto), TimeProvider.System)
-            .Handle(new(cursor), default))!;
+            .Handle(new(cursor), default)).Valor;
 
     private static Task<Result> GuardarReglaAsync(CaeManagerDbContext contexto, GuardarReglaAvisoInboundCommand comando,
         IUnitOfWork? unidad = null) =>
