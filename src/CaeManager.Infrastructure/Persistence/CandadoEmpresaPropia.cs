@@ -42,10 +42,14 @@ public class CandadoEmpresaPropia(CaeManagerDbContext dbContext, ITransaccionDeC
         var tenantId = tenantActual.TenantId
                        ?? throw new InvalidOperationException("El límite de Empresa propia exige un Tenant en curso.");
 
+        await TomarAsync(dbContext, tenantId, cancellationToken);
+        return await operacion(cancellationToken);
+    }
+
+    internal static async Task TomarAsync(CaeManagerDbContext dbContext, Guid tenantId, CancellationToken cancellationToken)
+    {
         var clave = Espacio + tenantId;
         await dbContext.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({clave}, 0))", cancellationToken);
-
-        return await operacion(cancellationToken);
     }
 }

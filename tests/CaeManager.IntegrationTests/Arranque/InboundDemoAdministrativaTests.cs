@@ -698,6 +698,7 @@ public class InboundDemoAdministrativaNegativasTests
             {
                 using (AmbitoTenantExplicito.Establecer(tce))
                 {
+                    b.Empresas.Add(new CaeManager.Domain.Empresas.Empresa("Empresa propia de prueba", cifDelTce));
                     b.CifsPropietarioTenant.Add(CaeManager.Domain.Tenants.CifPropietarioTenant.Declarar(tce, cifDelTce));
                     return await b.SaveChangesAsync();
                 }
@@ -789,6 +790,7 @@ public class InboundDemoAdministrativaNegativasTests
         {
             using (AmbitoTenantExplicito.Establecer(ajeno))
             {
+                b.Empresas.Add(new CaeManager.Domain.Empresas.Empresa("Empresa propia ajena a la demo", cifDeRibera));
                 b.CifsPropietarioTenant.Add(CaeManager.Domain.Tenants.CifPropietarioTenant.Declarar(ajeno, cifDeRibera));
                 return await b.SaveChangesAsync();
             }
@@ -814,9 +816,15 @@ public class InboundDemoAdministrativaNegativasTests
     public async Task Con_CIF_pendientes_el_nucleo_los_declara_sobre_el_contexto_de_bootstrap_con_reintentos()
     {
         await using var arnes = await ArnesPilotoOutbound.CrearAsync();
-        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantMoncayo, conMarcador: true);
-        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantRibera, conMarcador: true);
-        await CrearTenantAsync(arnes, InboundDemoSeeder.NombreTenantSomontano, conMarcador: true);
+        foreach (var nombre in ParticipanteTecDemoSeeder.NombresTenantsTec)
+        {
+            var id = await CrearTenantAsync(arnes, nombre, conMarcador: true);
+            await arnes.EnTenantAsync(id, async (db, _) =>
+            {
+                db.Empresas.Add(new CaeManager.Domain.Empresas.Empresa(nombre, ParticipanteTecDemoSeeder.CifDeclaradoDe(nombre)));
+                return await db.SaveChangesAsync();
+            });
+        }
         (await CifsDeclaradosAsync(arnes)).Should().BeEmpty("control: los tres CIF están pendientes");
 
         int declarados;
