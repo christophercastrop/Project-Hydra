@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Bitacora;
 using CaeManager.Application.Inbound.AccesoFisico.Informes;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -457,6 +458,75 @@ public class ObtenerInformePermanenciaQueryTests
         conCarteraA.Totales.Should().Be(new TotalesPermanenciaDto(1, 1, 1, 1, 0, TimeSpan.FromHours(1)), "solo el Cliente empresarial A");
         sinCartera.Totales.Should().Be(TotalesPermanenciaDto.Cero);
         sinCapacidad.Totales.Should().Be(TotalesPermanenciaDto.Cero);
+    }
+
+    [Fact]
+    public async Task Tres_lotes_conservan_los_tres_resumenes_los_distintos_y_el_ultimo_nombre()
+    {
+        Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 10));
+        Ingreso(_contratoB, _ana, A(Lunes.AddDays(1), 8), A(Lunes.AddDays(1), 12));
+        Ingreso(_contratoA, _luis, A(Lunes, 9), A(Lunes, 10), "Luis");
+        const int abiertas = 1100;
+        for (var i = 0; i < abiertas; i++)
+            Ingreso(_contratoB, _ana, A(Lunes.AddDays(2), 8).AddSeconds(i), null, $"Ana {i}");
+
+        var informe = await Handler().Handle(new(Lunes, Domingo), default);
+
+        informe.Totales.Should().Be(new TotalesPermanenciaDto(2, 1, 2, 3, abiertas, TimeSpan.FromHours(7)));
+        informe.PorTrabajador.Should().Equal(
+            new ResumenPermanenciaDto(null, "Ana 1099", 2, 0.4m, TimeSpan.FromHours(6), 2, abiertas)
+            { CentrosVisitados = 2, Trabajadores = 1, MediaPorJornada = TimeSpan.FromHours(3) },
+            new ResumenPermanenciaDto(null, "Luis", 1, 0.2m, TimeSpan.FromHours(1), 1, 0)
+            { CentrosVisitados = 1, Trabajadores = 1, MediaPorJornada = TimeSpan.FromHours(1) });
+        informe.PorEmpresaContratista.Should().Equal(
+            new ResumenPermanenciaDto(_contratista.Id, _contratista.RazonSocial, 2, 0.4m, TimeSpan.FromHours(7), 3, abiertas)
+            { CentrosVisitados = 2, Trabajadores = 2 });
+        informe.PorCentro.Should().Equal(
+            new ResumenPermanenciaDto(_centroA.Id, _centroA.Nombre, 1, 0.2m, TimeSpan.FromHours(3), 2, 0)
+            { CentrosVisitados = 1, Trabajadores = 2 },
+            new ResumenPermanenciaDto(_centroB.Id, _centroB.Nombre, 1, 0.2m, TimeSpan.FromHours(4), 1, abiertas)
+            { CentrosVisitados = 1, Trabajadores = 1 });
+    }
+
+    [Fact]
+    public async Task El_desempate_del_cursor_no_cambia_el_primer_nombre_de_la_entrada_mas_reciente()
+    {
+        Ingreso(_contratoA, _ana, A(Lunes, 8), null, "Ana Pérez");
+        Ingreso(_contratoB, _ana, A(Lunes, 8), null, "Ana García");
+        _registros.Sort((a, b) => a.Id.CompareTo(b.Id));
+
+        var informe = await Handler().Handle(new(Lunes, Domingo), default);
+
+        // Mutación: elegir el nombre por Id descendente en vez del primero que encontraba MaxBy.
+        informe.PorTrabajador.Single().Nombre.Should().Be(_registros[0].SujetoNombre);
+    }
+
+    [Fact]
+    public async Task Un_reintento_descarta_los_acumuladores_y_lee_todos_los_lotes_en_una_instantanea()
+    {
+        Ingreso(_contratoA, _ana, A(Lunes, 8), A(Lunes, 10));
+        var cartera = new CarteraPorIntento(_clienteA.Id, _clienteB.Id);
+        _contratos.EntreIntentos = () => Ingreso(_contratoB, _luis, A(Lunes, 11), null, "Luis");
+
+        var informe = await Handler(cartera).Handle(new(Lunes, Domingo), default);
+
+        // Mutaciones: leer sin instantánea o conservar la cartera o las sumas del primer intento.
+        _contratos.InstantaneasAbiertas.Should().Be(1);
+        _contratos.LecturasFueraDeInstantanea.Should().Be(0);
+        cartera.Intentos.Should().Be(2);
+        informe.PorCentro.Single().Id.Should().Be(_centroB.Id);
+        informe.Totales.Should().Be(new TotalesPermanenciaDto(1, 1, 1, 0, 1, TimeSpan.Zero));
+    }
+
+    private sealed class CarteraPorIntento(Guid primero, Guid segundo)
+        : AlcanceDatosServiceFalso(tieneAccesoTotal: false), IAlcanceDatosService, IInvalidadorAlcance
+    {
+        public int Intentos { get; private set; }
+
+        public void Invalidar() => Intentos++;
+
+        Task<IReadOnlyList<Guid>?> IAlcanceDatosService.ObtenerClienteIdsVisiblesAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>?>([Intentos == 1 ? primero : segundo]);
     }
 
     private ObtenerInformePermanenciaQueryHandler Handler(AlcanceDatosServiceFalso? alcance = null) =>

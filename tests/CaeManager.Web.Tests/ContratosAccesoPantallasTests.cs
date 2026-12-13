@@ -13,6 +13,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAc
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.FijarCondicionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.VincularTenantContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.CentrosInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.CotejarCifEmpresaContratista;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
@@ -141,9 +142,11 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerCredencialesContratoAccesoQuery => Credenciales,
                 DecidirAsignacionTrabajadorCommand c when DecidirAsync is { } decidir => await decidir(c),
                 ObtenerDatosDeFilasContratoAccesoQuery q => q.ContratoIds.Select(id => new DatosFilaContratoAccesoDto(
-                    id, "Montajes Moncayo S.L.", "B12345674", "Planta Zaragoza Norte", "Logística Delta Sur S.A.")).ToList(),
+                    id, "Montajes Moncayo S.L.", "B12345674", id == Referencia?.Id ? "Nave de referencia" : "Planta Zaragoza Norte",
+                    "Logística Delta Sur S.A.")).ToList(),
                 ObtenerCentrosParaSelectorQuery when NucleoSinAmbitoInbound => Array.Empty<CentroSelectorDto>(),
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
+                ObtenerCentrosParaAltaContratoAccesoQuery => new[] { new CentroParaAltaContratoAccesoDto(CentroId, "Planta Zaragoza Norte", ClienteId, "Logística Delta Sur S.A.") },
                 ObtenerEmpresaPorIdQuery when NucleoSinAmbitoInbound => null!,
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 CerrarContratoAccesoCommand => Result.Exito(),
@@ -672,18 +675,27 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         PrincipalDelDialogo(cut).HasAttribute("disabled").Should().BeFalse("el botón principal vuelve a estar activo");
     }
 
-    [Fact]
-    public async Task Con_otro_contrato_vinculado_el_atajo_vincula_sin_buscar_por_CIF()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_otro_contrato_vinculado_el_atajo_vincula_sin_buscar_por_CIF(bool papelInbound)
     {
-        var referencia = new ContratoReferenciaVinculoDto(Guid.NewGuid(), CentroId, new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31));
-        var mediador = new MediadorDePrueba { Contratos = [SinVincular()], Referencia = referencia };
+        var referencia = new ContratoReferenciaVinculoDto(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31));
+        var mediador = new MediadorDePrueba
+        {
+            Contratos = [SinVincular()],
+            Referencia = referencia,
+            NucleoSinAmbitoInbound = papelInbound
+        };
         var cut = DetalleSinVincular(mediador);
 
         await AbrirVincularAsync(cut);
 
         cut.WaitForAssertion(() => cut.Find(".modal-contenido h2").TextContent.Should().Be("Montajes Moncayo S.L. ya está vinculada en otro contrato"));
         var dialogo = cut.Find("[data-pieza=dialogo-vincular]").TextContent;
-        dialogo.Should().Contain("sin volver a buscarla por el CIF").And.Contain("Como en").And.Contain("Planta Zaragoza Norte").And.Contain("Solo se vincula una vez");
+        dialogo.Should().Contain("sin volver a buscarla por el CIF").And.Contain("Como en").And.Contain("Nave de referencia").And.Contain("Solo se vincula una vez");
+        mediador.Enviadas.OfType<ObtenerDatosDeFilasContratoAccesoQuery>().Should()
+            .ContainSingle(q => q.ContratoIds.Count == 1 && q.ContratoIds[0] == referencia.Id);
         BotonesDelPie(cut).Should().Equal("Cancelar", "Vincular contrato");
         cut.Find("[data-pieza=dialogo-vincular]").QuerySelectorAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Buscar por el CIF");
 
@@ -1086,7 +1098,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
     [Fact]
     public async Task El_alta_va_en_tres_pasos_y_declara_lo_que_llega_mas_adelante()
     {
-        Preparar();
+        var mediador = Preparar(new MediadorDePrueba { NucleoSinAmbitoInbound = true });
         var cut = Cargada(Render<ContratosAccesoLista>());
 
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Dar de alta").ClickAsync(new MouseEventArgs());
@@ -1103,6 +1115,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Continuar").ClickAsync(new MouseEventArgs());
 
         cut.Markup.Should().Contain("Tipo de contrato").And.Contain("Cupo de Trabajadores");
+        mediador.Enviadas.OfType<ObtenerCentrosParaAltaContratoAccesoQuery>().Should().ContainSingle();
+        mediador.Enviadas.OfType<ObtenerCentrosParaSelectorQuery>().Should().BeEmpty();
+        cut.Find($"select option[value='{CentroId}']").TextContent.Should().Contain("Planta Zaragoza Norte");
         cut.Find("[data-pieza=aviso-alta-agrupada]").TextContent.Should().Contain("Próximamente");
         cut.Find("[data-pieza=aviso-que-entra]").TextContent.Should().Contain("Próximamente");
         cut.Find("[data-pieza=aviso-subcontratas]").TextContent.Should().Contain("Próximamente");
@@ -1241,6 +1256,8 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         comando.ContactoNombre.Should().Be("Javier Lacasa Pérez");
         comando.ContactoCorreo.Should().Be("administracion@montajesmoncayo.example");
         comando.EmpresaContratistaId.Should().Be(EmpresaId);
+        comando.CentroId.Should().Be(CentroId);
+        comando.ClienteEmpresarialId.Should().Be(ClienteId);
     }
 
     // Revisión Codex 6.3 de la PR #528: el contacto es de la Empresa contratista elegida. Si se cambia por otra, el nombre y el

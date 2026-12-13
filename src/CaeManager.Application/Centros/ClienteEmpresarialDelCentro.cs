@@ -24,8 +24,16 @@ public sealed record CentroConClienteEmpresarial(
 public static class ClienteEmpresarialDelCentro
 {
     public static IQueryable<CentroConClienteEmpresarial> ConSuClienteEmpresarial(
-        this IQueryable<Centro> centros, IQueryable<Empresa> empresas) =>
-        from centro in centros
-        join cliente in empresas on centro.ClienteId equals cliente.Id
-        select new CentroConClienteEmpresarial(centro.Id, centro.Nombre, cliente.Id, cliente.RazonSocial);
+        this IQueryable<Centro> centros, IQueryable<Empresa> empresas, bool ordenarPorClienteEmpresarialYCentro = false)
+    {
+        var pares = from centro in centros
+                    join cliente in empresas on centro.ClienteId equals cliente.Id
+                    select new { centro, cliente };
+
+        if (ordenarPorClienteEmpresarialYCentro)
+            pares = pares.OrderBy(p => p.cliente.RazonSocial).ThenBy(p => p.centro.Nombre);
+
+        return pares.Select(p => new CentroConClienteEmpresarial(
+            p.centro.Id, p.centro.Nombre, p.cliente.Id, p.cliente.RazonSocial));
+    }
 }

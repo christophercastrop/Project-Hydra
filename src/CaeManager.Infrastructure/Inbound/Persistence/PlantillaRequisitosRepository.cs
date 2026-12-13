@@ -10,10 +10,15 @@ namespace CaeManager.Infrastructure.Inbound.Persistence;
 /// </summary>
 public class PlantillaRequisitosRepository(CaeManagerDbContext dbContext) : IPlantillaRequisitosRepository
 {
-    public Task<PlantillaRequisitos?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
-        dbContext.PlantillasRequisitos
-            .Include(p => p.Requisitos)
-            .FirstOrDefaultAsync(p => p.Id == id, cancellationToken);
+    public async Task<PlantillaRequisitos?> ObtenerPorIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        var plantilla = await dbContext.ObtenerActualAsync(
+            dbContext.PlantillasRequisitos.Where(p => p.Id == id), cancellationToken);
+        // La versión es de la plantilla, pero una retirada cambia también el requisito ya rastreado.
+        if (plantilla is not null)
+            await dbContext.RecargarColeccionAsync(plantilla, p => p.Requisitos, cancellationToken);
+        return plantilla;
+    }
 
     public Task<bool> ExisteActivaAsync(TipoPlantillaRequisitos tipo, Guid referenciaId, CancellationToken cancellationToken = default)
     {

@@ -38,20 +38,21 @@ public record ContratoAccesoDto(
     /// </summary>
     public IReadOnlyList<Guid>? PlantillaIds { get; init; }
 
-    /// <summary>
-    /// <paramref name="c"/> tiene que traer cargadas sus <see cref="ContratoAcceso.Participaciones"/> (<c>Include</c>): sin
-    /// ellas la lista saldría vacía, como si el contrato no tuviera ninguna Empresa contratista.
-    /// </summary>
-    public static ContratoAccesoDto Desde(ContratoAcceso c, DateOnly hoy, bool conNotaInterna) =>
+    /// <summary>En el índice del listado, la lista vacía indica que no se consultaron las participaciones.</summary>
+    public bool ParticipacionesCargadas { get; init; } = true;
+
+    /// <summary>Salvo para el índice, el contrato debe traer las participaciones cargadas mediante Include.</summary>
+    public static ContratoAccesoDto Desde(ContratoAcceso c, DateOnly hoy, bool conNotaInterna, bool incluirParticipaciones = true) =>
         new(c.Id, c.ClienteEmpresarialId, c.CentroId, c.EmpresaContratistaId, c.FechaInicio, c.FechaFin, c.FechaCierreReal,
             c.EstaAbierto, c.VigenteEn(hoy), conNotaInterna ? c.Notas : null, c.Version,
             c.EstadoEfectivo, c.Tipo, c.PropiaActividad, c.NivelMaxSubcontrata, c.CupoTrabajadores, c.CupoSubcontratas, c.MotivoCupo,
-            [.. c.Participaciones
+            !incluirParticipaciones ? [] : [.. c.Participaciones
                 // Empresas contratistas distintas pueden tener la misma FechaAlta. Ordenar primero la que termina antes
                 // conserva la cronología de las salidas y el Id desempata el resto.
                 .OrderBy(p => p.FechaAlta).ThenBy(p => p.FechaRetirada ?? DateOnly.MaxValue).ThenBy(p => p.Id)
                 .Select(p => new ParticipacionContratoAccesoDto(p.Id, p.EmpresaContratistaId, p.Estado, p.FechaAlta, p.FechaRetirada))],
-            c.TenantContratistaId is not null);
+            c.TenantContratistaId is not null)
+        { ParticipacionesCargadas = incluirParticipaciones };
 }
 
 /// <summary>
