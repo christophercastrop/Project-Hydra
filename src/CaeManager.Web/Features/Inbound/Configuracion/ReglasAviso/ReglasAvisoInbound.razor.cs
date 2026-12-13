@@ -11,14 +11,32 @@ public partial class ReglasAvisoInbound
     private void PrepararCentros(IReadOnlyList<CentroReglaAvisoDto> centros)
     {
         _nombresCentro.Clear();
-        foreach (var grupo in centros.GroupBy(c => c.Nombre.Trim(), StringComparer.CurrentCultureIgnoreCase))
+        var comparador = StringComparer.CurrentCultureIgnoreCase;
+        foreach (var grupo in centros.GroupBy(c => c.Nombre.Trim(), comparador))
         {
             var hayHomonimos = grupo.Count() > 1;
             foreach (var centro in grupo)
             {
                 var detalle = string.IsNullOrWhiteSpace(centro.CodigoCentro) ? centro.Direccion : centro.CodigoCentro;
                 _nombresCentro[centro.Id] = hayHomonimos && !string.IsNullOrWhiteSpace(detalle)
-                    ? $"{centro.Nombre} ({detalle.Trim()})" : centro.Nombre;
+                    ? $"{centro.Nombre.Trim()} ({detalle.Trim()})" : centro.Nombre;
+            }
+            if (!hayHomonimos) continue;
+
+            IEnumerable<IGrouping<string, CentroReglaAvisoDto>> EtiquetasRepetidas() =>
+                grupo.GroupBy(c => _nombresCentro[c.Id].Trim(), comparador).Where(g => g.Count() > 1);
+
+            foreach (var centro in EtiquetasRepetidas().SelectMany(g => g))
+            {
+                if (!string.IsNullOrWhiteSpace(centro.CodigoCentro) && !string.IsNullOrWhiteSpace(centro.Direccion))
+                    _nombresCentro[centro.Id] = $"{centro.Nombre.Trim()} ({centro.CodigoCentro.Trim()} · {centro.Direccion.Trim()})";
+            }
+
+            foreach (var repetidos in EtiquetasRepetidas())
+            {
+                var numero = 1;
+                foreach (var centro in repetidos.OrderBy(c => c.Id))
+                    _nombresCentro[centro.Id] += $" · {numero++}";
             }
         }
     }

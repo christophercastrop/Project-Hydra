@@ -300,6 +300,28 @@ public class InboundConfiguracionTests : BunitContext
         cut.FindAll(".ra-centro").Select(b => b.TextContent.Trim()).Should().Equal("✓Nave (N01)", "✓Nave (S02)");
     }
 
+    [Theory]
+    [InlineData("N01", "Calle Norte", "Calle Sur", "Nave (N01 · Calle Norte)", "Nave (N01 · Calle Sur)")]
+    [InlineData(null, null, null, "Nave · 2", "Nave · 1")]
+    [InlineData("N01", "Plaza", "Plaza", "Nave (N01 · Plaza) · 2", "Nave (N01 · Plaza) · 1")]
+    public void El_selector_distingue_los_Centros_homonimos_por_direccion_y_en_ultimo_caso_por_orden_de_id(
+        string? codigo, string? norte, string? sur, string etiquetaNorte, string etiquetaSur)
+    {
+        var idNorte = Guid.Parse("00000000-0000-0000-0000-000000000002");
+        var idSur = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        _reglas.Datos = ReglasEjemplo() with
+        {
+            Reglas = [Regla("Aviso", centro: idNorte)],
+            Centros = [new() { Id = idNorte, Nombre = "Nave", CodigoCentro = codigo, Direccion = norte },
+                       new() { Id = idSur, Nombre = "Nave", CodigoCentro = codigo, Direccion = sur }],
+        };
+
+        var cut = Render<ReglasAvisoInbound>();
+        cut.Find("tbody").TextContent.Should().Contain(etiquetaNorte);
+        cut.Find(".ra-acciones button").Click();
+        cut.FindAll(".ra-centro").Select(b => b.TextContent.Trim()).Should().Equal($"✓{etiquetaNorte}", etiquetaSur);
+    }
+
     [Fact]
     public async Task Pausar_una_regla_la_cambia_en_el_servicio()
     {

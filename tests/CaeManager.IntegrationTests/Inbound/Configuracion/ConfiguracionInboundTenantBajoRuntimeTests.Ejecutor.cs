@@ -408,7 +408,6 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     [Fact]
     public async Task Un_aviso_sin_destinos_pendientes_no_consume_la_cota_del_resumen_nuevo()
     {
-        _relojAvisos.Ahora = DateTimeOffset.UtcNow;
         var hoy = DiaDeNegocio.Hoy(_relojAvisos);
         var local = await CrearGestorCaeAsync(_tceX.Id);
         var regla = ReglaAvisoTenantInbound.Propia("Aviso", PautaAvisoInbound.Vencimiento(7), hoy, true);
