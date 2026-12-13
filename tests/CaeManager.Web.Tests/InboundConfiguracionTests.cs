@@ -1,5 +1,10 @@
 using System.Security.Claims;
 using Bunit;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.ConfiguracionTenant;
+using CaeManager.Application.Inbound.ReglasAviso;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Tenants;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
@@ -9,13 +14,14 @@ using CaeManager.Web.Features.Inbound.Configuracion.Components;
 using CaeManager.Web.Features.Inbound.Configuracion.Gobierno;
 using CaeManager.Web.Features.Inbound.Configuracion.ReglasAviso;
 using FluentAssertions;
+using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CaeManager.Web.Tests;
 
 /// <summary>
 /// Las pantallas de configuración del Tenant TCE de Inbound (pantallas 18 y 20 de la maqueta; «No aplica», la 19, vive ya en la fila del requisito y la prueba PanelRequerimientosContratoTests): rótulos, acciones, estados y
-/// estados vacíos. Los datos ficticios viven solo aquí: la pantalla real, sin backend fusionado, no pinta ninguno.
+/// estados vacíos. Los datos ficticios viven solo aquí: el adaptador Web de las reglas usa MediatR.
 /// </summary>
 public class InboundConfiguracionTests : BunitContext
 {
@@ -30,7 +36,8 @@ public class InboundConfiguracionTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddLocalization();
         Services.AddScoped<ToastService>();
-        Services.AddScoped<IServicioReglasAviso>(_ => _reglas);
+        Services.AddScoped<ISender>(_ => _reglas);
+        Services.AddScoped<IServicioReglasAviso, ServicioReglasAvisoConBackend>();
         Services.AddScoped<IServicioGobiernoInbound>(_ => _gobierno);
         this.ConRolDeEscritura(Roles.Administrador);
     }
@@ -43,29 +50,35 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     private static AngleSharp.Dom.IElement Guardar<T>(IRenderedComponent<T> cut) where T : Microsoft.AspNetCore.Components.IComponent =>
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar");
+        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Guardar regla");
 
     // ---------------------------------------------------------------- Reglas de aviso (pantalla 18)
 
-    private static ReglaAviso Regla(string nombre, bool serie = false, DisparadorAviso disparador = DisparadorAviso.Vencimiento, int dias = 30,
-        bool activa = true, bool gestor = false, params string[] centros) =>
-        new(Guid.NewGuid(), nombre, serie, disparador, dias, 0, disparador == DisparadorAviso.EstadoDelRequerimiento ? ["Rechazado"] : [], "lunes",
-            !gestor, gestor, true, true, centros, activa, LogicaReglasAviso.Plantilla(disparador).Asunto, LogicaReglasAviso.Plantilla(disparador).Cuerpo);
+    private static readonly Guid CentroNorte = Guid.NewGuid();
+    private static readonly Guid CentroSur = Guid.NewGuid();
 
-    private static ReglasDeAviso ReglasEjemplo() => new("Logística Delta Sur S.A.",
-        [Regla("Vencimiento a 30 días", serie: true), Regla("Rechazado o pendiente", serie: true, disparador: DisparadorAviso.EstadoDelRequerimiento, dias: 0),
-         Regla("Almacén Huesca: aviso a 15 días", dias: 15, centros: "Almacén Huesca"), Regla("Incompleto: recordatorio", activa: false)],
-        ["Planta Zaragoza Norte", "Almacén Plaza", "Almacén Huesca"]);
+    private static ReglaAvisoDto Regla(string nombre, bool serie = false, int dias = 30, bool activa = true, Guid? centro = null)
+    {
+        var estado = nombre == "Rechazado o pendiente";
+        var ajustes = new AjustesReglaAviso(nombre, serie,
+            estado ? DisparadorAvisoInbound.EstadoDelRequerimiento : DisparadorAvisoInbound.Vencimiento,
+            estado ? 0 : dias, estado ? 3 : 0, estado ? [EstadoParaAvisoInbound.Rechazado] : [], null,
+            false, true, true, centro is null, centro is { } id ? [id] : [], "Asunto", "Cuerpo");
+        return new(new(Guid.NewGuid(), null, 7), ajustes, activa, 0);
+    }
+
+    private static ReglasAvisoDto ReglasEjemplo() => new(
+        [Regla("Vencimiento a 30 días", serie: true), Regla("Rechazado o pendiente", serie: true),
+         Regla("Almacén Huesca: aviso a 15 días", dias: 15, centro: CentroNorte), Regla("Incompleto: recordatorio", activa: false)],
+        [new() { Id = CentroNorte, Nombre = "Almacén Huesca" }, new() { Id = CentroSur, Nombre = "Almacén Huesca" }], [], null);
 
     [Fact]
-    public void Las_reglas_de_aviso_sin_backend_dicen_que_no_estan_disponibles_y_no_pintan_reglas()
+    public void Sin_acceso_no_se_pintan_reglas_ni_se_pueden_anadir()
     {
         var cut = Render<ReglasAvisoInbound>();
-
-        cut.Markup.Should().Contain("Reglas de aviso").And.Contain("Las reglas de aviso no están disponibles");
-        cut.FindAll("[data-pieza=aviso-vista-previa]").Should().ContainSingle().Which.TextContent.Should().Be(AvisoVista);
-        cut.FindAll("table").Should().BeEmpty("sin backend no se inventa ninguna regla");
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir").HasAttribute("disabled").Should().BeTrue();
+        cut.Markup.Should().Contain("No tienes acceso");
+        cut.FindAll("tbody tr").Should().BeEmpty();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").HasAttribute("disabled").Should().BeTrue();
     }
 
     [Fact]
@@ -75,14 +88,14 @@ public class InboundConfiguracionTests : BunitContext
 
         var cut = Render<ReglasAvisoInbound>();
 
-        foreach (var rotulo in new[] { "Regla", "Se envía a", "Cuándo", "Canal", "Ámbito", "Estado", "Añadir", "Todas", "Activas", "Pausadas", "De serie" })
+        foreach (var rotulo in new[] { "Regla", "Destinatarios", "Cuándo", "Canal", "Ámbito", "Estado", "Añadir", "Todas", "Activas", "Pausadas", "De serie" })
             cut.Markup.Should().Contain(rotulo);
-        cut.Find("[data-pieza=nota-firma]").TextContent.Should().Contain("Logística Delta Sur S.A. vía TALVEG").And.Contain("Nunca ve el nombre del Gestor CAE");
-        cut.Find("[data-pieza=nota-tolerancia]").TextContent.Should().Contain("Vencido · en tolerancia hasta 05/12");
+        cut.Markup.Should().Contain("todavía no se envían avisos").And.Contain("Gestores CAE internos de esta organización");
+        cut.Markup.Should().Contain("desde el día en que se añade");
         cut.Markup.Should().Contain("30 días antes del vencimiento").And.Contain("Todos los Centros").And.Contain("Almacén Huesca");
         var filas = cut.FindAll("tbody tr");
         filas.Should().HaveCount(4);
-        filas.Select(f => f.QuerySelectorAll("button").Any(b => b.TextContent.Trim() == "Eliminar")).Should().Equal(false, false, true, true);
+        filas.Select(f => f.QuerySelectorAll("button").Any(b => b.TextContent.Trim() == "Eliminar regla")).Should().Equal(false, false, true, true);
         cut.FindAll("[role=switch]").Select(s => s.GetAttribute("aria-checked")).Should().Equal("true", "true", "true", "false");
     }
 
@@ -96,7 +109,7 @@ public class InboundConfiguracionTests : BunitContext
         cut.FindAll("tbody tr").Should().ContainSingle().Which.TextContent.Should().Contain("Incompleto: recordatorio");
 
         cut.FindAll("button").First(b => b.TextContent.Contains("Pausadas")).Click();
-        Escribir(cut, "input[placeholder='Filtrar: regla, Centro o destinatario']", "zzz");
+        Escribir(cut, "input[data-filtro-pantalla]", "zzz");
         cut.Find("[data-pieza=sin-coincidencias]").TextContent.Should().Contain("Ninguna regla coincide con el filtro");
     }
 
@@ -104,36 +117,104 @@ public class InboundConfiguracionTests : BunitContext
     public async Task Pausar_una_regla_la_cambia_en_el_servicio()
     {
         _reglas.Datos = ReglasEjemplo();
-        var cut = ReglasConGuardado();
+        var cut = Render<ReglasAvisoInbound>();
 
         cut.Find("[role=switch][aria-label='Pausar la regla Vencimiento a 30 días']").Click();
 
-        await cut.WaitForAssertionAsync(() => _reglas.Cambios.Should().ContainSingle().Which.Activa.Should().BeFalse());
+        await cut.WaitForAssertionAsync(() => cut.Find("[role=switch]").GetAttribute("aria-checked").Should().Be("false"));
+        var comando = _reglas.Comandos.Single();
+        comando.Accion.Should().Be(AccionReglaAviso.Pausar);
+        comando.Referencia!.Revision.Should().Be(7);
+    }
+
+    [Fact]
+    public async Task El_historial_solicita_el_cursor_y_conserva_los_cambios_anteriores()
+    {
+        var datos = ReglasEjemplo();
+        var cambio = new CambioReglaAvisoDto
+        {
+            Id = Guid.NewGuid(),
+            ReglaId = datos.Reglas[0].Referencia.Id!.Value,
+            FechaUtc = DateTime.UnixEpoch.AddDays(1),
+        };
+        var cursor = new CursorAvisos(cambio.FechaUtc, cambio.Id);
+        _reglas.Datos = datos with { Historial = [cambio], Siguiente = cursor };
+        var cut = Render<ReglasAvisoInbound>();
+        _reglas.Datos = datos with { Historial = [cambio with { Id = Guid.NewGuid(), FechaUtc = DateTime.UnixEpoch, Alta = true }] };
+        cut.Find(".ra-historial button").Click();
+
+        await cut.WaitForAssertionAsync(() => cut.FindAll(".ra-historial p").Should().HaveCount(2));
+        _reglas.Cursor.Should().Be(cursor);
+        cut.Find(".ra-historial").TextContent.Should().Contain("Regla creada").And.Contain("Regla modificada");
+        cut.FindAll(".ra-historial button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_empresa_de_una_regla_de_serie_se_muestra_como_pendiente_sin_ofrecerla()
+    {
+        var serie = Regla("Vencimiento a 30 días", serie: true);
+        _reglas.Datos = ReglasEjemplo() with { Reglas = [serie with { Ajustes = serie.Ajustes with { ParaEmpresa = true } }] };
+        var cut = Render<ReglasAvisoInbound>();
+        cut.Find("button[aria-label='Editar la regla Vencimiento a 30 días']").Click();
+        cut.Find("[aria-labelledby=ra-dest]").TextContent.Should().Contain("Destinataria todavía no disponible");
+        cut.FindAll("[aria-labelledby=ra-dest] button").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task El_conflicto_conserva_el_editor_y_permite_recargar_la_version_actual()
+    {
+        _reglas.Datos = ReglasEjemplo();
+        _reglas.RechazoAlEscribir = ConfiguracionInboundErrores.Conflicto;
+        var cut = Render<ReglasAvisoInbound>();
+        cut.Find("button[aria-label='Editar la regla Vencimiento a 30 días']").Click();
+        Escribir(cut, "input[aria-label='Días antes del vencimiento']", "12");
+        Guardar(cut).Click();
+        await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Otra persona"));
+        _reglas.Datos = ReglasEjemplo() with { Reglas = [Regla("Versión actual")] };
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Recargar reglas").Click();
+        await cut.WaitForAssertionAsync(() => cut.Find("tbody").TextContent.Should().Contain("Versión actual"));
+        cut.FindAll("[role=dialog]").Should().BeEmpty();
+        Avisos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Los_centros_ocultos_se_cuentan_y_bloquean_todos_sin_mostrar_sus_nombres()
+    {
+        var propia = Regla("Parcial", centro: CentroNorte) with { CentrosOcultos = 2 };
+        _reglas.Datos = ReglasEjemplo() with { Reglas = [propia] };
+        var cut = Render<ReglasAvisoInbound>();
+        cut.Find("button[aria-label='Editar la regla Parcial']").Click();
+        cut.Find("[role=dialog]").TextContent.Should().Contain("se conservan: 2");
+        cut.FindAll("[role=radio]").Single(b => b.TextContent.Trim() == "Todos los Centros de Trabajo").Click();
+        Guardar(cut).HasAttribute("disabled").Should().BeTrue();
+        cut.Find("[role=dialog]").TextContent.Should().Contain("que no puedes ver");
     }
 
     [Fact]
     public async Task Añadir_una_regla_pide_lo_que_falta_enseña_la_vista_previa_y_guarda()
     {
         _reglas.Datos = ReglasEjemplo();
-        var cut = ReglasConGuardado();
+        var cut = Render<ReglasAvisoInbound>();
 
-        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir").Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").Click();
 
-        cut.Markup.Should().Contain("Añadir regla de aviso").And.Contain("Regla propia de Logística Delta Sur S.A.");
-        foreach (var rotulo in new[] { "Disparador", "Umbral y repetición", "Destinatarios", "Canal", "Ámbito", "Asunto", "Cuerpo", "Variables:", "Vista previa con datos ficticios" })
-            cut.Markup.Should().Contain(rotulo);
-        cut.Find("[data-pieza=vista-previa]").TextContent.Should().Contain("De: Logística Delta Sur S.A. vía TALVEG").And.Contain("Montajes Moncayo S.L.")
-            .And.Contain("Formación en trabajos en altura").And.NotContain("{requerimiento}");
-        cut.Find("[data-pieza=vista-previa]").TextContent.Should().NotContain("Elena", "los avisos nunca llevan el nombre del Gestor CAE");
-        Guardar(cut).GetAttribute("title").Should().Contain("falta: el nombre");
-
+        cut.Markup.Should().Contain("Añadir regla de aviso").And.Contain("Regla propia de esta organización");
+        cut.Find("[data-pieza=vista-previa]").TextContent.Should().Contain("Formación en trabajos en altura").And.NotContain("{requerimiento}");
+        cut.FindAll("[role=dialog] button.ra-opcion").Should().NotContain(b => b.TextContent.Contains("Empresa contratista"));
+        Guardar(cut).GetAttribute("title").Should().Contain("nombre");
+        cut.FindAll("[role=radio]").Single(b => b.TextContent.Trim() == "Solo algunos Centros de Trabajo").Click();
         Escribir(cut, "[role=dialog] input[type=text]", "Aviso a 20 días");
+        Guardar(cut).HasAttribute("disabled").Should().BeTrue();
+        cut.FindAll(".ra-centro")[1].Click();
         Guardar(cut).HasAttribute("disabled").Should().BeFalse();
         Guardar(cut).Click();
 
-        await cut.WaitForAssertionAsync(() => _reglas.Creadas.Should().ContainSingle());
-        _reglas.Creadas.Single().Nombre.Should().Be("Aviso a 20 días");
-        _reglas.Guardadas.Single().DeSerie.Should().BeFalse();
+        await cut.WaitForAssertionAsync(() => cut.Find("tbody").TextContent.Should().Contain("Aviso a 20 días"));
+        var comando = _reglas.Comandos.Single();
+        comando.Accion.Should().Be(AccionReglaAviso.Crear);
+        comando.Ajustes!.Centros.Should().Equal(CentroSur);
+        comando.Ajustes.DeSerie.Should().BeFalse();
+        comando.Ajustes.ParaEmpresa.Should().BeFalse();
     }
 
     [Theory]
@@ -144,7 +225,7 @@ public class InboundConfiguracionTests : BunitContext
         string regla, string etiqueta, int dias, int repeticion)
     {
         _reglas.Datos = ReglasEjemplo();
-        var cut = ReglasConGuardado();
+        var cut = Render<ReglasAvisoInbound>();
         cut.Find($"button[aria-label='Editar la regla {regla}']").Click();
         var selector = $"input[aria-label='{etiqueta}']";
 
@@ -153,26 +234,10 @@ public class InboundConfiguracionTests : BunitContext
         var campo = cut.FindComponents<CampoTexto>().Single(c => c.FindAll(selector).Count == 1);
         campo.Instance.Valor.Should().Be("05", "si el editor devuelve «5» antes de perder el foco, CampoTexto recrea el input");
         Guardar(cut).Click();
-        await cut.WaitForAssertionAsync(() => _reglas.Guardadas.Should().ContainSingle());
-        var guardada = _reglas.Guardadas.Single();
+        await cut.WaitForAssertionAsync(() => _reglas.Comandos.Should().ContainSingle());
+        var guardada = _reglas.Comandos.Single().Ajustes!;
         guardada.DiasUmbral.Should().Be(dias);
         guardada.RepetirCadaDias.Should().Be(repeticion);
-    }
-
-    [Fact]
-    public void La_logica_de_las_reglas_dice_cuando_y_a_quien_y_pide_lo_que_falta()
-    {
-        LogicaReglasAviso.Cuando(Regla("a", dias: 7) with { RepetirCadaDias = 2 }).Should().Be("7 días antes del vencimiento y cada 2 días hasta que vence");
-        LogicaReglasAviso.Cuando(Regla("b", dias: 0)).Should().Be("El día que vence");
-        LogicaReglasAviso.Destino(Regla("c", gestor: true)).Should().Be("Gestor CAE");
-        LogicaReglasAviso.Ambito(Regla("d", centros: ["A", "B"])).Should().Be("2 Centros");
-
-        var vacio = BorradorRegla.Nuevo();
-        vacio.ParaEmpresa = false;
-        vacio.PorCorreo = false;
-        vacio.AlIniciarSesion = false;
-        LogicaReglasAviso.Faltas(vacio).Should().Contain(["el nombre", "algún destinatario", "algún canal"]);
-        LogicaReglasAviso.Sustituir("{Centro} {desconocida}", "E", "Planta").Should().Be("Planta {desconocida}");
     }
 
     // ---------------------------------------------------------------- Gobierno de Inbound (pantalla 20)
@@ -286,10 +351,10 @@ public class InboundConfiguracionTests : BunitContext
     [Fact]
     public void Un_rechazo_del_servidor_no_se_confunde_con_la_pantalla_sin_backend()
     {
-        _reglas.Rechazo = "Sin permiso sobre las reglas";
+        _reglas.ErrorCarga = true;
         _gobierno.Rechazo = "Sin permiso sobre el gobierno";
 
-        Render<ReglasAvisoInbound>().Markup.Should().Contain("No se pudieron cargar las reglas").And.Contain("Sin permiso sobre las reglas").And.NotContain("no están disponibles");
+        Render<ReglasAvisoInbound>().Markup.Should().Contain("No se pudieron cargar las reglas").And.NotContain("no están disponibles");
         Render<GobiernoDeInbound>().Markup.Should().Contain("No se pudieron cargar las reglas de validación").And.Contain("Sin permiso sobre el gobierno").And.NotContain("no está disponible");
     }
 
@@ -297,15 +362,15 @@ public class InboundConfiguracionTests : BunitContext
     public async Task Eliminar_una_regla_propia_pide_confirmacion_y_no_borra_hasta_confirmar()
     {
         _reglas.Datos = ReglasEjemplo();
-        var cut = ReglasConGuardado();
-        var propia = _reglas.Datos.Reglas.First(r => !r.DeSerie);
+        var cut = Render<ReglasAvisoInbound>();
+        var propia = _reglas.Datos.Reglas.First(r => !r.Ajustes.DeSerie);
 
-        cut.Find($"button[aria-label='Eliminar la regla {propia.Nombre}']").Click();
+        cut.Find($"button[aria-label='Eliminar la regla {propia.Ajustes.Nombre}']").Click();
 
-        _reglas.Eliminadas.Should().BeEmpty("un clic no elimina: antes hay que confirmar");
+        _reglas.Comandos.Should().BeEmpty("un clic no elimina: antes hay que confirmar");
         cut.Markup.Should().Contain("Se eliminará la regla").And.Contain("No se puede deshacer");
-        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar").Click();
-        await cut.WaitForAssertionAsync(() => _reglas.Eliminadas.Should().ContainSingle().Which.Should().Be(propia.Id));
+        cut.FindAll("button").Last(b => b.TextContent.Trim() == "Eliminar regla").Click();
+        await cut.WaitForAssertionAsync(() => _reglas.Comandos.Should().ContainSingle().Which.Referencia.Should().Be(propia.Referencia));
     }
 
     [Fact]
@@ -341,13 +406,16 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Las_pantallas_de_configuracion_se_registran_con_su_implementacion_sin_backend_y_la_pestana_del_contrato_monta_el_panel()
+    public void Las_pantallas_de_configuracion_registran_sus_servicios_y_la_pestana_del_contrato_monta_el_panel()
     {
         var servicios = new ServiceCollection();
+        servicios.AddLocalization();
+        servicios.AddLogging();
+        servicios.AddScoped<ISender>(_ => _reglas);
         CaeManager.Web.Features.Inbound.InboundServicios.Registrar(servicios);
         using var proveedor = servicios.BuildServiceProvider();
 
-        proveedor.GetRequiredService<IServicioReglasAviso>().Should().BeOfType<ServicioReglasAvisoSinBackend>();
+        proveedor.GetRequiredService<IServicioReglasAviso>().Should().BeOfType<ServicioReglasAvisoConBackend>();
         proveedor.GetRequiredService<IServicioGobiernoInbound>().Should().BeOfType<ServicioGobiernoInboundSinBackend>();
 
         // La pestaña «Requerimientos» del detalle del contrato monta el panel: lo fija el marcado, y no un test que renderice el panel suelto.
@@ -366,14 +434,14 @@ public class InboundConfiguracionTests : BunitContext
     [Fact]
     public async Task Un_rechazo_al_escribir_se_dice_dentro_y_no_se_da_por_guardado()
     {
-        // Reglas de aviso: guardar y pausar
+        // Reglas de aviso
         _reglas.Datos = ReglasEjemplo();
-        _reglas.RechazoAlEscribir = "Sin permiso para escribir";
-        var reglas = ReglasConGuardado();
-        reglas.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir").Click();
+        _reglas.RechazoAlEscribir = AutorizacionInboundErrores.SinCapacidad;
+        var reglas = Render<ReglasAvisoInbound>();
+        reglas.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").Click();
         Escribir(reglas, "[role=dialog] input[type=text]", "Aviso a 20 días");
         Guardar(reglas).Click();
-        await reglas.WaitForAssertionAsync(() => reglas.Markup.Should().Contain("Sin permiso para escribir"));
+        await reglas.WaitForAssertionAsync(() => reglas.Markup.Should().Contain("No tienes permiso para cambiar"));
         reglas.Markup.Should().Contain("Añadir regla de aviso", "el panel sigue abierto");
 
         // Gobierno
@@ -404,9 +472,9 @@ public class InboundConfiguracionTests : BunitContext
     [Fact]
     public void La_regla_que_se_envia_solo_lleva_los_campos_de_su_disparador()
     {
-        var borrador = BorradorRegla.Nuevo();
+        var borrador = new BorradorRegla();
         borrador.Nombre = "Aviso";
-        borrador.Estados = ["Rechazado"];
+        borrador.Estados = [EstadoParaAvisoInbound.Rechazado];
         borrador.Dias = 30;
 
         var regla = borrador.APublica();
@@ -414,7 +482,7 @@ public class InboundConfiguracionTests : BunitContext
         regla.Estados.Should().BeEmpty("es una regla de Vencimiento");
         regla.DiasUmbral.Should().Be(30);
 
-        borrador.Disparador = DisparadorAviso.DocumentoNuevo;
+        borrador.Disparador = DisparadorAvisoInbound.DocumentoNuevo;
         var doc = borrador.APublica();
         doc.DiasUmbral.Should().Be(0);
         doc.RepetirCadaDias.Should().Be(0);
@@ -467,73 +535,13 @@ public class InboundConfiguracionTests : BunitContext
         reglas.Roles!.Split(',').Should().NotContain(Roles.Consulta);
     }
 
-    // ---------------------------------------------------------------- Vista previa: sin backend, las pantallas no fingen guardar
+    // ---------------------------------------------------------------- Vista previa de Gobierno
 
     private const string AvisoVista = "Vista previa: esta pantalla aún no guarda los cambios.";
-
-    // Los flujos de guardado se prueban con la vista previa apagada (así será la pantalla cuando entre su backend); lo que ve hoy quien
-    // entra, con la vista previa encendida, lo fijan los tests de esta sección.
-    private IRenderedComponent<ReglasAvisoInbound> ReglasConGuardado() => Render<ReglasAvisoInbound>(p => p.Add(c => c.VistaPrevia, false));
 
     private IRenderedComponent<GobiernoDeInbound> GobiernoConGuardado() => Render<GobiernoDeInbound>(p => p.Add(c => c.VistaPrevia, false));
 
     private IReadOnlyList<ToastMensaje> Avisos => Services.GetRequiredService<ToastService>().Mensajes;
-
-    [Fact]
-    public void Las_reglas_de_aviso_marcan_la_vista_previa_conservan_la_lectura_y_no_dejan_escribir()
-    {
-        _reglas.Datos = ReglasEjemplo();
-
-        var cut = Render<ReglasAvisoInbound>();
-
-        cut.Find("[data-pieza=aviso-vista-previa]").TextContent.Should().Be(AvisoVista);
-        cut.Find("[data-pieza=banda]").GetAttribute("role").Should().Be("status");
-        // Lo que tenía la pantalla sigue: cabecera, notas, filtros, filas, De serie y cada regla se puede abrir para leerla.
-        cut.Find("h1").TextContent.Should().Contain("Reglas de aviso");
-        cut.Find("[data-pieza=nota-firma]").TextContent.Should().Contain("vía TALVEG");
-        cut.FindAll("input[placeholder='Filtrar: regla, Centro o destinatario']").Should().ContainSingle();
-        cut.FindAll("tbody tr").Should().HaveCount(4);
-        cut.Markup.Should().Contain("De serie");
-        var editar = cut.FindAll("button").Where(b => b.TextContent.Trim() == "Editar").ToList();
-        editar.Should().HaveCount(4).And.OnlyContain(b => !b.HasAttribute("disabled"));
-        // Lo que fingiría guardar queda deshabilitado, con el motivo.
-        List<AngleSharp.Dom.IElement> Deshabilitadas() => cut.FindAll("button").Where(b => b.TextContent.Trim() is "Añadir" or "Eliminar").Concat(cut.FindAll("[role=switch]")).ToList();
-        Deshabilitadas().Should().HaveCount(1 + 2 + 4).And.OnlyContain(b => b.HasAttribute("disabled") && b.GetAttribute("title") == AvisoVista);
-
-        // Aunque quien usa el navegador les quite el `disabled` (en Blazor Server se puede), el clic no llega al servicio ni dice «guardado».
-        // bUnit no despacha eventos a un elemento deshabilitado: sin quitar el atributo este bloque pasaría por vacío. Tras cada clic la
-        // página se repinta y los manejadores cambian de identidad, así que cada elemento se vuelve a buscar.
-        for (var i = 0; i < 7; i++)
-        {
-            var b = Deshabilitadas()[i];
-            b.RemoveAttribute("disabled");
-            b.Click();
-        }
-        _reglas.Cambios.Should().BeEmpty();
-        _reglas.Eliminadas.Should().BeEmpty();
-        Avisos.Should().BeEmpty();
-        cut.Markup.Should().NotContain("Se eliminará la regla").And.NotContain("Añadir regla de aviso");
-    }
-
-    [Fact]
-    public void El_editor_de_una_regla_en_vista_previa_se_lee_pero_no_se_guarda()
-    {
-        _reglas.Datos = ReglasEjemplo();
-        var cut = Render<ReglasAvisoInbound>();
-
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Editar").Click();
-
-        cut.Find("[role=dialog] [data-pieza=aviso-vista-previa]").TextContent.Should().Be(AvisoVista);
-        cut.Markup.Should().Contain("Editar regla de aviso").And.Contain("Vista previa con datos ficticios");
-        var guardar = Guardar(cut);
-        guardar.HasAttribute("disabled").Should().BeTrue();
-        guardar.GetAttribute("title").Should().Be(AvisoVista);
-        // CWE-602: el disabled es del cliente y puede quitarse; con el atributo fuera, el clic tampoco debe llegar al servicio.
-        guardar.RemoveAttribute("disabled");
-        guardar.Click();
-        _reglas.Guardadas.Should().BeEmpty();
-        Avisos.Should().BeEmpty();
-    }
 
     [Fact]
     public void El_gobierno_marca_la_vista_previa_conserva_la_lectura_y_no_deja_guardar()
@@ -581,7 +589,7 @@ public class InboundConfiguracionTests : BunitContext
         _reglas.Datos = ReglasEjemplo();
         _gobierno.Datos = GobiernoEjemplo();
 
-        ReglasConGuardado().FindAll("[data-pieza=aviso-vista-previa]").Should().BeEmpty();
+        Render<ReglasAvisoInbound>().FindAll("[data-pieza=aviso-vista-previa]").Should().BeEmpty();
         GobiernoConGuardado().FindAll("[data-pieza=aviso-vista-previa]").Should().BeEmpty();
     }
 
@@ -593,52 +601,55 @@ public class InboundConfiguracionTests : BunitContext
             Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(principal));
     }
 
-    private sealed class ReglasFalso : IServicioReglasAviso
+    private sealed class ReglasFalso : ISender
     {
-        public ReglasDeAviso? Datos { get; set; }
+        public ReglasAvisoDto? Datos { get; set; }
+        public CursorAvisos? Cursor { get; private set; }
+        public bool ErrorCarga { get; set; }
+        public Error? RechazoAlEscribir { get; set; }
+        public List<GuardarReglaAvisoInboundCommand> Comandos { get; } = [];
 
-        public string? Rechazo { get; set; }
-
-        public List<Guid> Eliminadas { get; } = [];
-
-        public List<ReglaAviso> Guardadas { get; } = [];
-
-        public List<(Guid Id, bool Activa)> Cambios { get; } = [];
-
-        public Task<RespuestaConfiguracion<ReglasDeAviso>> ObtenerAsync(CancellationToken cancellationToken = default) =>
-            Task.FromResult(Rechazo is not null ? RespuestaConfiguracion<ReglasDeAviso>.Rechazada(Rechazo)
-                : Datos is null ? RespuestaConfiguracion<ReglasDeAviso>.NoDisponible : RespuestaConfiguracion<ReglasDeAviso>.Correcta(Datos));
-
-        public string? RechazoAlEscribir { get; set; }
-
-        public List<ReglaAviso> Creadas { get; } = [];
-
-        public Task<RespuestaConfiguracion<ReglaAviso>> CrearAsync(ReglaAviso regla, CancellationToken cancellationToken = default)
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
         {
-            Creadas.Add(regla);
-            return Guardar(regla);
+            if (request is ObtenerReglasAvisoInboundQuery consulta)
+            {
+                if (ErrorCarga) throw new InvalidOperationException();
+                Cursor = consulta.AntesDe;
+                return Task.FromResult((TResponse)(object)Datos!);
+            }
+
+            var comando = (GuardarReglaAvisoInboundCommand)(object)request;
+            Comandos.Add(comando);
+            if (RechazoAlEscribir is { } error)
+                return Task.FromResult((TResponse)(object)Result.Fallo(error));
+
+            var reglas = Datos!.Reglas.ToList();
+            if (comando.Accion == AccionReglaAviso.Crear)
+                reglas.Add(new(new(Guid.NewGuid(), null, 1), comando.Ajustes!, true, 0));
+            else
+            {
+                var indice = reglas.FindIndex(r => r.Referencia == comando.Referencia);
+                var regla = reglas[indice];
+                if (comando.Accion == AccionReglaAviso.Retirar)
+                    reglas.RemoveAt(indice);
+                else
+                    reglas[indice] = comando.Ajustes is { } ajustes ? regla with { Ajustes = ajustes }
+                        : regla with { Activa = comando.Accion == AccionReglaAviso.Reanudar };
+            }
+            Datos = Datos! with { Reglas = reglas };
+            return Task.FromResult((TResponse)(object)Result.Exito());
         }
 
-        public Task<RespuestaConfiguracion<ReglaAviso>> EditarAsync(ReglaAviso regla, CancellationToken cancellationToken = default) => Guardar(regla);
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
+            throw new NotSupportedException();
 
-        private Task<RespuestaConfiguracion<ReglaAviso>> Guardar(ReglaAviso regla)
-        {
-            Guardadas.Add(regla);
-            return Task.FromResult(RechazoAlEscribir is not null ? RespuestaConfiguracion<ReglaAviso>.Rechazada(RechazoAlEscribir) : RespuestaConfiguracion<ReglaAviso>.Correcta(regla));
-        }
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-        public Task<RespuestaConfiguracion<ReglaAviso>> CambiarEstadoAsync(Guid id, bool activa, CancellationToken cancellationToken = default)
-        {
-            Cambios.Add((id, activa));
-            if (RechazoAlEscribir is not null) return Task.FromResult(RespuestaConfiguracion<ReglaAviso>.Rechazada(RechazoAlEscribir));
-            return Task.FromResult(RespuestaConfiguracion<ReglaAviso>.Correcta(Datos!.Reglas.First(r => r.Id == id) with { Activa = activa }));
-        }
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
 
-        public Task<RespuestaConfiguracion<Guid>> EliminarAsync(Guid id, CancellationToken cancellationToken = default)
-        {
-            Eliminadas.Add(id);
-            return Task.FromResult(RespuestaConfiguracion<Guid>.Correcta(id));
-        }
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class GobiernoFalso : IServicioGobiernoInbound

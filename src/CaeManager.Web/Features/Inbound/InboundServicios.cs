@@ -29,7 +29,7 @@ public static class InboundServicios
         servicios.AddScoped<ResolutorContratosAcceso>();
         servicios.AddScoped<IUsoDePlantillasRequisitos, UsoDePlantillasRequisitos>();
         servicios.AddScoped<ResolutorPlantillasRequisitos>();
-        servicios.AddScoped<IServicioReglasAviso, ServicioReglasAvisoSinBackend>();
+        servicios.AddScoped<IServicioReglasAviso, ServicioReglasAvisoConBackend>();
         servicios.AddScoped<IServicioGobiernoInbound, ServicioGobiernoInboundSinBackend>();
         servicios.AddSingleton(new ComponenteDeInicio(typeof(AvisoContratoNuevoAlInicio), Orden: 100));
         servicios.AddSingleton(new ComponenteFichaTrabajador(typeof(PanelPerfilTrabajador)));

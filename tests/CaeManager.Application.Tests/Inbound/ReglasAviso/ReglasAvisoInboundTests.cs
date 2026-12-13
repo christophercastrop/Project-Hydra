@@ -1,0 +1,214 @@
+using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.Autorizacion;
+using CaeManager.Application.Inbound.Comercial.Queries.LineaInboundVigente;
+using CaeManager.Application.Inbound.ConfiguracionTenant;
+using CaeManager.Application.Inbound.ReglasAviso;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Integraciones;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.Configuracion;
+using FluentAssertions;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace CaeManager.Application.Tests.Inbound.ReglasAviso;
+
+public sealed class ReglasAvisoInboundTests
+{
+    private readonly Guid _visible = Guid.NewGuid();
+    private readonly Guid _otro = Guid.NewGuid();
+    private readonly Guid _oculto = Guid.NewGuid();
+    private readonly Datos _datos = new();
+
+    private Task<ReglasAvisoDto?> LeerAsync(CursorAvisos? cursor = null) =>
+        new ObtenerReglasAvisoInboundQueryHandler(_datos, _datos, _datos.Cartera, _datos, TimeProvider.System)
+            .Handle(new(cursor), default);
+
+    private Task<Result> GuardarAsync(AccionReglaAviso accion, ReglaAvisoDto? regla, AjustesReglaAviso? ajustes = null) =>
+        new GuardarReglaAvisoInboundCommandHandler(_datos, _datos, _datos.Cartera, _datos, _datos, _datos, TimeProvider.System)
+            .Handle(new(accion, regla?.Referencia, ajustes), default);
+
+    private ReglaAvisoTenantInbound Preparar()
+    {
+        _datos.Catalogo.AddRange([
+            new() { Id = _visible, Nombre = "Norte" },
+            new() { Id = _otro, Nombre = "Norte" },
+            new() { Id = _oculto, Nombre = "Sur" },
+        ]);
+        _datos.Cartera = new AlcanceDatosServiceFalso(false, centroIdsParaGestion: [_visible, _otro]);
+        var regla = ReglaAvisoTenantInbound.Propia("Propia", PautaAvisoInbound.Vencimiento(10),
+            DiaDeNegocio.Hoy(), false, [_visible, _oculto], new HashSet<Guid> { _visible, _oculto });
+        _datos.Agregar(regla);
+        return regla;
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Sin_gestion_o_sin_linea_no_hay_lectura_ni_escritura(bool gestion, bool linea)
+    {
+        _datos.Gestion = gestion;
+        _datos.Linea = linea;
+        (await LeerAsync()).Should().BeNull();
+        var resultado = await GuardarAsync(AccionReglaAviso.Crear, null);
+        resultado.Error.Should().Be(gestion ? ConfiguracionInboundErrores.SinLineaInbound : AutorizacionInboundErrores.SinCapacidad);
+        _datos.Guardados.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task La_cartera_parcial_recorta_por_id_y_conserva_los_vinculos_ocultos()
+    {
+        var regla = Preparar();
+        var pantalla = (await LeerAsync())!;
+        pantalla.Centros.Select(c => c.Id).Should().BeEquivalentTo([_visible, _otro]);
+        var vista = pantalla.Reglas.Single(r => !r.Ajustes.DeSerie);
+        vista.CentrosOcultos.Should().Be(1);
+        vista.Ajustes.Centros.Should().Equal(_visible);
+
+        var todos = vista.Ajustes with { TodosLosCentros = true, Centros = [] };
+        (await GuardarAsync(AccionReglaAviso.Editar, vista, todos)).Error.Should().Be(ErroresReglaAviso.Ocultos);
+        (await GuardarAsync(AccionReglaAviso.Editar, vista, vista.Ajustes with { Centros = [_oculto] }))
+            .Error.Should().Be(ErroresReglaAviso.Seleccion);
+        (await GuardarAsync(AccionReglaAviso.Editar, vista, vista.Ajustes with { Centros = [_otro] }))
+            .EsExitoso.Should().BeTrue();
+        regla.Centros.Select(c => c.CentroId).Should().BeEquivalentTo([_otro, _oculto]);
+        _datos.Guardados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Una_regla_ajena_a_la_cartera_no_se_lee_ni_se_pausa_aunque_se_conozca_su_id()
+    {
+        var regla = Preparar();
+        var vista = (await LeerAsync())!.Reglas.Single(r => r.Referencia.Id == regla.Id);
+        _datos.Cartera = new AlcanceDatosServiceFalso(false, centroIdsParaGestion: [_otro]);
+        (await LeerAsync())!.Reglas.Should().NotContain(r => r.Referencia.Id == regla.Id);
+        (await GuardarAsync(AccionReglaAviso.Pausar, vista)).EsFallido.Should().BeTrue();
+        regla.Activa.Should().BeTrue();
+        _datos.Cartera = new AlcanceDatosServiceFalso(false);
+        (await LeerAsync()).Should().BeNull();
+        (await GuardarAsync(AccionReglaAviso.Pausar, vista)).Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
+    }
+
+    [Fact]
+    public async Task La_creacion_rechaza_serie_falsa_empresa_y_seleccion_vacia()
+    {
+        var propios = (await LeerAsync())!.Reglas.First(r => r.Ajustes.Disparador == DisparadorAvisoInbound.Vencimiento)
+            .Ajustes with { Nombre = "Propia", DeSerie = false };
+        (await GuardarAsync(AccionReglaAviso.Crear, null, propios with { DeSerie = true })).EsFallido.Should().BeTrue();
+        (await GuardarAsync(AccionReglaAviso.Crear, null, propios with { ParaEmpresa = true })).Error.Should().Be(ErroresReglaAviso.Empresa);
+        (await GuardarAsync(AccionReglaAviso.Crear, null, propios with { TodosLosCentros = false })).Error.Should().Be(ErroresReglaAviso.Seleccion);
+        (await GuardarAsync(AccionReglaAviso.Crear, null, propios)).EsExitoso.Should().BeTrue();
+        _datos.Filas.Should().ContainSingle().Which.DeSerie.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task La_serie_conserva_nombre_y_disparador_no_se_retira_y_solo_se_materializa_al_cambiar()
+    {
+        var pantalla = (await LeerAsync())!;
+        pantalla.Reglas.Should().HaveCount(5);
+        var serie = pantalla.Reglas.Single(r => r.Ajustes.Disparador == DisparadorAvisoInbound.EstadoDelRequerimiento);
+        (await GuardarAsync(AccionReglaAviso.Editar, serie, serie.Ajustes)).EsExitoso.Should().BeTrue();
+        _datos.Filas.Should().BeEmpty();
+        (await GuardarAsync(AccionReglaAviso.Pausar, serie)).EsExitoso.Should().BeTrue();
+        (await GuardarAsync(AccionReglaAviso.Pausar, serie)).Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
+
+        var guardada = (await LeerAsync())!.Reglas.Single(r => !r.Activa);
+        foreach (var falsa in new[]
+        {
+            guardada.Ajustes with { DeSerie = false },
+            guardada.Ajustes with { Nombre = "Otro" },
+            guardada.Ajustes with { Disparador = DisparadorAvisoInbound.DocumentoNuevo },
+        })
+            (await GuardarAsync(AccionReglaAviso.Editar, guardada, falsa)).EsFallido.Should().BeTrue();
+
+        (await GuardarAsync(AccionReglaAviso.Retirar, guardada)).EsFallido.Should().BeTrue();
+        _datos.Guardados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Un_cambio_identico_no_guarda_ni_genera_historial_y_la_version_obsoleta_no_sobrescribe()
+    {
+        var regla = Preparar();
+        var vista = (await LeerAsync())!.Reglas.Single(r => !r.Ajustes.DeSerie);
+        (await GuardarAsync(AccionReglaAviso.Editar, vista, vista.Ajustes)).EsExitoso.Should().BeTrue();
+        _datos.Guardados.Should().Be(0);
+        regla.Revision.Should().Be(vista.Referencia.Revision);
+
+        (await GuardarAsync(AccionReglaAviso.Pausar, vista)).EsExitoso.Should().BeTrue();
+        (await GuardarAsync(AccionReglaAviso.Retirar, vista)).Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
+        regla.Retirada.Should().BeFalse();
+        _datos.Guardados.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task La_carrera_al_guardar_descarta_los_cambios_y_devuelve_conflicto()
+    {
+        Preparar();
+        var vista = (await LeerAsync())!.Reglas.Single(r => !r.Ajustes.DeSerie);
+        _datos.Conflicto = true;
+        (await GuardarAsync(AccionReglaAviso.Pausar, vista)).Error.Should().Be(ConfiguracionInboundErrores.Conflicto);
+        _datos.Descartes.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task El_historial_desempata_por_id_y_no_repite_el_ultimo_cambio()
+    {
+        var regla = Preparar();
+        for (var i = 0; i <= ObtenerReglasAvisoInboundQuery.TamanoPagina; i++)
+            _datos.Historial.Add(new() { Id = Guid.NewGuid(), ReglaId = regla.Id, FechaUtc = DateTime.UnixEpoch });
+
+        var primera = (await LeerAsync())!;
+        primera.Siguiente.Should().NotBeNull();
+        var segunda = (await LeerAsync(primera.Siguiente))!;
+        segunda.Siguiente.Should().BeNull();
+        segunda.Historial.Should().ContainSingle();
+        primera.Historial.Concat(segunda.Historial).Should().BeEquivalentTo(_datos.Historial);
+    }
+
+    private sealed class Datos : IReglasAvisoInboundRepository, IAutorizacionInbound, IUnitOfWork, IDescarteCambiosPendientes, ISender
+    {
+        public bool Gestion { get; set; } = true;
+        public bool Linea { get; set; } = true;
+        public bool Conflicto { get; set; }
+        public int Guardados { get; private set; }
+        public int Descartes { get; private set; }
+        public IAlcanceDatosService Cartera { get; set; } = new AlcanceDatosServiceFalso();
+        public List<CentroReglaAvisoDto> Catalogo { get; } = [];
+        public List<ReglaAvisoTenantInbound> Filas { get; } = [];
+        public List<CambioReglaAvisoDto> Historial { get; } = [];
+        public IQueryable<CentroReglaAvisoDto> Centros => new TestAsyncQueryable<CentroReglaAvisoDto>(Catalogo.AsQueryable());
+        public IQueryable<ReglaAvisoTenantInbound> Reglas => new TestAsyncQueryable<ReglaAvisoTenantInbound>(Filas.AsQueryable());
+        public IQueryable<CambioReglaAvisoDto> Cambios => new TestAsyncQueryable<CambioReglaAvisoDto>(Historial.AsQueryable());
+
+        public void Agregar(ReglaAvisoTenantInbound regla) => Filas.Add(regla);
+
+        public Task<ReglaAvisoTenantInbound?> ObtenerParaEditarAsync(Guid id, CancellationToken cancellationToken) =>
+            Task.FromResult(Filas.SingleOrDefault(r => r.Id == id && !r.Retirada));
+
+        public Task<bool> TieneAsync(CapacidadInbound capacidad, CancellationToken cancellationToken) =>
+            Task.FromResult(capacidad == CapacidadInbound.GestionarInbound && Gestion);
+
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            if (Conflicto) throw new DbUpdateConcurrencyException();
+            return Task.FromResult(++Guardados);
+        }
+
+        public void DescartarCambiosPendientes() => Descartes++;
+
+        public Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            request is LineaInboundVigenteQuery ? Task.FromResult((TResponse)(object)Linea) : throw new NotSupportedException();
+
+        public Task Send<TRequest>(TRequest request, CancellationToken cancellationToken = default) where TRequest : IRequest =>
+            throw new NotSupportedException();
+
+        public Task<object?> Send(object request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<TResponse> CreateStream<TResponse>(IStreamRequest<TResponse> request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<object?> CreateStream(object request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+}
