@@ -224,12 +224,4 @@ public static class LogicaValidacionInbound
 
     /// <summary>Suma meses sin salirse del mes (31 de enero más un mes, 28 o 29 de febrero).</summary>
     public static DateOnly SumarMeses(DateOnly fecha, int meses) => fecha.AddMonths(meses);
-
-    public static string TextoVigenciaEstado(EstadoVigenciaValidacion estado, IStringLocalizer<TextosValidacionInbound> textos) => estado switch
-    {
-        EstadoVigenciaValidacion.Proximo => textos["VigProximo"],
-        EstadoVigenciaValidacion.Urgente => textos["VigUrgente"],
-        EstadoVigenciaValidacion.Vencido => textos["VigVencido"],
-        _ => textos["VigVigente"]
-    };
 }

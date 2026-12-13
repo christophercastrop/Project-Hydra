@@ -127,6 +127,8 @@ public class TextosSinLocalizarCongeladosTests
         // .ca-ES.resx); se retiran DialogoNoAplica y los literales del panel antiguo. Recuento medido.
         // 497 → 470 el 2026-12-10 (B-29, PR 3): «Información del Centro» deja de ser vista previa y sus textos (pantalla y
         // adaptador) se localizan en TextosInformacionDelCentro.resx, con su .ca-ES.resx, en lugar de nacer en el marcado.
+        // 470 → 469 el 2026-12-12 (#578, 9a9c22051): al mostrar los requisitos base, la ficha del Centro retira la
+        // descripción del estado vacío que anunciaba que todavía no se podían consultar. No se migró a .resx.
         // 469 → 371 el 2026-12-13: los textos de ValidacionDocumento pasan a TextosValidacionInbound.resx y su .ca-ES.resx.
         // Se conservan en castellano los valores que el servicio recibe para los motivos de rechazo y las faltas.
         // 371 → 328 el 2026-12-13: DocumentosPorValidar, BarraLoteValidacion y PastillaFiltroBuscable pasan a

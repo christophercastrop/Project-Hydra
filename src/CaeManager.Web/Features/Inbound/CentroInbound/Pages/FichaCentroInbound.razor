@@ -7,7 +7,6 @@
 @inherits CaeManager.Web.Components.PaginaInteractiva
 @attribute [Authorize(Roles = $"{CaeManager.Infrastructure.Identity.Roles.Administrador},{CaeManager.Infrastructure.Identity.Roles.DireccionCae},{CaeManager.Infrastructure.Identity.Roles.CoordinadorCae},{CaeManager.Infrastructure.Identity.Roles.GestorCae},{CaeManager.Infrastructure.Identity.Roles.Consulta}")]
 @using CaeManager.Application.Inbound.ContratosAcceso.QueSeLePedira
-@using CaeManager.Domain.Inbound.ContratosAcceso
 @using CaeManager.Web.Features.Inbound.CentroInbound.Recursos
 @using CaeManager.Web.Features.Inbound.ContratosAcceso
 @using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
@@ -192,7 +191,7 @@
                                   EtiquetaAccesible="@Textos["FiltrarEstado"]" />
                 </section>
                 @* Sin «Imprimir»: la impresión para la portería deja traza (D-30) y no entra en esta pieza. *@
-                @if (AptosVisibles.Count == 0)
+                @if (HayFiltrosActivos && AptosVisibles.Count == 0)
                 {
                     <EstadoVacio NombreIcono="vacio" Titulo="@Textos["SinCoincidencias"]"
                                  Descripcion="@Textos["SinCoincidenciasDescripcion"]" />

@@ -600,18 +600,6 @@
   <data name="ErrorDeshacerLote" xml:space="preserve">
     <value>No se pudo deshacer el lote.</value>
   </data>
-  <data name="VigProximo" xml:space="preserve">
-    <value>Próximo</value>
-  </data>
-  <data name="VigUrgente" xml:space="preserve">
-    <value>Urgente</value>
-  </data>
-  <data name="VigVencido" xml:space="preserve">
-    <value>Vencido</value>
-  </data>
-  <data name="VigVigente" xml:space="preserve">
-    <value>Vigente</value>
-  </data>
   <data name="DeshacerSegundos" xml:space="preserve">
     <value>Deshacer ({0} s)</value>
   </data>

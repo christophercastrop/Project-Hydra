@@ -97,11 +97,38 @@ public class ValidacionInboundTests : BunitContext
             _servicio.Cola = RespuestaValidacion<ColaValidacion>.Correcta(Cola(una, dos));
 
             var cut = Render<DocumentosPorValidar>();
+            var casilla = CasillaDe(cut, "Ana");
+            casilla.HasAttribute("disabled").Should().BeTrue();
+            casilla.GetAttribute("title").Should().Be("Només es validen per lots els documents amb el resultat «Tot correcte» en la lectura amb IA.");
+            cut.Find("[data-estado='MenosDe24h']").TextContent.Should().Contain("Menys de 24 h");
+            cut.Find("[data-estado='UnoATresDias']").TextContent.Should().Contain("D'1 a 3 dies");
+            cut.Find("[data-estado='MasDeTresDias']").TextContent.Should().Contain("Més de 3 dies");
+            cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per requeriment, després per Empresa contractista i per ordre de pujada");
+
             cut.FindAll(".dpv-agrupar-opcion").Single(b => b.TextContent.Trim() == "Entitat").Click();
 
+            cut.Find(".dpv-subtitulo").TextContent.Should().Be("Per Entitat, després per requeriment, Empresa contractista i ordre de pujada");
             cut.Find(".dpv-grupo-cabecera strong").TextContent.Should().Be("Treballadors");
             cut.Markup.Should().Contain("! 1 sense detectar").And.Contain("✕ 2 dades amb error");
             LogicaValidacionInbound.Agrupar([una, dos], AgrupacionCola.Entidad).Single().Titulo.Should().Be("Trabajadores");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public async Task El_aviso_de_deshacer_sigue_en_catalan_en_el_segundo_tic()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            var cut = Render<AvisoDeshacer>(p => p.Add(a => a.Mensaje, "OK")
+                .Add(a => a.Segundos, 2).Add(a => a.Intervalo, TimeSpan.FromMilliseconds(30)));
+
+            await cut.WaitForAssertionAsync(() => cut.Find("button").TextContent.Trim().Should().Be("Desfer (0 s)"));
         }
         finally
         {
@@ -302,6 +329,38 @@ public class ValidacionInboundTests : BunitContext
     }
 
     // ---------------------------------------------------------------- Reglas puras
+
+    [Fact]
+    public void La_vigencia_y_el_resultado_de_la_lectura_con_IA_se_traducen_al_catalan()
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ca-ES");
+            var textos = Services.GetRequiredService<IStringLocalizer<TextosValidacionInbound>>();
+
+            LogicaValidacionInbound.TextoVigencia(1, textos).Should().Be("1 mes");
+            // «1 mes» coincide en los dos idiomas. La clave distingue el recurso de un literal.
+            LogicaValidacionInbound.TextoVigencia(1, new TextosEco()).Should().Be("VigenciaUnMes");
+            LogicaValidacionInbound.TextoVigencia(6, textos).Should().Be("6 mesos");
+            LogicaValidacionInbound.TextoVigencia(12, textos).Should().Be("1 any");
+            LogicaValidacionInbound.TextoVigencia(24, textos).Should().Be("2 anys");
+            LogicaValidacionInbound.TextoIa(ResultadoLectura.Correcto, textos).Should().Be("Correcte");
+            LogicaValidacionInbound.TextoIa(ResultadoLectura.ConError, textos).Should().Be("Amb error");
+            LogicaValidacionInbound.TextoIa(ResultadoLectura.SinDetectar, textos).Should().Be("No detectat");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    private sealed class TextosEco : IStringLocalizer<TextosValidacionInbound>
+    {
+        public LocalizedString this[string name] => new(name, name);
+        public LocalizedString this[string name, params object[] arguments] => new(name, name);
+        public IEnumerable<LocalizedString> GetAllStrings(bool includeParentCultures) => [];
+    }
 
     [Fact]
     public void La_cola_se_ordena_por_requerimiento_empresa_y_subida()

@@ -226,6 +226,9 @@ public partial class FichaCentroInbound
 
     // ---------------------------------------------------------------- Aptos hoy
 
+    private bool HayFiltrosActivos => !string.IsNullOrWhiteSpace(_busquedaAptos)
+        || _empresaAptos.Length != 0 || !string.IsNullOrEmpty(_estadoAptos);
+
     private IEnumerable<TrabajadorAptoHoy> SinEstado =>
         (_aptos ?? [])
         .Where(a => string.IsNullOrWhiteSpace(_busquedaAptos)
