@@ -571,11 +571,12 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
     }
 
     [Fact]
-    public void Cancelar_la_relectura_posterior_conserva_el_exito_y_permite_recargar()
+    public async Task Cancelar_la_relectura_posterior_conserva_el_exito_y_permite_recargar()
     {
         var posterior = new TaskCompletionSource<DetalleContratoTec?>();
         var doble = new AsignacionesDoble(Detalle());
         doble.AlRetirar = () => doble.Cargas.Enqueue(posterior.Task);
+        // Esperar aquí el clic de confirmación impediría cancelar la relectura que lo mantiene pendiente.
         var cut = RetirarConfirmando(doble, AsignacionConfirmadaId);
         doble.VecesObtenido.Should().Be(3);
 
@@ -585,7 +586,7 @@ public sealed class InboundAsignacionesContratoTecTests : BunitContext
         cut.FindAll("[role=dialog]").Should().BeEmpty();
         Avisos.Should().ContainSingle().Which.Should().Match<ToastMensaje>(m => m.Tono == TonoToast.Exito
             && m.Mensaje.StartsWith("Has retirado a Lucía Pérez Gil de este contrato."));
-        cut.Find(".ct-error button").Click();
+        await cut.Find(".ct-error button").ClickAsync(new());
         BotonRetirar(cut, AsignacionPendienteId).HasAttribute("disabled").Should().BeFalse();
         doble.Retiradas.Should().Equal(AsignacionConfirmadaId);
     }
