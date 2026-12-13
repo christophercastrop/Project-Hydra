@@ -282,6 +282,9 @@
   <data name="ToastCondiciones" xml:space="preserve">
     <value>Condiciones del contrato guardadas</value>
   </data>
+  <data name="AvisoOtroContrato" xml:space="preserve">
+    <value>Contrato con {0} — {1}</value>
+  </data>
   <data name="ToastFinalizado" xml:space="preserve">
     <value>Contrato finalizado</value>
   </data>
@@ -1324,7 +1327,7 @@
     <value>Historial de cumplimiento del contrato</value>
   </data>
   <data name="HistorialAviso" xml:space="preserve">
-    <value>Cada Participación conserva la valoración del contrato completo. El último estado registrado en un día cerrado no se recalcula y puede no coincidir con el informe actual, que solo cuenta a los Trabajadores confirmados con asignación vigente.</value>
+    <value>Cada Participación conserva la valoración del contrato completo. El último estado registrado en un día cerrado no se recalcula y puede no coincidir con el informe actual, que solo cuenta a los Trabajadores confirmados con asignación vigente. Un cambio con fecha pasada, como una retirada, se anota el día en que se procesa, salvo en los requisitos que revelan datos de salud, que solo conservan el estado actual. Hasta entonces, la consulta de hoy puede mostrar el estado anterior.</value>
   </data>
   <data name="HistorialAvisoInclusiones" xml:space="preserve">
     <value>La lista muestra también los tipos de documento añadidos al contrato, aunque su inclusión no estuviera vigente en la fecha elegida.</value>

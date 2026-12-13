@@ -28,6 +28,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         [Parameter] public bool PuedeEscribir { get; set; }
         [Parameter] public bool DialogoCabeceraAbierto { get; set; }
         [Parameter] public EventCallback<Guid> AlActualizar { get; set; }
+        [Parameter] public Func<string, string?>? AvisoDeOtraFicha { get; set; }
 
         [Inject] private IMediator Mediator { get; set; } = default!;
         [Inject] private ToastService Toasts { get; set; } = default!;
@@ -211,9 +212,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
 
                 _accion = null;
                 if (resultado.EsFallido)
-                    Toasts.Mostrar(resultado.Error.Mensaje, TonoToast.Error);
+                    Avisar(resultado.Error.Mensaje, TonoToast.Error);
                 else
-                    Toasts.Mostrar(Textos["Guardado"], TonoToast.Exito);
+                    Avisar(Textos["Guardado"], TonoToast.Exito);
                 await AlActualizar.InvokeAsync(Contrato.Id);
             }
             catch (Exception)
@@ -229,9 +230,12 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         // La relectura y el desmontaje cierran el diálogo incluso con un envío pendiente.
         private void MostrarError(string mensaje)
         {
-            if (_accion is null) Toasts.Mostrar(mensaje, TonoToast.Error);
+            if (_accion is null) Avisar(mensaje, TonoToast.Error);
             else _error = mensaje;
         }
+
+        private void Avisar(string mensaje, TonoToast tono) =>
+            Toasts.Mostrar(AvisoDeOtraFicha?.Invoke(mensaje) ?? mensaje, tono);
 
         public void Dispose()
         {
