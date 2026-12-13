@@ -67,7 +67,7 @@
     <value>Requisits de la Participació anterior</value>
   </data>
   <data name="Conservar" xml:space="preserve">
-    <value>Conservar la vigència original. La documentació validada manté la data de venciment. Els documents caducats continuen caducats.</value>
+    <value>Conservar la vigència original. La documentació validada manté la data de venciment. Els documents caducats continuen caducats. El que es va rebutjar o netejar en una reincorporació anterior continua sense comptar.</value>
   </data>
   <data name="Rechazar" xml:space="preserve">
     <value>Rebutjar tots els requisits anteriors. Figuraran com a rebutjats fins que l’Empresa contractista torni a pujar la documentació.</value>
@@ -76,7 +76,7 @@
     <value>Netejar els requisits anteriors. Quedaran pendents de pujar i l’Empresa contractista haurà d’aportar la documentació des de zero.</value>
   </data>
   <data name="EfectoReingreso" xml:space="preserve">
-    <value>Si rebutges o neteges els requisits, només compten els documents que es pugin i es validin després de la reincorporació. Un «No apte» vigent sempre bloqueja l’accés.</value>
+    <value>Si rebutges o neteges els requisits, només compten els documents que es pugin i es validin després de la reincorporació. Si conserves els requisits, el que es va rebutjar o netejar en una reincorporació anterior continua sense comptar. Un «No apte» vigent sempre bloqueja l’accés.</value>
   </data>
   <data name="ElegirTratamiento" xml:space="preserve">
     <value>Tria què vols fer amb els requisits de la Participació anterior.</value>

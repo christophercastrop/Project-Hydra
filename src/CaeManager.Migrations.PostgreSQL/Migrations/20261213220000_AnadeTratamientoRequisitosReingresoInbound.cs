@@ -28,6 +28,15 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
         migrationBuilder.AddCheckConstraint(
             name: "CK_ParticipacionesContratoAcceso_ReingresoCoherente", table: "ParticipacionesContratoAcceso",
             sql: """("TratamientoReingreso" IS NULL) = ("ReingresoPorUsuarioId" IS NULL) AND ("TratamientoReingreso" IS NULL) = ("ReingresoEnUtc" IS NULL)""");
+        migrationBuilder.AddCheckConstraint(
+            name: "CK_ParticipacionesContratoAcceso_CorteCoherente", table: "ParticipacionesContratoAcceso",
+            sql: """
+            (("TratamientoCorte" IS NULL AND "CorteRequisitosEnUtc" IS NULL
+              AND ("TratamientoReingreso" IS NULL OR "TratamientoReingreso" = 'Conservar'))
+             OR ("TratamientoCorte" IN ('Rechazar', 'Limpiar') AND "CorteRequisitosEnUtc" IS NOT NULL
+                 AND ("TratamientoReingreso" = 'Conservar'
+                      OR ("TratamientoReingreso" = "TratamientoCorte" AND "ReingresoEnUtc" = "CorteRequisitosEnUtc")))) IS TRUE
+            """);
         migrationBuilder.AddColumn<DateTime>(
             name: "SubidoEnUtc", table: "EvidenciasInbound",
             type: "timestamp with time zone", nullable: true);
@@ -50,6 +59,8 @@ public partial class AnadeTratamientoRequisitosReingresoInbound : Migration
         migrationBuilder.DropColumn(name: "SubidoEnUtc", table: "EvidenciasInbound");
         migrationBuilder.DropCheckConstraint(
             name: "CK_ParticipacionesContratoAcceso_ReingresoCoherente", table: "ParticipacionesContratoAcceso");
+        migrationBuilder.DropCheckConstraint(
+            name: "CK_ParticipacionesContratoAcceso_CorteCoherente", table: "ParticipacionesContratoAcceso");
         migrationBuilder.DropColumn(name: "TratamientoCorte", table: "ParticipacionesContratoAcceso");
         migrationBuilder.DropColumn(name: "CorteRequisitosEnUtc", table: "ParticipacionesContratoAcceso");
         migrationBuilder.DropColumn(name: "ReingresoPorUsuarioId", table: "ParticipacionesContratoAcceso");

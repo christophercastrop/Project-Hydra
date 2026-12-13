@@ -518,6 +518,72 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Conservar_tras_rechazar_y_retirar_solo_acredita_subidas_propias_posteriores_al_corte_heredado()
+    {
+        var inicio = DiaDeNegocio.Hoy();
+        var reloj = new Reloj(inicio);
+        var tce = new Tenant("Tenant TCE del contrato");
+        var tec = new Tenant("Tenant TEC de la reincorporación");
+        var otroTec = new Tenant("Tenant TEC de la evidencia ajena");
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec, otroTec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(db, tec.Id, inicio, reloj, conEvidencias: false);
+        var otra = new Empresa("Otra Empresa contratista de prueba", "B10380202");
+        db.Empresas.Add(otra);
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        var repositorio = new EvidenciaInboundRepository(db, reloj);
+        var empresa = contrato.EmpresaContratistaId;
+        var usuario = Guid.NewGuid();
+        await AportarAsync(tec.Id, tipos[0]);
+        await GuardarYDespacharAsync();
+
+        contrato.AnadirParticipacion(otra.Id, inicio);
+        contrato.RetirarParticipacion(empresa, inicio, usuario, reloj.GetUtcNow().UtcDateTime);
+        await GuardarYDespacharAsync();
+        reloj.FijarDia(inicio.AddDays(1));
+        var corte = reloj.GetUtcNow().UtcDateTime;
+        contrato.AnadirParticipacion(empresa, inicio.AddDays(1), TratamientoRequisitosReingreso.Rechazar, usuario, corte);
+        await GuardarYDespacharAsync();
+        reloj.FijarInstante(corte.AddHours(1));
+        await AportarAsync(tec.Id, tipos[1]);
+        await AportarAsync(otroTec.Id, tipos[2]);
+        await GuardarYDespacharAsync();
+
+        reloj.FijarDia(inicio.AddDays(2));
+        contrato.RetirarParticipacion(empresa, inicio.AddDays(2), usuario, reloj.GetUtcNow().UtcDateTime);
+        await GuardarYDespacharAsync();
+        reloj.FijarDia(inicio.AddDays(3));
+        var nueva = contrato.AnadirParticipacion(empresa, inicio.AddDays(3), TratamientoRequisitosReingreso.Conservar,
+            usuario, reloj.GetUtcNow().UtcDateTime);
+        await GuardarYDespacharAsync();
+
+        var estados = await db.EstadosCumplimientoInbound.AsNoTracking().Where(e => e.ParticipacionId == nueva.Id)
+            .ToDictionaryAsync(e => e.TipoDocumentoId);
+        estados[tipos[0].Id].Causa.Should().Be(nameof(CausaNoAptitudInbound.SinDocumentoValidado));
+        estados[tipos[1].Id].Estado.Should().Be(nameof(EstadoAptitudInbound.Apto));
+        estados[tipos[2].Id].Causa.Should().Be(nameof(CausaNoAptitudInbound.SinDocumentoValidado));
+
+        Task AportarAsync(Guid origen, TipoDocumento tipo)
+        {
+            var ahora = reloj.GetUtcNow().UtcDateTime;
+            return repositorio.AgregarAsync(EvidenciaInbound.Registrar(
+                new EvidenciaInbound.Procedencia(contrato.Id, origen, Guid.NewGuid(), Guid.NewGuid()), tipo.Id,
+                new EvidenciaInbound.Sujeto(null, "Empresa contratista de prueba", null), inicio, inicio.AddDays(15), false, null,
+                new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+                usuario, ahora, subidoEnUtc: ahora.AddMinutes(-1)), CancellationToken.None);
+        }
+
+        async Task GuardarYDespacharAsync()
+        {
+            await db.SaveChangesAsync();
+            await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task La_reincorporacion_que_hereda_el_Tenant_TEC_publica_un_solo_recalculo()
     {
         var hoy = DiaDeNegocio.Hoy();

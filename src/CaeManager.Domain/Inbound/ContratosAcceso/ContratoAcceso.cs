@@ -254,7 +254,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
 
         // Conservar mantiene el último corte de esta Empresa en este contrato, incluso tras varias reincorporaciones.
         var corteAnterior = tratamiento == TratamientoRequisitosReingreso.Conservar
-            ? suyas.Where(p => !p.EstaEliminado && p.CorteRequisitosEnUtc.HasValue).MaxBy(p => p.CorteRequisitosEnUtc)
+            ? suyas.Where(p => !p.EstaEliminado && p.Estado != EstadoParticipacionContrato.Anulada && p.CorteRequisitosEnUtc.HasValue)
+                .MaxBy(p => p.CorteRequisitosEnUtc)
             : null;
         var participacion = new ParticipacionContratoAcceso(Id, ClienteEmpresarialId, empresaContratistaId, fechaAlta,
             tratamiento, usuarioId, ahoraUtc, corteAnterior);

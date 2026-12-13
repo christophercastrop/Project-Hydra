@@ -395,6 +395,53 @@ public class ParticipacionContratoAccesoTests
         original.AdmiteSubida(null).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Conservar_ignora_la_reincorporacion_anulada_y_solo_hereda_el_corte_efectivo(bool huboRechazoEfectivo)
+    {
+        var empresa = Guid.NewGuid();
+        var contrato = Contrato(empresa);
+        contrato.AnadirParticipacion(Guid.NewGuid(), Inicio);
+        contrato.RetirarParticipacion(empresa, Inicio.AddDays(1), Usuario, Ahora.AddDays(-8));
+        var corte = Ahora.AddDays(-6);
+        if (huboRechazoEfectivo)
+        {
+            contrato.AnadirParticipacion(empresa, DiaDeNegocio.De(corte), TratamientoRequisitosReingreso.Rechazar, Usuario, corte);
+            contrato.RetirarParticipacion(empresa, Inicio.AddDays(5), Usuario, Ahora.AddDays(-4));
+        }
+
+        var alta = DiaDeNegocio.De(Ahora).AddDays(1);
+        var eleccion = huboRechazoEfectivo ? TratamientoRequisitosReingreso.Conservar : TratamientoRequisitosReingreso.Rechazar;
+        contrato.AnadirParticipacion(empresa, alta, eleccion, Usuario, Ahora.AddDays(-2));
+        contrato.AnularParticipacion(empresa, Usuario, Ahora.AddDays(-1));
+
+        var nueva = contrato.AnadirParticipacion(empresa, alta, TratamientoRequisitosReingreso.Conservar, Usuario, Ahora);
+
+        nueva.CorteRequisitosEnUtc.Should().Be(huboRechazoEfectivo ? corte : null);
+        nueva.TratamientoCorte.Should().Be(huboRechazoEfectivo ? TratamientoRequisitosReingreso.Rechazar : null);
+        nueva.AdmiteSubida(corte).Should().Be(!huboRechazoEfectivo);
+    }
+
+    [Fact]
+    public void Conservar_no_hereda_el_rechazo_de_otra_Empresa_contratista_del_mismo_contrato()
+    {
+        var empresaA = Guid.NewGuid();
+        var empresaB = Guid.NewGuid();
+        var contrato = Contrato(empresaA);
+        contrato.AnadirParticipacion(empresaB, Inicio);
+        contrato.RetirarParticipacion(empresaB, Inicio.AddDays(1), Usuario, Ahora.AddDays(-8));
+        var corteB = Ahora.AddDays(-6);
+        contrato.AnadirParticipacion(empresaB, DiaDeNegocio.De(corteB), TratamientoRequisitosReingreso.Rechazar, Usuario, corteB);
+        contrato.RetirarParticipacion(empresaA, Inicio.AddDays(5), Usuario, Ahora.AddDays(-4));
+
+        var nueva = contrato.AnadirParticipacion(empresaA, DiaDeNegocio.De(Ahora), TratamientoRequisitosReingreso.Conservar, Usuario, Ahora);
+
+        nueva.CorteRequisitosEnUtc.Should().BeNull();
+        nueva.TratamientoCorte.Should().BeNull();
+        nueva.AdmiteSubida(corteB.AddDays(-1)).Should().BeTrue();
+    }
+
     [Fact]
     public void Anadir_rechaza_una_Empresa_que_ya_participa_y_admite_que_vuelva_una_retirada()
     {

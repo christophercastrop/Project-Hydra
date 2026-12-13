@@ -23,6 +23,15 @@ public class ParticipacionContratoAccesoConfiguration : IEntityTypeConfiguration
             t.HasCheckConstraint(
                 "CK_ParticipacionesContratoAcceso_ReingresoCoherente",
                 """("TratamientoReingreso" IS NULL) = ("ReingresoPorUsuarioId" IS NULL) AND ("TratamientoReingreso" IS NULL) = ("ReingresoEnUtc" IS NULL)""");
+            t.HasCheckConstraint(
+                "CK_ParticipacionesContratoAcceso_CorteCoherente",
+                """
+                (("TratamientoCorte" IS NULL AND "CorteRequisitosEnUtc" IS NULL
+                  AND ("TratamientoReingreso" IS NULL OR "TratamientoReingreso" = 'Conservar'))
+                 OR ("TratamientoCorte" IN ('Rechazar', 'Limpiar') AND "CorteRequisitosEnUtc" IS NOT NULL
+                     AND ("TratamientoReingreso" = 'Conservar'
+                          OR ("TratamientoReingreso" = "TratamientoCorte" AND "ReingresoEnUtc" = "CorteRequisitosEnUtc")))) IS TRUE
+                """);
             // Solo una Retirada tiene fecha de retirada. Una Retirada o una Anulada registra quién y cuándo la sacó; una
             // Activa, no.
             t.HasCheckConstraint(
