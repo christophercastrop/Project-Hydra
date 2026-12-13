@@ -51,8 +51,8 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 ///
 /// <para>
 /// <b>Idempotente.</b> El núcleo (<see cref="InboundDemoSeeder.SembrarLoteInboundAsync"/>) completa lo que falta y
-/// corrige el ámbito del seguro solo si conserva los atributos del lote antiguo. Repetir la orden reanuda una ejecución
-/// cortada sin volver a entregar las contraseñas de las cuentas existentes.
+/// corrige el ámbito del seguro solo si los atributos y la auditoría acreditan que sigue intacto. Repetir la orden
+/// reanuda una ejecución cortada sin volver a entregar las contraseñas de las cuentas existentes.
 /// </para>
 ///
 /// <para>
@@ -268,7 +268,7 @@ public static class InboundDemoAdministrativa
         // CredencialesDemo aquí es solo el portador de la contraseña de cada cuenta nueva: nunca la compartida de la demo.
         var parametros = new InboundDemoSeeder.Parametros(
             email => new CredencialesDemo(contrasenas.GetValueOrDefault(email, string.Empty), string.Empty, string.Empty),
-            cuentas, opciones.FechaDemostracion, SinTiposDeSalud: true);
+            cuentas, opciones.FechaDemostracion, SinTiposDeSalud: true, RepararSeguro: true);
 
         var reparoTce = await InboundDemoSeeder.SembrarLoteInboundAsync(dbContext, userManager, userStore, almacen,
             entorno, parametros, logger, cancellationToken);
@@ -543,8 +543,10 @@ public static class InboundDemoAdministrativa
 
                     var plantillas = await dbContext.PlantillasRequisitos.CountAsync(cancellationToken);
                     Esperar(nombre, "plantillas de requisitos", plantillas, 2);
-                    var seguroGeneral = await InboundDemoSeeder.SeguroGeneralAsync(dbContext, cancellationToken);
-                    Esperar(nombre, "seguro general con la cobertura de la demo", seguroGeneral, true);
+                    var (seguroGeneral, motivo) = await InboundDemoSeeder.MedirSeguroAsync(dbContext, cancellationToken);
+                    if (motivo is null)
+                        Esperar(nombre, "seguro general con la cobertura de la demo", seguroGeneral, true);
+                    var avisoSeguro = motivo is null ? "" : $" (sin reparación porque {motivo})";
 
                     var ahora = DateTime.UtcNow;
                     var lineaVigente = (await dbContext.ProductosContratados
@@ -553,7 +555,7 @@ public static class InboundDemoAdministrativa
                     Esperar(nombre, "línea Inbound vigente", lineaVigente, true);
 
                     medido.Add($"  Tenant TCE «{nombre}»: Empresas propias vivas {propias}, contratos de acceso {porEstado.Values.Sum()}, plantillas {plantillas}, " +
-                               $"seguro general {(seguroGeneral ? "sí" : "no")}, línea Inbound vigente {(lineaVigente ? "sí" : "no")}, tipos de salud {tiposDeSalud}.");
+                               $"seguro general {(seguroGeneral ? "sí" : "no")}{avisoSeguro}, línea Inbound vigente {(lineaVigente ? "sí" : "no")}, tipos de salud {tiposDeSalud}.");
                 }
                 else
                 {

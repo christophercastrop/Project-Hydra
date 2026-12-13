@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CaeManager.Application.Common;
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
@@ -73,7 +74,7 @@ namespace CaeManager.Infrastructure.Persistence.Seed;
 /// siembra entero. Lo que el revisor edite después (el rol o la cartera de la Gestora CAE, las notas de un contrato, las bajas
 /// de un Tenant TEC) no se vuelve a tocar. Las únicas reparaciones son completar el rol y la aceptación de términos de una
 /// cuenta que una pasada cortada dejó sin rol, añadir la Empresa propia que faltaba en el Tenant TCE de la demo antigua,
-/// pasar a general el requisito de seguro intacto de ese lote
+/// pasar a general el seguro intacto de ese lote solo en la orden administrativa
 /// y adjuntar el PDF de prueba a un Documento vivo del Tenant TEC Montajes Moncayo sin archivo.
 /// Para empezar de cero, se retiran los Tenants de la demo.
 /// </para>
@@ -171,10 +172,11 @@ public static class InboundDemoSeeder
     /// Lo que separa la siembra de Development de la administrativa (<see cref="InboundDemoAdministrativa"/>): de dónde sale
     /// la contraseña de cada cuenta NUEVA, en qué dominio están las cuentas, el día al que se anclan las fechas y si el
     /// catálogo de cada Tenant se copia sin los tipos de salud (D7), con la formación en altura en el lugar de la aptitud
-    /// médica. El lote es el mismo en todo lo demás.
+    /// médica. Solo la orden administrativa permite reparar el seguro antiguo.
     /// </summary>
     internal sealed record Parametros(
-        Func<string, CredencialesDemo> CredencialesDe, CuentasInboundDemo Cuentas, DateOnly Hoy, bool SinTiposDeSalud)
+        Func<string, CredencialesDemo> CredencialesDe, CuentasInboundDemo Cuentas, DateOnly Hoy, bool SinTiposDeSalud,
+        bool RepararSeguro = false)
     {
         /// <summary>El tipo de Trabajador que bloquea el acceso al Centro de Zaragoza, y su criterio.</summary>
         public (string Tipo, string Criterio) Bloqueante => SinTiposDeSalud
@@ -347,7 +349,8 @@ public static class InboundDemoSeeder
             {
                 reparoTce = await SiembraEmpresaPropia.RepararTceInboundAsync(
                     dbContext, tceId, NombreTenantTce, RazonSocialTce, "Logística Delta Sur, S.A.", CifTce, logger, cancellationToken);
-                reparoTce |= await RepararSeguroAsync(dbContext, tceId, logger, cancellationToken);
+                if (parametros.RepararSeguro)
+                    reparoTce |= await RepararSeguroAsync(dbContext, tceId, logger, cancellationToken);
             }
 
             tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
@@ -402,7 +405,7 @@ public static class InboundDemoSeeder
 
     // El Cliente empresarial cambió de razón social al separar la Empresa propia, pero conserva su CIF.
     // Si hay un requisito retirado y otro de sustitución, ninguno se considera el original.
-    private static async Task<(PlantillaRequisitos Plantilla, TipoDocumento Tipo, RequisitoPlantilla Seguro)?> SeguroDelLoteAsync(
+    private static async Task<(PlantillaRequisitos Plantilla, TipoDocumento Tipo, RequisitoPlantilla Seguro, string? Motivo)?> SeguroDelLoteAsync(
         CaeManagerDbContext db, CancellationToken ct)
     {
         var tipo = await db.TiposDocumento.SingleOrDefaultAsync(t => t.Nombre == SeguroResponsabilidadCivil, ct);
@@ -425,15 +428,61 @@ public static class InboundDemoSeeder
                 BloqueaAcceso: true, BloqueaPago: false, Criterio: CoberturaSeguro, SePideA: DestinatarioRequisito.Todos,
                 TiposContratacion: TiposContratacion.Todos, Equivalencias.Count: 0
             })
-            return null;
+            return (plantilla, tipo, seguro, "el requisito difiere del lote original");
 
-        return (plantilla, tipo, seguro);
+        var motivo = seguro.AmbitoDocumento == AmbitoDocumentoRequisito.GeneralTec
+            ? null : await MotivoParaConservarSeguroAsync(db, plantilla, seguro, ct);
+        return (plantilla, tipo, seguro, motivo);
     }
 
-    internal static async Task<bool> SeguroGeneralAsync(CaeManagerDbContext db, CancellationToken ct) =>
-        (await SeguroDelLoteAsync(db, ct))?.Seguro.AmbitoDocumento == AmbitoDocumentoRequisito.GeneralTec;
+    // EditarRequisito renueva la versión incluso si solo cambia el ámbito. Exigimos las dos altas
+    // sin usuario y ninguna modificación, también cuando el autor de una edición no se pudo resolver.
+    private static async Task<string?> MotivoParaConservarSeguroAsync(
+        CaeManagerDbContext db, PlantillaRequisitos plantilla, RequisitoPlantilla seguro, CancellationToken ct)
+    {
+        const string sinPrueba = "la auditoría no acredita que el seguro siga intacto";
+        var registros = await db.RegistrosAuditoria
+            .Where(r => (r.EntidadTipo == nameof(PlantillaRequisitos) && r.EntidadId == plantilla.Id)
+                || (r.EntidadTipo == nameof(RequisitoPlantilla) && r.EntidadId == seguro.Id))
+            .Select(r => new { r.EntidadTipo, r.Accion, r.UsuarioId, r.ActorRealUsuarioId, r.DatosDespues })
+            .OrderBy(r => r.Accion == "Creado").Take(3).ToListAsync(ct);
+        if (registros.Any(r => r.Accion != "Creado"))
+            return "se editó el requisito o su plantilla";
+        if (registros.Count != 2 || registros.Any(r => r.UsuarioId != null || r.ActorRealUsuarioId != null)
+            || registros.FirstOrDefault(r => r.EntidadTipo == nameof(PlantillaRequisitos))?.DatosDespues is not { } altaPlantilla
+            || registros.FirstOrDefault(r => r.EntidadTipo == nameof(RequisitoPlantilla))?.DatosDespues is not { } altaSeguro)
+            return sinPrueba;
 
-    private static async Task<bool> RepararSeguroAsync(CaeManagerDbContext db, Guid tceId, ILogger logger, CancellationToken ct)
+        try
+        {
+            using var raiz = JsonDocument.Parse(altaPlantilla);
+            using var requisito = JsonDocument.Parse(altaSeguro);
+            var intacto = raiz.RootElement.ValueKind == JsonValueKind.Object
+                && raiz.RootElement.TryGetProperty(nameof(plantilla.Version), out var version)
+                && version.ValueKind == JsonValueKind.String && version.TryGetGuid(out var inicial) && inicial == plantilla.Version
+                && requisito.RootElement.ValueKind == JsonValueKind.Object
+                && requisito.RootElement.TryGetProperty(nameof(seguro.AmbitoDocumento), out var ambito)
+                && ambito.ValueKind == JsonValueKind.Number && ambito.TryGetInt32(out var inicialSeguro)
+                && inicialSeguro == (int)seguro.AmbitoDocumento;
+            return intacto ? null : sinPrueba;
+        }
+        catch (JsonException)
+        {
+            return sinPrueba;
+        }
+    }
+
+    private const string FaltaSeguro = "falta el requisito original o no es único";
+
+    internal static async Task<(bool General, string? Motivo)> MedirSeguroAsync(CaeManagerDbContext db, CancellationToken ct)
+    {
+        var lote = await SeguroDelLoteAsync(db, ct);
+        if (lote is not { } actual)
+            return (false, FaltaSeguro);
+        return (actual.Seguro.Activo && actual.Seguro.AmbitoDocumento == AmbitoDocumentoRequisito.GeneralTec, actual.Motivo);
+    }
+
+    internal static async Task<bool> RepararSeguroAsync(CaeManagerDbContext db, Guid tceId, ILogger logger, CancellationToken ct)
     {
         if (db.TenantPropietarioId != tceId || !await db.Tenants.AnyAsync(
                 t => t.Id == tceId && t.Nombre == NombreTenantTce && t.DatosDemoCompletadosEnUtc != null, ct))
@@ -445,9 +494,9 @@ public static class InboundDemoSeeder
         var lote = await SeguroDelLoteAsync(db, ct);
         if (lote?.Seguro.AmbitoDocumento == AmbitoDocumentoRequisito.GeneralTec)
             return false;
-        if (lote is not { } original || original.Seguro.AmbitoDocumento != AmbitoDocumentoRequisito.EspecificoTce)
+        if (lote is not { Motivo: null } original || original.Seguro.AmbitoDocumento != AmbitoDocumentoRequisito.EspecificoTce)
         {
-            logger.LogWarning("No se repara el seguro de la demo: falta el requisito original o se ha editado.");
+            logger.LogWarning("No se repara el seguro de la demo: {Motivo}.", lote?.Motivo ?? FaltaSeguro);
             return false;
         }
 

@@ -883,12 +883,15 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
 
     private readonly AlmacenDeSiembraInboundEnMemoria _almacen = new();
 
-    private async Task SembrarAsync(CancellationToken cancellationToken = default, ILogger? logger = null)
+    private async Task SembrarAsync(CancellationToken cancellationToken = default, ILogger? logger = null, bool seguroAntiguo = false)
     {
         using var ambito = _arnes.Servicios.CreateScope();
         var sp = ambito.ServiceProvider;
+        var db = sp.GetRequiredService<CaeManagerDbContext>();
+        if (seguroAntiguo)
+            InboundDemoAdministrativaFixture.SimularAltaAntigua(db);
         await InboundDemoSeeder.SeedAsync(
-            sp.GetRequiredService<CaeManagerDbContext>(), sp.GetRequiredService<UserManager<ApplicationUser>>(),
+            db, sp.GetRequiredService<UserManager<ApplicationUser>>(),
             sp.GetRequiredService<IUserStore<ApplicationUser>>(), _almacen, _configuracion, EntornoDePrueba.Desarrollo, logger ?? NullLogger.Instance,
             cancellationToken);
     }
@@ -899,9 +902,9 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
         return await bootstrap.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantMoncayo).Select(t => t.Id).SingleAsync();
     }
 
-    private async Task<Guid> SembrarComoEnLaVersionAntiguaAsync()
+    private async Task<Guid> SembrarComoEnLaVersionAntiguaAsync(bool seguroAntiguo = false)
     {
-        await SembrarAsync();
+        await SembrarAsync(seguroAntiguo: seguroAntiguo);
         await using var db = _arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
         var tceId = await db.Tenants.Where(t => t.Nombre == InboundDemoSeeder.NombreTenantTce).Select(t => t.Id).SingleAsync();
         using var ambito = AmbitoTenantExplicito.Establecer(tceId);
@@ -914,9 +917,9 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task La_demo_antigua_recibe_la_Empresa_propia_y_el_seguro_general_sin_cambiar_la_titularidad_ni_los_contratos_ni_las_plantillas_de_origen()
+    public async Task En_Development_la_demo_antigua_recibe_la_Empresa_propia_y_conserva_el_seguro_especifico_y_las_plantillas_de_origen()
     {
-        var tceId = await SembrarComoEnLaVersionAntiguaAsync();
+        var tceId = await SembrarComoEnLaVersionAntiguaAsync(seguroAntiguo: true);
         await using var db = _arnes.Servicios.GetRequiredService<FabricaContextoDeBootstrap>().Crear();
         using var ambito = AmbitoTenantExplicito.Establecer(tceId);
         var empresas = db.Empresas.Where(e => !e.EsPropia).Select(e => new { e.Id, e.RazonSocial, e.Cif, e.Version });
@@ -928,12 +931,11 @@ public sealed class InboundDemoSeederEdicionesTests : IAsyncLifetime
         var contratosAntes = await contratos.ToListAsync();
         var plantillasAntes = await plantillas.ToListAsync();
         var seguro = db.RequisitosPlantilla.Where(r => r.Criterio == "Cobertura mínima de 600.000 € por siniestro.");
-        (await seguro.ExecuteUpdateAsync(s => s.SetProperty(r => r.AmbitoDocumento, AmbitoDocumentoRequisito.EspecificoTce)))
-            .Should().Be(1);
+        (await seguro.Select(r => r.AmbitoDocumento).SingleAsync()).Should().Be(AmbitoDocumentoRequisito.EspecificoTce);
 
         await SembrarAsync();
 
-        (await seguro.Select(r => r.AmbitoDocumento).SingleAsync()).Should().Be(AmbitoDocumentoRequisito.GeneralTec);
+        (await seguro.Select(r => r.AmbitoDocumento).SingleAsync()).Should().Be(AmbitoDocumentoRequisito.EspecificoTce);
         var propia = await db.Empresas.SingleAsync(e => e.EsPropia);
         propia.RazonSocial.Should().Be("Logística Delta Sur, S.A.");
         propia.Cif.Should().NotBeNullOrEmpty();

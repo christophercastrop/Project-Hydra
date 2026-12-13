@@ -575,7 +575,7 @@ public static class InboundVolumenSeeder
 
             // Las exigencias del Cliente empresarial y la plantilla de cada Centro comparten dos tipos (la formación y el seguro de
             // responsabilidad civil): «Cubre 2 niveles» en cada contrato. La plantilla del Centro suma la EPI, que bloquea ahí y no
-            // en las exigencias del Cliente empresarial.
+            // en las exigencias del Cliente empresarial. Los dos seguros nacen generales solo en bases nuevas.
             var exigencias = PlantillaRequisitos.ParaExigenciasDe(cliente.Id);
             Requisito(exigencias, PerfilVolumenInbound.TipoFormacion, OrigenRequisito.ExigenciaN3, ModoVigenciaRequisito.Fija, 24, true,
                 null, AmbitoDocumentoRequisito.GeneralTec);
