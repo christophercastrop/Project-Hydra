@@ -277,6 +277,20 @@ public partial class VinculoContratoPorCifBajoRuntimeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task El_vinculo_tampoco_cuenta_los_cotejos_vencidos_para_el_Usuario_ni_para_el_Tenant_TCE()
+    {
+        await EjecutarComoPropietarioAsync($"""
+            INSERT INTO public."ConsultasCifInbound"
+                   ("Id", "TenantId", "TenantConsultanteId", "UsuarioConsultanteId", "Cif", "Papel", "Encontrado", "OcurridoEnUtc")
+            SELECT gen_random_uuid(), '{_tce.Id}', '{_tce.Id}', '{_gestora}', '{CifSinTenant}', 'Consultante', false,
+                   now() - interval '12 months 1 second'
+              FROM generate_series(1, {AnadeCotejoCifInbound.LimiteCotejosPorTenantDia});
+            """);
+
+        (await VincularComoRuntimeAsync(_tce.Id, _contrato, await VersionAsync(_contrato))).Valor.Should().Be("Vinculado");
+    }
+
+    [Fact]
     public async Task Los_limites_del_cotejo_cuentan_tambien_para_el_vinculo()
     {
         await EjecutarComoPropietarioAsync($"""
