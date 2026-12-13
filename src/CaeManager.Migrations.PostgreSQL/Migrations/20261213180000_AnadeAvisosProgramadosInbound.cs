@@ -25,10 +25,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     RepetirCadaDias = table.Column<int>(type: "integer", nullable: false),
                     Estados = table.Column<int[]>(type: "integer[]", nullable: false),
                     DiaResumen = table.Column<int>(type: "integer", nullable: true),
+                    TodosLosCentros = table.Column<bool>(type: "boolean", nullable: false),
                     PorCorreo = table.Column<bool>(type: "boolean", nullable: false),
                     AlIniciarSesion = table.Column<bool>(type: "boolean", nullable: false),
-                    Asunto = table.Column<string>(type: "text", nullable: false),
-                    Cuerpo = table.Column<string>(type: "text", nullable: false),
+                    Asunto = table.Column<string>(type: "text", maxLength: 200, nullable: false),
+                    Cuerpo = table.Column<string>(type: "text", maxLength: 4000, nullable: false),
                     Retirada = table.Column<bool>(type: "boolean", nullable: false),
                     Revision = table.Column<int>(type: "integer", nullable: false)
                 },
@@ -39,7 +40,12 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     table.CheckConstraint("CK_ReglasAvisoInbound_Configuracion",
                         """
                         "Revision" > 0 AND btrim("Nombre") <> '' AND NOT ("Retirada" AND ("DeSerie" OR "Activa"))
-                        AND ("PorCorreo" OR "AlIniciarSesion") AND btrim("Asunto") <> '' AND btrim("Cuerpo") <> ''
+                        AND ("PorCorreo" OR "AlIniciarSesion")
+                        AND char_length("Asunto") <= 200 AND char_length("Cuerpo") <= 4000
+                        AND "Asunto" COLLATE "C" !~ U&'[\0001-\001F\007F-\009F]'
+                        AND "Cuerpo" COLLATE "C" !~ U&'[\0001-\0008\000B\000C\000E-\001F\007F-\009F]'
+                        AND "Asunto" COLLATE "C" ~ U&'[^ \00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'
+                        AND "Cuerpo" COLLATE "C" ~ U&'[^ \0009\000A\000D\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'
                         """.ReplaceLineEndings("\n"));
                     table.CheckConstraint("CK_ReglasAvisoInbound_Serie",
                         """
@@ -73,7 +79,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     TenantId = table.Column<Guid>(type: "uuid", nullable: false),
                     ReglaId = table.Column<Guid>(type: "uuid", nullable: false),
-                    CentroId = table.Column<Guid>(type: "uuid", nullable: false)
+                    CentroId = table.Column<Guid>(type: "uuid", nullable: false),
+                    CreadoEl = table.Column<DateOnly>(type: "date", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -154,14 +161,13 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id()));
                 ALTER TABLE public."ReglasAvisoCentrosInbound" ENABLE ROW LEVEL SECURITY;
                 ALTER TABLE ONLY public."ReglasAvisoCentrosInbound" FORCE ROW LEVEL SECURITY;
-                CREATE POLICY aislamiento_tenant ON public."ReglasAvisoCentrosInbound" FOR SELECT
-                    USING ("TenantId" = (SELECT public.app_ctx_tenant_id()));
-                CREATE POLICY alta_vinculo ON public."ReglasAvisoCentrosInbound" FOR INSERT
-                    WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id())
-                        AND (SELECT public.app_ctx_usuario_id()) IS NOT NULL);
-                CREATE POLICY baja_vinculo ON public."ReglasAvisoCentrosInbound" FOR DELETE
-                    USING ("TenantId" = (SELECT public.app_ctx_tenant_id())
-                        AND (SELECT public.app_ctx_usuario_id()) IS NOT NULL);
+                CREATE POLICY aislamiento_tenant ON public."ReglasAvisoCentrosInbound"
+                    USING ("TenantId" = (SELECT public.app_ctx_tenant_id()))
+                    WITH CHECK ("TenantId" = (SELECT public.app_ctx_tenant_id()));
+                CREATE POLICY alta_vinculo ON public."ReglasAvisoCentrosInbound" AS RESTRICTIVE FOR INSERT
+                    WITH CHECK ((SELECT public.app_ctx_usuario_id()) IS NOT NULL);
+                CREATE POLICY baja_vinculo ON public."ReglasAvisoCentrosInbound" AS RESTRICTIVE FOR DELETE
+                    USING ((SELECT public.app_ctx_usuario_id()) IS NOT NULL);
                 ALTER TABLE public."GruposDestinoAvisoInbound" ENABLE ROW LEVEL SECURITY;
                 ALTER TABLE ONLY public."GruposDestinoAvisoInbound" FORCE ROW LEVEL SECURITY;
                 CREATE POLICY aislamiento_tenant ON public."GruposDestinoAvisoInbound"
@@ -179,10 +185,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 GRANT SELECT, INSERT ON TABLE public."ReglasAvisoInbound", public."GruposDestinoAvisoInbound",
                     public."AvisosProgramados" TO cae_app_runtime;
                 GRANT UPDATE ("Nombre", "Disparador", "DiasUmbral", "RepetirCadaDias", "Estados", "DiaResumen",
-                    "PorCorreo", "AlIniciarSesion", "Asunto", "Cuerpo",
+                    "TodosLosCentros", "PorCorreo", "AlIniciarSesion", "Asunto", "Cuerpo",
                     "Activa", "ActivaDesde", "Retirada", "Revision") ON public."ReglasAvisoInbound" TO cae_app_runtime;
                 GRANT UPDATE ("Estado", "Intentos", "ReservadoEnUtc", "EntregadoEnUtc") ON public."AvisosProgramados" TO cae_app_runtime;
 
+                -- Marcas internas de PostgreSQL. El xid8 cubre los puntos de guardado y el inicio distingue restauraciones.
+                ALTER TABLE public."ReglasAvisoInbound"
+                    ADD COLUMN "TransaccionDeRevision" xid8 NOT NULL,
+                    ADD COLUMN "InicioTransaccionDeRevision" timestamp with time zone NOT NULL;
                 CREATE FUNCTION public.validar_regla_aviso_inbound() RETURNS trigger
                     LANGUAGE plpgsql SECURITY INVOKER
                     SET search_path TO 'pg_catalog', 'pg_temp'
@@ -199,6 +209,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                                 USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_ReglasAvisoInbound_Cambio';
                         END IF;
                     END IF;
+                    -- Toda edición, incluido el cambio de TodosLosCentros, exige una revisión mayor.
+                    NEW."TransaccionDeRevision" := pg_current_xact_id();
+                    NEW."InicioTransaccionDeRevision" := transaction_timestamp();
                     RETURN NEW;
                 END;
                 $$;
@@ -206,6 +219,55 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
                 CREATE TRIGGER "TR_ReglasAvisoInbound_Cambio" BEFORE INSERT OR UPDATE ON public."ReglasAvisoInbound"
                     FOR EACH ROW EXECUTE FUNCTION public.validar_regla_aviso_inbound();
+
+                CREATE FUNCTION public.fechar_centro_aviso_inbound() RETURNS trigger
+                    LANGUAGE plpgsql SECURITY INVOKER
+                    SET search_path TO 'pg_catalog', 'pg_temp'
+                    AS $$
+                BEGIN
+                    NEW."CreadoEl" := (statement_timestamp() AT TIME ZONE 'Europe/Madrid')::date;
+                    RETURN NEW;
+                END;
+                $$;
+                REVOKE ALL ON FUNCTION public.fechar_centro_aviso_inbound()
+                    FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+                CREATE TRIGGER "TR_ReglasAvisoCentrosInbound_Fecha" BEFORE INSERT ON public."ReglasAvisoCentrosInbound"
+                    FOR EACH ROW EXECUTE FUNCTION public.fechar_centro_aviso_inbound();
+
+                -- EF puede escribir el vínculo antes que la revisión. Se comprueba el resultado de la transacción.
+                -- Borrar incluso el último vínculo solo reduce la selección, nunca activa TodosLosCentros.
+                CREATE FUNCTION public.validar_centros_aviso_inbound() RETURNS trigger
+                    LANGUAGE plpgsql SECURITY INVOKER
+                    SET search_path TO 'pg_catalog', 'pg_temp'
+                    AS $$
+                BEGIN
+                    IF TG_OP = 'INSERT' THEN
+                        IF NOT EXISTS (
+                            SELECT 1 FROM public."ReglasAvisoInbound" r
+                            WHERE r."TenantId" = NEW."TenantId" AND r."Id" = NEW."ReglaId"
+                              AND NOT r."Retirada" AND NOT r."TodosLosCentros"
+                              AND r."TransaccionDeRevision" = pg_current_xact_id()
+                              AND r."InicioTransaccionDeRevision" = transaction_timestamp()) THEN
+                            RAISE EXCEPTION 'El alta de un Centro requiere revisar una regla no retirada de Centros seleccionados.'
+                                USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_ReglasAvisoCentrosInbound_Alta';
+                        END IF;
+                    ELSIF EXISTS (
+                        SELECT 1 FROM public."ReglasAvisoInbound" r
+                        JOIN public."ReglasAvisoCentrosInbound" c ON c."TenantId" = r."TenantId" AND c."ReglaId" = r."Id"
+                        WHERE r."TenantId" = NEW."TenantId" AND r."Id" = NEW."Id" AND r."TodosLosCentros") THEN
+                        RAISE EXCEPTION 'Una regla para todos los Centros no admite vínculos.'
+                            USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_ReglasAvisoInbound_TodosLosCentros';
+                    END IF;
+                    RETURN NULL;
+                END;
+                $$;
+                REVOKE ALL ON FUNCTION public.validar_centros_aviso_inbound()
+                    FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
+                CREATE CONSTRAINT TRIGGER "TR_ReglasAvisoCentrosInbound_Alta" AFTER INSERT ON public."ReglasAvisoCentrosInbound"
+                    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.validar_centros_aviso_inbound();
+                CREATE CONSTRAINT TRIGGER "TR_ReglasAvisoInbound_TodosLosCentros" AFTER UPDATE ON public."ReglasAvisoInbound"
+                    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW."TodosLosCentros")
+                    EXECUTE FUNCTION public.validar_centros_aviso_inbound();
 
                 CREATE FUNCTION public.validar_aviso_programado_inbound() RETURNS trigger
                     LANGUAGE plpgsql SECURITY INVOKER
@@ -236,7 +298,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                                 USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_AvisosProgramados_Alta';
                         END IF;
                     ELSIF NOT (
-                        (OLD."Estado" = 'Pendiente' AND NEW."Estado" = 'EnCurso' AND NEW."Intentos" = OLD."Intentos" + 1)
+                        (OLD."Estado" = 'Pendiente' AND NEW."Estado" = 'EnCurso' AND NEW."Intentos" = OLD."Intentos" + 1
+                            AND NEW."ReservadoEnUtc" > statement_timestamp() - interval '5 minutes'
+                            AND NEW."ReservadoEnUtc" < statement_timestamp() + interval '5 minutes')
                         OR (OLD."Estado" = 'EnCurso' AND NEW."Intentos" = OLD."Intentos" AND (
                             (NEW."Estado" = 'Pendiente' AND OLD."ReservadoEnUtc" <= statement_timestamp() - interval '3 hours')
                             OR (NEW."Estado" = 'Entregado' AND NEW."EntregadoEnUtc" >= OLD."ReservadoEnUtc")))
@@ -303,6 +367,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.DropTable("ReglasAvisoInbound");
             migrationBuilder.Sql("""
                 DROP FUNCTION public.validar_aviso_programado_inbound();
+                DROP FUNCTION public.validar_centros_aviso_inbound();
+                DROP FUNCTION public.fechar_centro_aviso_inbound();
                 DROP FUNCTION public.validar_regla_aviso_inbound();
                 """);
         }

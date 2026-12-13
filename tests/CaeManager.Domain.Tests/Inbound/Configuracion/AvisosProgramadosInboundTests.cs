@@ -37,7 +37,7 @@ public class AvisosProgramadosInboundTests
     [Fact]
     public void Una_regla_propia_retirada_conserva_los_avisos_y_no_se_reactiva()
     {
-        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy);
+        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: true);
         regla.Editar("Estados", PautaAvisoInbound.PorEstado(3, EstadoParaAvisoInbound.EnTolerancia), Hoy);
         regla.ParaMotor().Pauta.Estados.Should().Equal(EstadoParaAvisoInbound.EnTolerancia);
         var grupo = new GrupoDestinoAvisoInbound();
@@ -54,7 +54,7 @@ public class AvisosProgramadosInboundTests
     {
         var grupo = new GrupoDestinoAvisoInbound();
         var resumen = ReglaAvisoTenantInbound.DeSerieIniciales(Hoy).Single(r => r.DiaResumen != null);
-        var propia = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy);
+        var propia = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: true);
         Assert.Throws<ArgumentException>(() => AvisoProgramadoInbound.Programar(grupo.Id, resumen, Guid.NewGuid(), Hoy));
         Assert.Throws<ArgumentException>(() => AvisoProgramadoInbound.Programar(grupo.Id, propia, null, Hoy));
         Assert.Throws<ArgumentException>(() => AvisoProgramadoInbound.Programar(grupo.Id, propia, Guid.Empty, Hoy));
@@ -66,29 +66,39 @@ public class AvisosProgramadosInboundTests
     [Fact]
     public void La_seleccion_solo_sustituye_los_Centros_visibles_y_el_orden_no_cambia_la_revision()
     {
-        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy);
+        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: true);
         var a = Guid.NewGuid();
         var b = Guid.NewGuid();
         var todos = new HashSet<Guid> { a, b };
         var parcial = new HashSet<Guid> { a };
-        regla.EditarCentrosVisibles([a, b], todos);
+        regla.TodosLosCentros.Should().BeTrue();
+        Assert.Throws<ArgumentException>(() => ReglaAvisoTenantInbound.Propia("Carga",
+            PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: false));
+        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles(false, [], todos, Hoy));
+        regla.EditarCentrosVisibles(false, [a, b], todos, Hoy);
+        regla.TodosLosCentros.Should().BeFalse();
         regla.Revision.Should().Be(2);
-        regla.EditarCentrosVisibles([b, a, a], todos);
-        regla.EditarCentrosVisibles([a], parcial);
+        regla.EditarCentrosVisibles(false, [b, a, a], todos, Hoy.AddDays(1));
+        regla.EditarCentrosVisibles(false, [a], parcial, Hoy);
         regla.Revision.Should().Be(2);
-        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles([b], parcial));
-        regla.EditarCentrosVisibles([], parcial);
+        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles(false, [b], parcial, Hoy));
+        Assert.Throws<InvalidOperationException>(() => regla.EditarCentrosVisibles(true, [], parcial, Hoy));
+        regla.EditarCentrosVisibles(false, [], parcial, Hoy);
         regla.Revision.Should().Be(3);
         regla.ContarCentrosNoVisibles(parcial).Should().Be(1);
+        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles(false, [], todos, Hoy));
         regla.Centros.Single().CentroId.Should().Be(b);
-        regla.EditarCentrosVisibles([], todos);
+        regla.Centros.Single().CreadoEl.Should().Be(Hoy);
+        regla.EditarCentrosVisibles(true, [a], todos, Hoy);
+        regla.TodosLosCentros.Should().BeTrue();
         regla.Centros.Should().BeEmpty();
+        regla.Revision.Should().Be(4);
     }
 
     [Fact]
     public void El_mensaje_exige_canal_y_textos_y_no_se_edita_tras_la_retirada()
     {
-        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy);
+        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: true);
         Assert.Throws<ArgumentException>(() => regla.EditarMensaje(false, false, "Asunto", "Cuerpo"));
         Assert.Throws<ArgumentException>(() => regla.EditarMensaje(true, false, " ", "Cuerpo"));
         Assert.Throws<ArgumentException>(() => regla.EditarMensaje(false, true, "Asunto", " "));
@@ -97,7 +107,23 @@ public class AvisosProgramadosInboundTests
         regla.Revision.Should().Be(2);
         regla.Retirar();
         Assert.Throws<InvalidOperationException>(() => regla.EditarMensaje(true, true, "Otro", "Texto"));
-        Assert.Throws<InvalidOperationException>(() => regla.EditarCentrosVisibles([], new HashSet<Guid>()));
+        Assert.Throws<InvalidOperationException>(() => regla.EditarCentrosVisibles(true, [], new HashSet<Guid>(), Hoy));
+    }
+
+    [Fact]
+    public void El_mensaje_cuenta_caracteres_y_solo_admite_saltos_y_tabuladores_en_el_cuerpo()
+    {
+        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: true);
+        var asunto = new string('a', 199) + "\U0001F4E7";
+        var cuerpo = new string('b', 3997) + "\r\n\t";
+        regla.EditarMensaje(true, false, asunto, cuerpo);
+        foreach (var invalido in new[] { asunto + " ", "a\tb", "a\nb", "a\rb", "a\u0085b", " \t " })
+            Assert.Throws<ArgumentException>(() => regla.EditarMensaje(true, false, invalido, cuerpo));
+        foreach (var invalido in new[] { cuerpo + " ", "a\vb", "a\u007fb", "a\u0085b", " \t\r\n " })
+            Assert.Throws<ArgumentException>(() => regla.EditarMensaje(true, false, asunto, invalido));
+        Assert.Throws<ArgumentException>(() => ReglaAvisoTenantInbound.Propia(asunto + "x",
+            PautaAvisoInbound.DocumentoNuevo(), Hoy, todosLosCentros: true));
+        regla.Revision.Should().Be(2);
     }
 
     [Fact]

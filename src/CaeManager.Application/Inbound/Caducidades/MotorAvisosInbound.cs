@@ -11,7 +11,8 @@ namespace CaeManager.Application.Inbound.Caducidades;
 /// </summary>
 public sealed record HechoParaAvisoInbound(
     Guid HechoId, EstadoParaAvisoInbound Estado, DateOnly Desde, bool RevelaSalud,
-    DateOnly? Vencimiento = null, DateOnly? ToleranciaHasta = null, EstadoVeredictoInbound? Veredicto = null);
+    DateOnly? Vencimiento = null, DateOnly? ToleranciaHasta = null, EstadoVeredictoInbound? Veredicto = null,
+    Guid? CentroId = null);
 
 /// <summary>
 /// La unicidad persistida incluirá el Tenant propietario (TCE) además de esta clave.
@@ -22,7 +23,8 @@ public readonly record struct ClaveAvisoInbound(Guid GrupoDestinoId, Guid ReglaI
 public sealed record AvisoProgramableInbound(ClaveAvisoInbound Clave, DateOnly? ToleranciaHasta);
 
 /// <summary>
-/// Una evaluación por grupo de destino del mismo Tenant TCE, con sus reglas aplicables y sus claves ya programadas.
+/// Una evaluación por grupo de Gestores CAE del propio Tenant TCE, nunca de un Operador CAE externo.
+/// Cada Centro seleccionado cuenta desde el día de creación de su vínculo, incluso al recuperar avisos atrasados.
 /// Recupera solo la última ocurrencia debida. La clave conserva el día previsto aunque la pasada llegue tarde.
 /// El umbral cero se recupera una sola vez si la regla ya estaba activa el día del vencimiento
 /// y la última pasada fue anterior a ese día o no hubo pasada anterior.
@@ -37,7 +39,9 @@ public static class MotorAvisosInbound
         var activas = reglas.Where(r => r.Activa && r.ActivaDesde <= hoy).ToArray();
         var individuales = activas.Where(r => r.Pauta.Disparador != DisparadorAvisoInbound.ResumenPeriodico).ToArray();
         var horizonteResumen = OlasAvisoVencimientoInbound.Dias.Max();
-        var hayResumen = false;
+        var resumenes = activas.Where(r => r.Pauta.DiaResumen.HasValue)
+            .Select(r => (Regla: r, Previsto: DiaDelResumen(hoy, r.Pauta.DiaResumen!.Value, ultimaPasada)))
+            .ToArray();
         var pendientes = new Dictionary<ClaveAvisoInbound, AvisoProgramableInbound>();
         foreach (var hecho in hechos)
         {
@@ -45,11 +49,22 @@ public static class MotorAvisosInbound
                 continue;
 
             var dias = hecho.Vencimiento?.DayNumber - hoy.DayNumber;
-            hayResumen |= hecho.Estado != EstadoParaAvisoInbound.Vigente || dias <= horizonteResumen;
+            if (hecho.Estado != EstadoParaAvisoInbound.Vigente || dias <= horizonteResumen)
+            {
+                foreach (var (regla, previsto) in resumenes)
+                {
+                    if (previsto is not { } dia || !regla.AplicaEl(hecho.CentroId, dia))
+                        continue;
+                    var clave = new ClaveAvisoInbound(grupoDestinoId, regla.Id, null, dia);
+                    if (!yaProgramados.Contains(clave))
+                        pendientes.TryAdd(clave, new AvisoProgramableInbound(clave, null));
+                }
+            }
 
             // Solo la ola de serie más próxima con una ocurrencia válida corta las repeticiones de las anteriores.
             var ola = hecho.Estado == EstadoParaAvisoInbound.Vigente
-                ? individuales.Where(r => r.DeSerie && OcurrenciaDeVencimiento(hoy, r.Pauta, dias) >= r.ActivaDesde)
+                ? individuales.Where(r => r.DeSerie && OcurrenciaDeVencimiento(hoy, r.Pauta, dias) is { } previsto
+                    && r.AplicaEl(hecho.CentroId, previsto))
                     .Min(r => (int?)r.Pauta.DiasUmbral)
                 : null;
 
@@ -69,7 +84,7 @@ public static class MotorAvisosInbound
                         hecho.Desde,
                     _ => null,
                 };
-                if (previsto is not { } dia || dia < regla.ActivaDesde)
+                if (previsto is not { } dia || !regla.AplicaEl(hecho.CentroId, dia))
                     continue;
 
                 var clave = new ClaveAvisoInbound(grupoDestinoId, regla.Id, hecho.HechoId, dia);
@@ -79,19 +94,6 @@ public static class MotorAvisosInbound
             }
         }
 
-        if (hayResumen)
-        {
-            foreach (var regla in activas)
-            {
-                if (regla.Pauta.DiaResumen is not { } dia || DiaDelResumen(hoy, dia, ultimaPasada) is not { } previsto
-                    || previsto < regla.ActivaDesde)
-                    continue;
-
-                var clave = new ClaveAvisoInbound(grupoDestinoId, regla.Id, null, previsto);
-                if (!yaProgramados.Contains(clave))
-                    pendientes.TryAdd(clave, new AvisoProgramableInbound(clave, null));
-            }
-        }
         return pendientes.Values.ToArray();
     }
 

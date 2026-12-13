@@ -2,6 +2,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Tenants;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
@@ -15,7 +16,12 @@ public sealed class ReglaAvisoTenantInboundConfiguration : IEntityTypeConfigurat
             t.HasCheckConstraint("CK_ReglasAvisoInbound_Configuracion",
                 """
                 "Revision" > 0 AND btrim("Nombre") <> '' AND NOT ("Retirada" AND ("DeSerie" OR "Activa"))
-                AND ("PorCorreo" OR "AlIniciarSesion") AND btrim("Asunto") <> '' AND btrim("Cuerpo") <> ''
+                AND ("PorCorreo" OR "AlIniciarSesion")
+                AND char_length("Asunto") <= 200 AND char_length("Cuerpo") <= 4000
+                AND "Asunto" COLLATE "C" !~ U&'[\0001-\001F\007F-\009F]'
+                AND "Cuerpo" COLLATE "C" !~ U&'[\0001-\0008\000B\000C\000E-\001F\007F-\009F]'
+                AND "Asunto" COLLATE "C" ~ U&'[^ \00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'
+                AND "Cuerpo" COLLATE "C" ~ U&'[^ \0009\000A\000D\00A0\1680\2000-\200A\2028\2029\202F\205F\3000]'
                 """.ReplaceLineEndings("\n"));
             t.HasCheckConstraint("CK_ReglasAvisoInbound_Serie",
                 """
@@ -43,6 +49,9 @@ public sealed class ReglaAvisoTenantInboundConfiguration : IEntityTypeConfigurat
         builder.Property(r => r.Disparador).HasConversion<string>().HasMaxLength(30);
         builder.Property(r => r.Estados).HasField("_estados").HasColumnType("integer[]").IsRequired();
         builder.Property(r => r.Revision).IsConcurrencyToken();
+        builder.Property(r => r.TodosLosCentros).IsRequired();
+        builder.Property(r => r.Asunto).HasColumnType("text").HasMaxLength(200);
+        builder.Property(r => r.Cuerpo).HasColumnType("text").HasMaxLength(4000);
         builder.HasIndex(r => new { r.TenantId, r.Nombre }).IsUnique().HasFilter("\"DeSerie\"")
             .HasDatabaseName("UX_ReglasAvisoInbound_Serie");
         builder.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Cascade);
@@ -56,6 +65,7 @@ public sealed class ReglaAvisoCentroInboundConfiguration : IEntityTypeConfigurat
         builder.ToTable("ReglasAvisoCentrosInbound");
         builder.HasKey(c => c.Id);
         builder.Property(c => c.Id).ValueGeneratedNever();
+        builder.Property(c => c.CreadoEl).ValueGeneratedOnAdd().Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
         builder.HasIndex(c => new { c.TenantId, c.ReglaId, c.CentroId }).IsUnique()
             .HasDatabaseName("UX_ReglasAvisoCentrosInbound_Unico");
         builder.HasIndex(c => new { c.TenantId, c.CentroId });

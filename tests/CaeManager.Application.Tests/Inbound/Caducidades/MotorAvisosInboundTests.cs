@@ -20,6 +20,48 @@ public class MotorAvisosInboundTests
     private static ReglaAvisoInbound Propia(PautaAvisoInbound pauta) =>
         ReglaAvisoInbound.Propia(Guid.NewGuid(), "Aviso propio", pauta, Alta);
 
+    [Fact]
+    public void GestoresCaeInternos_solo_incluye_Gestores_CAE_del_propio_Tenant_TCE()
+    {
+        var tenantTce = Guid.NewGuid();
+        var tenantDelOperadorCaeExterno = Guid.NewGuid();
+        new GrupoDestinoAvisoInbound().Destino.Should().Be("GestoresCaeInternos");
+        GrupoDestinoAvisoInbound.IncluyeGestorCae(tenantTce, tenantTce).Should().BeTrue();
+        GrupoDestinoAvisoInbound.IncluyeGestorCae(tenantTce, tenantDelOperadorCaeExterno).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Cada_Centro_cuenta_desde_su_alta_sin_reiniciar_los_demas_ni_recuperar_un_resumen_anterior()
+    {
+        var antiguo = Guid.NewGuid();
+        var nuevo = Guid.NewGuid();
+        var martes = Lunes.AddDays(1);
+        var carga = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Alta, todosLosCentros: true);
+        var resumen = ReglaAvisoTenantInbound.DeSerieIniciales(Alta).Single(r => r.DiaResumen != null);
+        foreach (var regla in new[] { carga, resumen })
+        {
+            var visibles = new HashSet<Guid> { antiguo, nuevo };
+            regla.EditarCentrosVisibles(false, [antiguo], visibles, Alta);
+            regla.EditarCentrosVisibles(false, [antiguo, nuevo], visibles, martes);
+            regla.ActivaDesde.Should().Be(Alta);
+        }
+
+        var reglas = new[] { carga.ParaMotor(), resumen.ParaMotor() };
+        var previo = new HechoParaAvisoInbound(Guid.NewGuid(), EstadoParaAvisoInbound.PendienteDeValidar,
+            Lunes, false, CentroId: nuevo);
+        var actual = previo with { HechoId = Guid.NewGuid(), Desde = martes };
+        MotorAvisosInbound.Evaluar(martes, Grupo, reglas, [previo, actual], SinAvisos, Lunes.AddDays(-1))
+            .Should().ContainSingle().Which.Clave.Should().Be(new ClaveAvisoInbound(Grupo, carga.Id, actual.HechoId, martes));
+        MotorAvisosInbound.Evaluar(martes, Grupo, reglas, [previo with { CentroId = antiguo }], SinAvisos, Lunes.AddDays(-1))
+            .Select(a => a.Clave).Should().BeEquivalentTo(new[]
+            {
+                new ClaveAvisoInbound(Grupo, carga.Id, previo.HechoId, Lunes),
+                new ClaveAvisoInbound(Grupo, resumen.Id, null, Lunes),
+            });
+        MotorAvisosInbound.Evaluar(martes, Grupo, reglas,
+            [actual with { CentroId = null }, actual with { CentroId = Guid.NewGuid() }], SinAvisos).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(31, null)]
     [InlineData(30, 30)]
@@ -212,6 +254,20 @@ public class MotorAvisosInboundTests
         MotorAvisosInbound.Evaluar(Lunes.AddDays(2), Grupo, [editada], [VenceEn(9), posterior], SinAvisos)
             .Should().ContainSingle().Which.Clave.Should()
             .Be(new ClaveAvisoInbound(Grupo, regla.Id, posterior.HechoId, Lunes.AddDays(1)));
+    }
+
+    [Fact]
+    public void La_ola_de_siete_dias_no_corta_la_anterior_si_el_Centro_se_anadio_despues_del_dia_previsto()
+    {
+        var centro = Guid.NewGuid();
+        var siete = ReglaAvisoTenantInbound.DeSerieIniciales(Alta).Single(r => r.DiasUmbral == 7);
+        siete.EditarCentrosVisibles(false, [centro], new HashSet<Guid> { centro }, Lunes.AddDays(1));
+        var quince = ReglaAvisoInbound.VencimientoDeSerie(Guid.NewGuid(), 15, Alta);
+        var repetida = quince.Editar(quince.Nombre, PautaAvisoInbound.Vencimiento(15, 2), Alta);
+        var hecho = VenceEn(7) with { CentroId = centro };
+        var hoy = Lunes.AddDays(2);
+        MotorAvisosInbound.Evaluar(hoy, Grupo, [repetida, siete.ParaMotor()], [hecho], SinAvisos)
+            .Should().ContainSingle().Which.Clave.Should().Be(new ClaveAvisoInbound(Grupo, quince.Id, hecho.HechoId, hoy));
     }
 
     [Fact]

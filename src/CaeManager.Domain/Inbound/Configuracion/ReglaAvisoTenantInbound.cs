@@ -3,7 +3,7 @@ using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.Inbound.Configuracion;
 
-/// <summary>Configuración del Tenant TCE para sus Gestores CAE internos. Sin vínculos se aplica a todos los Centros.</summary>
+/// <summary>Solo TodosLosCentros extiende la regla a todos los Centros del Tenant TCE.</summary>
 public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSensiblesAuditoria
 {
     private int[] _estados = [];
@@ -18,6 +18,7 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
     public int RepetirCadaDias { get; private set; }
     public int[] Estados => [.. _estados];
     public DayOfWeek? DiaResumen { get; private set; }
+    public bool TodosLosCentros { get; private set; }
     public IReadOnlyCollection<ReglaAvisoCentroInbound> Centros => _centros.AsReadOnly();
     public bool PorCorreo { get; private set; } = true;
     public bool AlIniciarSesion { get; private set; }
@@ -35,8 +36,9 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
 
     private static ReglaAvisoTenantInbound Crear(Func<Guid, ReglaAvisoInbound> crear)
     {
-        var fila = new ReglaAvisoTenantInbound();
+        var fila = new ReglaAvisoTenantInbound { TodosLosCentros = true };
         fila.Aplicar(crear(fila.Id));
+        ValidarAsunto(fila.Nombre);
         fila.Asunto = fila.Nombre;
         fila.Cuerpo = fila.Disparador == DisparadorAvisoInbound.ResumenPeriodico
             ? "Revisa el resumen semanal de requerimientos del Centro {Centro}."
@@ -44,8 +46,14 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
         return fila;
     }
 
-    public static ReglaAvisoTenantInbound Propia(string nombre, PautaAvisoInbound pauta, DateOnly hoy) =>
-        Crear(id => ReglaAvisoInbound.Propia(id, nombre, pauta, hoy));
+    public static ReglaAvisoTenantInbound Propia(string nombre, PautaAvisoInbound pauta, DateOnly hoy,
+        bool todosLosCentros, IEnumerable<Guid>? seleccion = null, IReadOnlySet<Guid>? visibles = null)
+    {
+        var regla = Crear(id => ReglaAvisoInbound.Propia(id, nombre, pauta, hoy));
+        if (!todosLosCentros)
+            regla.AplicarCentros(false, seleccion ?? [], visibles ?? new HashSet<Guid>(), hoy);
+        return regla;
+    }
 
     public static ReglaAvisoTenantInbound[] DeSerieIniciales(DateOnly hoy) =>
     [
@@ -77,8 +85,10 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
     public void EditarMensaje(bool porCorreo, bool alIniciarSesion, string asunto, string cuerpo)
     {
         ExigirEditable();
-        ArgumentException.ThrowIfNullOrWhiteSpace(asunto);
+        ValidarAsunto(asunto);
         ArgumentException.ThrowIfNullOrWhiteSpace(cuerpo);
+        if (cuerpo.EnumerateRunes().Count() > 4000 || cuerpo.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')))
+            throw new ArgumentException("El cuerpo admite hasta 4000 caracteres y solo permite saltos de línea y tabuladores como controles.", nameof(cuerpo));
         if (!porCorreo && !alIniciarSesion)
             throw new ArgumentException("Selecciona al menos un canal de aviso.");
         if (PorCorreo == porCorreo && AlIniciarSesion == alIniciarSesion && Asunto == asunto && Cuerpo == cuerpo)
@@ -90,23 +100,41 @@ public sealed class ReglaAvisoTenantInbound : EntidadConTenant, IPropiedadesSens
         Revision++;
     }
 
+    private static void ValidarAsunto(string asunto)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(asunto);
+        if (asunto.EnumerateRunes().Count() > 200 || asunto.Any(char.IsControl))
+            throw new ArgumentException("El asunto admite hasta 200 caracteres sin caracteres de control.", nameof(asunto));
+    }
+
     public int ContarCentrosNoVisibles(IReadOnlySet<Guid> visibles) =>
         _centros.Count(c => !visibles.Contains(c.CentroId));
 
     // El servidor aporta los Centros visibles. Una ausencia en la selección solo da de baja un vínculo visible.
-    public void EditarCentrosVisibles(IEnumerable<Guid> seleccion, IReadOnlySet<Guid> visibles)
+    public void EditarCentrosVisibles(bool todosLosCentros, IEnumerable<Guid> seleccion, IReadOnlySet<Guid> visibles, DateOnly hoy)
     {
         ExigirEditable();
-        var pendientes = seleccion.ToHashSet();
+        if (AplicarCentros(todosLosCentros, seleccion, visibles, hoy))
+            Revision++;
+    }
+
+    private bool AplicarCentros(bool todosLosCentros, IEnumerable<Guid> seleccion, IReadOnlySet<Guid> visibles, DateOnly hoy)
+    {
+        if (todosLosCentros && ContarCentrosNoVisibles(visibles) != 0)
+            throw new InvalidOperationException("No puedes elegir todos los Centros mientras haya vínculos que no puedes ver.");
+        var pendientes = todosLosCentros ? new HashSet<Guid>() : seleccion.ToHashSet();
         if (pendientes.Contains(Guid.Empty) || !pendientes.IsSubsetOf(visibles))
             throw new ArgumentException("La selección contiene un Centro de Trabajo no válido.", nameof(seleccion));
+        if (!todosLosCentros && pendientes.Count == 0 && ContarCentrosNoVisibles(visibles) == 0)
+            throw new ArgumentException("Selecciona al menos un Centro de Trabajo.", nameof(seleccion));
         var bajas = _centros.RemoveAll(c => visibles.Contains(c.CentroId) && !pendientes.Contains(c.CentroId));
         pendientes.ExceptWith(_centros.Select(c => c.CentroId));
-        if (bajas == 0 && pendientes.Count == 0)
-            return;
+        if (TodosLosCentros == todosLosCentros && bajas == 0 && pendientes.Count == 0)
+            return false;
+        TodosLosCentros = todosLosCentros;
         foreach (var centroId in pendientes)
-            _centros.Add(new ReglaAvisoCentroInbound(Id, centroId));
-        Revision++;
+            _centros.Add(new ReglaAvisoCentroInbound(Id, centroId, hoy));
+        return true;
     }
 
     public void Retirar()
@@ -153,10 +181,12 @@ public sealed class ReglaAvisoCentroInbound : EntidadConTenant
 {
     public Guid ReglaId { get; private set; }
     public Guid CentroId { get; private set; }
+    public DateOnly CreadoEl { get; private set; }
 
-    internal ReglaAvisoCentroInbound(Guid reglaId, Guid centroId)
+    internal ReglaAvisoCentroInbound(Guid reglaId, Guid centroId, DateOnly creadoEl)
     {
         ReglaId = reglaId;
         CentroId = centroId;
+        CreadoEl = creadoEl;
     }
 }

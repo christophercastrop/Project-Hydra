@@ -90,12 +90,20 @@ public sealed class ReglaAvisoInbound
     public PautaAvisoInbound Pauta { get; }
     public bool DeSerie { get; }
     public bool Activa { get; }
+    public bool TodosLosCentros { get; }
+    private readonly FrozenDictionary<Guid, DateOnly> _altasPorCentro;
+
+    // El día de alta del vínculo es inclusivo. No mueve ActivaDesde para los demás Centros.
+    // Sin vínculos cargados, una selección parcial no cubre ningún Centro.
+    public bool AplicaEl(Guid? centroId, DateOnly dia) =>
+        Activa && dia >= ActivaDesde && (TodosLosCentros
+            || (centroId is { } id && _altasPorCentro.TryGetValue(id, out var alta) && dia >= alta));
 
     /// <summary>Día de Madrid del alta, la última reanudación o el último cambio de pauta, incluido.</summary>
     public DateOnly ActivaDesde { get; }
 
     private ReglaAvisoInbound(Guid id, string nombre, PautaAvisoInbound pauta, DateOnly activaDesde,
-        bool deSerie, bool activa = true)
+        bool deSerie, bool todosLosCentros, bool activa = true, FrozenDictionary<Guid, DateOnly>? altasPorCentro = null)
     {
         if (id == Guid.Empty)
             throw new ArgumentException("Falta el identificador de la regla.", nameof(id));
@@ -107,26 +115,32 @@ public sealed class ReglaAvisoInbound
         DeSerie = deSerie;
         Activa = activa;
         ActivaDesde = activaDesde;
+        TodosLosCentros = todosLosCentros;
+        _altasPorCentro = altasPorCentro ?? FrozenDictionary<Guid, DateOnly>.Empty;
     }
 
     internal static ReglaAvisoInbound Desde(ReglaAvisoTenantInbound fila) =>
-        new(fila.Id, fila.Nombre, fila.ReconstruirPauta(), fila.ActivaDesde, fila.DeSerie, fila.Activa);
+        new(fila.Id, fila.Nombre, fila.ReconstruirPauta(), fila.ActivaDesde, fila.DeSerie, fila.TodosLosCentros,
+            fila.Activa, fila.Centros.ToFrozenDictionary(c => c.CentroId, c => c.CreadoEl));
 
     public static ReglaAvisoInbound Propia(Guid id, string nombre, PautaAvisoInbound pauta, DateOnly activaDesde) =>
-        new(id, nombre, pauta, activaDesde, deSerie: false);
+        new(id, nombre, pauta, activaDesde, deSerie: false, todosLosCentros: true);
 
     public static ReglaAvisoInbound VencimientoDeSerie(Guid id, int dias, DateOnly activaDesde)
     {
         if (dias is not (30 or 15 or 7))
             throw new ArgumentOutOfRangeException(nameof(dias));
-        return new(id, $"Vencimiento a {dias} días", PautaAvisoInbound.Vencimiento(dias), activaDesde, deSerie: true);
+        return new(id, $"Vencimiento a {dias} días", PautaAvisoInbound.Vencimiento(dias), activaDesde,
+            deSerie: true, todosLosCentros: true);
     }
 
     public static ReglaAvisoInbound ResumenDeSerie(Guid id, DateOnly activaDesde) =>
-        new(id, "Resumen semanal", PautaAvisoInbound.ResumenSemanal(DayOfWeek.Monday), activaDesde, deSerie: true);
+        new(id, "Resumen semanal", PautaAvisoInbound.ResumenSemanal(DayOfWeek.Monday), activaDesde,
+            deSerie: true, todosLosCentros: true);
 
     public static ReglaAvisoInbound RechazoDeSerie(Guid id, DateOnly activaDesde) =>
-        new(id, "Rechazo inmediato", PautaAvisoInbound.RechazoInmediato(), activaDesde, deSerie: true);
+        new(id, "Rechazo inmediato", PautaAvisoInbound.RechazoInmediato(), activaDesde,
+            deSerie: true, todosLosCentros: true);
 
     public ReglaAvisoInbound Editar(string nombre, PautaAvisoInbound pauta, DateOnly hoy)
     {
@@ -135,11 +149,12 @@ public sealed class ReglaAvisoInbound
         nombre = nombre.Trim();
         if (DeSerie && (nombre != Nombre || pauta.Disparador != Pauta.Disparador))
             throw new InvalidOperationException("Las reglas de serie conservan su nombre y su disparador.");
-        return new(Id, nombre, pauta, Pauta.EquivaleA(pauta) ? ActivaDesde : hoy, DeSerie, Activa);
+        return new(Id, nombre, pauta, Pauta.EquivaleA(pauta) ? ActivaDesde : hoy, DeSerie, TodosLosCentros,
+            Activa, _altasPorCentro);
     }
 
     public ReglaAvisoInbound CambiarEstado(bool activa, DateOnly hoy) =>
-        new(Id, Nombre, Pauta, activa && !Activa ? hoy : ActivaDesde, DeSerie, activa);
+        new(Id, Nombre, Pauta, activa && !Activa ? hoy : ActivaDesde, DeSerie, TodosLosCentros, activa, _altasPorCentro);
 
     public void ExigirEliminable()
     {

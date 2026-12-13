@@ -3,11 +3,17 @@ using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.Inbound.Configuracion;
 
-/// <summary>Grupo de Gestores CAE internos del Tenant TCE. No almacena personas ni contactos del Tenant TEC.</summary>
+/// <summary>
+/// GestoresCaeInternos agrupa solo a Gestores CAE del propio Tenant TCE, nunca a los de un Operador CAE externo.
+/// No almacena personas ni contactos del Tenant TEC.
+/// </summary>
 public sealed class GrupoDestinoAvisoInbound : EntidadConTenant
 {
     public const string GestoresInternos = "GestoresCaeInternos";
     public string Destino { get; private set; } = GestoresInternos;
+
+    public static bool IncluyeGestorCae(Guid tenantTceId, Guid tenantDelGestorCaeId) =>
+        tenantTceId != Guid.Empty && tenantDelGestorCaeId == tenantTceId;
 }
 
 public enum EstadoEntregaAvisoInbound
