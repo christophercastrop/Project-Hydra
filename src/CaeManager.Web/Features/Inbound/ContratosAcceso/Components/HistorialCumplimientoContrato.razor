@@ -84,7 +84,8 @@ else if (_permitido && _opciones.Count > 0)
                     }
                     else
                     {
-                        <p>@Textos["HistorialResultado", ContratoAccesoUi.Fecha(_fecha), Textos[ClaveEstado(_resultado.Estado)].Value]</p>
+                        var estado = Textos[ClaveEstado(_resultado.Estado)].Value;
+                        <p>@Textos["HistorialResultado", ContratoAccesoUi.Fecha(_fecha), estado]</p>
                         @if (ClaveCausa(_resultado.Causa) is { } clave)
                         {
                             <p>@Textos[clave]</p>

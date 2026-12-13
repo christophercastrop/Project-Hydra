@@ -62,7 +62,7 @@ public partial class ContratosAccesoPantallasTests
     }
 
     [Fact]
-    public async Task El_informe_vacio_sin_ValidarInbound_no_niega_que_haya_contratos_ni_revela_el_motivo()
+    public async Task El_informe_vacio_no_niega_que_haya_contratos_ni_revela_el_motivo()
     {
         var mediador = Preparar(Contrato());
         mediador.LeerInforme = () => InformeCumplimientoInboundDto.Vacio;

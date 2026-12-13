@@ -1291,7 +1291,7 @@
     <value>{0}. {1} · Futura, alta prevista per al {2}</value>
   </data>
   <data name="HistorialRetirada" xml:space="preserve">
-    <value>{0}. {1} · Retirada, alta el {2}</value>
+    <value>{0}. {1} · Retirada, donada d’alta el {2}</value>
   </data>
   <data name="HistorialSujeto" xml:space="preserve">
     <value>Empresa o Treballador</value>
