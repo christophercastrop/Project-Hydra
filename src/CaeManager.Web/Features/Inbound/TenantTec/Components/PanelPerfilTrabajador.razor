@@ -1,0 +1,256 @@
+@using CaeManager.Application.Inbound.CatalogoBase.Queries
+@using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador
+@using CaeManager.Application.Inbound.PerfilesTrabajador.Queries
+@using CaeManager.Application.Inbound.Autorizacion
+@using CaeManager.Application.Tenants.Encargo
+@using CaeManager.Domain.Inbound.CatalogoBase
+@using CaeManager.Domain.Inbound.PerfilesTrabajador
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using MediatR
+@using Microsoft.Extensions.Localization
+@inject IMediator Mediador
+@inject IEsTenantTecInbound TenantTec
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+
+@if (_falloCarga)
+{
+    <AvisoFormulario Mensaje="@Textos["PerfilErrorCarga"]" />
+    <Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["PerfilRecargar"]</Boton>
+}
+else if (_perfil is not null)
+{
+    <Tarjeta Titulo="@Textos["PerfilTitulo"]" Compacta="true">
+        <AccionesHeader>
+            @if (_perfil.PuedeDeclarar)
+            {
+                <SoloConEscritura>
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="Abrir">@Accion</Boton>
+                </SoloConEscritura>
+            }
+        </AccionesHeader>
+        <ChildContent>
+            @if (Ultima is null)
+            {
+                <p>@Textos["PerfilSinDeclarar"]</p>
+            }
+            @if (_perfil.Vigente is { } vigente)
+            {
+                @Resumen(vigente, "PerfilVigente")
+            }
+            @if (_perfil.Proxima is { } proxima)
+            {
+                @Resumen(proxima, "PerfilProxima")
+            }
+        </ChildContent>
+    </Tarjeta>
+
+    @if (_abierto && _perfil.PuedeDeclarar)
+    {
+        <DrawerFormulario Visible="_abierto" VisibleChanged="CambiarVisible" Titulo="@Accion" HayCambios="HayCambios"
+                          Guardando="_guardando" Cargando="_guardando" MensajeError="@_error" TextoGuardar="@Textos["PerfilGuardar"]"
+                          TextoCancelar="@Textos["Cancelar"]" OnGuardar="GuardarAsync">
+            <p>@Textos[Ultima is null ? "PerfilDesdeHoy" : "PerfilDesdeManana"]</p>
+            @if (_conflicto && Ultima is { } actualizada)
+            {
+                @Resumen(actualizada, "PerfilActualizada")
+            }
+            <CampoTexto Etiqueta="@Textos["PerfilPuesto"]" @bind-Valor="_puesto" data-campo="puesto"
+                        maxlength="@ReglasCatalogoBase.LongitudMaximaCodigo" />
+            <p>@Textos["PerfilFormatoPuesto"]</p>
+            @Opciones("AvActividades", _actividades, _catalogoActividades)
+            @Opciones("PerfilRiesgos", _riesgos, _catalogoRiesgos)
+            <CampoTexto Etiqueta="@Textos["PerfilConvenio"]" @bind-Valor="_convenio" data-campo="convenio"
+                        inputmode="numeric" maxlength="@PerfilTrabajador.LongitudCodigoConvenio" autocomplete="off" />
+            <p>@Textos["PerfilPrivado"]</p>
+            @if (Ultima is not null)
+            {
+                <p>@Textos["PerfilConservar"]</p>
+            }
+        </DrawerFormulario>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid TrabajadorId { get; set; }
+
+    private PerfilTrabajadorDto? _perfil;
+    private DeclaracionPerfilTrabajador? Ultima => _perfil?.Proxima ?? _perfil?.Vigente;
+    private string Accion => Textos[Ultima is null ? "PerfilDeclarar" : "PerfilEditar"];
+    private Dictionary<string, string> _catalogoActividades = [];
+    private Dictionary<string, string> _catalogoRiesgos = [];
+    private HashSet<string> _actividades = [];
+    private HashSet<string> _riesgos = [];
+    private string _puesto = string.Empty;
+    private string _convenio = string.Empty;
+    private string? _error;
+    private bool _abierto, _guardando, _conflicto, _falloCarga;
+
+    private RenderFragment Resumen(DeclaracionPerfilTrabajador datos, string titulo) => @<div>
+        <strong>@Textos[titulo, datos.VigenteDesde.ToString("dd/MM/yyyy")]</strong>
+        <RejillaDatos>
+            <DatoRejilla Etiqueta="@Textos["PerfilPuesto"]" Valor="@datos.CodigoPuesto" />
+            <DatoRejilla Etiqueta="@Textos["AvActividades"]" Valor="@Nombres(datos.CodigosActividades, _catalogoActividades)" />
+            <DatoRejilla Etiqueta="@Textos["PerfilRiesgos"]" Valor="@Nombres(datos.CodigosRiesgos, _catalogoRiesgos)" />
+        </RejillaDatos>
+    </div>;
+
+    private static string Nombres(string[] codigos, Dictionary<string, string> catalogo) =>
+        string.Join(", ", codigos.Select(c => catalogo.GetValueOrDefault(c, c)));
+
+    private RenderFragment Opciones(string titulo, HashSet<string> seleccion, Dictionary<string, string> catalogo) => @<fieldset>
+        <legend>@Textos[titulo]</legend>
+        @if (catalogo.Count == 0)
+        {
+            <p>@Textos["PerfilSinOpciones"]</p>
+        }
+        @foreach (var codigo in catalogo.Keys.Union(seleccion).ToList())
+        {
+            <label class="campo-checkbox" @key="codigo">
+                <input type="checkbox" checked="@seleccion.Contains(codigo)" value="@codigo"
+                       @onchange="e => Alternar(seleccion, codigo, e.Value is true)" />
+                @(catalogo.TryGetValue(codigo, out var nombre) ? nombre : Textos["PerfilInactivo", codigo].Value)
+            </label>
+        }
+    </fieldset>;
+
+    private static void Alternar(HashSet<string> seleccion, string codigo, bool marcado)
+    {
+        if (marcado) seleccion.Add(codigo);
+        else seleccion.Remove(codigo);
+    }
+
+    protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task CargarAsync()
+    {
+        try
+        {
+            var perfil = await Mediador.Send(new ObtenerPerfilTrabajadorQuery(TrabajadorId));
+            if (perfil is { PuedeDeclarar: true } && !await TenantTec.EsAsync())
+                perfil = perfil with { PuedeDeclarar = false };
+            if (perfil is { Vigente: null, Proxima: null, PuedeDeclarar: false })
+                perfil = null;
+            if (perfil is not null)
+            {
+                var catalogo = await Mediador.Send(new ObtenerCatalogoBaseQuery());
+                _catalogoActividades = catalogo.Actividades.ToDictionary(a => a.Codigo, a => a.Nombre);
+                _catalogoRiesgos = catalogo.Riesgos.ToDictionary(r => r.Codigo, r => r.Nombre);
+            }
+            if (_abierto && (perfil?.Proxima ?? perfil?.Vigente) is { } nueva && nueva.Version != Ultima?.Version)
+            {
+                // Mantener solo las ediciones propias sobre los datos que acaba de guardar otra persona.
+                _conflicto = true;
+                _error = Textos["PerfilConflicto"];
+                if (_puesto == Ultima?.CodigoPuesto) _puesto = nueva.CodigoPuesto;
+                Combinar(_actividades, Ultima?.CodigosActividades ?? [], nueva.CodigosActividades);
+                Combinar(_riesgos, Ultima?.CodigosRiesgos ?? [], nueva.CodigosRiesgos);
+            }
+            _perfil = perfil;
+            _falloCarga = false;
+            if (perfil?.PuedeDeclarar != true) CambiarVisible(false);
+        }
+        catch (ActoExcluidoDelEncargoException)
+        {
+            _perfil = null;
+            _falloCarga = false;
+            CambiarVisible(false);
+        }
+        catch (Exception)
+        {
+            _falloCarga = true;
+        }
+    }
+
+    private static void Combinar(HashSet<string> seleccion, string[] anteriores, string[] nuevos)
+    {
+        seleccion.ExceptWith(anteriores.Except(nuevos));
+        seleccion.UnionWith(nuevos.Except(anteriores));
+    }
+
+    private void Abrir()
+    {
+        _puesto = Ultima?.CodigoPuesto ?? string.Empty;
+        _actividades = Ultima?.CodigosActividades.ToHashSet() ?? [];
+        _riesgos = Ultima?.CodigosRiesgos.ToHashSet() ?? [];
+        _error = null;
+        _conflicto = false;
+        _abierto = true;
+    }
+
+    private void CambiarVisible(bool visible)
+    {
+        _abierto = visible;
+        if (!visible) _convenio = string.Empty;
+    }
+
+    private bool HayCambios() => _puesto != (Ultima?.CodigoPuesto ?? string.Empty) || _convenio.Length > 0
+        || !_actividades.SetEquals(Ultima?.CodigosActividades ?? []) || !_riesgos.SetEquals(Ultima?.CodigosRiesgos ?? []);
+
+    private async Task GuardarAsync()
+    {
+        if (_guardando || !_abierto || _perfil?.PuedeDeclarar != true) return;
+        try
+        {
+            ReglasCatalogoBase.ValidarCodigo(_puesto, nameof(_puesto));
+        }
+        catch (ArgumentException)
+        {
+            _error = Textos["PerfilFormatoPuesto"];
+            return;
+        }
+        if ((Ultima is null || _convenio.Length > 0)
+            && (_convenio.Length != PerfilTrabajador.LongitudCodigoConvenio || !_convenio.All(char.IsAsciiDigit)))
+        {
+            _error = Textos["PerfilFormatoConvenio"];
+            return;
+        }
+        if (!_actividades.IsSubsetOf(_catalogoActividades.Keys) || !_riesgos.IsSubsetOf(_catalogoRiesgos.Keys))
+        {
+            _error = Textos["PerfilRetirar"];
+            return;
+        }
+
+        _guardando = true;
+        try
+        {
+            var resultado = await Mediador.Send(new DeclararPerfilTrabajadorCommand(TrabajadorId, _puesto,
+                [.. _actividades], [.. _riesgos], _convenio.Length == 0 ? null : _convenio, Ultima?.Version ?? Guid.Empty));
+            if (resultado.EsExitoso)
+            {
+                CambiarVisible(false);
+                await CargarAsync();
+            }
+            else if (resultado.Error.Codigo == ConcurrenciaOptimista.CodigoConflicto)
+            {
+                _conflicto = true;
+                _error = Textos["PerfilConflicto"];
+                await CargarAsync();
+            }
+            else if (resultado.Error.Codigo == DeclararPerfilTrabajadorErrores.TrabajadorNoEncontrado.Codigo
+                     || resultado.Error.Codigo == DeclararPerfilTrabajadorErrores.SoloAdministrador.Codigo
+                     || resultado.Error.Codigo == AutorizacionInboundErrores.SinCapacidad.Codigo)
+            {
+                CambiarVisible(false);
+                await CargarAsync();
+            }
+            else if (resultado.Error.Codigo == DeclararPerfilTrabajadorErrores.ActividadNoActiva.Codigo
+                     || resultado.Error.Codigo == DeclararPerfilTrabajadorErrores.RiesgoNoActivo.Codigo)
+            {
+                _error = Textos["PerfilRetirar"];
+                await CargarAsync();
+            }
+            else
+            {
+                _error = Textos["PerfilErrorGuardar"];
+            }
+        }
+        catch (Exception)
+        {
+            _error = Textos["PerfilErrorGuardar"];
+        }
+        finally
+        {
+            _guardando = false;
+        }
+    }
+}

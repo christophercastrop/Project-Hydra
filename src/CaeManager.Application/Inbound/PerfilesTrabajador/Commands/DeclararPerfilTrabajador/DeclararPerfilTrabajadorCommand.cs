@@ -38,7 +38,7 @@ namespace CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPer
 [AreaDelEncargo("AutorizacionesLectura")]
 public record DeclararPerfilTrabajadorCommand(
     Guid TrabajadorId, string CodigoPuesto, IReadOnlyList<string> CodigosActividades,
-    IReadOnlyList<string> CodigosRiesgos, string CodigoConvenio, Guid Version = default) : ICommand<Guid>;
+    IReadOnlyList<string> CodigosRiesgos, string? CodigoConvenio, Guid Version = default) : ICommand<Guid>;
 
 public class DeclararPerfilTrabajadorCommandValidator : AbstractValidator<DeclararPerfilTrabajadorCommand>
 {
@@ -59,15 +59,15 @@ public class DeclararPerfilTrabajadorCommandValidator : AbstractValidator<Declar
             .NotNull()
             .Must(codigos => codigos.Count <= MaximoDeActividadesORiesgos)
             .WithMessage("Demasiados riesgos.");
-        RuleFor(c => c.CodigoConvenio).NotEmpty();
+        // Solo una edición con versión puede conservar el convenio sin enviarlo al formulario.
+        RuleFor(c => c.CodigoConvenio).NotEmpty().When(c => c.Version == Guid.Empty || c.CodigoConvenio is not null);
     }
 }
 
 public static class DeclararPerfilTrabajadorErrores
 {
-    // shortcut: mensaje reutilizado de la autorización de lectura hasta que haya un texto propio aprobado, al crear la pantalla del perfil
     public static readonly Error SoloAdministrador = Error.Crear(
-        "PerfilTrabajador.SoloAdministrador", AutorizacionLecturaAutoridad.SoloAdministrador.Mensaje);
+        "PerfilTrabajador.SoloAdministrador", "Solo quien administra la organización puede declarar el perfil del trabajador.");
 
     public static readonly Error TrabajadorNoEncontrado = Error.Crear(
         "Trabajador.NoEncontrado", "No encontramos este trabajador.");
@@ -166,11 +166,17 @@ public class DeclararPerfilTrabajadorCommandHandler(
     private async Task<Result<PerfilTrabajador>> DeclararBajoCerrojoAsync(
         DeclararPerfilTrabajadorCommand request, PerfilTrabajador? ultima, DateOnly hoy, CancellationToken cancellationToken)
     {
+        if (ultima is null && request.Version != Guid.Empty)
+            return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Conflicto);
+        if (ultima is not null && ConcurrenciaOptimista.Verificar(ultima, request.Version, "este perfil del trabajador") is { } conflicto)
+            return Result.Fallo<PerfilTrabajador>(conflicto);
+
+        var convenio = request.CodigoConvenio ?? (request.Version != Guid.Empty ? ultima?.CodigoConvenio : null);
         PerfilTrabajador declaracion;
         try
         {
             declaracion = PerfilTrabajador.Declarar(
-                request.TrabajadorId, request.CodigoPuesto, request.CodigosActividades, request.CodigosRiesgos, request.CodigoConvenio, hoy);
+                request.TrabajadorId, request.CodigoPuesto, request.CodigosActividades, request.CodigosRiesgos, convenio ?? string.Empty, hoy);
         }
         catch (ArgumentException ex)
         {
@@ -187,9 +193,6 @@ public class DeclararPerfilTrabajadorCommandHandler(
         PerfilTrabajador guardada;
         if (ultima is not null)
         {
-            if (ConcurrenciaOptimista.Verificar(ultima, request.Version, "este perfil") is { } conflicto)
-                return Result.Fallo<PerfilTrabajador>(conflicto);
-
             var nueva = ultima.Cambiar(declaracion.CodigoPuesto, declaracion.CodigosActividades,
                 declaracion.CodigosRiesgos, declaracion.CodigoConvenio, hoy);
             if (nueva is not null)
@@ -198,8 +201,6 @@ public class DeclararPerfilTrabajadorCommandHandler(
         }
         else
         {
-            if (request.Version != Guid.Empty)
-                return Result.Fallo<PerfilTrabajador>(DeclararPerfilTrabajadorErrores.Conflicto);
             repositorio.Agregar(declaracion);
             guardada = declaracion;
         }
