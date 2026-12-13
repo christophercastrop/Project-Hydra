@@ -71,8 +71,13 @@ public sealed class InboundTenantTecTests : BunitContext
 
         public Task<IReadOnlyList<RequerimientoTec>>? Lectura { get; set; }
 
-        public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default) =>
-            Lectura ?? Task.FromResult(Datos);
+        public int Lecturas { get; private set; }
+
+        public Task<IReadOnlyList<RequerimientoTec>> ListarAsync(CancellationToken ct = default)
+        {
+            Lecturas++;
+            return Lectura ?? Task.FromResult(Datos);
+        }
     }
 
     private sealed class SubidaDoble(bool disponible, RespuestaSubidaTec respuesta) : ISubidaDocumentoTenantTec
@@ -500,7 +505,6 @@ public sealed class InboundTenantTecTests : BunitContext
         if (cerrar)
         {
             await cut.InvokeAsync(() => drawer.Instance.VisibleChanged.InvokeAsync(false));
-            cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
             await cut.InvokeAsync(() => navegacion.NavigateTo("/inbound/requerimientos?origen=lista"));
         }
 
@@ -512,20 +516,70 @@ public sealed class InboundTenantTecTests : BunitContext
         subida.Recibida!.RequerimientoId.Should().Be(PendienteId);
         if (navegar)
         {
-            cut.FindAll(".sub-hecho, .sub-archivos li").Should().BeEmpty();
-            BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+            if (volver)
+            {
+                cut.Find(".sub-hecho").TextContent.Should().Contain("Documento subido");
+                drawer.Instance.MostrarGuardar.Should().BeFalse();
+                await cut.InvokeAsync(() => drawer.Instance.OnGuardar.InvokeAsync());
+                subida.Envios.Should().Be(1);
+            }
+            else
+            {
+                cut.FindAll(".sub-hecho, .sub-archivos li").Should().BeEmpty();
+                BotonDelDialogo(cut, "Subir").HasAttribute("disabled").Should().BeTrue();
+            }
             await cut.InvokeAsync(() => drawer.Instance.VisibleChanged.InvokeAsync(false));
         }
-        if (cerrar)
-            navegacion.Uri.Should().EndWith("?origen=lista");
         if (navegar || cerrar)
+        {
+            // Si se cerró, el Router aún no ha entregado el parámetro nuevo: la subida ya debe haber recargado la lista.
             cut.FindAll($"tr[data-requerimiento='{PendienteId}']").Should().BeEmpty();
+            if (cerrar)
+            {
+                navegacion.Uri.Should().EndWith("?origen=lista");
+                cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+                lista.Lecturas.Should().Be(2);
+            }
+        }
         else
         {
             cut.Find(".sub-hecho").TextContent.Should().Contain("Otro pendiente");
             await cut.InvokeAsync(() => guardar.InvokeAsync());
             subida.Envios.Should().Be(1);
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_A_termina_en_B_al_volver_a_A_se_ve_Hecho_y_al_volver_a_la_lista_se_recarga_una_vez(bool volverA)
+    {
+        var pendiente = new TaskCompletionSource<RespuestaSubidaTec>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subida = new SubidaDoble(true, new RespuestaSubidaTec(ResultadoSubidaTec.Error)) { EnCurso = pendiente.Task };
+        var lista = new RequerimientosDoble(true, Datos());
+        Services.AddScoped<IRequerimientosTenantTec>(_ => lista);
+        Services.AddScoped<ISubidaDocumentoTenantTec>(_ => subida);
+        var cut = Render<Requerimientos>(p => p.Add(x => x.RequerimientoId, PendienteId));
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("%PDF", "uno.pdf"));
+        var envio = BotonDelDialogo(cut, "Subir").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => subida.Envios.Should().Be(1));
+        cut.Render(p => p.Add(x => x.RequerimientoId, RechazadoId));
+
+        pendiente.SetResult(new RespuestaSubidaTec(ResultadoSubidaTec.Subido));
+        await envio;
+        cut.FindAll(".sub-hecho").Should().BeEmpty();
+        if (volverA)
+        {
+            cut.Render(p => p.Add(x => x.RequerimientoId, PendienteId));
+            cut.Find(".sub-hecho").TextContent.Should().Contain("Documento subido");
+        }
+
+        lista.Datos = Datos().Where(r => r.Id != PendienteId).ToArray();
+        cut.Find($"tr[data-requerimiento='{PendienteId}']");
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        cut.WaitForAssertion(() => cut.FindAll($"tr[data-requerimiento='{PendienteId}']").Should().BeEmpty());
+        cut.Render(p => p.Add(x => x.RequerimientoId, Guid.Empty));
+        lista.Lecturas.Should().Be(2, "solo se lee al abrir y al volver a la lista");
     }
 
     [Fact]

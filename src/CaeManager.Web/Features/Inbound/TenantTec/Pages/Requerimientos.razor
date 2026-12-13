@@ -221,6 +221,9 @@
 
     private async Task CargarAsync()
     {
+        if (_desechado)
+            return;
+
         _cargando = true;
         _error = false;
         try

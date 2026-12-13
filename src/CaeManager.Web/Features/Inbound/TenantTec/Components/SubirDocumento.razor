@@ -236,7 +236,8 @@
     private string? _error;
     private RespuestaSubidaTec? _respuesta;
     private Guid? _requerimientoVisto;
-    private bool _huboSubida;
+    // Hasta que se recargue la lista, volver a un requerimiento ya subido debe recuperar su «Hecho».
+    private readonly Dictionary<Guid, RespuestaSubidaTec> _subidas = [];
     private bool _cerrado;
 
     [Parameter] public RequerimientoTec? Requerimiento { get; set; }
@@ -254,13 +255,12 @@
         && !Path.GetExtension(_archivos[0].Archivo.Name).Equals(".pdf", StringComparison.OrdinalIgnoreCase));
     private string TextoConversion => Textos[_archivos.Count > 1 ? "SbCombinacion" : "SbConversion"];
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
         if (_requerimientoVisto != Requerimiento?.Id)
         {
             _requerimientoVisto = Requerimiento?.Id;
             _cerrado = false;
-            _huboSubida |= _respuesta is { Resultado: ResultadoSubidaTec.Subido };
             _version++;
             _archivos.Clear();
             _selectores.Clear();
@@ -272,7 +272,15 @@
             _vencimiento = null;
             _comentarios = string.Empty;
             _error = null;
+            _respuesta = Requerimiento is null ? null : _subidas.GetValueOrDefault(Requerimiento.Id);
+        }
+
+        // Al volver a la lista con «Atrás» no se ejecuta CerrarConSubidasAsync.
+        if (!Visible && _subidas.Count != 0)
+        {
+            _subidas.Clear();
             _respuesta = null;
+            await OnSubidaTrasCierre.InvokeAsync();
         }
     }
 
@@ -282,7 +290,16 @@
         _enfocarSelector = false;
         _filaParaEnfocar = null;
         if (Visible && foco is { } elemento)
-            await elemento.FocusAsync();
+        {
+            try
+            {
+                await elemento.FocusAsync();
+            }
+            catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
+            {
+                // El elemento o el circuito pueden desaparecer antes de recibir el foco.
+            }
+        }
     }
 
     private bool HayCambios() => _respuesta is null && (_archivos.Count != 0 || _emision is not null || _vencimiento is not null || _comentarios.Length > 0);
@@ -413,26 +430,29 @@
                 id, archivos, _emision, _vencimiento, string.IsNullOrWhiteSpace(_comentarios) ? null : _comentarios.Trim()));
 
             // La ruta puede haber cambiado incluso de A a B y de vuelta a A durante la espera.
-            if (version != _version || _cerrado || !Visible)
+            if (_cerrado || !Visible)
             {
                 if (respuesta.Resultado == ResultadoSubidaTec.Subido)
-                {
-                    if (_cerrado || !Visible)
-                        await OnSubidaTrasCierre.InvokeAsync();
-                    else
-                        _huboSubida = true;
-                }
+                    await OnSubidaTrasCierre.InvokeAsync();
                 return;
             }
 
-            if (respuesta.Resultado is ResultadoSubidaTec.Subido or ResultadoSubidaTec.NoAceptadoPorDatosDeSalud)
+            if (respuesta.Resultado == ResultadoSubidaTec.Subido)
+            {
+                _subidas[id] = respuesta;
+                if (Requerimiento?.Id == id)
+                    _respuesta = respuesta;
+                return;
+            }
+
+            if (version != _version)
+                return;
+
+            if (respuesta.Resultado == ResultadoSubidaTec.NoAceptadoPorDatosDeSalud)
             {
                 _respuesta = respuesta;
-                if (respuesta.Resultado is ResultadoSubidaTec.NoAceptadoPorDatosDeSalud)
-                {
-                    // El rechazo es un error del formulario: lo pinta el kit (MensajeError), no un role="alert" escrito a mano.
-                    _error = Textos["SbNoGuardado", string.Join(", ", archivos.Select(a => a.NombreArchivo))];
-                }
+                // El rechazo es un error del formulario: lo pinta el kit (MensajeError), no un role="alert" escrito a mano.
+                _error = Textos["SbNoGuardado", string.Join(", ", archivos.Select(a => a.NombreArchivo))];
             }
             else
             {
@@ -456,6 +476,8 @@
     {
         if (_respuesta?.SiguientePendienteId is { } siguiente)
         {
+            // La página ya recarga la lista al continuar.
+            _subidas.Clear();
             await OnSiguiente.InvokeAsync(siguiente);
             return;
         }
@@ -466,13 +488,12 @@
     private Task CerrarAsync(bool visible) =>
         visible ? Task.CompletedTask : CerrarConSubidasAsync();
 
-    // Con «Continuar» se encadenan requerimientos: la lista se recarga si se subió alguno desde que se abrió el drawer, no solo el último.
     private async Task CerrarConSubidasAsync()
     {
         // El Router puede tardar en entregar el nuevo parámetro de la página.
         _cerrado = true;
-        var huboSubida = _huboSubida || _respuesta is { Resultado: ResultadoSubidaTec.Subido };
-        _huboSubida = false;
+        var huboSubida = _subidas.Count != 0;
+        _subidas.Clear();
         _respuesta = null;
         await OnCerrado.InvokeAsync(huboSubida);
     }

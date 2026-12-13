@@ -29,7 +29,6 @@ public sealed class SubidaDocumentoTenantTecConBackend(
     IMediator mediator,
     IFileStorageService almacenamiento,
     IConversorWordPdfService conversorWord,
-    IUnidorPdf unidor,
     IPresupuestoMemoriaDocumentos presupuesto,
     ILogger<SubidaDocumentoTenantTecConBackend> registro,
     IStringLocalizer<TextosInboundTenantTec> textos)
@@ -55,6 +54,10 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             (archivoUrl, error) = await GuardarPdfAsync(solicitud.Archivos, ct);
             if (archivoUrl is null)
                 return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: error);
+        }
+        catch (PresupuestoMemoriaAgotadoException)
+        {
+            return new RespuestaSubidaTec(ResultadoSubidaTec.Error, Mensaje: textos["SbServidorOcupado"]);
         }
         catch (ConversionWordPdfOcupadaException)
         {
@@ -153,16 +156,6 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         }
     }
 
-    private string MotivoPdf(string codigo) => codigo switch
-    {
-        ErroresUnirPdf.DemasiadasPaginas or ErroresUnirPdf.TotalDemasiadasPaginas =>
-            textos["SbPaginas", LimitesUnionPdf.MaximoPaginasTotales],
-        ErroresUnirPdf.DemasiadoComplejo => textos["SbComplejo"],
-        ErroresUnirPdf.DemasiadoGrande => textos["SbTotal", LimitesUnionPdf.TamanoMaximoTotalMb],
-        ErroresUnirPdf.Ilegible or ErroresUnirPdf.ConContrasena or ErroresUnirPdf.NoEsPdf => textos["SbNoConvertido"],
-        _ => throw new InvalidOperationException()
-    };
-
     private async Task<(string? Clave, string? Error)> GuardarPdfAsync(IReadOnlyList<ArchivoSubidaTec> archivos, CancellationToken ct)
     {
         if (archivos.Count == 0)
@@ -187,10 +180,8 @@ public sealed class SubidaDocumentoTenantTecConBackend(
         }
 
         byte[] pdf;
-        // Se usa el mismo factor de lectura que en el alta individual de Outbound.
         // El almacenamiento reserva por su cuenta. Antes de guardar se libera toda la reserva del lote.
-        ReservaMemoriaDocumentos? reserva = await presupuesto.ReservarAsync(total * FactorMemoriaLectura, ct);
-        try
+        using (var reserva = await presupuesto.ReservarAsync(total * FactorMemoriaLectura, ct))
         {
             var contenidos = new List<(byte[] Contenido, string NombreArchivo)>();
             for (var i = 0; i < archivos.Count; i++)
@@ -215,58 +206,24 @@ public sealed class SubidaDocumentoTenantTecConBackend(
             }
 
             using var decodificacion = ConversorArchivosPdf.ReservarDecodificacion(presupuesto, reserva, contenidos);
-            var pdfs = new List<byte[]>(contenidos.Count);
-            var paginas = 0;
-            long totalPdf = 0;
-            for (var i = 0; i < contenidos.Count; i++)
+            int? origen = null;
+            try
             {
-                var (contenido, nombre) = contenidos[i];
-                if (ConversorArchivosPdf.EsWord(nombre))
-                    contenido = await conversorWord.ConvertirAPdfAsync(contenido, ct);
-                else if (ConversorArchivosPdf.EsImagen(nombre))
-                {
-                    try
-                    {
-                        contenido = await ConversorArchivosPdf.UnificarAsync([contenidos[i]], conversorWord, ct);
-                    }
-                    catch (InvalidDataException)
-                    {
-                        return (null, Fallo(i, textos["SbNoConvertido"]));
-                    }
-                }
-
-                // Una conversión puede hacer que el lote ya no quepa en la petición al proceso aparte.
-                totalPdf += contenido.Length;
-                if (totalPdf > LimitesUnionPdf.TamanoMaximoTotalBytes)
-                    return (null, textos["SbTotal", LimitesUnionPdf.TamanoMaximoTotalMb]);
-
-                // Tanto la inspección como la unión de PDF ajenos se hacen en el proceso aparte.
-                var info = await unidor.InspeccionarAsync(contenido, ct);
-                if (info.EsFallido)
-                    return (null, Fallo(i, MotivoPdf(info.Error.Codigo)));
-                if (info.Valor.NumeroPaginas <= 0)
-                    return (null, Fallo(i, textos["SbNoConvertido"]));
-                paginas += info.Valor.NumeroPaginas;
-                if (paginas > LimitesUnionPdf.MaximoPaginasTotales)
-                    return (null, textos["SbPaginas", LimitesUnionPdf.MaximoPaginasTotales]);
-                pdfs.Add(contenido);
+                pdf = await ConversorArchivosPdf.UnificarAsync(contenidos, conversorWord,
+                    indice => origen = indice, exigirPaginas: true, ct);
             }
-
-            var unido = await unidor.UnirAsync(pdfs, ct);
-            if (unido.EsFallido)
-                return (null, MotivoPdf(unido.Error.Codigo));
-            pdf = unido.Valor.Contenido;
-        }
-        catch (EntradaPdfRetenidaException)
-        {
-            // El proceso puede seguir usando los bytes del lote.
-            EntradaPdfRetenidaException.Retener(reserva);
-            reserva = null;
-            throw;
-        }
-        finally
-        {
-            reserva?.Dispose();
+            catch (FalloConversionWordPdfException ex) when (origen is int indice
+                && ex.Motivo is MotivoFalloConversionWordPdf.Contenido or MotivoFalloConversionWordPdf.TiempoAgotado)
+            {
+                var motivo = ex.Motivo == MotivoFalloConversionWordPdf.TiempoAgotado
+                    ? textos["SbWordTiempoAgotado"] : textos["SbNoConvertido"];
+                return (null, Fallo(indice, motivo));
+            }
+            catch (Exception ex) when (origen is int indice && !ConversorArchivosPdf.EsWord(archivos[indice].NombreArchivo)
+                && ex is not (OperationCanceledException or OutOfMemoryException or PresupuestoMemoriaAgotadoException))
+            {
+                return (null, Fallo(indice, textos["SbNoConvertido"]));
+            }
         }
 
         using var flujoPdf = new MemoryStream(pdf);

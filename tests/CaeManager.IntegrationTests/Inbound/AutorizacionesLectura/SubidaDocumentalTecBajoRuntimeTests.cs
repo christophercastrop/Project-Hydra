@@ -745,11 +745,6 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         });
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
-        // El ensamblado de entrada de las pruebas no es la web: el proceso aparte que abre los PDF necesita su ruta.
-        builder.Services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.OpcionesProcesoHerramientasPdf
-        {
-            RutaEnsamblado = Path.Combine(AppContext.BaseDirectory, "CaeManager.Web.dll")
-        });
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddScoped<IClienteActivoSeleccionado, SinTenantSeleccionado>();

@@ -693,17 +693,17 @@
   <data name="SbFirma" xml:space="preserve">
     <value>El contingut no coincideix amb el format admès.</value>
   </data>
-  <data name="SbComplejo" xml:space="preserve">
-    <value>El PDF és massa complex. Prova de reduir-lo o de dividir-lo.</value>
-  </data>
   <data name="SbLongitud" xml:space="preserve">
     <value>La mida real no coincideix amb la indicada.</value>
   </data>
+  <data name="SbServidorOcupado" xml:space="preserve">
+    <value>El servidor està ocupat. Espera un moment i torna-ho a provar.</value>
+  </data>
+  <data name="SbWordTiempoAgotado" xml:space="preserve">
+    <value>S’ha esgotat el temps per convertir l’arxiu de Word. Prova de pujar-lo en PDF.</value>
+  </data>
   <data name="SbWordOcupado" xml:space="preserve">
     <value>La conversió de Word està ocupada. Torna-ho a provar d’aquí a un minut o puja l’arxiu en PDF.</value>
-  </data>
-  <data name="SbPaginas" xml:space="preserve">
-    <value>El document supera el màxim de {0} pàgines.</value>
   </data>
   <data name="SbAntesArchivo" xml:space="preserve">
     <value>Mou abans {0}</value>
