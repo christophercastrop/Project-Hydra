@@ -17,13 +17,14 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
 
 namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
 {
-    public partial class PanelParticipacionesContrato
+    public partial class PanelParticipacionesContrato : IDisposable
     {
         private enum Accion { Anadir, Retirar, Anular }
 
         [Parameter, EditorRequired] public ContratoAccesoDto Contrato { get; set; } = default!;
         [Parameter] public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; set; }
         [Parameter] public bool PuedeEscribir { get; set; }
+        [Parameter] public bool DialogoCabeceraAbierto { get; set; }
         [Parameter] public EventCallback<Guid> AlActualizar { get; set; }
 
         [Inject] private IMediator Mediator { get; set; } = default!;
@@ -43,7 +44,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private string? _aviso;
         private string? _error;
 
+        internal bool DialogoAbierto => _accion is not null;
         private bool Editable => PuedeEscribir && Contrato.EstaAbierto && Contrato.ParticipacionesCargadas;
+        private bool PuedeAbrir => Editable && !_ocupado && !DialogoAbierto && !DialogoCabeceraAbierto;
         private IEnumerable<ParticipacionContratoAccesoDto> Activas =>
             Contrato.Participaciones.Where(p => p.Estado == EstadoParticipacionContrato.Activa);
 
@@ -124,15 +127,15 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
 
         private async Task AbrirAltaAsync()
         {
-            if (!Editable || _ocupado) return;
+            if (!PuedeAbrir) return;
             var leido = Contrato;
             _ocupado = true;
             _aviso = null;
             try
             {
                 var empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
-                // La ficha se releyó mientras tanto: las opciones y el diálogo serían de la lectura anterior.
-                if (!ReferenceEquals(leido, Contrato)) return;
+                // Durante la consulta se pudo releer la ficha, desmontar el panel o abrir un diálogo de cabecera.
+                if (!ReferenceEquals(leido, _leido) || DialogoCabeceraAbierto) return;
                 var activas = Activas.Select(p => p.EmpresaContratistaId).ToHashSet();
                 _opciones = [.. empresas.Where(e => e.Id != Contrato.ClienteEmpresarialId && !activas.Contains(e.Id))];
                 if (_opciones.Count == 0)
@@ -141,20 +144,22 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                     return;
                 }
                 _empresa = string.Empty;
-                Abrir(Accion.Anadir, null);
             }
             catch (Exception)
             {
-                if (ReferenceEquals(leido, Contrato)) _aviso = Comunes["ErrorAccion"];
+                if (ReferenceEquals(leido, _leido) && !DialogoCabeceraAbierto) _aviso = Comunes["ErrorAccion"];
+                return;
             }
             finally
             {
                 _ocupado = false;
             }
+            Abrir(Accion.Anadir, null);
         }
 
         private void Abrir(Accion accion, ParticipacionContratoAccesoDto? fila)
         {
+            if (!PuedeAbrir) return;
             _accion = accion;
             _seleccion = fila;
             _fecha = accion == Accion.Retirar ? UltimaRetiradaPosible : null;
@@ -217,11 +222,18 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             }
         }
 
-        // Si la ficha se releyó durante el envío, el diálogo ya no está: el error va a un aviso que no depende de él.
+        // La relectura y el desmontaje cierran el diálogo incluso con un envío pendiente.
         private void MostrarError(string mensaje)
         {
             if (_accion is null) Toasts.Mostrar(mensaje, TonoToast.Error);
             else _error = mensaje;
+        }
+
+        public void Dispose()
+        {
+            _leido = null;
+            _accion = null;
+            GC.SuppressFinalize(this);
         }
     }
 }

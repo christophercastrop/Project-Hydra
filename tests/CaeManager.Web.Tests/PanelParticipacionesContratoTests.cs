@@ -1,9 +1,11 @@
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnadirParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.AnularParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.RetirarParticipacionContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries;
+using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerDatosDeFilasContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEmpresasContratistas;
@@ -36,7 +38,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     private readonly Mediador _mediador = new();
 
     private async Task<IRenderedComponent<ContratoAccesoDetalle>> AbrirAsync(
-        ParticipacionContratoAccesoDto[] filas, string rol = Roles.GestorCae, bool abierto = true)
+        ParticipacionContratoAccesoDto[] filas, string rol = Roles.GestorCae, bool abierto = true, bool vinculado = false)
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.ConRolDeEscritura(rol);
@@ -52,7 +54,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
 
         _mediador.Contrato = new ContratoAccesoDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), _primera.EmpresaContratistaId,
             _primera.FechaAlta, null, abierto ? null : _hoy, abierto, abierto, null, Guid.NewGuid(),
-            abierto ? EstadoContratoAcceso.Activo : EstadoContratoAcceso.Finalizado, null, null, null, null, null, null, filas);
+            abierto ? EstadoContratoAcceso.Activo : EstadoContratoAcceso.Finalizado, null, null, null, null, null, null, filas, Vinculado: vinculado);
         _mediador.NombresPorParticipacion[_primera.Id] = "Montajes";
         _mediador.Opciones = [
             new(_primera.EmpresaContratistaId, "Montajes", "B12345674"),
@@ -114,6 +116,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         var cut = await AbrirAsync([_primera]);
         _mediador.Espera = (typeof(ObtenerEmpresasContratistasQuery), new TaskCompletionSource());
         var pulsado = PulsarAsync(cut, "Añadir Participación");
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerEmpresasContratistasQuery>().Should().ContainSingle());
         Releer(cut);
         _mediador.Espera.Value.Fin.SetResult();
         await pulsado;
@@ -123,6 +126,39 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         _mediador.Espera = null;
         await PulsarAsync(cut, "Añadir Participación");
         cut.FindAll(".modal-pie").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Si_se_pide_finalizar_mientras_llegan_las_opciones_el_alta_no_abre_otro_dialogo()
+    {
+        var cut = await AbrirAsync([_primera]);
+        _mediador.Espera = (typeof(ObtenerEmpresasContratistasQuery), new TaskCompletionSource());
+        var alta = PulsarAsync(cut, "Añadir Participación");
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerEmpresasContratistasQuery>().Should().ContainSingle());
+        await PulsarAsync(cut, "Finalizar", ".cabecera-identidad-acciones");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Finalizar contrato");
+        _mediador.Espera.Value.Fin.SetResult();
+        await alta;
+
+        cut.FindAll("[role=dialog]").Should().ContainSingle().Which.TextContent.Should().Contain("Finalizar contrato");
+        _mediador.Espera = null;
+        await PulsarAsync(cut, "Añadir Participación");
+        _mediador.Enviadas.OfType<ObtenerEmpresasContratistasQuery>().Should().ContainSingle();
+        await PulsarAsync(cut, "Cancelar", ".modal-pie");
+        await PulsarAsync(cut, "Añadir Participación");
+        cut.FindAll("[role=dialog]").Should().ContainSingle().Which.TextContent.Should().Contain("Añadir Participación");
+    }
+
+    [Theory]
+    [InlineData("Finalizar")]
+    [InlineData("Editar")]
+    public async Task Una_pulsacion_de_cabecera_no_abre_otro_dialogo_sobre_el_alta(string accion)
+    {
+        var cut = await AbrirAsync([_primera]);
+        await PulsarAsync(cut, "Añadir Participación");
+        await PulsarAsync(cut, accion, ".cabecera-identidad-acciones");
+
+        cut.FindAll("[role=dialog]").Should().ContainSingle().Which.TextContent.Should().Contain("Añadir Participación");
     }
 
     [Fact]
@@ -145,10 +181,38 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         _mediador.ResultadoSalida = Result.Fallo(Error.Crear("Prueba.Rechazo", "La retirada no es posible."));
         _mediador.Espera = (typeof(RetirarParticipacionContratoAccesoCommand), new TaskCompletionSource());
         var pulsado = PulsarAsync(cut, "Retirar Participación", ".modal-pie");
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<RetirarParticipacionContratoAccesoCommand>().Should().ContainSingle());
         Releer(cut);
         _mediador.Espera.Value.Fin.SetResult();
         await pulsado;
 
+        Services.GetRequiredService<ToastService>().Mensajes.Should()
+            .ContainSingle(m => m.Mensaje == "La retirada no es posible." && m.Tono == TonoToast.Error);
+    }
+
+    [Fact]
+    public async Task Si_falla_la_recarga_y_se_desmonta_el_panel_el_rechazo_se_avisa_una_sola_vez()
+    {
+        var cut = await AbrirAsync([_primera, _segunda], vinculado: true);
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Trabajadores")).ClickAsync(new MouseEventArgs());
+        var lectura = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mediador.Espera = (typeof(ObtenerContratoAccesoPorIdQuery), lectura);
+        var recarga = PulsarAsync(cut, "Actualizar la lista", "[data-pieza=asignaciones]");
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().HaveCount(2));
+
+        await cut.FindAll("[role=tab]").Single(t => t.TextContent.Contains("Participaciones")).ClickAsync(new MouseEventArgs());
+        await PulsarAsync(cut, "Retirar Participación", $"{Panel} tbody tr:first-child");
+        _mediador.ResultadoSalida = Result.Fallo(Error.Crear("Prueba.Rechazo", "La retirada no es posible."));
+        _mediador.Espera = (typeof(RetirarParticipacionContratoAccesoCommand), new TaskCompletionSource());
+        var retirada = PulsarAsync(cut, "Retirar Participación", ".modal-pie");
+        cut.WaitForAssertion(() => _mediador.Enviadas.OfType<RetirarParticipacionContratoAccesoCommand>().Should().ContainSingle());
+        lectura.SetException(new InvalidOperationException());
+        await recarga;
+        cut.Markup.Should().Contain("No se pudieron cargar los contratos de acceso");
+        cut.FindComponents<PanelParticipacionesContrato>().Should().BeEmpty();
+
+        _mediador.Espera.Value.Fin.SetResult();
+        await retirada;
         Services.GetRequiredService<ToastService>().Mensajes.Should()
             .ContainSingle(m => m.Mensaje == "La retirada no es posible." && m.Tono == TonoToast.Error);
     }
@@ -324,6 +388,8 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
             object? respuesta = request switch
             {
                 ObtenerContratoAccesoPorIdQuery q when q.Id == Contrato.Id => Contrato,
+                ObtenerAsignacionesContratoAccesoQuery => Array.Empty<AsignacionContratoAccesoDto>(),
+                ObtenerCredencialesContratoAccesoQuery => new CredencialesContratoDto(true, DateTime.UnixEpoch, []),
                 ObtenerDatosDeFilasContratoAccesoQuery when SinDatos => Array.Empty<DatosFilaContratoAccesoDto>(),
                 ObtenerDatosDeFilasContratoAccesoQuery { IncluirNombresDeParticipaciones: true } => new DatosFilaContratoAccesoDto[]
                 {

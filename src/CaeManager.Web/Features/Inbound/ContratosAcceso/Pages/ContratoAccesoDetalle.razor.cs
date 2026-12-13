@@ -79,6 +79,7 @@ public partial class ContratoAccesoDetalle
     private bool _editandoCondiciones;
     private bool _editarYaAbierto;
     private AccionContrato _accion = AccionContrato.Ninguna;
+    private PanelParticipacionesContrato? _participaciones;
     private bool _enProgreso;
     private string? _errorAccion;
     private Guid _idCargado;
@@ -93,6 +94,9 @@ public partial class ContratoAccesoDetalle
         [new BreadcrumbElemento(Textos["TituloPagina"]), new BreadcrumbElemento(_fila?.CentroNombre ?? "…")];
 
     private EstadoContratoAcceso? Estado => _fila?.Contrato.Estado;
+
+    private bool DialogoCabeceraAbierto => _accion != AccionContrato.Ninguna || _renovando || _vinculando || _editandoCondiciones;
+    private bool PuedeAbrirDialogo => !DialogoCabeceraAbierto && _participaciones?.DialogoAbierto != true;
 
     private bool Vinculado => _fila?.Contrato.Vinculado == true;
 
@@ -274,7 +278,7 @@ public partial class ContratoAccesoDetalle
             }).ToArray();
 
             // ?editar=true solo abre la edición a quien puede escribir: la autoridad es la del Command, pero la pantalla no ofrece lo que no puede ejecutar.
-            if (Editar == true && !_editarYaAbierto && PuedeEditarCondiciones && _puedeEscribir)
+            if (Editar == true && !_editarYaAbierto && PuedeEditarCondiciones && _puedeEscribir && PuedeAbrirDialogo)
             {
                 _editarYaAbierto = true;
                 _editandoCondiciones = true;
@@ -331,6 +335,7 @@ public partial class ContratoAccesoDetalle
 
     private void AccionPrincipal()
     {
+        if (!PuedeAbrirDialogo) return;
         if (PuedeVincular)
             _vinculando = true;
         else
@@ -378,6 +383,7 @@ public partial class ContratoAccesoDetalle
 
     private void PedirAccion(AccionContrato accion)
     {
+        if (!PuedeAbrirDialogo) return;
         _errorAccion = null;
         _accion = accion;
     }
