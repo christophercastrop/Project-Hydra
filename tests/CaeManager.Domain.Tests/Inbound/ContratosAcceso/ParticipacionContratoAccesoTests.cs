@@ -64,7 +64,7 @@ public class ParticipacionContratoAccesoTests
         var version = contrato.Version;
         var finAnterior = contrato.FechaFin;
 
-        var acortar = () => contrato.Actualizar(Inicio.AddDays(9), "Cambio", Usuario, Ahora.AddDays(15));
+        var acortar = () => contrato.Actualizar(Inicio.AddDays(9), CambioNotasContrato.Fijar("Cambio"), Usuario, Ahora.AddDays(15));
 
         var rechazo = acortar.Should().Throw<ParticipacionPosteriorAlNuevoFinException>().Which;
         rechazo.ParticipacionId.Should().Be(posterior.Id);
@@ -75,7 +75,7 @@ public class ParticipacionContratoAccesoTests
         contrato.HistorialVigencia.Should().BeEmpty();
         contrato.Version.Should().Be(version);
 
-        contrato.Actualizar(alta, "Cambio", Usuario, Ahora.AddDays(15));
+        contrato.Actualizar(alta, CambioNotasContrato.Fijar("Cambio"), Usuario, Ahora.AddDays(15));
         contrato.FechaFin.Should().Be(alta);
         contrato.HistorialVigencia.Should().ContainSingle();
     }
@@ -92,7 +92,7 @@ public class ParticipacionContratoAccesoTests
         else
             contrato.RetirarParticipacionPorId(posterior.Id, Inicio.AddDays(21), Usuario, Ahora.AddDays(15));
 
-        contrato.Actualizar(Inicio.AddDays(9), null, Usuario, Ahora.AddDays(15));
+        contrato.Actualizar(Inicio.AddDays(9), CambioNotasContrato.Conservar, Usuario, Ahora.AddDays(15));
 
         contrato.FechaFin.Should().Be(Inicio.AddDays(9));
     }

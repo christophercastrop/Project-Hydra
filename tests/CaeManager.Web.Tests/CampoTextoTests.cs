@@ -1,6 +1,7 @@
 using Bunit;
 using CaeManager.Web.Components.DesignSystem;
 using FluentAssertions;
+using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web;
 using System.Diagnostics;
 
@@ -20,6 +21,92 @@ namespace CaeManager.Web.Tests;
 /// </summary>
 public class CampoTextoTests : BunitContext
 {
+    // El HTML de bUnit puede seguir diciendo «Borrador» aunque el navegador muestre
+    // «Borrador2». La clave del elemento revela si Blazor lo sustituye de verdad.
+#pragma warning disable BL0006
+    private object ClaveDelInput(IRenderedComponent<CampoTexto> cut)
+    {
+        var marcos = ClavesDeRender.MarcosActuales(this, cut.ComponentId);
+        return marcos.Array.Take(marcos.Count).Single(marco =>
+            marco.FrameType == RenderTreeFrameType.Element && marco.ElementName == "input").ElementKey
+            ?? throw new InvalidOperationException("El input de CampoTexto ha perdido su clave.");
+    }
+#pragma warning restore BL0006
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Al_habilitar_tras_descartar_una_pulsacion_se_repone_el_mismo_Valor_sin_notificarla(
+        bool llegaAntesDeDeshabilitar)
+    {
+        var cambios = new List<string>();
+        var cut = Render<CampoTexto>(p => p
+            .Add(x => x.Valor, "Borrador")
+            .Add(x => x.ValorChanged, v => cambios.Add(v)));
+        var clave = ClaveDelInput(cut);
+
+        if (llegaAntesDeDeshabilitar)
+        {
+            // En el mismo turno del Dispatcher, antes de que pueda reanudarse el debounce.
+            await cut.InvokeAsync(async () =>
+            {
+                var pendiente = cut.Find("input").InputAsync("Borrador2");
+                cut.Render(p => p.Add(x => x.Deshabilitado, true));
+                await pendiente;
+            });
+        }
+        else
+        {
+            cut.Render(p => p.Add(x => x.Deshabilitado, true));
+            var input = cut.Find("input");
+            input.RemoveAttribute("disabled"); // El navegador aún no había recibido disabled al teclear.
+            await input.InputAsync("Borrador2");
+        }
+        cut.Render(p => p.Add(x => x.Deshabilitado, false).Add(x => x.Valor, "Borrador"));
+
+        var claveRestaurada = ClaveDelInput(cut);
+        claveRestaurada.Should().NotBe(clave);
+        cut.Find("input").GetAttribute("value").Should().Be("Borrador");
+        await cut.Find("input").BlurAsync(new FocusEventArgs());
+        cambios.Should().BeEmpty();
+        cut.Render(p => p.Add(x => x.Valor, "Borrador"));
+        ClaveDelInput(cut).Should().Be(claveRestaurada, "el descarte solo se corrige una vez");
+    }
+
+    [Fact]
+    public async Task Sin_descarte_se_conserva_el_input_al_confirmar_el_valor_y_al_volver_a_habilitar()
+    {
+        var cut = Render<CampoTexto>();
+        var clave = ClaveDelInput(cut);
+        await cut.Find("input").InputAsync("Borrador");
+        cut.Render(p => p.Add(x => x.Valor, "Borrador"));
+        ClaveDelInput(cut).Should().Be(clave);
+
+        cut.Render(p => p.Add(x => x.Deshabilitado, true));
+        ClaveDelInput(cut).Should().Be(clave);
+        cut.Render(p => p.Add(x => x.Deshabilitado, false));
+        ClaveDelInput(cut).Should().Be(clave);
+    }
+
+    [Theory]
+    [InlineData("")] // Blazor ya tenía este valor en su árbol antes de teclear.
+    [InlineData("Corregido")]
+    public async Task Si_el_padre_sustituye_el_texto_notificado_se_recrea_el_input_con_su_valor(string nuevoValor)
+    {
+        var cambios = new List<string>();
+        var cut = Render<CampoTexto>(p => p.Add(x => x.ValorChanged, v => cambios.Add(v)));
+        await cut.Find("input").InputAsync("Borrador");
+        cut.Render(p => p.Add(x => x.Valor, "Borrador"));
+        var clave = ClaveDelInput(cut);
+
+        cut.Render(p => p.Add(x => x.Valor, nuevoValor));
+
+        ClaveDelInput(cut).Should().NotBe(clave);
+        cut.Find("input").GetAttribute("value").Should().Be(nuevoValor);
+        await cut.Find("input").BlurAsync(new FocusEventArgs());
+        cambios.Should().Equal("Borrador");
+    }
+
     [Fact]
     public async Task Escribir_no_dispara_ValorChanged_antes_de_que_termine_el_debounce()
     {

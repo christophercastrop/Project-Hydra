@@ -30,7 +30,7 @@ namespace CaeManager.Application.Common;
 /// <b>Escritura.</b> Esta política no concede escribir. Quien guarda la nota pasa por <c>AutorizacionEscrituraBehavior</c>
 /// y por el alcance de gestión de cada handler; una Sesión de solo lectura (<c>SoporteLectura</c>) lee y no escribe.
 /// Al revés sí limita: quien no lee un dato protegido por esta política no lo cambia a ciegas, y <c>EditarFichaTrabajadorCommand</c>,
-/// <c>GuardarContactoAgendaCommand</c> y <c>FijarNotaContactoAgendaCommand</c> lo comprueban aquí.
+/// <c>GuardarContactoAgendaCommand</c>, <c>FijarNotaContactoAgendaCommand</c> y <c>ActualizarContratoAccesoCommand</c> lo comprueban aquí.
 /// </para>
 /// </summary>
 public interface IPoliticaNotaInterna
