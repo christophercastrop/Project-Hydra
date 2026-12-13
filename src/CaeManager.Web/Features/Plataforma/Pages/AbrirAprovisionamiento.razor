@@ -45,7 +45,8 @@
             </CampoSelect>
             @if (Elegida(opciones) is { } elegida)
             {
-                <form @key="Clave(elegida)" method="post" action="/cuenta/soporte/abrir">
+                var claves = new ClavesDeHermanos();
+                <form @key="claves.De(Clave(elegida))" method="post" action="/cuenta/soporte/abrir">
                     <input type="hidden" name="@token.FormFieldName" value="@token.Value" />
                     <input type="hidden" name="returnUrl" value="/plataforma/abrir-aprovisionamiento" />
                     <input type="hidden" name="concesionPrivilegioId" value="@elegida.ConcesionId" />
