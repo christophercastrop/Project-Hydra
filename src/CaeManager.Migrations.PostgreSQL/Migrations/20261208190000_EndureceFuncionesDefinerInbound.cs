@@ -7,8 +7,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 {
     /// <summary>
     /// Endurece las funciones <c>SECURITY DEFINER</c> de Inbound que leen o escriben datos entre Tenants (DECISION_LOG del
-    /// 2026-12-08, «Funciones SQL de Inbound entre Tenants»: solo endurecer). La aplicación comprueba la capacidad y el ámbito
-    /// efectivo. Con papel Inbound en una petición Inbound (Q25), la cartera Inbound determina solo la cola por defecto.
+    /// 2026-12-08, «Funciones SQL de Inbound entre Tenants»: solo endurecer). La base no conoce el ámbito efectivo del actor.
+    /// Solo la aplicación comprueba la capacidad y el ámbito efectivo antes de llamar a estas funciones. Con papel Inbound
+    /// en una petición Inbound (Q25), la cartera Inbound determina la cola por defecto sin limitar el ámbito efectivo.
     /// Ninguna firma, lenguaje, volatilidad, <c>search_path</c> ni propietario cambia; el comportamiento visible tampoco,
     /// porque los handlers ya descartaban lo que ahora descarta la base.
     /// <list type="bullet">
