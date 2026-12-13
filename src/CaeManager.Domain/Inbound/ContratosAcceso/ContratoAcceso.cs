@@ -605,8 +605,8 @@ public class ContratoAcceso : EntidadBase, IAccionAuditoriaPropia, IPropiedadesS
     /// 2b3 por la participación vigente, y desde la parte 2c1 también la aptitud y la comprobación de credencial
     /// (<see cref="ParticipacionVigenteDe"/>), así que retirar o anular la participación cierra esa lectura y ese acceso
     /// aunque esta columna siga vinculada. El universo de contratos del informe de cumplimiento también sale de la
-    /// participación (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>), aunque su recuento aún no separa por Tenant TEC
-    /// (#116). Los demás lectores de Application siguen decidiendo por esta columna.
+    /// participación (<c>ValoradorRequisitoInbound.ContratosQueCuentanAsync</c>), igual que su recuento,
+    /// que separa por Tenant TEC. Los demás lectores de Application siguen decidiendo por esta columna.
     /// </para>
     /// </summary>
     public void VincularTenantContratista(Guid tenantContratistaId)

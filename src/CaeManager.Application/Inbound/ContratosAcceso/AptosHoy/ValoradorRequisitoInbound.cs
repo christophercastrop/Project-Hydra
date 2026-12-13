@@ -126,8 +126,8 @@ internal sealed class ExigenciasDelCentro(
 /// comparten <see cref="EvaluadorAptitudInbound"/> («Aptos hoy» y la portería) y el informe de cumplimiento, de modo que ninguno
 /// tiene un segundo criterio. Se extrajo del Evaluador sin cambiar ninguna regla (IN-53a); después, IN-44 (parte 2c1) le añadió la
 /// regla de qué contratos cuentan por participación, B-15a la resolución por capas y B-15b la resolución completa (Actividades y
-/// riesgos Validados del contrato, país de la Empresa contratista y ajustes «Modificar» e «Incluir»). El informe todavía no separa el recuento
-/// por Tenant TEC (#116).
+/// riesgos Validados del contrato, país de la Empresa contratista y ajustes «Modificar» e «Incluir»). El informe cuenta por participación
+/// vigente y Tenant TEC, como la aptitud.
 /// El simulador «qué se le pedirá» (IN-08, <see cref="QueSeLePedira.ObtenerQueSeLePediraInboundQuery"/>) lee de aquí la misma
 /// resolución (<see cref="ExigenciasDelCentro.Pedidos"/>), también para un contrato que todavía no existe
 /// (<see cref="ExigidosDeUnContratoHipoteticoAsync"/>), sin recortar a lo que bloquea el acceso.
