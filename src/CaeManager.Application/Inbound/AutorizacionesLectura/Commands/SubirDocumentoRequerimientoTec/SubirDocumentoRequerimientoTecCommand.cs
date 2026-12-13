@@ -48,7 +48,8 @@ namespace CaeManager.Application.Inbound.AutorizacionesLectura.Commands.SubirDoc
 /// <b>Crear o renovar.</b> Si el sujeto ya tiene un documento vigente hoy propio de ese tipo, se renueva el efectivo
 /// (<see cref="RenovarDocumentoCommand"/>, que lo sustituye y lo saca del alcance); si no, se crea
 /// (<see cref="CrearDocumentoCommand"/>). Los dos pasan por su propio pipeline: alcance, firma del archivo, acreditaciones
-/// y Gestión automática son los del alta normal. <paramref name="ArchivoUrl"/> es la clave de un PDF ya almacenado.
+/// y Gestión automática son los del alta normal. <paramref name="ArchivoUrl"/> debe ser la clave de un PDF ya almacenado
+/// que no esté referenciado por ningún Documento visible en el Tenant propietario, ni siquiera el que se renueva.
 /// </para>
 ///
 /// <para>
@@ -108,6 +109,10 @@ public class SubirDocumentoRequerimientoTecCommandValidator : AbstractValidator<
 
 public static class SubirDocumentoRequerimientoTecErrores
 {
+    public static readonly Error ArchivoYaUtilizado = Error.Crear(
+        "RequerimientoTec.ArchivoYaUtilizado",
+        "Este archivo ya está en uso. Vuelve a subir el PDF.");
+
     public static readonly Error RequisitoNoEncontrado = Error.Crear(
         "RequerimientoTec.RequisitoNoEncontrado",
         "Este requisito ya no se pide: el contrato de acceso no está activo o el requisito ha cambiado. Vuelve a cargar la lista.");
@@ -283,6 +288,11 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
             return tipo;
 
         var vigente = await DocumentoVigenteAsync(tipo.Valor, request, cancellationToken);
+        // También cuentan el historial y los demás sujetos. Con la propia clave vigente, RenovarDocumento
+        // corregiría fechas en vez de crear una versión. El reintento ya comprobó antes el Id reservado.
+        if (await documentosContext.Documentos.AnyAsync(d => d.ArchivoUrl == request.ArchivoUrl, cancellationToken))
+            return Result.Fallo<Guid>(SubirDocumentoRequerimientoTecErrores.ArchivoYaUtilizado);
+
         return vigente is { } anterior
             ? await mediator.Send(
                 Renovacion(anterior.Id, anterior.Version, request) with { DocumentoIdReservado = reservado, DifierePublicacion = true }, cancellationToken)

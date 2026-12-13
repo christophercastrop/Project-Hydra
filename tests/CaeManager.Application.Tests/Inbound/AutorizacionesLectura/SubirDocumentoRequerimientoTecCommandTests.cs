@@ -413,6 +413,30 @@ public class SubirDocumentoRequerimientoTecCommandTests
         renovacion.FechaEmision.Should().Be(_hoy.AddDays(-1));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task La_clave_del_PDF_de_otro_Trabajador_no_sirve_para_alta_ni_renovacion(bool renovacion)
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var subida = Subida(requisito, _asignado.Id);
+        var vigencia = VigenciaDocumento.VenceEl(_hoy.AddMonths(1));
+        _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+            _noAsignado.Id, _formacion.Id, _hoy.AddMonths(-2), vigencia, subida.ArchivoUrl));
+        if (renovacion)
+            _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+                _asignado.Id, _formacion.Id, _hoy.AddMonths(-2), vigencia, "clave-propia"));
+        var (handler, mediador, _) = Montar();
+
+        var resultado = await handler.Handle(subida, CancellationToken.None);
+
+        resultado.Error.Codigo.Should().Be("RequerimientoTec.ArchivoYaUtilizado");
+        mediador.Enviados.Should().BeEmpty();
+        mediador.Publicados.Should().BeEmpty();
+        _senalizador.Senaladas.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Tras_crear_el_documento_emite_una_senal_con_el_id_creado()
     {
@@ -729,6 +753,24 @@ public class SubirDocumentoRequerimientoTecCommandTests
         mediador.Enviados.Should().HaveCount(confirmado ? 1 : 2);
         mediador.Publicados.Should().Equal([reservado]);
         _senalizador.Senaladas.Should().Equal([reservado]);
+    }
+
+    [Fact]
+    public async Task El_reintento_no_confunde_la_clave_adoptada_por_otro_Documento_con_el_Id_reservado()
+    {
+        var requisito = Requisito("Formación en altura");
+        Asignar(_asignado);
+        var subida = Subida(requisito, _asignado.Id);
+        var (handler, mediador, _) = Montar();
+        _bloqueo.EntreIntentos = () => _documentos.ListaDocumentos.Add(Documento.DeTrabajador(
+            _noAsignado.Id, _formacion.Id, _hoy, VigenciaDocumento.VenceEl(_hoy.AddMonths(1)), subida.ArchivoUrl));
+
+        var subir = () => handler.Handle(subida, CancellationToken.None);
+
+        await subir.Should().ThrowAsync<ConfirmacionSubidaTecInciertaException>();
+        mediador.Enviados.Should().ContainSingle();
+        mediador.Publicados.Should().BeEmpty();
+        _senalizador.Senaladas.Should().BeEmpty();
     }
 
     [Fact]
