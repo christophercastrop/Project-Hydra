@@ -1,4 +1,6 @@
 @namespace CaeManager.Web.Features.Inbound.Validacion.Components
+@using CaeManager.Web.Features.Inbound.Validacion.Recursos
+@inject Microsoft.Extensions.Localization.IStringLocalizer<TextosValidacionInbound> TextosValidacion
 @implements IDisposable
 @* Aviso con «Deshacer (10 s)» que sigue a cada veredicto (tarjeta 8) y a la validación en lote (tarjeta 10). El plazo lo
    cuenta la pantalla; quien lo hace valer es el servidor (B-22): pasado el plazo, rechaza el Deshacer. El aviso a la Empresa
@@ -11,7 +13,7 @@
             <span class="avd-detalle">@Detalle</span>
         }
     </div>
-    <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@(_restan <= 0 || _hecho)" OnClick="DeshacerAsync">Deshacer (@_restan s)</Boton>
+    <Boton Variante="VarianteBoton.Fantasma" Deshabilitado="@(_restan <= 0 || _hecho)" OnClick="DeshacerAsync">@TextosValidacion["DeshacerSegundos", _restan]</Boton>
 </div>
 
 @code {
