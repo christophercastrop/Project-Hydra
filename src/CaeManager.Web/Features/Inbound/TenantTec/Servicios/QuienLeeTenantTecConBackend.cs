@@ -113,26 +113,27 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
         if (panorama is not { TieneCuentaPropiaAdministradora: true, Registro: { } registro })
             return null;
 
-        var documentos = registro.Documentos
-            .GroupBy(d => new
-            {
-                Documento = d.FechaEmision is { } fecha ? $"{d.Tipo} · {PresentacionTenantTec.Fecha(fecha)}"
-                    : textos["QlDocumentoNoDisponible"].Value,
-                TitularDocumento = d.TitularDocumento ?? textos["QlTitularNoDisponible"].Value,
-            })
-            .SelectMany(grupo => grupo.Select((d, indice) => new
-            {
-                d.DocumentoId,
-                Rotulo = grupo.Count() == 1 ? grupo.Key.Documento : textos["QlLecturaOrdinal", grupo.Key.Documento, indice + 1].Value,
-                grupo.Key.TitularDocumento,
-            }))
-            .ToDictionary(d => d.DocumentoId);
-        var opciones = documentos.ToDictionary(d => d.Key, d => $"{d.Value.Rotulo} · {d.Value.TitularDocumento}");
+        var documentos = registro.Documentos.ToDictionary(d => d.DocumentoId, d => (
+            Rotulo: d.FechaEmision is { } fecha ? $"{d.Tipo} · {PresentacionTenantTec.Fecha(fecha)}"
+                : textos["QlDocumentoNoDisponible"].Value,
+            TitularDocumento: d.TitularDocumento ?? textos["QlTitularNoDisponible"].Value));
+
+        // El ordinal distingue documentos en el conjunto completo, aunque el filtro deje solo uno.
+        var opciones = filtro.IncluirOpciones
+            ? new OrderedDictionary<Guid, OpcionDocumentoTec>(documentos.GroupBy(d => d.Value)
+                .SelectMany(grupo => grupo.OrderBy(d => d.Key).Select((d, indice) =>
+                {
+                    int? ordinal = grupo.Count() == 1 ? null : indice + 1;
+                    var rotulo = ordinal is null ? d.Value.Rotulo : textos["QlLecturaOrdinal", d.Value.Rotulo, ordinal.Value].Value;
+                    return KeyValuePair.Create(d.Key, new OpcionDocumentoTec($"{rotulo} · {d.Value.TitularDocumento}", ordinal));
+                }))
+                .OrderBy(d => d.Value.Texto, StringComparer.CurrentCulture).ThenBy(d => d.Key))
+            : new OrderedDictionary<Guid, OpcionDocumentoTec>();
         var fechas = FechasVisibles(registro.Aperturas.Select(a => (DateTime?)a.MomentoUtc), mostrarHora: true);
         var filas = registro.Aperturas.Select(a =>
         {
             var documento = documentos[a.DocumentoId];
-            return new AperturaTec(fechas[a.MomentoUtc], documento.Rotulo, documento.TitularDocumento);
+            return new AperturaTec(a.DocumentoId, fechas[a.MomentoUtc], documento.Rotulo, documento.TitularDocumento);
         }).ToList();
         return new RegistroLecturaTec(opciones, filas, registro.Siguiente);
     }

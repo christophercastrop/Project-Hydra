@@ -348,15 +348,18 @@ public class ConsentimientoLecturaHandlersTests
         (await Quien(usuario, new AutorizacionInbound(usuario)).Handle(registro, default)).Should().BeNull();
     }
 
-    [Fact]
-    public async Task El_registro_exige_cuenta_propia_vigente_y_un_Tenant_lector_del_panorama()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_registro_exige_cuenta_propia_vigente_y_un_Tenant_lector_del_panorama(bool incluirOpciones)
     {
         var usuario = Admin();
         var degradada = new UsuarioConPapel(Guid.NewGuid(), Administrador, PapelActivo.TenantDeOrigen, _tenantPropio);
-        var registro = new ObtenerQuienLeeQuery { Registro = new FiltroAperturas(_tenantTce) };
+        var filtro = new FiltroAperturas(_tenantTce, IncluirOpciones: incluirOpciones);
+        var registro = new ObtenerQuienLeeQuery { Registro = filtro };
         (await Quien(degradada, new AutorizacionInbound(degradada)).Handle(registro, default)).Should().BeNull();
         var consulta = Quien(usuario, new AutorizacionInbound(usuario));
-        (await consulta.Handle(registro with { Registro = new FiltroAperturas(_otroTce) }, default)).Should().BeNull();
+        (await consulta.Handle(registro with { Registro = filtro with { TenantLectorId = _otroTce } }, default)).Should().BeNull();
         (await consulta.Handle(new ObtenerQuienLeeQuery(), default))!.Registro.Should().BeNull();
         (await consulta.Handle(registro, default))!.Registro!.Aperturas.Should().BeEmpty();
     }
@@ -395,8 +398,10 @@ public class ConsentimientoLecturaHandlersTests
         var primera = (await consulta.Handle(new ObtenerQuienLeeQuery { Registro = filtro }, default))!.Registro!;
         primera.Documentos.Select(d => d.DocumentoId).Should().BeEquivalentTo([documento, otroDocumento]);
         primera.Siguiente.Should().NotBeNull();
-        var siguiente = new ObtenerQuienLeeQuery { Registro = filtro with { DespuesDe = primera.Siguiente } };
+        var siguiente = new ObtenerQuienLeeQuery { Registro = filtro with { DespuesDe = primera.Siguiente, IncluirOpciones = false } };
         var segunda = (await consulta.Handle(siguiente, default))!.Registro!;
+        _lector.LlamadasParticipacion.Should().Be(1, "solo la primera petición calcula el panorama");
+        segunda.Documentos.Select(d => d.DocumentoId).Should().Equal(documento);
         segunda.Siguiente.Should().BeNull();
         primera.Aperturas.Concat(segunda.Aperturas).Select(a => a.AccesoId).Should().Equal(empates.Prepend(ultimo));
     }

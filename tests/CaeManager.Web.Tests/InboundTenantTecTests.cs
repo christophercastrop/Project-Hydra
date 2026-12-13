@@ -1077,7 +1077,7 @@ public sealed class InboundTenantTecTests : BunitContext
         var doble = new QuienLeeDoble(Panorama())
         {
             ConsultarRegistro = _ => pendiente.Task.IsCompleted
-                ? Task.FromResult<RegistroLecturaTec?>(new RegistroLecturaTec(new Dictionary<Guid, string>(), [], null))
+                ? Task.FromResult<RegistroLecturaTec?>(new RegistroLecturaTec(new Dictionary<Guid, OpcionDocumentoTec>(), [], null))
                 : pendiente.Task,
         };
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
@@ -1109,8 +1109,8 @@ public sealed class InboundTenantTecTests : BunitContext
     }
 
     private static RegistroLecturaTec PaginaRegistro(string tipo, CursorAperturas? siguiente = null) =>
-        new(new Dictionary<Guid, string> { [DocumentoRegistroId] = $"{tipo} · Ana Pérez" },
-            [new AperturaTec("12/11/2026 · 09:30", tipo, "Ana Pérez")], siguiente);
+        new(new Dictionary<Guid, OpcionDocumentoTec> { [DocumentoRegistroId] = new($"{tipo} · Ana Pérez") },
+            [new AperturaTec(DocumentoRegistroId, "12/11/2026 · 09:30", tipo, "Ana Pérez")], siguiente);
 
     [Fact]
     public async Task QuienLee_conserva_el_campo_de_fecha_durante_la_carga_y_descarta_la_respuesta_anterior()
@@ -1146,17 +1146,18 @@ public sealed class InboundTenantTecTests : BunitContext
         }
         IdDesde().Should().Be(inicial);
         cut.Find("[role=dialog] tbody").TextContent.Should().Contain("Reciente").And.NotContain("Antigua");
-        cut.Find("[role=dialog] select").TextContent.Should().Contain("Reciente").And.NotContain("Antigua");
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Inicial").And.NotContain("Antigua");
     }
 
     [Fact]
     public void QuienLee_tras_un_error_conserva_los_filtros_y_reintenta_la_misma_consulta()
     {
         var fallar = false;
+        var tipo = "Seguro";
         var doble = new QuienLeeDoble(Panorama())
         {
             ConsultarRegistro = _ => fallar ? throw new InvalidOperationException("Fallo de la consulta")
-                : Task.FromResult<RegistroLecturaTec?>(PaginaRegistro("Seguro")),
+                : Task.FromResult<RegistroLecturaTec?>(PaginaRegistro(tipo)),
         };
         var cut = AbrirRegistro(doble);
         cut.Find("[role=dialog] select").Change(DocumentoRegistroId.ToString());
@@ -1168,9 +1169,12 @@ public sealed class InboundTenantTecTests : BunitContext
         cut.FindAll("[role=dialog] tbody").Should().BeEmpty();
         BotonDelDialogo(cut, "Siguiente").HasAttribute("disabled").Should().BeTrue();
         fallar = false;
+        tipo = "Seguro actualizado";
         BotonDelDialogo(cut, "Reintentar").Click();
+        cut.Find("[role=dialog] select").TextContent.Should().Contain(tipo);
         doble.Consultas.Should().HaveCount(4);
-        doble.Consultas[^1].Should().Be(doble.Consultas[^2]);
+        doble.Consultas[^2].IncluirOpciones.Should().BeFalse();
+        doble.Consultas[^1].Should().Be(doble.Consultas[^2] with { IncluirOpciones = true });
         doble.Consultas[^1].DocumentoId.Should().Be(DocumentoRegistroId);
         doble.Consultas[^1].Desde.Should().Be(new DateOnly(2026, 11, 10));
         cut.Find("[role=dialog] tbody").TextContent.Should().Contain("Seguro");
@@ -1223,30 +1227,36 @@ public sealed class InboundTenantTecTests : BunitContext
     {
         var cursor = new CursorAperturas(DateTime.UtcNow, Guid.NewGuid());
         var documento = Guid.NewGuid();
-        var opciones = new Dictionary<Guid, string> { [documento] = "Seguro" };
+        var opciones = new Dictionary<Guid, OpcionDocumentoTec> { [documento] = new("Seguro · n.º 2", 2) };
         var doble = new QuienLeeDoble(Panorama())
         {
-            ConsultarRegistro = filtro => Task.FromResult<RegistroLecturaTec?>(filtro.DespuesDe is null
-                ? new RegistroLecturaTec(opciones, [new AperturaTec("12/11/2026 · 11:10", "Seguro", "Empresa propia")], cursor)
-                : new RegistroLecturaTec(opciones, [new AperturaTec("12/11/2026 · 09:30", "Seguro", "Empresa propia")], null)),
+            ConsultarRegistro = filtro => Task.FromResult<RegistroLecturaTec?>(new RegistroLecturaTec(
+                filtro.IncluirOpciones ? opciones : new Dictionary<Guid, OpcionDocumentoTec>(),
+                [new AperturaTec(documento, filtro.DespuesDe is null ? "11:10" : "09:30", "Seguro", "Empresa propia")],
+                filtro.DespuesDe is null ? cursor : null)),
         };
         Services.AddScoped<IQuienLeeTenantTec>(_ => doble);
         var cut = Render<QuienLeeMisDocumentos>();
         cut.Find($"tr[data-cliente='{OtroClienteEmpresarialId}'] button.req-nombre").Click();
         BotonDelDialogo(cut, "Siguiente").Click();
         doble.Consultas.Last().DespuesDe.Should().Be(cursor);
-        cut.Find("[role=dialog] tbody").TextContent.Should().Contain("09:30").And.NotContain("11:10");
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro · n.º 2");
+        cut.Find("[role=dialog] tbody").TextContent.Should().Contain("09:30").And.NotContain("11:10").And.Contain("Seguro · n.º 2");
         BotonDelDialogo(cut, "Anterior").Click();
         doble.Consultas.Last().DespuesDe.Should().BeNull();
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro · n.º 2");
         BotonDelDialogo(cut, "Siguiente").Click();
         cut.Find("[role=dialog] select").Change(documento.ToString());
-        doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, documento));
+        doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, documento, IncluirOpciones: false));
         cut.FindAll("[role=dialog] input[type=date]")[0].Change("2026-11-10");
         cut.FindAll("[role=dialog] input[type=date]")[1].Change("2026-11-12");
         doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, documento,
-            new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 12)));
+            new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 12), IncluirOpciones: false));
         BotonDelDialogo(cut, "Limpiar filtros").Click();
-        doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId));
+        doble.Consultas.Last().Should().Be(new FiltroAperturas(OtroClienteEmpresarialId, IncluirOpciones: false));
+        doble.Consultas.First().IncluirOpciones.Should().BeTrue();
+        doble.Consultas.Skip(1).Should().OnlyContain(c => !c.IncluirOpciones);
+        cut.Find("[role=dialog] select").TextContent.Should().Contain("Seguro · n.º 2");
     }
 
     [Fact]

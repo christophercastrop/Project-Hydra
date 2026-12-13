@@ -226,7 +226,7 @@
                         <option value="">@Textos["QlTodosDocumentos"]</option>
                         @foreach (var documento in registro.Documentos)
                         {
-                            <option value="@documento.Key">@documento.Value</option>
+                            <option value="@documento.Key">@documento.Value.Texto</option>
                         }
                     </select>
                 </label>
@@ -253,7 +253,7 @@
         else if (_errorRegistro)
         {
             <p role="alert">@Textos["QlRegistroError"]</p>
-            <button type="button" class="req-limpiar" @onclick="CargarRegistroAsync">@Textos["QlRegistroReintentar"]</button>
+            <button type="button" class="req-limpiar" @onclick="() => CargarRegistroAsync(recargar: true)">@Textos["QlRegistroReintentar"]</button>
         }
         else if (!RangoInvertido && _registro is { } pagina)
         {
@@ -277,7 +277,8 @@
                         {
                             <tr>
                                 <td>@lectura.Fecha</td>
-                                <td>@lectura.Documento</td>
+                                <td>@(pagina.Documentos.GetValueOrDefault(lectura.DocumentoId)?.Ordinal is { } ordinal
+                                    ? Textos["QlLecturaOrdinal", lectura.Documento, ordinal].Value : lectura.Documento)</td>
                                 <td>@lectura.TitularDocumento</td>
                                 <td>@(_registroDe?.Cliente)</td>
                             </tr>
@@ -436,7 +437,7 @@
         return CargarRegistroAsync();
     }
 
-    private async Task CargarRegistroAsync()
+    private async Task CargarRegistroAsync(bool recargar = false)
     {
         if (_registroDe is not { } cliente || _panorama is not { TieneCuentaPropiaAdministradora: true } || !QuienLee.RegistroDisponible)
             return;
@@ -449,13 +450,15 @@
 
         try
         {
-            var filtro = new FiltroAperturas(cliente.ClienteEmpresarialId, _filtroDocumento, _filtroDesde, _filtroHasta, _cursores.Peek());
+            var opciones = recargar ? null : _registro?.Documentos;
+            var filtro = new FiltroAperturas(cliente.ClienteEmpresarialId, _filtroDocumento, _filtroDesde, _filtroHasta,
+                _cursores.Peek(), IncluirOpciones: opciones is null);
             var pagina = await QuienLee.RegistroAsync(filtro);
             if (version == _versionRegistro)
             {
                 _errorRegistro = pagina is null;
                 if (pagina is not null)
-                    _registro = pagina;
+                    _registro = opciones is null ? pagina : pagina with { Documentos = opciones };
             }
         }
         catch (Exception excepcion) when (excepcion is not OperationCanceledException)

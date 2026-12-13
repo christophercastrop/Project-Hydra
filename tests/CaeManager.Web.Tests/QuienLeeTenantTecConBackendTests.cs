@@ -125,6 +125,34 @@ public class QuienLeeTenantTecConBackendTests
     }
 
     [Fact]
+    public async Task El_selector_ordena_por_el_texto_visible_en_la_cultura_actual_y_desempata_por_Id()
+    {
+        var seguro = new DocumentoDelRegistroTec
+        {
+            DocumentoId = new Guid("00000000-0000-0000-0000-000000000001"),
+            Tipo = "Seguro", FechaEmision = new DateOnly(2026, 5, 1), TitularDocumento = "Zoe",
+        };
+        var alvaro = seguro with { DocumentoId = new Guid("00000000-0000-0000-0000-000000000003"), TitularDocumento = "Álvaro" };
+        var equivalente = alvaro with { DocumentoId = new Guid("00000000-0000-0000-0000-000000000002"), TitularDocumento = "A\u0301lvaro" };
+        var mediador = new MediatorFalso
+        {
+            Panorama = Panorama() with { Registro = new RegistroAperturasDto([seguro, alvaro, equivalente], [], null) },
+        };
+        var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
+        var anterior = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+            var registro = (await servicio.RegistroAsync(new FiltroAperturas(Tce)))!;
+            registro.Documentos.Keys.Should().Equal(equivalente.DocumentoId, alvaro.DocumentoId, seguro.DocumentoId);
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = anterior;
+        }
+    }
+
+    [Fact]
     public async Task El_registro_distingue_por_titular_los_documentos_del_mismo_tipo_y_fecha_y_conserva_las_bajas()
     {
         var ana = new DocumentoDelRegistroTec
@@ -144,10 +172,14 @@ public class QuienLeeTenantTecConBackendTests
         };
         var servicio = new QuienLeeTenantTecConBackend(mediador, new TextosFalsos());
         var registro = (await servicio.RegistroAsync(new FiltroAperturas(Tce)))!;
-        registro.Documentos[ana.DocumentoId].Should().Contain("Formación PRL").And.Contain("Ana Pérez");
-        registro.Documentos[pau.DocumentoId].Should().Contain("Formación PRL").And.Contain("Pau Vidal");
-        registro.Documentos[baja.DocumentoId].Should().Contain("QlTitularNoDisponible");
+        registro.Documentos[ana.DocumentoId].Texto.Should().Contain("Formación PRL").And.Contain("Ana Pérez");
+        registro.Documentos[pau.DocumentoId].Texto.Should().Contain("Formación PRL").And.Contain("Pau Vidal");
+        registro.Documentos[baja.DocumentoId].Texto.Should().Contain("QlTitularNoDisponible");
         registro.Aperturas.Select(a => a.TitularDocumento).Should().Equal("Ana Pérez", "QlTitularNoDisponible");
+
+        var pagina = (await servicio.RegistroAsync(new FiltroAperturas(Tce, IncluirOpciones: false)))!;
+        pagina.Documentos.Should().BeEmpty();
+        pagina.Aperturas.Should().Equal(registro.Aperturas);
     }
 
     [Fact]

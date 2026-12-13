@@ -69,9 +69,11 @@ public sealed record PanoramaLecturaTec(
 
 /// <summary>Una página de aperturas de una única organización, sin datos de la persona que abrió el Documento.</summary>
 public sealed record RegistroLecturaTec(
-    IReadOnlyDictionary<Guid, string> Documentos, IReadOnlyList<AperturaTec> Aperturas, CursorAperturas? Siguiente);
+    IReadOnlyDictionary<Guid, OpcionDocumentoTec> Documentos, IReadOnlyList<AperturaTec> Aperturas, CursorAperturas? Siguiente);
 
-public sealed record AperturaTec(string Fecha, string Documento, string TitularDocumento);
+public sealed record OpcionDocumentoTec(string Texto, int? Ordinal = null);
+
+public sealed record AperturaTec(Guid DocumentoId, string Fecha, string Documento, string TitularDocumento);
 
 /// <summary>
 /// Quién lee los documentos de la Empresa: autorización única, lectura por Cliente empresarial,
