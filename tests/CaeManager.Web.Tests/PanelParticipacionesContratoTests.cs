@@ -1,5 +1,8 @@
 using Bunit;
 using CaeManager.Application.Common;
+using CaeManager.Application.Comunicaciones.Commands.EnviarMensajeNuevo;
+using CaeManager.Application.Integraciones.Queries.ObtenerConexionesIntegracion;
+using CaeManager.Domain.Integraciones;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.CatalogoBase.Queries;
 using CaeManager.Application.Inbound.ContratosAcceso;
@@ -67,7 +70,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         Services.AddLocalization();
         Services.AddSingleton<IMediator>(_mediador);
         Services.AddScoped<ToastService>();
-        Services.AddScoped<ITenantActual>(_ => new SeleccionEmpresaGestionadaDePrueba());
+        Services.AddScoped<ITenantActual>(_ => _tenant);
         Services.AddSingleton<ICurrentUserService>(_mediador);
         Services.AddScoped<ResolutorContratosAcceso>();
         Services.AddScoped<IActividadDeContratoAcceso, ActividadDeContratoAccesoConBackend>();
@@ -1386,6 +1389,7 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
         public (Type Peticion, TaskCompletionSource Fin)? Espera { get; set; }
         public IReadOnlyList<EmpresaContratistaOpcionDto> Opciones { get; set; } = [];
         public Result ResultadoSalida { get; set; } = Result.Exito();
+        public Result<Guid> ResultadoMensaje { get; set; } = Result.Exito(Guid.NewGuid());
         public Result ResultadoEdicion { get; set; } = Result.Exito();
         public ActividadCatalogoDto Actividad { get; } = new(Guid.NewGuid(), "montaje", "Montaje", []);
         public bool FalloCatalogo { get; set; }
@@ -1438,7 +1442,14 @@ public sealed partial class PanelParticipacionesContratoTests : BunitContext
                 AnadirParticipacionContratoAccesoCommand => Result.Exito(Guid.NewGuid()),
                 ActualizarContratoAccesoCommand => ResultadoEdicion,
                 ObtenerContratosReferenciaVinculoQuery => null,
-                FijarCondicionesContratoAccesoCommand or CerrarContratoAccesoCommand
+                ObtenerConexionesIntegracionQuery { SoloPropiasYGenerales: true } => new ConexionIntegracionListaDto[]
+                {
+                    new(Guid.NewGuid(), "centro@example.org", "Centro", null, null, EstadoConexionIntegracion.Habilitada, DateTime.UtcNow, null, null),
+                    new(Guid.NewGuid(), "personal@example.org", "Personal", null, null, EstadoConexionIntegracion.Habilitada, DateTime.UtcNow, Guid.NewGuid(), null),
+                },
+                EnviarMensajeNuevoCommand => ResultadoMensaje,
+                CerrarContratoAccesoCommand => ResultadoSalida,
+                FijarCondicionesContratoAccesoCommand
                     or RenovarContratoAccesoCommand or VincularTenantContratistaCommand => Result.Exito(),
                 AnularParticipacionContratoAccesoCommand or RetirarParticipacionContratoAccesoCommand => ResultadoSalida,
                 _ => throw new NotSupportedException(request.GetType().Name),

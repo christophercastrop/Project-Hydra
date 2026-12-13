@@ -29,6 +29,25 @@
 <div class="contenedor-pagina">
     <Breadcrumb Elementos="Miguero" ElementoSeleccionadoChanged="IrABreadcrumb" EtiquetaNavegacion="@Textos["RutaNavegacion"]" />
 
+    @foreach (var mensaje in _mensajes)
+    {
+        if (!mensaje.CorrespondeA(TenantActual.TenantId, Id)) continue;
+        <div @key="mensaje" role="status" data-pieza="estado-mensaje">
+            @if (mensaje.EnCurso)
+            {
+                <p>@TextosParticipaciones["EnviandoMensaje"]</p>
+            }
+            else
+            {
+                <p>@TextosParticipaciones[mensaje.Retirada ? "RetiradaConfirmada" : "CierreConfirmado"]
+                   @TextosParticipaciones[mensaje.Incierto ? "MensajeIncierto" : "MensajeFallido", mensaje.Correo]</p>
+                @if (!mensaje.Incierto && _puedeEscribir && !_errorCarga && !_noEncontrado && !_cargando)
+                {
+                    <Boton Variante="VarianteBoton.Secundario" OnClick="() => SiSigueEnLaFicha(() => EnviarPendienteAsync(mensaje))">@TextosParticipaciones["ReintentarMensaje"]</Boton>
+                }
+            }
+        </div>
+    }
     @if (_errorCarga || _noEncontrado || _cargando)
     {
         <AvisosAsignaciones Resultado="_resultadoAsignaciones" />
@@ -257,6 +276,7 @@
                 <PanelParticipacionesContrato @key="claves.De(contrato.Id)" @ref="_participaciones" DialogoCabeceraAbierto="DialogoCabeceraAbierto"
                                               Contrato="contrato" Serie="_serie" NombresPorParticipacion="_nombresPorParticipacion"
                                               PuedeEscribir="_puedeEscribir" AlActualizar="id => SiSigueEnLaFicha(() => ReleerFichaAsync(id))"
+                                              AlEnviar="mensaje => SiSigueEnLaFicha(() => EnviarAsync(mensaje))"
                                               AvisoDeOtraFicha="AvisoDeOtraFicha" />
                 <HistorialCumplimientoContrato @key="claves.De(contrato.Id)" Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
                                                Serie="_serie" Asignaciones="_asignaciones" ParticipacionInicial="_participacionHistorial"
@@ -299,7 +319,12 @@
                          VisibleChanged="v => { if (visita == _visita) CerrarAccion(v); }" Titulo="@TituloAccion" Mensaje="@MensajeAccion"
                          TextoBotonConfirmar="@TextoConfirmarAccion" TextoBotonDescartar="@(_accion == AccionContrato.Invitar ? Textos["InvCancelar"] : Textos["BotonCancelar"])"
                          VarianteConfirmar="@(_accion == AccionContrato.Invitar ? VarianteBoton.Primario : VarianteBoton.Destructivo)"
-                         EnProgreso="_enProgreso" OnConfirmar="() => SiSigueEnLaFicha(ConfirmarAccionAsync)">
+                         HayCambios="HayTextoDeCierre" EnProgreso="_enProgreso" OnConfirmar="() => SiSigueEnLaFicha(ConfirmarAccionAsync)">
+        @if (_accion == AccionContrato.Finalizar)
+        {
+            <RedaccionSalidaContrato @key="f.Contrato.Version" @ref="_redaccion" Contrato="f.Contrato"
+                                     Nombres="_nombresPorParticipacion" Ocupado="_enProgreso" Serie="_serie" />
+        }
         @if (_errorAccion is not null)
         {
             <p class="campo-mensaje-error" role="alert" data-pieza="error-accion">@_errorAccion</p>

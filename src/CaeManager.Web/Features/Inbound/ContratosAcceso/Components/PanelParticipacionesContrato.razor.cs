@@ -27,6 +27,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         [Parameter] public IReadOnlyDictionary<Guid, string>? NombresPorParticipacion { get; set; }
         [Parameter] public bool PuedeEscribir { get; set; }
         [Parameter] public bool DialogoCabeceraAbierto { get; set; }
+        [Parameter] public EventCallback<MensajeSalidaContrato> AlEnviar { get; set; }
         [Parameter] public EventCallback<Guid> AlActualizar { get; set; }
         [Parameter] public Func<string, string?>? AvisoDeOtraFicha { get; set; }
 
@@ -36,6 +37,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private readonly Dictionary<Guid, int> _numeros = [];
         private IReadOnlyList<ParticipacionContratoAccesoDto> _primerasActivas = [];
         private IReadOnlyList<EmpresaContratistaOpcionDto> _opciones = [];
+        private RedaccionSalidaContrato? _redaccion;
         private Accion? _accion;
         private ParticipacionContratoAccesoDto? _seleccion;
         private ContratoAccesoDto? _leido;
@@ -165,6 +167,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
         private void Abrir(Accion accion, ParticipacionContratoAccesoDto? fila)
         {
             if (!PuedeAbrir) return;
+            _redaccion = null;
             _accion = accion;
             _seleccion = fila;
             _fecha = accion == Accion.Retirar ? UltimaRetiradaPosible : null;
@@ -173,7 +176,7 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
             _error = null;
         }
 
-        private bool HayCambios() => _fechaNoValida || (_empresa, _fecha) != _inicial;
+        private bool HayCambios() => _redaccion?.HayTexto == true || _fechaNoValida || (_empresa, _fecha) != _inicial;
 
         private void Cerrar(bool visible)
         {
@@ -195,6 +198,14 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                 return;
             }
 
+            MensajeSalidaContrato? mensaje = null;
+            if (accion == Accion.Retirar && _redaccion?.Preparar(out mensaje) == false)
+            {
+                _error = Textos["MensajeIncompleto"];
+                return;
+            }
+
+            var contrato = Contrato;
             _ocupado = true;
             try
             {
@@ -215,7 +226,9 @@ namespace CaeManager.Web.Features.Inbound.ContratosAcceso.Components
                     Avisar(resultado.Error.Mensaje, TonoToast.Error);
                 else
                     Avisar(Textos["Guardado"], TonoToast.Exito);
-                await AlActualizar.InvokeAsync(Contrato.Id);
+                if (resultado.EsExitoso && mensaje is not null)
+                    await AlEnviar.InvokeAsync(mensaje);
+                await AlActualizar.InvokeAsync(contrato.Id);
             }
             catch (Exception)
             {

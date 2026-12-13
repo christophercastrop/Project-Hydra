@@ -87,4 +87,52 @@
   <data name="SinNombre" xml:space="preserve">
     <value>Empresa no disponible · Participación {0}</value>
   </data>
+  <data name="SinContactoMensaje" xml:space="preserve">
+    <value>No hay un contacto válido para enviar el mensaje.</value>
+  </data>
+  <data name="SinBuzonMensaje" xml:space="preserve">
+    <value>No hay un buzón general disponible para enviar el mensaje.</value>
+  </data>
+  <data name="ParaMensaje" xml:space="preserve">
+    <value>Enviar a</value>
+  </data>
+  <data name="DeMensaje" xml:space="preserve">
+    <value>Enviar desde</value>
+  </data>
+  <data name="ElegirDestino" xml:space="preserve">
+    <value>Elige la Empresa contratista</value>
+  </data>
+  <data name="ElegirBuzon" xml:space="preserve">
+    <value>Elige el buzón</value>
+  </data>
+  <data name="TextoMensaje" xml:space="preserve">
+    <value>Mensaje opcional. Si lo escribes, se enviará después de confirmar el cambio.</value>
+  </data>
+  <data name="AsuntoMensaje" xml:space="preserve">
+    <value>Contrato de acceso</value>
+  </data>
+  <data name="MensajeIncompleto" xml:space="preserve">
+    <value>Elige el destinatario y el buzón o deja el mensaje en blanco.</value>
+  </data>
+  <data name="EnviandoMensaje" xml:space="preserve">
+    <value>Enviando el mensaje…</value>
+  </data>
+  <data name="RetiradaConfirmada" xml:space="preserve">
+    <value>Se ha retirado la Participación.</value>
+  </data>
+  <data name="CierreConfirmado" xml:space="preserve">
+    <value>Se ha finalizado el contrato.</value>
+  </data>
+  <data name="MensajeIncierto" xml:space="preserve">
+    <value>No se ha podido confirmar el envío a {0}. Revisa la carpeta de enviados antes de volver a escribir.</value>
+  </data>
+  <data name="MensajeFallido" xml:space="preserve">
+    <value>No se ha enviado el mensaje a {0}.</value>
+  </data>
+  <data name="ReintentarMensaje" xml:space="preserve">
+    <value>Reintentar el envío del mensaje</value>
+  </data>
+  <data name="MensajeEnviado" xml:space="preserve">
+    <value>Se ha enviado el mensaje.</value>
+  </data>
 </root>

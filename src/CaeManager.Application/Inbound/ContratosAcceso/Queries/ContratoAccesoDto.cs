@@ -75,4 +75,8 @@ public record ParticipacionContratoAccesoDto(
     Guid EmpresaContratistaId,
     EstadoParticipacionContrato Estado,
     DateOnly FechaAlta,
-    DateOnly? FechaRetirada);
+    DateOnly? FechaRetirada)
+{
+    // Solo si Comunicaciones resuelve el contacto de esta Participación. La invitación al alta tiene otro fin.
+    public string? CorreoComunicaciones { get; init; }
+}

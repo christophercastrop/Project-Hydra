@@ -1,3 +1,4 @@
+using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.CerrarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.EliminarContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
@@ -41,12 +42,15 @@ public partial class ContratoAccesoDetalle
 
     [CascadingParameter] private Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>? EstadoAutenticacion { get; set; }
 
+    [Inject] private ITenantActual TenantActual { get; set; } = default!;
     [Inject] private IMediator Mediator { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
     [Inject] private IActividadDeContratoAcceso Actividad { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
     [Inject] private ToastService ToastService { get; set; } = default!;
 
+    private RedaccionSalidaContrato? _redaccion;
+    private readonly List<MensajeSalidaContrato> _mensajes = [];
     private ContratoAccesoFila? _fila;
     private IReadOnlyDictionary<Guid, string>? _nombresPorParticipacion;
     private ActividadDeContrato? _actividad;
@@ -259,6 +263,8 @@ public partial class ContratoAccesoDetalle
         if (_idCargado != Id) _editarYaAbierto = false;
         _idCargado = Id;
         _visita++;
+        _mensajes.Clear();
+        _redaccion = null;
         _fila = null;
         _participaciones = null;
         _actividades = null;
@@ -522,6 +528,7 @@ public partial class ContratoAccesoDetalle
     {
         if (!PuedeAbrirDialogo || (accion == AccionContrato.Invitar && !PuedeInvitar)) return;
         _errorAccion = null;
+        _redaccion = null;
         _accion = accion;
     }
 
@@ -579,6 +586,24 @@ public partial class ContratoAccesoDetalle
         await CargarFichaAsync(contratoId, mostrarEsqueleto: true, codigoFalloEnvio: resultado.EsFallido ? resultado.Error.Codigo : null);
     }
 
+    private bool HayTextoDeCierre() => _accion == AccionContrato.Finalizar && _redaccion?.HayTexto == true;
+
+    private async Task EnviarAsync(MensajeSalidaContrato mensaje)
+    {
+        if (!mensaje.CorrespondeA(TenantActual.TenantId, Id)) return;
+        _mensajes.Add(mensaje);
+        await EnviarPendienteAsync(mensaje);
+    }
+
+    private async Task EnviarPendienteAsync(MensajeSalidaContrato mensaje)
+    {
+        if (!_mensajes.Contains(mensaje) || !_puedeEscribir || mensaje.EnCurso || mensaje.Incierto
+            || !mensaje.CorrespondeA(TenantActual.TenantId, Id)) return;
+        await mensaje.EnviarAsync(Mediator, TenantActual);
+        if (mensaje.Enviado && _mensajes.Remove(mensaje) && mensaje.CorrespondeA(TenantActual.TenantId, Id))
+            ToastService.Mostrar(TextosParticipaciones["MensajeEnviado"], TonoToast.Exito);
+    }
+
     private async Task ConfirmarAccionAsync()
     {
         if (_enProgreso || _accion == AccionContrato.Ninguna || _fila is not { } fila || fila.Contrato.Id != Id)
@@ -588,6 +613,13 @@ public partial class ContratoAccesoDetalle
         if (_accion == AccionContrato.Invitar)
         {
             await InvitarAsync(contrato.Id, contrato.Version);
+            return;
+        }
+
+        MensajeSalidaContrato? mensaje = null;
+        if (_accion == AccionContrato.Finalizar && _redaccion?.Preparar(out mensaje) == false)
+        {
+            _errorAccion = TextosParticipaciones["MensajeIncompleto"];
             return;
         }
 
@@ -620,7 +652,8 @@ public partial class ContratoAccesoDetalle
             }
 
             ToastService.Mostrar(Textos["ToastFinalizado"], TonoToast.Exito);
-            await CargarAsync();
+            if (mensaje is not null) await EnviarAsync(mensaje);
+            if (visita == _visita) await CargarAsync();
         }
         catch (Exception)
         {

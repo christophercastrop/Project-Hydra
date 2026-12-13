@@ -89,6 +89,11 @@
                         Valor="_fecha" ValorChanged="v => { _fecha = v; _error = null; }" @bind-NoValido="_fechaNoValida"
                         Minimo="Minimo" Maximo="Maximo" />
         }
+        @if (actual == Accion.Retirar && _seleccion is { } seleccion)
+        {
+            <RedaccionSalidaContrato @key="seleccion.Id" @ref="_redaccion" Contrato="Contrato" RetiradaId="seleccion.Id"
+                                     Nombres="NombresPorParticipacion" Ocupado="_ocupado" Serie="Serie" />
+        }
         @if (_error is not null)
         {
             <p class="campo-mensaje-error" role="alert">@_error</p>

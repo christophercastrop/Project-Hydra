@@ -1,0 +1,42 @@
+@using CaeManager.Application.Common
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using MediatR
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosParticipacionesContrato> Textos
+@inject IMediator Mediador
+@inject ITenantActual TenantActual
+
+@if (_destinos.Count == 0 || _tenant != TenantActual.TenantId)
+{
+    <p>@Textos["SinContactoMensaje"]</p>
+}
+else if (_buzones is { Count: 0 })
+{
+    <p>@Textos["SinBuzonMensaje"]</p>
+}
+else if (_buzones is not null)
+{
+    <div data-pieza="mensaje-salida">
+        <CampoSelect Etiqueta="@Textos["ParaMensaje"]" @bind-Valor="_destino" Deshabilitado="Ocupado">
+            @if (_destinos.Count != 1)
+            {
+                <option value="">@Textos["ElegirDestino"]</option>
+            }
+            @foreach (var destino in _destinos)
+            {
+                <option value="@destino.Id">@destino.Nombre · @destino.Correo</option>
+            }
+        </CampoSelect>
+        <CampoSelect Etiqueta="@Textos["DeMensaje"]" @bind-Valor="_buzon" Deshabilitado="Ocupado">
+            @if (_buzones.Count != 1)
+            {
+                <option value="">@Textos["ElegirBuzon"]</option>
+            }
+            @foreach (var buzon in _buzones)
+            {
+                <option value="@buzon.Id">@buzon.BuzonEmail</option>
+            }
+        </CampoSelect>
+        <CampoTextarea Etiqueta="@Textos["TextoMensaje"]" @bind-Valor="_texto" Deshabilitado="Ocupado" />
+    </div>
+}

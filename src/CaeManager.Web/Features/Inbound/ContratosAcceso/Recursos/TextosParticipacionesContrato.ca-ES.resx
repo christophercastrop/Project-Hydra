@@ -87,4 +87,52 @@
   <data name="SinNombre" xml:space="preserve">
     <value>Empresa no disponible · Participació {0}</value>
   </data>
+  <data name="SinContactoMensaje" xml:space="preserve">
+    <value>No hi ha cap contacte vàlid per enviar el missatge.</value>
+  </data>
+  <data name="SinBuzonMensaje" xml:space="preserve">
+    <value>No hi ha cap bústia general disponible per enviar el missatge.</value>
+  </data>
+  <data name="ParaMensaje" xml:space="preserve">
+    <value>Envia a</value>
+  </data>
+  <data name="DeMensaje" xml:space="preserve">
+    <value>Envia des de</value>
+  </data>
+  <data name="ElegirDestino" xml:space="preserve">
+    <value>Tria l’empresa contractista</value>
+  </data>
+  <data name="ElegirBuzon" xml:space="preserve">
+    <value>Tria la bústia</value>
+  </data>
+  <data name="TextoMensaje" xml:space="preserve">
+    <value>Missatge opcional. Si l’escrius, s’enviarà després de confirmar el canvi.</value>
+  </data>
+  <data name="AsuntoMensaje" xml:space="preserve">
+    <value>Contracte d’accés</value>
+  </data>
+  <data name="MensajeIncompleto" xml:space="preserve">
+    <value>Tria el destinatari i la bústia o deixa el missatge en blanc.</value>
+  </data>
+  <data name="EnviandoMensaje" xml:space="preserve">
+    <value>S’està enviant el missatge…</value>
+  </data>
+  <data name="RetiradaConfirmada" xml:space="preserve">
+    <value>S’ha retirat la participació.</value>
+  </data>
+  <data name="CierreConfirmado" xml:space="preserve">
+    <value>S’ha finalitzat el contracte.</value>
+  </data>
+  <data name="MensajeIncierto" xml:space="preserve">
+    <value>No s’ha pogut confirmar l’enviament a {0}. Revisa la carpeta d’enviats abans de tornar a escriure.</value>
+  </data>
+  <data name="MensajeFallido" xml:space="preserve">
+    <value>No s’ha enviat el missatge a {0}.</value>
+  </data>
+  <data name="ReintentarMensaje" xml:space="preserve">
+    <value>Torna a enviar el missatge</value>
+  </data>
+  <data name="MensajeEnviado" xml:space="preserve">
+    <value>S’ha enviat el missatge.</value>
+  </data>
 </root>
