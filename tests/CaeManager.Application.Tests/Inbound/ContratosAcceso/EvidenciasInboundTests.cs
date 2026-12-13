@@ -1310,6 +1310,7 @@ public partial class EvidenciasInboundTests
                 new(fila.FechaEmision, fila.FechaVencimiento, !fila.SoloConclusionAptitud && referenciaArchivoAutorizado == lector.Referencia));
         }
 
+        public Action? AntesDeListar { get; set; }
         public Action? AntesDeBloquear { get; set; }
         public Exception? FalloAntesDeConfirmar { get; set; }
         public Exception? FalloConConfirmacionPosible { get; set; }
@@ -1322,10 +1323,12 @@ public partial class EvidenciasInboundTests
         {
             if (await comprobarCartera(cancellationToken) is { } negativa)
                 return negativa;
+            AntesDeListar?.Invoke();
             var documentos = await lector.DocumentosAutorizadosAsync(contratoAccesoId, cancellationToken);
             var listado = documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
             AntesDeBloquear?.Invoke();
-            var fila = listado is null ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
+            var fila = listado is null || ContratosSinAsignacion.Contains(contratoAccesoId)
+                ? null : lector.Documentos.SingleOrDefault(d => d.DocumentoId == documentoId);
             var coincideArchivo = referenciaArchivoAutorizado is not null && referenciaArchivoAutorizado == lector.Referencia
                 && fila is { SoloConclusionAptitud: false };
             var bloqueado = fila is null ? null : new FechasDocumentoOriginalBloqueado(fila.FechaEmision, fila.FechaVencimiento, coincideArchivo);

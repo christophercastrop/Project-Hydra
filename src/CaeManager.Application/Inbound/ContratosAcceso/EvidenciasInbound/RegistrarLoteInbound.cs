@@ -47,7 +47,9 @@ public partial class RegistrarVeredictoInboundCommandHandler
         return await serializacionFechas.EjecutarAsync<Result<Guid>>(apertura.ContratoId, apertura.DocumentoId,
             comun.Archivo.ArchivoUrl, ComprobarCarteraAsync, async (listado, bloqueado, dentro) =>
             {
-                if (listado is null || listado != comun.Documento || bloqueado is null)
+                if (listado is null || bloqueado is null)
+                    return Result.Fallo<Guid>(EvidenciaInboundErrores.NoEncontrada);
+                if (listado != comun.Documento)
                     return denegado;
 
                 // La misma correspondencia única que en la cola. El requisito y su plantilla los acredita B-26.
