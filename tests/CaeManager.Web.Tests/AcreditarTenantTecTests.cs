@@ -170,6 +170,9 @@ public class AcreditarTenantTecTests : BunitContext
     [InlineData("ParticipanteTec.CifNoValido", "Indica un CIF o NIF válido", "Indica un CIF o NIF vàlid")]
     [InlineData("ParticipanteTec.CifYaDeclarado", "Ese CIF ya consta", "Aquest CIF ja consta")]
     [InlineData("ParticipanteTec.CifYaDeclaradoEnLaOrganizacion", "Esta organización ya tiene", "Aquesta organització ja té")]
+    [InlineData("Autorizacion.SoloLectura", "No se ha guardado nada. Vuelve a abrirla", "No s’ha desat res. Torna-la a obrir")]
+    [InlineData("Autorizacion.SesionPrivilegiadaSoloLectura", "No se ha guardado nada. Vuelve a abrirla", "No s’ha desat res. Torna-la a obrir")]
+    [InlineData("Autorizacion.AprovisionamientoFueraDelTenantObjetivo", "No se ha guardado nada. Vuelve a abrirla", "No s’ha desat res. Torna-la a obrir")]
     [InlineData("Desconocido", "No sabemos si", "No sabem si")]
     [InlineData(null, "No sabemos si", "No sabem si")]
     public async Task Cada_fallo_se_traduce_sin_exponer_el_mensaje_del_servidor_y_permite_reintentar(

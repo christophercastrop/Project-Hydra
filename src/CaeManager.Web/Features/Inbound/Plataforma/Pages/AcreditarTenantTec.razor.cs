@@ -85,7 +85,10 @@ public partial class AcreditarTenantTec
             }
             else
             {
-                _error = Textos[ClavesDeError.GetValueOrDefault(resultado.Error.Codigo, "ErrorInesperado")];
+                var codigo = resultado.Error.Codigo;
+                _error = Textos[codigo.StartsWith("Autorizacion.", StringComparison.Ordinal)
+                    ? "ErrorSesionNoVigente"
+                    : ClavesDeError.GetValueOrDefault(codigo, "ErrorInesperado")];
             }
         }
         catch
