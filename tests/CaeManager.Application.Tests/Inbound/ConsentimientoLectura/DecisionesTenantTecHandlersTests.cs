@@ -671,14 +671,31 @@ public class DecisionesTenantTecHandlersTests
 
     // ── Aviso de contrato nuevo ───────────────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task El_primer_contrato_activo_avisa_hasta_confirmar_o_rechazar_el_par(bool confirmar)
+    {
+        _lector.Contratos.Clear();
+        _lector.Contratos.Add(_activo);
+
+        var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle().Subject;
+        aviso.TenantTceId.Should().Be(_tenantTce);
+        aviso.Contratos.Should().ContainSingle().Which.ContratoAccesoId.Should().Be(_activo.ContratoAccesoId);
+
+        (await Par().Handle(new DecidirTenantTceCommand(_tenantTce, confirmar), default)).EsExitoso.Should().BeTrue();
+        _decisor.Llamadas.Should().BeEmpty("el contrato ya estaba activo");
+        SinAvisos(await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
+    }
+
     [Fact]
-    public async Task El_aviso_lista_el_par_sin_decidir_con_sus_contratos_pendientes_y_se_va_al_confirmarlo()
+    public async Task El_aviso_agrupa_los_contratos_activos_y_pendientes_del_par_y_se_va_al_confirmarlo()
     {
         var aviso = (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().ContainSingle().Subject;
         aviso.TenantTceId.Should().Be(_tenantTce);
         aviso.Nombre.Should().Be("Cliente S.A.");
         aviso.Contratos.Select(c => c.ContratoAccesoId).Should().BeEquivalentTo(
-            [_pendiente.ContratoAccesoId, _otroPendiente.ContratoAccesoId], "el contrato Activo ya no espera");
+            [_activo.ContratoAccesoId, _pendiente.ContratoAccesoId, _otroPendiente.ContratoAccesoId]);
 
         _decisor.Respuestas[_pendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
         _decisor.Respuestas[_otroPendiente.ContratoAccesoId] = ResultadoDecisionContratoTec.Aceptado;
@@ -697,16 +714,17 @@ public class DecisionesTenantTecHandlersTests
     }
 
     [Fact]
-    public async Task Un_contrato_ya_decidido_o_del_propio_Tenant_no_avisa()
+    public async Task No_avisan_los_contratos_cerrados_suspendidos_rechazados_cancelados_o_del_propio_Tenant()
     {
         _lector.Contratos.Clear();
         _lector.Contratos.AddRange([
-            Contrato(_tenantTce, "Activo"), Contrato(_tenantTce, "Rechazado"), Contrato(_tenantTce, "Cancelado"),
-            Contrato(_tenantPropio, "PendienteDeConfirmar"),
+            _activo with { FechaCierreReal = _activo.FechaInicio },
+            Contrato(_tenantTce, "Finalizado"), Contrato(_tenantTce, "Suspendido"),
+            Contrato(_tenantTce, "Rechazado"), Contrato(_tenantTce, "Cancelado"),
+            Contrato(_tenantPropio, "PendienteDeConfirmar"), Contrato(_tenantPropio, "Activo"),
         ]);
 
-        (await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default)).Valor.Should().BeEmpty(
-            "solo avisa un contrato Pendiente de confirmar de un Tenant TCE ajeno; el rechazado es final y no se vuelve a preguntar");
+        SinAvisos(await Avisos().Handle(new ObtenerAvisosContratoNuevoQuery(), default));
     }
 
     [Fact]

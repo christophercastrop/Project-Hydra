@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Application.Plataforma;
 using CaeManager.Application.Tenants;
 using CaeManager.Application.Tenants.Encargo;
@@ -10,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAvisosContratoNuevo;
 
-/// <summary>Un contrato de acceso Pendiente de confirmar del Tenant TCE del aviso, con lo que da la lectura vinculada.</summary>
+/// <summary>Un contrato de acceso activo o pendiente de confirmar del Tenant TCE del aviso, según la lectura vinculada.</summary>
 public sealed record ContratoAvisoDto(
     Guid ContratoAccesoId, Guid CentroId, string? CentroNombre, DateOnly FechaInicio, DateOnly? FechaFin);
 
@@ -22,10 +23,9 @@ public sealed record ContratoAvisoDto(
 public sealed record AvisoContratoNuevoDto(Guid TenantTceId, string? Nombre, IReadOnlyList<ContratoAvisoDto> Contratos);
 
 /// <summary>
-/// Los avisos de contrato nuevo del Tenant TEC (B-09b, PLAN-B09 § aviso de contrato nuevo): por cada Tenant TCE sin una
-/// confirmación del par vigente y con algún contrato de acceso Pendiente de confirmar, sus contratos pendientes. Un par
-/// ya decidido (Confirmado o Rechazado) no avisa: el aviso pregunta una vez, y un par rechazado no vuelve a preguntar
-/// aunque su Tenant TCE dé de alta otro contrato. Un contrato ya aceptado, rechazado (final) o dado de baja tampoco avisa.
+/// Los avisos de contrato nuevo del Tenant TEC (B-09b). Cada par sin decisión vigente recibe un aviso con sus contratos
+/// vinculados activos o pendientes de confirmar. Un contrato puede nacer activo sin que se haya confirmado el par.
+/// Un par confirmado o rechazado no vuelve a avisar aunque su Tenant TCE dé de alta otro contrato.
 /// <para>
 /// Misma autoridad que <c>DecidirTenantTceCommand</c> (<see cref="AutoridadDecisionTenantTec"/>, B9-2): solo un
 /// Administrador con cuenta del propio Tenant TEC, sin Sesión Privilegiada ni impersonación. El Administrador de un
@@ -57,6 +57,7 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
     : IRequestHandler<ObtenerAvisosContratoNuevoQuery, Result<IReadOnlyList<AvisoContratoNuevoDto>>>
 {
     private const string Pendiente = "PendienteDeConfirmar";
+    private const string Activo = "Activo";
 
     /// <summary>
     /// Las denegaciones de <see cref="AutoridadDecisionTenantTec"/> que solo dicen que esta persona no decide el par: se
@@ -82,10 +83,10 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
         if (tenantActual.TenantId is not { } tenantPropio)
             return Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([]);
 
-        var pendientes = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
-            .Where(c => c.Estado == Pendiente && c.TenantTceId != tenantPropio)
+        var candidatos = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
+            .Where(c => c.TenantTceId != tenantPropio && ObtenerQuienLeeQueryHandler.EstadoMostrado(c) is Pendiente or Activo)
             .ToList();
-        if (pendientes.Count == 0)
+        if (candidatos.Count == 0)
             return Result.Exito<IReadOnlyList<AvisoContratoNuevoDto>>([]);
 
         var decididos = (await contexto.ConfirmacionesTenantTce
@@ -94,7 +95,7 @@ public class ObtenerAvisosContratoNuevoQueryHandler(
                 .ToListAsync(cancellationToken))
             .ToHashSet();
 
-        IReadOnlyList<AvisoContratoNuevoDto> avisos = pendientes
+        IReadOnlyList<AvisoContratoNuevoDto> avisos = candidatos
             .Where(c => !decididos.Contains(c.TenantTceId))
             .GroupBy(c => c.TenantTceId)
             .Select(g => new AvisoContratoNuevoDto(

@@ -49,10 +49,13 @@
     <value>El {0}, per {1}</value>
   </data>
   <data name="AvNotaB" xml:space="preserve">
-    <value>Confirma que treballes per a ell</value>
+    <value>Confirma l&apos;organització titular del Centre si treballes per a ella.</value>
   </data>
   <data name="AvNotaC" xml:space="preserve">
-    <value> abans que rebi els teus documents. En confirmar, els seus contractes següents quedaran actius sols.</value>
+    <value> En confirmar, també acceptes els seus contractes pendents, i els següents quedaran actius sols. Pots fer-ho aquí o a </value>
+  </data>
+  <data name="AvOrganizacionPendiente" xml:space="preserve">
+    <value>Organització pendent de confirmar</value>
   </data>
   <data name="AvPendiente" xml:space="preserve">
     <value>Pendent de confirmar</value>

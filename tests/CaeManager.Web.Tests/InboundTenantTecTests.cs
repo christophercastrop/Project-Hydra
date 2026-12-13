@@ -1114,7 +1114,32 @@ public sealed class InboundTenantTecTests : BunitContext
 
     // El aviso es el único diálogo con esta nota: la lista de Requerimientos tiene sus propios drawers.
     private static IEnumerable<IElement> DialogosDelAviso(IRenderedComponent<IComponent> cut) =>
-        cut.FindAll("[role=dialog]").Where(d => d.TextContent.Contains("Confirma que trabajas para él"));
+        cut.FindAll("[role=dialog]").Where(d => d.QuerySelector(".av-nota") is not null);
+
+    [Theory]
+    [InlineData("es-ES", "Organización pendiente de confirmar", "Confirma a la organización titular del Centro", "Mis contratos de acceso")]
+    [InlineData("ca-ES", "Organització pendent de confirmar", "Confirma l'organització titular del Centre", "Els meus contractes d'accés")]
+    public void El_aviso_de_Inicio_pide_confirmar_a_la_organizacion_y_enlaza_a_Mis_contratos(
+        string idioma, string estado, string accion, string destino)
+    {
+        var anterior = System.Globalization.CultureInfo.CurrentUICulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo(idioma);
+            var avisos = new AvisosDoble([Aviso() with { Contratos = 1 }]);
+            Services.AddScoped<IAvisoContratoTenantTec>(_ => avisos);
+
+            var cut = Render<AvisoContratoNuevoAlInicio>();
+
+            cut.Find("[role=dialog]").TextContent.Should().Contain(estado).And.Contain(accion);
+            cut.Find("[role=dialog] a[href='/inbound/mis-contratos-acceso']").TextContent.Should().Be(destino);
+            avisos.Llamadas.Should().BeEmpty();
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentUICulture = anterior;
+        }
+    }
 
     [Fact]
     public void AvisoContratoNuevo_ofrece_Mas_tarde_y_Confirmar_sin_Rechazar_y_Confirmar_llama_al_servicio()
@@ -1129,8 +1154,7 @@ public sealed class InboundTenantTecTests : BunitContext
 
         var texto = cut.Find("[role=dialog]").TextContent;
         texto.Should().Contain("Logística Delta Sur S.A. te ha dado de alta 2 contratos de acceso");
-        texto.Should().Contain("Pendiente de confirmar");
-        texto.Should().Contain("Confirma que trabajas para él antes de que reciba tus documentos.");
+        texto.Should().Contain("Al confirmar, también aceptas sus contratos pendientes.");
         texto.Should().Contain("Planta Zaragoza Norte");
         texto.Should().Contain("Ya tienes 5 de 7 documentos de la Empresa que pide.");
         BotonesDelAviso(cut).Should().Contain(["Más tarde", "Confirmar"]);

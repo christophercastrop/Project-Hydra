@@ -139,7 +139,7 @@ public sealed class QuienLeeTenantTecSinBackend : IQuienLeeTenantTec
 /// <summary>Un Centro del aviso. Lo que es null no lo da la lectura vinculada y el aviso no lo enseña.</summary>
 public sealed record CentroAvisoTec(string Nombre, string? Direccion, int? Cupo, int? Requisitos, IReadOnlyList<string> Propios);
 
-/// <summary>Contratos de acceso en espera de un Tenant TCE con el que el par está sin decidir.</summary>
+/// <summary>Contratos de acceso activos o pendientes de confirmar de un Tenant TCE con el que el par está sin decidir.</summary>
 /// <remarks>Los campos que admiten null no los da todavía la lectura vinculada (<see cref="AvisoContratoTenantTecConBackend"/>): el aviso omite su fila en vez de inventarla.</remarks>
 public sealed record AvisoContratoTec(
     Guid ClienteEmpresarialId,
@@ -156,7 +156,7 @@ public sealed record AvisoContratoTec(
     int? DocumentosAportados,
     int? DocumentosPedidos);
 
-/// <summary>Los contratos de acceso en espera de cada Tenant TCE con el que el par está sin decidir, y la confirmación de ese par.</summary>
+/// <summary>Los avisos de cada Tenant TCE con el que el par está sin decidir y la confirmación de ese par.</summary>
 /// <remarks>
 /// Con datos reales en <see cref="AvisoContratoTenantTecConBackend"/> (B-09b). No ofrece el rechazo del par (decisión de Chris, 2026-12-05) mientras la
 /// UI no lo pueda deshacer: <c>DecidirTenantTceCommand</c> con <c>Confirmar: false</c> se repondrá con la reversión.
