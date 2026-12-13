@@ -2,6 +2,9 @@ using CaeManager.Domain.Inbound.ContratosAcceso;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries;
 
+public sealed record ActividadContratoDto(
+    Guid Id, Guid ActividadId, DateOnly PrimerDia, DateOnly? UltimoDia, bool Anulada, Guid Version);
+
 /// <param name="Notas">Nulas si la política de «Nota interna» impide leerlas, aunque tengan contenido.</param>
 /// <param name="VigenteHoy">El criterio de <c>ContratoAcceso.VigenteEn</c> evaluado en el día de negocio de hoy.</param>
 /// <param name="Estado">El estado del ciclo de vida (B-05): <c>ContratoAcceso.EstadoEfectivo</c>, que da Finalizado al contrato que cerró la versión anterior durante el relevo y al Suspendido finalizado (que conserva la columna en Suspendido para no dar acceso).</param>
@@ -43,6 +46,9 @@ public record ContratoAccesoDto(
 
     /// <summary>En el índice del listado, la lista vacía indica que no se consultaron las participaciones.</summary>
     public bool ParticipacionesCargadas { get; init; } = true;
+
+    /// <summary>Solo la ficha pide las Actividades. Nulo indica que no se consultaron.</summary>
+    public IReadOnlyList<ActividadContratoDto>? Actividades { get; init; }
 
     /// <summary>Salvo para el índice, el contrato debe traer las participaciones cargadas mediante Include.</summary>
     public static ContratoAccesoDto Desde(ContratoAcceso c, DateOnly hoy, bool conNotaInterna, bool incluirParticipaciones = true) =>
