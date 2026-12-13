@@ -17,6 +17,7 @@ public sealed class ObtenerEstadoInvitacionAltaTecQueryHandler(
     IContratoAccesoRepository contratos,
     IAlcanceDatosService alcanceDatos,
     IAutorizacionInbound autorizacionInbound,
+    PuedeConsultarInvitacionesAltaTec puedeConsultarInvitaciones,
     IInvitacionAltaTecRepository invitaciones,
     ICorreoInvitacionAltaTec correo)
     : IRequestHandler<ObtenerEstadoInvitacionAltaTecQuery, EstadoInvitacionAltaTecDto?>
@@ -25,6 +26,7 @@ public sealed class ObtenerEstadoInvitacionAltaTecQueryHandler(
         ObtenerEstadoInvitacionAltaTecQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.GestionarInbound, cancellationToken)
+            || !puedeConsultarInvitaciones()
             || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return null;
 

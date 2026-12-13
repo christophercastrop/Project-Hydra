@@ -4,7 +4,6 @@ using CaeManager.Application.Inbound.ContratosAcceso.Commands.InvitarAlAltaTec;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerAsignacionesContratoAcceso;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerContratoAccesoPorId;
 using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerEstadoInvitacionAltaTec;
-using CaeManager.Application.Plataforma;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
@@ -42,7 +41,6 @@ public partial class ContratoAccesoDetalle
     [CascadingParameter] private Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>? EstadoAutenticacion { get; set; }
 
     [Inject] private IMediator Mediator { get; set; } = default!;
-    [Inject] private ICoordenadaSesionPrivilegiada Coordenada { get; set; } = default!;
     [Inject] private ResolutorContratosAcceso Resolutor { get; set; } = default!;
     [Inject] private IActividadDeContratoAcceso Actividad { get; set; } = default!;
     [Inject] private NavigationManager Navegacion { get; set; } = default!;
@@ -83,6 +81,7 @@ public partial class ContratoAccesoDetalle
     private bool _puedeEscribir;
     private EstadoInvitacionAltaTecDto? _invitacion;
     private string? _avisoInvitacion;
+    private bool _envioSinEstado;
     private bool _editandoCondiciones;
     private bool _editandoFinYNotas;
     private bool _editarYaAbierto;
@@ -116,7 +115,7 @@ public partial class ContratoAccesoDetalle
     private bool PuedeVincular =>
         !Vinculado && Estado is EstadoContratoAcceso.PendienteDeConfirmar or EstadoContratoAcceso.Activo or EstadoContratoAcceso.Suspendido;
 
-    private bool PuedeInvitar => PuedeVincular && _puedeEscribir && !Coordenada.HaySeleccionada
+    private bool PuedeInvitar => PuedeVincular && _puedeEscribir
         && _invitacion is { Habilitada: true, PuedeEnviar: true, SinContacto: false }
         && (_invitacion.Estado is null or EstadoInvitacionAltaTecInbound.Pendiente
             || _invitacion is { Estado: EstadoInvitacionAltaTecInbound.Fallida, Version: not null });
@@ -125,7 +124,7 @@ public partial class ContratoAccesoDetalle
     private string BotonInvitacion => EsReintento ? Textos["InvReintentar"] : Textos["InvEnviar"];
     private bool FaltaContacto => PuedeVincular && _invitacion is
     { Habilitada: true, SinContacto: true, Estado: null or EstadoInvitacionAltaTecInbound.Pendiente or EstadoInvitacionAltaTecInbound.Fallida };
-    private bool MostrarInvitacion => _puedeEscribir && !Coordenada.HaySeleccionada
+    private bool MostrarInvitacion => _puedeEscribir
         && (_avisoInvitacion is not null || PuedeInvitar || FaltaContacto || EstadoInvitacion is not null);
 
     private string? EstadoInvitacion => _invitacion?.Estado switch
@@ -280,7 +279,7 @@ public partial class ContratoAccesoDetalle
 
     private Task ActualizarTrabajadoresAsync(Guid contratoId) => CargarFichaAsync(contratoId, mostrarEsqueleto: false);
 
-    private async Task CargarFichaAsync(Guid contratoId, bool mostrarEsqueleto, string? avisoInvitacion = null)
+    private async Task CargarFichaAsync(Guid contratoId, bool mostrarEsqueleto, string? codigoFalloEnvio = null)
     {
         if (Id != contratoId) return;
         var lectura = ++_lecturaFicha;
@@ -291,6 +290,7 @@ public partial class ContratoAccesoDetalle
         }
         _invitacion = null;
         _avisoInvitacion = null;
+        _envioSinEstado = false;
         // Mientras se relee la ficha, las filas visibles pueden ser anteriores a la decisión.
         _asignacionesReleidas = false;
         _cargando = mostrarEsqueleto;
@@ -316,15 +316,21 @@ public partial class ContratoAccesoDetalle
             var actividades = await Actividad.ObtenerAsync([contrato.Id]);
             var puedeEscribir = await PuedeEscribirAsync();
             if (lectura != _lecturaFicha) return;
-            // La coordenada, incluso caducada, selecciona cae_app_soporte, sin lectura de invitaciones.
-            if (puedeEscribir && !Coordenada.HaySeleccionada)
+            if (puedeEscribir)
             {
                 try
                 {
                     var invitacion = await Mediator.Send(new ObtenerEstadoInvitacionAltaTecQuery(contrato.Id));
                     if (lectura != _lecturaFicha) return;
                     _invitacion = invitacion;
-                    _avisoInvitacion = avisoInvitacion;
+                    _envioSinEstado = invitacion is null && codigoFalloEnvio is not null;
+                    _avisoInvitacion = codigoFalloEnvio switch
+                    {
+                        null => null,
+                        _ when _envioSinEstado => Textos["InvNoDisponible"].Value,
+                        "Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada" => null,
+                        _ => Textos["InvErrorEnvio"].Value,
+                    };
                 }
                 catch (Exception)
                 {
@@ -541,9 +547,7 @@ public partial class ContratoAccesoDetalle
         }
 
         // El cotejo nunca se describe por su resultado. La relectura decide si cabe un reintento y con qué versión.
-        var mostrarError = resultado.EsFallido && resultado.Error.Codigo is not
-            ("Email.EnvioCerrado" or "Email.NoConfigurado" or "Email.ErrorApi" or "InvitacionAltaTec.YaSolicitada");
-        await CargarFichaAsync(contratoId, mostrarEsqueleto: true, avisoInvitacion: mostrarError ? Textos["InvErrorEnvio"].Value : null);
+        await CargarFichaAsync(contratoId, mostrarEsqueleto: true, codigoFalloEnvio: resultado.EsFallido ? resultado.Error.Codigo : null);
     }
 
     private async Task ConfirmarAccionAsync()
