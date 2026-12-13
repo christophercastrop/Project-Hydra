@@ -146,7 +146,8 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// </para>
 ///
 /// <para>
-/// <b>Actividades del contrato con fecha (B15b-5).</b> Todo se valora en el día pedido, con la regla de la aptitud: no se reclama
+/// <b>Actividades del contrato con fecha (B15b-5).</b> Las asignaciones se leen con su vigencia actual, como en la aptitud.
+/// Las Actividades y los ajustes se valoran en el día pedido. No se reclama
 /// lo de una Actividad que aún no vale ese día (anulada, cerrada antes, con primer día posterior o de un contrato que aún no ha
 /// empezado), igual que lo de un ajuste que aún no ha empezado. Con un <c>Dia</c> futuro cuentan las Actividades vigentes ese
 /// día. Lo mismo vale para las caducidades (<c>EmisorCaducidadesInbound</c>), que pasan por el mismo recorrido.
@@ -162,8 +163,8 @@ public class ObtenerReclamacionRequisitosInboundQueryValidator : AbstractValidat
 /// TCE pueda leer (el contacto de reclamación es de la Delegación de Empresa, del Tenant de la contratista, y el Usuario del portal
 /// pertenece a ese otro Tenant): solo se devuelve su <c>EmpresaId</c>. (2) Sin «No aplica» persistido (B-16). (3) La unidad es el
 /// requisito por sujeto y contrato de acceso, como el informe: la misma Empresa con dos contratos puede repetir un requisito; quien
-/// envía agrupa. (4) Un Trabajador sin evidencia en un contrato no aparece (hueco 1 de «Aptos hoy»). (5) Si el tipo revela salud,
-/// ni un Pendiente ni un Aviso llevan la fecha de vencimiento, y el Pendiente tampoco la causa ni el Aviso la ola (Chris,
+/// envía agrupa. (4) Solo aparece el Trabajador con evidencia y asignación confirmada y vigente en el contrato de acceso.
+/// (5) Si el tipo revela salud, ni un Pendiente ni un Aviso llevan la fecha de vencimiento, y el Pendiente tampoco la causa ni el Aviso la ola (Chris,
 /// 2026-12-02, «Ocultarla en ambos»). Que el Aviso exista sí dice que vence en los próximos 30 días (o, con las olas, a 30, 15 o 7),
 /// y varias peticiones con días futuros distintos acotan la fecha: el día en que deja de salir como Aviso y pasa a Pendiente (sin
 /// tolerancia, R-6) es el vencimiento. No da más que lo que ya ve quien tiene <see cref="CapacidadInbound.ValidarInbound"/> (la
@@ -204,7 +205,8 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         foreach (var centroId in await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken))
         {
             var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
-                contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
+                contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy,
+                soloTrabajadoresConfirmados: true, cancellationToken);
             var subidosSinValidar = await SubidosSinValidarAsync(contratos.Select(c => c.Contrato.Id).ToList(), cancellationToken);
             foreach (var (contrato, requisitos) in contratos)
             {

@@ -164,14 +164,8 @@ internal sealed class EvaluadorAptitudInbound(
             contratosContext, plantillasContext, tiposContext, centroId, contratos, hoy, ignorarInicioDelContrato: false,
             cancellationToken);
 
-        var asignacionesConfirmadas = new HashSet<(Guid TenantTec, Guid Trabajador, Guid Contrato, Guid Centro)>();
-        foreach (var tenantTecId in evidencias.Where(e => e.TrabajadorOrigenId is not null).Select(e => e.TenantOrigenId).Distinct())
-        {
-            var asignaciones = await contratosContext.ListarAsignacionesConfirmadasAsync(
-                tenantTecId, centroId, trabajadorId, cancellationToken);
-            foreach (var asignacion in asignaciones)
-                asignacionesConfirmadas.Add((tenantTecId, asignacion.TrabajadorId, asignacion.ContratoAccesoId, asignacion.CentroId));
-        }
+        await ValoradorRequisitoInbound.FiltrarTrabajadoresConfirmadosAsync(
+            contratosContext, evidencias, centroId, trabajadorId, cancellationToken);
 
         var filas = new Dictionary<Guid, FilaInterna>();
         var contratosPorId = contratos.ToDictionary(c => c.Id);
@@ -201,9 +195,6 @@ internal sealed class EvaluadorAptitudInbound(
 
                 foreach (var porTrabajador in delTenantTec.Where(e => e.TrabajadorOrigenId is not null).GroupBy(e => e.TrabajadorOrigenId!.Value))
                 {
-                    if (!asignacionesConfirmadas.Contains((delTenantTec.Key, porTrabajador.Key, contrato.Id, centroId)))
-                        continue;
-
                     var propias = porTrabajador.ToList();
                     // Los «No apto» Aceptados de los demás contratos visibles del Centro (cuenten o no) se suman a lo propio; nunca una
                     // acreditación positiva. Los del propio contrato ya están en `propias`.

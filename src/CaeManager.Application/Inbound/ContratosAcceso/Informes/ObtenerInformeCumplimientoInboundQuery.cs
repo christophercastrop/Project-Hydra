@@ -16,7 +16,8 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Informes;
 /// <summary>
 /// Cuántos requisitos están al día y cuántos no, de la Empresa contratista y de sus Trabajadores. La unidad es un requisito
 /// exigido a un sujeto en una participación vigente del contrato de acceso. Un requisito de Empresa cuenta incluso sin
-/// evidencias, y uno de Trabajador cuenta por cada Trabajador con alguna evidencia de ese Tenant TEC en el contrato.
+/// evidencias, y uno de Trabajador cuenta si tiene alguna evidencia de ese Tenant TEC y una asignación confirmada y vigente
+/// en el contrato de acceso.
 /// </summary>
 public record RecuentoCumplimientoInbound(
     int RequisitosEmpresaAlDia, int RequisitosEmpresaNoAlDia, int RequisitosTrabajadorAlDia, int RequisitosTrabajadorNoAlDia)
@@ -163,7 +164,8 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
         Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
     {
         var participaciones = await ValoracionCumplimientoInbound.ValorarPorParticipacionAsync(
-            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy, cancellationToken);
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy,
+            soloTrabajadoresConfirmados: true, cancellationToken);
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
         foreach (var (empresaContratistaId, requisitos) in participaciones)
         {

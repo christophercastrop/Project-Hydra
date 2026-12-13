@@ -12,6 +12,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.Requisitos;
@@ -61,6 +62,53 @@ public class ObtenerInformeCumplimientoInboundTests
         Requisito(_plantilla, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
         Requisito(_plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
         _plantillas.Plantillas.Add(_plantilla);
+    }
+
+    [Fact]
+    public async Task Solo_cuentan_las_asignaciones_confirmadas_vigentes_de_cada_Tenant_TEC_en_un_lote_por_Tenant()
+    {
+        var otroTec = Guid.NewGuid();
+        AnadirEmpresaParticipante(otroTec);
+        var lecturas = new List<Guid>();
+        _contratos.AlLeerAsignaciones = lecturas.Add;
+        var emision = new DateOnly(2026, 6, 1);
+        var pilar = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar, EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar);
+        Dar(pilar, "Pilar", _formacion, emision)
+            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        Dar(pilar, "Pilar", _formacion, emision, tenantTecId: otroTec);
+        var ivan = Guid.NewGuid();
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, ivan, EstadoAsignacionTrabajadorContrato.Rechazada);
+        Dar(ivan, "Iván", _formacion, emision);
+        var ana = Guid.NewGuid();
+        Dar(ana, "Ana", _formacion, emision)
+            .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, ana).Retirar(_usuario, Ahora.UtcDateTime);
+
+        (await Consultar()).Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 1, 0));
+        lecturas.Should().BeEquivalentTo(new[] { _tenantContratista, otroTec });
+
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, ana);
+        (await Consultar()).Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 1, 1),
+            "tras la reincorporación vuelve a contar la evidencia rechazada de Ana");
+    }
+
+    [Fact]
+    public async Task Si_falla_el_segundo_lote_de_asignaciones_no_se_devuelve_un_informe_parcial()
+    {
+        var otroTec = Guid.NewGuid();
+        AnadirEmpresaParticipante(otroTec);
+        Dar(Guid.NewGuid(), "Pilar", _formacion, new DateOnly(2026, 6, 1));
+        Dar(Guid.NewGuid(), "Ana", _formacion, new DateOnly(2026, 6, 1), tenantTecId: otroTec);
+        var lecturas = 0;
+        _contratos.AlLeerAsignaciones = _ =>
+        {
+            if (++lecturas == 2)
+                throw new InvalidOperationException("Fallo de lectura de asignaciones");
+        };
+
+        await FluentActions.Awaiting(() => Consultar()).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Fallo de lectura de asignaciones");
     }
 
     [Fact]

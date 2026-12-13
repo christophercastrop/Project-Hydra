@@ -13,6 +13,7 @@ using CaeManager.Domain.Centros;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Empresas;
+using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.ContratosAcceso;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Domain.Inbound.PendientesValidacion;
@@ -67,6 +68,47 @@ public class ObtenerReclamacionRequisitosInboundTests
         _seguroDelCentro = Requisito(_plantilla, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
         Requisito(_plantilla, _formacion, ModoVigenciaRequisito.Fija, 12, tolerancia: 15);
         _plantillas.Plantillas.Add(_plantilla);
+    }
+
+    [Fact]
+    public async Task Solo_se_reclama_en_el_contrato_con_asignacion_confirmada_y_vigente()
+    {
+        var otro = Contrato(_centro.Id, _montajes.Id);
+        var lecturas = 0;
+        _contratos.AlLeerAsignaciones = _ => lecturas++;
+        var pilar = Guid.NewGuid();
+        foreach (var contrato in new[] { _contrato, otro })
+            Dar(pilar, "Pilar", _formacion, Dia, contrato)
+                .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar).Retirar(_usuario, Ahora.UtcDateTime);
+        foreach (var estado in new[] { EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar, EstadoAsignacionTrabajadorContrato.Rechazada })
+        {
+            var trabajador = Guid.NewGuid();
+            _contratos.SembrarAsignacion(_contrato, _tenantContratista, trabajador, estado);
+            Dar(trabajador, "Ana", _formacion, Dia.AddYears(-2));
+        }
+
+        var empresa = (await Consultar()).EmpresasContratistas.Single();
+
+        empresa.Pendientes.Count(p => p.TrabajadorOrigenId is null).Should().Be(2);
+        var pendiente = empresa.Pendientes.Where(p => p.TrabajadorOrigenId is not null).Should().ContainSingle().Subject;
+        pendiente.TrabajadorOrigenId.Should().Be(pilar);
+        pendiente.ContratoAccesoId.Should().Be(otro.Id);
+        lecturas.Should().Be(1);
+
+        _contratos.SembrarAsignacion(_contrato, _tenantContratista, pilar);
+        (await Consultar()).EmpresasContratistas.Single().Pendientes.Where(p => p.TrabajadorOrigenId == pilar)
+            .Select(p => p.ContratoAccesoId).Should().BeEquivalentTo(new[] { _contrato.Id, otro.Id });
+    }
+
+    [Fact]
+    public async Task Si_falla_la_lectura_de_asignaciones_no_se_devuelve_una_reclamacion_parcial()
+    {
+        Dar(Guid.NewGuid(), "Pilar", _formacion, Dia.AddYears(-2));
+        _contratos.AlLeerAsignaciones = _ => throw new InvalidOperationException("Fallo de lectura de asignaciones");
+
+        await FluentActions.Awaiting(() => Consultar()).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Fallo de lectura de asignaciones");
     }
 
     [Fact]
@@ -716,6 +758,8 @@ public class ObtenerReclamacionRequisitosInboundTests
             conclusion is null ? new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)) : null,
             _usuario, Ahora.UtcDateTime);
         _evidencias.Add(evidencia);
+        if (trabajador is { } trabajadorId)
+            _contratos.SembrarAsignacion(contrato ?? _contrato, _tenantContratista, trabajadorId);
         return evidencia;
     }
 
