@@ -25,7 +25,8 @@ public partial class EditarRequisitoDrawer
         Visible && Plantilla.Activa && Plantilla.PuedeEditar && Requisito is { Activo: true } ? Requisito : null;
 
     private bool TipoPropioArchivado =>
-        Requisito is { } requisito && Referencias.TiposParaAlta?.Contains(requisito.TipoDocumentoId) == false;
+        _documentales?.TipoRequisitoArchivado == true
+        || (Requisito is { } requisito && Referencias.TiposParaAlta?.Contains(requisito.TipoDocumentoId) == false);
 
     private IEnumerable<TipoDocumentoListaDto> TiposEquivalentesDisponibles =>
         Referencias.Tipos.Values.Where(Referencias.AdmiteAlta)

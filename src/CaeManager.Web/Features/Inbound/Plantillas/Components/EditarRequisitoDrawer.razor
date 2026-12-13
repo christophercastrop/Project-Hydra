@@ -165,7 +165,21 @@
                 {
                     var nombre = Referencias.Tipos.GetValueOrDefault(fila.TipoDocumentoId)?.Nombre ?? Textos["RequisitoNoDisponible"].Value;
                     <div class="cfg-nuevo-fila" @key="fila.Id">
-                        <span class="cfg-dato-t">@nombre</span>
+                        <div>
+                            <span class="cfg-dato-t">@nombre</span>
+                            @if (fila.SinEfectoPorTipoArchivado)
+                            {
+                                @if (fila.TipoRequisitoArchivado)
+                                {
+                                    <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EquivalenciaTipoRequisitoArchivado"]</Badge>
+                                }
+                                @if (fila.TipoEquivalenteArchivado)
+                                {
+                                    <Badge Tono="TonoBadge.Neutro" Tamano="TamanoBadge.Pequeno">@Textos["EquivalenciaTipoEquivalenteArchivado"]</Badge>
+                                }
+                                <p class="cfg-ayuda">@Textos["EquivalenciaSinEfectoAyuda"] @(datos.PuedeEditar ? Textos["EquivalenciaRetiradaAyuda"].Value : null)</p>
+                            }
+                        </div>
                         @if (datos.PuedeEditar)
                         {
                             <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="EscrituraEnCurso"
