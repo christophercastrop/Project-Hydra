@@ -417,6 +417,8 @@ public class InboundVolumenRendimientoBajoRuntimeTests(InboundVolumenFixture fix
         todos.Informe.Centros.Should().HaveCount(PerfilVolumenInbound.Centros);
         todos.Informe.Centros.Single(c => c.CentroId == mayor).Should()
             .BeEquivalentTo(uno.Informe.Centros.Single(), opciones => opciones.WithStrictOrdering());
+        uno.Reclamacion.ParticipacionesSinValorar.Should().Be(0);
+        todos.Reclamacion.ParticipacionesSinValorar.Should().Be(0, "cada Participación del plan tiene un único vínculo con su Tenant TEC");
         var empresas = todos.Reclamacion.EmpresasContratistas;
         empresas.SelectMany(e => e.Pendientes).Should().Contain(p => p.CentroId != mayor);
         uno.Reclamacion.EmpresasContratistas.SelectMany(e => e.Pendientes).Should().NotBeEmpty();

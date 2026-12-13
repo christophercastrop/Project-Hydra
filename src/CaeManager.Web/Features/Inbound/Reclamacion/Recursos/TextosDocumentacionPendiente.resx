@@ -25,7 +25,13 @@
     <value>Documentos pendientes: {0} · Próximos a vencer: {1}</value>
   </data>
   <data name="AvisoSinEnvio" xml:space="preserve">
-    <value>El envío de la reclamación por correo llegará más adelante. Hoy puedes ver aquí lo que le falta a cada Empresa contratista.</value>
+    <value>El envío de la reclamación por correo llegará más adelante.</value>
+  </data>
+  <data name="SinValorarUna" xml:space="preserve">
+    <value>La revisión de tu cartera está incompleta. Queda 1 Participación de Empresa contratista sin valorar.</value>
+  </data>
+  <data name="SinValorarVarias" xml:space="preserve">
+    <value>La revisión de tu cartera está incompleta. Quedan {0} Participaciones de Empresas contratistas sin valorar.</value>
   </data>
   <data name="BuscadorEtiqueta" xml:space="preserve">
     <value>Buscar Empresa contratista</value>
