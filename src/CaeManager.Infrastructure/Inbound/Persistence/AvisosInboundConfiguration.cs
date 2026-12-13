@@ -1,3 +1,4 @@
+using CaeManager.Domain.Centros;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Tenants;
 using Microsoft.EntityFrameworkCore;
@@ -14,14 +15,15 @@ public sealed class ReglaAvisoTenantInboundConfiguration : IEntityTypeConfigurat
             t.HasCheckConstraint("CK_ReglasAvisoInbound_Configuracion",
                 """
                 "Revision" > 0 AND btrim("Nombre") <> '' AND NOT ("Retirada" AND ("DeSerie" OR "Activa"))
-                """);
+                AND ("PorCorreo" OR "AlIniciarSesion") AND btrim("Asunto") <> '' AND btrim("Cuerpo") <> ''
+                """.ReplaceLineEndings("\n"));
             t.HasCheckConstraint("CK_ReglasAvisoInbound_Serie",
                 """
                 NOT "DeSerie" OR (
                     ("Disparador" = 'Vencimiento' AND "Nombre" IN ('Vencimiento a 30 días', 'Vencimiento a 15 días', 'Vencimiento a 7 días'))
                     OR ("Disparador" = 'EstadoDelRequerimiento' AND "Nombre" = 'Rechazo inmediato')
                     OR ("Disparador" = 'ResumenPeriodico' AND "Nombre" = 'Resumen semanal'))
-                """);
+                """.ReplaceLineEndings("\n"));
             t.HasCheckConstraint("CK_ReglasAvisoInbound_Pauta",
                 """
                 "RepetirCadaDias" BETWEEN 0 AND 30 AND "DiasUmbral" BETWEEN 0 AND 90
@@ -35,7 +37,7 @@ public sealed class ReglaAvisoTenantInboundConfiguration : IEntityTypeConfigurat
                             CASE WHEN 2 = ANY("Estados") THEN 2 END, CASE WHEN 3 = ANY("Estados") THEN 3 END,
                             CASE WHEN 4 = ANY("Estados") THEN 4 END, CASE WHEN 5 = ANY("Estados") THEN 5 END], NULL)
                         AND ("RepetirCadaDias" > 0 OR ("DeSerie" AND "Estados" = ARRAY[2,4]))))
-                """);
+                """.ReplaceLineEndings("\n"));
         });
         builder.HasKey(r => r.Id);
         builder.Property(r => r.Disparador).HasConversion<string>().HasMaxLength(30);
@@ -47,12 +49,34 @@ public sealed class ReglaAvisoTenantInboundConfiguration : IEntityTypeConfigurat
     }
 }
 
+public sealed class ReglaAvisoCentroInboundConfiguration : IEntityTypeConfiguration<ReglaAvisoCentroInbound>
+{
+    public void Configure(EntityTypeBuilder<ReglaAvisoCentroInbound> builder)
+    {
+        builder.ToTable("ReglasAvisoCentrosInbound");
+        builder.HasKey(c => c.Id);
+        builder.Property(c => c.Id).ValueGeneratedNever();
+        builder.HasIndex(c => new { c.TenantId, c.ReglaId, c.CentroId }).IsUnique()
+            .HasDatabaseName("UX_ReglasAvisoCentrosInbound_Unico");
+        builder.HasIndex(c => new { c.TenantId, c.CentroId });
+        builder.HasOne<ReglaAvisoTenantInbound>().WithMany(r => r.Centros)
+            .HasForeignKey(c => new { c.TenantId, c.ReglaId }).HasPrincipalKey(r => new { r.TenantId, r.Id })
+            .OnDelete(DeleteBehavior.Cascade).HasConstraintName("FK_ReglasAvisoCentrosInbound_Regla");
+        builder.HasOne<Centro>().WithMany()
+            .HasForeignKey(c => new { c.TenantId, c.CentroId }).HasPrincipalKey(c => new { c.TenantId, c.Id })
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_ReglasAvisoCentrosInbound_Centro");
+    }
+}
+
 public sealed class GrupoDestinoAvisoInboundConfiguration : IEntityTypeConfiguration<GrupoDestinoAvisoInbound>
 {
     public void Configure(EntityTypeBuilder<GrupoDestinoAvisoInbound> builder)
     {
-        builder.ToTable("GruposDestinoAvisoInbound");
+        builder.ToTable("GruposDestinoAvisoInbound", t =>
+            t.HasCheckConstraint("CK_GruposDestinoAvisoInbound_Interno", "\"Destino\" = 'GestoresCaeInternos'"));
         builder.HasKey(g => g.Id);
+        builder.HasIndex(g => new { g.TenantId, g.Destino }).IsUnique()
+            .HasDatabaseName("UX_GruposDestinoAvisoInbound_Destino");
         builder.HasOne<Tenant>().WithMany().HasForeignKey(g => g.TenantId).OnDelete(DeleteBehavior.Cascade);
     }
 }
@@ -67,12 +91,13 @@ public sealed class AvisoProgramadoInboundConfiguration : IEntityTypeConfigurati
                 """
                 ("HechoId" IS NULL OR "HechoId" <> '00000000-0000-0000-0000-000000000000')
                 AND ("ToleranciaHasta" IS NULL OR ("HechoId" IS NOT NULL AND "ToleranciaHasta" >= "DiaPrevisto"))
-                """);
+                """.ReplaceLineEndings("\n"));
             t.HasCheckConstraint("CK_AvisosProgramados_Entrega",
                 """
                 "Intentos" >= 0 AND ("Estado" = 'Pendiente' OR ("Intentos" > 0 AND "Estado" IN ('EnCurso', 'Entregado')))
+                AND (("Estado" = 'EnCurso') = ("ReservadoEnUtc" IS NOT NULL))
                 AND (("Estado" = 'Entregado') = ("EntregadoEnUtc" IS NOT NULL))
-                """);
+                """.ReplaceLineEndings("\n"));
         });
         builder.HasKey(a => a.Id);
         builder.Property(a => a.Estado).HasConversion<string>().HasMaxLength(20).IsConcurrencyToken();
@@ -86,6 +111,6 @@ public sealed class AvisoProgramadoInboundConfiguration : IEntityTypeConfigurati
         // El resumen también es único aunque no tenga HechoId.
         builder.HasIndex(a => new { a.TenantId, a.GrupoDestinoId, a.ReglaId, a.HechoId, a.DiaPrevisto })
             .IsUnique().AreNullsDistinct(false).HasDatabaseName("UX_AvisosProgramados_Ocurrencia");
-        builder.HasIndex(a => new { a.TenantId, a.DiaPrevisto }).HasFilter("\"Estado\" = 'Pendiente'");
+        builder.HasIndex(a => new { a.TenantId, a.DiaPrevisto }).HasFilter("\"Estado\" <> 'Entregado'");
     }
 }

@@ -3,9 +3,11 @@ using CaeManager.Domain.Common;
 
 namespace CaeManager.Domain.Inbound.Configuracion;
 
-/// <summary>Identidad opaca local al Tenant TCE. No contiene contactos ni identifica a una persona.</summary>
+/// <summary>Grupo de Gestores CAE internos del Tenant TCE. No almacena personas ni contactos del Tenant TEC.</summary>
 public sealed class GrupoDestinoAvisoInbound : EntidadConTenant
 {
+    public const string GestoresInternos = "GestoresCaeInternos";
+    public string Destino { get; private set; } = GestoresInternos;
 }
 
 public enum EstadoEntregaAvisoInbound
@@ -25,7 +27,10 @@ public sealed class AvisoProgramadoInbound : EntidadConTenant, IPropiedadesSensi
     public DateOnly? ToleranciaHasta { get; private set; }
     public EstadoEntregaAvisoInbound Estado { get; private set; } = EstadoEntregaAvisoInbound.Pendiente;
     public int Intentos { get; private set; }
+    public DateTime? ReservadoEnUtc { get; private set; }
     public DateTime? EntregadoEnUtc { get; private set; }
+
+    public static readonly TimeSpan LimiteReserva = TimeSpan.FromHours(3);
 
     IReadOnlyCollection<string> IPropiedadesSensiblesAuditoria.PropiedadesSensiblesAuditoria =>
         [nameof(GrupoDestinoId), nameof(HechoId)];
@@ -58,27 +63,41 @@ public sealed class AvisoProgramadoInbound : EntidadConTenant, IPropiedadesSensi
     }
 
     // Se debe confirmar la reserva en la base antes de entregar. Estado e Intentos son tokens de concurrencia.
-    public void Reservar()
+    public void Reservar(DateTime ahoraUtc)
     {
+        ExigirUtc(ahoraUtc);
         if (Estado != EstadoEntregaAvisoInbound.Pendiente)
             throw new InvalidOperationException("El aviso no está pendiente.");
         Estado = EstadoEntregaAvisoInbound.EnCurso;
+        ReservadoEnUtc = ahoraUtc;
         Intentos++;
     }
 
-    public void LiberarTrasFallo()
+    public void LiberarTrasFallo(DateTime ahoraUtc)
     {
         ExigirReserva();
+        ExigirUtc(ahoraUtc);
+        if (ahoraUtc - ReservadoEnUtc!.Value < LimiteReserva)
+            throw new InvalidOperationException("La reserva sigue vigente.");
+        ReservadoEnUtc = null;
         Estado = EstadoEntregaAvisoInbound.Pendiente;
     }
 
     public void ConfirmarEntrega(DateTime ahoraUtc)
     {
         ExigirReserva();
-        if (ahoraUtc.Kind != DateTimeKind.Utc)
-            throw new ArgumentException("La entrega requiere una fecha UTC.", nameof(ahoraUtc));
+        ExigirUtc(ahoraUtc);
+        if (ahoraUtc < ReservadoEnUtc)
+            throw new InvalidOperationException("La entrega es anterior a la reserva.");
+        ReservadoEnUtc = null;
         Estado = EstadoEntregaAvisoInbound.Entregado;
         EntregadoEnUtc = ahoraUtc;
+    }
+
+    private static void ExigirUtc(DateTime ahoraUtc)
+    {
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("La entrega requiere una fecha UTC.", nameof(ahoraUtc));
     }
 
     private void ExigirReserva()

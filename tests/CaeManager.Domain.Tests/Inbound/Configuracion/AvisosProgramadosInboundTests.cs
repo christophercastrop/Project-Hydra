@@ -64,7 +64,44 @@ public class AvisosProgramadosInboundTests
     }
 
     [Fact]
-    public void La_entrega_exige_reserva_y_solo_se_reintenta_tras_un_fallo()
+    public void La_seleccion_solo_sustituye_los_Centros_visibles_y_el_orden_no_cambia_la_revision()
+    {
+        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy);
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var todos = new HashSet<Guid> { a, b };
+        var parcial = new HashSet<Guid> { a };
+        regla.EditarCentrosVisibles([a, b], todos);
+        regla.Revision.Should().Be(2);
+        regla.EditarCentrosVisibles([b, a, a], todos);
+        regla.EditarCentrosVisibles([a], parcial);
+        regla.Revision.Should().Be(2);
+        Assert.Throws<ArgumentException>(() => regla.EditarCentrosVisibles([b], parcial));
+        regla.EditarCentrosVisibles([], parcial);
+        regla.Revision.Should().Be(3);
+        regla.ContarCentrosNoVisibles(parcial).Should().Be(1);
+        regla.Centros.Single().CentroId.Should().Be(b);
+        regla.EditarCentrosVisibles([], todos);
+        regla.Centros.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void El_mensaje_exige_canal_y_textos_y_no_se_edita_tras_la_retirada()
+    {
+        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Hoy);
+        Assert.Throws<ArgumentException>(() => regla.EditarMensaje(false, false, "Asunto", "Cuerpo"));
+        Assert.Throws<ArgumentException>(() => regla.EditarMensaje(true, false, " ", "Cuerpo"));
+        Assert.Throws<ArgumentException>(() => regla.EditarMensaje(false, true, "Asunto", " "));
+        regla.EditarMensaje(false, true, "Asunto", "Cuerpo");
+        regla.EditarMensaje(false, true, "Asunto", "Cuerpo");
+        regla.Revision.Should().Be(2);
+        regla.Retirar();
+        Assert.Throws<InvalidOperationException>(() => regla.EditarMensaje(true, true, "Otro", "Texto"));
+        Assert.Throws<InvalidOperationException>(() => regla.EditarCentrosVisibles([], new HashSet<Guid>()));
+    }
+
+    [Fact]
+    public void La_entrega_exige_reserva_y_solo_se_reintenta_cuando_vence()
     {
         var grupo = new GrupoDestinoAvisoInbound();
         var resumen = ReglaAvisoTenantInbound.DeSerieIniciales(Hoy).Single(r => r.DiaResumen != null);
@@ -73,15 +110,22 @@ public class AvisosProgramadosInboundTests
         aviso.Id.Version.Should().Be(7);
         var ahora = DateTime.UtcNow;
         Assert.Throws<InvalidOperationException>(() => aviso.ConfirmarEntrega(ahora));
-        aviso.Reservar();
-        Assert.Throws<InvalidOperationException>(aviso.Reservar);
-        aviso.LiberarTrasFallo();
-        aviso.Reservar();
+        Assert.Throws<ArgumentException>(() => aviso.Reservar(DateTime.SpecifyKind(ahora, DateTimeKind.Local)));
+        aviso.Reservar(ahora);
+        var vence = ahora + AvisoProgramadoInbound.LimiteReserva;
+        Assert.Throws<InvalidOperationException>(() => aviso.Reservar(ahora));
+        Assert.Throws<InvalidOperationException>(() => aviso.LiberarTrasFallo(vence.AddTicks(-1)));
+        aviso.ReservadoEnUtc.Should().Be(ahora);
+        aviso.LiberarTrasFallo(vence);
+        aviso.ReservadoEnUtc.Should().BeNull();
+        aviso.Reservar(vence);
         Assert.Throws<ArgumentException>(() => aviso.ConfirmarEntrega(DateTime.SpecifyKind(ahora, DateTimeKind.Local)));
-        aviso.ConfirmarEntrega(ahora);
+        Assert.Throws<InvalidOperationException>(() => aviso.ConfirmarEntrega(ahora));
+        aviso.ConfirmarEntrega(vence);
         aviso.Intentos.Should().Be(2);
-        aviso.EntregadoEnUtc.Should().Be(ahora);
-        Assert.Throws<InvalidOperationException>(aviso.Reservar);
-        Assert.Throws<InvalidOperationException>(aviso.LiberarTrasFallo);
+        aviso.EntregadoEnUtc.Should().Be(vence);
+        aviso.ReservadoEnUtc.Should().BeNull();
+        Assert.Throws<InvalidOperationException>(() => aviso.Reservar(vence));
+        Assert.Throws<InvalidOperationException>(() => aviso.LiberarTrasFallo(vence));
     }
 }

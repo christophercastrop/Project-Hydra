@@ -102,6 +102,7 @@ public class DetectorEstadoMaterializadoTests
         // estado documental no las lee. El acuse no bloquea todavía nada (CA-8 e IN-24 quedan fuera de B-29).
         "CaeManager.Domain.Inbound.InformacionCentro.DocumentoInformacionCentro",
         "CaeManager.Domain.Inbound.InformacionCentro.VersionInformacionCentro",
+        "CaeManager.Domain.Inbound.Configuracion.ReglaAvisoCentroInbound", // B-31: delimita avisos, sin efecto en el estado documental.
         // Plantillas de requisitos del Tenant TCE (B-14): hoy solo se configuran; el cálculo no las lee. Cuando el
         // estado de un contrato de acceso dependa de ellas, salen de aquí y entran en InventarioDisparadoresEstado.
         "CaeManager.Domain.Inbound.Requisitos.PlantillaRequisitos",

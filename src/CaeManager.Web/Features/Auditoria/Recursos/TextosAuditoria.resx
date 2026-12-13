@@ -60,6 +60,9 @@
   <data name="Entidad_ReglaAvisoTenantInbound" xml:space="preserve">
     <value>Regla de aviso de entrada</value>
   </data>
+  <data name="Entidad_ReglaAvisoCentroInbound" xml:space="preserve">
+    <value>Centro de Trabajo de la regla de aviso</value>
+  </data>
   <data name="Entidad_GrupoDestinoAvisoInbound" xml:space="preserve">
     <value>Grupo de destino de avisos</value>
   </data>
