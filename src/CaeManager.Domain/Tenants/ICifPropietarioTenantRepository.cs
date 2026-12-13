@@ -8,6 +8,12 @@ namespace CaeManager.Domain.Tenants;
 public interface ICifPropietarioTenantRepository
 {
     /// <summary>
+    /// Comprueba dentro de la transacción que la única Empresa propia viva del Tenant objetivo tiene este CIF
+    /// y mantiene el bloqueo frente a cambios de CIF hasta que termine la transacción.
+    /// </summary>
+    Task<bool> CoincideConEmpresaPropiaAsync(CifPropietarioTenant declaracion, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Añade el CIF declarado y guarda en un mismo guardado todo lo pendiente del acto que lo declara (en
     /// <c>MarcarTenantComoParticipanteTecCommand</c>, la marca de Tenant TEC participante). Si una de las claves únicas lo
     /// rechaza, devuelve cuál y no lanza; quien llama tiene que deshacer el acto entero (lo hace

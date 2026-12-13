@@ -821,6 +821,9 @@ public class ProhibicionSqlCrudoYFiltrosIgnoradosTests
         // restauraciones concurrentes no dejen dos Empresas propias activas. Solo toma pg_advisory_xact_lock; no toca filas.
         [("src/CaeManager.Infrastructure/Persistence/CandadoEmpresaPropia.cs", "await dbContext.Database.ExecuteSqlAsync(")] = 1,
 
+        // lectura con FOR SHARE, parametrizada y con filtro de Tenant explicito, que coteja el CIF con la unica Empresa propia viva.
+        [("src/CaeManager.Infrastructure/Persistence/Repositories/CifPropietarioTenantRepository.cs", "var cifs = await dbContext.Database.SqlQuery<string?>($\"\"\"")] = 1,
+
         // #2008 (D-8), una exportación completa cada 24 h por Tenant: mismo patrón de candado por Tenant propietario
         // para que dos solicitudes concurrentes no pasen las dos la comprobación del límite. Solo toma
         // pg_advisory_xact_lock con la clave interpolada como parámetro; no toca filas.

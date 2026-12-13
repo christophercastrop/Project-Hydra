@@ -1,3 +1,4 @@
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Tenants;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -17,6 +18,25 @@ public class CifPropietarioTenantRepository(CaeManagerDbContext dbContext) : ICi
 
     /// <summary>Nombre del índice único de <c>Cif</c> (DM-5) en la migración que crea la tabla.</summary>
     internal const string IndiceUnicoCif = "IX_CifsPropietarioTenant_Cif";
+
+    public async Task<bool> CoincideConEmpresaPropiaAsync(
+        CifPropietarioTenant declaracion, CancellationToken cancellationToken = default)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("El cotejo de la Empresa propia requiere la transacción de la declaración.");
+
+        // El candado de altas y restauraciones evita que aparezca una segunda Empresa propia. FOR SHARE espera
+        // al FOR UPDATE de la edición del CIF y protege la fila hasta el COMMIT. El filtro explícito de Tenant
+        // también acota la siembra de bootstrap. Contamos antes de comparar, incluso si hay un CIF nulo.
+        await CandadoEmpresaPropia.TomarAsync(dbContext, declaracion.TenantId, cancellationToken);
+        var cifs = await dbContext.Database.SqlQuery<string?>($"""
+            SELECT "Cif" AS "Value" FROM "Empresas"
+            WHERE "TenantId" = {declaracion.TenantId} AND "EsPropia" AND NOT "EstaEliminado"
+            ORDER BY "Id" LIMIT 2 FOR SHARE
+            """).ToListAsync(cancellationToken);
+
+        return cifs.Count == 1 && ValidadorIdentificacion.Normalizar(cifs[0]) == declaracion.Cif;
+    }
 
     public async Task<ResultadoDeclaracionCifPropietario> GuardarDeclarandoAsync(
         CifPropietarioTenant cif, CancellationToken cancellationToken = default)

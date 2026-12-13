@@ -20,8 +20,8 @@ namespace CaeManager.Domain.Tenants;
 /// <para>
 /// Una fila por Tenant (<see cref="TenantId"/> es la clave) y un CIF por Tenant entre todos los Tenants
 /// (DM-5), con un índice único global. Un Tenant sin fila es un Tenant sin CIF declarado: los anteriores
-/// al alta autónoma no se rellenan. No es el CIF de ninguna Empresa del Tenant: ese vive en
-/// <c>Empresa</c> y es único solo dentro de su Tenant.
+/// al alta autónoma no se rellenan. Al declararlo se exige que coincida con el de la única Empresa propia viva
+/// del Tenant propietario. Una edición posterior de la Empresa no modifica la declaración global.
 /// </para>
 /// <para>
 /// No hereda de <c>EntidadConTenant</c>: no es un dato operativo del Tenant, sino un identificador de
@@ -42,7 +42,8 @@ public sealed class CifPropietarioTenant
     }
 
     /// <summary>
-    /// Declara el CIF del Tenant propietario. La unicidad entre Tenants la aplica la base, no este método.
+    /// Construye la declaración normalizada. Antes de guardarla, el comando y la siembra cotejan la Empresa propia
+    /// dentro de la transacción. La base aplica la unicidad entre Tenants.
     /// Cambiar el CIF de un Tenant propietario ya declarado no tiene regla de producto todavía.
     /// </summary>
     public static CifPropietarioTenant Declarar(Guid tenantId, string cif)

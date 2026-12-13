@@ -151,13 +151,15 @@ public class AcreditarTenantTecTests : BunitContext
             cut.Find("[data-campo=tenant]").TextContent.Should().Be(Organizacion);
             cut.FindAll("input[type=text]").Should().ContainSingle();
             cut.Find(".contenedor-pagina").TextContent.Should().Contain(organizacion).And.Contain(declaracion);
-            cut.Find("[role=note]").TextContent.Should().Contain(cambio).And.Contain(linea);
+            cut.Find("[role=note]").TextContent.Should().Contain(cambio).And.Contain(linea).And.Contain("DNI o NIE")
+                .And.Contain(cultura == "es-ES" ? "búsqueda por CIF del contrato de acceso no encontrará" : "cerca per CIF del contracte d’accés no trobarà");
             cut.FindComponents<Boton>().Should().ContainSingle().Which.Instance.Variante.Should().Be(VarianteBoton.Primario);
 
             await cut.Find("button").ClickAsync(new MouseEventArgs());
 
             _mediator.Comandos.Should().ContainSingle().Which.CifPropietario.Should().Be(valor);
-            cut.Find("[data-estado=acreditada]").TextContent.Should().Contain(exito).And.Contain(Organizacion);
+            cut.Find("[data-estado=acreditada]").TextContent.Should().Contain(exito).And.Contain(Organizacion)
+                .And.Contain(cultura == "es-ES" ? "el Cliente desde el contrato de acceso" : "el Client des del contracte d’accés");
             cut.Find("a[href='/configuracion/plataforma']");
             cut.FindAll("input, button").Should().BeEmpty();
             cut.Markup.Should().NotContain(valor);
@@ -180,6 +182,9 @@ public class AcreditarTenantTecTests : BunitContext
         "Solo una sesión de aprovisionamiento de la plataforma sobre esta organización puede marcarla como empresa contratista participante.",
         "Només una sessió d’aprovisionament de la plataforma sobre aquesta organització pot marcar-la com a empresa contractista participant.")]
     [InlineData("ParticipanteTec.CifNoValido", "Indica un CIF o NIF válido de la organización.", "Indica un CIF o NIF vàlid de l’organització.")]
+    [InlineData("ParticipanteTec.CifNoCoincideConEmpresaPropia",
+        "Comprueba que la organización tenga una sola empresa propia activa y que el CIF o NIF coincida con el de su ficha.",
+        "Comprova que l’organització tingui una sola empresa pròpia activa i que el CIF o NIF coincideixi amb el de la seva fitxa.")]
     [InlineData("ParticipanteTec.CifYaDeclarado",
         "Ese CIF ya consta como el de una organización. No se ha modificado.",
         "Aquest CIF ja consta com a identificador d’una organització. No s’ha modificat.")]

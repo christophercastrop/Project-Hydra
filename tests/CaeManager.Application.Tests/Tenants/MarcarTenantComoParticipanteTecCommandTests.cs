@@ -53,6 +53,17 @@ public class MarcarTenantComoParticipanteTecCommandTests
     }
 
     [Fact]
+    public async Task Un_CIF_ajeno_se_rechaza_antes_de_marcar_o_intentar_guardar()
+    {
+        var resultado = await Ejecutar(Sesion(CapacidadPrivilegio.Aprovisionamiento, _tenant.Id), _tenant.Id, cif: "B10380194");
+
+        resultado.Error!.Codigo.Should().Be(ErroresMarcarParticipanteTec.CifNoCoincideConEmpresaPropia.Codigo);
+        _tenant.EsParticipanteTec.Should().BeFalse();
+        _cifs.Declarados.Should().BeEmpty();
+        _transaccion.Confirmadas.Should().Be(0);
+    }
+
+    [Fact]
     public async Task Un_Tenant_ya_marcado_sin_CIF_recibe_el_CIF()
     {
         _tenant.MarcarComoParticipanteTec();
@@ -233,6 +244,9 @@ public class MarcarTenantComoParticipanteTecCommandTests
         public ResultadoDeclaracionCifPropietario Responder { get; set; } = ResultadoDeclaracionCifPropietario.Declarado;
 
         public bool? MarcadoAlGuardar { get; private set; }
+
+        public Task<bool> CoincideConEmpresaPropiaAsync(CifPropietarioTenant declaracion, CancellationToken cancellationToken = default) =>
+            Task.FromResult(declaracion.TenantId == observado.Id && declaracion.Cif == CifValido);
 
         public Task<ResultadoDeclaracionCifPropietario> GuardarDeclarandoAsync(
             CifPropietarioTenant cif, CancellationToken cancellationToken = default)
