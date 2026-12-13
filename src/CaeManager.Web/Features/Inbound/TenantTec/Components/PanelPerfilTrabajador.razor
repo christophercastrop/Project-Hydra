@@ -9,6 +9,7 @@
 @using MediatR
 @using Microsoft.Extensions.Localization
 @inject IMediator Mediador
+@inject ILogger<PanelPerfilTrabajador> Logger
 @inject IEsTenantTecInbound TenantTec
 @inject IStringLocalizer<TextosInboundTenantTec> Textos
 
@@ -53,6 +54,7 @@ else if (_perfil is not null)
             @if (_conflicto && Ultima is { } actualizada)
             {
                 @Resumen(actualizada, "PerfilActualizada")
+                <p>@Textos["PerfilRevisarConvenio"]</p>
             }
             <CampoTexto Etiqueta="@Textos["PerfilPuesto"]" @bind-Valor="_puesto" data-campo="puesto"
                         maxlength="@ReglasCatalogoBase.LongitudMaximaCodigo" />
@@ -138,7 +140,7 @@ else if (_perfil is not null)
             }
             if (_abierto && (perfil?.Proxima ?? perfil?.Vigente) is { } nueva && nueva.Version != Ultima?.Version)
             {
-                // Mantener solo las ediciones propias sobre los datos que acaba de guardar otra persona.
+                // Mantener las ediciones propias sobre la última declaración guardada.
                 _conflicto = true;
                 _error = Textos["PerfilConflicto"];
                 if (_puesto == Ultima?.CodigoPuesto) _puesto = nueva.CodigoPuesto;
@@ -155,8 +157,9 @@ else if (_perfil is not null)
             _falloCarga = false;
             CambiarVisible(false);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Logger.LogError("No se pudo cargar el perfil del trabajador: {TipoExcepcion}.", ex.GetType().Name);
             _falloCarga = true;
         }
     }
@@ -214,7 +217,8 @@ else if (_perfil is not null)
         try
         {
             var resultado = await Mediador.Send(new DeclararPerfilTrabajadorCommand(TrabajadorId, _puesto,
-                [.. _actividades], [.. _riesgos], _convenio.Length == 0 ? null : _convenio, Ultima?.Version ?? Guid.Empty));
+                [.. _actividades], [.. _riesgos], _convenio.Length == 0 ? null : _convenio, Ultima?.Version ?? Guid.Empty,
+                ExigirSinPerfil: Ultima is null));
             if (resultado.EsExitoso)
             {
                 CambiarVisible(false);
@@ -241,11 +245,13 @@ else if (_perfil is not null)
             }
             else
             {
+                Logger.LogWarning("No se pudo guardar el perfil del trabajador. Código de error: {Codigo}", resultado.Error.Codigo);
                 _error = Textos["PerfilErrorGuardar"];
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Logger.LogError("No se pudo guardar el perfil del trabajador: {TipoExcepcion}.", ex.GetType().Name);
             _error = Textos["PerfilErrorGuardar"];
         }
         finally

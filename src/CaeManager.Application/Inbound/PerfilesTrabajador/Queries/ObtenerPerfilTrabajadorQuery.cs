@@ -1,6 +1,5 @@
 using CaeManager.Application.Common;
-using CaeManager.Application.Inbound.Autorizacion;
-using CaeManager.Application.Inbound.AutorizacionesLectura;
+using CaeManager.Application.Inbound.PerfilesTrabajador.Commands.DeclararPerfilTrabajador;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.PerfilesTrabajador;
@@ -14,7 +13,7 @@ public record ObtenerPerfilTrabajadorQuery(Guid TrabajadorId) : IRequest<PerfilT
 public record PerfilTrabajadorDto(DeclaracionPerfilTrabajador? Vigente, DeclaracionPerfilTrabajador? Proxima, bool PuedeDeclarar);
 
 public class ObtenerPerfilTrabajadorQueryHandler(
-    IAutorizacionInbound autorizacionInbound,
+    IPermisoDeclararPerfilTrabajador permisoDeclarar,
     ICurrentUserService usuario,
     IAlcanceDatosService alcanceDatos,
     IPerfilTrabajadorRepository repositorio,
@@ -30,8 +29,7 @@ public class ObtenerPerfilTrabajadorQueryHandler(
             || !await alcanceDatos.OperaDesdeElLadoDeGestionAsync(cancellationToken))
             return null;
 
-        var puedeDeclarar = await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken)
-            && await AutorizacionLecturaAutoridad.EsAdministradorAsync(usuario);
+        var puedeDeclarar = (await permisoDeclarar.ComprobarAsync(cancellationToken)).EsExitoso;
         var versiones = await repositorio.ObtenerDosUltimasAsync(request.TrabajadorId, cancellationToken);
         var hoy = DiaDeNegocio.Hoy(reloj);
         return new(versiones.FirstOrDefault(p => p.VigenteDesde <= hoy),

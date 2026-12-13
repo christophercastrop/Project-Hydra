@@ -1192,7 +1192,7 @@
     <value>Vigent des del {0}</value>
   </data>
   <data name="PerfilProxima" xml:space="preserve">
-    <value>Entra en vigor demà, {0}</value>
+    <value>Amb efecte des del {0}</value>
   </data>
   <data name="PerfilActualizada" xml:space="preserve">
     <value>Última declaració desada, amb efecte des del {0}</value>
@@ -1234,7 +1234,10 @@
     <value>Indica els 14 dígits del codi del conveni col·lectiu.</value>
   </data>
   <data name="PerfilConflicto" xml:space="preserve">
-    <value>Una altra persona ha canviat el perfil del treballador. Hem conservat els teus canvis. Revisa l’última declaració abans de tornar a desar.</value>
+    <value>Pot haver canviat la declaració o la seva vigència. Hem conservat els teus canvis. Revisa l’última declaració abans de tornar a desar.</value>
+  </data>
+  <data name="PerfilRevisarConvenio" xml:space="preserve">
+    <value>El conveni també pot haver canviat. Si has escrit un codi, revisa’l abans de desar.</value>
   </data>
   <data name="PerfilErrorCarga" xml:space="preserve">
     <value>No hem pogut carregar el perfil del treballador.</value>

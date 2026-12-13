@@ -28,7 +28,7 @@ public class DeclararPerfilTrabajadorCommandTests
         _repositorio.TrabajadorDelTenant = _trabajador;
         var usuario = Usuario(PapelActivo.TenantDeOrigen);
         var escritor = Handler(usuario, new());
-        var lector = new ObtenerPerfilTrabajadorQueryHandler(new AutorizacionInbound(usuario), usuario,
+        var lector = new ObtenerPerfilTrabajadorQueryHandler(escritor, usuario,
             new AlcanceDatosServiceFalso(), _repositorio, _reloj);
         var consulta = new ObtenerPerfilTrabajadorQuery(_trabajador);
         var ct = CancellationToken.None;
@@ -56,6 +56,43 @@ public class DeclararPerfilTrabajadorCommandTests
     }
 
     [Fact]
+    public async Task El_alta_de_pantalla_no_pisa_la_declaracion_confirmada_mientras_esperaba_el_cerrojo()
+    {
+        _repositorio.TrabajadorDelTenant = _trabajador;
+        var handler = Handler(Usuario(PapelActivo.TenantDeOrigen), new());
+        var otra = PerfilTrabajador.Declarar(_trabajador, "soldador", [], [], "98765432101234", Hoy);
+        _repositorio.AlBloquear = () => _repositorio.Agregar(otra);
+
+        var resultado = await handler.Handle(Solicitud() with { ExigirSinPerfil = true }, CancellationToken.None);
+
+        resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+        _repositorio.Perfil.Should().BeSameAs(otra);
+        _repositorio.Altas.Should().Be(1);
+        _guardado.VecesGuardado.Should().Be(0);
+        _senalizador.Senalados.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Reintentar_el_alta_de_pantalla_tras_perder_la_respuesta_es_conflicto_sin_duplicar_la_senal(bool interno)
+    {
+        var datos = await BaseConVersionesPreviasAsync(0);
+        var handler = HandlerCon(datos);
+        var alta = Solicitud() with { ExigirSinPerfil = true };
+        if (interno)
+            datos.Fallo = FalloDelCommit.RespuestaPerdida;
+        else
+            (await handler.Handle(alta, CancellationToken.None)).EsExitoso.Should().BeTrue();
+
+        var resultado = await handler.Handle(alta, CancellationToken.None);
+
+        resultado.Error.Should().Be(DeclararPerfilTrabajadorErrores.Conflicto);
+        datos.Confirmadas.Should().ContainSingle().Which.VigenteDesde.Should().Be(Hoy);
+        _senalizador.Senalados.Should().Equal(_trabajador);
+    }
+
+    [Fact]
     public async Task Sin_version_no_se_puede_omitir_el_convenio_ni_reutilizar_uno_existente()
     {
         _repositorio.TrabajadorDelTenant = _trabajador;
@@ -77,12 +114,13 @@ public class DeclararPerfilTrabajadorCommandTests
         var usuario = Usuario(PapelActivo.TenantDeOrigen, "Consulta");
         var ajeno = Guid.NewGuid();
         var cartera = new AlcanceDatosServiceFalso(tieneAccesoTotal: false, trabajadorIdsVisibles: [_trabajador, ajeno]);
-        var lector = new ObtenerPerfilTrabajadorQueryHandler(new AutorizacionInbound(usuario), usuario, cartera, _repositorio, _reloj);
+        var permiso = Handler(usuario, cartera);
+        var lector = new ObtenerPerfilTrabajadorQueryHandler(permiso, usuario, cartera, _repositorio, _reloj);
         var ficha = await lector.Handle(new(_trabajador), CancellationToken.None);
         ficha!.PuedeDeclarar.Should().BeFalse();
         ficha.Vigente!.CodigoPuesto.Should().Be("montador");
         (await lector.Handle(new(ajeno), CancellationToken.None)).Should().BeNull();
-        var portal = new ObtenerPerfilTrabajadorQueryHandler(new AutorizacionInbound(usuario), usuario,
+        var portal = new ObtenerPerfilTrabajadorQueryHandler(permiso, usuario,
             new AlcanceDatosServiceFalso(ladoDeGestion: false), _repositorio, _reloj);
         (await portal.Handle(new(_trabajador), CancellationToken.None)).Should().BeNull();
         _repositorio.TrabajadorDelTenant = Guid.NewGuid();

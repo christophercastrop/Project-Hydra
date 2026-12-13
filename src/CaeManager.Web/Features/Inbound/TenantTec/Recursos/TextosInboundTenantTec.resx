@@ -1192,7 +1192,7 @@
     <value>Vigente desde el {0}</value>
   </data>
   <data name="PerfilProxima" xml:space="preserve">
-    <value>Entra en vigor mañana, {0}</value>
+    <value>Con efecto desde el {0}</value>
   </data>
   <data name="PerfilActualizada" xml:space="preserve">
     <value>Última declaración guardada, con efecto desde el {0}</value>
@@ -1234,7 +1234,10 @@
     <value>Indica los 14 dígitos del código del convenio colectivo.</value>
   </data>
   <data name="PerfilConflicto" xml:space="preserve">
-    <value>Otra persona ha cambiado el perfil del trabajador. Hemos conservado tus cambios. Revisa la última declaración antes de guardar de nuevo.</value>
+    <value>Puede haber cambiado la declaración o su vigencia. Hemos conservado tus cambios. Revisa la última declaración antes de guardar de nuevo.</value>
+  </data>
+  <data name="PerfilRevisarConvenio" xml:space="preserve">
+    <value>El convenio también puede haber cambiado. Si has escrito un código, revísalo antes de guardar.</value>
   </data>
   <data name="PerfilErrorCarga" xml:space="preserve">
     <value>No hemos podido cargar el perfil del trabajador.</value>

@@ -446,11 +446,14 @@
                     break;
 
                 case PestanaFicha:
+                    var clavesPaneles = new ClavesDeHermanos();
                     <CajasFicha Cajas="CajasDeFicha" />
                     @foreach (var panel in ComponentesFicha)
                     {
-                        <DynamicComponent @key="(panel.Componente, TrabajadorId)" Type="panel.Componente"
-                                          Parameters="@(new Dictionary<string, object> { [nameof(TrabajadorId)] = TrabajadorId })" />
+                        <LimiteDeErrores @key="clavesPaneles.De((panel.Componente, TrabajadorId))">
+                            <DynamicComponent Type="panel.Componente"
+                                              Parameters="@(new Dictionary<string, object> { [nameof(TrabajadorId)] = TrabajadorId })" />
+                        </LimiteDeErrores>
                     }
                     break;
 
