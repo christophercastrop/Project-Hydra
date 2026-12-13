@@ -130,12 +130,70 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
                 """);
             await DenegarAsync(db, evento.Id);
         }
+    }
 
-        static async Task DenegarAsync(CaeManagerDbContext contexto, Guid id)
-        {
-            Func<Task> llamada = () => contexto.Database.ExecuteSqlAsync($"SELECT public.app_inbound_recuperar_senal({id})");
-            (await llamada.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be("42501");
-        }
+    [Fact]
+    public async Task La_recuperacion_exige_READ_COMMITTED_incluso_para_un_evento_valido()
+    {
+        var evento = await SubirConSenalAsync(perder: true);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var sistema = Sistema(Tec);
+        await using var ambito = sistema.CreateAsyncScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        await using var transaccion = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+        await DenegarAsync(db, evento.Id, "25000");
+        await transaccion.RollbackAsync();
+        (await SenalesAsync()).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task La_recuperacion_rechaza_una_clave_o_una_carga_que_no_corresponde_al_agregado(bool alterarClave)
+    {
+        var agregado = Guid.NewGuid();
+        var otro = Guid.NewGuid();
+        var evento = EventoBandejaSalida.Registrar(DocumentoSubidoPorTec.TipoEstable, 1, agregado,
+            JsonSerializer.Serialize(new { DocumentoId = alterarClave ? agregado : otro }),
+            (alterarClave ? otro : agregado).ToString("D"), DateTime.UtcNow);
+        await using var usuario = Runtime(Tec);
+        usuario.EventosBandejaSalida.Add(evento);
+        await usuario.SaveChangesAsync();
+
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var sistema = Sistema(Tec);
+        await using var ambito = sistema.CreateAsyncScope();
+        var db = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        // Sin lectura vigente una llamada admitida terminaría sin señal. El rechazo lo acredita el 42501.
+        await DenegarAsync(db, evento.Id);
+        (await SenalesAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Dos_recuperaciones_concurrentes_del_mismo_evento_dejan_una_sola_senal()
+    {
+        var evento = await SubirConSenalAsync(perder: true);
+        using var tenant = AmbitoTenantExplicito.Establecer(Tec.Id);
+        await using var sistema = Sistema(Tec);
+        await using var primero = sistema.CreateAsyncScope();
+        await using var segundo = sistema.CreateAsyncScope();
+        var db = primero.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var otro = segundo.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        await using var transaccion = await db.Database.BeginTransactionAsync();
+        // Reservar el evento antes de insertar la señal para que el índice único no pueda causar la espera.
+        await db.Database.ExecuteSqlAsync($"""
+            SELECT 1 FROM "EventosBandejaSalida" WHERE "Id" = {evento.Id} FOR UPDATE
+            """);
+        var concurrente = RecuperarAsync(otro, evento.Id);
+        await EsperarUnaSesionBloqueadaAsync("la otra recuperación debe esperar por la fila del evento");
+        concurrente.IsCompleted.Should().BeFalse();
+        await RecuperarAsync(db, evento.Id);
+        await transaccion.CommitAsync();
+        await concurrente.WaitAsync(TimeSpan.FromSeconds(60));
+
+        await using var tce = Runtime(Tce);
+        var senal = await tce.SenalesInbound.SingleAsync();
+        (senal.TenantOrigenId, senal.Tipo, senal.ObjetoId).Should().Be((Tec.Id, "DocumentoSubido", evento.AgregadoId));
     }
 
     [Fact]
@@ -231,12 +289,22 @@ public partial class SubidaDocumentalTecBajoRuntimeTests
         var eventos = await tec.EventosBandejaSalida.Where(e => e.Tipo == DocumentoSubidoPorTec.TipoEstable).ToListAsync();
         eventos.Should().HaveCount(cantidad);
         var evento = eventos.Single(e => e.AgregadoId == vigente.Id);
+        evento.ClaveIdempotencia.Should().Be(vigente.Id.ToString("D"));
         evento.Estado.Should().Be(EstadoEventoBandejaSalida.Pendiente);
         evento.SiguienteIntentoEnUtc.Should().Be(evento.OcurridoEnUtc.AddMinutes(2));
         using var carga = JsonDocument.Parse(evento.Payload);
         carga.RootElement.EnumerateObject().Single().Name.Should().Be("DocumentoId");
         carga.RootElement.GetProperty("DocumentoId").GetGuid().Should().Be(vigente.Id);
         return evento;
+    }
+
+    private static Task RecuperarAsync(CaeManagerDbContext contexto, Guid id) =>
+        contexto.Database.ExecuteSqlAsync($"SELECT public.app_inbound_recuperar_senal({id})");
+
+    private static async Task DenegarAsync(CaeManagerDbContext contexto, Guid id, string estadoSql = "42501")
+    {
+        Func<Task> llamada = () => RecuperarAsync(contexto, id);
+        (await llamada.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(estadoSql);
     }
 
     private async Task ComprobarEntregaAsync(Guid id)

@@ -335,7 +335,9 @@ public class SubirDocumentoRequerimientoTecCommandHandler(
                 if (intento < maximoIntentos && EsTransitorio(ex))
                     continue;
 
-                // El despachador recupera la señal desde el evento confirmado con el Documento.
+                // El despachador intenta recuperar la señal desde el evento confirmado con el Documento.
+                // Al quinto fallo del despachador el evento queda en Fallido. Durante el relevo, las subidas
+                // que atiende la versión anterior no registran evento y solo tienen la vía inmediata.
                 logger.LogWarning(
                     "No se pudo emitir la señal Inbound del Documento {DocumentoId}; la subida queda hecha. {Diagnostico}",
                     documentoId, DiagnosticoExcepcion.Describir(ex));

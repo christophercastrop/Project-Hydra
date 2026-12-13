@@ -83,7 +83,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                            OR public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId" THEN
                             RAISE EXCEPTION 'Registrar la subida exige Tenant TEC y usuario firmados.' USING ERRCODE = '42501';
                         END IF;
-                        -- Dejar dos minutos a la entrega inmediata. Una caída prolongada no caduca el aviso.
+                        -- Dejar dos minutos a la entrega inmediata. Al quinto fallo del despachador el evento
+                        -- queda en Fallido. Las subidas que atiende la versión anterior durante el relevo
+                        -- no registran evento y solo tienen la vía inmediata.
                         NEW."SiguienteIntentoEnUtc" := NEW."OcurridoEnUtc" + interval '2 minutes';
                         RETURN NEW;
                     END IF;
