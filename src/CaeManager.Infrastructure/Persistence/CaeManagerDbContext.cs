@@ -445,6 +445,7 @@ public partial class CaeManagerDbContext(
     public DbSet<CaeManager.Domain.Inbound.Configuracion.ReglaAvisoCentroInbound> ReglasAvisoCentrosInbound => Set<CaeManager.Domain.Inbound.Configuracion.ReglaAvisoCentroInbound>();
     public DbSet<CaeManager.Domain.Inbound.Configuracion.GrupoDestinoAvisoInbound> GruposDestinoAvisoInbound => Set<CaeManager.Domain.Inbound.Configuracion.GrupoDestinoAvisoInbound>();
     public DbSet<CaeManager.Domain.Inbound.Configuracion.AvisoProgramadoInbound> AvisosProgramados => Set<CaeManager.Domain.Inbound.Configuracion.AvisoProgramadoInbound>();
+    public DbSet<CaeManager.Domain.Inbound.Configuracion.EntregaAvisoInbound> EntregasAvisoInbound => Set<CaeManager.Domain.Inbound.Configuracion.EntregaAvisoInbound>();
     // Su lectura (IN-40b), sin seguimiento, con el filtro de Tenant y la RLS de los DbSet.
     IQueryable<CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant> CaeManager.Application.Inbound.ConfiguracionTenant.IConfiguracionInboundQueryContext.ConfiguracionesInboundTenant => ConfiguracionesInboundTenant.AsNoTracking();
     IQueryable<CaeManager.Domain.Inbound.Configuracion.CambioConfiguracionInbound> CaeManager.Application.Inbound.ConfiguracionTenant.IConfiguracionInboundQueryContext.CambiosConfiguracionInbound => CambiosConfiguracionInbound.AsNoTracking();

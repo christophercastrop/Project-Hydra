@@ -1,5 +1,8 @@
+using System.Linq.Expressions;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace CaeManager.Infrastructure.Inbound.Persistence;
 
@@ -22,9 +25,72 @@ public sealed class AvisosInboundRepository(CaeManagerDbContext dbContext) : IAv
         (await dbContext.ListarActualesAsync(dbContext.GruposDestinoAvisoInbound,
             g => g.Destino == GrupoDestinoAvisoInbound.GestoresInternos, cancellationToken)).SingleOrDefault();
 
-    public async Task<AvisoProgramadoInbound?> ObtenerAvisoAsync(Guid grupoDestinoId, Guid reglaId, Guid? hechoId,
+    public Task<AvisoProgramadoInbound?> ObtenerAvisoAsync(Guid grupoDestinoId, Guid reglaId, Guid? hechoId,
         DateOnly diaPrevisto, CancellationToken cancellationToken = default) =>
-        (await dbContext.ListarActualesAsync(dbContext.AvisosProgramados,
-            a => a.GrupoDestinoId == grupoDestinoId && a.ReglaId == reglaId && a.HechoId == hechoId && a.DiaPrevisto == diaPrevisto,
-            cancellationToken)).SingleOrDefault();
+        CargarAsync(a => a.GrupoDestinoId == grupoDestinoId && a.ReglaId == reglaId
+            && a.HechoId == hechoId && a.DiaPrevisto == diaPrevisto, cancellationToken);
+
+    public Task<AvisoProgramadoInbound?> ObtenerAvisoAsync(Guid id, CancellationToken cancellationToken = default) =>
+        CargarAsync(a => a.Id == id, cancellationToken);
+
+    private async Task<AvisoProgramadoInbound?> CargarAsync(
+        Expression<Func<AvisoProgramadoInbound, bool>> filtro, CancellationToken cancellationToken)
+    {
+        var aviso = (await dbContext.ListarActualesAsync(dbContext.AvisosProgramados, filtro, cancellationToken)).SingleOrDefault();
+        if (aviso is not null)
+            await dbContext.RecargarColeccionAsync(aviso, a => a.Entregas, cancellationToken);
+        return aviso;
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListarPendientesAsync(DateOnly hoy, DateTime ahoraUtc, int limite,
+        CancellationToken cancellationToken = default)
+    {
+        if (limite is < 1 or > 100)
+            throw new ArgumentOutOfRangeException(nameof(limite));
+        if (ahoraUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("La consulta requiere una fecha UTC.", nameof(ahoraUtc));
+        var corte = ahoraUtc - AvisoProgramadoInbound.LimiteReserva;
+        return await dbContext.AvisosProgramados
+            .Where(a => a.DiaPrevisto <= hoy && a.RevisionProgramada != null
+                && a.Entregas.Any(e => e.Estado == EstadoEntregaAvisoInbound.Pendiente)
+                && (a.Estado == EstadoEntregaAvisoInbound.Pendiente
+                    || (a.Estado == EstadoEntregaAvisoInbound.EnCurso && a.ReservadoEnUtc <= corte)))
+            .OrderBy(a => a.DiaPrevisto).ThenBy(a => a.Id)
+            .Select(a => a.Id).Take(limite).ToListAsync(cancellationToken);
+    }
+
+    // Cada alta se guarda en la transacción de la pasada. Nunca se mezclan cambios ajenos al alta
+    // con el lote que puede perder la carrera y tener que descartar también su auditoría.
+    public Task<GrupoDestinoAvisoInbound> ObtenerOCrearGrupoInternoAsync(CancellationToken cancellationToken = default) =>
+        ObtenerOCrearAsync(new GrupoDestinoAvisoInbound(), "UX_GruposDestinoAvisoInbound_Destino",
+            () => ObtenerGrupoInternoAsync(cancellationToken), cancellationToken);
+
+    public Task<AvisoProgramadoInbound> ObtenerOCrearAvisoAsync(AvisoProgramadoInbound aviso,
+        CancellationToken cancellationToken = default) =>
+        ObtenerOCrearAsync(aviso, "UX_AvisosProgramados_Ocurrencia",
+            () => ObtenerAvisoAsync(aviso.GrupoDestinoId, aviso.ReglaId, aviso.HechoId, aviso.DiaPrevisto, cancellationToken),
+            cancellationToken);
+
+    private async Task<T> ObtenerOCrearAsync<T>(T entidad, string indice, Func<Task<T?>> leer,
+        CancellationToken cancellationToken) where T : class
+    {
+        if (await leer() is { } existente)
+            return existente;
+        if (dbContext.ChangeTracker.HasChanges())
+            throw new InvalidOperationException("Hay otros cambios pendientes antes del alta.");
+        dbContext.Add(entidad);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return entidad;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation } error && error.ConstraintName == indice)
+        {
+            ConcurrenciaContexto.DescartarLoteFallido(dbContext);
+            if (await leer() is { } ganador)
+                return ganador;
+            throw;
+        }
+    }
 }

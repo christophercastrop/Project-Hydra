@@ -45,9 +45,15 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     {
         using var contexto = Contexto(_tceX.Id);
         var modelo = contexto.GetService<IDesignTimeModel>().Model;
-        var tablas = new AnadeAvisosProgramadosInbound().UpOperations.OfType<CreateTableOperation>().ToList();
+        var cambios = new AnadeEntregasAvisosInternosInbound().UpOperations;
+        var tablas = new AnadeAvisosProgramadosInbound().UpOperations.Concat(cambios).OfType<CreateTableOperation>().ToList();
         var esperados = tablas.SelectMany(t => t.CheckConstraints.Select(c => (Tabla: t.Name, c.Name, c.Sql))).ToList();
-        esperados.Should().HaveCount(6);
+        foreach (var cambio in cambios.OfType<AddCheckConstraintOperation>())
+        {
+            esperados.RemoveAll(c => c.Tabla == cambio.Table && c.Name == cambio.Name);
+            esperados.Add((cambio.Table, cambio.Name, cambio.Sql));
+        }
+        esperados.Should().HaveCount(7);
         var nombres = tablas.Select(t => t.Name).ToHashSet();
         var actuales = modelo.GetEntityTypes().Where(t => nombres.Contains(t.GetTableName()!))
             .SelectMany(t => t.GetCheckConstraints().Select(c => (Tabla: t.GetTableName(), c.Name, c.Sql))).ToList();
@@ -87,6 +93,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         var (regla, grupo) = await PrepararAsync(x);
         var (centro, segundo) = await CrearCentrosAsync(_tceX.Id);
         regla.EditarCentrosVisibles(false, [centro], new HashSet<Guid> { centro, segundo }, Dia, visibilidadCompleta: true);
+        await x.SaveChangesAsync();
         var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), Dia);
         x.Add(aviso);
         await x.SaveChangesAsync();
@@ -536,6 +543,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     [InlineData(false)]
     public async Task Dos_programaciones_concurrentes_y_un_reintento_conservan_una_sola_entrega_por_grupo(bool resumen)
     {
+        var gestorCae = await CrearGestorCaeAsync(_tceX.Id);
         await using var x = Contexto(_tceX.Id, _usuarioX);
         var (regla, grupo) = await PrepararAsync(x, resumen);
         Guid? hecho = resumen ? null : Guid.NewGuid();
@@ -549,7 +557,9 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
                 SELECT current_user = 'cae_app_runtime' AND public.app_ctx_valido()
                     AND public.app_ctx_usuario_id() IS NULL AS "Value"
                 """).SingleAsync()).Should().BeTrue();
-            contexto.Add(AvisoProgramadoInbound.Programar(grupo.Id, regla, hecho, Dia));
+            var candidato = AvisoProgramadoInbound.Programar(grupo.Id, regla, hecho, Dia);
+            candidato.AgregarEntrega(regla, gestorCae, CanalAvisoInbound.Correo);
+            contexto.Add(candidato);
         }
 
         var resultados = await Task.WhenAll(GuardarAsync(primero), GuardarAsync(segundo));
@@ -570,7 +580,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => b.SaveChangesAsync());
         aviso.Reservar(ahora);
         await a.SaveChangesAsync();
-        aviso.ConfirmarEntrega(DateTime.UtcNow);
+        aviso.ConfirmarEntrega(aviso.Entregas.Single().Id, 2, DateTime.UtcNow);
         await a.SaveChangesAsync();
 
         var reabrir = await Assert.ThrowsAsync<PostgresException>(() => a.Database.ExecuteSqlAsync($"""
@@ -623,14 +633,16 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     }
 
     [Fact]
-    public async Task La_exportacion_incluye_las_cuatro_tablas_y_la_auditoria_oculta_los_textos_el_grupo_y_el_hecho()
+    public async Task La_exportacion_incluye_las_cinco_tablas_y_la_auditoria_oculta_textos_grupo_hecho_y_destinatario()
     {
+        var gestorCae = await CrearGestorCaeAsync(_tceX.Id);
         await using var x = Contexto(_tceX.Id, _usuarioX, actor: new ActorAvisos(ActorAuditoria.Normal(_usuarioX)));
         var (regla, grupo) = await PrepararAsync(x);
         var exportables = ExportacionCompletaTenant.TiposExportables(x.Model).Select(t => t.ClrType).ToList();
         exportables.Should().Contain(new[]
         {
             typeof(ReglaAvisoTenantInbound), typeof(ReglaAvisoCentroInbound), typeof(GrupoDestinoAvisoInbound), typeof(AvisoProgramadoInbound),
+            typeof(EntregaAvisoInbound),
         });
         var alta = await x.RegistrosAuditoria.SingleAsync(r => r.EntidadId == regla.Id);
         alta.ActorRealUsuarioId.Should().Be(_usuarioX);
@@ -642,6 +654,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         using var tenant = AmbitoTenantExplicito.Establecer(_tceX.Id);
         await using var tarea = Contexto(_tceX.Id, sistema: true, actor: new ActorAvisos(ActorAuditoria.Normal(null)));
         var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), Dia);
+        aviso.AgregarEntrega(regla, gestorCae, CanalAvisoInbound.Correo);
         new AvisosInboundRepository(tarea).Agregar(aviso);
         await tarea.SaveChangesAsync();
         var registro = await tarea.RegistrosAuditoria.SingleAsync(r => r.EntidadId == aviso.Id);
@@ -649,6 +662,11 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         using var campos = JsonDocument.Parse(registro.DatosDespues!);
         foreach (var campo in new[] { "GrupoDestinoId", "HechoId" })
             campos.RootElement.GetProperty(campo).GetString().Should().Be("***");
+        var entregaId = aviso.Entregas.Single().Id;
+        var entrega = await tarea.RegistrosAuditoria.SingleAsync(r => r.EntidadId == entregaId);
+        using var resultado = JsonDocument.Parse(entrega.DatosDespues!);
+        foreach (var campo in new[] { "AvisoId", "UsuarioId" })
+            resultado.RootElement.GetProperty(campo).GetString().Should().Be("***");
     }
 
     [Fact]
@@ -669,7 +687,10 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
             var (regla, grupo) = await PrepararAsync(contexto);
             var (centro, segundo) = await CrearCentrosAsync(id);
             regla.EditarCentrosVisibles(false, [centro], new HashSet<Guid> { centro, segundo }, Dia, visibilidadCompleta: true);
-            contexto.Add(AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), Dia));
+            await contexto.SaveChangesAsync();
+            var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), Dia);
+            aviso.AgregarEntrega(regla, await CrearGestorCaeAsync(id), CanalAvisoInbound.Correo);
+            contexto.Add(aviso);
             await contexto.SaveChangesAsync();
             (await contexto.ReglasAvisoCentrosInbound.AnyAsync()).Should().BeTrue();
         }
@@ -686,6 +707,7 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
             (await control.ReglasAvisoCentrosInbound.IgnoreQueryFilters().AnyAsync(c => c.TenantId == id)).Should().Be(id == _tceY.Id);
             (await control.GruposDestinoAvisoInbound.IgnoreQueryFilters().AnyAsync(g => g.TenantId == id)).Should().Be(id == _tceY.Id);
             (await control.AvisosProgramados.IgnoreQueryFilters().AnyAsync(a => a.TenantId == id)).Should().Be(id == _tceY.Id);
+            (await control.EntregasAvisoInbound.IgnoreQueryFilters().AnyAsync(e => e.TenantId == id)).Should().Be(id == _tceY.Id);
         }
     }
 
@@ -695,16 +717,21 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
     public async Task Down_y_Up_en_vacio_y_rechazo_del_Down_con_una_regla_o_grupo_ajeno(bool soloGrupo)
     {
         var migracion = new AnadeAvisosProgramadosInbound();
+        var entregas = new AnadeEntregasAvisosInternosInbound();
+        await MigrarAsync(entregas.DownOperations);
         await MigrarAsync(migracion.DownOperations);
         await MigrarAsync(migracion.UpOperations);
+        await MigrarAsync(entregas.UpOperations);
         await using var x = Contexto(_tceX.Id, _usuarioX);
         if (soloGrupo)
             x.Add(new GrupoDestinoAvisoInbound());
         else
             x.Add(ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Dia, todosLosCentros: true));
         await x.SaveChangesAsync();
+        await MigrarAsync(entregas.DownOperations);
         var error = await Assert.ThrowsAsync<PostgresException>(() => MigrarAsync(migracion.DownOperations));
         error.SqlState.Should().Be(PostgresErrorCodes.RaiseException);
+        await MigrarAsync(entregas.UpOperations);
         (await x.GruposDestinoAvisoInbound.AnyAsync()).Should().Be(soloGrupo);
         (await x.ReglasAvisoInbound.AnyAsync()).Should().Be(!soloGrupo);
         (await x.Database.SqlQueryRaw<bool>("""

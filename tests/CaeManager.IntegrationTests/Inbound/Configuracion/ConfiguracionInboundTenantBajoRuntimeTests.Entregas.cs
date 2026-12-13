@@ -1,0 +1,342 @@
+using CaeManager.Application.Common;
+using CaeManager.Domain.Common;
+using CaeManager.Domain.Inbound.Configuracion;
+using CaeManager.Infrastructure.Identity;
+using CaeManager.Infrastructure.Inbound.Persistence;
+using CaeManager.Infrastructure.MultiTenancy;
+using CaeManager.Infrastructure.Persistence;
+using CaeManager.Migrations.PostgreSQL.Migrations;
+using FluentAssertions;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace CaeManager.IntegrationTests.Inbound.Configuracion;
+
+public partial class ConfiguracionInboundTenantBajoRuntimeTests
+{
+    private async Task<Guid> CrearGestorCaeAsync(Guid tenantId)
+    {
+        await using var propietario = Contexto(tenantId);
+        var rol = await propietario.Roles.SingleAsync(r => r.Name == Roles.GestorCae);
+        var id = IdentificadorEntidad.Nuevo();
+        Cuenta(propietario, id, tenantId, rol.Id);
+        await propietario.SaveChangesAsync();
+        return id;
+    }
+
+    private static async Task<AvisoProgramadoInbound> ProgramarAsync(CaeManagerDbContext contexto, Guid gestorCae)
+    {
+        var (regla, grupo) = await PrepararAsync(contexto);
+        regla.EditarMensaje(true, true, "Asunto", "Cuerpo");
+        await contexto.SaveChangesAsync();
+        var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), Dia);
+        aviso.AgregarEntrega(regla, gestorCae, CanalAvisoInbound.Correo);
+        aviso.AgregarEntrega(regla, gestorCae, CanalAvisoInbound.InicioSesion);
+        contexto.Add(aviso);
+        await contexto.SaveChangesAsync();
+        return aviso;
+    }
+
+    [Fact]
+    public async Task La_RLS_forzada_aisla_entregas_y_las_dos_FK_exigen_el_mismo_Tenant_TCE()
+    {
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        await using var y = Contexto(_tceY.Id, _usuarioY);
+        var gestorX = await CrearGestorCaeAsync(_tceX.Id);
+        var gestorY = await CrearGestorCaeAsync(_tceY.Id);
+        var avisoX = await ProgramarAsync(x, gestorX);
+        var avisoY = await ProgramarAsync(y, gestorY);
+        (await y.EntregasAvisoInbound.IgnoreQueryFilters().Select(e => e.AvisoId).ToListAsync())
+            .Should().Equal(avisoY.Id, avisoY.Id);
+        (await x.EntregasAvisoInbound.IgnoreQueryFilters().Select(e => e.AvisoId).ToListAsync())
+            .Should().Equal(avisoX.Id, avisoX.Id);
+        (await y.Database.ExecuteSqlAsync($"""
+            UPDATE "EntregasAvisoInbound" SET "Estado" = 'Entregado' WHERE "AvisoId" = {avisoX.Id}
+            """)).Should().Be(0);
+        var opciones = new DbContextOptionsBuilder<CaeManagerDbContext>()
+            .UseNpgsql(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena)).Options;
+        await using var sinFirma = new CaeManagerDbContext(opciones, new EphemeralDataProtectionProvider(),
+            new TenantActualAmbiental { TenantId = _tceX.Id });
+        (await sinFirma.EntregasAvisoInbound.IgnoreQueryFilters().AnyAsync()).Should().BeFalse();
+        (await x.Database.SqlQueryRaw<bool>("""
+            SELECT relrowsecurity AND relforcerowsecurity AND pg_catalog.row_security_active(oid) AS "Value"
+            FROM pg_catalog.pg_class WHERE oid = 'public."EntregasAvisoInbound"'::regclass
+            """).SingleAsync()).Should().BeTrue();
+
+        async Task<PostgresException> RechazoAsync(Guid tenantId, Guid avisoId, Guid usuarioId) =>
+            await Assert.ThrowsAsync<PostgresException>(() => x.Database.ExecuteSqlAsync($"""
+                INSERT INTO "EntregasAvisoInbound" ("Id", "TenantId", "AvisoId", "UsuarioId", "Canal")
+                VALUES ({IdentificadorEntidad.Nuevo()}, {tenantId}, {avisoId}, {usuarioId}, 'Correo')
+                """));
+        (await RechazoAsync(_tceY.Id, avisoY.Id, gestorY)).SqlState.Should().Be(PostgresErrorCodes.InsufficientPrivilege);
+        (await RechazoAsync(_tceX.Id, avisoY.Id, gestorX)).ConstraintName.Should().Be("FK_EntregasAvisoInbound_Aviso");
+        (await RechazoAsync(_tceX.Id, avisoX.Id, gestorY)).ConstraintName.Should().Be("FK_EntregasAvisoInbound_Usuario");
+        (await RechazoAsync(_tceX.Id, avisoX.Id, _usuarioX)).ConstraintName.Should().Be("TR_EntregasAvisoInbound_GestorCae");
+        (await RechazoAsync(_tceX.Id, avisoX.Id, gestorX)).ConstraintName.Should().Be("UX_EntregasAvisoInbound_Destinatario");
+    }
+
+    [Fact]
+    public async Task El_runtime_solo_inserta_el_destino_y_actualiza_el_resultado_y_los_demas_roles_no_tienen_acceso()
+    {
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        (await x.Database.SqlQueryRaw<bool>("""
+            SELECT current_user = 'cae_app_runtime' AND has_table_privilege(oid, 'SELECT')
+                AND NOT has_table_privilege(oid, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN')
+                AND NOT has_any_column_privilege(oid, 'REFERENCES') AS "Value"
+            FROM pg_catalog.pg_class WHERE oid = 'public."EntregasAvisoInbound"'::regclass
+            """).SingleAsync()).Should().BeTrue();
+        foreach (var privilegio in new[] { "INSERT", "UPDATE" })
+        {
+            var columnas = await x.Database.SqlQuery<string>($"""
+                SELECT attname::text AS "Value" FROM pg_catalog.pg_attribute
+                WHERE attrelid = 'public."EntregasAvisoInbound"'::regclass AND attnum > 0 AND NOT attisdropped
+                    AND has_column_privilege(attrelid, attnum, {privilegio})
+                """).ToListAsync();
+            columnas.Should().BeEquivalentTo(privilegio == "INSERT"
+                ? new[] { "Id", "TenantId", "AvisoId", "UsuarioId", "Canal" }
+                : new[] { "Estado", "Intento", "FinalizadaEnUtc", "MotivoDescarte" });
+        }
+        foreach (var rol in new[] { "public", "cae_app_soporte", "cae_app_aprovisionamiento" })
+        {
+            (await x.Database.SqlQuery<bool>($"""
+                SELECT has_any_column_privilege({rol}::name, oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+                    OR has_table_privilege({rol}::name, oid, 'DELETE, TRUNCATE, TRIGGER, MAINTAIN') AS "Value"
+                FROM pg_catalog.pg_class WHERE oid = 'public."EntregasAvisoInbound"'::regclass
+                """).SingleAsync()).Should().BeFalse(rol);
+        }
+        await using var propietario = await AbrirComoPropietarioAsync();
+        (await ColumnaAsync(propietario, "cae_app_runtime", "GruposDestinoAvisoInbound", "UltimaPasadaCompletada")).Should().BeTrue();
+        (await ColumnaAsync(propietario, "cae_app_runtime", "AvisosProgramados", "RevisionProgramada")).Should().BeFalse();
+        (await ColumnaAsync(propietario, "cae_app_runtime", "AvisosProgramados", "MotivoDescarte")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Dos_reservas_concurrentes_solo_conceden_un_intento()
+    {
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        var aviso = await ProgramarAsync(x, await CrearGestorCaeAsync(_tceX.Id));
+        await using var y = Contexto(_tceX.Id, _usuarioX);
+        var otro = (await new AvisosInboundRepository(y).ObtenerAvisoAsync(aviso.Id))!;
+        aviso.Reservar(DateTime.UtcNow);
+        otro.Reservar(DateTime.UtcNow);
+        var reservas = await Task.WhenAll(GuardarReservaAsync(x), GuardarReservaAsync(y));
+        reservas.Should().BeEquivalentTo(new[] { true, false });
+        var actual = await x.AvisosProgramados.AsNoTracking().SingleAsync();
+        actual.Intentos.Should().Be(1);
+        actual.Estado.Should().Be(EstadoEntregaAvisoInbound.EnCurso);
+
+        static async Task<bool> GuardarReservaAsync(CaeManagerDbContext contexto)
+        {
+            try
+            {
+                await contexto.SaveChangesAsync();
+                return true;
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return false;
+            }
+        }
+    }
+
+    [Fact]
+    public async Task La_recuperacion_a_las_tres_horas_preserva_el_exito_parcial_y_rechaza_el_intento_obsoleto()
+    {
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        var aviso = await ProgramarAsync(x, await CrearGestorCaeAsync(_tceX.Id));
+        var primero = aviso.Reservar(DateTime.UtcNow);
+        await x.SaveChangesAsync();
+        var correo = aviso.Entregas.Single(e => e.Canal == CanalAvisoInbound.Correo);
+        var inicio = aviso.Entregas.Single(e => e.Canal == CanalAvisoInbound.InicioSesion);
+        aviso.ConfirmarEntrega(correo.Id, primero, DateTime.UtcNow);
+        await x.SaveChangesAsync();
+        var repo = new AvisosInboundRepository(x);
+        (await repo.ListarPendientesAsync(Dia, DateTime.UtcNow, 1)).Should().BeEmpty();
+        await EnvejecerReservaAsync(aviso.Id);
+        var caducada = await Assert.ThrowsAsync<PostgresException>(() => x.Database.ExecuteSqlAsync($"""
+            UPDATE "EntregasAvisoInbound" SET "Estado" = 'Entregado', "Intento" = {primero},
+                "FinalizadaEnUtc" = statement_timestamp() WHERE "Id" = {inicio.Id}
+            """));
+        caducada.ConstraintName.Should().Be("TR_EntregasAvisoInbound_Reserva");
+        await using var y = Contexto(_tceX.Id, _usuarioX);
+        var actual = (await new AvisosInboundRepository(y).ObtenerAvisoAsync(aviso.Id))!;
+        var vence = actual.ReservadoEnUtc!.Value.AddHours(3);
+        (await repo.ListarPendientesAsync(Dia, vence.AddTicks(-10), 1)).Should().BeEmpty();
+        (await repo.ListarPendientesAsync(Dia, vence, 1)).Should().Equal(aviso.Id);
+        actual.Entregas.Single(e => e.Id == correo.Id).Estado.Should().Be(EstadoEntregaAvisoInbound.Entregado);
+        int segundo;
+        await using (var transaccion = await y.Database.BeginTransactionAsync())
+        {
+            actual.LiberarTrasFallo(vence);
+            await y.SaveChangesAsync();
+            segundo = actual.Reservar(DateTime.UtcNow);
+            await y.SaveChangesAsync();
+            await transaccion.CommitAsync();
+        }
+        var obsoleto = await Assert.ThrowsAsync<PostgresException>(() => x.Database.ExecuteSqlAsync($"""
+            UPDATE "EntregasAvisoInbound" SET "Estado" = 'Entregado', "Intento" = {primero},
+                "FinalizadaEnUtc" = statement_timestamp() WHERE "Id" = {inicio.Id}
+            """));
+        obsoleto.ConstraintName.Should().Be("TR_EntregasAvisoInbound_Intento");
+        aviso.ConfirmarEntrega(inicio.Id, primero, DateTime.UtcNow);
+        await Assert.ThrowsAnyAsync<DbUpdateException>(() => x.SaveChangesAsync());
+        actual.ConfirmarEntrega(inicio.Id, segundo, DateTime.UtcNow);
+        await y.SaveChangesAsync();
+        await using var lectura = Contexto(_tceX.Id, _usuarioX);
+        var final = (await new AvisosInboundRepository(lectura).ObtenerAvisoAsync(aviso.Id))!;
+        final.Estado.Should().Be(EstadoEntregaAvisoInbound.Entregado);
+        final.Entregas.Single(e => e.Id == correo.Id).Intento.Should().Be(1);
+        final.Entregas.Single(e => e.Id == inicio.Id).Intento.Should().Be(2);
+        (await repo.ListarPendientesAsync(Dia, DateTime.UtcNow, 1)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Editar_solo_el_mensaje_o_pausar_invalida_las_entregas_pendientes_y_conserva_los_exitos(bool mensaje)
+    {
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        var aviso = await ProgramarAsync(x, await CrearGestorCaeAsync(_tceX.Id));
+        var regla = await x.ReglasAvisoInbound.SingleAsync();
+        var pendiente = AvisoProgramadoInbound.Programar(aviso.GrupoDestinoId, regla, Guid.NewGuid(), Dia);
+        pendiente.AgregarEntrega(regla, aviso.Entregas.First().UsuarioId, CanalAvisoInbound.Correo);
+        x.Add(pendiente);
+        var intento = aviso.Reservar(DateTime.UtcNow);
+        await x.SaveChangesAsync();
+        aviso.ConfirmarEntrega(aviso.Entregas.First().Id, intento, DateTime.UtcNow);
+        await x.SaveChangesAsync();
+        if (mensaje)
+            regla.EditarMensaje(true, true, "Cambio", "Cuerpo");
+        else
+            regla.CambiarEstado(false, Dia);
+        await x.SaveChangesAsync();
+        if (!mensaje)
+        {
+            regla.CambiarEstado(true, Dia);
+            await x.SaveChangesAsync();
+        }
+        await using var lectura = Contexto(_tceX.Id, _usuarioX);
+        (await lectura.AvisosProgramados.CountAsync(a => a.Estado == EstadoEntregaAvisoInbound.Descartado
+            && a.MotivoDescarte == MotivoDescarteAvisoInbound.RevisionCambiada)).Should().Be(2);
+        (await lectura.EntregasAvisoInbound.CountAsync(e => e.Estado == EstadoEntregaAvisoInbound.Entregado)).Should().Be(1);
+        (await lectura.EntregasAvisoInbound.CountAsync(e => e.MotivoDescarte == MotivoDescarteAvisoInbound.RevisionCambiada))
+            .Should().Be(2);
+        (await new AvisosInboundRepository(lectura).ListarPendientesAsync(Dia, DateTime.UtcNow, 10)).Should().BeEmpty();
+        aviso.ConfirmarEntrega(aviso.Entregas.Last().Id, intento, DateTime.UtcNow);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => x.SaveChangesAsync());
+    }
+
+    [Fact]
+    public async Task El_cierre_prematuro_falla_y_un_grupo_sin_exitos_se_descarta()
+    {
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        var aviso = await ProgramarAsync(x, await CrearGestorCaeAsync(_tceX.Id));
+        var intento = aviso.Reservar(DateTime.UtcNow);
+        await x.SaveChangesAsync();
+        var error = await Assert.ThrowsAsync<PostgresException>(() => x.Database.ExecuteSqlAsync($"""
+            UPDATE "AvisosProgramados" SET "Estado" = 'Entregado', "ReservadoEnUtc" = NULL,
+                "EntregadoEnUtc" = statement_timestamp() WHERE "Id" = {aviso.Id}
+            """));
+        error.ConstraintName.Should().Be("TR_AvisosProgramados_Cierre");
+        foreach (var entrega in aviso.Entregas)
+        {
+            aviso.DescartarEntrega(entrega.Id, intento, DateTime.UtcNow, MotivoDescarteAvisoInbound.DestinatarioNoVigente);
+            await x.SaveChangesAsync();
+        }
+        var actual = await x.AvisosProgramados.AsNoTracking().SingleAsync();
+        actual.Estado.Should().Be(EstadoEntregaAvisoInbound.Descartado);
+        actual.MotivoDescarte.Should().Be(MotivoDescarteAvisoInbound.SinDestinatarios);
+        actual.EntregadoEnUtc.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Las_altas_simultaneas_releen_el_grupo_y_el_aviso_ganadores_con_sus_entregas()
+    {
+        var gestorCae = await CrearGestorCaeAsync(_tceX.Id);
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        var regla = ReglaAvisoTenantInbound.Propia("Carga", PautaAvisoInbound.DocumentoNuevo(), Dia, true);
+        x.Add(regla);
+        await x.SaveChangesAsync();
+        using var sistema = AmbitoActorAuditoria.EstablecerSistema();
+        using var tenant = AmbitoTenantExplicito.Establecer(_tceX.Id);
+        await using var a = Contexto(_tceX.Id, sistema: true);
+        await using var b = Contexto(_tceX.Id, sistema: true);
+        var primero = new AvisosInboundRepository(a);
+        var segundo = new AvisosInboundRepository(b);
+        var grupos = await Task.WhenAll(primero.ObtenerOCrearGrupoInternoAsync(), segundo.ObtenerOCrearGrupoInternoAsync());
+        grupos[0].Id.Should().Be(grupos[1].Id);
+        var hecho = Guid.NewGuid();
+        AvisoProgramadoInbound Candidato()
+        {
+            var aviso = AvisoProgramadoInbound.Programar(grupos[0].Id, regla, hecho, Dia);
+            aviso.AgregarEntrega(regla, gestorCae, CanalAvisoInbound.Correo);
+            return aviso;
+        }
+
+        var avisos = await Task.WhenAll(primero.ObtenerOCrearAvisoAsync(Candidato()), segundo.ObtenerOCrearAvisoAsync(Candidato()));
+        avisos[0].Id.Should().Be(avisos[1].Id);
+        avisos[0].Entregas.Single().Id.Should().Be(avisos[1].Entregas.Single().Id);
+        grupos[0].CompletarPasada(Dia);
+        await a.SaveChangesAsync();
+        (await segundo.ObtenerGrupoInternoAsync())!.UltimaPasadaCompletada.Should().Be(Dia);
+        (await b.EntregasAvisoInbound.CountAsync()).Should().Be(1);
+        b.ChangeTracker.HasChanges().Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task El_recorrido_acota_por_dia_y_desempata_por_identificador()
+    {
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        var (regla, grupo) = await PrepararAsync(x);
+        var gestorCae = await CrearGestorCaeAsync(_tceX.Id);
+        foreach (var dia in new[] { Dia.AddDays(1), Dia, Dia, Dia.AddDays(2) })
+        {
+            var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), dia);
+            aviso.AgregarEntrega(regla, gestorCae, CanalAvisoInbound.Correo);
+            x.Add(aviso);
+        }
+        await x.SaveChangesAsync();
+        var repo = new AvisosInboundRepository(x);
+        var esperados = await x.AvisosProgramados.Where(a => a.DiaPrevisto == Dia).OrderBy(a => a.Id).Select(a => a.Id).ToListAsync();
+        await Assert.ThrowsAsync<ArgumentException>(() => repo.ListarPendientesAsync(Dia, DateTime.UnixEpoch.ToLocalTime(), 1));
+        (await repo.ListarPendientesAsync(Dia, DateTime.UtcNow, 10)).Should().Equal(esperados);
+        (await repo.ListarPendientesAsync(Dia.AddDays(1), DateTime.UtcNow, 1)).Should().Equal(esperados[0]);
+        foreach (var limite in new[] { 0, 101 })
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => repo.ListarPendientesAsync(Dia, DateTime.UtcNow, limite));
+    }
+
+    [Fact]
+    public async Task Down_restaura_el_esquema_anterior_Up_admite_el_alta_anterior_y_Down_no_pierde_entregas_ajenas()
+    {
+        var migracion = new AnadeEntregasAvisosInternosInbound();
+        await MigrarAsync(migracion.DownOperations);
+        await using var x = Contexto(_tceX.Id, _usuarioX);
+        (await x.Database.SqlQueryRaw<bool>("""
+            SELECT to_regclass('public."EntregasAvisoInbound"') IS NULL AND NOT EXISTS (
+                SELECT FROM information_schema.columns WHERE table_schema = 'public'
+                AND ((table_name = 'GruposDestinoAvisoInbound' AND column_name = 'UltimaPasadaCompletada')
+                    OR (table_name = 'AvisosProgramados' AND column_name IN ('RevisionProgramada', 'MotivoDescarte'))))
+                AS "Value"
+            """).SingleAsync()).Should().BeTrue();
+        await MigrarAsync(migracion.UpOperations);
+        var (regla, grupo) = await PrepararAsync(x);
+        var id = IdentificadorEntidad.Nuevo();
+        await x.Database.ExecuteSqlAsync($"""
+            INSERT INTO "AvisosProgramados" ("Id", "TenantId", "ReglaId", "GrupoDestinoId", "HechoId",
+                "DiaPrevisto", "Estado", "Intentos")
+            VALUES ({id}, {_tceX.Id}, {regla.Id}, {grupo.Id}, {Guid.NewGuid()}, {Dia}, 'Pendiente', 0)
+            """);
+        (await x.AvisosProgramados.SingleAsync()).RevisionProgramada.Should().BeNull();
+        (await new AvisosInboundRepository(x).ListarPendientesAsync(Dia, DateTime.UtcNow, 10)).Should().BeEmpty();
+        var gestorCae = await CrearGestorCaeAsync(_tceX.Id);
+        var aviso = AvisoProgramadoInbound.Programar(grupo.Id, regla, Guid.NewGuid(), Dia);
+        aviso.AgregarEntrega(regla, gestorCae, CanalAvisoInbound.Correo);
+        x.Add(aviso);
+        await x.SaveChangesAsync();
+        var error = await Assert.ThrowsAsync<PostgresException>(() => MigrarAsync(migracion.DownOperations));
+        error.SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+        (await x.EntregasAvisoInbound.SingleAsync()).AvisoId.Should().Be(aviso.Id);
+    }
+}

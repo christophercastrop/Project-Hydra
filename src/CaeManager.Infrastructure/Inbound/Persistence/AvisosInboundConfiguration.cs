@@ -1,6 +1,7 @@
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Tenants;
+using CaeManager.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -88,6 +89,7 @@ public sealed class GrupoDestinoAvisoInboundConfiguration : IEntityTypeConfigura
         builder.ToTable("GruposDestinoAvisoInbound", t =>
             t.HasCheckConstraint("CK_GruposDestinoAvisoInbound_Interno", "\"Destino\" = 'GestoresCaeInternos'"));
         builder.HasKey(g => g.Id);
+        builder.Property(g => g.UltimaPasadaCompletada).IsConcurrencyToken();
         builder.HasIndex(g => new { g.TenantId, g.Destino }).IsUnique()
             .HasDatabaseName("UX_GruposDestinoAvisoInbound_Destino");
         builder.HasOne<Tenant>().WithMany().HasForeignKey(g => g.TenantId).OnDelete(DeleteBehavior.Cascade);
@@ -107,14 +109,18 @@ public sealed class AvisoProgramadoInboundConfiguration : IEntityTypeConfigurati
                 """.ReplaceLineEndings("\n"));
             t.HasCheckConstraint("CK_AvisosProgramados_Entrega",
                 """
-                "Intentos" >= 0 AND ("Estado" = 'Pendiente' OR ("Intentos" > 0 AND "Estado" IN ('EnCurso', 'Entregado')))
+                "Intentos" >= 0 AND ("Estado" IN ('Pendiente', 'Descartado') OR ("Intentos" > 0 AND "Estado" IN ('EnCurso', 'Entregado')))
                 AND (("Estado" = 'EnCurso') = ("ReservadoEnUtc" IS NOT NULL))
                 AND (("Estado" = 'Entregado') = ("EntregadoEnUtc" IS NOT NULL))
+                AND ("RevisionProgramada" IS NULL OR "RevisionProgramada" > 0)
+                AND (("Estado" = 'Descartado') = ("MotivoDescarte" IS NOT NULL))
+                AND ("MotivoDescarte" IS NULL OR "MotivoDescarte" IN ('RevisionCambiada', 'SinDestinatarios'))
                 """.ReplaceLineEndings("\n"));
         });
         builder.HasKey(a => a.Id);
         builder.Property(a => a.Estado).HasConversion<string>().HasMaxLength(20).IsConcurrencyToken();
         builder.Property(a => a.Intentos).IsConcurrencyToken();
+        builder.Property(a => a.MotivoDescarte).HasConversion<string>().HasMaxLength(30);
         builder.HasOne<ReglaAvisoTenantInbound>().WithMany()
             .HasForeignKey(a => new { a.TenantId, a.ReglaId }).HasPrincipalKey(r => new { r.TenantId, r.Id })
             .OnDelete(DeleteBehavior.Cascade).HasConstraintName("FK_AvisosProgramados_Regla");
@@ -125,5 +131,41 @@ public sealed class AvisoProgramadoInboundConfiguration : IEntityTypeConfigurati
         builder.HasIndex(a => new { a.TenantId, a.GrupoDestinoId, a.ReglaId, a.HechoId, a.DiaPrevisto })
             .IsUnique().AreNullsDistinct(false).HasDatabaseName("UX_AvisosProgramados_Ocurrencia");
         builder.HasIndex(a => new { a.TenantId, a.DiaPrevisto }).HasFilter("\"Estado\" <> 'Entregado'");
+    }
+}
+
+public sealed class EntregaAvisoInboundConfiguration : IEntityTypeConfiguration<EntregaAvisoInbound>
+{
+    public void Configure(EntityTypeBuilder<EntregaAvisoInbound> builder)
+    {
+        builder.ToTable("EntregasAvisoInbound", t =>
+            t.HasCheckConstraint("CK_EntregasAvisoInbound_Resultado",
+                """
+                "Canal" IN ('Correo', 'InicioSesion')
+                AND (("Estado" = 'Pendiente' AND "Intento" IS NULL AND "FinalizadaEnUtc" IS NULL AND "MotivoDescarte" IS NULL)
+                    OR ("FinalizadaEnUtc" IS NOT NULL AND "Intento" IS NOT NULL AND (
+                        ("Estado" = 'Entregado' AND "Intento" > 0 AND "MotivoDescarte" IS NULL)
+                        OR ("Estado" = 'Descartado' AND "MotivoDescarte" IS NOT NULL AND (
+                            ("Intento" >= 0 AND "MotivoDescarte" = 'RevisionCambiada')
+                            OR ("Intento" > 0 AND "MotivoDescarte" IN ('DestinatarioNoVigente', 'HechoNoVigente', 'CanalNoVigente')))))))
+                """.ReplaceLineEndings("\n")));
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Id).ValueGeneratedNever();
+        builder.Property(e => e.Canal).HasConversion<string>().HasMaxLength(20);
+        builder.Property(e => e.Estado).HasConversion<string>().HasMaxLength(20).IsConcurrencyToken()
+            .HasDefaultValue(EstadoEntregaAvisoInbound.Pendiente).HasSentinel(EstadoEntregaAvisoInbound.Pendiente)
+            .Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
+        builder.Property(e => e.Intento).Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
+        builder.Property(e => e.FinalizadaEnUtc).Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
+        builder.Property(e => e.MotivoDescarte).HasConversion<string>().HasMaxLength(30)
+            .Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
+        builder.HasIndex(e => new { e.TenantId, e.AvisoId, e.UsuarioId, e.Canal }).IsUnique()
+            .HasDatabaseName("UX_EntregasAvisoInbound_Destinatario");
+        builder.HasOne<AvisoProgramadoInbound>().WithMany(a => a.Entregas)
+            .HasForeignKey(e => new { e.TenantId, e.AvisoId }).HasPrincipalKey(a => new { a.TenantId, a.Id })
+            .OnDelete(DeleteBehavior.Cascade).HasConstraintName("FK_EntregasAvisoInbound_Aviso");
+        builder.HasOne<ApplicationUser>().WithMany()
+            .HasForeignKey(e => new { e.TenantId, e.UsuarioId }).HasPrincipalKey(u => new { u.TenantId, u.Id })
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_EntregasAvisoInbound_Usuario");
     }
 }

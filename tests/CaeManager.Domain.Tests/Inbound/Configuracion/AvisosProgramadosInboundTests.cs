@@ -172,10 +172,12 @@ public class AvisosProgramadosInboundTests
         var grupo = new GrupoDestinoAvisoInbound();
         var resumen = ReglaAvisoTenantInbound.DeSerieIniciales(Hoy).Single(r => r.DiaResumen != null);
         var aviso = AvisoProgramadoInbound.Programar(grupo.Id, resumen, null, Hoy);
+        aviso.AgregarEntrega(resumen, Guid.NewGuid(), CanalAvisoInbound.Correo);
+        var id = aviso.Entregas.Single().Id;
         grupo.Id.Version.Should().Be(7);
         aviso.Id.Version.Should().Be(7);
         var ahora = DateTime.UtcNow;
-        Assert.Throws<InvalidOperationException>(() => aviso.ConfirmarEntrega(ahora));
+        Assert.Throws<InvalidOperationException>(() => aviso.ConfirmarEntrega(id, 1, ahora));
         Assert.Throws<ArgumentException>(() => aviso.Reservar(DateTime.SpecifyKind(ahora, DateTimeKind.Local)));
         aviso.Reservar(ahora);
         var vence = ahora + AvisoProgramadoInbound.LimiteReserva;
@@ -185,9 +187,10 @@ public class AvisosProgramadosInboundTests
         aviso.LiberarTrasFallo(vence);
         aviso.ReservadoEnUtc.Should().BeNull();
         aviso.Reservar(vence);
-        Assert.Throws<ArgumentException>(() => aviso.ConfirmarEntrega(DateTime.SpecifyKind(ahora, DateTimeKind.Local)));
-        Assert.Throws<InvalidOperationException>(() => aviso.ConfirmarEntrega(ahora));
-        aviso.ConfirmarEntrega(vence);
+        Assert.Throws<ArgumentException>(() => aviso.ConfirmarEntrega(id, 2, DateTime.SpecifyKind(ahora, DateTimeKind.Local)));
+        Assert.Throws<InvalidOperationException>(() => aviso.ConfirmarEntrega(id, 2, ahora));
+        Assert.Throws<InvalidOperationException>(() => aviso.ConfirmarEntrega(id, 1, vence));
+        aviso.ConfirmarEntrega(id, 2, vence);
         aviso.Intentos.Should().Be(2);
         aviso.EntregadoEnUtc.Should().Be(vence);
         aviso.ReservadoEnUtc.Should().BeNull();

@@ -66,6 +66,9 @@
   <data name="Entidad_GrupoDestinoAvisoInbound" xml:space="preserve">
     <value>Grupo de destino de avisos</value>
   </data>
+  <data name="Entidad_EntregaAvisoInbound" xml:space="preserve">
+    <value>Entrega del aviso</value>
+  </data>
   <data name="Entidad_AvisoProgramadoInbound" xml:space="preserve">
     <value>Aviso programado</value>
   </data>
