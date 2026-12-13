@@ -9,7 +9,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerActividadContratosAcceso;
 
-/// <summary>Asignaciones que ocupan cupo por contrato visible. La ausencia de un contrato significa «sin dato».</summary>
+/// <summary>
+/// Asignaciones que ocupan cupo por contrato visible, activo y vigente hoy. La ausencia de un contrato significa «sin dato»:
+/// también un contrato suspendido o sin empezar, aunque el servidor ya le aplique el cupo al confirmar.
+/// </summary>
 [AreaDelEncargo("ContratosAcceso")]
 public record ObtenerActividadContratosAccesoQuery(IReadOnlyCollection<Guid> ContratoIds)
     : IRequest<IReadOnlyDictionary<Guid, int>>;

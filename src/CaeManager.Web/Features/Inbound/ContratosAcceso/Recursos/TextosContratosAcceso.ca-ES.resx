@@ -124,7 +124,7 @@
     <value>Vigència</value>
   </data>
   <data name="ColTrabajadores" xml:space="preserve">
-    <value>Treballadors confirmats</value>
+    <value>Treballadors</value>
   </data>
   <data name="ColPendiente" xml:space="preserve">
     <value>Pendent</value>
