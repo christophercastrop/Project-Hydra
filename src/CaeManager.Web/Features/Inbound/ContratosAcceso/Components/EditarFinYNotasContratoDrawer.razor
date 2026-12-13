@@ -26,7 +26,7 @@
                         NoValido="_finNoValido" NoValidoChanged="v => _finNoValido = v"
                         Minimo="Contrato.FechaInicio" Deshabilitado="_guardando" />
             <p class="inbound-secundario">@Textos["AltaFinAyuda"]</p>
-            @if (!_finNoValido && _fin < DiaDeNegocio.Hoy())
+            @if (FinPasado)
             {
                 <p class="inbound-aviso" role="status">@Textos["AvisoFinPasado"]</p>
             }
@@ -34,7 +34,7 @@
     }
     @if (PuedeCambiarNotas)
     {
-        <CampoTexto @key="Contrato.Version" Etiqueta="@Textos["AltaNotas"]" @bind-Valor="_notas" Deshabilitado="_guardando"
+        <CampoTexto Etiqueta="@Textos["AltaNotas"]" @bind-Valor="_notas" Deshabilitado="_guardando"
                     maxlength="@ContratoAcceso.LongitudMaximaNotas" data-campo="notas-contrato" />
         @if (_hayConflicto && CambianNotas)
         {
@@ -66,6 +66,7 @@
     private bool _notasDenegadas;
 
     private bool PuedeCambiarFin => Contrato.Estado == EstadoContratoAcceso.Activo;
+    private bool FinPasado => !_finNoValido && _fin < DiaDeNegocio.Hoy();
     private bool PuedeCambiarNotas => Contrato.NotasVisibles && !_notasDenegadas;
     private bool CambianNotas => PuedeCambiarNotas && _notas != (Contrato.Notas ?? string.Empty);
     private bool HayCambios => CambianNotas || (PuedeCambiarFin && (_finNoValido || _fin != Contrato.FechaFin));
