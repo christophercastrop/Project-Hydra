@@ -213,6 +213,11 @@ public class RegistroAccesoTests
             .WithParameterName("fechaDatosInstantaneaUtc");
 
     [Fact]
+    public void El_lector_de_tercero_con_punto_rechaza_la_fecha_de_datos_de_una_instantanea() =>
+        FluentActions.Invoking(() => Registrar(medio: MedioRegistroAcceso.LectorTercero, punto: Punto, fechaDatos: Ocurrido.AddHours(-1)))
+            .Should().Throw<ArgumentException>().WithParameterName("fechaDatosInstantaneaUtc");
+
+    [Fact]
     public void Un_punto_de_acceso_registra_sin_persona()
     {
         var registro = Registrar(medio: MedioRegistroAcceso.LectorTercero, punto: Punto);
