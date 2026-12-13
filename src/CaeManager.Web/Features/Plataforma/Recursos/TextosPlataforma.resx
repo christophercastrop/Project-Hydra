@@ -260,7 +260,7 @@
     <value>Razón social</value>
   </data>
   <data name="AltaCif" xml:space="preserve">
-    <value>CIF de la empresa</value>
+    <value>CIF o NIF de la empresa</value>
   </data>
   <data name="AltaAdministrador" xml:space="preserve">
     <value>Primer Administrador</value>
@@ -284,7 +284,7 @@
     <value>Se ha creado «{0}»</value>
   </data>
   <data name="AltaEntrega" xml:space="preserve">
-    <value>Copia el enlace de activación y entrégaselo a {0} ({1}) por un canal seguro. Solo se muestra esta vez.</value>
+    <value>Copia el enlace de activación y entrégaselo a {0} ({1}) por un canal seguro. Solo se muestra esta vez y caduca en {2} minutos. Si caduca, {0} puede pedir otro desde «¿Olvidaste tu contraseña?» en la pantalla de inicio de sesión.</value>
   </data>
   <data name="AltaCopiar" xml:space="preserve">
     <value>Copiar</value>
@@ -299,7 +299,7 @@
     <value>Ocultar</value>
   </data>
   <data name="AltaPendiente" xml:space="preserve">
-    <value>El CIF de la empresa contratista participante queda pendiente de registrar. Al registrarlo se comprobará que no conste en otra organización.</value>
+    <value>El CIF o NIF de la empresa contratista participante queda pendiente de registrar. Al registrarlo se comprobará que no conste en otra organización.</value>
   </data>
   <data name="AltaIncierta" xml:space="preserve">
     <value>No sabemos si se completó el alta. Comprueba si la organización existe antes de volver a intentarlo.</value>
@@ -313,8 +313,11 @@
   <data name="AltaCuenta" xml:space="preserve">
     <value>No se ha creado nada. No pudimos crear la cuenta del primer Administrador. Revisa el correo.</value>
   </data>
+  <data name="AltaFalloTecnico" xml:space="preserve">
+    <value>No se ha creado nada. Avisa al equipo técnico.</value>
+  </data>
   <data name="AltaCifInvalido" xml:space="preserve">
-    <value>No se ha creado nada. Revisa el formato y el dígito de control del CIF.</value>
+    <value>No se ha creado nada. Revisa el formato y el dígito de control del CIF o NIF.</value>
   </data>
   <data name="AltaDatosInvalidos" xml:space="preserve">
     <value>No se ha creado nada. Revisa los nombres y el correo electrónico.</value>

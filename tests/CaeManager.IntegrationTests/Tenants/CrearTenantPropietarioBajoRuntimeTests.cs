@@ -93,7 +93,8 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests
         var primera = (await CrearPropietarioAsync(AltaPropietario())).Valor;
         var segunda = await CrearPropietarioAsync(AltaPropietario("otra@ejemplo.test") with
         {
-            NombreOrganizacion = "Segunda", RazonSocial = "Segunda SL",
+            NombreOrganizacion = "Segunda",
+            RazonSocial = "Segunda SL",
         });
 
         segunda.EsExitoso.Should().BeTrue();
@@ -129,7 +130,8 @@ public partial class CrearOperadorCaeExternoBajoRuntimeTests
         (await RegistrarAsync(primera.TenantId)).EsExitoso.Should().BeTrue();
         var segunda = await CrearPropietarioAsync(AltaPropietario("segunda@ejemplo.test") with
         {
-            NombreOrganizacion = "Segunda", RazonSocial = "Segunda SL",
+            NombreOrganizacion = "Segunda",
+            RazonSocial = "Segunda SL",
         });
         segunda.EsExitoso.Should().BeTrue("el alta no consulta las declaraciones de otros Tenants");
         var id = segunda.Valor.TenantId;

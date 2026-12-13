@@ -9,7 +9,7 @@ using FluentValidation;
 namespace CaeManager.Application.Tenants.Commands.CrearTenantPropietario;
 
 /// <summary>
-/// Alta de una organización que gestiona su propia documentación. El CIF es solo un dato de su Empresa propia.
+/// Alta de una organización que gestiona su propia documentación. El CIF o NIF es solo un dato de su Empresa propia.
 /// La declaración y la comprobación de unicidad entre Tenants corresponden al registro posterior por aprovisionamiento.
 /// </summary>
 [AreaDelEncargo("Tenants")]
@@ -28,7 +28,10 @@ public record TenantPropietarioCreado(Guid TenantId, Guid PrimerAdministradorUsu
 public static class ErroresCrearTenantPropietario
 {
     public static readonly Error CifNoValido = Error.Crear(
-        "TenantPropietario.CifNoValido", "Indica un CIF válido de la empresa.");
+        "TenantPropietario.CifNoValido", "Indica un CIF o NIF válido de la empresa.");
+
+    public static readonly Error FalloTecnico = Error.Crear(
+        "TenantPropietario.FalloTecnico", "No se ha creado nada. Avisa al equipo técnico.");
 
     public static readonly Error PrimerAdministradorNoCreado = Error.Crear(
         "TenantPropietario.PrimerAdministradorNoCreado",
@@ -41,17 +44,13 @@ public class CrearTenantPropietarioCommandValidator : AbstractValidator<CrearTen
     {
         RuleFor(c => c.NombreOrganizacion).NotEmpty().MaximumLength(Tenant.LongitudMaximaNombre);
         RuleFor(c => c.RazonSocial).NotEmpty().MaximumLength(Empresa.LongitudMaximaRazonSocial);
-        RuleFor(c => c.Cif).Must(EsCifValido).WithMessage(ErroresCrearTenantPropietario.CifNoValido.Mensaje);
+        RuleFor(c => c.Cif).Must(CifPropietarioTenant.EsValido).WithMessage(ErroresCrearTenantPropietario.CifNoValido.Mensaje);
         RuleFor(c => c.EmailPrimerAdministrador).Cascade(CascadeMode.Stop)
             .NotEmpty().MaximumLength(CrearOperadorCaeExternoCommandValidator.LongitudMaximaEmail)
             .EmailAddress();
         RuleFor(c => c.NombrePrimerAdministrador).NotEmpty()
             .MaximumLength(CrearOperadorCaeExternoCommandValidator.LongitudMaximaNombreAdministrador);
     }
-
-    internal static bool EsCifValido(string? cif) =>
-        ValidadorIdentificacion.Normalizar(cif) is { } normalizado
-        && ValidadorIdentificacion.Analizar(normalizado) is { EsValido: true, Tipo: TipoIdentificacion.NifEmpresa };
 }
 
 /// <summary>Guarda la Empresa propia dentro de la transacción y el ámbito del Tenant que acaba de nacer.</summary>

@@ -180,13 +180,15 @@ public class PlataformaGen2Tests : BunitContext
     }
 
     [Theory]
-    [InlineData(true, false, 1)]
-    [InlineData(false, false, 0)]
-    [InlineData(true, true, 0)]
-    public void Solo_se_enlaza_el_alta_con_concesion_global_y_sin_impersonacion(bool global, bool simulado, int enlaces)
+    [InlineData(true, null, false, 1)]
+    [InlineData(false, null, false, 0)]
+    [InlineData(true, CapacidadPrivilegio.SoporteLectura, false, 0)]
+    [InlineData(true, null, true, 0)]
+    [InlineData(true, CapacidadPrivilegio.Impersonacion, true, 0)]
+    public void Solo_se_enlaza_el_alta_con_concesion_global_sin_capacidad_activa_ni_usuario_simulado(
+        bool global, CapacidadPrivilegio? capacidad, bool simulado, int enlaces)
     {
-        var identidad = simulado ? IdentidadNormal with { UsuarioSimuladoId = Guid.NewGuid(), CapacidadActiva = CapacidadPrivilegio.Impersonacion }
-            : IdentidadNormal;
+        var identidad = IdentidadNormal with { UsuarioSimuladoId = simulado ? Guid.NewGuid() : null, CapacidadActiva = capacidad };
         var mediator = new MediatorRegistrador(peticion => peticion switch
         {
             PuedeInicializarPlataformaQuery => false,

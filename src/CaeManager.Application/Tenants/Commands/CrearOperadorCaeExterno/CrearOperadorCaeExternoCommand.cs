@@ -188,10 +188,10 @@ public class CrearOperadorCaeExternoCommandHandler(
             return Result.Fallo<TenantPropietarioCreado>(Error.Crear(
                 "TenantPropietario.SinPermiso", "Solo la administración de plataforma puede dar de alta una organización."));
 
-        if (!CrearTenantPropietarioCommandValidator.EsCifValido(request.Cif))
+        if (!CifPropietarioTenant.EsValido(request.Cif))
             return Result.Fallo<TenantPropietarioCreado>(ErroresCrearTenantPropietario.CifNoValido);
         if (string.IsNullOrWhiteSpace(request.EmailPrimerAdministrador) || string.IsNullOrWhiteSpace(request.NombrePrimerAdministrador))
-            return Result.Fallo<TenantPropietarioCreado>(ErroresCrearTenantPropietario.PrimerAdministradorNoCreado);
+            return Result.Fallo<TenantPropietarioCreado>(ErroresCrearTenantPropietario.FalloTecnico);
 
         var nombre = request.NombreOrganizacion.Trim();
         if (await tenantRepositorio.ExisteConNombreAsync(nombre, cancellationToken))
@@ -201,7 +201,7 @@ public class CrearOperadorCaeExternoCommandHandler(
         var tenant = new Tenant(nombre, PerfilVocabularioTenant.ClienteDirecto);
         var empresa = (request.RazonSocial, Cif: ValidadorIdentificacion.Normalizar(request.Cif)!);
         return await CrearRaizAsync(tenant, empresa, request.EmailPrimerAdministrador,
-            request.NombrePrimerAdministrador, ErroresCrearTenantPropietario.PrimerAdministradorNoCreado, cancellationToken);
+            request.NombrePrimerAdministrador, ErroresCrearTenantPropietario.FalloTecnico, cancellationToken);
     }
 
     // Los dos comandos comparten una única frontera de escritura. La cuenta de Identity requiere
@@ -258,7 +258,8 @@ public class CrearOperadorCaeExternoCommandHandler(
 
                     var creada = await cuentas.CrearAsync(primerAdministrador, ct);
                     if (creada.EsFallido)
-                        return Result.Fallo(falloCuenta);
+                        return Result.Fallo(empresaPropia is not null && creada.Error.Codigo == IGestionCuentasUsuario.CodigoCorreoDuplicado
+                            ? ErroresCrearTenantPropietario.PrimerAdministradorNoCreado : falloCuenta);
                     primerAdministradorId = creada.Valor;
 
                     var rol = await cuentas.AsignarRolAsync(primerAdministradorId, AutoridadSobreCuentas.Administrador, ct);
@@ -280,19 +281,19 @@ public class CrearOperadorCaeExternoCommandHandler(
             catch (Exception ex) when (escribiendoCuenta
                 && (ex is DbUpdateException || (empresaPropia is not null && ex is not OperationCanceledException)))
             {
-                // El índice único del nombre de usuario, cuando el validador de Identity
-                // no llegó a ver la otra cuenta. La transacción ya se deshizo y el
-                // contexto quedó vacío (ITransaccionDeComando): no existe ni el Tenant.
+                // La transacción ya se deshizo y el contexto quedó vacío (ITransaccionDeComando).
                 // Se captura fuera de la lambda a propósito: dentro le quitaría a la
                 // estrategia de ejecución los fallos transitorios que sí reintenta.
                 //
-                // El alta del Operador CAE externo conserva su diagnóstico. En el alta con Empresa
-                // propia solo se registra el tipo de excepción, sin datos de la cuenta ni token.
+                // No se revelan cuentas de otros Tenants. La causa queda en el registro: un
+                // rechazo de la RLS o de una clave foránea llega por aquí igual que el índice
+                // único, y sin esto nadie lo vería. Sin el correo, el token ni el enlace.
                 if (empresaPropia is null)
                     logger.LogError(ex, "El alta del Operador CAE externo no pudo escribir la cuenta de su primer Administrador; no se creó el Tenant.");
                 else
-                    logger.LogError("No se pudo escribir la cuenta del primer Administrador del Tenant propietario ({TipoError}).", ex.GetType().Name);
-                return Result.Fallo<TenantPropietarioCreado>(falloCuenta);
+                    logger.LogError(ex, "No se pudo escribir la cuenta del primer Administrador del Tenant propietario.");
+                return Result.Fallo<TenantPropietarioCreado>(empresaPropia is not null && cuentas.EsConflictoDeCorreo(ex)
+                    ? ErroresCrearTenantPropietario.PrimerAdministradorNoCreado : falloCuenta);
             }
         }
 

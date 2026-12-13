@@ -13,6 +13,7 @@ using MediatR;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace CaeManager.Web.Tests;
 
@@ -30,12 +31,16 @@ public class AltaTenantPropietarioTests : BunitContext
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public void Sin_concesion_global_o_en_impersonacion_no_hay_formulario(bool global, bool impersonacion)
+    [InlineData(false, null, false)]
+    [InlineData(true, CapacidadPrivilegio.Aprovisionamiento, false)]
+    [InlineData(true, null, true)]
+    [InlineData(true, CapacidadPrivilegio.Impersonacion, true)]
+    public void Sin_concesion_global_con_capacidad_activa_o_con_usuario_simulado_no_hay_formulario(
+        bool global, CapacidadPrivilegio? capacidad, bool simulado)
     {
         _mediador.Global = global;
-        _mediador.Impersonacion = impersonacion;
+        _mediador.Capacidad = capacidad;
+        _mediador.Simulado = simulado;
         var pagina = Render<AltaTenantPropietario>();
         pagina.FindAll("input").Should().BeEmpty();
         pagina.Find("[role=alert]").TextContent.Should().NotBeNullOrWhiteSpace();
@@ -69,6 +74,7 @@ public class AltaTenantPropietarioTests : BunitContext
         try
         {
             var pagina = await RellenarAsync();
+            pagina.Markup.Should().Contain("CIF o NIF").And.Contain("Primer Administrador");
             pagina.Find(".alta-confirmacion").TextContent.Should().Contain(confirmacion);
             await pagina.Find("button").ClickAsync(new MouseEventArgs());
 
@@ -77,6 +83,8 @@ public class AltaTenantPropietarioTests : BunitContext
             pagina.Find(".alta-enlace").TextContent.Should().Be(
                 $"https://cuentas.example/cuenta/restablecer-contrasena?userId={_mediador.Usuario}&code=activacion-prueba");
             pagina.Find(".alta-datos").TextContent.Should().Contain(pendiente).And.Contain(comprobacion)
+                .And.Contain(cultura == "ca-ES" ? "caduca en 60 minuts" : "caduca en 60 minutos")
+                .And.Contain("¿Olvidaste tu contraseña?")
                 .And.NotMatchRegex(@"(Tenant|Inbound|Outbound|TCE|TEC)");
             pagina.FindAll("a[href*='activacion-prueba']").Should().BeEmpty();
             Services.GetRequiredService<NavigationManager>().Uri.Should().NotContain("activacion-prueba");
@@ -111,20 +119,66 @@ public class AltaTenantPropietarioTests : BunitContext
         pagina.Find("button").HasAttribute("disabled").Should().BeFalse();
     }
 
-    [Fact]
-    public async Task El_rechazo_no_expone_la_causa_y_permite_corregir_el_formulario()
+    [Theory]
+    [InlineData("TenantPropietario.PrimerAdministradorNoCreado", "Revisa el correo", "equipo técnico")]
+    [InlineData("TenantPropietario.FalloTecnico", "Avisa al equipo técnico", "Revisa el correo")]
+    public async Task El_rechazo_solo_sugiere_revisar_el_correo_si_es_la_causa(string codigo, string aviso, string descartado)
     {
         _mediador.Respuesta = Task.FromResult(Result.Fallo<TenantPropietarioCreado>(
-            Error.Crear("TenantPropietario.PrimerAdministradorNoCreado", "correo de otra organización")));
+            Error.Crear(codigo, "correo de otra organización")));
         var pagina = await RellenarAsync();
         await pagina.Find("button").ClickAsync(new MouseEventArgs());
-        pagina.Find("[role=alert]").TextContent.Should().Contain("No se ha creado nada").And.NotContain("otra organización");
+        pagina.Find("[role=alert]").TextContent.Should().Contain("No se ha creado nada").And.Contain(aviso)
+            .And.NotContain(descartado).And.NotContain("otra organización");
         pagina.Find("button").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Contexto.SeleccionObsoleta")]
+    [InlineData("Autorizacion.ComandoFueraDelRestablecimiento")]
+    [InlineData("Autorizacion.ComandoFueraDeLaRevocacion")]
+    [InlineData("Autorizacion.ComandoFueraDeLaConcesionAdministrador")]
+    [InlineData("Autorizacion.ComandoFueraDelAjusteSegundoFactor")]
+    [InlineData("Autorizacion.BreakGlassSinCaminoDeEscritura")]
+    [InlineData("Autorizacion.SesionPrivilegiadaSoloLectura")]
+    [InlineData("Autorizacion.ComandoFueraDelAprovisionamiento")]
+    [InlineData("Autorizacion.SoloLectura")]
+    [InlineData("Tenant.Suspendido")]
+    [InlineData("Comercial.Suspendido")]
+    [InlineData("Comercial.SoloLectura")]
+    [InlineData("Autorizacion.OperacionQueYaNoAutoriza")]
+    [InlineData("Autorizacion.ComandoFueraDelPapelInbound")]
+    [InlineData("TenantPropietario.SinUsuario")]
+    [InlineData("TenantPropietario.SinPermiso")]
+    public async Task El_rechazo_por_permisos_o_sesion_permite_reintentar_sin_avisar_al_equipo_tecnico(string codigo)
+    {
+        _mediador.Respuesta = Task.FromResult(Result.Fallo<TenantPropietarioCreado>(Error.Crear(codigo, "detalle interno")));
+        var pagina = await RellenarAsync();
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+        pagina.Find("[role=alert]").TextContent.Should().Contain("Comprueba los permisos de tu sesión")
+            .And.NotContain("equipo técnico").And.NotContain("detalle interno");
+        pagina.Find("button").HasAttribute("disabled").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Desconocido")]
+    [InlineData("Autorizacion.Desconocida")]
+    [InlineData("Concurrencia.Conflicto")]
+    public async Task Sin_certeza_del_resultado_no_afirma_que_el_alta_se_haya_revertido_ni_permite_repetirla(string codigo)
+    {
+        _mediador.Respuesta = Task.FromResult(Result.Fallo<TenantPropietarioCreado>(Error.Crear(codigo, "detalle interno")));
+        var pagina = await RellenarAsync();
+        await pagina.Find("button").ClickAsync(new MouseEventArgs());
+        pagina.Find("[role=alert]").TextContent.Should().Contain("No sabemos si se completó")
+            .And.NotContain("No se ha creado nada").And.NotContain("detalle interno");
+        pagina.FindAll("input, button").Should().BeEmpty();
     }
 
     [Fact]
     public async Task Bloquea_el_segundo_envio_y_si_se_pierde_la_respuesta_no_afirma_que_haya_revertido()
     {
+        var registro = new RegistroDeErrores();
+        Services.AddSingleton<ILogger<AltaTenantPropietario>>(registro);
         var pendiente = new TaskCompletionSource<Result<TenantPropietarioCreado>>(TaskCreationOptions.RunContinuationsAsynchronously);
         _mediador.Respuesta = pendiente.Task;
         var pagina = await RellenarAsync();
@@ -141,14 +195,29 @@ public class AltaTenantPropietarioTests : BunitContext
             await envio;
         }
         pagina.Find("[role=alert]").TextContent.Should().Contain("No sabemos si se completó").And.NotContain("detalle privado");
+        registro.Errores.Should().ContainSingle().Which.Should().Contain(nameof(TimeoutException))
+            .And.NotContain("detalle privado").And.NotContain("ana@ejemplo.test").And.NotContain("Ana Ruiz");
         pagina.FindAll("input, button").Should().BeEmpty();
+    }
+
+    private sealed class RegistroDeErrores : ILogger<AltaTenantPropietario>
+    {
+        public List<string> Errores { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Error) Errores.Add(formatter(state, exception) + exception);
+        }
     }
 
     private sealed class Mediador : IMediator
     {
         public Guid Usuario { get; } = Guid.NewGuid();
         public bool Global { get; set; } = true;
-        public bool Impersonacion { get; set; }
+        public CapacidadPrivilegio? Capacidad { get; set; }
+        public bool Simulado { get; set; }
         public List<CrearTenantPropietarioCommand> Altas { get; } = [];
         public Task<Result<TenantPropietarioCreado>>? Respuesta { get; set; }
 
@@ -157,9 +226,8 @@ public class AltaTenantPropietarioTests : BunitContext
             if (request is EsAdministradorPlataformaQuery { LecturaVigente: true })
                 return (TResponse)(object)Global;
             if (request is ObtenerIdentidadPlataformaQuery)
-                return (TResponse)(object)new IdentidadPlataformaDto(Guid.NewGuid(), Impersonacion ? Guid.NewGuid() : null,
-                    Impersonacion ? TipoViaAcceso.SesionPrivilegiada : TipoViaAcceso.Normal, null,
-                    Impersonacion ? CapacidadPrivilegio.Impersonacion : null);
+                return (TResponse)(object)new IdentidadPlataformaDto(Guid.NewGuid(), Simulado ? Guid.NewGuid() : null,
+                    Capacidad is null ? TipoViaAcceso.Normal : TipoViaAcceso.SesionPrivilegiada, null, Capacidad);
             if (request is not CrearTenantPropietarioCommand alta)
                 throw new NotSupportedException();
             Altas.Add(alta);

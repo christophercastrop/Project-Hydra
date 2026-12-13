@@ -9,6 +9,7 @@
 @using CaeManager.Web.Services
 @using Microsoft.Extensions.Localization
 @inject MediatR.IMediator Mediator
+@inject ILogger<AltaTenantPropietario> Registro
 @inject IStringLocalizer<TextosPlataforma> Textos
 @inject EnlacesPublicos Enlaces
 @inject NavigationManager Navegacion
@@ -40,7 +41,7 @@
                 <div class="alta-datos">
                     @if (_enlace is not null)
                     {
-                        <p>@Textos["AltaEntrega", _persona, _correo]</p>
+                        <p>@Textos["AltaEntrega", _persona, _correo, EnlacesPublicos.MinutosCaducidadActivacion]</p>
                         <p class="alta-enlace">@_enlace</p>
                         <div class="alta-acciones">
                             <BotonCopiar Valor="@_enlace" Texto="@Textos["AltaCopiar"]" Etiqueta="@Textos["AltaEtiqueta"]"
@@ -104,6 +105,31 @@
             && await Mediator.Send(new ObtenerIdentidadPlataformaQuery()) is { CapacidadActiva: null, UsuarioSimuladoId: null };
     }
 
+    // Solo los rechazos conocidos anteriores al COMMIT permiten asegurar que no se creó nada.
+    private static readonly Dictionary<string, string> ClavesDeError = new()
+    {
+        ["Contexto.SeleccionObsoleta"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDelRestablecimiento"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDeLaRevocacion"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDeLaConcesionAdministrador"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDelAjusteSegundoFactor"] = "AltaRechazada",
+        ["Autorizacion.BreakGlassSinCaminoDeEscritura"] = "AltaRechazada",
+        ["Autorizacion.SesionPrivilegiadaSoloLectura"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDelAprovisionamiento"] = "AltaRechazada",
+        ["Autorizacion.SoloLectura"] = "AltaRechazada",
+        ["Tenant.Suspendido"] = "AltaRechazada",
+        ["Comercial.Suspendido"] = "AltaRechazada",
+        ["Comercial.SoloLectura"] = "AltaRechazada",
+        ["Autorizacion.OperacionQueYaNoAutoriza"] = "AltaRechazada",
+        ["Autorizacion.ComandoFueraDelPapelInbound"] = "AltaRechazada",
+        ["TenantPropietario.SinUsuario"] = "AltaRechazada",
+        ["TenantPropietario.SinPermiso"] = "AltaRechazada",
+        ["TenantPropietario.NombreDuplicado"] = "AltaDuplicada",
+        [ErroresCrearTenantPropietario.PrimerAdministradorNoCreado.Codigo] = "AltaCuenta",
+        [ErroresCrearTenantPropietario.CifNoValido.Codigo] = "AltaCifInvalido",
+        [ErroresCrearTenantPropietario.FalloTecnico.Codigo] = "AltaFalloTecnico",
+    };
+
     private async Task CrearAsync()
     {
         if (!PuedeCrear) return;
@@ -122,13 +148,10 @@
                 _nombre.Trim(), _razon.Trim(), _cif.Trim(), _correo.Trim(), _persona.Trim()));
             if (resultado.EsFallido)
             {
-                _error = Textos[resultado.Error.Codigo switch
-                {
-                    "TenantPropietario.NombreDuplicado" => "AltaDuplicada",
-                    "TenantPropietario.PrimerAdministradorNoCreado" => "AltaCuenta",
-                    "TenantPropietario.CifNoValido" => "AltaCifInvalido",
-                    _ => "AltaRechazada",
-                }];
+                if (ClavesDeError.TryGetValue(resultado.Error.Codigo, out var clave))
+                    _error = Textos[clave];
+                else
+                    _incierta = true;
                 return;
             }
 
@@ -140,9 +163,10 @@
             _error = Textos[ex.Errors.Any(e => e.PropertyName == nameof(CrearTenantPropietarioCommand.Cif))
                 ? "AltaCifInvalido" : "AltaDatosInvalidos"];
         }
-        catch
+        catch (Exception ex)
         {
             // Si se perdió la respuesta, repetir el envío podría duplicar el alta.
+            Registro.LogError("No se pudo confirmar el alta del Tenant propietario. {Diagnostico}", DiagnosticoExcepcion.Describir(ex));
             _incierta = true;
         }
         finally

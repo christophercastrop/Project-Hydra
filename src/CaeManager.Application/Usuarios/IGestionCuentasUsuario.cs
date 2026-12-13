@@ -20,6 +20,8 @@ namespace CaeManager.Application.Usuarios;
 /// </summary>
 public interface IGestionCuentasUsuario
 {
+    const string CodigoCorreoDuplicado = "Usuarios.CorreoDuplicado";
+
     /// <summary>
     /// La cuenta, o <c>null</c> si no existe. Sin filtro de Tenant a propósito:
     /// <see cref="CuentaUsuario.EsPropiaDelTenantActual"/> le dice al Command si
@@ -43,6 +45,9 @@ public interface IGestionCuentasUsuario
 
     /// <summary>Crea la cuenta sin contraseña y sin rol, y devuelve su Id.</summary>
     Task<Result<Guid>> CrearAsync(NuevaCuentaUsuario cuenta, CancellationToken cancellationToken = default);
+
+    /// <summary>Si el índice único de la cuenta detectó el duplicado después de la validación.</summary>
+    bool EsConflictoDeCorreo(Exception excepcion) => false;
 
     /// <summary>
     /// Añade el rol a la cuenta, sin quitar ninguno, y rota su sello de seguridad en la
