@@ -455,6 +455,9 @@ public class CentroInboundPantallasTests : BunitContext
         var grupos = cut.FindAll("[data-pieza=requisitos-centro] section");
         grupos[0].TextContent.Should().Contain("Empresa contratista").And.Contain("Seguro").And.NotContain("Formación");
         grupos[1].TextContent.Should().Contain("Trabajadores").And.Contain("Formación").And.NotContain("Seguro");
+        // El sujeto de un requisito no es un recuento de personas confirmadas.
+        cut.Find("[data-kpi=requisitos]").TextContent.Should().Contain("Trabajadores 1");
+        grupos[1].TextContent.Should().NotContain("confirmados");
     }
 
     [Fact]
