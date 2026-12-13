@@ -22,7 +22,7 @@ public partial class HistorialCumplimientoContrato
 
     private const string Otro = "otro";
     private readonly List<(Guid Id, string Nombre)> _opciones = [];
-    private IReadOnlyList<RequisitoNoAplicaContratoDto>? _tipos;
+    private RequisitosNoAplicaContratoDto? _tipos;
     private bool _accesoSolicitado;
     private bool _permitido;
     private bool _errorAcceso;
@@ -42,9 +42,19 @@ public partial class HistorialCumplimientoContrato
     // Las listas actuales ayudan a elegir, pero no delimitan los sujetos ni los tipos de un día cerrado.
     private IEnumerable<AsignacionContratoAccesoDto> Trabajadores =>
         (Asignaciones ?? []).DistinctBy(a => a.TrabajadorId).OrderBy(a => a.Apellidos).ThenBy(a => a.Nombre);
-    private IEnumerable<RequisitoNoAplicaContratoDto> TiposDelSujeto =>
-        (_tipos ?? []).Where(r => r.Entidad == (_sujeto.Length == 0 ? EntidadRequisito.Empresa : EntidadRequisito.Trabajador))
-            .DistinctBy(r => r.TipoDocumentoId).OrderBy(r => r.TipoDocumentoNombre);
+    private IEnumerable<(Guid TipoDocumentoId, string TipoDocumentoNombre)> TiposDelSujeto
+    {
+        get
+        {
+            if (_tipos is null) return [];
+            var entidad = _sujeto.Length == 0 ? EntidadRequisito.Empresa : EntidadRequisito.Trabajador;
+            var requisitos = _tipos.Requisitos.Where(r => r.Entidad == entidad)
+                .Select(r => (r.TipoDocumentoId, r.TipoDocumentoNombre));
+            var inclusiones = _tipos.Inclusiones.Where(i => i.Entidad == entidad)
+                .Select(i => (i.TipoDocumentoId, i.TipoDocumentoNombre));
+            return requisitos.UnionBy(inclusiones, t => t.TipoDocumentoId).OrderBy(t => t.TipoDocumentoNombre);
+        }
+    }
 
     protected override void OnInitialized() => _participacion = ParticipacionInicial?.ToString() ?? string.Empty;
 
@@ -87,8 +97,7 @@ public partial class HistorialCumplimientoContrato
         _cargando = true;
         try
         {
-            var datos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(Contrato.Id));
-            _tipos = datos?.Requisitos;
+            _tipos = await Mediator.Send(new ObtenerRequisitosNoAplicaContratoQuery(Contrato.Id));
             _error = _tipos is null;
         }
         catch (Exception)

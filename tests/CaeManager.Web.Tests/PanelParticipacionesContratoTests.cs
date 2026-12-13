@@ -401,6 +401,30 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
         _mediador.Enviadas.OfType<ObtenerCumplimientoInboundAFechaQuery>().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task El_historial_ofrece_requisitos_e_inclusiones_sin_repetir_tipos_por_entidad()
+    {
+        _mediador.PermiteHistorial = true;
+        var seguro = Guid.NewGuid();
+        var formacion = Guid.NewGuid();
+        _mediador.Inclusiones =
+        [
+            new(seguro, "Seguro", EntidadRequisito.Empresa, Ajuste()),
+            new(_mediador.Tipo, "Certificado incluido", EntidadRequisito.Empresa, Ajuste()),
+            new(formacion, "Formación", EntidadRequisito.Trabajador, Ajuste()),
+        ];
+        var cut = await AbrirAsync([_primera]);
+        await PulsarAsync(cut, "Abrir consulta del historial", Historial);
+
+        Valores().Should().Equal(string.Empty, _mediador.Tipo.ToString(), seguro.ToString(), "otro");
+        await cut.FindAll($"{Historial} select")[1].ChangeAsync(new ChangeEventArgs { Value = "otro" });
+        Valores().Should().Equal(string.Empty, _mediador.Tipo.ToString(), formacion.ToString(), "otro");
+
+        IEnumerable<string?> Valores() => cut.FindAll($"{Historial} select")[2].QuerySelectorAll("option")
+            .Select(o => o.GetAttribute("value"));
+        static AjusteContratoDto Ajuste() => new(Guid.NewGuid(), Guid.NewGuid(), DiaDeNegocio.Hoy(), null, "Inclusión", null, null);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -565,6 +589,7 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
     {
         public bool PermiteHistorial { get; set; }
         public bool TiposNulos { get; set; }
+        public IReadOnlyList<InclusionContratoDto> Inclusiones { get; set; } = [];
         public IReadOnlyList<AsignacionContratoAccesoDto> Asignaciones { get; set; } = [];
         public Guid Tipo { get; } = Guid.NewGuid();
         public Func<CumplimientoInboundAFechaDto?> LeerHistorial { get; set; } = () => null;
@@ -607,6 +632,8 @@ public sealed class PanelParticipacionesContratoTests : BunitContext
                 AnularParticipacionContratoAccesoCommand or RetirarParticipacionContratoAccesoCommand => ResultadoSalida,
                 _ => throw new NotSupportedException(request.GetType().Name),
             };
+            if (respuesta is RequisitosNoAplicaContratoDto tipos && Inclusiones.Count > 0)
+                respuesta = tipos with { Inclusiones = Inclusiones };
             return (TResponse)respuesta!;
         }
 
