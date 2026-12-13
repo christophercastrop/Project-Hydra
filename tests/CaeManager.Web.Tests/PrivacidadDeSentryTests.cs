@@ -70,6 +70,7 @@ public class PrivacidadDeSentryTests
             var excepcionOrdinaria = CrearFalloAgregado(mensajeControl);
             excepcionOrdinaria.Data["sentry:context:" + rutaPrivada] = contextoControl;
             SentrySdk.CaptureException(excepcionOrdinaria);
+            PublicarFalloNoObservadoAjeno();
             await SentrySdk.FlushAsync(TimeSpan.FromSeconds(10));
         }
 
@@ -127,6 +128,34 @@ public class PrivacidadDeSentryTests
             segundaCausa.Data["sentry:tag:y"] = datoDeSegundaCausa;
             return new AggregateException(mensaje, new ArgumentException(), segundaCausa);
         }
+    }
+
+    private static void PublicarFalloNoObservadoAjeno()
+    {
+        var fallo = new InvalidOperationException("Fallo ajeno a las tres capturas");
+        var publicado = false;
+        void AlPublicarse(object? origen, UnobservedTaskExceptionEventArgs evento)
+        {
+            if (ReferenceEquals(evento.Exception.InnerException, fallo))
+                publicado = true;
+        }
+
+        TaskScheduler.UnobservedTaskException += AlPublicarse;
+        try
+        {
+            AbandonarTarea(fallo);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            publicado.Should().BeTrue("el fallo ajeno debe publicarse con el SDK activo");
+        }
+        finally
+        {
+            TaskScheduler.UnobservedTaskException -= AlPublicarse;
+        }
+
+        // Al volver ya no queda ninguna referencia a la tarea, incluso en Debug.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void AbandonarTarea(Exception excepcion) => _ = Task.FromException(excepcion);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -591,6 +620,7 @@ public class PrivacidadDeSentryTests
         {
             o.AutoSessionTracking = false;
             o.SendClientReports = false;
+            o.DisableUnobservedTaskExceptionCapture();
             o.Transport = transporte;
             configurar(o);
         });
@@ -983,7 +1013,11 @@ public class PrivacidadDeSentryTests
         {
             ["Sentry:Dsn"] = "https://public@sentry.invalid/1",
         });
-        builder.WebHost.UseSentry(o => configurar(o));
+        builder.WebHost.UseSentry(o =>
+        {
+            o.DisableUnobservedTaskExceptionCapture();
+            configurar(o);
+        });
 
         await using var app = builder.Build();
         try
@@ -1002,6 +1036,8 @@ public class PrivacidadDeSentryTests
         SentrySdk.Init(o =>
         {
             o.Dsn = "https://clave@sentry.invalid/1";
+            // Una tarea de otra prueba puede finalizar aquí aunque xUnit ejecute la colección en solitario.
+            o.DisableUnobservedTaskExceptionCapture();
             o.AutoSessionTracking = false;
             o.SendClientReports = false;
             o.ShutdownTimeout = TimeSpan.Zero;
