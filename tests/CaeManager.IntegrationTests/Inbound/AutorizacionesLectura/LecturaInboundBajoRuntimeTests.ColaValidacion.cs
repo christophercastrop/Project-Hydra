@@ -309,7 +309,7 @@ public partial class LecturaInboundBajoRuntimeTests(ITestOutputHelper salida)
 
     private static void ComprobarFuncionCorrelacionada(string consulta, string funcion)
     {
-        consulta.Should().ContainEquivalentOf("unnest(").And.ContainEquivalentOf("lateral");
+        consulta.Should().ContainEquivalentOf("(VALUES (").And.ContainEquivalentOf("lateral");
         consulta.Split(funcion, StringSplitOptions.None).Should().HaveCount(2, "la función aparece una sola vez");
     }
 

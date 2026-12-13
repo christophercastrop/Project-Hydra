@@ -47,6 +47,7 @@ public partial class ComprobarCredencialTests
     private readonly ContratosAccesoQueryContextFalso _contratos = new();
     private readonly TiposDocumentoQueryContextFalso _tipos = new();
     private readonly PlantillaRequisitosRepositorioFalso _plantillas = new();
+    private readonly PlantillasRequisitosQueryContextFalso _plantillasConsulta;
     private readonly EmpresasQueryContextFalso _empresas = new();
     private readonly List<EvidenciaInbound> _evidencias = [];
     private readonly CredencialesFalsas _credenciales = new();
@@ -61,6 +62,7 @@ public partial class ComprobarCredencialTests
 
     public ComprobarCredencialTests()
     {
+        _plantillasConsulta = new PlantillasRequisitosQueryContextFalso(_plantillas);
         _credenciales.Traza = _registros.Traza;
         _asignaciones.Traza = _registros.Traza;
         var empresa = new Empresa("Montajes Moncayo S.L.");
@@ -104,6 +106,88 @@ public partial class ComprobarCredencialTests
         dto.RequisitosPendientes.Should().BeEmpty();
         dto.TrabajadorId.Should().BeNull("el id del Trabajador en su Tenant TEC no es para la portería");
         dto.ContratoAccesoId.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(ConclusionAptitud.Apto)]
+    [InlineData(ConclusionAptitud.NoApto)]
+    public async Task El_carne_en_tolerancia_conserva_su_fecha_en_Aptos_hoy_y_en_ambas_proyecciones_de_la_credencial(
+        ConclusionAptitud conclusion)
+    {
+        ArchivarEquivalenteMedico();
+        Dar(_formacion, new DateOnly(2025, 11, 10));
+        Dar(_aptitud, new DateOnly(conclusion == ConclusionAptitud.Apto ? 2026 : 2025, 6, 1), conclusion);
+
+        var (fila, completa, porteria) = await Proyecciones();
+
+        var vence = new DateOnly(2026, 11, 10);
+        fila.Estado.Should().Be(EstadoAptitudInbound.EnTolerancia);
+        fila.FechaVencimiento.Should().Be(vence);
+        completa.ProyeccionCompleta.Should().BeTrue();
+        porteria.ProyeccionCompleta.Should().BeFalse();
+        foreach (var dto in new[] { completa, porteria })
+        {
+            dto.Resultado.Should().Be(ResultadoComprobacionCredencial.AutorizadoEnTolerancia);
+            dto.RequisitosPendientes.Should().Equal(new RequisitoPendienteDto(
+                _formacion.Nombre, SujetoDelRequisitoInbound.Trabajador, EstadoRequisitoPendiente.EnTolerancia, vence, false));
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Sin_carne_ninguna_proyeccion_delata_un_No_apto_del_equivalente_archivado(bool ajeno, bool vigente)
+    {
+        ArchivarEquivalenteMedico();
+        var otro = ContratoAcceso.Crear(_cliente, _centro, Guid.NewGuid(), new DateOnly(2026, 1, 1), null, null);
+        otro.VincularTenantContratista(_tenantContratista);
+        otro.Suspender();
+        _contratos.ListaContratos.Add(otro);
+        // La misma identidad en las dos lecturas, sin evidencia de ninguno de los dos tipos en la de control.
+        Dar(Tipo("Otro carné", GrupoTipoDocumento.HabilitacionesYOficios, SensibilidadDocumental.DatosPersonales),
+            new DateOnly(2026, 1, 1));
+        var control = await Proyecciones();
+        control.Fila.Estado.Should().Be(EstadoAptitudInbound.NoApto);
+        control.Fila.Causa.Should().Be(CausaNoAptitudInbound.NoAcreditado);
+        control.Fila.FechaVencimiento.Should().BeNull();
+        control.Completa.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        control.Porteria.Resultado.Should().Be(ResultadoComprobacionCredencial.NoAutorizado);
+        control.Completa.RequisitosPendientes.Should().Equal(new RequisitoPendienteDto(
+            _formacion.Nombre, SujetoDelRequisitoInbound.Trabajador, EstadoRequisitoPendiente.NoAcreditado, null, false));
+        control.Porteria.RequisitosPendientes.Should().Equal(new RequisitoPendienteDto(null, null, null, null, true));
+
+        Dar(_aptitud, new DateOnly(vigente ? 2026 : 2025, 6, 1), ConclusionAptitud.NoApto, contrato: ajeno ? otro : _contrato);
+        var actual = await Proyecciones();
+
+        actual.Fila.Should().BeEquivalentTo(control.Fila);
+        actual.Completa.Should().BeEquivalentTo(control.Completa);
+        actual.Porteria.Should().BeEquivalentTo(control.Porteria);
+
+        // Con carné vigente sí se distingue si llegó el bloqueo del otro contrato.
+        Dar(_formacion, new DateOnly(2026, 9, 1));
+        (await ComprobarOk(Token())).Resultado.Should().Be(vigente
+            ? ResultadoComprobacionCredencial.NoAutorizado : ResultadoComprobacionCredencial.Autorizado);
+    }
+
+    private void ArchivarEquivalenteMedico()
+    {
+        _delCentro.RetirarRequisito(_delCentro.Requisitos.Single(r => r.TipoDocumentoId == _aptitud.Id).Id);
+        var carne = _delCentro.Requisitos.Single(r => r.TipoDocumentoId == _formacion.Id);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(_aptitud, carne));
+        _aptitud.Archivar(sustituto: null);
+    }
+
+    private async Task<(AptoHoyDto Fila, ComprobacionCredencialDto Completa, ComprobacionCredencialDto Porteria)> Proyecciones()
+    {
+        using var reloj = DiaDeNegocio.FijarRelojEnEsteFlujo(new RelojFijo(Ahora));
+        var filas = await new ObtenerAptosHoyDelCentroQueryHandler(
+                _contratos, new EvidenciasFalsas(_evidencias), _plantillasConsulta, _tipos, GestorConCartera(), new AutorizacionInboundQuePermite())
+            .Handle(new ObtenerAptosHoyDelCentroQuery(_centro), CancellationToken.None);
+        var completa = await ComprobarOk(Token(), ConPuerta(CapacidadInbound.ControlarAcceso, CapacidadInbound.ValidarInbound),
+            usuario: Guid.NewGuid());
+        return (filas.Single(), completa, await ComprobarOk(Token()));
     }
 
     [Fact]
@@ -651,7 +735,7 @@ public partial class ComprobarCredencialTests
         var quien = usuario == Guid.Empty ? (Guid?)null : usuario ?? _portero;
         var handler = new ComprobarCredencialQueryHandler(
             _firmante, _credenciales, _asignaciones, _contratos, new EvidenciasFalsas(_evidencias),
-            new PlantillasRequisitosQueryContextFalso(_plantillas), _tipos, _empresas, alcance,
+            _plantillasConsulta, _tipos, _empresas, alcance,
             new UsuarioActual(quien), puerta,
             new ActorAuditoriaFijoFalso(actor ?? (quien is { } id ? ActorAuditoria.Normal(id) : null)), _trazas, _registros);
         return await handler.Handle(new ComprobarCredencialQuery(token, centro ?? _centro), CancellationToken.None);

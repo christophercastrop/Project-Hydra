@@ -10,6 +10,9 @@
 .gb-sec-tabla h2 { padding: 0 var(--space-6); }
 .gb-sec-tabla .gb-vacio { margin: 0; padding: var(--space-4) var(--space-6); color: var(--color-text-muted); }
 .gb-tabla { width: 100%; table-layout: fixed; }
+.gb-desplazable { overflow-x: auto; }
+.gb-desplazable table { width: 100%; }
+.gb-desplazable td { white-space: normal; }
 .gb-tabla th:first-child { width: 140px; }
 .gb-tabla th:nth-child(2) { width: 200px; }
 .gb-tabla td, .gb-tabla th { vertical-align: top; }

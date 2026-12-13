@@ -30,14 +30,16 @@ public static class ContratoAccesoErrores
     public static Error ContactoCorreoNoValido =>
         Error.Crear("ContratoAcceso.ContactoCorreoNoValido", "Introduce un correo electrónico válido.");
 
+    public static Error NotasNoVisibles =>
+        Error.Crear("ContratoAcceso.NotasNoVisibles", "No puedes modificar las notas del contrato porque no puedes verlas.");
+
     /// <summary>Sin la versión vista no se puede comprobar si el contrato cambió.</summary>
     public static Error VersionRequerida =>
         Error.Crear("ContratoAcceso.VersionRequerida", "No se pudo completar la acción. Inténtalo de nuevo.");
 
     /// <summary>
-    /// El nuevo fin deja fuera una Participación activa con alta posterior (B-1). Lleva el código de fecha de fin inválida y
-    /// el mensaje genérico ya existente: el texto específico del rechazo queda a falta del visto bueno de Chris
-    /// (DECISION_LOG, 2026-12-12).
+    /// El nuevo fin deja fuera una Participación activa con alta posterior (B-1). La ficha identifica la Participación
+    /// solo con los datos que ya puede leer. El error no transporta identificadores ni nombres.
     /// </summary>
     public static Error FinAnteriorAUnaParticipacion =>
         Error.Crear("ContratoAcceso.FechaFinInvalida", "No se pudo completar la acción. Inténtalo de nuevo.");

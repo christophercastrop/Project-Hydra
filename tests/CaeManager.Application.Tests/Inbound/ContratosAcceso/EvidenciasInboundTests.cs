@@ -1252,7 +1252,7 @@ public partial class EvidenciasInboundTests
 
         cola.Should().NotBeEmpty().And.OnlyContain(c => c.ContratoAccesoId == _contrato.Id);
         _lector.Llamadas.Should().Equal("ListadoAgrupado");
-        _lector.ContratosLeidos.Should().Equal(_contrato.Id, "el contrato fuera de cartera no se lee ni deja traza");
+        _lector.ContratosLeidos.Should().Equal([_contrato.Id], "el contrato fuera de cartera no se lee ni deja traza");
     }
 
     [Fact]
