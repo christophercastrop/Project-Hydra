@@ -208,6 +208,9 @@
   <data name="GestionPropia" xml:space="preserve">
     <value>El teu compte</value>
   </data>
+  <data name="GestionCuentaNoDisponible" xml:space="preserve">
+    <value>Compte no disponible</value>
+  </data>
   <data name="GestionOculto" xml:space="preserve">
     <value>Organització oculta</value>
   </data>

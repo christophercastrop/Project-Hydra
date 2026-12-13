@@ -279,8 +279,18 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
         propia.Opciones.Should().BeNull();
         var recibida = propia.Revocables.Should().ContainSingle().Which;
         recibida.EsPropia.Should().BeTrue();
+        recibida.NombreBeneficiario.Should().BeNull();
         recibida.Organizaciones.Should().Be("Tenant objetivo S.L.");
         (await ConsultarAsync(_sinAutoridad)).Revocables.Should().BeEmpty();
+
+        await using (var cambio = CrearContexto(_admin, cadena: _cadenaConexion))
+        {
+            (await cambio.Users.SingleAsync(u => u.Id == _beneficiario)).Desactivar();
+            await cambio.SaveChangesAsync();
+        }
+        var trasLaBaja = await ConsultarAsync(_admin);
+        trasLaBaja.Opciones!.Cuentas.Should().BeEmpty();
+        trasLaBaja.Revocables.Should().ContainSingle().Which.NombreBeneficiario.Should().Be("Eva");
 
         await using (var baja = CrearContexto(_admin, auditar: ActorAuditoria.Normal(_admin)))
         {

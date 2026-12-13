@@ -622,6 +622,12 @@ public partial class CaeManagerDbContext(
         }
     }
 
+    Task<Dictionary<Guid, string>> CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext.NombresDeBeneficiariosAsync(
+        Guid tenantOrigenId, Guid[] beneficiarios, CancellationToken cancellationToken) =>
+        Users.Where(u => u.TenantId == tenantOrigenId && beneficiarios.Contains(u.Id))
+            .Select(u => new { u.Id, Nombre = u.UserName ?? u.NombreCompleto })
+            .ToDictionaryAsync(u => u.Id, u => u.Nombre, cancellationToken);
+
     IQueryable<CaeManager.Application.Plataforma.OrganizacionObjetivo> CaeManager.Application.Plataforma.IConcesionesAprovisionamientoQueryContext.OrganizacionesObjetivo =>
         Tenants.Select(t => new CaeManager.Application.Plataforma.OrganizacionObjetivo { Id = t.Id, Nombre = t.Nombre });
 

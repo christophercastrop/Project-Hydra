@@ -120,6 +120,30 @@ public class ConcederAprovisionamientoTests : BunitContext
     }
 
     [Theory]
+    [InlineData("es-ES", "Cuenta no disponible")]
+    [InlineData("ca-ES", "Compte no disponible")]
+    public void Muestra_el_nombre_fuera_del_selector_y_si_falta_no_muestra_el_identificador(string idioma, string aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var fila = new AprovisionamientoRevocableDto(Guid.NewGuid(), _cuenta.Id, false, null,
+                DateTime.UtcNow.AddDays(-1), null, _cuenta.Nombre);
+            var ilegible = fila with { ConcesionId = Guid.NewGuid(), BeneficiarioId = Guid.NewGuid(), NombreBeneficiario = null };
+            _datos = new(new([], [_objetivo]), [fila, ilegible]);
+
+            var pagina = Render<ConcederAprovisionamiento>();
+
+            var filas = pagina.FindAll("p").Select(p => p.TextContent).ToArray();
+            filas.Single(t => t.Contains(fila.ConcesionId.ToString())).Should().Contain(_cuenta.Nombre);
+            filas.Single(t => t.Contains(ilegible.ConcesionId.ToString())).Should().Contain(aviso)
+                .And.NotContain(ilegible.BeneficiarioId.ToString());
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
+    }
+
+    [Theory]
     [InlineData("es-ES", "Desde el", "Hasta el")]
     [InlineData("ca-ES", "Des del", "Fins al")]
     public void Distingue_las_concesiones_propias_por_organizacion_y_muestra_la_vigencia_en_hora_peninsular(

@@ -10,7 +10,8 @@ public record CuentaBeneficiariaDto(Guid Id, string Nombre);
 public record OpcionesConcesionDto(
     IReadOnlyList<CuentaBeneficiariaDto> Cuentas, IReadOnlyList<OrganizacionObjetivo> Organizaciones);
 public record AprovisionamientoRevocableDto(
-    Guid ConcesionId, Guid BeneficiarioId, bool EsPropia, string? Organizaciones, DateTime DesdeUtc, DateTime? HastaUtc);
+    Guid ConcesionId, Guid BeneficiarioId, bool EsPropia, string? Organizaciones, DateTime DesdeUtc, DateTime? HastaUtc,
+    string? NombreBeneficiario = null);
 public record GestionAprovisionamientoDto(
     OpcionesConcesionDto? Opciones, IReadOnlyList<AprovisionamientoRevocableDto> Revocables);
 
@@ -67,6 +68,11 @@ public class ObtenerGestionAprovisionamientoQueryHandler(
             .Select(c => new { c.Id, c.UsuarioPlataformaId, c.VigenciaDesde, c.VigenciaHasta })
             .ToListAsync(cancellationToken);
 
+        // La cuenta puede haber dejado de ser apta después de recibir la concesión.
+        Dictionary<Guid, string> beneficiarios = opciones is null || filas.Count == 0 ? []
+            : await contexto.NombresDeBeneficiariosAsync(origen,
+                filas.Select(f => f.UsuarioPlataformaId).Distinct().ToArray(), cancellationToken);
+
         // La RLS solo permite al beneficiario leer las filas hijas. Su ausencia no impide revocar.
         var propias = filas.Where(f => f.UsuarioPlataformaId == id).Select(f => f.Id).ToArray();
         List<ObjetivoDeConcesion> objetivos = propias.Length == 0 ? [] : await contexto.ObjetivosDeConcesion
@@ -76,7 +82,7 @@ public class ObtenerGestionAprovisionamientoQueryHandler(
             .ToDictionary(g => g.Key, g => string.Join(", ", g.Select(o => o.Nombre)));
         var revocables = filas.Select(f => new AprovisionamientoRevocableDto(f.Id,
             f.UsuarioPlataformaId, f.UsuarioPlataformaId == id, nombres.GetValueOrDefault(f.Id),
-            f.VigenciaDesde, f.VigenciaHasta)).ToList();
+            f.VigenciaDesde, f.VigenciaHasta, beneficiarios.GetValueOrDefault(f.UsuarioPlataformaId))).ToList();
         return new(opciones, revocables);
     }
 }

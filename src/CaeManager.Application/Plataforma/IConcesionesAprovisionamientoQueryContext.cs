@@ -28,6 +28,8 @@ public interface IConcesionesAprovisionamientoQueryContext : IPlataformaQueryCon
 {
     IQueryable<ObjetivoDeConcesion> ObjetivosDeConcesion { get; }
     IQueryable<CuentaDePlataforma> CuentasActivas { get; }
+    Task<Dictionary<Guid, string>> NombresDeBeneficiariosAsync(
+        Guid tenantOrigenId, Guid[] beneficiarios, CancellationToken cancellationToken);
     IQueryable<OrganizacionObjetivo> OrganizacionesObjetivo { get; }
 }
 

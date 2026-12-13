@@ -44,9 +44,8 @@ public partial class ConcederAprovisionamiento
 
     private string Descripcion(AprovisionamientoRevocableDto fila)
     {
-        var cuenta = fila.EsPropia ? Textos["GestionPropia"].Value
-            : _datos?.Opciones?.Cuentas.FirstOrDefault(c => c.Id == fila.BeneficiarioId)?.Nombre
-                ?? fila.BeneficiarioId.ToString();
+        var cuenta = fila.NombreBeneficiario
+            ?? (fila.EsPropia ? Textos["GestionPropia"].Value : Textos["GestionCuentaNoDisponible"].Value);
         var objetivo = fila.Organizaciones ?? Textos["GestionOculto"].Value;
         return Textos["GestionDetalle", cuenta, objetivo, fila.DesdeUtc.EnHoraPeninsular(),
             fila.HastaUtc is { } fin ? Textos["GestionFin", fin.EnHoraPeninsular()].Value : Textos["GestionSinFin"].Value,
