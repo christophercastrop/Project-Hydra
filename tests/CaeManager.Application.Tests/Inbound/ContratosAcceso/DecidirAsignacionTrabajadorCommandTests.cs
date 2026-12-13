@@ -54,6 +54,7 @@ public class DecidirAsignacionTrabajadorCommandTests
 
     private void AssertNadaLlamadoNiAuditado()
     {
+        _decisor.Bloqueos.Should().BeEmpty();
         _decisor.Llamadas.Should().BeEmpty();
         _auditoria.Registros.Should().BeEmpty();
         _transaccion.Ejecutadas.Should().Be(0);
@@ -256,6 +257,29 @@ public class DecidirAsignacionTrabajadorCommandTests
         new(new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: [_clienteEmpresarial]),
             new AlcanceDatosServiceFalso(tieneAccesoTotal: false, clienteIdsVisibles: []));
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Si_gana_la_retirada_relee_bajo_el_bloqueo_del_actor_y_no_llama_a_la_funcion(bool confirmar)
+    {
+        var alcance = CarteraQueSeRetira();
+        _decisor.AlBloquear = () =>
+        {
+            _transaccion.Ejecutadas.Should().Be(1);
+            alcance.Invalidaciones.Should().Be(0);
+            alcance.Revocar();
+        };
+
+        var resultado = await Handler(alcance).Handle(confirmar ? Confirmar() : Rechazar(), CancellationToken.None);
+
+        _decisor.Bloqueos.Should().Equal(_usuario);
+        alcance.Invalidaciones.Should().Be(1);
+        resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+        _decisor.Llamadas.Should().BeEmpty();
+        _auditoria.Registros.Should().BeEmpty();
+        _transaccion.Deshechas.Should().Be(1);
+    }
+
     /// <summary>
     /// Todas las respuestas de la función salvo la negativa de la base: con la cartera retirada durante la espera, ninguna
     /// distingue «ya estaba así», «ya rechazada», «retirada» o «supera el cupo» de «no existe».
@@ -283,7 +307,7 @@ public class DecidirAsignacionTrabajadorCommandTests
         resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada,
             "la cartera se vuelve a comprobar con los bloqueos de la función tomados, sin el alcance memoizado antes");
         _decisor.Llamadas.Should().ContainSingle();
-        alcance.Invalidaciones.Should().Be(1);
+        alcance.Invalidaciones.Should().Be(2);
         _auditoria.Registros.Should().BeEmpty();
         _transaccion.Deshechas.Should().Be(1, "la decisión de la función se deshace con la transacción");
         _transaccion.Confirmadas.Should().Be(0);
@@ -303,7 +327,7 @@ public class DecidirAsignacionTrabajadorCommandTests
         var resultado = await Handler(alcance).Handle(Confirmar(), CancellationToken.None);
 
         resultado.Error.Should().Be(AutorizacionInboundErrores.SinCapacidad);
-        alcance.Invalidaciones.Should().Be(0, "después de la negativa no se toca el alcance");
+        alcance.Invalidaciones.Should().Be(1, "solo se invalida antes de la función, nunca tras la negativa");
         _auditoria.Registros.Should().BeEmpty();
         _transaccion.Deshechas.Should().Be(1);
     }
@@ -313,11 +337,16 @@ public class DecidirAsignacionTrabajadorCommandTests
     {
         var alcance = CarteraQueSeRetira();
         _decisor.Respuesta = RespuestaDecisionAsignacion.Confirmada;
+        _decisor.AlDecidir = () =>
+        {
+            _decisor.Bloqueos.Should().Equal(_usuario);
+            alcance.Invalidaciones.Should().Be(1);
+        };
 
         var resultado = await Handler(alcance).Handle(Confirmar(), CancellationToken.None);
 
         resultado.Valor.Should().Be(ResultadoDecisionAsignacionTrabajador.Confirmada);
-        alcance.Invalidaciones.Should().Be(1);
+        alcance.Invalidaciones.Should().Be(2);
         _auditoria.Registros.Should().ContainSingle();
         _transaccion.Confirmadas.Should().Be(1);
     }
@@ -339,7 +368,8 @@ public class DecidirAsignacionTrabajadorCommandTests
         resultado.Error.Should().Be(DecisionAsignacionTrabajadorErrores.NoEncontrada,
             "el segundo intento decide con la cartera de ese intento, no con la autorización del primero");
         reintento.Intentos.Should().Be(2);
-        _decisor.Llamadas.Should().HaveCount(2);
+        _decisor.Bloqueos.Should().Equal(_usuario, _usuario);
+        _decisor.Llamadas.Should().ContainSingle("el segundo intento ya no puede decidir");
         _auditoria.Registros.Should().BeEmpty("el primer intento se deshizo y el segundo no llega a auditar");
     }
 
@@ -367,6 +397,16 @@ public class DecidirAsignacionTrabajadorCommandTests
 
     private sealed class DecisorFalso : IDecisorAsignacionTrabajadorTce
     {
+        public List<Guid> Bloqueos { get; } = [];
+        public Action? AlBloquear { get; set; }
+
+        public Task BloquearCarteraAsync(Guid usuarioId, CancellationToken cancellationToken = default)
+        {
+            Bloqueos.Add(usuarioId);
+            AlBloquear?.Invoke();
+            return Task.CompletedTask;
+        }
+
         public RespuestaDecisionAsignacion Respuesta { get; set; } = RespuestaDecisionAsignacion.NoEncontrada;
         public List<(Guid Contrato, Guid Asignacion, bool Confirmar, bool SuperarCupo)> Llamadas { get; } = [];
 

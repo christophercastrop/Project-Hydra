@@ -8,8 +8,8 @@ namespace CaeManager.Application.Inbound.ConsentimientoLectura;
 /// <para>
 /// Asignar y retirar toman el cerrojo exclusivo de la pareja. Así no puede aparecer una reasignación entre el FOR SHARE
 /// y la lectura. Confirmar y rechazar desde el Tenant TCE toman FOR UPDATE de la fila y esperan al FOR SHARE o lo preceden.
-/// Cada lectura posterior a la espera ve los cambios confirmados en READ COMMITTED. Los requerimientos se leen en una
-/// instantánea REPEATABLE READ de otra conexión, abierta también después de la espera.
+/// La escritura sigue en READ COMMITTED. Se reserva otra conexión antes del cerrojo de la pareja y solo después
+/// de esperar ambos bloqueos se inicia en ella la instantánea REPEATABLE READ de los requerimientos.
 /// </para>
 /// <para>
 /// La operación tiene que leer dentro todo lo que decide y guardar dentro. Puede repetirse si la estrategia de ejecución
