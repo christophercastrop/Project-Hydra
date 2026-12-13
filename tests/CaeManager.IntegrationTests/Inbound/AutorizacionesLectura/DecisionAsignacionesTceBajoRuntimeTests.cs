@@ -537,6 +537,7 @@ public class DecisionAsignacionesTceBajoRuntimeTests : IAsyncLifetime
 
             // La misma asignación del mismo Centro se puede confirmar en cuanto se vincula el contrato con el Tenant TEC.
             (await DecidirAsync(_tce.Id, _gestorTce, contrato.Id, asignacion.Id, confirmar: true)).Should().Be("NoEncontrada");
+            (await DecidirAsync(_tce.Id, _gestorTce, contrato.Id, asignacion.Id, confirmar: false)).Should().Be("NoEncontrada");
             (await EstadoAsync(asignacion.Id)).Estado.Should().Be("PendienteDeConfirmar");
             contrato.VincularTenantContratista(_tec.Id);
             await contexto.SaveChangesAsync();
