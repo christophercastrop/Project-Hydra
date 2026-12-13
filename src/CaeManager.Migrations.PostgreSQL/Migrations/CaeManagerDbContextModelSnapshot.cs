@@ -8805,11 +8805,18 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("integer");
 
+                    b.Property<string>("MotivoDescarte")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
                     b.Property<Guid>("ReglaId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("ReservadoEnUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("RevisionProgramada")
+                        .HasColumnType("integer");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
@@ -8832,7 +8839,7 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.ToTable("AvisosProgramados", null, t =>
                         {
-                            t.HasCheckConstraint("CK_AvisosProgramados_Entrega", "\"Intentos\" >= 0 AND (\"Estado\" = 'Pendiente' OR (\"Intentos\" > 0 AND \"Estado\" IN ('EnCurso', 'Entregado')))\nAND ((\"Estado\" = 'EnCurso') = (\"ReservadoEnUtc\" IS NOT NULL))\nAND ((\"Estado\" = 'Entregado') = (\"EntregadoEnUtc\" IS NOT NULL))");
+                            t.HasCheckConstraint("CK_AvisosProgramados_Entrega", "\"Intentos\" >= 0 AND (\"Estado\" IN ('Pendiente', 'Descartado') OR (\"Intentos\" > 0 AND \"Estado\" IN ('EnCurso', 'Entregado')))\nAND ((\"Estado\" = 'EnCurso') = (\"ReservadoEnUtc\" IS NOT NULL))\nAND ((\"Estado\" = 'Entregado') = (\"EntregadoEnUtc\" IS NOT NULL))\nAND (\"RevisionProgramada\" IS NULL OR \"RevisionProgramada\" > 0)\nAND ((\"Estado\" = 'Descartado') = (\"MotivoDescarte\" IS NOT NULL))\nAND (\"MotivoDescarte\" IS NULL OR \"MotivoDescarte\" IN ('RevisionCambiada', 'SinDestinatarios'))");
 
                             t.HasCheckConstraint("CK_AvisosProgramados_Hecho", "(\"HechoId\" IS NULL OR \"HechoId\" <> '00000000-0000-0000-0000-000000000000')\nAND (\"ToleranciaHasta\" IS NULL OR (\"HechoId\" IS NOT NULL AND \"ToleranciaHasta\" >= \"DiaPrevisto\"))");
                         });
@@ -8994,6 +9001,55 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.EntregaAvisoInbound", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AvisoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Canal")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Estado")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Pendiente");
+
+                    b.Property<DateTime?>("FinalizadaEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("Intento")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MotivoDescarte")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "AvisoId", "UsuarioId", "Canal")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EntregasAvisoInbound_Destinatario");
+
+                    b.ToTable("EntregasAvisoInbound", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EntregasAvisoInbound_Resultado", "\"Canal\" IN ('Correo', 'InicioSesion')\nAND ((\"Estado\" = 'Pendiente' AND \"Intento\" IS NULL AND \"FinalizadaEnUtc\" IS NULL AND \"MotivoDescarte\" IS NULL)\n    OR (\"FinalizadaEnUtc\" IS NOT NULL AND \"Intento\" IS NOT NULL AND (\n        (\"Estado\" = 'Entregado' AND \"Intento\" > 0 AND \"MotivoDescarte\" IS NULL)\n        OR (\"Estado\" = 'Descartado' AND \"MotivoDescarte\" IS NOT NULL AND (\n            (\"Intento\" >= 0 AND \"MotivoDescarte\" = 'RevisionCambiada')\n            OR (\"Intento\" > 0 AND \"MotivoDescarte\" IN ('DestinatarioNoVigente', 'HechoNoVigente', 'CanalNoVigente')))))))");
+                        });
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.GrupoDestinoAvisoInbound", b =>
                 {
                     b.Property<Guid>("Id")
@@ -9006,6 +9062,10 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateOnly?>("UltimaPasadaCompletada")
+                        .IsConcurrencyToken()
+                        .HasColumnType("date");
 
                     b.HasKey("Id");
 
@@ -16278,6 +16338,17 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.EntregaAvisoInbound", b =>
+                {
+                    b.HasOne("CaeManager.Domain.Inbound.Configuracion.AvisoProgramadoInbound", null)
+                        .WithMany("Entregas")
+                        .HasForeignKey("TenantId", "AvisoId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_EntregasAvisoInbound_Aviso");
+                });
+
             modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.GrupoDestinoAvisoInbound", b =>
                 {
                     b.HasOne("CaeManager.Domain.Tenants.Tenant", null)
@@ -17364,6 +17435,11 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             modelBuilder.Entity("CaeManager.Domain.Inbound.CatalogoBase.ActividadCatalogo", b =>
                 {
                     b.Navigation("CodigosOficiales");
+                });
+
+            modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.AvisoProgramadoInbound", b =>
+                {
+                    b.Navigation("Entregas");
                 });
 
             modelBuilder.Entity("CaeManager.Domain.Inbound.Configuracion.ConfiguracionInboundTenant", b =>

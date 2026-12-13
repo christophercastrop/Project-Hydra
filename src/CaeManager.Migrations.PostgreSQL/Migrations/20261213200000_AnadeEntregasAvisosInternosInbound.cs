@@ -26,7 +26,6 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 AND ("MotivoDescarte" IS NULL OR "MotivoDescarte" IN ('RevisionCambiada', 'SinDestinatarios'))
                 """.ReplaceLineEndings("\n"));
             migrationBuilder.AddUniqueConstraint("AK_AvisosProgramados_TenantId_Id", "AvisosProgramados", new[] { "TenantId", "Id" });
-            migrationBuilder.AddUniqueConstraint("AK_AspNetUsers_TenantId_Id", "AspNetUsers", new[] { "TenantId", "Id" });
             migrationBuilder.CreateTable(
                 name: "EntregasAvisoInbound",
                 columns: table => new
@@ -56,13 +55,9 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                         """.ReplaceLineEndings("\n"));
                     table.ForeignKey("FK_EntregasAvisoInbound_Aviso", x => new { x.TenantId, x.AvisoId },
                         "AvisosProgramados", principalColumns: new[] { "TenantId", "Id" }, onDelete: ReferentialAction.Cascade);
-                    table.ForeignKey("FK_EntregasAvisoInbound_Usuario", x => new { x.TenantId, x.UsuarioId },
-                        "AspNetUsers", principalColumns: new[] { "TenantId", "Id" }, onDelete: ReferentialAction.Restrict);
                 });
             migrationBuilder.CreateIndex("UX_EntregasAvisoInbound_Destinatario", "EntregasAvisoInbound",
                 new[] { "TenantId", "AvisoId", "UsuarioId", "Canal" }, unique: true);
-            migrationBuilder.CreateIndex("IX_EntregasAvisoInbound_TenantId_UsuarioId", "EntregasAvisoInbound",
-                new[] { "TenantId", "UsuarioId" });
             migrationBuilder.Sql("""
                 ALTER TABLE public."EntregasAvisoInbound" ENABLE ROW LEVEL SECURITY;
                 ALTER TABLE ONLY public."EntregasAvisoInbound" FORCE ROW LEVEL SECURITY;
@@ -76,6 +71,29 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     ON public."EntregasAvisoInbound" TO cae_app_runtime;
                 GRANT UPDATE ("UltimaPasadaCompletada") ON public."GruposDestinoAvisoInbound" TO cae_app_runtime;
                 GRANT UPDATE ("MotivoDescarte") ON public."AvisosProgramados" TO cae_app_runtime;
+
+                -- Antes de bloquear filas, la edición de reglas toma el bloqueo exclusivo del Tenant TCE.
+                -- Las entregas y reservas lo comparten entre sí. Así la invalidación nunca espera al aviso
+                -- mientras su reserva o confirmación espera a la regla.
+                CREATE FUNCTION public.bloquear_revision_avisos_inbound() RETURNS trigger
+                    LANGUAGE plpgsql SECURITY INVOKER SET search_path TO 'pg_catalog', 'pg_temp' AS $$
+                DECLARE
+                    clave bigint := hashtextextended('inbound.avisos:' || public.app_ctx_tenant_id()::text, 0);
+                BEGIN
+                    IF TG_TABLE_NAME = 'ReglasAvisoInbound' THEN
+                        PERFORM pg_advisory_xact_lock(clave);
+                    ELSE
+                        PERFORM pg_advisory_xact_lock_shared(clave);
+                    END IF;
+                    RETURN NULL;
+                END;
+                $$;
+                CREATE TRIGGER "TR_ReglasAvisoInbound_Bloqueo" BEFORE UPDATE ON public."ReglasAvisoInbound"
+                    FOR EACH STATEMENT EXECUTE FUNCTION public.bloquear_revision_avisos_inbound();
+                CREATE TRIGGER "TR_AvisosProgramados_Bloqueo" BEFORE INSERT OR UPDATE ON public."AvisosProgramados"
+                    FOR EACH STATEMENT EXECUTE FUNCTION public.bloquear_revision_avisos_inbound();
+                CREATE TRIGGER "TR_EntregasAvisoInbound_Bloqueo" BEFORE INSERT OR UPDATE ON public."EntregasAvisoInbound"
+                    FOR EACH STATEMENT EXECUTE FUNCTION public.bloquear_revision_avisos_inbound();
 
                 CREATE FUNCTION public.validar_pasada_aviso_inbound() RETURNS trigger
                     LANGUAGE plpgsql SECURITY INVOKER SET search_path TO 'pg_catalog', 'pg_temp' AS $$
@@ -119,6 +137,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     ELSIF NEW."RevisionProgramada" IS NOT NULL AND NEW."RevisionProgramada" <> revision THEN
                         RAISE EXCEPTION 'La revisión programada ya no está vigente.'
                             USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_AvisosProgramados_Revision';
+                    ELSIF TG_OP = 'UPDATE' AND OLD."Estado" = 'Pendiente' AND NEW."Estado" = 'Descartado'
+                        AND NEW."MotivoDescarte" = 'SinDestinatarios' THEN
+                        IF NEW."Intentos" <> OLD."Intentos" OR EXISTS (
+                            SELECT 1 FROM public."EntregasAvisoInbound"
+                            WHERE "TenantId" = NEW."TenantId" AND "AvisoId" = NEW."Id") THEN
+                            RAISE EXCEPTION 'El descarte directo requiere un aviso sin entregas ni cambio de intento.'
+                                USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_AvisosProgramados_SinDestinatarios';
+                        END IF;
                     ELSIF TG_OP = 'UPDATE' AND NEW."Estado" IN ('Entregado', 'Descartado') AND (
                         OLD."Estado" <> 'EnCurso' OR NEW."Intentos" <> OLD."Intentos"
                         OR OLD."ReservadoEnUtc" <= statement_timestamp() - interval '3 hours'
@@ -186,14 +212,16 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 CREATE TRIGGER "TR_EntregasAvisoInbound_Resultado" BEFORE INSERT OR UPDATE ON public."EntregasAvisoInbound"
                     FOR EACH ROW EXECUTE FUNCTION public.validar_entrega_aviso_inbound();
 
-                -- Tras las FK, exigir el rol tanto en el alta como al confirmar. Una baja de rol
-                -- no impide descartar lo pendiente.
+                -- UsuarioId conserva el identificador tras la baja. Solo el alta y la confirmación
+                -- requieren la cuenta y el rol de Gestor CAE en el mismo Tenant TCE.
                 CREATE FUNCTION public.validar_gestor_cae_aviso_inbound() RETURNS trigger
                     LANGUAGE plpgsql SECURITY INVOKER SET search_path TO 'pg_catalog', 'pg_temp' AS $$
                 BEGIN
                     IF NOT EXISTS (
-                        SELECT 1 FROM public."AspNetUserRoles" ur JOIN public."AspNetRoles" r ON r."Id" = ur."RoleId"
-                        WHERE ur."UserId" = NEW."UsuarioId" AND r."Name" = 'GestorCae') THEN
+                        SELECT 1 FROM public."AspNetUsers" u
+                        JOIN public."AspNetUserRoles" ur ON ur."UserId" = u."Id"
+                        JOIN public."AspNetRoles" r ON r."Id" = ur."RoleId"
+                        WHERE u."Id" = NEW."UsuarioId" AND u."TenantId" = NEW."TenantId" AND r."Name" = 'GestorCae') THEN
                         RAISE EXCEPTION 'La cuenta debe ser de un Gestor CAE del Tenant TCE.'
                             USING ERRCODE = 'check_violation', CONSTRAINT = 'TR_EntregasAvisoInbound_GestorCae';
                     END IF;
@@ -230,6 +258,41 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                     WHEN (NEW."RevisionProgramada" IS NOT NULL AND NEW."Estado" IN ('Entregado', 'Descartado'))
                     EXECUTE FUNCTION public.validar_cierre_aviso_inbound();
 
+                -- Dos contextos pueden ver sendos resultados parciales. Al confirmar la transacción
+                -- seguimos bajo el FOR UPDATE del aviso y EF ya ha escrito su cierre si lo conocía.
+                CREATE FUNCTION public.cerrar_aviso_tras_entrega_inbound() RETURNS trigger
+                    LANGUAGE plpgsql SECURITY INVOKER SET search_path TO 'pg_catalog', 'pg_temp' AS $$
+                DECLARE
+                    hay_exito boolean;
+                BEGIN
+                    IF public.app_ctx_tenant_id() IS DISTINCT FROM NEW."TenantId" THEN
+                        RAISE EXCEPTION 'Falta el Tenant TCE firmado.' USING ERRCODE = '42501';
+                    END IF;
+                    IF NOT EXISTS (SELECT 1 FROM public."AvisosProgramados"
+                        WHERE "TenantId" = NEW."TenantId" AND "Id" = NEW."AvisoId"
+                            AND "Estado" = 'EnCurso' AND "Intentos" = NEW."Intento")
+                        OR EXISTS (SELECT 1 FROM public."EntregasAvisoInbound"
+                            WHERE "TenantId" = NEW."TenantId" AND "AvisoId" = NEW."AvisoId" AND "Estado" = 'Pendiente') THEN
+                        RETURN NEW;
+                    END IF;
+                    SELECT EXISTS (SELECT 1 FROM public."EntregasAvisoInbound"
+                        WHERE "TenantId" = NEW."TenantId" AND "AvisoId" = NEW."AvisoId" AND "Estado" = 'Entregado')
+                        INTO hay_exito;
+                    UPDATE public."AvisosProgramados"
+                        SET "Estado" = CASE WHEN hay_exito THEN 'Entregado' ELSE 'Descartado' END,
+                            "MotivoDescarte" = CASE WHEN NOT hay_exito THEN 'SinDestinatarios' END,
+                            "EntregadoEnUtc" = CASE WHEN hay_exito THEN NEW."FinalizadaEnUtc" END,
+                            "ReservadoEnUtc" = NULL
+                        WHERE "TenantId" = NEW."TenantId" AND "Id" = NEW."AvisoId"
+                            AND "Estado" = 'EnCurso' AND "Intentos" = NEW."Intento";
+                    RETURN NEW;
+                END;
+                $$;
+                CREATE CONSTRAINT TRIGGER "TR_EntregasAvisoInbound_Cierre" AFTER UPDATE ON public."EntregasAvisoInbound"
+                    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+                    WHEN (NEW."MotivoDescarte" IS DISTINCT FROM 'RevisionCambiada')
+                    EXECUTE FUNCTION public.cerrar_aviso_tras_entrega_inbound();
+
                 CREATE FUNCTION public.invalidar_avisos_por_revision_inbound() RETURNS trigger
                     LANGUAGE plpgsql SECURITY INVOKER SET search_path TO 'pg_catalog', 'pg_temp' AS $$
                 BEGIN
@@ -251,7 +314,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
 
                 REVOKE ALL ON FUNCTION public.validar_pasada_aviso_inbound(), public.validar_revision_aviso_inbound(),
                     public.validar_entrega_aviso_inbound(), public.validar_cierre_aviso_inbound(),
-                    public.validar_gestor_cae_aviso_inbound(), public.invalidar_avisos_por_revision_inbound()
+                    public.validar_gestor_cae_aviso_inbound(), public.invalidar_avisos_por_revision_inbound(),
+                    public.bloquear_revision_avisos_inbound(), public.cerrar_aviso_tras_entrega_inbound()
                     FROM PUBLIC, cae_app_runtime, cae_app_soporte, cae_app_aprovisionamiento;
                 """);
         }
@@ -270,6 +334,8 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
                 ALTER TABLE public."AvisosProgramados" ADD CONSTRAINT "CK_Reversion_SinRevision"
                     CHECK ("RevisionProgramada" IS NULL AND "MotivoDescarte" IS NULL);
                 DROP TRIGGER "TR_ReglasAvisoInbound_Invalidar" ON public."ReglasAvisoInbound";
+                DROP TRIGGER "TR_ReglasAvisoInbound_Bloqueo" ON public."ReglasAvisoInbound";
+                DROP TRIGGER "TR_AvisosProgramados_Bloqueo" ON public."AvisosProgramados";
                 DROP TRIGGER "TR_GruposDestinoAvisoInbound_Pasada" ON public."GruposDestinoAvisoInbound";
                 DROP TRIGGER "TR_AvisosProgramados_Cierre" ON public."AvisosProgramados";
                 DROP TRIGGER "TR_AvisosProgramados_Revision" ON public."AvisosProgramados";
@@ -280,13 +346,14 @@ namespace CaeManager.Migrations.PostgreSQL.Migrations
             migrationBuilder.DropTable("EntregasAvisoInbound");
             migrationBuilder.Sql("""
                 DROP FUNCTION public.invalidar_avisos_por_revision_inbound();
+                DROP FUNCTION public.cerrar_aviso_tras_entrega_inbound();
+                DROP FUNCTION public.bloquear_revision_avisos_inbound();
                 DROP FUNCTION public.validar_cierre_aviso_inbound();
                 DROP FUNCTION public.validar_entrega_aviso_inbound();
                 DROP FUNCTION public.validar_gestor_cae_aviso_inbound();
                 DROP FUNCTION public.validar_revision_aviso_inbound();
                 DROP FUNCTION public.validar_pasada_aviso_inbound();
                 """);
-            migrationBuilder.DropUniqueConstraint("AK_AspNetUsers_TenantId_Id", "AspNetUsers");
             migrationBuilder.DropUniqueConstraint("AK_AvisosProgramados_TenantId_Id", "AvisosProgramados");
             migrationBuilder.DropCheckConstraint("CK_AvisosProgramados_Entrega", "AvisosProgramados");
             migrationBuilder.AddCheckConstraint("CK_AvisosProgramados_Entrega", "AvisosProgramados",

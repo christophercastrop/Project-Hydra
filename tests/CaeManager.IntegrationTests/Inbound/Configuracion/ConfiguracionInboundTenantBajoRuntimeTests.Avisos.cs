@@ -620,14 +620,16 @@ public partial class ConfiguracionInboundTenantBajoRuntimeTests
         await using var propietario = Contexto(_tceX.Id);
         await using var transaccion = await propietario.Database.BeginTransactionAsync();
         await propietario.Database.ExecuteSqlRawAsync("""
-            ALTER TABLE "AvisosProgramados" DISABLE TRIGGER "TR_AvisosProgramados_Entrega"
+            ALTER TABLE "AvisosProgramados" DISABLE TRIGGER "TR_AvisosProgramados_Entrega",
+                DISABLE TRIGGER "TR_AvisosProgramados_Revision"
             """);
         (await propietario.Database.ExecuteSqlAsync($"""
             UPDATE "AvisosProgramados" SET "ReservadoEnUtc" = statement_timestamp() - interval '3 hours 1 minute'
             WHERE "Id" = {avisoId} AND "Estado" = 'EnCurso'
             """)).Should().Be(1);
         await propietario.Database.ExecuteSqlRawAsync("""
-            ALTER TABLE "AvisosProgramados" ENABLE TRIGGER "TR_AvisosProgramados_Entrega"
+            ALTER TABLE "AvisosProgramados" ENABLE TRIGGER "TR_AvisosProgramados_Entrega",
+                ENABLE TRIGGER "TR_AvisosProgramados_Revision"
             """);
         await transaccion.CommitAsync();
     }

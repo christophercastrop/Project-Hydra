@@ -1,7 +1,6 @@
 using CaeManager.Domain.Centros;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Tenants;
-using CaeManager.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -164,8 +163,5 @@ public sealed class EntregaAvisoInboundConfiguration : IEntityTypeConfiguration<
         builder.HasOne<AvisoProgramadoInbound>().WithMany(a => a.Entregas)
             .HasForeignKey(e => new { e.TenantId, e.AvisoId }).HasPrincipalKey(a => new { a.TenantId, a.Id })
             .OnDelete(DeleteBehavior.Cascade).HasConstraintName("FK_EntregasAvisoInbound_Aviso");
-        builder.HasOne<ApplicationUser>().WithMany()
-            .HasForeignKey(e => new { e.TenantId, e.UsuarioId }).HasPrincipalKey(u => new { u.TenantId, u.Id })
-            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_EntregasAvisoInbound_Usuario");
     }
 }
