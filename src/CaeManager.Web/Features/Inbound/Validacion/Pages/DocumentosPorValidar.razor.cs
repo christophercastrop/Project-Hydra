@@ -65,23 +65,9 @@ public partial class DocumentosPorValidar
         ? TextosValidacion["EmpezarValidacionFiltrada", Visibles.Count]
         : TextosValidacion["EmpezarValidacion"];
 
-    private string SubtituloCola => _agrupar switch
-    {
-        AgrupacionCola.Requerimiento => TextosValidacion["OrdenRequerimiento"],
-        AgrupacionCola.EmpresaContratista => TextosValidacion["OrdenEmpresaContratista"],
-        AgrupacionCola.Centro => TextosValidacion["OrdenCentro"],
-        AgrupacionCola.Entidad => TextosValidacion["OrdenEntidad"],
-        _ => TextosValidacion["OrdenSinAgrupar"]
-    };
+    private string SubtituloCola => LogicaValidacionInbound.Subtitulo(_agrupar, TextosValidacion);
 
-    private string TextoAgrupacion(AgrupacionCola agrupacion) => agrupacion switch
-    {
-        AgrupacionCola.Requerimiento => TextosValidacion["Requerimiento"],
-        AgrupacionCola.EmpresaContratista => TextosValidacion["EmpresaContratista"],
-        AgrupacionCola.Centro => TextosValidacion["Centro"],
-        AgrupacionCola.Entidad => TextosValidacion["Entidad"],
-        _ => TextosValidacion["SinAgrupar"]
-    };
+    private string TextoAgrupacion(AgrupacionCola agrupacion) => LogicaValidacionInbound.Texto(agrupacion, TextosValidacion);
 
     // Se traduce el rótulo una vez formado el grupo para conservar su clave y su orden.
     private string TituloGrupo(string titulo, DocumentoPorValidar primero) => _agrupar switch
@@ -95,43 +81,16 @@ public partial class DocumentosPorValidar
         ? TextosValidacion["UnDocumento"]
         : TextosValidacion["VariosDocumentos", cantidad];
 
-    private string TextoEntidad(EntidadValidable entidad, bool plural = false) => entidad switch
-    {
-        EntidadValidable.Empresa => TextosValidacion["EtiquetaEmpresa"],
-        EntidadValidable.Trabajador => plural ? TextosValidacion["Trabajadores"] : TextosValidacion["EtiquetaTrabajador"],
-        _ => plural ? TextosValidacion["Vehiculos"] : TextosValidacion["Vehiculo"]
-    };
+    private string TextoEntidad(EntidadValidable entidad, bool plural = false) =>
+        LogicaValidacionInbound.Texto(entidad, TextosValidacion, plural);
 
     private string TextoCentros(IReadOnlyList<string> centros) => centros.Count > 1
         ? TextosValidacion["VariosCentros", centros.Count]
         : LogicaValidacionInbound.TextoCentros(centros);
 
-    private string TextoFiltroLectura(ResultadoLectura resultado) => resultado switch
-    {
-        ResultadoLectura.Correcto => TextosValidacion["FiltroCorrecto"],
-        ResultadoLectura.ConError => TextosValidacion["FiltroConErrores"],
-        _ => TextosValidacion["FiltroSinDetectar"]
-    };
+    private string TextoFiltroLectura(ResultadoLectura resultado) => LogicaValidacionInbound.TextoLecturaGeneral(resultado, TextosValidacion);
 
-    private string TextoLectura(DocumentoPorValidar documento) => documento.Lectura switch
-    {
-        ResultadoLectura.Correcto => TextosValidacion["LecturaCorrecta"],
-        ResultadoLectura.ConError when documento.DatosAfectados == 1 => TextosValidacion["LecturaUnError"],
-        ResultadoLectura.ConError => TextosValidacion["LecturaVariosErrores", documento.DatosAfectados],
-        _ when documento.DatosAfectados == 0 => TextosValidacion["SinLecturaIa"],
-        _ => TextosValidacion["LecturaSinDetectar", documento.DatosAfectados]
-    };
-
-    private string TituloCasilla(DocumentoPorValidar documento, string? motivo)
-    {
-        if (motivo is null)
-            return TextosValidacion["AnadirAlLote"];
-        if (!string.IsNullOrWhiteSpace(documento.ExclusionLote))
-            return TextosValidacion["LoteExcluidoPorTipo", documento.ExclusionLote];
-        if (documento.Lectura != ResultadoLectura.Correcto)
-            return TextosValidacion["LoteRequiereLecturaCorrecta"];
-        return documento.Propio ? TextosValidacion["LoteDocumentoPropio"] : motivo;
-    }
+    private string TextoLectura(DocumentoPorValidar documento) => LogicaValidacionInbound.TextoLectura(documento, TextosValidacion);
 
     private string TextoLoteValidado(int cantidad) => cantidad == 1
         ? TextosValidacion["UnDocumentoValidadoEnLote"]
@@ -151,9 +110,9 @@ public partial class DocumentosPorValidar
 
     private IReadOnlyList<OpcionFranjaEstado> OpcionesTramo =>
     [
-        new(TextosValidacion["MenosDe24h"], TonoBadge.Exito, nameof(TramoAntiguedad.MenosDe24h)),
-        new(TextosValidacion["UnoATresDias"], TonoBadge.Advertencia, nameof(TramoAntiguedad.UnoATresDias)),
-        new(TextosValidacion["MasDeTresDias"], TonoBadge.Peligro, nameof(TramoAntiguedad.MasDeTresDias))
+        new(LogicaValidacionInbound.Texto(TramoAntiguedad.MenosDe24h, TextosValidacion), TonoBadge.Exito, nameof(TramoAntiguedad.MenosDe24h)),
+        new(LogicaValidacionInbound.Texto(TramoAntiguedad.UnoATresDias, TextosValidacion), TonoBadge.Advertencia, nameof(TramoAntiguedad.UnoATresDias)),
+        new(LogicaValidacionInbound.Texto(TramoAntiguedad.MasDeTresDias, TextosValidacion), TonoBadge.Peligro, nameof(TramoAntiguedad.MasDeTresDias))
     ];
 
     private IReadOnlyDictionary<string, int> RecuentosTramo
@@ -217,7 +176,7 @@ public partial class DocumentosPorValidar
     // Las filas que entran en un lote ahora mismo: las que el Gestor CAE ve con los filtros de ahora y que son elegibles.
     // Es la única definición del lote: marcar, podar y enviar parten de ella.
     private HashSet<Guid> ElegiblesVisibles =>
-        [.. Visibles.Where(d => LogicaValidacionInbound.MotivoNoLote(d) is null).Select(d => d.Id)];
+        [.. Visibles.Where(d => LogicaValidacionInbound.MotivoNoLote(d, TextosValidacion) is null).Select(d => d.Id)];
 
     // Una fila que los filtros esconden, o que la recarga deja fuera de lote, deja de estar marcada: el lote es lo que el
     // Gestor CAE ve y puede validar, no lo que marcó antes.
@@ -254,7 +213,7 @@ public partial class DocumentosPorValidar
 
         // El navegador puede reactivar una casilla deshabilitada: el servidor del circuito no se fía del atributo disabled.
         var documento = _cola?.Documentos.FirstOrDefault(d => d.Id == id);
-        if (documento is null || LogicaValidacionInbound.MotivoNoLote(documento) is not null)
+        if (documento is null || LogicaValidacionInbound.MotivoNoLote(documento, TextosValidacion) is not null)
         {
             _marcados.Remove(id);
             return;

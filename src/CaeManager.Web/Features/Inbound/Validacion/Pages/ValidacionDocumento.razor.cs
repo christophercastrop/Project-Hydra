@@ -122,22 +122,12 @@ public partial class ValidacionDocumento
     private string TituloPagina => $"{TextosValidacion["Validacion"]} — {Marca.Nombre}";
     private string TextoBotonCriterio => _criterioExpandido ? TextosValidacion["VerMenos"] : TextosValidacion["VerTodo"];
 
-    private string TextoEntidad(EntidadValidable entidad) => entidad switch
-    {
-        EntidadValidable.Empresa => TextosValidacion["EtiquetaEmpresa"],
-        EntidadValidable.Trabajador => TextosValidacion["EtiquetaTrabajador"],
-        _ => TextosValidacion["Vehiculo"]
-    };
+    private string TextoEntidad(EntidadValidable entidad) => LogicaValidacionInbound.Texto(entidad, TextosValidacion);
 
     private string TextoProcedencia(string texto) =>
         texto == "Empresa contratista" ? TextosValidacion["EmpresaContratista"] : texto;
 
-    private string TextoIa(ResultadoLectura resultado) => resultado switch
-    {
-        ResultadoLectura.Correcto => TextosValidacion["Correcto"],
-        ResultadoLectura.ConError => TextosValidacion["ConError"],
-        _ => TextosValidacion["NoDetectado"]
-    };
+    private string TextoIa(ResultadoLectura resultado) => LogicaValidacionInbound.TextoIa(resultado, TextosValidacion);
 
     private string TextoCentros(IReadOnlyList<string> centros) => centros.Count > 1
         ? TextosValidacion["VariosCentros", centros.Count]
@@ -147,13 +137,7 @@ public partial class ValidacionDocumento
         ? TextosValidacion["UltimoCentro", string.Join(", ", centros.Take(centros.Count - 1)), centros[^1]]
         : LogicaValidacionInbound.TextoCentrosLargo(centros);
 
-    private string TextoVigencia(int meses) => meses switch
-    {
-        1 => TextosValidacion["VigenciaUnMes"],
-        12 => TextosValidacion["VigenciaUnAnio"],
-        _ when meses % 12 == 0 => TextosValidacion["VigenciaAnios", meses / 12],
-        _ => TextosValidacion["VigenciaMeses", meses]
-    };
+    private string TextoVigencia(int meses) => LogicaValidacionInbound.TextoVigencia(meses, TextosValidacion);
 
     private string TituloConfirmacion => Lectura == ResultadoLectura.ConError
         ? TextosValidacion["ErroresDocumento"]

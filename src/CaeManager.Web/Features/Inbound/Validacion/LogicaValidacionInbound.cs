@@ -1,5 +1,7 @@
 using System.Globalization;
 using CaeManager.Domain.Common;
+using CaeManager.Web.Features.Inbound.Validacion.Recursos;
+using Microsoft.Extensions.Localization;
 
 namespace CaeManager.Web.Features.Inbound.Validacion;
 
@@ -42,22 +44,22 @@ public static class LogicaValidacionInbound
 
     public static string TextoFecha(DateOnly? fecha) => fecha?.ToString("dd/MM/yyyy", Es) ?? "—";
 
-    public static string Subtitulo(AgrupacionCola agrupacion) => agrupacion switch
+    public static string Subtitulo(AgrupacionCola agrupacion, IStringLocalizer<TextosValidacionInbound> textos) => agrupacion switch
     {
-        AgrupacionCola.Requerimiento => "Por requerimiento, después por Empresa contratista y por orden de subida",
-        AgrupacionCola.EmpresaContratista => "Por Empresa contratista, después por requerimiento y por orden de subida",
-        AgrupacionCola.Centro => "Por Centro, después por requerimiento, Empresa contratista y orden de subida",
-        AgrupacionCola.Entidad => "Por Entidad, después por requerimiento, Empresa contratista y orden de subida",
-        _ => "Sin agrupar: por requerimiento, Empresa contratista y orden de subida"
+        AgrupacionCola.Requerimiento => textos["OrdenRequerimiento"],
+        AgrupacionCola.EmpresaContratista => textos["OrdenEmpresaContratista"],
+        AgrupacionCola.Centro => textos["OrdenCentro"],
+        AgrupacionCola.Entidad => textos["OrdenEntidad"],
+        _ => textos["OrdenSinAgrupar"]
     };
 
-    public static string Texto(AgrupacionCola agrupacion) => agrupacion switch
+    public static string Texto(AgrupacionCola agrupacion, IStringLocalizer<TextosValidacionInbound> textos) => agrupacion switch
     {
-        AgrupacionCola.Requerimiento => "Requerimiento",
-        AgrupacionCola.EmpresaContratista => "Empresa contratista",
-        AgrupacionCola.Centro => "Centro",
-        AgrupacionCola.Entidad => "Entidad",
-        _ => "Sin agrupar"
+        AgrupacionCola.Requerimiento => textos["Requerimiento"],
+        AgrupacionCola.EmpresaContratista => textos["EmpresaContratista"],
+        AgrupacionCola.Centro => textos["Centro"],
+        AgrupacionCola.Entidad => textos["Entidad"],
+        _ => textos["SinAgrupar"]
     };
 
     /// <summary>
@@ -91,20 +93,21 @@ public static class LogicaValidacionInbound
         return horas < 24 ? TramoAntiguedad.MenosDe24h : horas <= 72 ? TramoAntiguedad.UnoATresDias : TramoAntiguedad.MasDeTresDias;
     }
 
-    public static string Texto(TramoAntiguedad tramo) => tramo switch
+    public static string Texto(TramoAntiguedad tramo, IStringLocalizer<TextosValidacionInbound> textos) => tramo switch
     {
-        TramoAntiguedad.MenosDe24h => "Menos de 24 h",
-        TramoAntiguedad.UnoATresDias => "1 a 3 días",
-        _ => "Más de 3 días"
+        TramoAntiguedad.MenosDe24h => textos["MenosDe24h"],
+        TramoAntiguedad.UnoATresDias => textos["UnoATresDias"],
+        _ => textos["MasDeTresDias"]
     };
 
-    public static string Texto(EntidadValidable entidad) => entidad switch
+    public static string Texto(EntidadValidable entidad, IStringLocalizer<TextosValidacionInbound> textos, bool plural = false) => entidad switch
     {
-        EntidadValidable.Empresa => "Empresa",
-        EntidadValidable.Trabajador => "Trabajador",
-        _ => "Vehículo"
+        EntidadValidable.Empresa => textos["EtiquetaEmpresa"],
+        EntidadValidable.Trabajador => plural ? textos["Trabajadores"] : textos["EtiquetaTrabajador"],
+        _ => plural ? textos["Vehiculos"] : textos["Vehiculo"]
     };
 
+    // Clave de agrupación y ordenación en español. El rótulo se localiza después de agrupar.
     public static string TextoPlural(EntidadValidable entidad) => entidad switch
     {
         EntidadValidable.Empresa => "Empresa",
@@ -112,28 +115,30 @@ public static class LogicaValidacionInbound
         _ => "Vehículos"
     };
 
-    public static string TextoLecturaGeneral(ResultadoLectura resultado) => resultado switch
+    public static string TextoLecturaGeneral(ResultadoLectura resultado, IStringLocalizer<TextosValidacionInbound> textos) => resultado switch
     {
-        ResultadoLectura.Correcto => "Todo correcto",
-        ResultadoLectura.ConError => "Con errores",
-        _ => "Sin detectar"
+        ResultadoLectura.Correcto => textos["FiltroCorrecto"],
+        ResultadoLectura.ConError => textos["FiltroConErrores"],
+        _ => textos["FiltroSinDetectar"]
     };
 
-    public static string TextoIa(ResultadoLectura resultado) => resultado switch
+    public static string TextoIa(ResultadoLectura resultado, IStringLocalizer<TextosValidacionInbound> textos) => resultado switch
     {
-        ResultadoLectura.Correcto => "Correcto",
-        ResultadoLectura.ConError => "Con error",
-        _ => "No detectado"
+        ResultadoLectura.Correcto => textos["Correcto"],
+        ResultadoLectura.ConError => textos["ConError"],
+        _ => textos["NoDetectado"]
     };
 
     /// <summary>La lectura de una fila de la cola: «✓ Todo correcto», «✕ 2 datos con error» o «! 1 sin detectar».</summary>
-    public static string TextoLectura(DocumentoPorValidar documento, string sinLectura) => documento.Lectura switch
+    public static string TextoLectura(DocumentoPorValidar documento, IStringLocalizer<TextosValidacionInbound> textos) => documento.Lectura switch
     {
-        ResultadoLectura.Correcto => "✓ Todo correcto",
-        ResultadoLectura.ConError => "✕ " + (documento.DatosAfectados == 1 ? "1 dato con error" : documento.DatosAfectados + " datos con error"),
+        ResultadoLectura.Correcto => textos["LecturaCorrecta"],
+        ResultadoLectura.ConError when documento.DatosAfectados == 1 => textos["LecturaUnError"],
+        ResultadoLectura.ConError => textos["LecturaVariosErrores", documento.DatosAfectados],
         // Sin ningún dato leído, la lectura con IA no corrió: no hay «0 sin detectar», hay «sin lectura».
-        _ when documento.DatosAfectados == 0 => sinLectura,
-        _ => "! " + documento.DatosAfectados + " sin detectar"
+        _ when documento.DatosAfectados == 0 => textos["SinLecturaIa"],
+        _ when documento.DatosAfectados == 1 => textos["LecturaUnoSinDetectar"],
+        _ => textos["LecturaSinDetectar", documento.DatosAfectados]
     };
 
     public static string ClaseResultado(ResultadoLectura resultado) => resultado switch
@@ -158,14 +163,14 @@ public static class LogicaValidacionInbound
     /// Por qué una fila no entra en un lote, o <c>null</c> si entra (R-2): solo entra lo que sale «Todo correcto» en la lectura
     /// y no es de un tipo excluido. Un tipo excluido se abre siempre, aunque la lectura sea correcta.
     /// </summary>
-    public static string? MotivoNoLote(DocumentoPorValidar documento)
+    public static string? MotivoNoLote(DocumentoPorValidar documento, IStringLocalizer<TextosValidacionInbound> textos)
     {
         if (!string.IsNullOrWhiteSpace(documento.ExclusionLote))
-            return $"No se valida en lote por su tipo de documento ({documento.ExclusionLote}), aunque la lectura sea «Todo correcto». Se abre siempre el documento.";
+            return textos["LoteExcluidoPorTipo", documento.ExclusionLote];
         if (documento.Lectura != ResultadoLectura.Correcto)
-            return "Solo se valida en lote lo que sale «Todo correcto» en la lectura con IA.";
+            return textos["LoteRequiereLecturaCorrecta"];
         if (documento.Propio)
-            return "No puedes validarlo: lo subiste tú en nombre de la Empresa contratista.";
+            return textos["LoteDocumentoPropio"];
         return null;
     }
 
@@ -208,23 +213,23 @@ public static class LogicaValidacionInbound
             : ResultadoLectura.Correcto;
     }
 
-    public static string TextoVigencia(int? meses) => meses switch
+    public static string TextoVigencia(int? meses, IStringLocalizer<TextosValidacionInbound> textos) => meses switch
     {
         null => string.Empty,
-        1 => "1 mes",
-        12 => "1 año",
-        { } n when n % 12 == 0 => n / 12 + " años",
-        { } n => n + " meses"
+        1 => textos["VigenciaUnMes"],
+        12 => textos["VigenciaUnAnio"],
+        { } n when n % 12 == 0 => textos["VigenciaAnios", n / 12],
+        { } n => textos["VigenciaMeses", n]
     };
 
     /// <summary>Suma meses sin salirse del mes (31 de enero más un mes, 28 o 29 de febrero).</summary>
     public static DateOnly SumarMeses(DateOnly fecha, int meses) => fecha.AddMonths(meses);
 
-    public static string TextoVigenciaEstado(EstadoVigenciaValidacion estado) => estado switch
+    public static string TextoVigenciaEstado(EstadoVigenciaValidacion estado, IStringLocalizer<TextosValidacionInbound> textos) => estado switch
     {
-        EstadoVigenciaValidacion.Proximo => "Próximo",
-        EstadoVigenciaValidacion.Urgente => "Urgente",
-        EstadoVigenciaValidacion.Vencido => "Vencido",
-        _ => "Vigente"
+        EstadoVigenciaValidacion.Proximo => textos["VigProximo"],
+        EstadoVigenciaValidacion.Urgente => textos["VigUrgente"],
+        EstadoVigenciaValidacion.Vencido => textos["VigVencido"],
+        _ => textos["VigVigente"]
     };
 }

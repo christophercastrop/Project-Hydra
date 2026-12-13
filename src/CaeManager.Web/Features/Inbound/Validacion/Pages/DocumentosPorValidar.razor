@@ -125,11 +125,11 @@
                             @foreach (var documento in grupo.Documentos)
                             {
                                 var id = documento.Id;
-                                var motivo = LogicaValidacionInbound.MotivoNoLote(documento);
+                                var motivo = LogicaValidacionInbound.MotivoNoLote(documento, TextosValidacion);
                                 <tr class="@("dpv-fila" + (_marcados.Contains(id) ? " dpv-fila-marcada" : ""))" data-documento="@id">
                                     <td class="dpv-col-casilla">
                                         <input type="checkbox" checked="@_marcados.Contains(id)" disabled="@(motivo is not null)"
-                                               title="@TituloCasilla(documento, motivo)" aria-label="@TextosValidacion["SeleccionarTitular", documento.Titular]"
+                                               title="@(motivo ?? TextosValidacion["AnadirAlLote"].Value)" aria-label="@TextosValidacion["SeleccionarTitular", documento.Titular]"
                                                @onchange="e => AlternarMarca(id, (bool)e.Value!)" />
                                     </td>
                                     <td>
