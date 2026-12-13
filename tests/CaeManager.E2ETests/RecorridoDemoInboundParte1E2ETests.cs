@@ -92,9 +92,9 @@ public partial class AccesoFisicoRecorridoE2ETests
 
     private static async Task EsperarEstadoVisibleAsync(ILocator contenedor, string estado)
     {
-        await Expect(contenedor).ToBeVisibleAsync(new() { Timeout = EsperaMs });
-        await Expect(contenedor).ToContainTextAsync(new Regex($"^{Regex.Escape(estado)}$", RegexOptions.Multiline),
-            new() { UseInnerText = true, Timeout = EsperaMs });
+        var pastilla = contenedor.Locator("[data-pieza=pastilla]");
+        await Expect(pastilla).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        await Expect(pastilla).ToHaveTextAsync(estado, new() { Timeout = EsperaMs });
     }
 
     private static async Task EsperarAvisoAsync(IPage pagina, string mensaje)
@@ -135,7 +135,7 @@ public partial class AccesoFisicoRecorridoE2ETests
             await beneficiario.Locator("#password").FillAsync(Ayudas.ContrasenaUsuariosPrueba);
             await BotonExacto(beneficiario, "Iniciar sesión").ClickAsync();
             await Expect(beneficiario).ToHaveURLAsync(new Regex(@"/cuenta/verificar-2fa(\?|$)"), new() { Timeout = EsperaMs });
-            await beneficiario.Locator("#codigo").FillAsync(await Ayudas.SiguienteCodigoTotpAsync(fixture.BaseUrl, CorreoSegundoActor, clave));
+            await RellenarCodigoTotpAsync(beneficiario, CorreoSegundoActor, clave);
             await BotonExacto(beneficiario, "Verificar").ClickAsync();
             await Expect(beneficiario.Locator(".nav-principal")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         });
@@ -310,21 +310,61 @@ public partial class AccesoFisicoRecorridoE2ETests
             await BotonExacto(pagina, "Continuar").ClickAsync();
             await Expect(pagina.Locator("img.qr-2fa")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
             clave = await LeerClaveDelQrAsync(pagina);
-            await pagina.Locator("#codigo").FillAsync(await Ayudas.SiguienteCodigoTotpAsync(fixture.BaseUrl, correo, clave));
+            await RellenarCodigoTotpAsync(pagina, correo, clave);
             await BotonExacto(pagina, "Activar autenticación en dos pasos").ClickAsync();
-            var descarga = await pagina.RunAndWaitForDownloadAsync(() => pagina.Locator(".acciones-codigos a[download]").ClickAsync());
-            Assert.Null(await descarga.FailureAsync());
+            await EsperarYDescargarCodigosAsync(pagina);
             await pagina.GetByRole(AriaRole.Link, new() { Name = "He guardado los códigos, continuar" }).ClickAsync();
+            await Expect(pagina).ToHaveURLAsync(new Regex(@"^" + Regex.Escape(fixture.BaseUrl) + @"/(\?|$)"), new() { Timeout = EsperaMs });
         });
 
-        await Expect(pagina).ToHaveURLAsync(new Regex(@"^" + Regex.Escape(fixture.BaseUrl) + @"/(\?|$)"), new() { Timeout = EsperaMs });
         var terminos = pagina.GetByRole(AriaRole.Dialog, new() { Name = "Términos y Condiciones" });
-        await Expect(terminos).ToBeVisibleAsync(new() { Timeout = EsperaMs });
+        // El diálogo ya está en el HTML inicial. Blazor le da foco al conectar los eventos.
+        await Expect(terminos.Locator(":focus")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         await terminos.GetByRole(AriaRole.Checkbox).CheckAsync();
         await terminos.GetByRole(AriaRole.Button, new() { Name = "Aceptar y continuar" }).ClickAsync();
         await Expect(terminos).ToBeHiddenAsync(new() { Timeout = EsperaMs });
         await Expect(pagina.Locator(".nav-principal")).ToBeVisibleAsync(new() { Timeout = EsperaMs });
         return clave;
+    }
+
+    private async Task RellenarCodigoTotpAsync(IPage pagina, string correo, string clave)
+    {
+        var codigo = await Ayudas.SiguienteCodigoTotpAsync(fixture.BaseUrl, correo, clave);
+        try
+        {
+            await pagina.Locator("#codigo").FillAsync(codigo);
+        }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+        {
+            // El registro de llamadas de FillAsync puede incluir el valor enviado.
+            throw new InvalidOperationException("No se pudo rellenar el segundo factor.");
+        }
+    }
+
+    private static async Task EsperarYDescargarCodigosAsync(IPage pagina)
+    {
+        var codigos = pagina.Locator("#codigos-recuperacion-titulo");
+        var error = pagina.Locator(".alerta-login[role=alert], .acceso-alerta[role=alert], .validation-message").First;
+        var acceso = pagina.Locator(".acceso-tarjeta #email");
+        var inicio = pagina.Locator(".nav-principal");
+        await codigos.Or(error).Or(acceso).Or(inicio).First.WaitForAsync(new() { Timeout = EsperaMs });
+        if (await error.IsVisibleAsync())
+            throw new InvalidOperationException($"Falló la activación del segundo factor. {await error.InnerTextAsync()}");
+        if (await acceso.IsVisibleAsync())
+            throw new InvalidOperationException("Al activar el segundo factor se volvió al inicio de sesión sin mostrar los códigos de recuperación.");
+        if (!await codigos.IsVisibleAsync())
+            throw new InvalidOperationException("Se llegó a Inicio sin mostrar los códigos de recuperación.");
+
+        // El enlace de descarga contiene los códigos en el propio atributo href.
+        try
+        {
+            var descarga = await pagina.RunAndWaitForDownloadAsync(() => pagina.Locator(".acciones-codigos a[download]").ClickAsync());
+            Assert.True(await descarga.FailureAsync() is null, "Falló la descarga de los códigos de recuperación.");
+        }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+        {
+            throw new InvalidOperationException("No se pudieron descargar los códigos de recuperación.");
+        }
     }
 
     private static async Task<string> LeerClaveDelQrAsync(IPage pagina)
