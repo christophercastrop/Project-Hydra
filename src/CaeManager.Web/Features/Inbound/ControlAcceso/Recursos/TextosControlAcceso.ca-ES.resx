@@ -40,7 +40,13 @@
     <value>Centres de {0}</value>
   </data>
   <data name="AsignarAyuda" xml:space="preserve">
-    <value>Només obrirà la porteria dels Centres que marquis. En desmarcar-ne un, deixa de veure'l.</value>
+    <value>Marca un Centre per concedir accés a la seva porteria o desmarca'l per retirar-lo. Els canvis s'apliquen en desar.</value>
+  </data>
+  <data name="AsignarCentroDeBaja" xml:space="preserve">
+    <value>De baixa. Si el desmarques, no el podràs tornar a marcar.</value>
+  </data>
+  <data name="AsignarAvisoSalidas" xml:space="preserve">
+    <value>Encara hi ha persones a dins. Si retires l'assignació, aquesta persona ja no podrà registrar les seves sortides.</value>
   </data>
   <data name="AsignarCargando" xml:space="preserve">
     <value>Carregant Centres…</value>
