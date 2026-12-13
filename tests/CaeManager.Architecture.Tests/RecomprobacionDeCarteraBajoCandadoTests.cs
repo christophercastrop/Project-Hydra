@@ -37,8 +37,8 @@ namespace CaeManager.Architecture.Tests;
 /// <b>Lo que esto NO demuestra.</b> Que la invalidación vaya después de tomar el candado y antes de la comprobación que
 /// decide, ni que se vuelva a comprobar la misma fila: eso lo prueban los tests de Application de cada escritor, con un
 /// alcance memoizado que se revoca al tomar el candado. Tampoco ve un candado tomado por otro Command enviado por
-/// MediatR, ni cierra la carrera entre la última comprobación y el COMMIT: quien revoca una cartera no toma estos
-/// candados.
+/// MediatR, ni cierra la carrera entre la última comprobación y el COMMIT: no demuestra que la retirada tome un
+/// candado incompatible ni que el ámbito efectivo siga igual hasta confirmar.
 /// </para>
 /// </summary>
 public class RecomprobacionDeCarteraBajoCandadoTests
