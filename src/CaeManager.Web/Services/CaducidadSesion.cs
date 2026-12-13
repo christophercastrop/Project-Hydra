@@ -5,6 +5,7 @@ using CaeManager.Infrastructure.Autenticacion;
 using CaeManager.Infrastructure.Identity;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
 
 namespace CaeManager.Web.Services;
 
@@ -37,10 +38,11 @@ namespace CaeManager.Web.Services;
 /// sus pings, ni una reconexión, ni el refresco deslizante cuentan. Solo cuenta la señal
 /// <see cref="RutaSenalInteraccion"/>, que <c>wwwroot/js/actividad-sesion.js</c> envía
 /// cuando la persona hace clic, escribe o envía un formulario, como mucho una vez por
-/// minuto. Mueve <see cref="MarcaInteraccion"/> en el ticket, de modo que todas las
-/// pestañas comparten el mismo plazo, y la anota en <see cref="ActividadSesiones"/>
-/// para los circuitos abiertos, que no ven la cookie. El dato vive en la cookie del
-/// navegador y en memoria: no se persiste en la base, y no es un registro de jornada.
+/// minuto. Tras revalidar guarda la marca en una cookie protegida aparte, ligada al
+/// identificador de sesión, y en <see cref="ActividadSesiones"/> para los circuitos
+/// abiertos. Una señal nunca escribe ni borra la cookie de aplicación, aunque coincida
+/// con un formulario que cambie el sello. La siguiente petición incorpora la marca
+/// al ticket. No se persiste en la base, y no es un registro de jornada.
 /// Un relevo de ranuras deja los circuitos viejos sin ver las señales nuevas: pueden
 /// caer antes de plazo, pero al recargar sigue valiendo la cookie.
 /// El cliente puede mentir con su propia cookie, pero eso no alarga el tope de 12 h;
@@ -58,9 +60,9 @@ namespace CaeManager.Web.Services;
 ///
 /// <para>
 /// <b>Fallo cerrado.</b> La cookie sin hora de inicio legible o con más de 12 horas se
-/// rechaza y se borra, y también la que supera el plazo de inactividad o trae una marca
-/// ilegible. La cookie vigente al desplegar este cambio aún no lleva marca de
-/// interacción: se le pone en sus primeras peticiones, en vez de cerrar sesiones activas,
+/// rechaza, y también la que supera el plazo de inactividad o trae una marca
+/// ilegible. Salvo en la señal se borra además del navegador. Si falta la marca de
+/// interacción, se le pone en sus primeras peticiones, en vez de cerrar sesiones activas,
 /// cuenta desde la primera vez que se ve y queda guardada en la siguiente revalidación
 /// del sello. El circuito de Blazor no hace peticiones
 /// HTTP: <see cref="ProveedorAutenticacionRevalidada"/> mira el tope y la inactividad en
@@ -70,7 +72,7 @@ namespace CaeManager.Web.Services;
 /// <para>
 /// <b>Identificador de sesión.</b> La cookie sin identificador de sesión
 /// (<c>SignInManagerCuentaDesactivada.ClaimSid</c>), es decir, la emitida antes
-/// de la revocación en servidor, también se rechaza y se borra aquí, en la primera
+/// de la revocación en servidor, también se rechaza aquí, en la primera
 /// petición. Que el identificador siga vivo en la base lo comprueba la revalidación
 /// del sello (<c>SignInManagerCuentaDesactivada.ValidateSecurityStampAsync</c>),
 /// cada 60 s, para la cookie y para el circuito por igual.
@@ -125,6 +127,15 @@ public static class CaducidadSesion
     public static void ConfigurarHsts(IServiceCollection servicios) =>
         servicios.AddHsts(opciones => opciones.MaxAge = TimeSpan.FromDays(365));
 
+    // SecurityStampValidator también cierra los esquemas auxiliares al rechazar el sello.
+    public static void ProtegerCookiesAuxiliares(IServiceCollection servicios)
+    {
+        foreach (var esquema in new[] { IdentityConstants.ExternalScheme, IdentityConstants.TwoFactorUserIdScheme,
+                     IdentityConstants.TwoFactorRememberMeScheme })
+            servicios.Configure<CookieAuthenticationOptions>(esquema, opciones =>
+                opciones.CookieManager = new CookieActividadSesion(opciones, aplicacion: false));
+    }
+
     public static void Configurar(CookieAuthenticationOptions opciones, IHostEnvironment entorno)
     {
         opciones.ExpireTimeSpan = VidaCookie;
@@ -133,6 +144,17 @@ public static class CaducidadSesion
         opciones.Cookie.HttpOnly = true;
         if (opciones.Cookie.SameSite == SameSiteMode.None)
             opciones.Cookie.SameSite = SameSiteMode.Lax;
+
+        opciones.CookieManager = new CookieActividadSesion(opciones);
+        var deslizarOriginal = opciones.Events.OnCheckSlidingExpiration;
+        opciones.Events.OnCheckSlidingExpiration = async contexto =>
+        {
+            await deslizarOriginal(contexto);
+            // El manejador decide esto antes de validar. Si hizo falta la marca para leer
+            // el ticket, solo una revalidación efectiva del sello puede pedir su renovación.
+            if (EsPostDeActividad(contexto.Request) || LecturaConActividad(contexto.Properties))
+                contexto.ShouldRenew = false;
+        };
 
         var firmarOriginal = opciones.Events.OnSigningIn;
         opciones.Events.OnSigningIn = async contexto =>
@@ -169,6 +191,9 @@ public static class CaducidadSesion
             var ultimaRegistrada = sid is { } sesion ? actividad?.Leer(sesion) : null;
             var sinMarcaInteraccion = !propiedades.TryGetValue(MarcaInteraccion, out var interaccion) || interaccion is null;
             var plazo = PlazoInactividad(contexto.Principal);
+            var anotada = CookieActividadSesion.Leer(contexto, sid, ref plazo);
+            if (anotada is not null && (ultimaRegistrada is null || anotada > ultimaRegistrada))
+                ultimaRegistrada = anotada;
             if (!propiedades.TryGetValue(MarcaInicio, out var inicio)
                 || inicio is null
                 || !EsVigente(inicio, ahora)
@@ -191,8 +216,6 @@ public static class CaducidadSesion
             {
                 // Se cuenta desde la primera vez que se ve: si no, una copia de la cookie sin
                 // marca renovaría el plazo en cada petición, hasta el tope de 12 h.
-                if (ultimaRegistrada is null)
-                    actividad?.Anotar(sid.Value, ahora);
                 interaccion = Sello(ultimaRegistrada ?? ahora);
                 propiedades[MarcaInteraccion] = interaccion;
             }
@@ -201,13 +224,13 @@ public static class CaducidadSesion
             var conInteraccion = EsSenalInteraccion(contexto.Request);
             if (conInteraccion)
             {
-                // La señal renueva la cookie, y con ella IssuedUtc, que es lo que decide cuándo
-                // revalida el SecurityStampValidator. Sin IssuedUtc revalida ahora: si no, señales
-                // seguidas mantendrían viva una sesión revocada o una cuenta desactivada.
+                // Sin IssuedUtc, Identity comprueba ahora el sello, la cuenta y la sesión
+                // en la base, incluso si acaba de emitir el ticket.
                 var emitida = contexto.Properties.IssuedUtc;
                 contexto.Properties.IssuedUtc = null;
                 await validarOriginal(contexto);
                 contexto.Properties.IssuedUtc = emitida;
+                contexto.ShouldRenew = false;
             }
             else
             {
@@ -226,13 +249,23 @@ public static class CaducidadSesion
                 return;
             }
 
+            if (contexto.ShouldRenew && LecturaConActividad(contexto.Properties))
+            {
+                // La renovación autorizada por Identity vuelve a durar ocho horas.
+                contexto.Properties.IssuedUtc = ahora;
+                contexto.Properties.ExpiresUtc = ahora + VidaCookie;
+            }
+
             if (conInteraccion)
             {
                 interaccion = Sello(ahora);
-                propiedades[MarcaInteraccion] = interaccion;
-                contexto.ShouldRenew = true;
-                actividad?.Anotar(sid.Value, ahora);
+                CookieActividadSesion.Anotar(contexto, sid.Value, Leer(inicio)!.Value, ahora, PlazoInactividad(contexto.Principal));
             }
+            else if (ultimaRegistrada is { } ultima && ultima > Leer(interaccion))
+                interaccion = Sello(ultima);
+            if (conInteraccion || (sinMarcaInteraccion && ultimaRegistrada is null))
+                actividad?.Anotar(sid.Value, ahora);
+            propiedades[MarcaInteraccion] = interaccion;
 
             // El SecurityStampValidator reemplaza el principal por uno recién
             // construido desde la base, sin las marcas: se le vuelven a poner.
@@ -327,12 +360,17 @@ public static class CaducidadSesion
     private static bool SigueActiva(DateTimeOffset? ultima, DateTimeOffset ahora, TimeSpan plazo) =>
         ultima is { } momento && momento <= ahora && ahora - momento < plazo;
 
+    private static bool LecturaConActividad(AuthenticationProperties propiedades) =>
+        propiedades.ExpiresUtc - propiedades.IssuedUtc > VidaCookie;
+
+    internal static bool EsPostDeActividad(HttpRequest peticion) =>
+        HttpMethods.IsPost(peticion.Method)
+        && peticion.Path.Equals(RutaSenalInteraccion, StringComparison.OrdinalIgnoreCase);
+
     // Sec-Fetch-Site: SameSite=Lax deja pasar un POST desde otro subdominio del mismo sitio, y
     // una página así no debe poder mantener viva una sesión. Sin la cabecera, no cuenta.
     private static bool EsSenalInteraccion(HttpRequest peticion) =>
-        HttpMethods.IsPost(peticion.Method)
-        && peticion.Path.Equals(RutaSenalInteraccion, StringComparison.OrdinalIgnoreCase)
-        && peticion.Headers["Sec-Fetch-Site"] == "same-origin";
+        EsPostDeActividad(peticion) && peticion.Headers["Sec-Fetch-Site"] == "same-origin";
 
     private static bool EsVigente(string? marca, DateTimeOffset ahora) =>
         Leer(marca) is { } inicio && EsVigente(inicio, ahora);
