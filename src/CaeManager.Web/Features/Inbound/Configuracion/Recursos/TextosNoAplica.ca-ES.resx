@@ -163,7 +163,7 @@
     <value>Falta el document de suport.</value>
   </data>
   <data name="FormularioEtiqueta" xml:space="preserve">
-    <value>No exigit en aquest contracte: {0}</value>
+    <value>Excepció per a «{0}»</value>
   </data>
   <data name="Guardado" xml:space="preserve">
     <value>Desat: «{0}» queda com a «No exigit en aquest contracte».</value>
@@ -171,14 +171,26 @@
   <data name="GuardadoEdicion" xml:space="preserve">
     <value>Desat: «{0}».</value>
   </data>
+  <data name="GuardadoIndividual" xml:space="preserve">
+    <value>S'ha desat l'excepció de «{0}» només per a {1} a la plantilla {2} ({3}).</value>
+  </data>
   <data name="HastaAnterior" xml:space="preserve">
     <value>La data de fi no pot ser anterior a avui.</value>
+  </data>
+  <data name="InclusionSegunContratacion" xml:space="preserve">
+    <value>La inclusió contractual N3 pot exigir el document segons el tipus de contractació.</value>
   </data>
   <data name="OpcionRespaldo" xml:space="preserve">
     <value>{0} · emès el {1}</value>
   </data>
+  <data name="OtraPlantilla" xml:space="preserve">
+    <value>Una altra plantilla pot continuar exigint el document.</value>
+  </data>
   <data name="Permanente" xml:space="preserve">
     <value>Permanent</value>
+  </data>
+  <data name="PieIndividual" xml:space="preserve">
+    <value>Només la plantilla {2} ({3}) deixarà d'exigir «{0}» a {1}.</value>
   </data>
   <data name="PieVeraComo" xml:space="preserve">
     <value>{0} ho veurà com a «No exigit en aquest contracte».</value>
@@ -197,6 +209,9 @@
   </data>
   <data name="RespaldoActual" xml:space="preserve">
     <value>El document que ja tenia</value>
+  </data>
+  <data name="SigueExigiendoInclusion" xml:space="preserve">
+    <value>La inclusió contractual N3 continua exigint el document.</value>
   </data>
   <data name="SinRespaldos" xml:space="preserve">
     <value>No hi ha cap document que pugui servir de suport.</value>

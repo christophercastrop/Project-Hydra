@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
@@ -11,6 +12,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.CatalogoBase;
 using CaeManager.Domain.Inbound.ConsentimientoLectura;
 using CaeManager.Domain.Inbound.Requisitos;
+using CaeManager.Domain.Trabajadores;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Features.Inbound.Configuracion.Components;
@@ -86,8 +88,9 @@ public class PanelRequerimientosContratoTests : BunitContext
     private static async Task RellenarAsync(IRenderedComponent<PanelRequerimientosContrato> cut, Guid respaldo)
     {
         await cut.Find("textarea").InputAsync(new ChangeEventArgs { Value = "  La póliza del grupo ya cubre este Centro " });
-        await EscribirAsync(cut, "Nombre y apellidos", "Ana Ruiz");
-        await EscribirAsync(cut, "Cargo de quien autoriza", "Directora de PRL");
+        var catalan = CultureInfo.CurrentUICulture.Name == "ca-ES";
+        await EscribirAsync(cut, catalan ? "Nom i cognoms" : "Nombre y apellidos", "Ana Ruiz");
+        await EscribirAsync(cut, catalan ? "Càrrec de qui autoritza" : "Cargo de quien autoriza", "Directora de PRL");
         await cut.Find("[data-pieza=respaldo] select").ChangeAsync(new ChangeEventArgs { Value = respaldo.ToString() });
     }
 
@@ -198,6 +201,50 @@ public class PanelRequerimientosContratoTests : BunitContext
 
         _mediador.Enviados.OfType<MarcarNoAplicaRequisitoCommand>().Single().SujetoId.Should().Be(individual ? pendiente.TrabajadorId : null);
         _mediador.Enviados.OfType<ObtenerAsignacionesContratoAccesoQuery>().Single().ContratoAccesoId.Should().Be(ContratoId);
+    }
+
+    [Theory]
+    [InlineData("es-ES", TiposContratacion.Todos, true, "La inclusión contractual N3 sigue exigiendo el documento.")]
+    [InlineData("ca-ES", TiposContratacion.Todos, true, "La inclusió contractual N3 continua exigint el document.")]
+    [InlineData("es-ES", TiposContratacion.Autonomo, true, "La inclusión contractual N3 puede exigir el documento según el tipo de contratación.")]
+    [InlineData("es-ES", TiposContratacion.Todos, false, null)]
+    public async Task El_pie_y_la_confirmacion_limitan_la_excepcion_al_Trabajador_y_la_plantilla_y_avisan_de_la_inclusion_vigente(
+        string idioma, TiposContratacion tipos, bool vigente, string? aviso)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var eva = Asignacion("Eva", EstadoAsignacionTrabajadorContrato.Confirmada);
+            _mediador.Asignaciones = [eva];
+            var nivel = new NivelContratoDto([new VigenciaNivel(ModoVigenciaRequisito.LaPoneElDocumento, null)], 0, true, null, null);
+            var fila = Requisito("Formación", entidad: EntidadRequisito.Trabajador) with { NivelHoy = nivel };
+            var atributos = new AtributosInclusionRequisito(ModoVigenciaRequisito.LaPoneElDocumento, null, null,
+                true, tipos, false, null, AmbitoDocumentoRequisito.GeneralTec);
+            var ajuste = new AjusteContratoDto(Guid.NewGuid(), Guid.NewGuid(), vigente ? Hoy : Hoy.AddDays(1), null, "Exigencia local", null, atributos);
+            _mediador.Lectura = new RequisitosNoAplicaContratoDto(ContratoId, false, Hoy, [fila])
+            {
+                Inclusiones = [new InclusionContratoDto(fila.TipoDocumentoId, fila.TipoDocumentoNombre, fila.Entidad, ajuste)
+                    { NivelHoy = vigente ? nivel : null }],
+            };
+            var cut = Panel();
+            Boton(cut, "marcar").Click();
+            Boton(cut, "individual").Click();
+            cut.Find("[data-pieza=trabajador] select").Change(eva.TrabajadorId.ToString());
+            var pie = cut.Find(".na-pie .na-ayuda").TextContent;
+            await RellenarAsync(cut, _acta.DocumentoId);
+            Boton(cut, "registrar").Click();
+
+            var confirmacion = Services.GetRequiredService<ToastService>().Mensajes.Single().Mensaje;
+            foreach (var texto in new[] { pie, confirmacion })
+            {
+                texto.Should().Contain("Formación").And.Contain("Eva Ruiz").And.Contain(idioma == "ca-ES" ? "N2 (Centre)" : "N2 (Centro)")
+                    .And.NotContain("No exigido en este contrato").And.NotContain("No exigit en aquest contracte");
+                if (aviso is null) texto.Should().NotContain("N3");
+                else texto.Should().Contain(aviso);
+            }
+        }
+        finally { CultureInfo.CurrentUICulture = anterior; }
     }
 
     [Fact]

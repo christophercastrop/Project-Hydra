@@ -15,6 +15,7 @@
 @using CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerRespaldosNoAplicaContrato
 @using CaeManager.Domain.Inbound.ConsentimientoLectura
 @using CaeManager.Domain.Inbound.Requisitos
+@using CaeManager.Domain.Trabajadores
 @using CaeManager.Web.Features.Inbound.Configuracion.Recursos
 @using static CaeManager.Web.Features.Inbound.Configuracion.Components.DialogoAjusteRequisitoContrato
 @using CaeManager.Web.Features.Inbound.Plantillas
@@ -234,10 +235,10 @@ else
                             }
 
                             <div class="na-pie">
-                                <span class="na-ayuda">@Textos["PieVeraComo", Empresa]</span>
+                                <span class="na-ayuda">@(f.EsIndividual ? TextoIndividual(r, f, guardado: false) : Textos["PieVeraComo", Empresa].Value)</span>
                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" OnClick="Descartar">@Textos["BotonDescartar"]</Boton>
                                 <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(Falta(f) is not null)"
-                                       Cargando="f.Guardando" title="@Falta(f)" data-accion="registrar" OnClick="GuardarAsync">@Textos["BotonRegistrar"]</Boton>
+                                       Cargando="f.Guardando" title="@Falta(f)" data-accion="registrar" OnClick="() => GuardarAsync(r)">@Textos["BotonRegistrar"]</Boton>
                             </div>
                         </div>
                     </td>
@@ -512,7 +513,7 @@ else
     private void AbrirMarcar(RequisitoNoAplicaContratoDto r)
     {
         if (!PuedeMarcar(r) || _datos is null || GuardandoOtra) return;
-        _form = new Formulario { RequisitoId = r.RequisitoId, Nombre = r.TipoDocumentoNombre, Desde = _datos.Hoy };
+        _form = new Formulario { RequisitoId = r.RequisitoId, Desde = _datos.Hoy };
     }
 
     private void AbrirEditar(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e)
@@ -524,7 +525,7 @@ else
     // Cada apertura empieza con lo que el «No aplica» tiene hoy y la Version leída: Editar la exige (concurrencia optimista).
     private static Formulario FormularioDeEdicion(RequisitoNoAplicaContratoDto r, NoAplicaVigenteDto e) => new()
     {
-        RequisitoId = r.RequisitoId, Nombre = r.TipoDocumentoNombre, Excepcion = e, Desde = e.VigenteDesde,
+        RequisitoId = r.RequisitoId, Excepcion = e, Desde = e.VigenteDesde,
         ConVigencia = e.VigenteHasta is not null, Hasta = e.VigenteHasta, Motivo = e.Motivo,
         AutorizaNombre = e.AutorizadoPorNombre, AutorizaCargo = e.AutorizadoPorCargo, Respaldo = e.DocumentoRespaldoId,
     };
@@ -666,7 +667,28 @@ else
         && f.Motivo.Trim() == e.Motivo && f.AutorizaNombre.Trim() == e.AutorizadoPorNombre && f.AutorizaCargo.Trim() == e.AutorizadoPorCargo
         && f.Respaldo == e.DocumentoRespaldoId && (f.ConVigencia ? f.Hasta : null) == e.VigenteHasta;
 
-    private async Task GuardarAsync()
+    private string TextoIndividual(RequisitoNoAplicaContratoDto r, Formulario f, bool guardado)
+    {
+        var sujeto = f.Excepcion is { } e ? Alcance(r, e)
+            : f.Trabajadores.FirstOrDefault(t => t.Id == f.TrabajadorId).Texto ?? Textos["AlcanceUnTrabajador"].Value;
+        var capa = TextosPlantillas[PlantillaRequisitosUi.ClaveNivel(r.Capa)];
+        var texto = Textos[guardado ? "GuardadoIndividual" : "PieIndividual", r.TipoDocumentoNombre, sujeto, r.NivelOrigen, capa].Value;
+        if (_datos is null) return texto;
+
+        // NivelHoy se calcula sin el tipo de contratación del Trabajador.
+        var inclusion = _datos.Inclusiones.FirstOrDefault(i =>
+            i.TipoDocumentoId == r.TipoDocumentoId && i.Entidad == r.Entidad && i.NivelHoy is not null);
+        if (inclusion is not null)
+            return texto + " " + (r.Entidad != EntidadRequisito.Trabajador || inclusion.Ajuste.Atributos?.TiposContratacion == TiposContratacion.Todos
+                ? Textos["SigueExigiendoInclusion"].Value : Textos["InclusionSegunContratacion"].Value);
+
+        var sujetoId = f.Excepcion?.SujetoId ?? f.TrabajadorId;
+        return _datos.Requisitos.Any(otro => otro.RequisitoId != r.RequisitoId && otro.TipoDocumentoId == r.TipoDocumentoId
+            && otro.Entidad == r.Entidad && otro.NivelHoy is not null && !otro.NoAplica.Any(n => n.SujetoId == sujetoId))
+            ? texto + " " + Textos["OtraPlantilla"].Value : texto;
+    }
+
+    private async Task GuardarAsync(RequisitoNoAplicaContratoDto r)
     {
         if (_form is not { } f || Falta(f) is not null || f.Respaldo is not { } respaldo) return;
 
@@ -697,7 +719,9 @@ else
 
             if (ReferenceEquals(_form, f)) _form = null;
             await CargarAsync(conEsqueleto: false);
-            ToastService.Mostrar(f.Excepcion is null ? Textos["Guardado", f.Nombre] : Textos["GuardadoEdicion", f.Nombre], TonoToast.Exito);
+            ToastService.Mostrar(f.EsIndividual ? TextoIndividual(r, f, guardado: true)
+                : f.Excepcion is null ? Textos["Guardado", r.TipoDocumentoNombre].Value
+                : Textos["GuardadoEdicion", r.TipoDocumentoNombre].Value, TonoToast.Exito);
         }
         catch (Exception)
         {
@@ -763,7 +787,7 @@ else
         /// <summary>La Version con la que se abrió ya no es la vigente: no se puede registrar hasta volver a abrir la fila.</summary>
         public bool Obsoleto { get; set; }
         public Guid RequisitoId { get; init; }
-        public string Nombre { get; init; } = string.Empty;
+        public bool EsIndividual => Individual || Excepcion?.SujetoId is not null;
         public NoAplicaVigenteDto? Excepcion { get; init; }
         public bool Individual { get; set; }
         public bool CargandoAsignaciones { get; set; }
