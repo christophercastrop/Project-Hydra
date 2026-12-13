@@ -98,14 +98,20 @@ public static class DecisionAsignacionTrabajadorErrores
 /// auditoría en el Tenant TCE van en una sola transacción: si la auditoría no se guarda, la asignación no cambia. La fila
 /// del Tenant TEC no guarda quién decidió (P-4).
 /// <para>
-/// <b>Visibilidad del contrato bajo el bloqueo de la función.</b> La función bloquea el contrato y la asignación hasta el COMMIT
-/// y puede esperar a otra decisión del mismo contrato. Después de la función, en la misma transacción y con esos bloqueos
-/// tomados, se invalida el ámbito efectivo memoizado (<see cref="IInvalidadorAlcance"/>) y se vuelve a comprobar la visibilidad
-/// del contrato. Si dejó de ser visible durante la espera, la respuesta es
-/// <see cref="DecisionAsignacionTrabajadorErrores.NoEncontrada"/> y la transacción se deshace sin auditoría. Como la
-/// comprobación va dentro de la operación, un reintento de la estrategia de ejecución la repite también, con el alcance que
-/// <see cref="ITransaccionDeComando"/> descarta al empezar cada intento (issue #2118). No cierra la carrera entre esta
-/// comprobación y el COMMIT: quien retira una Asignación de Cartera no toma estos bloqueos.
+/// Orden en cada intento hasta el COMMIT: cartera por usuario (compartido), contrato (FOR NO KEY UPDATE), asignación
+/// (FOR UPDATE) y, al confirmar, Trabajador y después Participación Activa (FOR SHARE cuando proceda).
+/// El cierre actualiza el contrato y la baja de Centro toma el cerrojo de vigencia y actualiza el Centro.
+/// La emisión de la credencial bloquea contratos antes que Centros y asignaciones. Ninguna de estas tres vías
+/// pide después la cartera, y la decisión no pide el Centro.
+/// </para>
+/// <para>
+/// Para las cuentas bloqueadas, el compartido serializa la decisión con los cambios de equipo y de rol de
+/// <c>EditarUsuarioCommand</c>. Releer el ámbito efectivo tras el bloqueo y tras la función no renueva el rol
+/// de sesión. Una cuenta incorporada después de enumerar el equipo puede aportar cartera sin quedar bloqueada.
+/// <c>app_conceder_administrador_por_plataforma</c> cambia equipo y rol sin el exclusivo, así que no se serializa.
+/// Hasta el COMMIT aún puede expirar la Asignación de Cartera interna o cerrarse la Asignación de Operación.
+/// Hoy ninguna vía de producción toma el exclusivo para cerrar la Asignación de Cartera interna del Tenant TCE.
+/// Con papel Inbound la Asignación de Operación da acceso sin exigir una Asignación de Cartera (Q25).
 /// </para>
 /// <para>
 /// El FOR UPDATE de la función sobre la asignación choca con el FOR SHARE que toma la subida del Tenant TEC a un
@@ -151,14 +157,21 @@ public class DecidirAsignacionTrabajadorCommandHandler(
         var decidido = ResultadoDecisionAsignacionTrabajador.SinCambios;
         var resultado = await transaccion.EjecutarAsync(async ct =>
         {
+            if (actor.ActorRealUsuarioId is { } usuarioId)
+                await decisor.BloquearCarteraAsync(usuarioId, ct);
+
+            // Una retirada de cartera o un cambio de equipo pudo confirmarse durante la espera.
+            invalidadorAlcance.Invalidar();
+            if (!await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
+                return Result.Fallo(DecisionAsignacionTrabajadorErrores.NoEncontrada);
+
             var respuesta = await decisor.DecidirAsync(contrato.Id, request.AsignacionId, confirmar, request.SuperarCupo, ct);
 
             // Con la negativa de la base la transacción queda abortada en PostgreSQL: no se lee nada más y se deshace.
             if (respuesta == RespuestaDecisionAsignacion.Denegado)
                 return Result.Fallo(AutorizacionInboundErrores.SinCapacidad);
 
-            // Con los bloqueos tomados, se recalcula el ámbito efectivo. Si el contrato dejó de ser visible durante la espera,
-            // se responde como si la asignación no existiera, sea cual sea la respuesta de la función.
+            // La función también puede esperar. Volver a comprobar, por ejemplo, una vigencia que haya vencido.
             invalidadorAlcance.Invalidar();
             if (!await ContratoAccesoAutorizacion.VisibleAsync(contrato.ClienteEmpresarialId, alcanceDatos, ct))
                 return Result.Fallo(DecisionAsignacionTrabajadorErrores.NoEncontrada);
