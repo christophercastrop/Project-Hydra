@@ -1068,6 +1068,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<CaeManager.Application.BandejaSalida.IBandejaSalidaEventos, CaeManager.Infrastructure.BandejaSalida.BandejaSalidaEventos>();
         services.AddSingleton<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalida>();
         services.AgregarCumplimientoInbound();
+        services.AddScoped<CaeManager.Application.BandejaSalida.ISuscriptorEventoBandejaSalida, CaeManager.Infrastructure.BandejaSalida.SuscriptorAvisoCredencialRevocada>();
         services.AddHostedService<CaeManager.Infrastructure.BandejaSalida.DespachadorBandejaSalidaHostedService>();
 
         // Servicio diario de caducidades de Inbound (IN-42): emite DocumentoCaducado y DocumentoPorVencer en la bandeja de cada

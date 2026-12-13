@@ -1,6 +1,7 @@
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.AccesoFisico.Credenciales;
 using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
+using CaeManager.Application.Tests.BandejaSalida;
 using CaeManager.Application.Tests.Clientes;
 using CaeManager.Application.Tests.Common;
 using CaeManager.Application.Tests.Inbound.ContratosAcceso;
@@ -34,12 +35,14 @@ public class CredencialesAccesoTests
     private readonly List<EvidenciaInbound> _evidencias = [];
     private readonly RepositorioFalso _repositorio = new();
     private readonly UnidadDeTrabajoFalsa _unidad;
+    private readonly BandejaSalidaFalsa _bandeja;
     private readonly DescarteFalso _descarte = new();
     private readonly ContratoAcceso _contrato;
 
     public CredencialesAccesoTests()
     {
         _unidad = new UnidadDeTrabajoFalsa(_repositorio);
+        _bandeja = new(() => _unidad.Guardados);
         _repositorio.ClienteEmpresarialVigente = (contratoId, _, _) =>
             _contratos.ListaContratos.Single(c => c.Id == contratoId).ClienteEmpresarialId;
         _contrato = ContratoAcceso.Crear(_cliente, Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 3, 1), null, null);
@@ -72,7 +75,7 @@ public class CredencialesAccesoTests
 
     private RevocarCredencialCommandHandler Revocar(IAlcanceDatosService? alcance = null, DateTimeOffset? ahora = null) =>
         new(_repositorio, _contratos, new EvidenciasFalsas(_evidencias, _contratos), alcance ?? Alcance(_cliente), Invalidador(alcance), new UsuarioFalso(_usuario),
-            _unidad, _descarte, new RelojFijo(ahora ?? Ahora.AddHours(2)), new AutorizacionInboundQuePermite());
+            _unidad, _descarte, new RelojFijo(ahora ?? Ahora.AddHours(2)), new AutorizacionInboundQuePermite(), _bandeja);
 
     private EmitirCredencialCommand ComandoEmitir() => new(_tenantContratista, _trabajador);
 
@@ -565,6 +568,30 @@ public class CredencialesAccesoTests
     }
 
     [Fact]
+    public async Task Revocar_con_un_solo_contrato_no_publica_un_aviso()
+    {
+        var credencial = await EmitidaAsync();
+
+        var resultado = await Revocar().Handle(
+            new(credencial.Id, MotivoRevocacionCredencial.Otro, credencial.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _bandeja.Registrados.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Si_quien_revoca_gestiona_los_dos_contratos_no_hay_otro_ambito_al_que_avisar()
+    {
+        var (credencial, clienteY) = await EmitidaDesdeOtraCarteraAsync();
+
+        var resultado = await Revocar(Alcance(_cliente, clienteY)).Handle(
+            new(credencial.Id, MotivoRevocacionCredencial.Otro, credencial.Version), CancellationToken.None);
+
+        resultado.EsExitoso.Should().BeTrue();
+        _bandeja.Registrados.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Con_un_solo_contrato_visible_de_dos_se_puede_revocar_con_traza_pero_no_regenerar()
     {
         var (credencial, _) = await EmitidaDesdeOtraCarteraAsync();
@@ -578,6 +605,10 @@ public class CredencialesAccesoTests
 
         revocar.EsExitoso.Should().BeTrue();
         (credencial.Serie, credencial.Estado, credencial.RevocadaPorUsuarioId).Should().Be((1, EstadoCredencialAcceso.Revocada, (Guid?)_usuario));
+        var publicado = _bandeja.Registrados.Should().ContainSingle().Which;
+        publicado.GuardadosAlRegistrar.Should().Be(1, "solo se había guardado la emisión");
+        var otro = _contratos.ListaContratos.Single(c => c.Id != _contrato.Id);
+        publicado.Evento.Should().Be(new CredencialRevocadaEnOtroAmbito(credencial.Id, otro.Id, _usuario));
         ((CaeManager.Domain.Auditoria.IAccionAuditoriaPropia)credencial).ConsumirAccionAuditoria()
             .Should().Be(CaeManager.Domain.Auditoria.RegistroAuditoria.AccionCredencialRevocada);
     }

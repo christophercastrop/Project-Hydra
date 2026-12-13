@@ -241,14 +241,14 @@ src/CaeManager.Application/Inbound/ContratosAcceso/Cumplimiento/RecalcularCumpli
 src/CaeManager.Application/Inbound/ContratosAcceso/Cumplimiento/SuscriptorCumplimientoInbound.cs :: BandejaSalida = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Cumplimiento/SuscriptorCumplimientoInbound.cs :: EventoBandejaSalidaLeido = 1
 src/CaeManager.Application/Inbound/ContratosAcceso/Cumplimiento/SuscriptorCumplimientoInbound.cs :: ISuscriptorEventoBandejaSalida = 1
-src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: BandejaSalida = 7
+src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: BandejaSalida = 9
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: BandejaSalidaEventos = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: ClavesDeBandejaSalida = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: DespachadorBandejaSalida = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: DespachadorBandejaSalidaHostedService = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: IBandejaSalidaEventos = 1
 src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: IClavesDeBandejaSalida = 1
-src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: ISuscriptorEventoBandejaSalida = 1
+src/CaeManager.Infrastructure/DependencyInjection/InfrastructureServiceCollectionExtensions.cs :: ISuscriptorEventoBandejaSalida = 2
 src/CaeManager.Infrastructure/Inbound/Cumplimiento/PublicadorCumplimientoInbound.cs :: BandejaSalida = 1
 src/CaeManager.Infrastructure/Inbound/Cumplimiento/PublicadorCumplimientoInbound.cs :: IBandejaSalidaEventos = 1
 src/CaeManager.Infrastructure/Inbound/Cumplimiento/PublicadorCumplimientoInbound.cs :: IClavesDeBandejaSalida = 1
@@ -282,3 +282,13 @@ src/CaeManager.Infrastructure/Persistence/Configurations/EventoBandejaSalidaConf
 src/CaeManager.Infrastructure/Persistence/Configurations/EventoBandejaSalidaConfiguration.cs :: ProcesamientosEventoBandejaSalida = 1
 src/CaeManager.Infrastructure/Persistence/Configurations/EventoBandejaSalidaConfiguration.cs :: UX_EventosBandejaSalida_Clave = 1
 src/CaeManager.Infrastructure/Persistence/Configurations/EventoBandejaSalidaConfiguration.cs :: UX_ProcesamientosEventoBandejaSalida_EventoSuscriptor = 1
+# R4-01: el aviso de credencial revocada se publica y se entrega por la bandeja de salida técnica (outbox), no es Mi trabajo ni la bandeja de entrada del correo.
+src/CaeManager.Application/Inbound/AccesoFisico/Credenciales/CredencialesAccesoCommands.cs :: BandejaSalida = 1
+src/CaeManager.Application/Inbound/AccesoFisico/Credenciales/CredencialesAccesoCommands.cs :: IBandejaSalidaEventos = 1
+src/CaeManager.Application/Inbound/AccesoFisico/Credenciales/CredencialesAccesoCommands.cs :: bandejaSalida = 2
+src/CaeManager.Application/Inbound/AccesoFisico/Credenciales/CredencialRevocadaEnOtroAmbito.cs :: BandejaSalida = 1
+src/CaeManager.Infrastructure/BandejaSalida/Recursos/AvisoCredencialRevocada.resx :: (nombre de fichero) = 1
+src/CaeManager.Infrastructure/BandejaSalida/SuscriptorAvisoCredencialRevocada.cs :: (nombre de fichero) = 1
+src/CaeManager.Infrastructure/BandejaSalida/SuscriptorAvisoCredencialRevocada.cs :: BandejaSalida = 3
+src/CaeManager.Infrastructure/BandejaSalida/SuscriptorAvisoCredencialRevocada.cs :: EventoBandejaSalidaLeido = 1
+src/CaeManager.Infrastructure/BandejaSalida/SuscriptorAvisoCredencialRevocada.cs :: ISuscriptorEventoBandejaSalida = 1

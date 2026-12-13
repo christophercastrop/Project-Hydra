@@ -1,4 +1,5 @@
 using System.Data.Common;
+using CaeManager.Application.BandejaSalida;
 using CaeManager.Application.Common;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ContratosAcceso;
@@ -219,7 +220,8 @@ public class RevocarCredencialCommandHandler(
     IUnitOfWork unitOfWork,
     IDescarteCambiosPendientes descarteCambios,
     TimeProvider reloj,
-    IAutorizacionInbound autorizacionInbound)
+    IAutorizacionInbound autorizacionInbound,
+    IBandejaSalidaEventos bandejaSalida)
     : IRequestHandler<RevocarCredencialCommand, Result>
 {
     public async Task<Result> Handle(RevocarCredencialCommand request, CancellationToken cancellationToken)
@@ -246,6 +248,9 @@ public class RevocarCredencialCommandHandler(
             return Result.Fallo(CredencialAccesoErrores.EstadoNoAdmite);
 
         credencial.Revocar(request.Motivo, usuarioId, reloj.GetUtcNow().UtcDateTime);
+        foreach (var contratoId in acciones.SostenedoresFueraDeLaCartera)
+            bandejaSalida.Registrar(new CredencialRevocadaEnOtroAmbito(credencial.Id, contratoId, usuarioId));
+
         try
         {
             await unitOfWork.SaveChangesAsync(cancellationToken);
@@ -346,9 +351,9 @@ internal static class SujetoAcreditable
     /// </list>
     ///
     /// <para>
-    /// La comprobación mira contratos fuera de la cartera del actor solo para saber si existen; no devuelve cuáles. Que la
-    /// respuesta cambie revela un bit (hay otra cartera que sostiene la credencial), el mismo que la lectura del panel deja ver al
-    /// no ofrecer la acción. La lectura del panel usa la sobrecarga por lotes de este mismo método.
+    /// La revocación usa los identificadores de los demás contratos sostenedores para publicar el aviso de A-3. Ni el
+    /// comando ni el panel los exponen al actor. La disponibilidad de la regeneración sigue permitiendo inferir si hay
+    /// otro contrato sostenedor fuera de su ámbito efectivo. El panel usa la sobrecarga por lotes de este mismo método.
     /// </para>
     /// </summary>
     public static async Task<AccionesCredencial> AccionesAsync(
@@ -456,7 +461,10 @@ internal static class SujetoAcreditable
             // no basta para emitir ni para regenerar.
             var operativos = sostenedores.Where(id => contratos[id].CentroVigente).ToList();
             var regenerar = operativos.Count > 0 && sostenedores.All(enLaCartera.Contains);
-            resultado[par] = new AccionesCredencial(operativos.Where(enLaCartera.Contains).ToList(), regenerar, revocar);
+            resultado[par] = new AccionesCredencial(operativos.Where(enLaCartera.Contains).ToList(), regenerar, revocar)
+            {
+                SostenedoresFueraDeLaCartera = sostenedores.Where(id => !enLaCartera.Contains(id)).ToList()
+            };
         }
 
         return resultado;
@@ -497,6 +505,9 @@ internal static class SujetoAcreditable
 internal sealed record AccionesCredencial(IReadOnlyList<Guid> SostenedoresEnLaCartera, bool Regenerar, bool Revocar)
 {
     public static AccionesCredencial Ninguna { get; } = new([], false, false);
+
+    // Solo para publicar el aviso desde la misma instantánea. Nunca se proyecta en la respuesta ni en el panel.
+    public IReadOnlyList<Guid> SostenedoresFueraDeLaCartera { get; init; } = [];
 
     public bool Emitir => SostenedoresEnLaCartera.Count > 0;
 }

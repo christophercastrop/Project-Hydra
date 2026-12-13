@@ -7,6 +7,7 @@ using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.AccesoFisico;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using CaeManager.Infrastructure.Autorizacion;
+using CaeManager.Infrastructure.BandejaSalida;
 using CaeManager.Infrastructure.Identity;
 using CaeManager.Infrastructure.Inbound.Persistence;
 using CaeManager.Infrastructure.MultiTenancy;
@@ -154,7 +155,8 @@ public partial class LecturaInboundBajoRuntimeTests
                 .Handle(new(inicial.Id, inicial.Version), CancellationToken.None);
 
         public Task<Result> RevocarAsync(CredencialAcceso inicial) =>
-            new RevocarCredencialCommandHandler(_repositorio, db, db, _alcance, _alcance, usuario, guardado ?? db, db, TimeProvider.System, _autorizacion)
+            new RevocarCredencialCommandHandler(_repositorio, db, db, _alcance, _alcance, usuario, guardado ?? db, db, TimeProvider.System,
+                _autorizacion, new BandejaSalidaEventos(db, TimeProvider.System))
                 .Handle(new(inicial.Id, MotivoRevocacionCredencial.PerdidaOExtravio, inicial.Version), CancellationToken.None);
     }
 }

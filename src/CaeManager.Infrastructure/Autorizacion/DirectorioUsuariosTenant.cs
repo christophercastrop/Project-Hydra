@@ -538,6 +538,36 @@ public class DirectorioUsuariosTenant(
     internal Task<IReadOnlyList<Guid>> ObtenerDestinatariosAvisoVisitasUrgentesAsync(CancellationToken cancellationToken) =>
         ObtenerIdsDestinatariosAvisosTenantEnteroAsync(cancellationToken);
 
+    // Con papel de Tenant de origen, los contratos visibles se acotan por la cartera interna de Clientes
+    // empresariales. El papel Inbound de un Operador CAE externo no identifica cuentas propias del Tenant TCE.
+    internal async Task<IReadOnlyDictionary<Guid, IdiomaPreferido>> DestinatariosDeRevocacionAsync(
+        Guid clienteEmpresarialId, Guid quienRevoca, CancellationToken cancellationToken)
+    {
+        if (tenantActual.TenantId is not { } tenantId) return new Dictionary<Guid, IdiomaPreferido>();
+
+        var carteras = await ObtenerCarterasVigentesAsync(cancellationToken);
+        var candidatos = new List<Guid>();
+        foreach (var (usuarioId, (universal, clientesEmpresariales)) in carteras)
+            if (usuarioId != quienRevoca && (universal || clientesEmpresariales.Contains(clienteEmpresarialId)))
+                candidatos.Add(usuarioId);
+
+        if (candidatos.Count == 0) return new Dictionary<Guid, IdiomaPreferido>();
+
+        return await puertaAccesoDatos.EjecutarAsync(async () =>
+        {
+            // GestionarInbound en el Tenant de origen exige rol de escritura (RolesConEscrituraParidadTests).
+            var roles = Roles.ConEscrituraCsv.Split(',');
+            var propias = identidad.Users.AsNoTracking().Where(u => u.TenantId == tenantId && candidatos.Contains(u.Id));
+            var cuentas = await CuentasConRolUnico(propias)
+                .Where(c => c.Rol != null && roles.Contains(c.Rol))
+                .Select(c => new { c.Id, c.FinBloqueo, c.Idioma })
+                .ToListAsync(cancellationToken);
+            var ahora = DateTimeOffset.UtcNow;
+            return cuentas.Where(c => !ApplicationUser.BloqueoDesactivaLaCuenta(c.FinBloqueo, ahora))
+                .ToDictionary(c => c.Id, c => c.Idioma);
+        }, cancellationToken);
+    }
+
     private Task<IReadOnlyList<Guid>> ObtenerIdsDestinatariosAvisosTenantEnteroAsync(CancellationToken cancellationToken) =>
         puertaAccesoDatos.EjecutarAsync<IReadOnlyList<Guid>>(async () =>
         {
@@ -576,11 +606,12 @@ public class DirectorioUsuariosTenant(
         join usuarioRol in identidad.UserRoles on cuenta.Id equals usuarioRol.UserId
         join rol in identidad.Roles on usuarioRol.RoleId equals rol.Id
         where !identidad.UserRoles.Any(otro => otro.UserId == cuenta.Id && otro.RoleId != usuarioRol.RoleId)
-        select new CuentaConRol { Id = cuenta.Id, Rol = rol.Name, FinBloqueo = cuenta.LockoutEnd, Email = cuenta.Email };
+        select new CuentaConRol { Id = cuenta.Id, Rol = rol.Name, FinBloqueo = cuenta.LockoutEnd, Email = cuenta.Email, Idioma = cuenta.Idioma };
 
     private sealed class CuentaConRol
     {
         public Guid Id { get; init; }
+        public IdiomaPreferido Idioma { get; init; }
         public string? Rol { get; init; }
         // Copia de solo lectura de ApplicationUser.LockoutEnd; otro nombre para no parecer un escritor del bloqueo.
         public DateTimeOffset? FinBloqueo { get; init; }
