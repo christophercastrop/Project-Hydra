@@ -725,10 +725,11 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         pdf.AddPage();
         using var contenido = new MemoryStream();
         pdf.Save(contenido, false);
-        contenido.Position = 0;
+        var bytes = contenido.ToArray();
         var subida = ActivatorUtilities.CreateInstance<SubidaDocumentoTenantTecConBackend>(servicios);
-        return await subida.SubirAsync(new(requerimiento, "formacion.pdf", "application/pdf", contenido.Length,
-            contenido, Hoy, Hoy.AddYears(1), null), ct);
+        return await subida.SubirAsync(new(requerimiento,
+            [new ArchivoSubidaTec("formacion.pdf", bytes.Length, _ => new MemoryStream(bytes))],
+            Hoy, Hoy.AddYears(1), null), ct);
     }
 
     private ServiceProvider Aplicacion(Sesion sesion, Action<IServiceCollection>? configurar = null)
@@ -744,6 +745,11 @@ public partial class SubidaDocumentalTecBajoRuntimeTests : EscenarioAccesoInboun
         });
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+        // El ensamblado de entrada de las pruebas no es la web: el proceso aparte que abre los PDF necesita su ruta.
+        builder.Services.AddSingleton(new CaeManager.Infrastructure.HerramientasPdf.OpcionesProcesoHerramientasPdf
+        {
+            RutaEnsamblado = Path.Combine(AppContext.BaseDirectory, "CaeManager.Web.dll")
+        });
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddScoped<IClienteActivoSeleccionado, SinTenantSeleccionado>();
