@@ -15,6 +15,8 @@ public partial class EditarRequisitoDrawer
     private EquivalenciasDocumentalesDto? _documentales;
     private Guid? _tipoEquivalente;
     private string? _avisoDocumental;
+    private bool _cambiandoEquivalencia;
+    private bool EscrituraEnCurso => _guardando || _cambiandoEquivalencia;
 
     private RequisitoPlantillaDto? RequisitoEditable =>
         Visible && Plantilla.Activa && Plantilla.PuedeEditar && Requisito is { Activo: true } ? Requisito : null;
@@ -34,6 +36,7 @@ public partial class EditarRequisitoDrawer
         var apertura = _apertura;
         _documentales = null;
         _avisoDocumental = null;
+        StateHasChanged();
         try
         {
             using var turno = await SerieDeLecturas.TomarSiHayAsync(Serie, CancellationToken.None);
@@ -54,11 +57,11 @@ public partial class EditarRequisitoDrawer
 
     private async Task CambiarEquivalenciaAsync(EquivalenciaDocumentalDto? retirada)
     {
-        if (_guardando || RequisitoEditable is not { } requisito || _documentales is not { PuedeEditar: true } datos)
+        if (EscrituraEnCurso || RequisitoEditable is not { } requisito || _documentales is not { PuedeEditar: true } datos)
             return;
 
         var apertura = _apertura;
-        _guardando = true;
+        _cambiandoEquivalencia = true;
         try
         {
             Result resultado;
@@ -86,12 +89,14 @@ public partial class EditarRequisitoDrawer
         }
         catch (Exception)
         {
-            if (apertura == _apertura)
-                _avisoDocumental = Textos["ErrorGuardarEquivalencia"];
+            if (apertura != _apertura) return;
+            await RecargarEquivalenciasAsync();
+            if (apertura == _apertura && _documentales is not null)
+                _avisoDocumental = Textos["ResultadoEquivalenciaIncierto"];
         }
         finally
         {
-            _guardando = false;
+            _cambiandoEquivalencia = false;
         }
     }
 }

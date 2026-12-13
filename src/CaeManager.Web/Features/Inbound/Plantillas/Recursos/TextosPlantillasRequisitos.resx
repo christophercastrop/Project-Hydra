@@ -453,6 +453,12 @@
   <data name="EquivalenciaDuplicada" xml:space="preserve">
     <value>Este tipo de documento ya cubre el requisito.</value>
   </data>
+  <data name="MotivoCambioEquivalencia" xml:space="preserve">
+    <value>Espera a que termine el cambio de equivalencia.</value>
+  </data>
+  <data name="ResultadoEquivalenciaIncierto" xml:space="preserve">
+    <value>No se ha podido confirmar el cambio de equivalencia. Revisa la lista actualizada antes de volver a intentarlo.</value>
+  </data>
   <data name="ErrorGuardarEquivalencia" xml:space="preserve">
     <value>No se ha podido guardar el cambio de equivalencia. Revisa el requisito y el tipo de documento.</value>
   </data>

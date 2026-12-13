@@ -171,7 +171,7 @@
                         <span class="cfg-dato-t">@nombre</span>
                         @if (datos.PuedeEditar)
                         {
-                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_guardando"
+                            <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="EscrituraEnCurso"
                                    aria-label="@Textos["RetirarEquivalenciaAria", nombre]" OnClick="() => CambiarEquivalenciaAsync(fila)">
                                 @Textos["RetirarEquivalencia"]
                             </Boton>
@@ -182,14 +182,14 @@
                 {
                     var disponibles = TiposEquivalentesDisponibles.ToList();
                     <CampoSelect Etiqueta="@Textos["TipoEquivalente"]" Valor="@(_tipoEquivalente?.ToString() ?? string.Empty)"
-                                 ValorChanged="ElegirEquivalente" Deshabilitado="@(_guardando || disponibles.Count == 0)">
+                                 ValorChanged="ElegirEquivalente" Deshabilitado="@(EscrituraEnCurso || disponibles.Count == 0)">
                         <option value="">@Textos[disponibles.Count == 0 ? "SinTiposEquivalentes" : "ElegirEquivalente"]</option>
                         @foreach (var tipo in disponibles)
                         {
                             <option value="@tipo.Id">@tipo.Nombre</option>
                         }
                     </CampoSelect>
-                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(_guardando || _tipoEquivalente is null)"
+                    <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="@(EscrituraEnCurso || _tipoEquivalente is null)"
                            OnClick="() => CambiarEquivalenciaAsync(null)">@Textos["AnadirEquivalencia"]</Boton>
                 }
                 else
@@ -199,8 +199,12 @@
             }
             else if (_avisoDocumental is not null)
             {
-                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="_guardando"
+                <Boton Variante="VarianteBoton.Secundario" Tamano="TamanoBoton.Pequeno" Deshabilitado="EscrituraEnCurso"
                        OnClick="RecargarEquivalenciasAsync">@Textos["RecargarEquivalencias"]</Boton>
+            }
+            else
+            {
+                <EstadoCargando Filas="2" />
             }
         </div>
     }
@@ -376,7 +380,8 @@
         : null;
 
     private string? MotivoNoGuardable =>
-        EsAlta && !_propio && _tipoId is null ? Textos["MotivoFaltaRequisito"].Value
+        _cambiandoEquivalencia ? Textos["MotivoCambioEquivalencia"].Value
+        : EsAlta && !_propio && _tipoId is null ? Textos["MotivoFaltaRequisito"].Value
         : SinContratacion ? Textos["MotivoFaltaContratacion"].Value
         : null;
 
@@ -563,7 +568,7 @@
 
     private async Task GuardarAsync()
     {
-        if (_guardando) return;
+        if (EscrituraEnCurso) return;
         _errores.Clear();
         _mensajeError = null;
         if (!TryAtributos(out var atributos))
