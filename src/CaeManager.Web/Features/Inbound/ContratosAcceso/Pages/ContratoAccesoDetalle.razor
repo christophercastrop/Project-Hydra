@@ -199,9 +199,12 @@
             }
             else if (_pestanaActiva == PestanaParticipaciones)
             {
+                var claves = new ClavesDeHermanos();
                 <PanelParticipacionesContrato @key="contrato.Id" @ref="_participaciones" DialogoCabeceraAbierto="DialogoCabeceraAbierto"
                                               Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
                                               PuedeEscribir="_puedeEscribir" AlActualizar="ActualizarParticipacionesAsync" />
+                <HistorialCumplimientoContrato @key="claves.De(contrato.Id)" Contrato="contrato" NombresPorParticipacion="_nombresPorParticipacion"
+                                               Asignaciones="_asignaciones" />
             }
             else
             {

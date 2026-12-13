@@ -1,0 +1,108 @@
+@using CaeManager.Application.Inbound.ContratosAcceso.Informes
+@using CaeManager.Web.Features.Inbound.ContratosAcceso.Recursos
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosContratosAcceso> Textos
+@inject MediatR.IMediator Mediator
+
+<section data-pieza="informe-cumplimiento" aria-label="@Textos["InformeTitulo"]">
+    <Boton Variante="VarianteBoton.Secundario" OnClick="AlternarAsync" Deshabilitado="_cargando"
+           aria-expanded="@(_abierto ? "true" : "false")">@Textos[_abierto ? "InformeOcultar" : "InformeVer"]</Boton>
+    @if (_abierto)
+    {
+        <h2>@Textos["InformeTitulo"]</h2>
+        <p class="inbound-secundario">@Textos["InformePoblacion"]</p>
+        @if (_cargando)
+        {
+            <EstadoCargando Filas="3" />
+        }
+        else if (_error)
+        {
+            <EstadoVacio Titulo="@Textos["InformeError"]">
+                <Accion><Boton Variante="VarianteBoton.Secundario" OnClick="CargarAsync">@Textos["InformeReintentar"]</Boton></Accion>
+            </EstadoVacio>
+        }
+        else if (_informe is null)
+        {
+            <EstadoVacio Titulo="@Textos["InformeNoDisponible"]" Descripcion="@Textos["InformeSinLinea"]" />
+        }
+        else if (_informe.Centros.Count == 0)
+        {
+            <EstadoVacio Titulo="@Textos["InformeVacio"]" />
+        }
+        else
+        {
+            var claves = new ClavesDeHermanos();
+            <div class="lista-contenedor" tabindex="0" role="region" aria-label="@Textos["InformeTitulo"]">
+                <table class="tabla-datos">
+                    <thead>
+                        <tr>
+                            <th scope="col" rowspan="2">@Textos["InformeEmpresa"]</th>
+                            <th scope="colgroup" colspan="2">@Textos["InformeDeEmpresa"]</th>
+                            <th scope="colgroup" colspan="2">@Textos["InformeDeTrabajador"]</th>
+                            <th scope="colgroup" colspan="2">@Textos["InformeTotal"]</th>
+                        </tr>
+                        <tr>
+                            <th scope="col">@Textos["InformeAlDia"]</th><th scope="col">@Textos["InformeNoAlDia"]</th>
+                            <th scope="col">@Textos["InformeAlDia"]</th><th scope="col">@Textos["InformeNoAlDia"]</th>
+                            <th scope="col">@Textos["InformeAlDia"]</th><th scope="col">@Textos["InformeNoAlDia"]</th>
+                        </tr>
+                    </thead>
+                    @foreach (var centro in _informe.Centros)
+                    {
+                        var clavesEmpresas = new ClavesDeHermanos();
+                        <tbody @key="claves.De(centro.CentroId)">
+                            <tr><th scope="rowgroup" colspan="7">@(string.IsNullOrWhiteSpace(centro.Centro) ? Textos["CentroNoDisponible"].Value : centro.Centro)</th></tr>
+                            @foreach (var empresa in centro.EmpresasContratistas)
+                            {
+                                <tr @key="clavesEmpresas.De(empresa.EmpresaContratistaId)">
+                                    <th scope="row">@(string.IsNullOrWhiteSpace(empresa.EmpresaContratista) ? Textos["EmpresaNoDisponible"].Value : empresa.EmpresaContratista)</th>
+                                    @Celdas(empresa.Recuento)
+                                </tr>
+                            }
+                            <tr><th scope="row">@Textos["InformeTotalCentro"]</th>@Celdas(centro.Total)</tr>
+                        </tbody>
+                    }
+                    <tfoot><tr><th scope="row">@Textos["InformeTotalGeneral"]</th>@Celdas(_informe.Total)</tr></tfoot>
+                </table>
+            </div>
+        }
+    }
+</section>
+
+@code {
+    private InformeCumplimientoInboundDto? _informe;
+    private bool _abierto;
+    private bool _cargando;
+    private bool _error;
+
+    private static RenderFragment Celdas(RecuentoCumplimientoInbound recuento) => @<text>
+        <td>@recuento.RequisitosEmpresaAlDia</td><td>@recuento.RequisitosEmpresaNoAlDia</td>
+        <td>@recuento.RequisitosTrabajadorAlDia</td><td>@recuento.RequisitosTrabajadorNoAlDia</td>
+        <td>@recuento.TotalAlDia</td><td>@recuento.TotalNoAlDia</td>
+    </text>;
+
+    private async Task AlternarAsync()
+    {
+        _abierto = !_abierto;
+        if (_abierto) await CargarAsync();
+    }
+
+    private async Task CargarAsync()
+    {
+        _cargando = true;
+        _error = false;
+        _informe = null;
+        try
+        {
+            _informe = await Mediator.Send(new ObtenerInformeCumplimientoInboundQuery());
+        }
+        catch (Exception)
+        {
+            _error = true;
+        }
+        finally
+        {
+            _cargando = false;
+        }
+    }
+}

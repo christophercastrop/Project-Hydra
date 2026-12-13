@@ -1215,4 +1215,148 @@
   <data name="CredErrorSinPermiso" xml:space="preserve">
     <value>No tienes permiso para esta acción de Valida en esta organización.</value>
   </data>
+  <data name="InformeTitulo" xml:space="preserve">
+    <value>Cumplimiento documental actual</value>
+  </data>
+  <data name="InformeVer" xml:space="preserve">
+    <value>Ver informe de cumplimiento</value>
+  </data>
+  <data name="InformeOcultar" xml:space="preserve">
+    <value>Ocultar informe de cumplimiento</value>
+  </data>
+  <data name="InformePoblacion" xml:space="preserve">
+    <value>Se cuentan los requisitos de cada Empresa contratista y los de los Trabajadores con evidencias y una asignación confirmada y vigente en el contrato. Los días cerrados no se recalculan y pueden no coincidir con este informe.</value>
+  </data>
+  <data name="InformeError" xml:space="preserve">
+    <value>No se ha podido leer el informe de cumplimiento.</value>
+  </data>
+  <data name="InformeReintentar" xml:space="preserve">
+    <value>Volver a cargar el informe</value>
+  </data>
+  <data name="InformeNoDisponible" xml:space="preserve">
+    <value>Informe de cumplimiento no disponible</value>
+  </data>
+  <data name="InformeSinLinea" xml:space="preserve">
+    <value>Se necesita una línea de Valida vigente para comprobar las asignaciones de Trabajadores.</value>
+  </data>
+  <data name="InformeVacio" xml:space="preserve">
+    <value>No hay Centros con contratos de acceso que contar hoy.</value>
+  </data>
+  <data name="InformeEmpresa" xml:space="preserve">
+    <value>Empresa contratista</value>
+  </data>
+  <data name="InformeDeEmpresa" xml:space="preserve">
+    <value>Requisitos de Empresa</value>
+  </data>
+  <data name="InformeDeTrabajador" xml:space="preserve">
+    <value>Requisitos de Trabajador</value>
+  </data>
+  <data name="InformeTotal" xml:space="preserve">
+    <value>Total de requisitos</value>
+  </data>
+  <data name="InformeAlDia" xml:space="preserve">
+    <value>Al día</value>
+  </data>
+  <data name="InformeNoAlDia" xml:space="preserve">
+    <value>No al día</value>
+  </data>
+  <data name="InformeTotalCentro" xml:space="preserve">
+    <value>Total del Centro</value>
+  </data>
+  <data name="InformeTotalGeneral" xml:space="preserve">
+    <value>Total general</value>
+  </data>
+  <data name="HistorialTitulo" xml:space="preserve">
+    <value>Historial de cumplimiento del contrato</value>
+  </data>
+  <data name="HistorialAviso" xml:space="preserve">
+    <value>Cada Participación conserva la valoración del contrato completo. El último estado registrado en un día cerrado no se recalcula y puede no coincidir con el informe actual, que solo cuenta a los Trabajadores confirmados con asignación vigente.</value>
+  </data>
+  <data name="HistorialAbrir" xml:space="preserve">
+    <value>Abrir consulta del historial</value>
+  </data>
+  <data name="HistorialParticipacion" xml:space="preserve">
+    <value>Participación en el contrato</value>
+  </data>
+  <data name="HistorialActiva" xml:space="preserve">
+    <value>{0}. {1} · Activa desde el {2}</value>
+  </data>
+  <data name="HistorialRetirada" xml:space="preserve">
+    <value>{0}. {1} · Retirada, alta el {2}</value>
+  </data>
+  <data name="HistorialSujeto" xml:space="preserve">
+    <value>Empresa o Trabajador</value>
+  </data>
+  <data name="HistorialEmpresa" xml:space="preserve">
+    <value>Requisito de Empresa</value>
+  </data>
+  <data name="HistorialOtroTrabajador" xml:space="preserve">
+    <value>Otro Trabajador por identificador</value>
+  </data>
+  <data name="HistorialIdTrabajador" xml:space="preserve">
+    <value>Identificador del Trabajador de origen</value>
+  </data>
+  <data name="HistorialTipo" xml:space="preserve">
+    <value>Tipo de documento</value>
+  </data>
+  <data name="HistorialElegirTipo" xml:space="preserve">
+    <value>Elige un tipo de documento</value>
+  </data>
+  <data name="HistorialOtroTipo" xml:space="preserve">
+    <value>Otro tipo de documento por identificador</value>
+  </data>
+  <data name="HistorialIdTipo" xml:space="preserve">
+    <value>Identificador del tipo de documento</value>
+  </data>
+  <data name="HistorialIdInvalido" xml:space="preserve">
+    <value>Introduce un identificador válido y distinto de cero.</value>
+  </data>
+  <data name="HistorialFecha" xml:space="preserve">
+    <value>Fecha de consulta</value>
+  </data>
+  <data name="HistorialFuturo" xml:space="preserve">
+    <value>El historial no incluye días futuros. Elige hoy o un día anterior.</value>
+  </data>
+  <data name="HistorialConsultar" xml:space="preserve">
+    <value>Consultar cumplimiento</value>
+  </data>
+  <data name="HistorialErrorAcceso" xml:space="preserve">
+    <value>No se ha podido comprobar la disponibilidad del historial.</value>
+  </data>
+  <data name="HistorialErrorTipos" xml:space="preserve">
+    <value>No se han podido leer los tipos de documento. Vuelve a abrir la consulta.</value>
+  </data>
+  <data name="HistorialError" xml:space="preserve">
+    <value>No se ha podido leer el historial. Vuelve a consultar el cumplimiento.</value>
+  </data>
+  <data name="HistorialSinDatos" xml:space="preserve">
+    <value>No hay datos disponibles para esta consulta en ese día. No se puede determinar si se cumplía el requisito.</value>
+  </data>
+  <data name="HistorialResultado" xml:space="preserve">
+    <value>Estado del requisito el {0} · {1}</value>
+  </data>
+  <data name="HistorialApto" xml:space="preserve">
+    <value>Apto</value>
+  </data>
+  <data name="HistorialNoApto" xml:space="preserve">
+    <value>No apto</value>
+  </data>
+  <data name="HistorialTolerancia" xml:space="preserve">
+    <value>En tolerancia</value>
+  </data>
+  <data name="HistorialSinDocumento" xml:space="preserve">
+    <value>Sin documento validado.</value>
+  </data>
+  <data name="HistorialVencido" xml:space="preserve">
+    <value>Documento vencido.</value>
+  </data>
+  <data name="HistorialSinFecha" xml:space="preserve">
+    <value>Falta la fecha de vencimiento.</value>
+  </data>
+  <data name="HistorialNoAcreditado" xml:space="preserve">
+    <value>Requisito sin acreditar.</value>
+  </data>
+  <data name="HistorialVencimiento" xml:space="preserve">
+    <value>Vencimiento el {0}</value>
+  </data>
 </root>
