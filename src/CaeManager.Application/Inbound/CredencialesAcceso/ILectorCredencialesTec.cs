@@ -7,7 +7,8 @@ namespace CaeManager.Application.Inbound.CredencialesAcceso;
 /// acceso que pasan el gate D10 y en los que el Trabajador tiene evidencia y una Asignación individual confirmada y vigente
 /// para ese contrato y su Centro (migración <c>AnadeAsignacionConfirmadaParaTce</c>). El contrato cuenta como en la aptitud:
 /// <c>Activo</c>, ya empezado y sin pasar su fin contratado ni su cierre real; uno Finalizado no da acceso ningún día
-/// (migración <c>AlineaCierreRealLecturasInboundConAptitud</c>). No recibe ningún Tenant: lo pone el
+/// (migración <c>AlineaCierreRealLecturasInboundConAptitud</c>). Un Centro de Trabajo de baja no sale aunque su contrato siga
+/// vigente (migración <c>ExcluyeCentrosDeBajaDelCarneTec</c>). No recibe ningún Tenant: lo pone el
 /// contexto firmado. No firma: el token lo firma <see cref="IFirmanteCredencialAcceso"/> con lo que devuelve.
 /// </summary>
 public interface ILectorCredencialesTec

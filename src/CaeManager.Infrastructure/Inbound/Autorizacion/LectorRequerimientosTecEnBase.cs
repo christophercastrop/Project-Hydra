@@ -25,7 +25,7 @@ public class LectorRequerimientosTecEnBase(CaeManagerDbContext dbContext) : ILec
 
         // La subida espera el bloqueo en READ COMMITTED. Solo después de esa espera se toma la foto
         // de las tres lecturas, sin soltar el bloqueo ni adelantar la instantánea al inicio de la escritura.
-        await using var independiente = dbContext.CrearLecturaDeSubida();
+        var independiente = dbContext.LecturaDeSubida;
         var instantanea = independiente ?? dbContext;
         var lector = independiente is null ? this : new LectorRequerimientosTecEnBase(independiente);
         return await InstantaneaDeLectura.EjecutarEstrictaAsync(instantanea, async ct =>
