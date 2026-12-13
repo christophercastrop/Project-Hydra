@@ -117,16 +117,18 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
 
         var hoy = DiaDeNegocio.Hoy();
         var centroIds = await ValoracionCumplimientoInbound.CentrosDelInformeAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
-        if (centroIds.Count == 0)
-            return InformeCumplimientoInboundDto.Vacio;
+        var datos = await ValoracionCumplimientoInbound.CargarCentrosAsync(
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
+            soloTrabajadoresConfirmados: true, cancellationToken);
 
         var porCentro = new List<(Guid CentroId, Dictionary<Guid, RecuentoCumplimientoInbound> PorEmpresa)>();
-        foreach (var centroId in centroIds)
+        foreach (var centro in datos)
         {
-            var porEmpresa = await RecontarCentroAsync(centroId, hoy, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            var porEmpresa = RecontarCentro(centro, hoy);
             // Un Centro sin ningún contrato visible para el actor no aparece (ni su nombre).
             if (porEmpresa.Count > 0)
-                porCentro.Add((centroId, porEmpresa));
+                porCentro.Add((centro.CentroId, porEmpresa));
         }
 
         if (porCentro.Count == 0)
@@ -165,12 +167,10 @@ public class ObtenerInformeCumplimientoInboundQueryHandler(
     /// El recuento por Empresa contratista de los contratos que cuentan en el Centro y que el actor ve. Qué es al día lo decide el
     /// valorador (<see cref="ValoracionCumplimientoInbound.AlDia"/>); aquí solo se cuenta.
     /// </summary>
-    private async Task<Dictionary<Guid, RecuentoCumplimientoInbound>> RecontarCentroAsync(
-        Guid centroId, DateOnly hoy, CancellationToken cancellationToken)
+    private static Dictionary<Guid, RecuentoCumplimientoInbound> RecontarCentro(
+        ValoracionCumplimientoInbound.DatosCentro centro, DateOnly hoy)
     {
-        var participaciones = await ValoracionCumplimientoInbound.ValorarPorParticipacionAsync(
-            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy,
-            soloTrabajadoresConfirmados: true, cancellationToken);
+        var participaciones = ValoracionCumplimientoInbound.ValorarPorParticipacion(centro, hoy);
         var porEmpresa = new Dictionary<Guid, RecuentoCumplimientoInbound>();
         foreach (var (empresaContratistaId, requisitos) in participaciones)
         {

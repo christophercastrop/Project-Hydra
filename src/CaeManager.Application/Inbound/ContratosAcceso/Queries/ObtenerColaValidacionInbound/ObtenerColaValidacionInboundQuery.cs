@@ -6,6 +6,7 @@ using CaeManager.Application.Inbound.ContratosAcceso.EvidenciasInbound;
 using CaeManager.Application.Inbound.ContratosAcceso.LecturaInbound;
 using CaeManager.Application.Tenants.Encargo;
 using CaeManager.Application.TiposDocumento;
+using CaeManager.Domain.Common;
 using CaeManager.Domain.Documentos;
 using CaeManager.Domain.Inbound.EvidenciasInbound;
 using MediatR;
@@ -17,7 +18,7 @@ namespace CaeManager.Application.Inbound.ContratosAcceso.Queries.ObtenerColaVali
 /// La cola «Documentos por validar» del Gestor CAE del Tenant TCE en la demo mínima (DECISION_LOG 2026-11-17, opción b),
 /// hasta que B-21 traiga el índice de pendientes y la cola paginada. El universo es el mismo que ya define la lectura Inbound,
 /// sin un segundo criterio: por cada contrato de acceso que el usuario puede validar (<see cref="LecturaInboundAutoridad"/>)
-/// y con autorización vigente hoy, los Documentos autorizados (<see cref="ILectorDocumentosInbound.DocumentosAutorizadosAsync"/>)
+/// y con autorización vigente hoy, los Documentos autorizados por el listado agrupado de <see cref="ILectorDocumentosInbound"/>
 /// que todavía no tienen evidencia en ese contrato, en ningún estado, ni un veredicto previo en su ventana de Deshacer
 /// (B-22). Cada listado deja su traza en el Tenant de la Empresa
 /// contratista, como cualquier lectura Inbound.
@@ -84,8 +85,14 @@ public class ObtenerColaValidacionInboundQueryHandler(
         // LecturaInboundAutoridad.PuedeLeerAsync resuelta en la consulta para todos los contratos a la vez (H-5).
         var legibles = await LecturaInboundAutoridad.LegiblesAsync(
             contratosContext.ContratosAcceso.Where(c => c.TenantContratistaId != null), alcanceDatos, currentUser, cancellationToken);
-        var contratos = await legibles
-            .Select(c => new { c.Id, c.TenantId, c.CentroId, c.EmpresaContratistaId })
+        var contratos = await legibles.AsNoTracking()
+            .Select(c => new
+            {
+                c.Id,
+                c.TenantId,
+                c.CentroId,
+                Participaciones = c.Participaciones.Where(p => p.TenantContratistaId == c.TenantContratistaId).ToList()
+            })
             .ToListAsync(cancellationToken);
         if (contratos.Count == 0)
             return [];
@@ -103,9 +110,8 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 .Where(nombre => nombre.Count() == 1)
                 .ToDictionary(nombre => nombre.Key, nombre => nombre.Single(), StringComparer.OrdinalIgnoreCase));
 
-        // Lo del Tenant actual se lee una vez para todos los contratos legibles (H-5): las evidencias ya registradas, las
-        // Empresas contratistas y los Centros. Solo la lectura del otro Tenant (autorización y Documentos) sigue contrato a
-        // contrato, porque cada una deja su traza en el Tenant de la Empresa contratista.
+        // El lector comprueba las autorizaciones y lista los originales en dos consultas para todos los contratos
+        // legibles. Cada listado concedido deja su traza en el Tenant propietario, incluso sin pendientes.
         var contratoIds = contratos.Select(c => c.Id).ToList();
         // B-22: un par con un veredicto previo en ventana ya está decidido y no admite otro veredicto (EnVentana) hasta que se
         // deshaga, se materialice o se descarte; no vuelve a la cola mientras tanto. Las evidencias y los veredictos en ventana
@@ -121,7 +127,16 @@ public class ObtenerColaValidacionInboundQueryHandler(
                 .ToListAsync(cancellationToken))
             .ToLookup(e => e.ContratoAccesoId, e => e.DocumentoOrigenId);
 
-        var empresaIds = contratos.Select(c => c.EmpresaContratistaId).Distinct().ToList();
+        // SQL autoriza por Tenant TEC distinto. Para presentar la Empresa contratista, todas sus Participaciones
+        // vigentes (D3) deben identificar la misma Empresa. Sin acuerdo se conserva cada original sin nombrarla.
+        var hoy = DiaDeNegocio.Hoy();
+        var empresaPorContrato = contratos.ToDictionary(c => c.Id, c =>
+        {
+            var vigentes = c.Participaciones.Where(p => p.VigenteEn(hoy))
+                .Select(p => p.EmpresaContratistaId).Distinct().ToArray();
+            return vigentes is [var unica] ? (Guid?)unica : null;
+        });
+        var empresaIds = empresaPorContrato.Values.OfType<Guid>().Distinct().ToList();
         var presentables = await EmpresasContratistasInbound.ParaPresentacionAsync(
             empresasContext.Empresas, alcanceDatos, currentUser, cancellationToken);
         var empresas = (await presentables
@@ -140,17 +155,14 @@ public class ObtenerColaValidacionInboundQueryHandler(
         var lecturaLote = actorAuditoria is not null && acreditacion is not null && !await GuardaD12.HayImpersonacionAsync(actorAuditoria)
             ? acreditacion : null;
         var candidatos = new List<(int Fila, ElementoLoteValidacionInbound Elemento, AcreditacionLoteInbound Datos)>();
+        var porContrato = await lector.DocumentosAutorizadosAsync(contratoIds, cancellationToken);
         foreach (var contrato in contratos)
         {
-            if (await lector.AutorizacionDelContratoAsync(contrato.Id, cancellationToken) is not { VigenteHoy: true })
-                continue;
-
-            var documentos = await lector.DocumentosAutorizadosAsync(contrato.Id, cancellationToken);
-            if (documentos.Count == 0)
+            if (!porContrato.TryGetValue(contrato.Id, out var documentos) || documentos.Count == 0)
                 continue;
 
             var conVeredicto = conVeredictoPorContrato[contrato.Id].ToHashSet();
-            var empresa = empresas.GetValueOrDefault(contrato.EmpresaContratistaId);
+            var empresa = empresaPorContrato[contrato.Id] is { } id ? empresas.GetValueOrDefault(id) : null;
             var centro = centros.GetValueOrDefault(contrato.CentroId);
 
             foreach (var documento in documentos.Where(d => !conVeredicto.Contains(d.DocumentoId)))

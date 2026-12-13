@@ -120,11 +120,12 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(null)]
-    [InlineData(EstadoProductoContratado.Finalizado)]
-    [InlineData(EstadoProductoContratado.Vigente)]
+    [InlineData(null, false)]
+    [InlineData(EstadoProductoContratado.Finalizado, false)]
+    [InlineData(EstadoProductoContratado.Vigente, false)]
+    [InlineData(EstadoProductoContratado.Vigente, true)]
     public async Task El_alta_directa_del_contrato_de_acceso_solo_escribe_con_linea_Inbound_vigente(
-        EstadoProductoContratado? estadoLinea)
+        EstadoProductoContratado? estadoLinea, bool perderRespuestaDelCommit)
     {
         var hoy = DiaDeNegocio.Hoy();
         var clienteEmpresarial = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
@@ -142,7 +143,17 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
 
         var alta = new CrearContratoAccesoCommand(clienteEmpresarial.Id, centro.Id, empresaContratista.Id, hoy, null, null,
             ContactoNombre: "Ana Pérez", ContactoCorreo: "ana@example.com");
-        var resultado = await EnviarComoAdministradorAsync(_tce.Id, estadoLinea is null ? [] : [_tce.Id], alta);
+        await using var corte = perderRespuestaDelCommit
+            ? new CorteDeRespuestaDelCommit(BaseDatosPostgresDePruebas.CadenaComoRuntime(_cadena))
+            : null;
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, estadoLinea is null ? [] : [_tce.Id], alta, corte: corte);
+        if (corte is not null)
+        {
+            corte.RespuestaDescartada.Should().BeTrue();
+            corte.FalloDeTransporte.Should().BeTrue();
+            corte.CommitObservado.Should().BeFalse();
+            corte.IntentosDeConfirmacion.Should().Be(1);
+        }
 
         await using var lectura = ContextoDeSiembra(_tce.Id);
         if (estadoLinea != EstadoProductoContratado.Vigente)
@@ -161,10 +172,88 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         (contrato.Id, contrato.TenantId, contrato.CentroId).Should().Be((resultado.Valor, _tce.Id, centro.Id));
         var participacion = await lectura.ParticipacionesContratoAcceso.IgnoreQueryFilters().SingleAsync();
         (participacion.ContratoAccesoId, participacion.EmpresaContratistaId).Should().Be((contrato.Id, empresaContratista.Id));
-        (await lectura.RegistrosAuditoria.IgnoreQueryFilters().AnyAsync(r =>
-            r.EntidadTipo == nameof(ContratoAcceso) && r.EntidadId == contrato.Id && r.Accion == "Creado")).Should().BeTrue();
-        (await lectura.RegistrosAuditoria.IgnoreQueryFilters().AnyAsync(r =>
-            r.EntidadTipo == nameof(ParticipacionContratoAcceso) && r.EntidadId == participacion.Id && r.Accion == "Creado")).Should().BeTrue();
+        (await lectura.RegistrosAuditoria.IgnoreQueryFilters().CountAsync(r =>
+            r.EntidadTipo == nameof(ContratoAcceso) && r.EntidadId == contrato.Id && r.Accion == "Creado")).Should().Be(1);
+        (await lectura.RegistrosAuditoria.IgnoreQueryFilters().CountAsync(r =>
+            r.EntidadTipo == nameof(ParticipacionContratoAcceso) && r.EntidadId == participacion.Id && r.Accion == "Creado")).Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task El_alta_agrupada_confirma_o_deshace_contratos_participaciones_y_auditoria(bool conLinea, bool bajaDelSegundo)
+    {
+        var titularDelCentro = Empresa.CrearComoCliente("Cliente empresarial del Centro", "B10380186", false, null, null);
+        var empresaContratista = Empresa.CrearComoContraparte("Montajes Moncayo S.L.", "B10380194");
+        var centros = new[]
+        {
+            new Centro(titularDelCentro.Id, titularDelCentro.Id, "Nave norte"),
+            new Centro(titularDelCentro.Id, titularDelCentro.Id, "Nave sur"),
+        }.OrderBy(c => c.Id).ToArray();
+        await using (var contexto = ContextoDeSiembra(_tce.Id))
+        {
+            contexto.Empresas.AddRange(titularDelCentro, empresaContratista);
+            contexto.Centros.AddRange(centros);
+            await contexto.SaveChangesAsync();
+            if (bajaDelSegundo)
+            {
+                centros[1].MarcarComoEliminado(_administrador);
+                await contexto.SaveChangesAsync();
+            }
+        }
+        if (conLinea)
+            await SembrarLineaAsync(_tce.Id, dadaDeBaja: false);
+
+        // El segundo en orden de escritura va primero en la selección. Su baja debe revertir el primer SaveChanges.
+        var primero = new CrearContratoAccesoCommand(titularDelCentro.Id, centros[1].Id, empresaContratista.Id,
+            DiaDeNegocio.Hoy(), null, null, ContactoNombre: "Ana Pérez", ContactoCorreo: "ana@example.com");
+        var alta = new CrearContratosAccesoCommand(primero, [centros[0].Id]);
+        var guardadosEnTransaccion = new HashSet<Guid>();
+        var resultado = await EnviarComoAdministradorAsync(_tce.Id, conLinea ? [_tce.Id] : [], alta, contexto =>
+        {
+            if (contexto.Database.CurrentTransaction is not null)
+                guardadosEnTransaccion.UnionWith(contexto.ContratosAcceso.Local.Select(c => c.CentroId));
+        });
+
+        await using var lectura = ContextoDeSiembra(_tce.Id);
+        var contratos = await lectura.ContratosAcceso.IgnoreQueryFilters().ToListAsync();
+        var participaciones = await lectura.ParticipacionesContratoAcceso.IgnoreQueryFilters().ToListAsync();
+        var auditoria = await lectura.RegistrosAuditoria.IgnoreQueryFilters()
+            .Where(r => r.EntidadTipo == nameof(ContratoAcceso) || r.EntidadTipo == nameof(ParticipacionContratoAcceso))
+            .ToListAsync();
+        if (!conLinea || bajaDelSegundo)
+        {
+            resultado.EsFallido.Should().BeTrue();
+            if (!conLinea)
+            {
+                resultado.Error.Codigo.Should().Be(ErroresPuertaLineaInbound.SinLineaInbound.Codigo);
+                guardadosEnTransaccion.Should().BeEmpty();
+            }
+            else
+            {
+                CrearContratosAccesoCommand.IndiceDelFallo(resultado.Error).Should().Be(0);
+                guardadosEnTransaccion.Should().ContainSingle("la prueba debe observar el primer guardado antes de la reversión")
+                    .Which.Should().Be(centros[0].Id);
+            }
+            contratos.Should().BeEmpty();
+            participaciones.Should().BeEmpty();
+            auditoria.Should().BeEmpty();
+            return;
+        }
+
+        resultado.Valor.Should().Be(2);
+        guardadosEnTransaccion.Should().BeEquivalentTo(alta.CentroIds);
+        contratos.Select(c => c.CentroId).Should().BeEquivalentTo(alta.CentroIds);
+        participaciones.Select(p => p.ContratoAccesoId).Should().BeEquivalentTo(contratos.Select(c => c.Id));
+        foreach (var contrato in contratos)
+        {
+            contrato.TenantId.Should().Be(_tce.Id);
+            var participacion = participaciones.Single(p => p.ContratoAccesoId == contrato.Id);
+            participacion.EmpresaContratistaId.Should().Be(empresaContratista.Id);
+            auditoria.Should().ContainSingle(r => r.EntidadId == contrato.Id && r.Accion == "Creado");
+            auditoria.Should().ContainSingle(r => r.EntidadId == participacion.Id && r.Accion == "Creado");
+        }
     }
 
     private Task<Result> EnviarComoAdministradorAsync(Guid tenantId, Guid[] beneficiariosVisibles) =>
@@ -172,11 +261,14 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
             new CambiarInterruptorCadenaInboundCommand(CadenaInbound.DocumentoCaducado, ModoCadena.Activa, VersionEsperada: 0));
 
     private async Task<TRespuesta> EnviarComoAdministradorAsync<TRespuesta>(
-        Guid tenantId, Guid[] beneficiariosVisibles, IRequest<TRespuesta> comando)
+        Guid tenantId, Guid[] beneficiariosVisibles, IRequest<TRespuesta> comando, Action<CaeManagerDbContext>? alGuardar = null,
+        CorteDeRespuestaDelCommit? corte = null)
     {
-        await using var servicios = ComponerAplicacion(tenantId);
+        await using var servicios = ComponerAplicacion(tenantId, corte);
         await using var ambito = servicios.CreateAsyncScope();
         var contexto = Assert.IsType<CaeManagerDbContext>(ambito.ServiceProvider.GetRequiredService<ILineaInboundQueryContext>());
+        if (corte is not null)
+            contexto.Database.SetConnectionString(corte.Cadena);
         // Mantenemos abierta la conexión de la puerta hasta que termine el comando.
         await contexto.Database.OpenConnectionAsync();
         (await contexto.Database.SqlQueryRaw<string>(
@@ -194,6 +286,8 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
             """SELECT "TenantId" AS "Value" FROM public."ProductosContratados" """).ToListAsync())
             .Should().BeEquivalentTo(beneficiariosVisibles);
 
+        if (alGuardar is not null)
+            contexto.SavedChanges += (_, _) => alGuardar(contexto);
         return await ambito.ServiceProvider.GetRequiredService<ISender>().Send(comando);
     }
 
@@ -204,7 +298,7 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
     /// de la sesión (Administrador con el papel de Tenant de origen), el Tenant actual, el actor de auditoría y el acceso
     /// a los datos del Tenant completo.
     /// </summary>
-    private ServiceProvider ComponerAplicacion(Guid tenantId)
+    private ServiceProvider ComponerAplicacion(Guid tenantId, CorteDeRespuestaDelCommit? corte)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -217,6 +311,8 @@ public class PuertaLineaInboundBajoRuntimeTests : IAsyncLifetime
         });
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration, builder.Environment);
+        if (corte is not null)
+            builder.Services.ConfigureDbContext<CaeManagerDbContext>(opciones => opciones.AddInterceptors(corte));
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddScoped<IClienteActivoSeleccionado, SinTenantSeleccionado>();

@@ -114,6 +114,7 @@ CrearCentroCommand	cerrado-behavior
 CrearClienteCommand	cerrado-behavior
 CrearClienteDeleganteCommand	cerrado-handler	por el Tenant de origen del Operador CAE que da el alta (EP-4); el Tenant nuevo nace sin el marcador
 CrearContratoAccesoCommand	no-aplica
+CrearContratosAccesoCommand	no-aplica
 CrearDelegacionTenantCommand	cerrado-behavior	por el Tenant beneficiario en el behavior y por el Tenant de origen del Operador CAE (TenantConsultoraId) en el handler (EP-4)
 CrearDocumentoCommand	no-aplica
 CrearDocumentosDesdeDivisionCommand	no-aplica

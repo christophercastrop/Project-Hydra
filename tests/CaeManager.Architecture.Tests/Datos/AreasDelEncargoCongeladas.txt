@@ -125,6 +125,7 @@ CrearCentroCommand	Centros
 CrearClienteCommand	Clientes
 CrearClienteDeleganteCommand	Tenants
 CrearContratoAccesoCommand	ContratosAcceso
+CrearContratosAccesoCommand	ContratosAcceso
 CrearDelegacionTenantCommand	Tenants
 CrearDocumentoCommand	Documentos
 CrearDocumentosDesdeDivisionCommand	HerramientasPdf
