@@ -28,6 +28,12 @@ public record ObtenerContratosAccesoQuery(
 
     /// <summary>Plantillas visibles del listado de requisitos para las que se consulta el uso.</summary>
     public IReadOnlyCollection<PlantillaRequisitosResumenDto>? Plantillas { get; init; }
+
+    /// <summary>Para ordenar, filtrar y contar antes de paginar. Omite las Participaciones de Empresa.</summary>
+    public bool SoloIndice { get; init; }
+
+    /// <summary>Contratos de la página ya ordenada por la pantalla. No amplía la Asignación de Cartera.</summary>
+    public IReadOnlyList<Guid>? IdsPagina { get; init; }
 }
 
 /// <summary>
@@ -69,9 +75,12 @@ public class ObtenerContratosAccesoQueryHandler(
                 && (c.Estado == EstadoContratoAcceso.Activo || c.Estado == EstadoContratoAcceso.Suspendido));
         }
 
-        // ContratoAccesoDto.Desde necesita las participaciones cargadas; la navegación no tiene AutoInclude.
+        if (request.IdsPagina is { } ids)
+            consulta = consulta.AsNoTracking().Where(c => ids.Contains(c.Id));
+
+        // El índice no debe arrastrar participaciones rastreadas de páginas anteriores del circuito.
+        consulta = request.SoloIndice ? consulta.AsNoTracking() : consulta.Include(c => c.Participaciones);
         var contratos = await consulta
-            .Include(c => c.Participaciones)
             .OrderByDescending(c => c.FechaInicio).ThenBy(c => c.Id)
             .ToListAsync(cancellationToken);
 
@@ -83,7 +92,7 @@ public class ObtenerContratosAccesoQueryHandler(
 
         return contratos.Select(c =>
         {
-            var dto = ContratoAccesoDto.Desde(c, hoy, conNotaInterna);
+            var dto = ContratoAccesoDto.Desde(c, hoy, conNotaInterna, incluirParticipaciones: !request.SoloIndice);
             return usos is null ? dto : dto with { PlantillaIds = usos[c.Id] };
         }).ToList();
     }
