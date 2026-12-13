@@ -4,6 +4,7 @@ using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.DarConsentim
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RestablecerLecturaTenantTce;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarConsentimientoLectura;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Commands.RevocarLecturaTenantTce;
+using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec;
 using CaeManager.Application.Inbound.ConsentimientoLectura.Queries.ObtenerQuienLee;
 using CaeManager.Domain.Common;
 using CaeManager.Web.Features.Inbound.TenantTec.Recursos;
@@ -62,8 +63,13 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
             consentimiento?.ConsentimientoId,
             consentimiento?.OtorgadoEnUtc);
 
-        // La confirmación sigue distinguiendo al Tenant TCE aunque su lectura pase al grupo de revocadas.
-        var anonimas = panorama.TenantsTce.Where(t => t.Nombre is null).ToList();
+        var asignaciones = panorama.TieneCuentaPropiaAdministradora && panorama.TenantsTce.Count > 0
+            ? await mediator.Send(new ObtenerAsignacionesSinContratoVisibleTecQuery(), ct)
+            : Array.Empty<AsignacionSinContratoVisibleTecDto>();
+        var porTenantTce = asignaciones.ToLookup(a => a.TenantTceId);
+
+        // En el bloque de retirada solo identificamos al Tenant TCE por datos propios, incluso si hay otro contrato visible.
+        var anonimas = panorama.TenantsTce.Where(t => t.Nombre is null || porTenantTce.Contains(t.TenantTceId)).ToList();
         var confirmaciones = FechasVisibles(anonimas.Select(t => t.ConfirmadaEnUtc));
         var revocaciones = FechasVisibles(anonimas.Select(t => t.RevocadaEnUtc));
         var sinNombre = anonimas
@@ -87,7 +93,13 @@ public sealed class QuienLeeTenantTecConBackend(IMediator mediator, IStringLocal
                 t.UltimaLecturaUtc is { } ultima ? new DateTimeOffset(APeninsular(ultima), TimeSpan.Zero) : null,
                 t.RevocadaEnUtc is { } revocada ? DateOnly.FromDateTime(APeninsular(revocada)) : null,
                 Traducir(t.Estado),
-                t.RevocacionId))
+                t.RevocacionId)
+            {
+                RotuloSinContratoVisible = sinNombre.GetValueOrDefault(t.TenantTceId, string.Empty),
+                AsignacionesSinContratoVisible = porTenantTce[t.TenantTceId]
+                    .Select(a => new AsignacionTec(a.AsignacionId, a.Trabajador, null, string.Empty, false, a.Confirmada))
+                    .ToList(),
+            })
             .ToList();
 
         return new PanoramaLecturaTec(autorizacion, clientes, panorama.TieneCuentaPropiaAdministradora,

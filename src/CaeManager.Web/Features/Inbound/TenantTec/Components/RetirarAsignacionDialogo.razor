@@ -26,7 +26,14 @@
                             <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" /><span>@Aviso</span>
                         </div>
                     }
-                    @if (asignacion.Confirmada)
+                    @if (Detalle is null)
+                    {
+                        <div class="ra-aviso ra-aviso-advertencia" role="alert">
+                            <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" />
+                            <span>@Textos["RaSinContratoVisible"] @Textos["RaReasignacion"]</span>
+                        </div>
+                    }
+                    else if (asignacion.Confirmada)
                     {
                         <div class="ra-aviso ra-aviso-advertencia" role="alert" data-retirar-confirmada>
                             <Icono Nombre="advertencia" Tamano="TamanoIcono.Medio" />
@@ -40,10 +47,13 @@
                         </div>
                     }
                     <dl class="ra-datos">
-                        <dt>@Textos["RaDatoContrato"]</dt><dd>@Detalle.Centro</dd>
-                        @if (asignacion.Confirmada)
+                        @if (Detalle is not null)
                         {
-                            <dt>@Textos["McDatoCliente"]</dt><dd>@Detalle.Cliente</dd>
+                            <dt>@Textos["RaDatoContrato"]</dt><dd>@Detalle.Centro</dd>
+                        }
+                        @if (Detalle is null || asignacion.Confirmada)
+                        {
+                            <dt>@Textos["McDatoCliente"]</dt><dd>@(Detalle?.Cliente ?? RotuloSinContratoVisible)</dd>
                         }
                     </dl>
                 </div>
@@ -66,7 +76,8 @@
     /// <summary>La asignación que se va a retirar; sin ella el diálogo no se pinta.</summary>
     [Parameter] public AsignacionTec? Asignacion { get; set; }
 
-    [Parameter, EditorRequired] public DetalleContratoTec Detalle { get; set; } = default!;
+    [Parameter] public DetalleContratoTec? Detalle { get; set; }
+    [Parameter] public string? RotuloSinContratoVisible { get; set; }
 
     /// <summary>Mientras el Command trabaja: el cuerpo pasa a «Retirando la asignación…», los dos botones se bloquean y no hay cierre.</summary>
     [Parameter] public bool EnProgreso { get; set; }

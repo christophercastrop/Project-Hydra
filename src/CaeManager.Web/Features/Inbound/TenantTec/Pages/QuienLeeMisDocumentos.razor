@@ -146,6 +146,10 @@
             @* Confirmar a un Cliente «sin confirmar» se hace en «Contratos de acceso», que todavía no tiene entrada de menú. *@
             <p><a href="/inbound/mis-contratos-acceso" data-enlace-contratos>@Textos["McEnlace"]</a></p>
         }
+        @if (_panorama.TieneCuentaPropiaAdministradora && _panorama.Clientes.Any(c => c.AsignacionesSinContratoVisible.Count > 0))
+        {
+            <AsignacionesSinContratoVisible Clientes="_panorama.Clientes" AlTerminar="TrasRetiradaAsync" />
+        }
     }
 
     @if (_errorAccion is not null && _dialogoAutorizacion is null && _lecturaPendiente is null && _consentimientoARevocar is null)
@@ -282,6 +286,13 @@
         .ToList();
 
     protected override Task OnInitializedAsync() => CargarAsync();
+
+    private async Task TrasRetiradaAsync(string? error)
+    {
+        _errorAccion = error;
+        _confirmacion = null;
+        await CargarAsync();
+    }
 
     private async Task CargarAsync(bool trasConcesion = false)
     {

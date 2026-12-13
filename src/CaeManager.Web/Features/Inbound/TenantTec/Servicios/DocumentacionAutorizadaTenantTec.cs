@@ -56,7 +56,11 @@ public sealed record LecturaClienteTec(
     DateTimeOffset? UltimaLectura,
     DateOnly? RevocadoEl,
     EstadoLecturaClienteTec Estado,
-    Guid? RevocacionId = null);
+    Guid? RevocacionId = null)
+{
+    public IReadOnlyList<AsignacionTec> AsignacionesSinContratoVisible { get; init; } = [];
+    public string RotuloSinContratoVisible { get; init; } = string.Empty;
+}
 
 public sealed record PanoramaLecturaTec(
     AutorizacionUnicaTec Autorizacion, IReadOnlyList<LecturaClienteTec> Clientes, bool TieneCuentaPropiaAdministradora,

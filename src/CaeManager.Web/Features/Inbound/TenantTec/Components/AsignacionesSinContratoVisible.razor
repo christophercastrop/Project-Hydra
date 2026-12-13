@@ -1,0 +1,120 @@
+@using CaeManager.Web.Features.Inbound.TenantTec.Recursos
+@using CaeManager.Web.Features.Inbound.TenantTec.Servicios
+@using Microsoft.Extensions.Localization
+@inject IStringLocalizer<TextosInboundTenantTec> Textos
+@inject IAsignacionesContratoTenantTec Asignaciones
+@inject IQuienLeeTenantTec QuienLee
+
+<section aria-labelledby="ql-asignaciones-titulo">
+    <h2 class="det-titulo" id="ql-asignaciones-titulo">@Textos["QlAsignacionesSinContrato"]</h2>
+    <p>@Textos["QlAvisoAsignaciones"]</p>
+    @foreach (var grupo in Clientes.Where(c => c.AsignacionesSinContratoVisible.Count > 0))
+    {
+        <table class="tabla-datos" @key="grupo.ClienteEmpresarialId">
+            <caption>
+                @grupo.RotuloSinContratoVisible
+                @if (grupo.RevocadoEl is not null)
+                {
+                    <Badge Tono="TonoBadge.Neutro">@Textos["QlLecturaRevocada"]</Badge>
+                }
+            </caption>
+            <thead>
+                <tr>
+                    <th scope="col">@Textos["AcColTrabajador"]</th>
+                    <th scope="col">@Textos["AcColAsignacion"]</th>
+                    <th scope="col"><span class="visually-hidden">@Textos["QlColAccion"]</span></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var fila in grupo.AsignacionesSinContratoVisible)
+                {
+                    <tr @key="fila.AsignacionId" data-asignacion="@fila.AsignacionId">
+                        <td>@fila.Trabajador</td>
+                        <td>@Textos[fila.Confirmada ? "RaSobretituloConfirmada" : "AcPendienteConfirmar"]</td>
+                        <td>
+                            <Boton Variante="VarianteBoton.Fantasma" Tamano="TamanoBoton.Pequeno" Deshabilitado="_enviando"
+                                   aria-label="@Textos["RaRetirarA", fila.Trabajador].Value"
+                                   OnClick="() => Abrir(grupo, fila)">@Textos["RaRetirarAsignacion"]</Boton>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+@if (_seleccion is { } seleccion)
+{
+    var version = _version;
+    <RetirarAsignacionDialogo Visible="true" VisibleChanged="Cerrar" Asignacion="seleccion.Fila"
+                              RotuloSinContratoVisible="@seleccion.Grupo.RotuloSinContratoVisible"
+                              EnProgreso="_enviando" Version="version" Aviso="@_aviso" OnConfirmar="() => RetirarAsync(version)" />
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<LecturaClienteTec> Clientes { get; set; } = [];
+    [Parameter, EditorRequired] public EventCallback<string?> AlTerminar { get; set; }
+
+    private (LecturaClienteTec Grupo, AsignacionTec Fila)? _seleccion;
+    private int _version;
+    private bool _enviando;
+    private string? _aviso;
+
+    private void Abrir(LecturaClienteTec grupo, AsignacionTec fila)
+    {
+        if (_enviando) return;
+        _version++;
+        _seleccion = (grupo, fila);
+        _aviso = null;
+    }
+
+    private void Cerrar(bool visible)
+    {
+        if (!visible && !_enviando) _seleccion = null;
+    }
+
+    private async Task RetirarAsync(int version)
+    {
+        if (_enviando || version != _version || _seleccion is not { } seleccion) return;
+        _enviando = true;
+        string? error;
+        try
+        {
+            // Como en la ficha, si la asignación pasó de pendiente a confirmada se pide otra confirmación.
+            var actual = await QuienLee.ObtenerAsync();
+            var grupo = actual?.Clientes.FirstOrDefault(c => c.ClienteEmpresarialId == seleccion.Grupo.ClienteEmpresarialId);
+            var fila = grupo?.AsignacionesSinContratoVisible.FirstOrDefault(a => a.AsignacionId == seleccion.Fila.AsignacionId);
+            if (actual?.TieneCuentaPropiaAdministradora != true || grupo is null || fila is null)
+                error = Textos["QlAsignacionNoDisponible"];
+            else if (fila != seleccion.Fila)
+            {
+                _version++;
+                _seleccion = (grupo, fila);
+                _aviso = Textos["RaCambioEstado"];
+                return;
+            }
+            else
+            {
+                var respuesta = await Asignaciones.RetirarAsync(fila.AsignacionId);
+                error = respuesta.Resultado switch
+                {
+                    ResultadoRetiradaTec.Hecho => null,
+                    ResultadoRetiradaTec.YaRetirada => Textos["RaYaRetirada"].Value,
+                    ResultadoRetiradaTec.NoEncontrada => Textos["RaErrNoEncontrada"].Value,
+                    ResultadoRetiradaTec.SinAutoridad => Textos["RaSoloAdministradorSinNombre"].Value,
+                    _ => respuesta.Motivo ?? Textos["RaErrFallo"].Value,
+                };
+            }
+        }
+        catch (Exception)
+        {
+            error = Textos["RaInciertoTitulo"];
+        }
+        finally
+        {
+            _enviando = false;
+        }
+        _seleccion = null;
+        await AlTerminar.InvokeAsync(error);
+    }
+}

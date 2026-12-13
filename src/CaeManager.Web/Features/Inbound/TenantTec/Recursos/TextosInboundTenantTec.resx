@@ -393,6 +393,21 @@
   <data name="QlConcedidaEl" xml:space="preserve">
     <value>El {0}</value>
   </data>
+  <data name="QlAsignacionesSinContrato" xml:space="preserve">
+    <value>Asignaciones de contratos que ya no ves</value>
+  </data>
+  <data name="QlAvisoAsignaciones" xml:space="preserve">
+    <value>Ya no ves estos contratos. Si tu Empresa vuelve a participar y la lectura está autorizada, las asignaciones confirmadas podrían volver a dar acceso a los documentos de cada Trabajador.</value>
+  </data>
+  <data name="QlLecturaRevocada" xml:space="preserve">
+    <value>Lectura revocada</value>
+  </data>
+  <data name="QlAsignacionNoDisponible" xml:space="preserve">
+    <value>La asignación ya no está disponible en esta lista. No se ha enviado la retirada.</value>
+  </data>
+  <data name="RaSinContratoVisible" xml:space="preserve">
+    <value>Si retiras esta asignación, no dará acceso a los documentos aunque tu Empresa vuelva a participar. Las demás asignaciones no cambian.</value>
+  </data>
   <data name="QlClienteSinNombre" xml:space="preserve">
     <value>Cliente sin nombre disponible</value>
   </data>
@@ -880,10 +895,10 @@
     <value>Ningún contrato de acceso coincide con la búsqueda o el filtro.</value>
   </data>
   <data name="McVacioTitulo" xml:space="preserve">
-    <value>Todavía no tienes contratos de acceso</value>
+    <value>No hay contratos de acceso visibles</value>
   </data>
   <data name="McVacioTexto" xml:space="preserve">
-    <value>Cuando un Cliente te dé de alta en un contrato de acceso, aparecerá aquí.</value>
+    <value>Aquí aparecen los contratos de acceso en los que participa tu Empresa o en los que participará más adelante.</value>
   </data>
   <data name="McErrorCargaTitulo" xml:space="preserve">
     <value>No se han podido cargar los contratos de acceso</value>

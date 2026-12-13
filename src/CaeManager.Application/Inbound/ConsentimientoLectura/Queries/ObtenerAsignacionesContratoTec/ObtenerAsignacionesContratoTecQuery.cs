@@ -54,6 +54,13 @@ public sealed record AsignacionesContratoTecDto(
 [AreaDelEncargo("AutorizacionesLectura")]
 public record ObtenerAsignacionesContratoTecQuery(Guid ContratoAccesoId) : IRequest<AsignacionesContratoTecDto?>;
 
+public sealed record AsignacionSinContratoVisibleTecDto(
+    Guid TenantTceId, Guid AsignacionId, string Trabajador, bool Confirmada);
+
+/// <summary>Asignaciones propias que el Tenant TEC puede retirar aunque ya no pueda abrir la ficha del contrato.</summary>
+[AreaDelEncargo("AutorizacionesLectura")]
+public record ObtenerAsignacionesSinContratoVisibleTecQuery : IRequest<IReadOnlyList<AsignacionSinContratoVisibleTecDto>>;
+
 /// <summary>
 /// Mismo criterio de lectura que <see cref="ObtenerQuienLeeQueryHandler"/>: la capacidad ParticipanteTec y el rol
 /// Administrador, antes de leer nada. Sin recorte por cartera: solo lee el Administrador, cuyo alcance de datos es el Tenant
@@ -62,7 +69,8 @@ public record ObtenerAsignacionesContratoTecQuery(Guid ContratoAccesoId) : IRequ
 /// contexto) y nunca puede ser del propio Tenant. Las asignaciones y los Trabajadores son filas del Tenant activo (filtro de
 /// Tenant y RLS), con el Tenant comprobado además aquí, como en <c>AsignarTrabajadorContratoAccesoCommandHandler</c>.
 /// Una asignación Rechazada no ocupa el hueco (el mismo criterio que el índice de una vigente por contrato y Trabajador) y aquí
-/// no se lista.
+/// no se lista. La consulta de asignaciones sin contrato visible exige además la autoridad de retirada
+/// antes de consultar los contratos o los Trabajadores.
 /// </summary>
 public class ObtenerAsignacionesContratoTecQueryHandler(
     IAutorizacionInbound autorizacionInbound,
@@ -75,8 +83,44 @@ public class ObtenerAsignacionesContratoTecQueryHandler(
     IConsentimientoLecturaQueryContext consentimientoContext,
     ITrabajadoresQueryContext trabajadoresContext,
     IEmpresasQueryContext empresasContext)
-    : IRequestHandler<ObtenerAsignacionesContratoTecQuery, AsignacionesContratoTecDto?>
+    : IRequestHandler<ObtenerAsignacionesContratoTecQuery, AsignacionesContratoTecDto?>,
+      IRequestHandler<ObtenerAsignacionesSinContratoVisibleTecQuery, IReadOnlyList<AsignacionSinContratoVisibleTecDto>>
 {
+    async Task<IReadOnlyList<AsignacionSinContratoVisibleTecDto>>
+        IRequestHandler<ObtenerAsignacionesSinContratoVisibleTecQuery, IReadOnlyList<AsignacionSinContratoVisibleTecDto>>.Handle(
+            ObtenerAsignacionesSinContratoVisibleTecQuery request, CancellationToken cancellationToken)
+    {
+        var autoridad = await AutoridadDecisionTenantTec.ComprobarAsync(
+            autorizacionInbound, sesionPrivilegiada, actorAuditoria, currentUserService, tenantActual,
+            administradorDelTenant, cancellationToken);
+        if (!autoridad.EsExitoso || tenantActual.TenantId is not { } tenantPropio)
+            return [];
+
+        // Solo se usa la lista de la ficha para excluir contratos visibles, incluso con Participación futura.
+        // Todos los datos de las filas proceden del Tenant TEC.
+        var visibles = (await contratosVinculados.ContratosVinculadosAsync(cancellationToken))
+            .Select(c => c.ContratoAccesoId).ToArray();
+        var asignaciones = await consentimientoContext.AsignacionesTrabajadorContratoAcceso
+            .Where(a => a.TenantId == tenantPropio && a.TenantTceId != tenantPropio && a.RetiradaEnUtc == null
+                        && !visibles.Contains(a.ContratoAccesoId)
+                        && (a.Estado == EstadoAsignacionTrabajadorContrato.PendienteDeConfirmar
+                            || a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
+            .Select(a => new { a.TenantTceId, a.Id, a.TrabajadorId, a.Estado })
+            .ToListAsync(cancellationToken);
+        if (asignaciones.Count == 0)
+            return [];
+
+        var ids = asignaciones.Select(a => a.TrabajadorId).Distinct().ToArray();
+        var trabajadores = await trabajadoresContext.Trabajadores
+            .Where(t => t.TenantId == tenantPropio && ids.Contains(t.Id) && !t.EstaEliminado && t.AnonimizadoEnUtc == null)
+            .Select(t => new { t.Id, t.Nombre, t.Apellidos })
+            .ToListAsync(cancellationToken);
+        return asignaciones.Join(trabajadores, a => a.TrabajadorId, t => t.Id,
+                (a, t) => new AsignacionSinContratoVisibleTecDto(a.TenantTceId, a.Id,
+                    $"{t.Nombre} {t.Apellidos}".Trim(), a.Estado == EstadoAsignacionTrabajadorContrato.Confirmada))
+            .OrderBy(a => a.Trabajador).ThenBy(a => a.AsignacionId).ToList();
+    }
+
     public async Task<AsignacionesContratoTecDto?> Handle(ObtenerAsignacionesContratoTecQuery request, CancellationToken cancellationToken)
     {
         if (!await autorizacionInbound.TieneAsync(CapacidadInbound.ParticipanteTec, cancellationToken))

@@ -308,7 +308,8 @@ public sealed class InboundContratosAccesoTecTests : BunitContext
     {
         var cut = Pintar(new ContratosDoble([]));
 
-        cut.Markup.Should().Contain("Todavía no tienes contratos de acceso");
+        cut.Markup.Should().Contain("No hay contratos de acceso visibles")
+            .And.Contain("participará más adelante");
         cut.FindAll("table").Should().BeEmpty();
     }
 

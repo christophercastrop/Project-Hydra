@@ -393,6 +393,21 @@
   <data name="QlConcedidaEl" xml:space="preserve">
     <value>El {0}</value>
   </data>
+  <data name="QlAsignacionesSinContrato" xml:space="preserve">
+    <value>Assignacions de contractes que ja no veus</value>
+  </data>
+  <data name="QlAvisoAsignaciones" xml:space="preserve">
+    <value>Ja no veus aquests contractes. Si la teva Empresa torna a participar-hi i la lectura està autoritzada, les assignacions confirmades podrien tornar a donar accés als documents de cada Treballador.</value>
+  </data>
+  <data name="QlLecturaRevocada" xml:space="preserve">
+    <value>Lectura revocada</value>
+  </data>
+  <data name="QlAsignacionNoDisponible" xml:space="preserve">
+    <value>L&apos;assignació ja no està disponible en aquesta llista. No s&apos;ha enviat la retirada.</value>
+  </data>
+  <data name="RaSinContratoVisible" xml:space="preserve">
+    <value>Si retires aquesta assignació, no donarà accés als documents encara que la teva Empresa torni a participar-hi. Les altres assignacions no canvien.</value>
+  </data>
   <data name="QlClienteSinNombre" xml:space="preserve">
     <value>Client sense nom disponible</value>
   </data>
@@ -880,10 +895,10 @@
     <value>Cap contracte d&apos;accés no coincideix amb la cerca o el filtre.</value>
   </data>
   <data name="McVacioTitulo" xml:space="preserve">
-    <value>Encara no tens contractes d&apos;accés</value>
+    <value>No hi ha contractes d&apos;accés visibles</value>
   </data>
   <data name="McVacioTexto" xml:space="preserve">
-    <value>Quan un Client et doni d&apos;alta en un contracte d&apos;accés, apareixerà aquí.</value>
+    <value>Aquí apareixen els contractes d&apos;accés en què participa la teva Empresa o en què participarà més endavant.</value>
   </data>
   <data name="McErrorCargaTitulo" xml:space="preserve">
     <value>No s&apos;han pogut carregar els contractes d&apos;accés</value>

@@ -221,6 +221,12 @@ public class HandlersInboundDeniegaSinCapacidadTests
     public async Task Sin_la_capacidad_responde_la_denegacion_antes_de_tocar_nada(string nombre)
     {
         var tipo = typeof(ICommand).Assembly.GetType(Espacio + nombre)!;
+        foreach (var interfaz in tipo.GetInterfaces().Where(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequestHandler<,>)))
+            await ComprobarDenegacionAsync(nombre, tipo, interfaz);
+    }
+
+    private static async Task ComprobarDenegacionAsync(string nombre, Type tipo, Type interfaz)
+    {
         var puerta = new PuertaQueNiega();
         var constructor = tipo.GetConstructors().Single();
         var argumentos = constructor.GetParameters()
@@ -228,7 +234,6 @@ public class HandlersInboundDeniegaSinCapacidadTests
             .ToArray();
         var handler = constructor.Invoke(argumentos);
 
-        var interfaz = tipo.GetInterfaces().Single(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IRequestHandler<,>));
         var tipoPeticion = interfaz.GetGenericArguments()[0];
         var tipoRespuesta = interfaz.GetGenericArguments()[1];
         var peticion = RuntimeHelpers.GetUninitializedObject(tipoPeticion);

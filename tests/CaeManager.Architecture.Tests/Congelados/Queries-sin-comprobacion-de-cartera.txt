@@ -60,6 +60,7 @@ Inbound.ConfiguracionTenant :: ObtenerConfiguracionInboundQueryHandler[Inbound.C
 # ParticipanteTec y el rol Administrador (AutorizacionLecturaAutoridad), como ObtenerQuienLeeQuery, cuyo alcance de datos es el Tenant
 # entero. Si la autoridad se abre a otro rol, esta linea sale.
 Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec :: ObtenerAsignacionesContratoTecQueryHandler[Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec.ObtenerAsignacionesContratoTecQuery] = 1
+Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec :: ObtenerAsignacionesContratoTecQueryHandler[Inbound.ConsentimientoLectura.Queries.ObtenerAsignacionesContratoTec.ObtenerAsignacionesSinContratoVisibleTecQuery] = 1
 # Aviso de contrato nuevo del Tenant TEC (B-09b): lee los contratos vinculados por ILectorContratosVinculadosTec (DEFINER) y las
 # confirmaciones del par del propio Tenant TEC. Misma autoridad que DecidirTenantTceCommand (AutoridadDecisionTenantTec: ParticipanteTec,
 # sin Sesion Privilegiada ni impersonacion, rol Administrador con cuenta del propio Tenant TEC), cuyo alcance de datos es el Tenant entero.
