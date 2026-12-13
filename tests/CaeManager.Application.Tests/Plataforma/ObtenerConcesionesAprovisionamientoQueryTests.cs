@@ -58,6 +58,24 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
     }
 
     [Fact]
+    public async Task Con_actor_real_vacio_aunque_coincida_con_la_cuenta_no_consulta_el_catalogo()
+    {
+        var cuenta = new CurrentUserServiceFalso(Guid.Empty, tenantOrigenId: _origen);
+
+        (await ConsultarAsync(new Contexto(), ActorAuditoria.Normal(Guid.Empty), usuario: cuenta)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Con_tenant_de_origen_nulo_o_vacio_no_consulta_el_catalogo(bool nulo)
+    {
+        var cuenta = new CurrentUserServiceFalso(_usuario, tenantOrigenId: nulo ? null : Guid.Empty);
+
+        (await ConsultarAsync(new Contexto(), ActorAuditoria.Normal(_usuario), usuario: cuenta)).Should().BeNull();
+    }
+
+    [Fact]
     public async Task Con_impersonacion_operacion_delegada_o_sesion_privilegiada_no_consulta_el_catalogo()
     {
         var normal = ActorAuditoria.Normal(_usuario);
@@ -68,9 +86,10 @@ public class ObtenerConcesionesAprovisionamientoQueryTests
     }
 
     private Task<IReadOnlyList<ConcesionAprovisionamientoDto>?> ConsultarAsync(
-        Contexto contexto, ActorAuditoria actor, ISesionPrivilegiadaActual? sesion = null) =>
+        Contexto contexto, ActorAuditoria actor, ISesionPrivilegiadaActual? sesion = null,
+        ICurrentUserService? usuario = null) =>
         new ObtenerConcesionesAprovisionamientoQueryHandler(contexto, new ActorFijo(actor),
-            new CurrentUserServiceFalso(_usuario, tenantOrigenId: _origen), sesion ?? new SesionPrivilegiadaAusente())
+            usuario ?? new CurrentUserServiceFalso(_usuario, tenantOrigenId: _origen), sesion ?? new SesionPrivilegiadaAusente())
             .Handle(new ObtenerConcesionesAprovisionamientoQuery(), CancellationToken.None);
 
     private sealed class ActorFijo(ActorAuditoria actor) : IActorAuditoria
