@@ -1,3 +1,4 @@
+using System.Reflection;
 using Bunit;
 using CaeManager.Application.Common;
 using CaeManager.Application.Notificaciones.Queries.ObtenerAvisosCampana;
@@ -12,6 +13,7 @@ using CaeManager.Domain.Common;
 using CaeManager.Web.Components.DesignSystem;
 using CaeManager.Web.Components.Layout;
 using CaeManager.Web.Features.Notificaciones;
+using CaeManager.Web.Tests.Email;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Components.Forms;
@@ -57,11 +59,11 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         Services.AddSingleton<IContadorAsignacionesPendientesMenu>(_contador);
         Services.AddScoped<RefrescoContadoresMenu>();
         Services.AddSingleton<IJSRuntime>(_js);
-        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", isInteractive: true));
     }
 
     private IRenderedComponent<CampanaAvisos> MontarYEsperarAlReloj()
     {
+        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Server", isInteractive: true));
         var campana = Render<CampanaAvisos>();
         Esperar(() => _reloj.Temporizador is not null, "el temporizador del refresco no se creó");
         return campana;
@@ -118,6 +120,34 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         Esperar(() => _contador.Lecturas == 3, "el reloj debe seguir tras el fallo");
         _mediador.Consultas.Should().HaveCount(2 + FuentesPorCarga);
         campana.WaitForAssertion(() => campana.FindAll("[data-limite-errores-compacto]").Should().BeEmpty());
+    }
+
+    [Fact]
+    public async Task Al_desconectarse_JS_el_reloj_termina_sin_error_y_no_vuelve_a_consultar()
+    {
+        var registro = new RegistroQueCapturaTodo<ExcepcionDeCircuitoDesconectado>();
+        Services.AddSingleton<ILogger<ExcepcionDeCircuitoDesconectado>>(registro);
+        // El montaje estático evita el arranque automático, que descarta la tarea que queremos observar.
+        SetRendererInfo(new Microsoft.AspNetCore.Components.RendererInfo("Static", isInteractive: false));
+        Services.GetRequiredService<RefrescoContadoresMenu>().Actualizado += _ => { };
+        var campana = Render<CampanaAvisos>();
+        var metodo = typeof(CampanaAvisos).GetMethod(
+            "RefrescarPeriodicamenteAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var bucle = (Task)metodo.Invoke(campana.Instance, [CancellationToken.None])!;
+        var reloj = _reloj.Temporizador!;
+
+        reloj.Disparar();
+        await campana.WaitForAssertionAsync(() => _contador.Lecturas.Should().Be(1), TimeSpan.FromSeconds(10));
+        _js.Desconectado = true;
+        reloj.Disparar();
+        await bucle.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _js.Desconectado = false;
+        reloj.Disparar();
+        _js.Preguntas.Should().Be(2);
+        _mediador.Consultas.Should().HaveCount(FuentesPorCarga);
+        _contador.Lecturas.Should().Be(1);
+        registro.Entradas.Should().BeEmpty("la captura general registraría la desconexión como un fallo del reloj");
     }
 
     [Fact]
@@ -208,6 +238,7 @@ public class CampanaAvisosVisibilidadTests : BunitContext
         public volatile bool Oculta;
         public volatile bool Falla;
         public volatile bool AgotaPlazo;
+        public volatile bool Desconectado;
         public int Preguntas => Volatile.Read(ref _preguntas);
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
@@ -224,6 +255,8 @@ public class CampanaAvisosVisibilidadTests : BunitContext
                     return default;
 
                 Interlocked.Increment(ref js._preguntas);
+                if (js.Desconectado)
+                    throw new JSDisconnectedException("Circuito desconectado");
                 if (js.AgotaPlazo)
                     throw new TaskCanceledException("Venció el plazo de JS");
                 if (js.Falla)
