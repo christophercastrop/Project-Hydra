@@ -52,6 +52,7 @@ public sealed class PautaAvisoInbound
 
     public static PautaAvisoInbound PorEstado(int repetirCadaDias, params EstadoParaAvisoInbound[] estados)
     {
+        ArgumentNullException.ThrowIfNull(estados);
         if (repetirCadaDias < 1)
             throw new ArgumentOutOfRangeException(nameof(repetirCadaDias));
         if (estados.Length == 0 || estados.Any(e => e is not (EstadoParaAvisoInbound.Rechazado
@@ -72,9 +73,16 @@ public sealed class PautaAvisoInbound
             throw new ArgumentOutOfRangeException(nameof(dia));
         return new(DisparadorAvisoInbound.ResumenPeriodico, diaResumen: dia);
     }
+
+    internal bool EquivaleA(PautaAvisoInbound otra) =>
+        Disparador == otra.Disparador && DiasUmbral == otra.DiasUmbral && RepetirCadaDias == otra.RepetirCadaDias
+        && DiaResumen == otra.DiaResumen && Estados.SetEquals(otra.Estados);
 }
 
-/// <summary>La identidad y el origen de la regla se conservan al ajustar su pauta o pausarla.</summary>
+/// <summary>
+/// La identidad y el origen se conservan al ajustar la pauta o pausar la regla.
+/// La repetición de una regla de vencimiento de serie termina al llegar a la siguiente ola activa.
+/// </summary>
 public sealed class ReglaAvisoInbound
 {
     public Guid Id { get; }
@@ -83,7 +91,11 @@ public sealed class ReglaAvisoInbound
     public bool DeSerie { get; }
     public bool Activa { get; }
 
-    private ReglaAvisoInbound(Guid id, string nombre, PautaAvisoInbound pauta, bool deSerie, bool activa = true)
+    /// <summary>Día de Madrid del alta, la última reanudación o el último cambio de pauta, incluido.</summary>
+    public DateOnly ActivaDesde { get; }
+
+    private ReglaAvisoInbound(Guid id, string nombre, PautaAvisoInbound pauta, DateOnly activaDesde,
+        bool deSerie, bool activa = true)
     {
         if (id == Guid.Empty)
             throw new ArgumentException("Falta el identificador de la regla.", nameof(id));
@@ -94,32 +106,37 @@ public sealed class ReglaAvisoInbound
         Pauta = pauta;
         DeSerie = deSerie;
         Activa = activa;
+        ActivaDesde = activaDesde;
     }
 
-    public static ReglaAvisoInbound Propia(Guid id, string nombre, PautaAvisoInbound pauta) =>
-        new(id, nombre, pauta, deSerie: false);
+    public static ReglaAvisoInbound Propia(Guid id, string nombre, PautaAvisoInbound pauta, DateOnly activaDesde) =>
+        new(id, nombre, pauta, activaDesde, deSerie: false);
 
-    public static ReglaAvisoInbound VencimientoDeSerie(Guid id, int dias)
+    public static ReglaAvisoInbound VencimientoDeSerie(Guid id, int dias, DateOnly activaDesde)
     {
         if (dias is not (30 or 15 or 7))
             throw new ArgumentOutOfRangeException(nameof(dias));
-        return new(id, $"Vencimiento a {dias} días", PautaAvisoInbound.Vencimiento(dias), deSerie: true);
+        return new(id, $"Vencimiento a {dias} días", PautaAvisoInbound.Vencimiento(dias), activaDesde, deSerie: true);
     }
 
-    public static ReglaAvisoInbound ResumenDeSerie(Guid id) =>
-        new(id, "Resumen semanal", PautaAvisoInbound.ResumenSemanal(DayOfWeek.Monday), deSerie: true);
+    public static ReglaAvisoInbound ResumenDeSerie(Guid id, DateOnly activaDesde) =>
+        new(id, "Resumen semanal", PautaAvisoInbound.ResumenSemanal(DayOfWeek.Monday), activaDesde, deSerie: true);
 
-    public static ReglaAvisoInbound RechazoDeSerie(Guid id) =>
-        new(id, "Rechazo inmediato", PautaAvisoInbound.RechazoInmediato(), deSerie: true);
+    public static ReglaAvisoInbound RechazoDeSerie(Guid id, DateOnly activaDesde) =>
+        new(id, "Rechazo inmediato", PautaAvisoInbound.RechazoInmediato(), activaDesde, deSerie: true);
 
-    public ReglaAvisoInbound Editar(string nombre, PautaAvisoInbound pauta)
+    public ReglaAvisoInbound Editar(string nombre, PautaAvisoInbound pauta, DateOnly hoy)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nombre);
+        ArgumentNullException.ThrowIfNull(pauta);
+        nombre = nombre.Trim();
         if (DeSerie && (nombre != Nombre || pauta.Disparador != Pauta.Disparador))
             throw new InvalidOperationException("Las reglas de serie conservan su nombre y su disparador.");
-        return new(Id, nombre, pauta, DeSerie, Activa);
+        return new(Id, nombre, pauta, Pauta.EquivaleA(pauta) ? ActivaDesde : hoy, DeSerie, Activa);
     }
 
-    public ReglaAvisoInbound CambiarEstado(bool activa) => new(Id, Nombre, Pauta, DeSerie, activa);
+    public ReglaAvisoInbound CambiarEstado(bool activa, DateOnly hoy) =>
+        new(Id, Nombre, Pauta, activa && !Activa ? hoy : ActivaDesde, DeSerie, activa);
 
     public void ExigirEliminable()
     {
