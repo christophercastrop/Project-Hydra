@@ -194,7 +194,9 @@ public class LecturaInboundPorParticipacionTests
             nameof(AcotaLecturasYReferenciaInbound),
             // Posterior (A-4): parte de AlineaCierreRealLecturasInboundConAptitud.CredencialesAlineada (por participación) y
             // solo añade la exclusión de los Centros de baja; lo fija la prueba de abajo.
-            nameof(ExcluyeCentrosDeBajaDelCarneTec));
+            nameof(ExcluyeCentrosDeBajaDelCarneTec),
+            nameof(AnadeTratamientoRequisitosReingresoInbound),
+            nameof(RestringeNoAplicaALasAsignacionesDelContratoTec));
     }
 
     [Fact]
