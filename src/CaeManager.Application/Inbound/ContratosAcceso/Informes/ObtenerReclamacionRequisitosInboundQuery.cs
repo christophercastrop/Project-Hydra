@@ -209,13 +209,16 @@ public class ObtenerReclamacionRequisitosInboundQueryHandler(
         var enRango = request.Modo == ModoAvisosVencimientoInbound.Proximos30Dias;
         var pendientes = new List<(Guid EmpresaId, RequisitoPendienteDto Fila)>();
         var avisos = new List<(Guid EmpresaId, AvisoVencimientoDto Fila)>();
-        foreach (var centroId in await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken))
+        var centroIds = await ValoracionCumplimientoInbound.CentrosDelUniversoAsync(contratosContext, alcanceDatos, hoy, cancellationToken);
+        var centros = await ValoracionCumplimientoInbound.CargarCentrosAsync(
+            contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroIds, hoy,
+            soloTrabajadoresConfirmados: true, cancellationToken);
+        var subidosSinValidar = await SubidosSinValidarAsync(
+            centros.SelectMany(c => c.Contratos).Select(c => c.Id).ToList(), cancellationToken);
+        foreach (var centro in centros)
         {
-            var contratos = await ValoracionCumplimientoInbound.ValorarCentroAsync(
-                contratosContext, evidenciasContext, plantillasContext, tiposContext, alcanceDatos, centroId, hoy,
-                soloTrabajadoresConfirmados: true, cancellationToken);
-            var subidosSinValidar = await SubidosSinValidarAsync(contratos.Select(c => c.Contrato.Id).ToList(), cancellationToken);
-            foreach (var (contrato, requisitos) in contratos)
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var (contrato, requisitos) in ValoracionCumplimientoInbound.ValorarContratos(centro, hoy))
             {
                 foreach (var r in requisitos)
                 {

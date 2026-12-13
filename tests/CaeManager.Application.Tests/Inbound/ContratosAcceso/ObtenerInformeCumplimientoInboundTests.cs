@@ -219,6 +219,39 @@ public class ObtenerInformeCumplimientoInboundTests
     }
 
     [Fact]
+    public async Task El_lote_separa_plantillas_asignaciones_y_No_aptos_por_Centro_y_lee_una_vez_por_Tenant_TEC()
+    {
+        var aptitud = Aptitud();
+        var pilar = Guid.NewGuid();
+        var emision = new DateOnly(2026, 6, 1);
+        Dar(pilar, "Pilar", _formacion, emision);
+        Dar(pilar, "Pilar", aptitud, emision, conclusion: ConclusionAptitud.Apto);
+        var otroTec = Guid.NewGuid();
+        AnadirEmpresaParticipante(otroTec);
+        Dar(Guid.NewGuid(), "Ana", _formacion, emision, tenantTecId: otroTec);
+
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(sur);
+        var plantilla = PlantillaRequisitos.ParaCentro(sur.Id);
+        Requisito(plantilla, aptitud, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Add(plantilla);
+        var contratoSur = Contrato(sur.Id, _montajes.Id);
+        Dar(pilar, "Pilar", aptitud, new DateOnly(2026, 9, 1), contratoSur, conclusion: ConclusionAptitud.NoApto);
+        var ivan = Guid.NewGuid();
+        Dar(ivan, "Iván", aptitud, emision, contratoSur, conclusion: ConclusionAptitud.Apto, asignar: false);
+        _contratos.SembrarAsignacion(contratoSur, _tenantContratista, ivan, centroId: _centro.Id);
+
+        var informe = await Consultar();
+
+        _contratos.TenantsTecConsultados.Should().BeEquivalentTo(new[] { _tenantContratista, otroTec });
+        informe.Centros.Select(c => c.CentroId).Should().Equal(sur.Id, _centro.Id);
+        informe.Centros[0].Total.Should().Be(new RecuentoCumplimientoInbound(0, 0, 0, 1),
+            "solo se pide la aptitud de Pilar y la asignación de Iván indica otro Centro");
+        informe.Centros[1].Total.Should().Be(new RecuentoCumplimientoInbound(0, 2, 3, 1),
+            "el No apto del Sur no bloquea a Pilar en el Norte y solo falta la aptitud de Ana entre los Trabajadores");
+    }
+
+    [Fact]
     public async Task Dos_Tenants_TEC_en_el_mismo_contrato_cuentan_solo_sus_evidencias_en_su_Empresa_contratista()
     {
         Dar(null, "Montajes Moncayo S.L.", _seguro, new DateOnly(2026, 1, 1), venc: new DateOnly(2027, 1, 1));

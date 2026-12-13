@@ -547,6 +547,32 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task El_lote_reclama_solo_lo_que_falta_en_cada_Centro_aunque_se_repitan_la_Empresa_y_el_Trabajador()
+    {
+        var sur = new Centro(_cliente, Guid.NewGuid(), "Almacén Delta Sur");
+        _centros.ListaCentros.Add(sur);
+        var plantilla = PlantillaRequisitos.ParaCentro(sur.Id);
+        Requisito(plantilla, _seguro, ModoVigenciaRequisito.LaPoneElDocumento, null);
+        Requisito(plantilla, _formacion, ModoVigenciaRequisito.Fija, 12);
+        _plantillas.Plantillas.Add(plantilla);
+        var contratoSur = Contrato(sur.Id, _montajes.Id);
+        var pilar = Guid.NewGuid();
+        foreach (var contrato in new[] { _contrato, contratoSur })
+            Dar(pilar, "Pilar", _formacion, new DateOnly(2026, 6, 1), contrato)
+                .Rechazar(CausaRechazoAcreditacion.Ilegible, "Escaneo ilegible", _usuario, Ahora.UtcDateTime);
+        Subido(pilar, _formacion, contratoSur);
+        Subido(null, _seguro, _contrato);
+
+        var empresa = (await Consultar()).EmpresasContratistas.Single();
+
+        _contratos.TenantsTecConsultados.Should().Equal(_tenantContratista);
+        empresa.Pendientes.Select(p => (p.CentroId, p.ContratoAccesoId, p.TipoDocumentoId, p.TrabajadorOrigenId)).Should().Equal(
+            (_centro.Id, _contrato.Id, _formacion.Id, (Guid?)pilar),
+            (sur.Id, contratoSur.Id, _seguro.Id, (Guid?)null));
+        empresa.Avisos.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Lo_subido_en_un_contrato_no_quita_el_requisito_de_otro_contrato_de_la_misma_Empresa_en_el_mismo_Centro()
     {
         // Dos contratos de acceso de la misma Empresa contratista en el mismo Centro: el seguro solo se subió en el primero.
