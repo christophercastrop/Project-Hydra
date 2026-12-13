@@ -284,6 +284,7 @@ public class PorteriaCentroTests : BunitContext
         _mediador.Comprobacion = Result.Exito(Dto(ResultadoComprobacionCredencial.NoAutorizado,
             [Pendiente("Seguro de responsabilidad civil", EstadoRequisitoPendiente.SinDocumentoValidado),
              Pendiente("Formación en trabajos en altura", EstadoRequisitoPendiente.Rechazado),
+             Pendiente("Seguro de accidentes", EstadoRequisitoPendiente.PendienteDeSubir),
              Pendiente("Carné de carretillero", EstadoRequisitoPendiente.SinFechaDeVencimiento),
              Pendiente(Salud, EstadoRequisitoPendiente.NoAcreditado) with { Requisito = null, Estado = null, ConsulteACoordinacion = true }],
             trabajadorId: TrabajadorId, contratoId: ContratoId));
@@ -291,7 +292,8 @@ public class PorteriaCentroTests : BunitContext
         await LeerAsync(cut);
 
         var markup = cut.Markup;
-        markup.Should().Contain("Sin documento validado").And.Contain("Rechazado").And.Contain("Sin fecha de vencimiento");
+        markup.Should().Contain("Sin documento validado").And.Contain("Rechazado · sin nueva validación").And.Contain("Sin fecha de vencimiento")
+            .And.Contain("Sin nueva documentación validada").And.NotContain("Pendiente de subir");
         // Los nombres de una sola palabra (Rechazado, Vencido, Trabajador…) coinciden con su rótulo: se miran los compuestos.
         var crudos = Enum.GetNames<EstadoRequisitoPendiente>().Concat(Enum.GetNames<ResultadoComprobacionCredencial>())
             .Concat(Enum.GetNames<SujetoDelRequisitoInbound>())

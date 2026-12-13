@@ -100,10 +100,10 @@
     <value>Sin documento validado</value>
   </data>
   <data name="EstadoPendienteDeSubir" xml:space="preserve">
-    <value>Pendiente de subir</value>
+    <value>Sin nueva documentación validada</value>
   </data>
   <data name="EstadoRechazado" xml:space="preserve">
-    <value>Rechazado</value>
+    <value>Rechazado · sin nueva validación</value>
   </data>
   <data name="EstadoVencido" xml:space="preserve">
     <value>Vencido</value>

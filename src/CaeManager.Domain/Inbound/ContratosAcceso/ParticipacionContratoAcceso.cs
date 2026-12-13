@@ -65,7 +65,7 @@ public class ParticipacionContratoAcceso : EntidadBase
     public Guid? ReingresoPorUsuarioId { get; private set; }
     public DateTime? ReingresoEnUtc { get; private set; }
 
-    // El corte efectivo conserva también la causa que se muestra mientras falta una nueva subida.
+    // El corte efectivo conserva también la causa que se muestra hasta validar una nueva subida.
     public DateTime? CorteRequisitosEnUtc { get; private set; }
     public TratamientoRequisitosReingreso? TratamientoCorte { get; private set; }
 

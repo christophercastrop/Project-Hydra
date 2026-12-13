@@ -292,8 +292,8 @@ public class ObtenerRequerimientosTecQueryHandler(
 
         var parametros = await configuracionContext.ParametrosSistema.SingleAsync(cancellationToken);
 
-        // El veredicto de cada (contrato, tipo del Tenant TCE, Documento de origen). Hay una sola evidencia por contrato y
-        // Documento de origen (IX_EvidenciasInbound_TenantId_Contrato_DocumentoOrigen): un duplicado lanza en vez de elegir.
+        // El veredicto de cada (contrato, tipo del Tenant TCE, Documento de origen). La función devuelve solo
+        // la revalidación si existe. Un duplicado lanza en vez de elegir.
         var veredictos = (request.ConVeredictos && documentos.Count > 0
                 ? await lectorVeredictos.VeredictosAsync(cancellationToken)
                 : [])
