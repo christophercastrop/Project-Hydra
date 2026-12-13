@@ -260,7 +260,7 @@ public static class InboundVolumenSeeder
                 }, cancellationToken);
             else
                 await SiembraEmpresaPropia.RepararTceInboundAsync(
-                    dbContext, tceId, NombreTenantTce, RazonSocialTce, "Logística Volumen Norte, S.A.", CifTce, cancellationToken);
+                    dbContext, tceId, NombreTenantTce, RazonSocialTce, "Logística Volumen Norte, S.A.", CifTce, logger, cancellationToken);
 
             tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
             dbContext.ChangeTracker.Clear();

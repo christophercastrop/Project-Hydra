@@ -240,7 +240,8 @@ public static class InboundDemoSeeder
     /// lo vigila <c>InboundDemoSoloDesdeElModoCliTests</c>). No envía correo ni llama a ningún Command de aprovisionamiento:
     /// las cuentas nacen confirmadas y con su contraseña, sin invitación.
     /// </summary>
-    internal static async Task SembrarLoteInboundAsync(
+    /// <returns>Si esta pasada reparó la Empresa propia del Tenant TCE.</returns>
+    internal static async Task<bool> SembrarLoteInboundAsync(
         CaeManagerDbContext dbContext,
         UserManager<ApplicationUser> userManager,
         IUserStore<ApplicationUser> userStore,
@@ -318,6 +319,7 @@ public static class InboundDemoSeeder
         // revisor ha repetido unas Notas en otro contrato, el más antiguo: las Notas son un campo libre y editable.
         var contratosPorTec = new Dictionary<Guid, Dictionary<string, ContratoSembrado>>();
         bool tceSembrado;
+        var reparoEmpresaPropia = false;
         using (AmbitoTenantExplicito.Establecer(tceId))
         {
             // Sembrado ya si tiene historial de vigencia: ninguna pantalla lo edita ni lo borra (cae_app_runtime solo lo lee
@@ -338,8 +340,8 @@ public static class InboundDemoSeeder
                     await new ConstructorTce(dbContext, hoy, administradorTce.Id, tecs, parametros.Bloqueante).ConstruirAsync(c);
                 }, cancellationToken);
             else
-                await SiembraEmpresaPropia.RepararTceInboundAsync(
-                    dbContext, tceId, NombreTenantTce, RazonSocialTce, "Logística Delta Sur, S.A.", CifTce, cancellationToken);
+                reparoEmpresaPropia = await SiembraEmpresaPropia.RepararTceInboundAsync(
+                    dbContext, tceId, NombreTenantTce, RazonSocialTce, "Logística Delta Sur, S.A.", CifTce, logger, cancellationToken);
 
             tceSembrado = await dbContext.HistorialVigenciaContratos.AnyAsync(cancellationToken);
             var deLaSiembra = await dbContext.ContratosAcceso
@@ -360,7 +362,7 @@ public static class InboundDemoSeeder
         if (!tceSembrado)
         {
             logger.LogWarning("La siembra Inbound deja sin sembrar los Tenants TEC: {Tce} no quedó sembrado.", NombreTenantTce);
-            return;
+            return reparoEmpresaPropia;
         }
 
         foreach (var tec in tecs)
@@ -388,6 +390,7 @@ public static class InboundDemoSeeder
         logger.LogInformation(
             "Siembra Inbound lista en {Entorno}: {Tce} y sus Tenants TEC {Tecs}.",
             entorno.EnvironmentName, NombreTenantTce, string.Join(", ", tecs.Select(t => t.RazonSocial)));
+        return reparoEmpresaPropia;
     }
 
     private sealed record TenantTec(Guid Id, int Indice, string RazonSocial, string Cif, Guid UsuarioUnicoId);
