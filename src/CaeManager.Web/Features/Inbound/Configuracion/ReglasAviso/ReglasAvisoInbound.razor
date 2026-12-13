@@ -88,9 +88,9 @@
                         <td>@(a.PorCorreo && a.AlIniciarSesion ? T["Ambos"] : a.PorCorreo ? T["Correo"] : T["Inicio"])</td>
                         <td>
                             @Ambito(a)
-                            @if (r.CentrosOcultos > 0)
+                            @if (r.HayCentrosOcultos)
                             {
-                                <div class="inbound-secundario">@T["Ocultos", r.CentrosOcultos]</div>
+                                <div class="inbound-secundario">@T["Ocultos"]</div>
                             }
                         </td>
                         <td>
@@ -267,9 +267,9 @@
                             @onclick="() => Editado(() => d.TodosLosCentros = false)">@T["Algunos"]</button>
                 </div>
                 <p class="ra-ayuda">@T["NotaCentro"]</p>
-                @if (d.CentrosOcultos > 0)
+                @if (d.HayCentrosOcultos)
                 {
-                    <p class="ra-ayuda">@T["Ocultos", d.CentrosOcultos]</p>
+                    <p class="ra-ayuda">@T["Ocultos"]</p>
                     @if (d.TodosLosCentros)
                     {
                         <p role="alert">@T["TodosConOcultos"]</p>

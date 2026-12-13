@@ -29,7 +29,9 @@ public static class ErroresReglaAviso
     public static readonly Error Invalida = Error.Crear("ReglaAviso.Invalida", "Revisa los datos de la regla de aviso.");
     public static readonly Error Empresa = Error.Crear("ReglaAviso.Empresa", "La Empresa contratista aún no está disponible como destinataria.");
     public static readonly Error Ocultos = Error.Crear("ReglaAviso.Ocultos",
-        "No puedes elegir todos los Centros de Trabajo mientras haya Centros vinculados que no puedes ver.");
+        "Para activar o desactivar la opción «Todos», necesitas ver todos los Centros de Trabajo.");
+    public static readonly Error Nombre = Error.Crear("ReglaAviso.Nombre",
+        "El nombre de la regla es obligatorio y admite hasta 200 caracteres sin caracteres de control.");
     public static readonly Error Seleccion = Error.Crear("ReglaAviso.Seleccion", "Selecciona al menos un Centro de Trabajo de tu cartera.");
 }
 
@@ -82,8 +84,14 @@ public sealed class GuardarReglaAvisoInboundCommandHandler(
                     || datos.DeSerie != (regla?.DeSerie ?? false) || datos.Centros is null || datos.Estados is null)
                     return Result.Fallo(ErroresReglaAviso.Invalida);
 
+                if (!ReglaAvisoInbound.EsNombreValido(datos.Nombre))
+                    return Result.Fallo(ErroresReglaAviso.Nombre);
+
+                // Una regla para todos no tiene vínculos. La referencia es el catálogo del Tenant TCE al guardar.
+                var visibilidadCompleta = !await repositorio.Centros.AnyAsync(c => !cartera.Ids.Contains(c.Id), cancellationToken);
+                var cambiaModo = datos.TodosLosCentros != (regla?.TodosLosCentros ?? false);
                 var ocultos = regla?.ContarCentrosNoVisibles(cartera.Ids) ?? 0;
-                if (datos.TodosLosCentros && ocultos > 0)
+                if ((cambiaModo && !visibilidadCompleta) || (datos.TodosLosCentros && ocultos > 0))
                     return Result.Fallo(ErroresReglaAviso.Ocultos);
                 if (datos.TodosLosCentros && datos.Centros.Count != 0)
                     return Result.Fallo(ErroresReglaAviso.Invalida);
@@ -96,7 +104,7 @@ public sealed class GuardarReglaAvisoInboundCommandHandler(
                 else
                 {
                     regla.Editar(datos.Nombre, pauta, hoy);
-                    regla.EditarCentrosVisibles(datos.TodosLosCentros, datos.Centros, cartera.Ids, hoy);
+                    regla.EditarCentrosVisibles(datos.TodosLosCentros, datos.Centros, cartera.Ids, hoy, visibilidadCompleta);
                 }
                 regla.EditarMensaje(datos.PorCorreo, datos.AlIniciarSesion, datos.Asunto, datos.Cuerpo);
             }

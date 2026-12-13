@@ -262,10 +262,13 @@
     <value>Ningún Centro de Trabajo coincide con la búsqueda.</value>
   </data>
   <data name="Ocultos" xml:space="preserve">
-    <value>Centros de Trabajo fuera de tu cartera que se conservan: {0}.</value>
+    <value>Se conservan los Centros de Trabajo que no puedes ver.</value>
   </data>
   <data name="TodosConOcultos" xml:space="preserve">
-    <value>No puedes elegir todos los Centros de Trabajo mientras haya Centros vinculados que no puedes ver.</value>
+    <value>Para activar o desactivar la opción «Todos», necesitas ver todos los Centros de Trabajo.</value>
+  </data>
+  <data name="NombreInvalido" xml:space="preserve">
+    <value>El nombre de la regla admite hasta 200 caracteres y no puede contener caracteres de control.</value>
   </data>
   <data name="FaltaCentro" xml:space="preserve">
     <value>Selecciona al menos un Centro de Trabajo de tu cartera.</value>

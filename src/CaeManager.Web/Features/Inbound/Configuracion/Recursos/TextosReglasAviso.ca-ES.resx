@@ -262,10 +262,13 @@
     <value>Cap Centre de Treball coincideix amb la cerca.</value>
   </data>
   <data name="Ocultos" xml:space="preserve">
-    <value>Centres de Treball fora de la teva cartera que es conserven: {0}.</value>
+    <value>Es conserven els Centres de Treball que no pots veure.</value>
   </data>
   <data name="TodosConOcultos" xml:space="preserve">
-    <value>No pots triar tots els Centres de Treball mentre hi hagi Centres vinculats que no pots veure.</value>
+    <value>Per activar o desactivar l’opció «Tots», cal que puguis veure tots els Centres de Treball.</value>
+  </data>
+  <data name="NombreInvalido" xml:space="preserve">
+    <value>El nom de la regla admet fins a 200 caràcters i no pot contenir caràcters de control.</value>
   </data>
   <data name="FaltaCentro" xml:space="preserve">
     <value>Selecciona almenys un Centre de Treball de la teva cartera.</value>

@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Security.Claims;
 using Bunit;
 using CaeManager.Application.Inbound.Autorizacion;
 using CaeManager.Application.Inbound.ConfiguracionTenant;
 using CaeManager.Application.Inbound.ReglasAviso;
+using CaeManager.Application.Tests.Clientes;
+using CaeManager.Application.Tests.Inbound.ReglasAviso;
 using CaeManager.Domain.Common;
 using CaeManager.Domain.Inbound.Configuracion;
 using CaeManager.Domain.Tenants;
@@ -64,7 +67,7 @@ public class InboundConfiguracionTests : BunitContext
             estado ? DisparadorAvisoInbound.EstadoDelRequerimiento : DisparadorAvisoInbound.Vencimiento,
             estado ? 0 : dias, estado ? 3 : 0, estado ? [EstadoParaAvisoInbound.Rechazado] : [], null,
             false, true, true, centro is null, centro is { } id ? [id] : [], "Asunto", "Cuerpo");
-        return new(new(Guid.NewGuid(), null, 7), ajustes, activa, 0);
+        return new(new(Guid.NewGuid(), null, 7), ajustes, activa, false);
     }
 
     private static ReglasAvisoDto ReglasEjemplo() => new(
@@ -178,16 +181,77 @@ public class InboundConfiguracionTests : BunitContext
     }
 
     [Fact]
-    public void Los_centros_ocultos_se_cuentan_y_bloquean_todos_sin_mostrar_sus_nombres()
+    public void Los_vinculos_ocultos_bloquean_todos_sin_mostrar_nombres_ni_cantidades()
     {
-        var propia = Regla("Parcial", centro: CentroNorte) with { CentrosOcultos = 2 };
+        var propia = Regla("Parcial", centro: CentroNorte) with { HayCentrosOcultos = true };
         _reglas.Datos = ReglasEjemplo() with { Reglas = [propia] };
         var cut = Render<ReglasAvisoInbound>();
         cut.Find("button[aria-label='Editar la regla Parcial']").Click();
-        cut.Find("[role=dialog]").TextContent.Should().Contain("se conservan: 2");
+        cut.Find("[role=dialog]").TextContent.Should().Contain("Se conservan los Centros de Trabajo que no puedes ver.");
         cut.FindAll("[role=radio]").Single(b => b.TextContent.Trim() == "Todos los Centros de Trabajo").Click();
         Guardar(cut).HasAttribute("disabled").Should().BeTrue();
-        cut.Find("[role=dialog]").TextContent.Should().Contain("que no puedes ver");
+        cut.Find("[role=dialog] [role=alert]").TextContent.Should().Contain("necesitas ver todos los Centros de Trabajo");
+    }
+
+    [Theory]
+    [InlineData("es", "Editar la regla General", "Guardar regla",
+        "Para activar o desactivar la opción «Todos», necesitas ver todos los Centros de Trabajo.")]
+    [InlineData("ca-ES", "Edita la regla General", "Desa la regla",
+        "Per activar o desactivar l’opció «Tots», cal que puguis veure tots els Centres de Treball.")]
+    public async Task Al_limitar_una_regla_el_servidor_revisa_incluso_los_centros_sin_vinculo(
+        string idioma, string editar, string guardar, string rechazo)
+    {
+        var anterior = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(idioma);
+            var datos = new DatosReglasAviso { Cartera = new AlcanceDatosServiceFalso(false, centroIdsParaGestion: [CentroNorte]) };
+            datos.Catalogo.Add(new() { Id = CentroNorte, Nombre = "Norte" });
+            var regla = ReglaAvisoTenantInbound.Propia("General", PautaAvisoInbound.Vencimiento(10), DiaDeNegocio.Hoy(), true);
+            datos.Agregar(regla);
+            Services.AddScoped<ISender>(_ => datos);
+            var cut = Render<ReglasAvisoInbound>();
+            cut.Find($"button[aria-label='{editar}']").Click();
+            cut.FindAll("[aria-labelledby=ra-amb] [role=radio]")[1].Click();
+            cut.Find(".ra-centro").Click();
+
+            // La selección cubría todo el catálogo al abrir el editor. Al guardar ya no lo cubre.
+            datos.Catalogo.Add(new() { Id = CentroSur, Nombre = "Centro reservado" });
+            cut.FindAll("button").Last(b => b.TextContent.Trim() == guardar).Click();
+
+            await cut.WaitForAssertionAsync(() => cut.Find("[role=dialog] .alerta-formulario").TextContent.Should().Be(rechazo));
+            cut.Markup.Should().NotContain("Centro reservado").And.NotContain(CentroSur.ToString());
+            datos.Guardados.Should().Be(0);
+            regla.TodosLosCentros.Should().BeTrue();
+
+            datos.Cartera = new AlcanceDatosServiceFalso(false, centroIdsParaGestion: [CentroNorte, CentroSur]);
+            cut.FindAll("button").Last(b => b.TextContent.Trim() == guardar).Click();
+            await cut.WaitForAssertionAsync(() => datos.Guardados.Should().Be(1));
+            regla.Centros.Select(c => c.CentroId).Should().Equal(CentroNorte);
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = anterior;
+        }
+    }
+
+    [Fact]
+    public void El_editor_rechaza_nombres_con_controles_o_mas_de_200_caracteres_unicode()
+    {
+        _reglas.Datos = ReglasEjemplo();
+        var cut = Render<ReglasAvisoInbound>();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Añadir regla").Click();
+        const string campo = "[role=dialog] input[type=text]";
+        var limite = new string('a', 199) + "\U0001F4C5";
+        foreach (var nombre in new[] { limite + "a", "Aviso\thoy" })
+        {
+            Escribir(cut, campo, nombre);
+            Guardar(cut).HasAttribute("disabled").Should().BeTrue();
+            Guardar(cut).GetAttribute("title").Should().Contain("200 caracteres").And.Contain("caracteres de control");
+        }
+        Escribir(cut, campo, limite);
+        Guardar(cut).HasAttribute("disabled").Should().BeFalse();
+        _reglas.Comandos.Should().BeEmpty();
     }
 
     [Fact]
@@ -625,7 +689,7 @@ public class InboundConfiguracionTests : BunitContext
 
             var reglas = Datos!.Reglas.ToList();
             if (comando.Accion == AccionReglaAviso.Crear)
-                reglas.Add(new(new(Guid.NewGuid(), null, 1), comando.Ajustes!, true, 0));
+                reglas.Add(new(new(Guid.NewGuid(), null, 1), comando.Ajustes!, true, false));
             else
             {
                 var indice = reglas.FindIndex(r => r.Referencia == comando.Referencia);

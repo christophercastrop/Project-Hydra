@@ -54,6 +54,8 @@ public sealed class ServicioReglasAvisoConBackend(ISender mediador, IStringLocal
             return new(textos["SinPermiso"]);
         if (error.Equals(ErroresReglaAviso.Ocultos))
             return new(textos["TodosConOcultos"]);
+        if (error.Equals(ErroresReglaAviso.Nombre))
+            return new(textos["NombreInvalido"]);
         if (error.Equals(ErroresReglaAviso.Seleccion))
             return new(textos["FaltaCentro"]);
         if (error.Equals(ErroresReglaAviso.Empresa))

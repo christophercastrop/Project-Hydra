@@ -43,7 +43,7 @@ public sealed record AjustesReglaAviso(
     IReadOnlyList<EstadoParaAvisoInbound> Estados, DayOfWeek? DiaResumen, bool ParaEmpresa,
     bool PorCorreo, bool AlIniciarSesion, bool TodosLosCentros, IReadOnlyList<Guid> Centros, string Asunto, string Cuerpo);
 
-public sealed record ReglaAvisoDto(ReferenciaReglaAviso Referencia, AjustesReglaAviso Ajustes, bool Activa, int CentrosOcultos);
+public sealed record ReglaAvisoDto(ReferenciaReglaAviso Referencia, AjustesReglaAviso Ajustes, bool Activa, bool HayCentrosOcultos);
 
 public sealed record ReglasAvisoDto(
     IReadOnlyList<ReglaAvisoDto> Reglas, IReadOnlyList<CentroReglaAvisoDto> Centros,
@@ -138,5 +138,5 @@ public sealed class ObtenerReglasAvisoInboundQueryHandler(
             [.. regla.Estados.Select(e => (EstadoParaAvisoInbound)e)], regla.DiaResumen, false,
             regla.PorCorreo, regla.AlIniciarSesion, regla.TodosLosCentros,
             [.. regla.Centros.Where(c => ids.Contains(c.CentroId)).Select(c => c.CentroId)], regla.Asunto, regla.Cuerpo),
-            regla.Activa, regla.ContarCentrosNoVisibles(ids));
+            regla.Activa, regla.ContarCentrosNoVisibles(ids) > 0);
 }

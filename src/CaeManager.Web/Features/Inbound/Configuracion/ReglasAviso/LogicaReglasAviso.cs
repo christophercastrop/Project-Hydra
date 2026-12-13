@@ -42,9 +42,10 @@ public sealed class LogicaReglasAviso(IStringLocalizer<TextosReglasAviso> textos
 
     public string? Motivo(BorradorRegla d)
     {
-        if (d.TodosLosCentros && d.CentrosOcultos > 0) return textos["TodosConOcultos"];
-        if (!d.TodosLosCentros && d.Centros.Count + d.CentrosOcultos == 0) return textos["FaltaCentro"];
+        if (d.TodosLosCentros && d.HayCentrosOcultos) return textos["TodosConOcultos"];
+        if (!d.TodosLosCentros && d.Centros.Count == 0 && !d.HayCentrosOcultos) return textos["FaltaCentro"];
         if (string.IsNullOrWhiteSpace(d.Nombre)) return textos["FaltaNombre"];
+        if (!ReglaAvisoInbound.EsNombreValido(d.Nombre)) return textos["NombreInvalido"];
         if (d.Disparador == DisparadorAvisoInbound.Vencimiento
             && (d.Dias is not (>= 0 and <= 90) || d.Repeticion is not (>= 0 and <= 30)))
             return textos["FaltaUmbral"];
@@ -80,7 +81,7 @@ public sealed class BorradorRegla
     public bool Nueva => Referencia is null;
     public bool DeSerie { get; init; }
     public bool ParaEmpresa { get; init; }
-    public int CentrosOcultos { get; init; }
+    public bool HayCentrosOcultos { get; init; }
     public string Nombre { get; set; } = string.Empty;
     public DisparadorAvisoInbound Disparador { get; set; } = DisparadorAvisoInbound.Vencimiento;
     // CampoTexto necesita recibir el texto tal cual. Validar y guardar leen el entero sin reescribir «05» como «5».
@@ -107,7 +108,7 @@ public sealed class BorradorRegla
         return new()
         {
             Referencia = regla.Referencia,
-            CentrosOcultos = regla.CentrosOcultos,
+            HayCentrosOcultos = regla.HayCentrosOcultos,
             DeSerie = r.DeSerie,
             Nombre = r.Nombre,
             Disparador = r.Disparador,

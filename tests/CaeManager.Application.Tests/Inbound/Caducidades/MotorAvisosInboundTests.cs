@@ -41,8 +41,8 @@ public class MotorAvisosInboundTests
         foreach (var regla in new[] { carga, resumen })
         {
             var visibles = new HashSet<Guid> { antiguo, nuevo };
-            regla.EditarCentrosVisibles(false, [antiguo], visibles, Alta);
-            regla.EditarCentrosVisibles(false, [antiguo, nuevo], visibles, martes);
+            regla.EditarCentrosVisibles(false, [antiguo], visibles, Alta, visibilidadCompleta: true);
+            regla.EditarCentrosVisibles(false, [antiguo, nuevo], visibles, martes, visibilidadCompleta: true);
             regla.ActivaDesde.Should().Be(Alta);
         }
 
@@ -261,7 +261,7 @@ public class MotorAvisosInboundTests
     {
         var centro = Guid.NewGuid();
         var siete = ReglaAvisoTenantInbound.DeSerieIniciales(Alta).Single(r => r.DiasUmbral == 7);
-        siete.EditarCentrosVisibles(false, [centro], new HashSet<Guid> { centro }, Lunes.AddDays(1));
+        siete.EditarCentrosVisibles(false, [centro], new HashSet<Guid> { centro }, Lunes.AddDays(1), visibilidadCompleta: true);
         var quince = ReglaAvisoInbound.VencimientoDeSerie(Guid.NewGuid(), 15, Alta);
         var repetida = quince.Editar(quince.Nombre, PautaAvisoInbound.Vencimiento(15, 2), Alta);
         var hecho = VenceEn(7) with { CentroId = centro };
