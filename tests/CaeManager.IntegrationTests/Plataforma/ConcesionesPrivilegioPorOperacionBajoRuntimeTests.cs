@@ -14,6 +14,7 @@ using CaeManager.Domain.Plataforma;
 using CaeManager.Infrastructure.MultiTenancy;
 using CaeManager.Infrastructure.Persistence;
 using CaeManager.Infrastructure.Persistence.Interceptors;
+using CaeManager.Infrastructure.Persistence.Seed;
 using CaeManager.Infrastructure.Plataforma;
 using FluentAssertions;
 using Microsoft.AspNetCore.DataProtection;
@@ -239,7 +240,9 @@ public class ConcesionesPrivilegioPorOperacionBajoRuntimeTests : IAsyncLifetime
 
         var opciones = (await ConsultarAsync(_admin)).Opciones!;
         opciones.Cuentas.Should().Equal(new CuentaBeneficiariaDto(_beneficiario, "Eva"));
-        opciones.Organizaciones.Should().ContainSingle().Which.Id.Should().Be(_tenantObjetivo);
+        opciones.Organizaciones.Select(o => o.Id).Should().BeEquivalentTo(
+            new[] { _tenantObjetivo, TenantSeedData.IdPorDefecto },
+            "solo se excluye el Tenant de origen de quien concede");
 
         Guid concesionId;
         await using (var alta = CrearContexto(_admin, auditar: ActorAuditoria.Normal(_admin)))
