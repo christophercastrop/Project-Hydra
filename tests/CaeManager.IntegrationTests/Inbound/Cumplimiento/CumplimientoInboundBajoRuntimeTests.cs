@@ -162,6 +162,50 @@ public sealed class CumplimientoInboundBajoRuntimeTests
     }
 
     [Fact]
+    public async Task Archivar_el_tipo_equivalente_cambia_la_siguiente_valoracion_y_conserva_el_dia_cerrado()
+    {
+        var hoy = DiaDeNegocio.Hoy();
+        var reloj = new Reloj(hoy);
+        var tce = new Tenant("Tenant TCE de cumplimiento");
+        var tec = new Tenant("Tenant TEC de cumplimiento");
+        using var actor = AmbitoActorAuditoria.EstablecerSistema();
+        await using var arnes = await CrearArnesAsync(reloj, tce, tec);
+        using var tenant = AmbitoTenantExplicito.Establecer(tce.Id);
+        using var ambito = arnes.Servicios.CreateScope();
+        var contexto = ambito.ServiceProvider.GetRequiredService<CaeManagerDbContext>();
+        var (contrato, tipos) = await SembrarAsync(contexto, tec.Id, hoy, reloj, conEvidencias: false);
+        var poliza = tipos[1];
+        var seguro = await contexto.RequisitosPlantilla.SingleAsync(r => r.TipoDocumentoId == tipos[0].Id);
+        contexto.EquivalenciasDocumentales.Add(EquivalenciaDocumental.Crear(poliza, seguro));
+        var vence = hoy.AddDays(15);
+        await new EvidenciaInboundRepository(contexto, reloj).AgregarAsync(EvidenciaInbound.Registrar(
+            new EvidenciaInbound.Procedencia(contrato.Id, tec.Id, Guid.NewGuid(), Guid.NewGuid()), poliza.Id,
+            new EvidenciaInbound.Sujeto(null, "Empresa contratista de prueba", null), hoy, vence, false, null,
+            new EvidenciaInbound.ArchivoCopiado($"{Guid.NewGuid():N}/copia.pdf", new string('a', 64)),
+            Guid.NewGuid(), reloj.GetUtcNow().UtcDateTime), CancellationToken.None);
+        await contexto.SaveChangesAsync();
+        var despachador = arnes.Servicios.GetRequiredService<DespachadorBandejaSalida>();
+        await despachador.DespacharTenantAsync(tce.Id, CancellationToken.None);
+
+        var handler = new ObtenerCumplimientoInboundAFechaQueryHandler(contexto, contexto, new AlcanceDatosServiceFalso(),
+            new AutorizacionInboundQuePermite(), reloj);
+        var consulta = new ObtenerCumplimientoInboundAFechaQuery(
+            contrato.Id, contrato.Participaciones.Single().Id, null, seguro.TipoDocumentoId, hoy);
+        var acreditado = new CumplimientoInboundAFechaDto(EstadoAptitudInbound.Apto, null, vence);
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(acreditado);
+
+        var siguiente = hoy.AddDays(1);
+        reloj.FijarDia(siguiente);
+        poliza.Archivar(sustituto: null);
+        await contexto.SaveChangesAsync();
+        await PublicarPasadaAsync(arnes, despachador, tce.Id, siguiente);
+
+        (await handler.Handle(consulta with { Fecha = siguiente }, CancellationToken.None)).Should()
+            .Be(new CumplimientoInboundAFechaDto(EstadoAptitudInbound.NoApto, CausaNoAptitudInbound.SinDocumentoValidado, null));
+        (await handler.Handle(consulta, CancellationToken.None)).Should().Be(acreditado);
+    }
+
+    [Fact]
     public async Task Un_no_apto_de_otro_contrato_del_Centro_invalida_la_proyeccion_como_en_la_valoracion_al_vuelo()
     {
         var hoy = DiaDeNegocio.Hoy();
