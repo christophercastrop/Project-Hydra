@@ -128,6 +128,24 @@ public class AptitudEInformeCumplimientoCoincidenTests
         await ComprobarQueCoinciden(esperado, "la equivalencia cuenta igual en los dos");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Archivar_cualquiera_de_los_dos_tipos_impide_acreditar_por_equivalencia_en_aptitud_e_informe(
+        bool archivarElQueCubre)
+    {
+        var curso = Tipo("Curso PRL 60 h", GrupoTipoDocumento.FormacionPrl, SensibilidadDocumental.DatosPersonales);
+        var equivalencia = EquivalenciaDocumental.Crear(curso, _formacionDelCentro);
+        _plantillasConsulta.Equivalencias.Add(equivalencia);
+        Dar(curso, new DateOnly(2026, 6, 1));
+        await ComprobarQueCoinciden(EstadoAptitudInbound.Apto, "el curso vigente acredita la formación");
+
+        (archivarElQueCubre ? curso : _formacion).Archivar(sustituto: null);
+
+        await ComprobarQueCoinciden(EstadoAptitudInbound.NoApto, "la formación sigue exigida y el curso ya no la acredita");
+        equivalencia.Activa.Should().BeTrue("la valoración no retira la equivalencia");
+    }
+
     // ---------------------------------------------------------------- B-15b: resolución completa por capas
 
     [Theory]

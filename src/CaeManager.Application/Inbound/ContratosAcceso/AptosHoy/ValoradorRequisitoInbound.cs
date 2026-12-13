@@ -260,6 +260,19 @@ internal static class ValoradorRequisitoInbound
         var tipos = tipoIds.Count == 0
             ? new Dictionary<Guid, TipoDocumento>()
             : await tiposContext.TiposDocumento.AsNoTracking().Where(t => tipoIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, cancellationToken);
+
+        // Archivar cualquiera de los dos tipos deja sin efecto la equivalencia. El requisito conserva su tipo propio.
+        // Con el catálogo ya leído, sin retirar equivalencias ni recalcular días cerrados.
+        if (equivalencias.Count > 0)
+        {
+            bool Archivado(Guid id) => tipos.TryGetValue(id, out var tipo) && tipo.Archivado;
+
+            var requisitosConTipoArchivado = capasPorContrato.Values.SelectMany(c => c)
+                .Where(c => Archivado(c.Requisito.TipoDocumentoId))
+                .Select(c => c.Requisito.Id).ToHashSet();
+            equivalencias.RemoveAll(e => Archivado(e.TipoDocumentoId) || requisitosConTipoArchivado.Contains(e.RequisitoId));
+        }
+
         return dia => new ExigenciasDelCentro(capasEn?.Invoke(dia) ?? capasPorContrato, excepciones, equivalencias, ajustes, tipos, dia);
     }
 

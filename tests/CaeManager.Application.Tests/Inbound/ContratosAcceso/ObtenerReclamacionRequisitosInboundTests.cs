@@ -520,6 +520,20 @@ public class ObtenerReclamacionRequisitosInboundTests
     }
 
     [Fact]
+    public async Task Una_poliza_subida_de_tipo_archivado_no_evita_reclamar_el_seguro()
+    {
+        var poliza = Tipo("Póliza de responsabilidad civil general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
+        _plantillasConsulta.Equivalencias.Add(EquivalenciaDocumental.Crear(poliza, _seguroDelCentro));
+        Subido(null, poliza);
+        Dar(Guid.NewGuid(), "Pilar Sanjuán Aznar", _formacion, new DateOnly(2026, 6, 1));
+        poliza.Archivar(sustituto: null);
+
+        var pendiente = (await Consultar()).EmpresasContratistas.Single().Pendientes.Should().ContainSingle().Subject;
+
+        pendiente.TipoDocumentoId.Should().Be(_seguro.Id);
+    }
+
+    [Fact]
     public async Task Lo_subido_de_un_tipo_con_equivalencia_retirada_se_sigue_reclamando()
     {
         var poliza = Tipo("Póliza de responsabilidad civil general", AmbitoAplicacion.Empresa, GrupoTipoDocumento.SegurosYMutua);
