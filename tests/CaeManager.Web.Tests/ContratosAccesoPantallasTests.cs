@@ -52,6 +52,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
 {
     private static readonly Guid ContratoId = Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001");
     private static readonly Guid CentroId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000001");
+    private static readonly Guid CentroSurId = Guid.Parse("bbbbbbbb-0000-0000-0000-000000000002");
     private static readonly Guid EmpresaId = Guid.Parse("cccccccc-0000-0000-0000-000000000001");
     private static readonly Guid EmpresaNuevaId = Guid.Parse("cccccccc-0000-0000-0000-000000000002");
     private static readonly Guid ClienteId = Guid.Parse("dddddddd-0000-0000-0000-000000000001");
@@ -118,6 +119,9 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         public Func<FijarCondicionesContratoAccesoCommand, Result> RespuestaCondiciones { get; init; } = _ => Result.Exito();
         /// <summary>Lo que responde CrearContratoAccesoCommand: por defecto, el contrato creado. Puede lanzar, como el pipeline.</summary>
         public Func<CrearContratoAccesoCommand, Result<Guid>> RespuestaCrear { get; init; } = _ => Result.Exito(ContratoId);
+        public Result<int> RespuestaAgrupada { get; init; } = Result.Exito(2);
+        public IReadOnlyList<CentroParaAltaContratoAccesoDto> CentrosAlta { get; init; } =
+            [new(CentroId, "Planta Zaragoza Norte", ClienteId, "Logística Delta Sur S.A.")];
         public ListaSegura<object> Enviadas { get; } = [];
 
         public async Task<TResponse> Send<TResponse>(IRequest<TResponse> request, CancellationToken cancellationToken = default)
@@ -151,7 +155,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                     "Logística Delta Sur S.A.")).ToList(),
                 ObtenerCentrosParaSelectorQuery when NucleoSinAmbitoInbound => Array.Empty<CentroSelectorDto>(),
                 ObtenerCentrosParaSelectorQuery => new[] { new CentroSelectorDto(CentroId, "Planta Zaragoza Norte", "Logística Delta Sur S.A.", "Logística Delta Sur S.A.", ClienteId) },
-                ObtenerCentrosParaAltaContratoAccesoQuery => new[] { new CentroParaAltaContratoAccesoDto(CentroId, "Planta Zaragoza Norte", ClienteId, "Logística Delta Sur S.A.") },
+                ObtenerCentrosParaAltaContratoAccesoQuery => CentrosAlta,
                 ObtenerEmpresaPorIdQuery when NucleoSinAmbitoInbound => null!,
                 ObtenerPerfilVocabularioActualQuery => PerfilVocabularioTenant.Consultora,
                 CerrarContratoAccesoCommand => Result.Exito(),
@@ -161,6 +165,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
                 ObtenerEmpresasContratistasQuery => EmpresasContratistas,
                 DarDeAltaEmpresaContratistaCommand => RespuestaAltaEmpresa,
                 CrearContratoAccesoCommand c => RespuestaCrear(c),
+                CrearContratosAccesoCommand => RespuestaAgrupada,
                 _ => throw new NotSupportedException($"Petición no prevista en este test: {request.GetType().Name}."),
             });
         }
@@ -1154,7 +1159,7 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         mediador.Enviadas.OfType<ObtenerCentrosParaAltaContratoAccesoQuery>().Should().ContainSingle();
         mediador.Enviadas.OfType<ObtenerCentrosParaSelectorQuery>().Should().BeEmpty();
         cut.Find($"select option[value='{CentroId}']").TextContent.Should().Contain("Planta Zaragoza Norte");
-        cut.Find("[data-pieza=aviso-alta-agrupada]").TextContent.Should().Contain("Próximamente");
+        cut.FindAll("[data-pieza=aviso-alta-agrupada]").Should().BeEmpty();
         cut.Find("[data-pieza=aviso-que-entra]").TextContent.Should().Contain("Próximamente");
         cut.Find("[data-pieza=aviso-subcontratas]").TextContent.Should().Contain("Próximamente");
     }
@@ -1294,6 +1299,90 @@ public partial class ContratosAccesoPantallasTests : BunitContext
         comando.EmpresaContratistaId.Should().Be(EmpresaId);
         comando.CentroId.Should().Be(CentroId);
         comando.ClienteEmpresarialId.Should().Be(ClienteId);
+        mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Cambiar_el_primer_Centro_a_otro_Cliente_empresarial_descarta_la_seleccion_anterior()
+    {
+        var otroCentro = Guid.NewGuid();
+        var otroClienteEmpresarial = Guid.NewGuid();
+        var mediador = new MediadorDePrueba
+        {
+            CentrosAlta =
+            [
+                new(CentroId, "Planta norte", ClienteId, "Logística Delta"),
+                new(CentroSurId, "Planta sur", ClienteId, "Logística Delta"),
+                new(otroCentro, "Nave", otroClienteEmpresarial, "Otra Empresa"),
+            ],
+        };
+        var cut = await AbrirAltaAsync(mediador);
+        await RellenarAltaAsync(cut, "Ana Pérez", "ana@example.com");
+        var espera = TimeSpan.FromSeconds(5);
+        var selector = $".lista-seleccion-multiple input[id$='{CentroSurId}']";
+        cut.WaitForAssertion(() => cut.FindAll(selector).Should().ContainSingle(), espera);
+        await cut.Find(selector).ChangeAsync(new ChangeEventArgs { Value = true });
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Se crearán 2 contratos"), espera);
+        await cut.Find("select").ChangeAsync(new ChangeEventArgs { Value = otroCentro.ToString() });
+        cut.WaitForAssertion(() => cut.FindAll(selector).Should().BeEmpty(), espera);
+        await BotonPie(cut, "Dar de alta contrato de acceso").ClickAsync(new MouseEventArgs());
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should()
+            .ContainSingle(c => c.CentroId == otroCentro && c.ClienteEmpresarialId == otroClienteEmpresarial), espera);
+        mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Con_varios_Centros_del_mismo_Cliente_empresarial_envia_una_sola_alta_y_explica_el_resultado(bool falla)
+    {
+        var mediador = new MediadorDePrueba
+        {
+            CentrosAlta =
+            [
+                new(CentroId, "Planta norte", ClienteId, "Logística Delta"),
+                new(CentroSurId, "Planta sur", ClienteId, "Logística Delta"),
+                new(Guid.NewGuid(), "Planta ajena", Guid.NewGuid(), "Otra Empresa"),
+            ],
+            RespuestaAgrupada = falla
+                ? Result.Fallo<int>(Error.Crear("ContratoAcceso.AltaAgrupada.1", "Error de prueba"))
+                : Result.Exito(2),
+        };
+        var cut = await AbrirAltaAsync(mediador);
+        await RellenarAltaAsync(cut, " Ana Pérez ", " ana@example.com ");
+        var espera = TimeSpan.FromSeconds(5);
+        var selector = $".lista-seleccion-multiple input[id$='{CentroSurId}']";
+        cut.WaitForAssertion(() => cut.FindAll(selector).Should().ContainSingle(), espera);
+        cut.FindAll(".lista-seleccion-multiple label").Should().NotContain(e => e.TextContent.Contains("Planta ajena"));
+        await cut.Find(selector).ChangeAsync(new ChangeEventArgs { Value = true });
+        cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should().Contain("Se crearán 2 contratos"), espera);
+        var lecturas = mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Count();
+        await BotonPie(cut, "Dar de alta 2 contratos de acceso").ClickAsync(new MouseEventArgs());
+
+        cut.WaitForAssertion(() => mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Should().ContainSingle(), espera);
+        var comando = mediador.Enviadas.OfType<CrearContratosAccesoCommand>().Single();
+        comando.CentroIds.Should().Equal(CentroId, CentroSurId);
+        comando.Primero.ClienteEmpresarialId.Should().Be(ClienteId);
+        comando.Primero.EmpresaContratistaId.Should().Be(EmpresaId);
+        comando.Primero.ContactoNombre.Should().Be("Ana Pérez");
+        comando.Primero.ContactoCorreo.Should().Be("ana@example.com");
+        mediador.Enviadas.OfType<CrearContratoAccesoCommand>().Should().BeEmpty();
+        if (falla)
+        {
+            cut.WaitForAssertion(() => cut.Find("[role=dialog]").TextContent.Should()
+                .Contain("«Planta sur»").And.Contain("No se ha creado ningún contrato"), espera);
+            mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Should().HaveCount(lecturas);
+            return;
+        }
+
+        cut.WaitForAssertion(() =>
+        {
+            cut.FindAll("[role=dialog]").Should().BeEmpty();
+            mediador.Enviadas.OfType<ObtenerContratosAccesoQuery>().Count().Should().BeGreaterThan(lecturas);
+            Services.GetRequiredService<ToastService>().Mensajes.Should()
+                .Contain(m => m.Mensaje == "Se han dado de alta 2 contratos de acceso.");
+        }, espera);
+        mediador.Enviadas.OfType<ObtenerContratoAccesoPorIdQuery>().Should().BeEmpty();
     }
 
     // Revisión Codex 6.3 de la PR #528: el contacto es de la Empresa contratista elegida. Si se cambia por otra, el nombre y el

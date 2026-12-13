@@ -1,6 +1,4 @@
-@* Alta de un contrato de acceso (tarjetas 1 a 3 de Inbound): Drawer de tres pasos, Empresa contratista, Contrato y Requisitos y
-   control, con un único CrearContratoAccesoCommand. Del backend fusionado (B-05) salen el Centro, la Empresa contratista, las
-   fechas y las condiciones (tipo, propia actividad, nivel, cupos y motivo). Lo demás va como aviso «Próximamente» con su B-xx. *@
+@* Un contrato de acceso por Centro de trabajo. El primer Centro determina el Cliente empresarial de toda el alta. *@
 @using CaeManager.Application.Inbound.ContratosAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.CrearContratoAcceso
 @using CaeManager.Application.Inbound.ContratosAcceso.Commands.DarDeAltaEmpresaContratista
@@ -20,7 +18,7 @@
                   OnPasoSeleccionado="IrAPaso" OnSiguiente="SiguienteAsync" OnAtras="Atras"
                   MotivoSiguienteDeshabilitado="@MotivoSiguiente" MotivoGuardarDeshabilitado="@MotivoGuardar"
                   TextoSiguiente="@Textos["BotonContinuar"]" TextoAtras="@Textos["BotonAtras"]" TextoCancelar="@Textos["BotonCancelar"]"
-                  TextoGuardar="@Textos["AltaBotonDarDeAltaContrato"]" TextoGuardarYTerminar="@Textos["AltaBotonDarDeAltaContrato"]"
+                  TextoGuardar="@TextoGuardar" TextoGuardarYTerminar="@TextoGuardar"
                   HayCambios="() => HayCambiosSinGuardar" Guardando="_guardando" MensajeError="@_mensajeError"
                   HayErroresDeCampo="@(_errores.Count > 0)" OnGuardar="GuardarAsync">
     @if (_cargandoOpciones)
@@ -74,20 +72,31 @@
     else if (_paso == PasoContrato)
     {
         <div>
-            <CampoSelect Etiqueta="@Textos["AltaCentro"]" Valor="@_centroId" ValorChanged="v => { _centroId = v; _errores.Remove(nameof(CrearContratoAccesoCommand.CentroId)); }">
+            <CampoSelect Etiqueta="@Textos["AltaCentro"]" Valor="@_centroId" ValorChanged="CambiarCentro">
                 <option value="">@Textos["AltaCentroElegir"]</option>
                 @foreach (var centro in _centros)
                 {
                     <option value="@centro.Id">@Textos["AltaCentroOpcion", centro.Nombre, centro.ClienteEmpresarialRazonSocial]</option>
                 }
             </CampoSelect>
+            @if (_adicionales.Count > 0)
+            {
+                <SelectorMultiple @key="_centroId" Etiqueta="@Textos["AltaOtrosCentros"]" Elementos="_adicionales"
+                                  Seleccionados="_marcados" OnAlternar="AlternarCentro" />
+            }
+            @if (SuperaMaximo)
+            {
+                <p class="campo-mensaje-error" role="alert">@AvisoMaximo</p>
+            }
+            else if (_marcados.Count > 0)
+            {
+                <p class="inbound-aviso" aria-live="polite">@Textos["AltaAvisoAgrupada", _marcados.Count + 1]</p>
+            }
             @if (_errores.TryGetValue(nameof(CrearContratoAccesoCommand.CentroId), out var errorCentro))
             {
                 <p class="campo-mensaje-error" aria-live="polite">@errorCentro</p>
             }
         </div>
-        @* shortcut: sin backend, cablear cuando entre B-06 (alta agrupada: un contrato por Centro marcado). *@
-        <p class="inbound-aviso" data-pieza="aviso-alta-agrupada"><InsigniaProximamente /> @Textos["AltaAvisoAgrupada"]</p>
 
         <div class="campo">
             <label>@Textos["AltaTipoContrato"]</label>
@@ -189,6 +198,7 @@
     [Parameter] public ContratoAccesoFila? Origen { get; set; }
 
     [Parameter] public EventCallback<Guid> OnCreado { get; set; }
+    [Parameter] public EventCallback<int> OnCreados { get; set; }
 
     private IReadOnlyList<PasoDefinicion> _pasos = [];
     private IReadOnlyList<EmpresaContratistaOpcionDto> _empresas = [];
@@ -199,6 +209,12 @@
     private string _paso = PasoEmpresa;
     private string _empresaId = string.Empty;
     private string _centroId = string.Empty;
+    private IReadOnlyList<ElementoSeleccionable> _adicionales = [];
+    private readonly HashSet<Guid> _marcados = [];
+    private bool SuperaMaximo => _marcados.Count + 1 > CrearContratosAccesoCommand.MaximoCentros;
+    private string AvisoMaximo => Textos["AltaMaximoCentros", CrearContratosAccesoCommand.MaximoCentros].Value;
+    private string TextoGuardar => _marcados.Count == 0 ? Textos["AltaBotonDarDeAltaContrato"].Value
+        : Textos["AltaBotonAgrupada", _marcados.Count + 1].Value;
     private string _tipo = string.Empty;
     private string _propiaActividad = string.Empty;
     private string _nivel = ContratoAccesoUi.NivelPropuesto;
@@ -257,6 +273,8 @@
         _mensajeError = null;
         _empresaId = Origen?.Contrato.EmpresaContratistaId.ToString() ?? string.Empty;
         _centroId = Origen?.Contrato.CentroId.ToString() ?? string.Empty;
+        _marcados.Clear();
+        _adicionales = [];
         _tipo = _propiaActividad = _cupoTrabajadores = _cupoSubcontratas = _motivoCupo = _notas = string.Empty;
         // El contacto no se precarga del contrato de origen: es de cada alta, y la fila del listado no lo trae.
         _contactoNombre = _contactoCorreo = string.Empty;
@@ -274,6 +292,7 @@
             // mismo paso (AltaEmpresaContratistaFormulario), que coteja el CIF con las Empresas que ya usan TALVEG (B-07c).
             _empresas = await Mediator.Send(new ObtenerEmpresasContratistasQuery());
             _centros = await Mediator.Send(new ObtenerCentrosParaAltaContratoAccesoQuery());
+            CambiarCentro(_centroId);
         }
         catch (Exception)
         {
@@ -287,8 +306,30 @@
         }
     }
 
+    private void CambiarCentro(string valor)
+    {
+        _centroId = valor;
+        _marcados.Clear();
+        _mensajeError = null;
+        _errores.Remove(nameof(CrearContratoAccesoCommand.CentroId));
+        var primero = _centros.FirstOrDefault(c => c.Id.ToString() == valor);
+        _adicionales = primero is null ? [] : _centros
+            .Where(c => c.ClienteEmpresarialId == primero.ClienteEmpresarialId && c.Id != primero.Id)
+            .Select(c => new ElementoSeleccionable(c.Id, c.Nombre)).ToList();
+    }
+
+    private void AlternarCentro((Guid Id, bool Marcado) cambio)
+    {
+        _mensajeError = null;
+        _errores.Remove(nameof(CrearContratoAccesoCommand.CentroId));
+        if (!cambio.Marcado)
+            _marcados.Remove(cambio.Id);
+        else if (_adicionales.Any(c => c.Id == cambio.Id))
+            _marcados.Add(cambio.Id);
+    }
+
     private bool HayCambiosSinGuardar =>
-        !string.IsNullOrEmpty(_tipo) || !string.IsNullOrEmpty(_propiaActividad) || _nivel != ContratoAccesoUi.NivelPropuesto
+        _marcados.Count > 0 || !string.IsNullOrEmpty(_tipo) || !string.IsNullOrEmpty(_propiaActividad) || _nivel != ContratoAccesoUi.NivelPropuesto
         || !string.IsNullOrEmpty(_cupoTrabajadores) || !string.IsNullOrEmpty(_cupoSubcontratas) || !string.IsNullOrEmpty(_motivoCupo)
         || !string.IsNullOrEmpty(_notas) || _inicio is not null || _fin is not null
         || !string.IsNullOrEmpty(_contactoNombre) || !string.IsNullOrEmpty(_contactoCorreo)
@@ -300,6 +341,7 @@
     {
         _ when _altaEmpresaEnCurso => Textos["AltaMotivoEmpresaEnCurso"].Value,
         PasoEmpresa when !EmpresaElegida => Textos["AltaMotivoEmpresa"].Value,
+        PasoContrato when SuperaMaximo => AvisoMaximo,
         PasoContrato when !ContratoCompleto => Textos["AltaMotivoContrato"].Value,
         _ => null,
     };
@@ -307,6 +349,7 @@
     // «Dar de alta» desde cualquier paso: necesita lo mismo que el comando (Empresa contratista con su contacto, Centro y fecha de
     // inicio). El contacto no frena «Continuar»: como el resto de lo obligatorio del alta, se exige al dar de alta.
     private string? MotivoGuardar => _altaEmpresaEnCurso ? Textos["AltaMotivoEmpresaEnCurso"].Value
+        : SuperaMaximo ? AvisoMaximo
         : EmpresaElegida && ContactoCompleto && ContratoCompleto ? null : Textos["AltaMotivoGuardar"].Value;
 
     private bool EmpresaElegida => Guid.TryParse(_empresaId, out _);
@@ -393,7 +436,7 @@
         _errores.Clear();
         _mensajeError = null;
 
-        if (!Guid.TryParse(_empresaId, out var empresaId) || !ContactoCompleto || !Guid.TryParse(_centroId, out var centroId)
+        if (SuperaMaximo || !Guid.TryParse(_empresaId, out var empresaId) || !ContactoCompleto || !Guid.TryParse(_centroId, out var centroId)
             || _inicio is not { } inicio)
         {
             _mensajeError = MotivoGuardar;
@@ -427,11 +470,30 @@
         _guardando = true;
         try
         {
-            var resultado = await Mediator.Send(new CrearContratoAccesoCommand(
+            var primero = new CrearContratoAccesoCommand(
                 centro.ClienteEmpresarialId, centroId, empresaId, inicio, _fin,
                 string.IsNullOrWhiteSpace(_notas) ? null : _notas.Trim(), condiciones,
-                ContactoNombre: _contactoNombre.Trim(), ContactoCorreo: _contactoCorreo.Trim()));
+                ContactoNombre: _contactoNombre.Trim(), ContactoCorreo: _contactoCorreo.Trim());
 
+            if (_marcados.Count > 0)
+            {
+                var alta = new CrearContratosAccesoCommand(primero, _marcados.ToArray());
+                var agrupada = await Mediator.Send(alta);
+                if (agrupada.EsExitoso)
+                    await OnCreados.InvokeAsync(agrupada.Valor);
+                else if (CrearContratosAccesoCommand.IndiceDelFallo(agrupada.Error) is { } indice)
+                {
+                    var centroFallido = alta.CentroIds[indice];
+                    var nombre = _centros.First(c => c.Id == centroFallido).Nombre;
+                    _mensajeError = Textos["AltaFalloCentro", nombre];
+                    _paso = PasoContrato;
+                }
+                else
+                    _mensajeError = agrupada.Error.Mensaje;
+                return;
+            }
+
+            var resultado = await Mediator.Send(primero);
             if (!resultado.EsExitoso)
             {
                 _mensajeError = resultado.Error.Mensaje;
@@ -440,10 +502,18 @@
 
             await OnCreado.InvokeAsync(resultado.Valor);
         }
+        catch (CaeManager.Application.Common.ConfirmacionDeComandoInciertaException)
+        {
+            _mensajeError = Textos["AltaConfirmacionIncierta"];
+        }
         catch (ValidationException ex)
         {
             foreach (var grupo in ex.Errors.GroupBy(e => e.PropertyName))
-                _errores[grupo.Key] = grupo.First().ErrorMessage;
+            {
+                var campo = grupo.Key == nameof(CrearContratosAccesoCommand.CentrosAdicionales)
+                    ? nameof(CrearContratoAccesoCommand.CentroId) : grupo.Key;
+                _errores[campo] = grupo.First().ErrorMessage;
+            }
             _mensajeError = _errores.Count == 0 ? Textos["ErrorGuardar"].Value : null;
             IrAlPasoDelError();
         }

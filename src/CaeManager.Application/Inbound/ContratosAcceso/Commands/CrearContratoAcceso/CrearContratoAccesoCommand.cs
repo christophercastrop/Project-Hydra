@@ -99,7 +99,7 @@ public class CrearContratoAccesoCommandHandler(
             return Result.Fallo<Guid>(noEncontrado);
 
         var centro = await centrosContext.Centros
-            .Where(c => c.Id == request.CentroId)
+            .Where(c => c.Id == request.CentroId && !c.EstaEliminado)
             .Select(c => new { c.ClienteId })
             .FirstOrDefaultAsync(cancellationToken);
 

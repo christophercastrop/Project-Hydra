@@ -408,9 +408,6 @@
   <data name="AltaCentroInvalido" xml:space="preserve">
     <value>El Centro elegido no tiene un Cliente asociado.</value>
   </data>
-  <data name="AltaAvisoAgrupada" xml:space="preserve">
-    <value>El alta en varios Centros a la vez llegará más adelante. Hoy se da de alta un contrato por Centro.</value>
-  </data>
   <data name="AltaTipoContrato" xml:space="preserve">
     <value>Tipo de contrato</value>
   </data>
@@ -1214,5 +1211,26 @@
   </data>
   <data name="CredErrorSinPermiso" xml:space="preserve">
     <value>No tienes permiso para esta acción de Valida en esta organización.</value>
+  </data>
+  <data name="AltaAvisoAgrupada" xml:space="preserve">
+    <value>Se crearán {0} contratos de acceso, uno por Centro.</value>
+  </data>
+  <data name="AltaOtrosCentros" xml:space="preserve">
+    <value>Otros Centros del mismo Cliente</value>
+  </data>
+  <data name="AltaBotonAgrupada" xml:space="preserve">
+    <value>Dar de alta {0} contratos de acceso</value>
+  </data>
+  <data name="AltaMaximoCentros" xml:space="preserve">
+    <value>Puedes elegir hasta {0} Centros por alta.</value>
+  </data>
+  <data name="AltaFalloCentro" xml:space="preserve">
+    <value>No se pudo dar de alta el contrato de acceso de «{0}». No se ha creado ningún contrato.</value>
+  </data>
+  <data name="ToastAltaAgrupada" xml:space="preserve">
+    <value>Se han dado de alta {0} contratos de acceso.</value>
+  </data>
+  <data name="AltaConfirmacionIncierta" xml:space="preserve">
+    <value>No se ha podido confirmar el alta. Revisa la lista de contratos antes de repetirla.</value>
   </data>
 </root>

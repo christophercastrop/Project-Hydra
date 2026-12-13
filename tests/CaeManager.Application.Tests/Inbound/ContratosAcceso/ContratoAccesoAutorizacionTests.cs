@@ -107,6 +107,102 @@ public class ContratoAccesoAutorizacionTests
 
     // ── Alta ─────────────────────────────────────────────────────────────────────────
 
+    private CrearContratosAccesoCommand AltaAgrupada(params Guid[] ids) =>
+        new(new CrearContratoAccesoCommand(_cliente.Id, ids[0], _contratista.Id, Inicio, Inicio.AddMonths(3), "Turno de mañana",
+            new(TipoContratoAcceso.Recurrente, PropiaActividadContrato.Si, 2, 10, 4, "Aforo"),
+            ContactoNombre, ContactoCorreo), ids[1..]);
+
+    private CrearContratosAccesoCommandHandler CrearAgrupada(TransaccionDeComandoFalsa transaccion, AlcanceDatosServiceFalso? cartera = null) =>
+        new(Crear(cartera ?? AlcanceSinAcceso(_cliente.Id)), transaccion, new AutorizacionInboundQuePermite());
+
+    [Fact]
+    public async Task El_alta_agrupada_conserva_los_datos_y_guarda_en_orden_de_Centro_en_una_transaccion()
+    {
+        var sur = new Centro(_cliente.Id, _cliente.Id, "Planta sur");
+        _centros.ListaCentros.Add(sur);
+        var ids = new[] { _centro.Id, sur.Id }.OrderDescending().ToArray();
+        var alta = AltaAgrupada(ids);
+        var transaccion = new TransaccionDeComandoFalsa();
+
+        var resultado = await CrearAgrupada(transaccion).Handle(alta, CancellationToken.None);
+
+        resultado.Valor.Should().Be(2);
+        transaccion.Confirmadas.Should().Be(1);
+        _repositorio.Contratos.Select(c => c.CentroId).Should().Equal(ids.Reverse());
+        foreach (var contrato in _repositorio.Contratos)
+        {
+            contrato.ClienteEmpresarialId.Should().Be(alta.Primero.ClienteEmpresarialId);
+            contrato.EmpresaContratistaId.Should().Be(alta.Primero.EmpresaContratistaId);
+            contrato.FechaInicio.Should().Be(alta.Primero.FechaInicio);
+            contrato.FechaFin.Should().Be(alta.Primero.FechaFin);
+            contrato.Notas.Should().Be(alta.Primero.Notas);
+            contrato.Condiciones.Should().BeEquivalentTo(alta.Primero.Condiciones!.ADominio().Valor);
+            contrato.ContactoNombre.Should().Be(ContactoNombre);
+            contrato.ContactoCorreo.Should().Be(ContactoCorreo);
+            contrato.Participaciones.Should().ContainSingle(p => p.EmpresaContratistaId == _contratista.Id);
+        }
+    }
+
+    [Fact]
+    public async Task Ni_el_validador_ni_el_handler_aceptan_una_seleccion_vacia_repetida_o_excesiva()
+    {
+        var maximo = CrearContratosAccesoCommand.MaximoCentros;
+        var ids = Enumerable.Range(0, maximo + 1).Select(_ => Guid.NewGuid()).ToArray();
+        var validador = new CrearContratosAccesoCommandValidator();
+        validador.Validate(AltaAgrupada(ids[..maximo])).IsValid.Should().BeTrue();
+        var transaccion = new TransaccionDeComandoFalsa();
+        foreach (var alta in new[] { AltaAgrupada(_centro.Id), AltaAgrupada(_centro.Id, Guid.Empty),
+                     AltaAgrupada(_centro.Id, _centro.Id), AltaAgrupada(ids) })
+        {
+            validador.Validate(alta).Errors.Should().Contain(e => e.PropertyName == nameof(alta.CentrosAdicionales));
+            (await CrearAgrupada(transaccion).Handle(alta, CancellationToken.None)).EsFallido.Should().BeTrue();
+        }
+        transaccion.Ejecutadas.Should().Be(0);
+        _repositorio.Contratos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void La_validacion_agrupada_conserva_los_errores_de_campo_del_alta_individual()
+    {
+        var alta = AltaAgrupada(_centro.Id, Guid.NewGuid());
+        var primero = alta.Primero with { ContactoCorreo = null, FechaFin = Inicio.AddDays(-1) };
+        new CrearContratosAccesoCommandValidator().Validate(alta with { Primero = primero }).Errors.Select(e => e.PropertyName)
+            .Should().Contain([nameof(primero.ContactoCorreo), nameof(primero.FechaFin)]);
+    }
+
+    [Fact]
+    public async Task La_denegacion_no_distingue_un_Centro_fuera_de_Cartera_de_uno_inexistente_o_de_baja()
+    {
+        var baja = new Centro(_cliente.Id, _cliente.Id, "Planta de baja");
+        baja.MarcarComoEliminado(_usuario);
+        _centros.ListaCentros.Add(baja);
+        var transaccion = new TransaccionDeComandoFalsa();
+        var handler = CrearAgrupada(transaccion);
+        var inexistente = await handler.Handle(AltaAgrupada(_centro.Id, Guid.NewGuid()), CancellationToken.None);
+        inexistente.EsFallido.Should().BeTrue();
+        CrearContratosAccesoCommand.IndiceDelFallo(inexistente.Error).Should().Be(1);
+        foreach (var centro in new[] { baja, _centroDeOtroCliente })
+        {
+            var resultado = await handler.Handle(AltaAgrupada(_centro.Id, centro.Id), CancellationToken.None);
+            resultado.EsFallido.Should().BeTrue();
+            resultado.Error.Codigo.Should().Be(inexistente.Error.Codigo);
+            resultado.Error.Mensaje.Should().Be(inexistente.Error.Mensaje).And.NotContain(centro.Id.ToString()).And.NotContain(centro.Nombre);
+        }
+        transaccion.Deshechas.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Dos_Clientes_empresariales_visibles_no_se_pueden_mezclar()
+    {
+        var transaccion = new TransaccionDeComandoFalsa();
+        var resultado = await CrearAgrupada(transaccion, new AlcanceDatosServiceFalso())
+            .Handle(AltaAgrupada(_centroDeOtroCliente.Id, _centro.Id), CancellationToken.None);
+
+        resultado.EsFallido.Should().BeTrue();
+        CrearContratosAccesoCommand.IndiceDelFallo(resultado.Error).Should().Be(0);
+        transaccion.Deshechas.Should().Be(1);
+    }
+
     [Fact]
     public async Task Crear_con_el_Cliente_empresarial_visible_guarda_el_contrato()
     {
